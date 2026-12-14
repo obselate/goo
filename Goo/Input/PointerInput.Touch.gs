@@ -91,6 +91,8 @@ internal partial class PointerInput {
       if !state.Active {
         if !touchPanReady(state, x, y) { return false }
         state.Active = true
+        current.TouchCaretPending = false
+        current.TouchSelectionDeadline = Double.PositiveInfinity
         try {
           dispatchCancel()
         } catch (error Exception) {

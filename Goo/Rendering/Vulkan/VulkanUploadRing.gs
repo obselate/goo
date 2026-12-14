@@ -332,10 +332,6 @@ internal unsafe class VulkanUploadRing {
     submittedRanges = 0
   }
 
-  deinit{
-    Dispose()
-  }
-
   private func MatchesReservation(reservation VulkanUploadReservation) bool {
     if !reservation.Succeeded || reservation.Slot < 0 || reservation.Slot >= segments.Length {
       return false

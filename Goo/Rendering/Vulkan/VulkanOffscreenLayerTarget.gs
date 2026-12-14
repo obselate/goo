@@ -268,5 +268,4 @@ internal unsafe sealed class VulkanOffscreenLayerTarget : IDisposable {
     if disposed { throw ObjectDisposedException("VulkanOffscreenLayerTarget") }
   }
 
-  deinit { Dispose() }
 }

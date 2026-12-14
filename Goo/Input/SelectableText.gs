@@ -326,6 +326,27 @@ internal sealed class SelectableRangeState {
     get -> Scope != nil && AnchorNode != nil && ActiveNode != nil && AnchorNode != ActiveNode
   }
 
+  internal prop HasSelection bool {
+    get -> Scope != nil && AnchorNode != nil && ActiveNode != nil && GetSelectedText().Length > 0
+  }
+
+  internal func TrackSingle(tree Node?, target Node) {
+    if !target.Selectable { return }
+    if target.Anchor == target.Caret {
+      Clear()
+      return
+    }
+    CollapseToFocused(target)
+    Scope = if let root = tree { SelectableText.ScopeFor(root, target) } else { target }
+    AnchorNode = target
+    ActiveNode = target
+    AnchorOffset = target.Anchor
+    ActiveOffset = target.Caret
+    AnchorAffinity = target.AnchorAffinity
+    ActiveAffinity = target.CaretAffinity
+    selectedMounts.Add(NodeMount(target))
+  }
+
   internal func Clear() {
     for mount in selectedMounts {
       if let n = mount.Current && n.Selectable {
@@ -491,6 +512,11 @@ internal sealed class SelectableRangeState {
 
   internal func GetSelectedText() string {
     guard let region = Scope, let anchor = AnchorNode, let active = ActiveNode else { return "" }
+    if anchor == active && anchor.Selectable {
+      let from = Math.Clamp(Math.Min(anchor.Anchor, anchor.Caret), 0, anchor.Content.Length)
+      let to = Math.Clamp(Math.Max(anchor.Anchor, anchor.Caret), 0, anchor.Content.Length)
+      return from == to ? "" : anchor.Content.Substring(from, to - from)
+    }
     SelectableText.CollectNodes(region, scratchNodes)
     let anchorIdx = scratchNodes.IndexOf(anchor)
     let activeIdx = scratchNodes.IndexOf(active)

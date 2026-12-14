@@ -869,6 +869,11 @@ public open class Cell {
   shared {
     @ThreadStatic
     internal var StateReader Cell?
+    internal func EnterStateReaderScope(cell Cell?) CellReaderScope {
+      let previous = StateReader
+      StateReader = cell
+      return CellReaderScope(previous)
+    }
     internal prop IsBuilding bool {
       get -> StateReader != nil || StateReadScope.Current != nil || ContextEnvironment.StateReader != nil
     }
@@ -937,4 +942,10 @@ public open class Cell {
       }
     }
   }
+}
+
+internal struct CellReaderScope : IDisposable {
+  private let previous Cell?
+  internal init(previous Cell?) { this.previous = previous }
+  public func Dispose() { Cell.StateReader = previous }
 }

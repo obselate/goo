@@ -239,9 +239,9 @@ internal unsafe partial class RasterImageDecoder {
         if codeSize < 2 || codeSize > 8 { throw InvalidDataException("Invalid GIF LZW code size") }
         offset++
         if frames == 0 {
-          using let compressed = NativeBytes(bytes.Length - offset)
+          using let compressed = PooledByteBuffer(bytes.Length - offset)
           offset = SkipGifBlocks(bytes, offset, compressed, token)
-          ValidateGifCodes(compressed.Bytes, codeSize, frameWidth * frameHeight, token)
+          ValidateGifCodes(ReadOnlySpan[uint8](compressed.Buffer, 0, compressed.Length), codeSize, frameWidth * frameHeight, token)
         } else { offset = SkipGifBlocks(bytes, offset, nil, token) }
         frames++
         if frames > GifMaxFrames { throw InvalidDataException("GIF exceeds 1024 frames") }
@@ -249,7 +249,7 @@ internal unsafe partial class RasterImageDecoder {
       throw InvalidDataException("GIF has no trailer")
     }
 
-    private func SkipGifBlocks(bytes ReadOnlySpan[uint8], start int32, copy NativeBytes?, token CancellationToken) int32 {
+    private func SkipGifBlocks(bytes ReadOnlySpan[uint8], start int32, copy PooledByteBuffer?, token CancellationToken) int32 {
       var offset = start
       while offset < bytes.Length {
         token.ThrowIfCancellationRequested()

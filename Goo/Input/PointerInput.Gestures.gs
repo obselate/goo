@@ -426,6 +426,9 @@ internal partial class PointerInput {
 
     internal func GestureDeadlineSeconds() float64 {
         var deadline = Double.PositiveInfinity
+        if let touch = primaryTouch && touch.TouchCaretPending && !Double.IsPositiveInfinity(touch.TouchSelectionDeadline) {
+            deadline = Math.Min(deadline, touch.TouchSelectionDeadline)
+        }
         if let groups = gestureGroups {
             for group in groups {
                 for candidate in group.Candidates {
@@ -437,9 +440,31 @@ internal partial class PointerInput {
     }
 
     internal func StepGestures(root Node?, resolver Resolver, time float64) bool {
-        guard let groups = gestureGroups else { return false }
-        if GestureDeadlineSeconds() > time { return false }
         var changed = false
+        if let touch = primaryTouch && touch.TouchCaretPending && touch.TouchSelectionDeadline <= time {
+            touch.TouchSelectionDeadline = Double.PositiveInfinity
+            if touch.TouchPan?.Active != true {
+                let dx = touch.LastEventX - touch.TouchSelectionStartX
+                let dy = touch.LastEventY - touch.TouchSelectionStartY
+                if !touch.LastEventValid || dx * dx + dy * dy < 64.0F {
+                    touch.TouchCaretPending = false
+                    let saved = current
+                    current = touch
+                    clearTouchPan()
+                    completingTouchTap = true
+                    try {
+                        let _ = HandlePress(root, resolver, textInput, touch.TouchSelectionStartX,
+                            touch.TouchSelectionStartY, touch.TouchSelectionModifiers, true)
+                        changed = true
+                    } finally {
+                        completingTouchTap = false
+                        current = saved
+                    }
+                }
+            }
+        }
+        guard let groups = gestureGroups else { return changed }
+        if GestureDeadlineSeconds() > time { return changed }
         for var i = groups.Count; i > 0; i-- {
             if i > groups.Count { continue }
             let group = groups[i - 1]

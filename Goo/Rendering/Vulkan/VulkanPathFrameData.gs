@@ -256,9 +256,4 @@ internal unsafe sealed class VulkanPathFrameData : IDisposable {
         }
     }
 
-    deinit {
-        try {
-            Dispose()
-        } catch (_ Exception) { }
-    }
 }

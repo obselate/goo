@@ -580,10 +580,6 @@ internal unsafe sealed class VulkanTextFrameData : IDisposable {
     descriptors.Destroy()
   }
 
-  deinit {
-    try { Dispose() } catch (_ Exception) { }
-  }
-
   private func CommitPreparedEntries() {
     for entry in stagedEntries {
       if entry.StagedInFrame {

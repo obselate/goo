@@ -74,7 +74,7 @@ internal shared class CliApplication {
                 if commandLine.Has("json") {
                     Console.WriteLine(
                         JsonSerializer.Serialize(
-                            AnonymousType2_DBAF339DC932974B(
+                            CliVersionPayload(
                                 CliApplication.Version,
                                 []string{"list", "input", "dev.input", "errors.structured", "process-tree-cleanup"}
                             )
@@ -274,7 +274,7 @@ internal shared class CliApplication {
             }
         )
             .Select(
-            (item DiscoveryDescriptor) -> AnonymousType7_F72729B4BAF7F0FB(
+            (item DiscoveryDescriptor) -> CliDiscoveryTarget(
                 item.ProcessId,
                 item.DisplayName,
                 item.WindowId,
@@ -286,7 +286,7 @@ internal shared class CliApplication {
         )
             .ToArray()
         if commandLine.Has("json") {
-            Console.WriteLine(JsonSerializer.Serialize(AnonymousType1_FB3AF7D67DFD6DD2(targets)))
+            Console.WriteLine(JsonSerializer.Serialize(CliDiscoveryListPayload(targets)))
         } else {
             if targets.Length == 0 {
                 Console.WriteLine("No running Goo apps found.")
@@ -1563,9 +1563,9 @@ internal shared class CliApplication {
         if WantsJson(args) {
             Console.WriteLine(
                 JsonSerializer.Serialize(
-                    AnonymousType2_51AC67F57FE22AA3(
+                    CliErrorEnvelope(
                         "error",
-                        AnonymousType6_BBEA7366A338EF9D(
+                        CliErrorDetail(
                             code,
                             message,
                             phase,
@@ -1638,9 +1638,9 @@ internal shared class HotReloadReporter {
         line.Contains("Hot reload succeeded", StringComparison.OrdinalIgnoreCase)
 }
 
-internal data class AnonymousType2_DBAF339DC932974B(version string, features[]string?) { }
+internal data class CliVersionPayload(version string, features[]string?) { }
 
-internal data class AnonymousType7_F72729B4BAF7F0FB(
+internal data class CliDiscoveryTarget(
     pid int32,
     process string,
     window string?,
@@ -1650,9 +1650,9 @@ internal data class AnonymousType7_F72729B4BAF7F0FB(
     pipe string
 ) { }
 
-internal data class AnonymousType1_FB3AF7D67DFD6DD2(targets[]AnonymousType7_F72729B4BAF7F0FB?) { }
+internal data class CliDiscoveryListPayload(targets[]CliDiscoveryTarget?) { }
 
-internal data class AnonymousType6_BBEA7366A338EF9D(
+internal data class CliErrorDetail(
     code string,
     message string,
     phase string,
@@ -1661,4 +1661,4 @@ internal data class AnonymousType6_BBEA7366A338EF9D(
     runtime JsonObject
 ) { }
 
-internal data class AnonymousType2_51AC67F57FE22AA3(type string, error AnonymousType6_BBEA7366A338EF9D) { }
+internal data class CliErrorEnvelope(type string, error CliErrorDetail) { }

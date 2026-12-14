@@ -359,13 +359,20 @@ internal partial class DevToolsSession : IDisposable {
     }
     tracker.Reset()
     let pixels = result.Pixels
-    return "{\"command\":\"capture\",\"pending\":false,\"format\":\"rgba8-srgb-premultiplied\","
-    +"\"origin\":\"top-left\",\"width\":" + result.Width.ToString()
-    +",\"height\":" + result.Height.ToString()
-    +",\"stride\":" + result.RowBytes.ToString()
-    +",\"layerResolutionShift\":" + result.LayerResolutionShift.ToString()
-    +",\"degraded\":" + (result.LayerResolutionShift > 0 ? "true" : "false")
-    +",\"rgbaBase64\":\"" + Convert.ToBase64String(pixels) + "\"}"
+    return DiagnosticJson.Write((w Utf8JsonWriter) -> {
+      w.WriteStartObject()
+      w.WriteString("command", "capture")
+      w.WriteBoolean("pending", false)
+      w.WriteString("format", "rgba8-srgb-premultiplied")
+      w.WriteString("origin", "top-left")
+      w.WriteNumber("width", result.Width)
+      w.WriteNumber("height", result.Height)
+      w.WriteNumber("stride", result.RowBytes)
+      w.WriteNumber("layerResolutionShift", result.LayerResolutionShift)
+      w.WriteBoolean("degraded", result.LayerResolutionShift > 0)
+      w.WriteBase64String("rgbaBase64", pixels)
+      w.WriteEndObject()
+    })
   }
 
   internal func OverridePayload(payload JsonElement) string {

@@ -262,11 +262,7 @@ internal class GooInputConnection(view GooView, focusId int64) : BaseInputConnec
         return view.Window.Input.Execute(
             TextCommand(
                 kind,
-                if kind == TextCommandKind.Paste {
-                    view.GetClipboardText()
-                } else {
-                    ""
-                },
+                if kind == TextCommandKind.Paste { nil } else { "" },
                 false
             )
         )

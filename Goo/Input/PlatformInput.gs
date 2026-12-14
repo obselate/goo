@@ -253,11 +253,21 @@ public sealed class PlatformInput {
     drain()
   }
 
+  internal prop HasTextInputTarget bool {
+    get -> input.EditorSnapshot()?.IsReadOnly == false || input.HasCustomTextInput()
+  }
+
   /// Dispatches a physical key press through the existing keyboard routing.
   public func KeyPress(key Key, modifiers KeyModifiers) {
     requireInput()
     input.QueueKeyPress(key, modifiers)
     drain()
+  }
+
+  internal func DispatchKeyPress(key Key, modifiers KeyModifiers) bool {
+    requireInput()
+    input.QueueKeyPress(key, modifiers)
+    return drainResult(false)
   }
 
   /// Releases a physical key and stops its repeat state.
@@ -364,12 +374,19 @@ public sealed class PlatformInput {
   }
 
   private func drain(invalidate bool = true) {
+    let _ = drainResult(invalidate)
+  }
+
+  private func drainResult(invalidate bool = true) bool {
+    var drained = false
     var changed = invalidate
     try {
       let nowTicks = Stopwatch.GetTimestamp()
-      changed = input.Drain(owner.Tree, resolver, float64(nowTicks) / float64(Stopwatch.Frequency),
-        owner.PlatformKeyPressedCallbacks, owner.IsOpen ? nowTicks : 0) || changed
+      drained = input.Drain(owner.Tree, resolver, float64(nowTicks) / float64(Stopwatch.Frequency),
+        owner.PlatformKeyPressedCallbacks, owner.IsOpen ? nowTicks : 0)
+      changed = drained || changed
     } finally { finish(changed) }
+    return drained
   }
 
   internal func finish(invalidate bool = true) {

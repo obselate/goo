@@ -44,7 +44,7 @@ private struct BrowserTextParamKey : IEquatable[BrowserTextParamKey] {
     HashCode.Combine(OriginXBits, OriginYBits, ScrollXBits, ScrollYBits, RectScissor, ViewportW, ViewportH)
 }
 
-private sealed class BrowserUploadedImage {
+private sealed class BrowserUploadedImage : IDisposable {
   internal var Slot int32
   internal var LogicalId uint64
   internal var Version uint64
@@ -55,6 +55,50 @@ private sealed class BrowserUploadedImage {
   internal var Pixels []uint8 = Array.Empty[uint8]()
   internal var Pin GCHandle
   internal var LastFrame uint64
+
+  public func Dispose() {
+    if Pin.IsAllocated {
+      Pin.Free()
+      Pin = default(GCHandle)
+    }
+  }
+}
+
+private struct NativeBuffer : IDisposable {
+  internal var Address nint
+  internal var Capacity int32
+  internal var Count int32
+
+  internal func Ensure(required int32, minimum int32, elementBytes int32) {
+    if required <= Capacity { return }
+    let next = Math.Max(required, Math.Max(minimum, Capacity * 2))
+    let totalBytes = nint(int64(next) * int64(elementBytes))
+    Address = if Address == nint(0) { Marshal.AllocHGlobal(totalBytes) } else { Marshal.ReAllocHGlobal(Address, totalBytes) }
+    Capacity = next
+  }
+
+  internal func Reallocate(capacity int32, elementBytes int32) {
+    if Address != nint(0) { Marshal.FreeHGlobal(Address) }
+    Address = Marshal.AllocHGlobal(nint(int64(capacity) * int64(elementBytes)))
+    Capacity = capacity
+  }
+
+  internal func EnsureMinimum(minimum int32, elementBytes int32) {
+    if Address != nint(0) { return }
+    let totalBytes = int32(int64(minimum) * int64(elementBytes))
+    Address = Marshal.AllocHGlobal(nint(totalBytes))
+    for i in 0 ... totalBytes { Marshal.WriteByte(Address, i, uint8(0)) }
+    Capacity = minimum
+  }
+
+  public func Dispose() {
+    if Address != nint(0) {
+      Marshal.FreeHGlobal(Address)
+      Address = nint(0)
+    }
+    Capacity = 0
+    Count = 0
+  }
 }
 
 private struct BrowserLayerPoolSlot {
@@ -107,56 +151,24 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
   private let scissorEncoder VulkanScissorEncoder = VulkanScissorEncoder()
   private let strokeEncoder VulkanPathStrokeEncoder = VulkanPathStrokeEncoder()
 
-  private var packet *uint32
-  private var primitives *VulkanPrimitiveGpuRecord
-  private var primitiveCapacity int32
-  private var primitiveCount int32
-  private var transforms *VulkanTransformGpuRecord
-  private var transformCapacity int32
-  private var transformCount int32
-  private var orders *uint32
-  private var orderCapacity int32
-  private var orderCount int32
-  private var passConsts *uint8
-  private var passConstCapacity int32
-  private var passConstCount int32
-  private var scissors *uint32
-  private var scissorCapacity int32
-  private var scissorWordCount int32
-  private var paths *uint32
-  private var pathCapacity int32
-  private var pathWordCount int32
-  private var strokes *uint32
-  private var strokeCapacity int32
-  private var strokeWordCount int32
-  private var textRecords *HbGpuTextInstanceRecord
-  private var textRecordCapacity int32
-  private var textRecordCount int32
-  private var textParams *uint8
-  private var textParamCapacity int32
-  private var textParamCount int32
-  private var commands *uint32
-  private var commandCapacity int32
-  private var commandCount int32
+  private var packet NativeBuffer
+  private var primitives NativeBuffer
+  private var transforms NativeBuffer
+  private var orders NativeBuffer
+  private var passConsts NativeBuffer
+  private var scissors NativeBuffer
+  private var paths NativeBuffer
+  private var strokes NativeBuffer
+  private var textRecords NativeBuffer
+  private var textParams NativeBuffer
+  private var commands NativeBuffer
   private var atlasPins []GCHandle = [32]GCHandle
-  private var atlasUploads *int32
-  private var atlasCapacity int32
-  private var atlasCount int32
-  private var imageUploads *int32
-  private var imageUploadCapacity int32
-  private var imageUploadCount int32
-  private var passMetas *int32
-  private var passMetaCapacity int32
-  private var passMetaCount int32
-  private var effectData *uint8
-  private var effectDataCapacity int32
-  private var effectDataByteCount int32
-  private var effectParams *uint8
-  private var effectParamCapacity int32
-  private var effectParamCount int32
-  private var effectMetas *int32
-  private var effectMetaCapacity int32
-  private var effectMetaCount int32
+  private var atlasUploads NativeBuffer
+  private var imageUploads NativeBuffer
+  private var passMetas NativeBuffer
+  private var effectData NativeBuffer
+  private var effectParams NativeBuffer
+  private var effectMetas NativeBuffer
   private let effectPipelines Dictionary[uint64, int32] = Dictionary[uint64, int32]()
   private var nextEffectPipelineId int32
   private var forceZeroScissor bool
@@ -206,7 +218,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     text = VulkanTextScene(atlases, VulkanColorGlyphAtlas(nativeBudgetBytes: 32uL * 1024uL * 1024uL, deferOfflineUploads: false))
     compiler.SetTextScene(text)
     compiler.SetImageScene(images)
-    packet = *uint32(NativeMemory.AllocZeroed(32u, 4u))
+    packet.EnsureMinimum(32, 4)
   }
 
   public event PresentationAccepted Action[int64]
@@ -276,20 +288,20 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
 
     frameSerial++
     AssemblePathWords(frame)
-    scissorEncoder.BeginBuild(frame, uint64(pathWordCount))
+    scissorEncoder.BeginBuild(frame, uint64(paths.Count))
     strokeEncoder.Begin(frame.AnalyticPathBandCount, frame.ClipMaskCount)
 
-    primitiveCount = 0
-    transformCount = 0
-    orderCount = 0
-    passConstCount = 0
-    textRecordCount = 0
-    textParamCount = 0
-    commandCount = 0
-    passMetaCount = 0
-    effectDataByteCount = 0
-    effectParamCount = 0
-    effectMetaCount = 0
+    primitives.Count = 0
+    transforms.Count = 0
+    orders.Count = 0
+    passConsts.Count = 0
+    textRecords.Count = 0
+    textParams.Count = 0
+    commands.Count = 0
+    passMetas.Count = 0
+    effectData.Count = 0
+    effectParams.Count = 0
+    effectMetas.Count = 0
     forceZeroScissor = false
     scrollSlotMap.Clear()
     textParamMap.Clear()
@@ -410,13 +422,14 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     AssembleStrokeWords()
 
     let builtScissors = scissorEncoder.FinishBuild(strokeEncoder, scaleX, scaleY, out var builtScissorWords)
-    scissorWordCount = Math.Max(4, builtScissorWords)
-    EnsureScissorCapacity(scissorWordCount)
+    scissors.Count = Math.Max(4, builtScissorWords)
+    scissors.Ensure(scissors.Count, 64, 4)
+    let scissorPtr = *uint32(scissors.Address)
     fixed srcPtr *uint32 = builtScissors {
-      Buffer.MemoryCopy(srcPtr, scissors, int64(scissorCapacity) * 4L, int64(builtScissorWords) * 4L)
+      Buffer.MemoryCopy(srcPtr, scissorPtr, int64(scissors.Capacity) * 4L, int64(builtScissorWords) * 4L)
     }
-    if builtScissorWords < scissorWordCount {
-      Span[uint32](scissors + builtScissorWords, scissorWordCount - builtScissorWords).Clear()
+    if builtScissorWords < scissors.Count {
+      Span[uint32](scissorPtr + builtScissorWords, scissors.Count - builtScissorWords).Clear()
     }
     scissorEncoder.ClearActiveBuild()
 
@@ -424,44 +437,45 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     CollectAtlasUploads()
     CollectImageUploads()
 
-    packet[0] = uint32(nint(primitives))
-    packet[1] = uint32(primitiveCount)
-    packet[2] = uint32(nint(transforms))
-    packet[3] = uint32(transformCount)
-    packet[4] = uint32(nint(orders))
-    packet[5] = uint32(orderCount)
-    packet[6] = uint32(nint(passConsts))
-    packet[7] = uint32(passConstCount)
-    packet[8] = uint32(nint(scissors))
-    packet[9] = uint32(scissorWordCount)
-    packet[10] = uint32(nint(paths))
-    packet[11] = uint32(pathWordCount)
-    packet[12] = uint32(nint(textRecords))
-    packet[13] = uint32(textRecordCount)
-    packet[14] = uint32(nint(textParams))
-    packet[15] = uint32(textParamCount)
-    packet[16] = uint32(nint(commands))
-    packet[17] = uint32(commandCount)
-    packet[18] = uint32(nint(atlasUploads))
-    packet[19] = uint32(atlasCount)
-    packet[20] = uint32(nint(strokes))
-    packet[21] = uint32(strokeWordCount)
-    packet[22] = uint32(nint(imageUploads))
-    packet[23] = uint32(imageUploadCount)
-    packet[24] = uint32(nint(passMetas))
-    packet[25] = uint32(passMetaCount)
-    packet[26] = uint32(nint(effectData))
-    packet[27] = uint32(effectDataByteCount)
-    packet[28] = uint32(nint(effectParams))
-    packet[29] = uint32(effectParamCount)
-    packet[30] = uint32(nint(effectMetas))
-    packet[31] = uint32(effectMetaCount)
+    let packetPtr = *uint32(packet.Address)
+    packetPtr[0] = uint32(primitives.Address)
+    packetPtr[1] = uint32(primitives.Count)
+    packetPtr[2] = uint32(transforms.Address)
+    packetPtr[3] = uint32(transforms.Count)
+    packetPtr[4] = uint32(orders.Address)
+    packetPtr[5] = uint32(orders.Count)
+    packetPtr[6] = uint32(passConsts.Address)
+    packetPtr[7] = uint32(passConsts.Count)
+    packetPtr[8] = uint32(scissors.Address)
+    packetPtr[9] = uint32(scissors.Count)
+    packetPtr[10] = uint32(paths.Address)
+    packetPtr[11] = uint32(paths.Count)
+    packetPtr[12] = uint32(textRecords.Address)
+    packetPtr[13] = uint32(textRecords.Count)
+    packetPtr[14] = uint32(textParams.Address)
+    packetPtr[15] = uint32(textParams.Count)
+    packetPtr[16] = uint32(commands.Address)
+    packetPtr[17] = uint32(commands.Count)
+    packetPtr[18] = uint32(atlasUploads.Address)
+    packetPtr[19] = uint32(atlasUploads.Count)
+    packetPtr[20] = uint32(strokes.Address)
+    packetPtr[21] = uint32(strokes.Count)
+    packetPtr[22] = uint32(imageUploads.Address)
+    packetPtr[23] = uint32(imageUploads.Count)
+    packetPtr[24] = uint32(passMetas.Address)
+    packetPtr[25] = uint32(passMetas.Count)
+    packetPtr[26] = uint32(effectData.Address)
+    packetPtr[27] = uint32(effectData.Count)
+    packetPtr[28] = uint32(effectParams.Address)
+    packetPtr[29] = uint32(effectParams.Count)
+    packetPtr[30] = uint32(effectMetas.Address)
+    packetPtr[31] = uint32(effectMetas.Count)
     hasPacket = true
   }
 
   public func Present() {
     if hasPacket {
-      BrowserInterop.Submit(handle, int32(nint(packet)))
+      BrowserInterop.Submit(handle, int32(packet.Address))
     }
     needsRender = false
     submitted = true
@@ -477,46 +491,29 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
   public func TakeCaptureResult() WindowReadbackResult? -> nil
 
   public func Dispose() {
-    NativeMemory.Free(packet)
-    packet = nil
-    NativeMemory.Free(primitives)
-    primitives = nil
-    NativeMemory.Free(transforms)
-    transforms = nil
-    NativeMemory.Free(orders)
-    orders = nil
-    NativeMemory.Free(passConsts)
-    passConsts = nil
-    NativeMemory.Free(scissors)
-    scissors = nil
-    NativeMemory.Free(paths)
-    paths = nil
-    NativeMemory.Free(strokes)
-    strokes = nil
-    NativeMemory.Free(textRecords)
-    textRecords = nil
-    NativeMemory.Free(textParams)
-    textParams = nil
-    NativeMemory.Free(commands)
-    commands = nil
-    NativeMemory.Free(atlasUploads)
-    atlasUploads = nil
-    NativeMemory.Free(imageUploads)
-    imageUploads = nil
-    NativeMemory.Free(passMetas)
-    passMetas = nil
-    NativeMemory.Free(effectData)
-    effectData = nil
-    NativeMemory.Free(effectParams)
-    effectParams = nil
-    NativeMemory.Free(effectMetas)
-    effectMetas = nil
+    packet.Dispose()
+    primitives.Dispose()
+    transforms.Dispose()
+    orders.Dispose()
+    passConsts.Dispose()
+    scissors.Dispose()
+    paths.Dispose()
+    strokes.Dispose()
+    textRecords.Dispose()
+    textParams.Dispose()
+    commands.Dispose()
+    atlasUploads.Dispose()
+    imageUploads.Dispose()
+    passMetas.Dispose()
+    effectData.Dispose()
+    effectParams.Dispose()
+    effectMetas.Dispose()
     effectPipelines.Clear()
     for index in 0 ... atlasPins.Length {
       if atlasPins[index].IsAllocated { atlasPins[index].Free() }
     }
     for entry in uploadedImages.Values {
-      if entry.Pin.IsAllocated { entry.Pin.Free() }
+      entry.Dispose()
     }
     uploadedImages.Clear()
     images.Clear()
@@ -526,8 +523,9 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
 
   private func AssemblePathWords(frame SceneFrame) {
     let words = if frame.PathWordCount > 0u { int32(frame.PathWordCount) } else { 4 }
-    pathWordCount = words
-    EnsurePathCapacity(words)
+    paths.Count = words
+    paths.Ensure(words, 64, 4)
+    let pathPtr = *uint32(paths.Address)
     if frame.PathWordCount > 0u {
       var cursor int32 = 0
       for index in 0 ... frame.PathCount {
@@ -539,40 +537,41 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
           throw InvalidOperationException("Browser path word offset mismatch")
         }
         fixed srcPtr *uint32 = encoding.Words {
-          Buffer.MemoryCopy(srcPtr, paths + cursor, int64(pathCapacity - cursor) * 4L, int64(count) * 4L)
+          Buffer.MemoryCopy(srcPtr, pathPtr + cursor, int64(paths.Capacity - cursor) * 4L, int64(count) * 4L)
         }
         cursor += count
       }
     } else {
-      paths[0] = 0u
-      paths[1] = 0u
-      paths[2] = 0u
-      paths[3] = 0u
+      pathPtr[0] = 0u
+      pathPtr[1] = 0u
+      pathPtr[2] = 0u
+      pathPtr[3] = 0u
     }
   }
 
   private func AssembleStrokeWords() {
     let built = strokeEncoder.FinishWords(uint64(Int32.MaxValue) * 4uL, out var words)
-    strokeWordCount = Math.Max(4, words)
-    EnsureStrokeCapacity(strokeWordCount)
+    strokes.Count = Math.Max(4, words)
+    strokes.Ensure(strokes.Count, 64, 4)
+    let strokePtr = *uint32(strokes.Address)
     if words > 0 {
       fixed srcPtr *uint32 = built {
-        Buffer.MemoryCopy(srcPtr, strokes, int64(strokeCapacity) * 4L, int64(words) * 4L)
+        Buffer.MemoryCopy(srcPtr, strokePtr, int64(strokes.Capacity) * 4L, int64(words) * 4L)
       }
     }
-    if words < strokeWordCount {
-      Span[uint32](strokes + words, strokeWordCount - words).Clear()
+    if words < strokes.Count {
+      Span[uint32](strokePtr + words, strokes.Count - words).Clear()
     }
   }
 
   private func CollectAtlasUploads() {
-    atlasCount = 0
-    if atlasCapacity < atlases.AtlasSlotCapacity {
-      atlasCapacity = Math.Max(atlases.AtlasSlotCapacity, 4)
-      Array.Resize(ref atlasPins, atlasCapacity)
-      NativeMemory.Free(atlasUploads)
-      atlasUploads = *int32(NativeMemory.Alloc(nuint(atlasCapacity * 16)))
+    atlasUploads.Count = 0
+    if atlasUploads.Capacity < atlases.AtlasSlotCapacity {
+      let nextCapacity = Math.Max(atlases.AtlasSlotCapacity, 4)
+      Array.Resize(ref atlasPins, nextCapacity)
+      atlasUploads.Reallocate(nextCapacity, 16)
     }
+    let atlasPtr = *int32(atlasUploads.Address)
     for index in 0 ... atlases.AtlasSlotCapacity {
       if !atlases.IsActive(index) { continue }
       let bytes = text.AtlasBytes(index, out var length)
@@ -581,11 +580,11 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
         if atlasPins[index].IsAllocated { atlasPins[index].Free() }
         atlasPins[index] = GCHandle.Alloc(bytes, GCHandleType.Pinned)
       }
-      atlasUploads[atlasCount * 4] = index
-      atlasUploads[atlasCount * 4 + 1] = int32(atlases.IdentityAt(index).Version)
-      atlasUploads[atlasCount * 4 + 2] = int32(atlasPins[index].AddrOfPinnedObject())
-      atlasUploads[atlasCount * 4 + 3] = length
-      atlasCount++
+      atlasPtr[atlasUploads.Count * 4] = index
+      atlasPtr[atlasUploads.Count * 4 + 1] = int32(atlases.IdentityAt(index).Version)
+      atlasPtr[atlasUploads.Count * 4 + 2] = int32(atlasPins[index].AddrOfPinnedObject())
+      atlasPtr[atlasUploads.Count * 4 + 3] = length
+      atlasUploads.Count++
     }
   }
 
@@ -599,27 +598,26 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     for index in 0 ... staleImageIds.Count {
       let id = staleImageIds[index]
       if uploadedImages.TryGetValue(id, out var entry) {
-        if entry.Pin.IsAllocated { entry.Pin.Free() }
+        entry.Dispose()
         freeImageSlots.Push(entry.Slot)
         uploadedImages.Remove(id)
       }
     }
-    imageUploadCount = 0
+    imageUploads.Count = 0
     if uploadedImages.Count == 0 { return }
-    if imageUploadCapacity < uploadedImages.Count {
-      imageUploadCapacity = Math.Max(uploadedImages.Count, 8)
-      NativeMemory.Free(imageUploads)
-      imageUploads = *int32(NativeMemory.Alloc(nuint(imageUploadCapacity * 24)))
+    if imageUploads.Capacity < uploadedImages.Count {
+      imageUploads.Reallocate(Math.Max(uploadedImages.Count, 8), 24)
     }
+    let imagePtr = *int32(imageUploads.Address)
     for entry in uploadedImages.Values {
-      let baseIndex = imageUploadCount * 6
-      imageUploads[baseIndex] = entry.Slot
-      imageUploads[baseIndex + 1] = entry.Stamp
-      imageUploads[baseIndex + 2] = entry.Width
-      imageUploads[baseIndex + 3] = entry.Height
-      imageUploads[baseIndex + 4] = int32(entry.Pin.AddrOfPinnedObject())
-      imageUploads[baseIndex + 5] = entry.Pixels.Length
-      imageUploadCount++
+      let baseIndex = imageUploads.Count * 6
+      imagePtr[baseIndex] = entry.Slot
+      imagePtr[baseIndex + 1] = entry.Stamp
+      imagePtr[baseIndex + 2] = entry.Width
+      imagePtr[baseIndex + 3] = entry.Height
+      imagePtr[baseIndex + 4] = int32(entry.Pin.AddrOfPinnedObject())
+      imagePtr[baseIndex + 5] = entry.Pixels.Length
+      imageUploads.Count++
     }
   }
 
@@ -641,7 +639,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
       let pixelCount = level.Width * level.Height
       let byteCount = pixelCount * 4
       if entry.Pixels.Length != byteCount {
-        if entry.Pin.IsAllocated { entry.Pin.Free() }
+        entry.Dispose()
         entry.Pixels = [byteCount]uint8
         entry.Pin = GCHandle.Alloc(entry.Pixels, GCHandleType.Pinned)
       }
@@ -829,7 +827,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     var push = SceneGpuPacking.PackGradient(bounds, rTL, rTR, rBR, rBL, p0, p1, p2, p3,
       frame, stopStart, stopCount, opacity, contentTransform, transformSlot, kind)
     push.transform0_w = BitConverter.UInt32BitsToSingle(ActiveScissorChainId(true))
-    let primarySlot = uint32(primitiveCount)
+    let primarySlot = uint32(primitives.Count)
     if stopCount > 4 {
       push.packedColorsExtra_w = primarySlot + 1u
     }
@@ -935,13 +933,14 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
         PipelineText
       }
       let atlasIndex = atlases.FindIndex(run.AtlasId)
-      let firstInstance = uint32(textRecordCount)
-      EnsureTextRecordCapacity(textRecordCount + run.InstanceCount)
+      let firstInstance = uint32(textRecords.Count)
+      textRecords.Ensure(textRecords.Count + run.InstanceCount, 32, 128)
+      let textPtr = *HbGpuTextInstanceRecord(textRecords.Address)
       for glyphIndex in run.FirstInstance ... (run.FirstInstance + run.InstanceCount) {
         var record = segment.Records[glyphIndex]
         record.glyphInput_z = resolvedClipChainId
-        textRecords[textRecordCount] = record
-        textRecordCount++
+        textPtr[textRecords.Count] = record
+        textRecords.Count++
       }
       let aux = (uint32(atlasIndex) & 0xFFFFu) | (textParamIndex << 16)
       AppendDraw(pipeline, firstInstance, uint32(run.InstanceCount), aux)
@@ -961,9 +960,9 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
       int32(activeExtent.Height)
     )
     if textParamMap.TryGetValue(key, out var existing) { return existing }
-    let index = uint32(textParamCount)
-    EnsureTextParamCapacity(textParamCount + 1)
-    let dst = *HbGpuTextFrameConstants(textParams + textParamCount * UniformStride)
+    let index = uint32(textParams.Count)
+    textParams.Ensure(textParams.Count + 1, 8, UniformStride)
+    let dst = *HbGpuTextFrameConstants(*uint8(textParams.Address) + textParams.Count * UniformStride)
     dst[0] = HbGpuTextFrameConstants{
       viewport_x: float32(activeExtent.Width),
       viewport_y: float32(activeExtent.Height),
@@ -975,7 +974,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
       origin_w: -scrollPixelY,
       scissor_x: rectScissor,
     }
-    textParamCount++
+    textParams.Count++
     textParamMap[key] = index
     return index
   }
@@ -1179,20 +1178,17 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
   private func AssembleEffectDataBytes(frame SceneFrame) {
     let byteCount = frame.ShaderEffectDataByteCount
     let padded = Math.Max(16, (byteCount + 3) & ~3)
-    if padded > effectDataCapacity {
-      let next = Math.Max(padded, Math.Max(64, effectDataCapacity * 2))
-      effectData = *uint8(NativeMemory.Realloc(effectData, nuint(next)))
-      effectDataCapacity = next
-    }
+    effectData.Ensure(padded, 64, 1)
+    let effectDataPtr = *uint8(effectData.Address)
     if byteCount > 0 {
       fixed srcPtr *uint8 = frame.ShaderEffectDataBytes {
-        Buffer.MemoryCopy(srcPtr, effectData, int64(effectDataCapacity), int64(byteCount))
+        Buffer.MemoryCopy(srcPtr, effectDataPtr, int64(effectData.Capacity), int64(byteCount))
       }
     }
     if padded > byteCount {
-      Span[uint8](effectData + byteCount, padded - byteCount).Clear()
+      Span[uint8](effectDataPtr + byteCount, padded - byteCount).Clear()
     }
-    effectDataByteCount = padded
+    effectData.Count = padded
   }
 
   private func ResolveEffectPipeline(program ShaderProgram) int32 {
@@ -1208,36 +1204,29 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
   }
 
   private func AppendEffectParams(effect ShaderEffectRecord) int32 {
-    if effectParamCount >= effectParamCapacity {
-      let next = Math.Max(effectParamCount + 1, Math.Max(8, effectParamCapacity * 2))
-      effectParams = *uint8(NativeMemory.Realloc(effectParams, nuint(next * UniformStride)))
-      effectParamCapacity = next
-    }
-    let index = effectParamCount
-    let dst = *VulkanShaderEffectPushConstants(effectParams + index * UniformStride)
+    effectParams.Ensure(effectParams.Count + 1, 8, UniformStride)
+    let index = effectParams.Count
+    let dst = *VulkanShaderEffectPushConstants(*uint8(effectParams.Address) + index * UniformStride)
     dst[0] = VulkanShaderEffectPushConstants{
       Parameter0: effect.Parameter0, Parameter1: effect.Parameter1,
       Parameter2: effect.Parameter2, Parameter3: effect.Parameter3,
       Parameter4: effect.Parameter4, Parameter5: effect.Parameter5,
       Parameter6: effect.Parameter6, Parameter7: effect.Parameter7,
     }
-    effectParamCount++
+    effectParams.Count++
     return index
   }
 
   private func AppendEffectMeta(pipelineId int32, sourceSlot int32, backdropSlot int32, paramIndex int32) uint32 {
-    if effectMetaCount >= effectMetaCapacity {
-      let next = Math.Max(effectMetaCount + 1, Math.Max(16, effectMetaCapacity * 2))
-      effectMetas = *int32(NativeMemory.Realloc(effectMetas, nuint(next * 16)))
-      effectMetaCapacity = next
-    }
-    let index = uint32(effectMetaCount)
-    let baseIndex = effectMetaCount * 4
-    effectMetas[baseIndex] = pipelineId
-    effectMetas[baseIndex + 1] = sourceSlot
-    effectMetas[baseIndex + 2] = backdropSlot
-    effectMetas[baseIndex + 3] = paramIndex
-    effectMetaCount++
+    effectMetas.Ensure(effectMetas.Count + 1, 16, 16)
+    let index = uint32(effectMetas.Count)
+    let baseIndex = effectMetas.Count * 4
+    let metaPtr = *int32(effectMetas.Address)
+    metaPtr[baseIndex] = pipelineId
+    metaPtr[baseIndex + 1] = sourceSlot
+    metaPtr[baseIndex + 2] = backdropSlot
+    metaPtr[baseIndex + 3] = paramIndex
+    effectMetas.Count++
     return index
   }
 
@@ -1319,7 +1308,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     let srcSlot = generator ? -1 : targetSlot
     let bgSlot = generator ? -1 : (backdropSlot >= 0 ? backdropSlot : targetSlot)
     let metaIndex = AppendEffectMeta(pipelineId, srcSlot, bgSlot, paramIndex)
-    let primSlot = uint32(primitiveCount)
+    let primSlot = uint32(primitives.Count)
     AppendPrimitiveRecord(ref primitive)
     AppendCommand(CmdShaderEffect, primSlot, metaIndex, 0u)
   }
@@ -1341,41 +1330,49 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
 
     let scratchTarget = AcquireLayerPoolSlot(int32(value.ExtentWidth), int32(value.ExtentHeight), true)
     var scratchBackdrop = -1
-    if program.ReplacesBackdrop {
-      scratchBackdrop = AcquireLayerPoolSlot(int32(value.ExtentWidth), int32(value.ExtentHeight), true)
-      EmitBackdropCopy(value, scratchBackdrop)
-    }
+    try {
+      if program.ReplacesBackdrop {
+        scratchBackdrop = AcquireLayerPoolSlot(int32(value.ExtentWidth), int32(value.ExtentHeight), true)
+        EmitBackdropCopy(value, scratchBackdrop)
+      }
 
-    let scratchMeta = AppendPassMeta(int32(value.ExtentWidth), int32(value.ExtentHeight), 0, 0, 0, 0, 0, 0)
-    AppendCommand(CmdBeginTarget, uint32(scratchTarget), 0u, scratchMeta)
-    currentTargetSlot = uint32(scratchTarget)
-    currentOriginX = value.OriginX
-    currentOriginY = value.OriginY
-    activeExtent = SceneExtent2D{ Width: value.ExtentWidth, Height: value.ExtentHeight }
-    forceZeroScissor = true
-    EmitShaderEffect(value, targetSlot, backdropSlot, effect, reference, generator)
+      let scratchMeta = AppendPassMeta(int32(value.ExtentWidth), int32(value.ExtentHeight), 0, 0, 0, 0, 0, 0)
+      AppendCommand(CmdBeginTarget, uint32(scratchTarget), 0u, scratchMeta)
+      currentTargetSlot = uint32(scratchTarget)
+      currentOriginX = value.OriginX
+      currentOriginY = value.OriginY
+      activeExtent = SceneExtent2D{ Width: value.ExtentWidth, Height: value.ExtentHeight }
+      forceZeroScissor = true
+      EmitShaderEffect(value, targetSlot, backdropSlot, effect, reference, generator)
 
-    currentTargetSlot = savedTargetSlot
-    currentOriginX = savedOriginX
-    currentOriginY = savedOriginY
-    activeExtent = savedExtent
-    forceZeroScissor = savedForceZero
+      currentTargetSlot = savedTargetSlot
+      currentOriginX = savedOriginX
+      currentOriginY = savedOriginY
+      activeExtent = savedExtent
+      forceZeroScissor = savedForceZero
 
-    let parentMeta = AppendPassMeta(int32(activeExtent.Width), int32(activeExtent.Height), 0, 0, 0, 0, 0, 0)
-    AppendCommand(CmdBeginTarget, currentTargetSlot, 1u, parentMeta)
+      let parentMeta = AppendPassMeta(int32(activeExtent.Width), int32(activeExtent.Height), 0, 0, 0, 0, 0, 0)
+      AppendCommand(CmdBeginTarget, currentTargetSlot, 1u, parentMeta)
 
-    var composite = value
-    composite.Opacity = value.Opacity <= 0.0F ? 0.0F : 1.0F
-    composite.BlendMode = 0u
-    if program.ReplacesBackdrop {
-      composite.Flags |= uint32(LayerRecordFlags.PreservesBackdrop)
-      EmitBlendLayer(composite, scratchTarget, scratchBackdrop, true)
-    } else {
-      EmitSampledLayer(composite, scratchTarget)
-    }
-    ReleaseLayerPoolSlot(scratchTarget)
-    if scratchBackdrop >= 0 {
-      ReleaseLayerPoolSlot(scratchBackdrop)
+      var composite = value
+      composite.Opacity = value.Opacity <= 0.0F ? 0.0F : 1.0F
+      composite.BlendMode = 0u
+      if program.ReplacesBackdrop {
+        composite.Flags |= uint32(LayerRecordFlags.PreservesBackdrop)
+        EmitBlendLayer(composite, scratchTarget, scratchBackdrop, true)
+      } else {
+        EmitSampledLayer(composite, scratchTarget)
+      }
+    } finally {
+      currentTargetSlot = savedTargetSlot
+      currentOriginX = savedOriginX
+      currentOriginY = savedOriginY
+      activeExtent = savedExtent
+      forceZeroScissor = savedForceZero
+      ReleaseLayerPoolSlot(scratchTarget)
+      if scratchBackdrop >= 0 {
+        ReleaseLayerPoolSlot(scratchBackdrop)
+      }
     }
   }
 
@@ -1583,7 +1580,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
       out push.stopPositions_z, out push.stopPositions_w, out push.packedColors_z, out push.packedColors_w)
     push.packedColorsExtra_z = preservesBackdrop ? 1u : 0u
     push.packedColorsExtra_w = value.BlendMode
-    let slot = uint32(primitiveCount)
+    let slot = uint32(primitives.Count)
     AppendPrimitiveRecord(ref push)
     AppendCommand(preservesBackdrop ? PipelineBlendReplace : PipelineBlend, slot, uint32(targetSlot), uint32(backdropSlot))
   }
@@ -1593,7 +1590,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
 
   private func EmitBatchedRecord(pipeline uint32, ref record VulkanPrimitiveGpuRecord, sampledKey uint32) {
     record.transform0_w = BitConverter.UInt32BitsToSingle(ActiveScissorChainId(true))
-    let slot = uint32(primitiveCount)
+    let slot = uint32(primitives.Count)
     AppendPrimitiveRecord(ref record)
     let orderIndex = AppendOrder(slot)
     AppendDraw(pipeline, orderIndex, 1u, PackBatchedAux(sampledKey))
@@ -1680,7 +1677,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
       if scrollSlotMap.TryGetValue(key, out var existing) {
         slot = existing
       } else {
-        slot = uint32(transformCount)
+        slot = uint32(transforms.Count)
         AppendTransform(VulkanTransformGpuRecord{
           row0_x: 1.0F, row0_y: 0.0F, row0_z: -scroll.X, row0_w: scroll.X,
           row1_x: 0.0F, row1_y: 1.0F, row1_z: -scroll.Y, row1_w: scroll.Y,
@@ -1757,47 +1754,34 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     uint32((int32(first) & 1023) | ((int32(second) & 1023) << 10) | ((int32(third) & 1023) << 20))
 
   private func AppendPrimitiveRecord(ref record VulkanPrimitiveGpuRecord) {
-    if primitiveCount >= primitiveCapacity {
-      let next = Math.Max(primitiveCount + 1, Math.Max(32, primitiveCapacity * 2))
-      primitives = *VulkanPrimitiveGpuRecord(NativeMemory.Realloc(primitives, nuint(next * 128)))
-      primitiveCapacity = next
-    }
-    primitives[primitiveCount] = record
-    primitiveCount++
+    primitives.Ensure(primitives.Count + 1, 32, 128)
+    let ptr = *VulkanPrimitiveGpuRecord(primitives.Address)
+    ptr[primitives.Count] = record
+    primitives.Count++
   }
 
   private func AppendTransform(record VulkanTransformGpuRecord) {
-    if transformCount >= transformCapacity {
-      let next = Math.Max(transformCount + 1, Math.Max(16, transformCapacity * 2))
-      transforms = *VulkanTransformGpuRecord(NativeMemory.Realloc(transforms, nuint(next * 32)))
-      transformCapacity = next
-    }
-    transforms[transformCount] = record
-    transformCount++
+    transforms.Ensure(transforms.Count + 1, 16, 32)
+    let ptr = *VulkanTransformGpuRecord(transforms.Address)
+    ptr[transforms.Count] = record
+    transforms.Count++
   }
 
   private func AppendOrder(primitiveSlot uint32) uint32 {
-    if orderCount >= orderCapacity {
-      let next = Math.Max(orderCount + 1, Math.Max(32, orderCapacity * 2))
-      orders = *uint32(NativeMemory.Realloc(orders, nuint(next * 4)))
-      orderCapacity = next
-    }
-    let idx = uint32(orderCount)
-    orders[orderCount] = primitiveSlot
-    orderCount++
+    orders.Ensure(orders.Count + 1, 32, 4)
+    let idx = uint32(orders.Count)
+    let ptr = *uint32(orders.Address)
+    ptr[orders.Count] = primitiveSlot
+    orders.Count++
     return idx
   }
 
   private func AppendPassConstants(constants BatchedPrimitivePassConstants) uint32 {
-    if passConstCount >= passConstCapacity {
-      let next = Math.Max(passConstCount + 1, Math.Max(8, passConstCapacity * 2))
-      passConsts = *uint8(NativeMemory.Realloc(passConsts, nuint(next * UniformStride)))
-      passConstCapacity = next
-    }
-    let idx = uint32(passConstCount)
-    let dst = *BatchedPrimitivePassConstants(passConsts + passConstCount * UniformStride)
+    passConsts.Ensure(passConsts.Count + 1, 8, UniformStride)
+    let idx = uint32(passConsts.Count)
+    let dst = *BatchedPrimitivePassConstants(*uint8(passConsts.Address) + passConsts.Count * UniformStride)
     dst[0] = constants
-    passConstCount++
+    passConsts.Count++
     return idx
   }
 
@@ -1805,132 +1789,60 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     m0 int32, m1 int32, m2 int32, m3 int32,
     m4 int32, m5 int32, m6 int32, m7 int32
   ) uint32 {
-    if passMetaCount >= passMetaCapacity {
-      let next = Math.Max(passMetaCount + 1, Math.Max(16, passMetaCapacity * 2))
-      passMetas = *int32(NativeMemory.Realloc(passMetas, nuint(next * 32)))
-      passMetaCapacity = next
-    }
-    let idx = uint32(passMetaCount)
-    let baseIndex = passMetaCount * 8
-    passMetas[baseIndex] = m0
-    passMetas[baseIndex + 1] = m1
-    passMetas[baseIndex + 2] = m2
-    passMetas[baseIndex + 3] = m3
-    passMetas[baseIndex + 4] = m4
-    passMetas[baseIndex + 5] = m5
-    passMetas[baseIndex + 6] = m6
-    passMetas[baseIndex + 7] = m7
-    passMetaCount++
+    passMetas.Ensure(passMetas.Count + 1, 16, 32)
+    let idx = uint32(passMetas.Count)
+    let baseIndex = passMetas.Count * 8
+    let ptr = *int32(passMetas.Address)
+    ptr[baseIndex] = m0
+    ptr[baseIndex + 1] = m1
+    ptr[baseIndex + 2] = m2
+    ptr[baseIndex + 3] = m3
+    ptr[baseIndex + 4] = m4
+    ptr[baseIndex + 5] = m5
+    ptr[baseIndex + 6] = m6
+    ptr[baseIndex + 7] = m7
+    passMetas.Count++
     return idx
   }
 
   private func AppendCommand(op uint32, a uint32, b uint32, c uint32) {
-    if commandCount >= commandCapacity {
-      let next = Math.Max(commandCount + 1, Math.Max(32, commandCapacity * 2))
-      commands = *uint32(NativeMemory.Realloc(commands, nuint(next * 16)))
-      commandCapacity = next
-    }
-    let baseIndex = commandCount * 4
-    commands[baseIndex] = op
-    commands[baseIndex + 1] = a
-    commands[baseIndex + 2] = b
-    commands[baseIndex + 3] = c
-    commandCount++
+    commands.Ensure(commands.Count + 1, 32, 16)
+    let baseIndex = commands.Count * 4
+    let ptr = *uint32(commands.Address)
+    ptr[baseIndex] = op
+    ptr[baseIndex + 1] = a
+    ptr[baseIndex + 2] = b
+    ptr[baseIndex + 3] = c
+    commands.Count++
   }
 
   private func AppendDraw(pipeline uint32, first uint32, count uint32, aux uint32) {
     if count == 0u { return }
-    if commandCount > 0 {
-      let baseIndex = (commandCount - 1) * 4
-      if commands[baseIndex] == pipeline
-        && commands[baseIndex + 3] == aux
-        && commands[baseIndex + 1] + commands[baseIndex + 2] == first {
-        commands[baseIndex + 2] += count
+    if commands.Count > 0 {
+      let byteOffset = (commands.Count - 1) * 16
+      let prevPipeline = uint32(Marshal.ReadInt32(commands.Address, byteOffset))
+      let prevAux = uint32(Marshal.ReadInt32(commands.Address, byteOffset + 12))
+      let prevFirst = uint32(Marshal.ReadInt32(commands.Address, byteOffset + 4))
+      let prevCount = uint32(Marshal.ReadInt32(commands.Address, byteOffset + 8))
+      if prevPipeline == pipeline && prevAux == aux && prevFirst + prevCount == first {
+        Marshal.WriteInt32(commands.Address, byteOffset + 8, int32(prevCount + count))
         return
       }
     }
     AppendCommand(pipeline, first, count, aux)
   }
 
-  private func EnsureScissorCapacity(words int32) {
-    if words <= scissorCapacity { return }
-    let next = Math.Max(words, Math.Max(64, scissorCapacity * 2))
-    scissors = *uint32(NativeMemory.Realloc(scissors, nuint(next * 4)))
-    scissorCapacity = next
-  }
-
-  private func EnsurePathCapacity(words int32) {
-    if words <= pathCapacity { return }
-    let next = Math.Max(words, Math.Max(64, pathCapacity * 2))
-    paths = *uint32(NativeMemory.Realloc(paths, nuint(next * 4)))
-    pathCapacity = next
-  }
-
-  private func EnsureStrokeCapacity(words int32) {
-    if words <= strokeCapacity { return }
-    let next = Math.Max(words, Math.Max(64, strokeCapacity * 2))
-    strokes = *uint32(NativeMemory.Realloc(strokes, nuint(next * 4)))
-    strokeCapacity = next
-  }
-
-  private func EnsureTextRecordCapacity(count int32) {
-    if count <= textRecordCapacity { return }
-    let next = Math.Max(count, Math.Max(32, textRecordCapacity * 2))
-    textRecords = *HbGpuTextInstanceRecord(NativeMemory.Realloc(textRecords, nuint(next * 128)))
-    textRecordCapacity = next
-  }
-
-  private func EnsureTextParamCapacity(count int32) {
-    if count <= textParamCapacity { return }
-    let next = Math.Max(count, Math.Max(8, textParamCapacity * 2))
-    textParams = *uint8(NativeMemory.Realloc(textParams, nuint(next * UniformStride)))
-    textParamCapacity = next
-  }
-
   private func EnsureMinimumBuffers() {
-    if primitives == nil {
-      primitives = *VulkanPrimitiveGpuRecord(NativeMemory.AllocZeroed(1u, 128u))
-      primitiveCapacity = 1
-    }
-    if orders == nil {
-      orders = *uint32(NativeMemory.AllocZeroed(4u, 4u))
-      orderCapacity = 4
-    }
-    if textRecords == nil {
-      textRecords = *HbGpuTextInstanceRecord(NativeMemory.AllocZeroed(1u, 128u))
-      textRecordCapacity = 1
-    }
-    if textParams == nil {
-      textParams = *uint8(NativeMemory.AllocZeroed(1u, nuint(UniformStride)))
-      textParamCapacity = 1
-    }
-    if commands == nil {
-      commands = *uint32(NativeMemory.AllocZeroed(4u, 4u))
-      commandCapacity = 1
-    }
-    if atlasUploads == nil {
-      atlasUploads = *int32(NativeMemory.AllocZeroed(4u, 4u))
-      atlasCapacity = 1
-    }
-    if imageUploads == nil {
-      imageUploads = *int32(NativeMemory.AllocZeroed(6u, 4u))
-      imageUploadCapacity = 1
-    }
-    if passMetas == nil {
-      passMetas = *int32(NativeMemory.AllocZeroed(8u, 4u))
-      passMetaCapacity = 1
-    }
-    if effectData == nil {
-      effectData = *uint8(NativeMemory.AllocZeroed(16u, 1u))
-      effectDataCapacity = 16
-    }
-    if effectParams == nil {
-      effectParams = *uint8(NativeMemory.AllocZeroed(1u, nuint(UniformStride)))
-      effectParamCapacity = 1
-    }
-    if effectMetas == nil {
-      effectMetas = *int32(NativeMemory.AllocZeroed(4u, 4u))
-      effectMetaCapacity = 1
-    }
+    primitives.EnsureMinimum(1, 128)
+    orders.EnsureMinimum(4, 4)
+    textRecords.EnsureMinimum(1, 128)
+    textParams.EnsureMinimum(1, UniformStride)
+    commands.EnsureMinimum(1, 16)
+    atlasUploads.EnsureMinimum(1, 16)
+    imageUploads.EnsureMinimum(1, 24)
+    passMetas.EnsureMinimum(1, 32)
+    effectData.EnsureMinimum(16, 1)
+    effectParams.EnsureMinimum(1, UniformStride)
+    effectMetas.EnsureMinimum(1, 16)
   }
 }

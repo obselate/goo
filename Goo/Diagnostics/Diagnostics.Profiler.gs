@@ -24,7 +24,7 @@ internal partial class DiagnosticPipeHost {
         let requested = profileInteger(payload, "bufferBytes", int64(FrameRecorder.DefaultBufferBytes))
         let bufferBytes = int32(Math.Clamp(requested, 65536L, int64(FrameRecorder.DefaultBufferBytes)))
         let allocationSeconds = profileInteger(payload, "allocationSeconds", 0L)
-        lock client {
+        lock client.RecorderGate {
             if client.IsClosed {
                 throw ObjectDisposedException("DiagnosticPipeClient")
             }
@@ -49,64 +49,75 @@ internal partial class DiagnosticPipeHost {
             device.Ticks = System.Diagnostics.Stopwatch.GetTimestamp() - current.Origin
             current.Publish(device)
             Window.ProfileWindows(current, endpoint.WindowId)
-            let result = StringBuilder()
-            result
-                .Append("{\"command\":\"profiler.start\",\"state\":\"Recording\",\"traceId\":")
-                .Append(quote(current.TraceId))
-                .Append(",\"schemaVersion\":1,\"pid\":")
-                .Append(endpoint.ProcessId)
-                .Append(",\"sessionId\":")
-                .Append(quote(endpoint.SessionId))
-                .Append(",\"windowId\":")
-                .Append(quote(endpoint.WindowId))
-                .Append(",\"originTicks\":")
-                .Append(quote(current.Origin.ToString(CultureInfo.InvariantCulture)))
-                .Append(",\"frequency\":")
-                .Append(quote(System.Diagnostics.Stopwatch.Frequency.ToString(CultureInfo.InvariantCulture)))
-                .Append(",\"startedUtc\":")
-                .Append(quote(current.StartedUtc))
-                .Append(",\"categories\":[\"frames\",\"cpu\",\"queue\",\"gpu\",\"memory\",\"resources\"],\"samplingIntervals\":{\"managedMs\":100,\"processMs\":500,\"driverMs\":500},\"bufferBytes\":")
-                .Append(current.BufferBytes)
-                .Append(",\"maxBatchBytes\":")
-                .Append(FrameRecorder.MaxBatchBytes)
-                .Append(",\"devices\":[{\"id\":")
-                .Append(traceId(device.Context.DeviceId))
-                .Append(",\"generation\":")
-                .Append(traceId(device.Context.DeviceGeneration))
-                .Append(",\"name\":")
-                .Append(traceText(device.Name, 128))
-                .Append(",\"source\":")
-                .Append(traceText(device.Source, 64))
-                .Append(",\"validity\":")
-                .Append(traceText(device.Validity, 32))
-                .Append("}]")
-                .Append(",\"gpuTiming\":\"per-submission-elapsed\",\"baseline\":[]")
-                .Append(
-                ",\"phaseSemantics\":{\"Paint\":\"entire target.Render\",\"Diff\":\"derived, not a duration\",\"Frame\":\"pump work excluding native wait\",\"allocatedBytes\":\"current-thread traffic, nested totals overlap\",\"gcPauseTicks\":\"process-wide pause delta in 100ns units, frames >= 2ms marked\",\"gcExclusive\":\"elapsed minus bounded process pause, nested scopes overlap\",\"CapWait\":\"native event wait while a capped window awaits its next frame\",\"allocationSamples\":\"opt-in 2-60s GCAllocationTick_V4 samples, at most 500 types\"}"
-            )
-                .Append(
-                ",\"frameResults\":{\"-1\":\"failed\",\"0\":\"skipped\",\"1\":\"rendered\",\"2\":\"deferred\"},\"phaseNames\":["
-            )
-            for i in 0 ... int32(FrameProfileStage.Count) {
-                if i > 0 {
-                    result.Append(",")
+            return DiagnosticJson.Write((w Utf8JsonWriter) -> {
+                w.WriteStartObject()
+                w.WriteString("command", "profiler.start")
+                w.WriteString("state", "Recording")
+                w.WriteString("traceId", current.TraceId)
+                w.WriteNumber("schemaVersion", 1)
+                w.WriteNumber("pid", endpoint.ProcessId)
+                w.WriteString("sessionId", endpoint.SessionId)
+                w.WriteString("windowId", endpoint.WindowId)
+                w.WriteString("originTicks", current.Origin.ToString(CultureInfo.InvariantCulture))
+                w.WriteString("frequency", System.Diagnostics.Stopwatch.Frequency.ToString(CultureInfo.InvariantCulture))
+                w.WriteString("startedUtc", current.StartedUtc)
+                w.WriteStartArray("categories")
+                for category in []string{"frames", "cpu", "queue", "gpu", "memory", "resources"} {
+                    w.WriteStringValue(category)
                 }
-                result.Append(quote(FrameProfileStage(i).ToString()))
-            }
-            result.Append("],\"ownerKinds\":[")
-            let ownerKinds = Enum.GetNames[VulkanMemoryOwnerKind]()
-            for i in 0 ... ownerKinds.Length {
-                if i > 0 { result.Append(",") }
-                result.Append(quote(ownerKinds[i]))
-            }
-            result.Append("],\"resourceKinds\":[")
-            let resourceKinds = Enum.GetNames[FrameResourceKind]()
-            for i in 0 ... resourceKinds.Length {
-                if i > 0 { result.Append(",") }
-                result.Append(quote(resourceKinds[i]))
-            }
-            result.Append("]}")
-            return result.ToString()
+                w.WriteEndArray()
+                w.WriteStartObject("samplingIntervals")
+                w.WriteNumber("managedMs", 100)
+                w.WriteNumber("processMs", 500)
+                w.WriteNumber("driverMs", 500)
+                w.WriteEndObject()
+                w.WriteNumber("bufferBytes", current.BufferBytes)
+                w.WriteNumber("maxBatchBytes", FrameRecorder.MaxBatchBytes)
+                w.WriteStartArray("devices")
+                w.WriteStartObject()
+                writeTraceId(w, "id", device.Context.DeviceId)
+                writeTraceId(w, "generation", device.Context.DeviceGeneration)
+                writeTraceText(w, "name", device.Name, 128)
+                writeTraceText(w, "source", device.Source, 64)
+                writeTraceText(w, "validity", device.Validity, 32)
+                w.WriteEndObject()
+                w.WriteEndArray()
+                w.WriteString("gpuTiming", "per-submission-elapsed")
+                w.WriteStartArray("baseline")
+                w.WriteEndArray()
+                w.WriteStartObject("phaseSemantics")
+                w.WriteString("Paint", "entire target.Render")
+                w.WriteString("Diff", "derived, not a duration")
+                w.WriteString("Frame", "pump work excluding native wait")
+                w.WriteString("allocatedBytes", "current-thread traffic, nested totals overlap")
+                w.WriteString("gcPauseTicks", "process-wide pause delta in 100ns units, frames >= 2ms marked")
+                w.WriteString("gcExclusive", "elapsed minus bounded process pause, nested scopes overlap")
+                w.WriteString("CapWait", "native event wait while a capped window awaits its next frame")
+                w.WriteString("allocationSamples", "opt-in 2-60s GCAllocationTick_V4 samples, at most 500 types")
+                w.WriteEndObject()
+                w.WriteStartObject("frameResults")
+                w.WriteString("-1", "failed")
+                w.WriteString("0", "skipped")
+                w.WriteString("1", "rendered")
+                w.WriteString("2", "deferred")
+                w.WriteEndObject()
+                w.WriteStartArray("phaseNames")
+                for i in 0 ... int32(FrameProfileStage.Count) {
+                    w.WriteStringValue(FrameProfileStage(i).ToString())
+                }
+                w.WriteEndArray()
+                w.WriteStartArray("ownerKinds")
+                for name in Enum.GetNames[VulkanMemoryOwnerKind]() {
+                    w.WriteStringValue(name)
+                }
+                w.WriteEndArray()
+                w.WriteStartArray("resourceKinds")
+                for name in Enum.GetNames[FrameResourceKind]() {
+                    w.WriteStringValue(name)
+                }
+                w.WriteEndArray()
+                w.WriteEndObject()
+            })
         }
     }
 
@@ -124,8 +135,15 @@ internal partial class DiagnosticPipeHost {
         let current = requireProfile(client, payload)
         if Object.ReferenceEquals(FrameRecorder.Current, current) { session.SampleProfile(current, force: true) }
         current.Stop(false)
-        return "{\"command\":\"profiler.stop\",\"traceId\":" + quote(current.TraceId)
-        + ",\"state\":\"Stopping\",\"partial\":false,\"more\":true}"
+        return DiagnosticJson.Write((w Utf8JsonWriter) -> {
+            w.WriteStartObject()
+            w.WriteString("command", "profiler.stop")
+            w.WriteString("traceId", current.TraceId)
+            w.WriteString("state", "Stopping")
+            w.WriteBoolean("partial", false)
+            w.WriteBoolean("more", true)
+            w.WriteEndObject()
+        })
     }
 
     private func readProfile(client DiagnosticPipeClient, payload JsonElement) string {
@@ -146,192 +164,107 @@ internal partial class DiagnosticPipeHost {
             out var state,
             out var dropped
         )
-        let result = StringBuilder()
-        result
-            .Append("{\"command\":\"profiler.read\",\"traceId\":")
-            .Append(quote(current.TraceId))
-            .Append(",\"firstSeq\":")
-            .Append(
-            quote(
-                (
-                    if values.Length == 0 {
-                        nextSeq
-                    } else {
-                        values[0].Seq
-                    }
-                ).ToString(CultureInfo.InvariantCulture)
-            )
-        )
-            .Append(",\"nextSeq\":")
-            .Append(quote(nextSeq.ToString(CultureInfo.InvariantCulture)))
-            .Append(",\"more\":")
-            .Append(boolText(more))
-            .Append(",\"state\":")
-            .Append(
-            quote(
-                if state == "Partial" {
-                    "Complete"
-                } else {
-                    state
-                }
-            )
-        )
-            .Append(",\"partial\":")
-            .Append(boolText(state == "Partial"))
-            .Append(",\"dropped\":")
-            .Append(dropped)
-            .Append(",\"pollDelayMs\":")
-            .Append(
-            if more {
-                0
-            } else {
-                100
+        let firstSeq = if values.Length == 0 { nextSeq } else { values[0].Seq }
+        let wireState = if state == "Partial" { "Complete" } else { state }
+        let isPartial = state == "Partial"
+        let pollDelay = if more { 0 } else { 100 }
+        return DiagnosticJson.Write((w Utf8JsonWriter) -> {
+            w.WriteStartObject()
+            w.WriteString("command", "profiler.read")
+            w.WriteString("traceId", current.TraceId)
+            w.WriteString("firstSeq", firstSeq.ToString(CultureInfo.InvariantCulture))
+            w.WriteString("nextSeq", nextSeq.ToString(CultureInfo.InvariantCulture))
+            w.WriteBoolean("more", more)
+            w.WriteString("state", wireState)
+            w.WriteBoolean("partial", isPartial)
+            w.WriteNumber("dropped", dropped)
+            w.WriteNumber("pollDelayMs", pollDelay)
+            w.WriteStartArray("records")
+            for i in 0 ... values.Length {
+                writeTraceRecord(w, values[i])
             }
-        )
-            .Append(",\"records\":[")
-        for i in 0 ... values.Length {
-            if i > 0 {
-                result.Append(",")
-            }
-            appendTraceRecord(result, values[i])
-        }
-        result.Append("]}")
-        return result.ToString()
+            w.WriteEndArray()
+            w.WriteEndObject()
+        })
     }
 
-    private func traceText(value string?, maxLength int32) string {
+    private func writeTraceText(w Utf8JsonWriter, name string, value string?, maxLength int32) {
         guard let actual = value else {
-            return "null"
+            w.WriteNull(name)
+            return
         }
-        return quote(
-            if actual.Length > maxLength {
-                actual.Substring(0, maxLength)
-            } else {
-                actual
-            }
-        )
+        w.WriteString(name, if actual.Length > maxLength { actual.Substring(0, maxLength) } else { actual })
     }
 
-    private func traceId(value uint64) string -> if value == 0uL {
-        "null"
-    } else {
-        quote(value.ToString(CultureInfo.InvariantCulture))
-    }
-
-    private func optional(value uint32?) string {
-        guard let actual = value else {
-            return "null"
+    private func writeTraceId(w Utf8JsonWriter, name string, value uint64) {
+        if value == 0uL {
+            w.WriteNull(name)
+        } else {
+            w.WriteString(name, value.ToString(CultureInfo.InvariantCulture))
         }
-        return actual.ToString(CultureInfo.InvariantCulture)
     }
 
-    private func optional(value uint64?) string {
-        guard let actual = value else {
-            return "null"
-        }
-        return actual.ToString(CultureInfo.InvariantCulture)
+    private func writeOptionalUInt32(w Utf8JsonWriter, name string, value uint32?) {
+        if let actual = value { w.WriteNumber(name, actual) } else { w.WriteNull(name) }
     }
 
-    private func appendTraceRecord(b StringBuilder, r FrameTraceRecord) {
+    private func writeOptionalUInt64(w Utf8JsonWriter, name string, value uint64?) {
+        if let actual = value { w.WriteNumber(name, actual) } else { w.WriteNull(name) }
+    }
+
+    private func writeTraceRecord(w Utf8JsonWriter, r FrameTraceRecord) {
         let c = r.Context
-        b
-            .Append("{\"seq\":")
-            .Append(quote(r.Seq.ToString(CultureInfo.InvariantCulture)))
-            .Append(",\"kind\":")
-            .Append(quote(r.Kind.ToString().ToLowerInvariant()))
-            .Append(",\"ticks\":")
-            .Append(quote(r.Ticks.ToString(CultureInfo.InvariantCulture)))
-            .Append(",\"endTicks\":")
-            .Append(
-            if r.Kind == FrameTraceKind.Duration {
-                quote(r.EndTicks.ToString(CultureInfo.InvariantCulture))
-            } else {
-                "null"
-            }
-        )
-            .Append(",\"threadId\":")
-            .Append(optional(r.ThreadId))
-            .Append(",\"windowId\":")
-            .Append(traceText(c.WindowId, 64))
-            .Append(",\"pumpId\":")
-            .Append(traceId(c.PumpId))
-            .Append(",\"frameId\":")
-            .Append(traceId(c.FrameId))
-            .Append(",\"submissionId\":")
-            .Append(traceId(c.SubmissionId))
-            .Append(",\"sceneVersion\":")
-            .Append(traceId(c.SceneVersion))
-            .Append(",\"generation\":")
-            .Append(traceId(c.Generation))
-            .Append(",\"imageIndex\":")
-            .Append(optional(c.ImageIndex))
-            .Append(",\"eventId\":")
-            .Append(quote(r.EventId.ToString(CultureInfo.InvariantCulture)))
-            .Append(",\"deviceId\":")
-            .Append(traceId(c.DeviceId))
-            .Append(",\"deviceGeneration\":")
-            .Append(traceId(c.DeviceGeneration))
-            .Append(",\"category\":")
-            .Append(quote(r.Category.ToString(CultureInfo.InvariantCulture)))
-            .Append(",\"resourceId\":")
-            .Append(traceId(r.ResourceId))
-            .Append(",\"parentId\":")
-            .Append(traceId(r.ParentId))
-            .Append(",\"resourceGeneration\":")
-            .Append(traceId(r.ResourceGeneration))
-            .Append(",\"resourceKind\":")
-            .Append(optional(r.ResourceKind))
-            .Append(",\"ownerKind\":")
-            .Append(optional(r.OwnerKind))
-            .Append(",\"result\":")
-            .Append(r.Result)
-            .Append(",\"allocatedBytes\":")
-            .Append(optional(r.AllocatedBytes))
-            .Append(",\"gcPauseTicks\":")
-            .Append(optional(r.GcPauseTicks))
-            .Append(",\"value0\":")
-            .Append(optional(r.Value0))
-            .Append(",\"value1\":")
-            .Append(optional(r.Value1))
-            .Append(",\"gpuElapsedNs\":")
-            .Append(optional(r.GpuElapsedNs))
-            .Append(",\"payloadBytes\":")
-            .Append(optional(r.PayloadBytes))
-            .Append(",\"requirementBytes\":")
-            .Append(optional(r.RequirementBytes))
-            .Append(",\"placementBytes\":")
-            .Append(optional(r.PlacementBytes))
-            .Append(",\"blockBytes\":")
-            .Append(optional(r.BlockBytes))
-            .Append(",\"x\":")
-            .Append(optional(r.X))
-            .Append(",\"y\":")
-            .Append(optional(r.Y))
-            .Append(",\"width\":")
-            .Append(optional(r.Width))
-            .Append(",\"height\":")
-            .Append(optional(r.Height))
-            .Append(",\"memoryType\":")
-            .Append(optional(r.MemoryType))
-            .Append(",\"heapIndex\":")
-            .Append(optional(r.HeapIndex))
-            .Append(",\"heapFlags\":")
-            .Append(optional(r.HeapFlags))
-            .Append(",\"dedicated\":")
-            .Append(optional(r.Dedicated))
-            .Append(",\"sampleTicks\":")
-            .Append(optional(r.SampleTicks))
-            .Append(",\"gcIndex\":")
-            .Append(optional(r.GcIndex))
-            .Append(",\"source\":")
-            .Append(traceText(r.Source, 64))
-            .Append(",\"validity\":")
-            .Append(traceText(r.Validity, 32))
-            .Append(",\"unit\":")
-            .Append(traceText(r.Unit, 16))
-            .Append(",\"name\":")
-            .Append(traceText(r.Name, 128))
-            .Append("}")
+        w.WriteStartObject()
+        w.WriteString("seq", r.Seq.ToString(CultureInfo.InvariantCulture))
+        w.WriteString("kind", r.Kind.ToString().ToLowerInvariant())
+        w.WriteString("ticks", r.Ticks.ToString(CultureInfo.InvariantCulture))
+        if r.Kind == FrameTraceKind.Duration {
+            w.WriteString("endTicks", r.EndTicks.ToString(CultureInfo.InvariantCulture))
+        } else {
+            w.WriteNull("endTicks")
+        }
+        writeOptionalInt32(w, "threadId", r.ThreadId)
+        writeTraceText(w, "windowId", c.WindowId, 64)
+        writeTraceId(w, "pumpId", c.PumpId)
+        writeTraceId(w, "frameId", c.FrameId)
+        writeTraceId(w, "submissionId", c.SubmissionId)
+        writeTraceId(w, "sceneVersion", c.SceneVersion)
+        writeTraceId(w, "generation", c.Generation)
+        writeOptionalUInt32(w, "imageIndex", c.ImageIndex)
+        w.WriteString("eventId", r.EventId.ToString(CultureInfo.InvariantCulture))
+        writeTraceId(w, "deviceId", c.DeviceId)
+        writeTraceId(w, "deviceGeneration", c.DeviceGeneration)
+        w.WriteString("category", r.Category.ToString(CultureInfo.InvariantCulture))
+        writeTraceId(w, "resourceId", r.ResourceId)
+        writeTraceId(w, "parentId", r.ParentId)
+        writeTraceId(w, "resourceGeneration", r.ResourceGeneration)
+        writeOptionalInt32(w, "resourceKind", r.ResourceKind)
+        writeOptionalInt32(w, "ownerKind", r.OwnerKind)
+        w.WriteNumber("result", r.Result)
+        writeOptionalInt64(w, "allocatedBytes", r.AllocatedBytes)
+        writeOptionalInt64(w, "gcPauseTicks", r.GcPauseTicks)
+        writeOptionalUInt64(w, "value0", r.Value0)
+        writeOptionalUInt64(w, "value1", r.Value1)
+        writeOptionalUInt64(w, "gpuElapsedNs", r.GpuElapsedNs)
+        writeOptionalUInt64(w, "payloadBytes", r.PayloadBytes)
+        writeOptionalUInt64(w, "requirementBytes", r.RequirementBytes)
+        writeOptionalUInt64(w, "placementBytes", r.PlacementBytes)
+        writeOptionalUInt64(w, "blockBytes", r.BlockBytes)
+        writeOptionalInt32(w, "x", r.X)
+        writeOptionalInt32(w, "y", r.Y)
+        writeOptionalInt32(w, "width", r.Width)
+        writeOptionalInt32(w, "height", r.Height)
+        writeOptionalInt32(w, "memoryType", r.MemoryType)
+        writeOptionalInt32(w, "heapIndex", r.HeapIndex)
+        writeOptionalUInt64(w, "heapFlags", r.HeapFlags)
+        writeOptionalBool(w, "dedicated", r.Dedicated)
+        writeOptionalInt64(w, "sampleTicks", r.SampleTicks)
+        writeOptionalInt64(w, "gcIndex", r.GcIndex)
+        writeTraceText(w, "source", r.Source, 64)
+        writeTraceText(w, "validity", r.Validity, 32)
+        writeTraceText(w, "unit", r.Unit, 16)
+        writeTraceText(w, "name", r.Name, 128)
+        w.WriteEndObject()
     }
 }
 

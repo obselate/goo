@@ -520,6 +520,7 @@ internal partial class PointerInput {
 
   private func clearPressState(resolver Resolver) {
     current.TouchCaretPending = false
+    current.TouchSelectionDeadline = Double.PositiveInfinity
     clearPressChain(resolver)
     clearDragSelection()
     clearScrollDrag()
@@ -708,6 +709,10 @@ internal class PointerContact {
   internal prop DragSelectableScope Node? { get -> dragSelectableScopeMount.Current set -> dragSelectableScopeMount = NodeMount(value) }
   internal var DragSelectionStarted bool
   internal var TouchCaretPending bool
+  internal var TouchSelectionDeadline float64 = Double.PositiveInfinity
+  internal var TouchSelectionStartX float32
+  internal var TouchSelectionStartY float32
+  internal var TouchSelectionModifiers KeyModifiers
   internal var DragSelectionOrigin TextRange
   internal var LastPressT float64 = -10.0
   internal var LastPressX float32

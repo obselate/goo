@@ -25,7 +25,19 @@ internal class LayoutOrigin {
 
     internal func IsApplication(cause LayoutCause) bool ->
       (int32(cause) & int32(LayoutCause.Application)) != 0
+
+    internal func EnterScope(cause LayoutCause) LayoutOriginScope {
+      let previous = current
+      current = cause
+      return LayoutOriginScope(previous)
+    }
   }
+}
+
+internal struct LayoutOriginScope : IDisposable {
+  private let previous LayoutCause
+  internal init(previous LayoutCause) { this.previous = previous }
+  public func Dispose() { LayoutOrigin.Current = previous }
 }
 
 internal enum LayoutTransitionPhase { Immediate; Staged; StandaloneSizes; StandalonePositions }

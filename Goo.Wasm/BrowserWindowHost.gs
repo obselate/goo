@@ -41,12 +41,7 @@ public class BrowserWindowHost : EmbeddedWindowHost {
     }
 
     private async func Start(window Window, canvasId string) void {
-      try {
-        await AttachAsync(window, canvasId)
-      } catch (error Exception) {
-        Console.Error.WriteLine(error.ToString())
-        rethrow
-      }
+      await AttachAsync(window, canvasId)
     }
 
     /// Initializes WebGPU asynchronously, then attaches the window without SDL.
@@ -325,12 +320,15 @@ public class BrowserWindowHost : EmbeddedWindowHost {
     return Task.FromResult[string?](if clipboardText.Length == 0 { nil } else { clipboardText })
   }
 
-  protected override func WriteClipboardTextAsync(value string, cancellationToken CancellationToken) Task[bool] {
-    if cancellationToken.IsCancellationRequested { return Task.FromCanceled[bool](cancellationToken) }
-    if !ClipboardTransfer.TextFits(value) { return Task.FromResult(false) }
+  protected override async func WriteClipboardTextAsync(value string, cancellationToken CancellationToken) Task[bool] {
+    cancellationToken.ThrowIfCancellationRequested()
+    if !ClipboardTransfer.TextFits(value) { return false }
     clipboardText = value
-    if handle != 0 { BrowserInterop.SetClipboardCache(handle, value, true) }
-    return Task.FromResult(true)
+    if handle != 0 {
+      BrowserInterop.SetClipboardCache(handle, value, false)
+      return await BrowserInterop.WriteSystemClipboard(value).WaitAsync(cancellationToken)
+    }
+    return true
   }
 
   protected override func GetClipboardFormatsAsync(cancellationToken CancellationToken) Task[IReadOnlyList[string]] {
@@ -375,7 +373,7 @@ public class BrowserWindowHost : EmbeddedWindowHost {
         clipboardText = text
         if handle != 0 {
           BrowserInterop.SetClipboardCache(handle, text, false)
-          let _ = await BrowserInterop.WriteSystemClipboard(text).WaitAsync(cancellationToken)
+          return await BrowserInterop.WriteSystemClipboard(text).WaitAsync(cancellationToken)
         }
         return true
       }

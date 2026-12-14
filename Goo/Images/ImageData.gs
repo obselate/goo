@@ -45,6 +45,7 @@ internal sealed class DecodedImage : IProfiledManagedResource {
     gate = Object()
     pixels = nil
     RuntimeId = 0uL
+    GC.SuppressFinalize(this)
   }
 
   private init(width int32, height int32, owned []uint8, release Action? = nil) {
@@ -108,9 +109,18 @@ internal sealed class DecodedImage : IProfiledManagedResource {
         freed = true
       }
     }
-    if freed && Volatile.Read(&rendererBound) { ImageSource.BumpDisposeEpoch() }
+    if freed {
+      GC.SuppressFinalize(this)
+      if Volatile.Read(&rendererBound) { ImageSource.BumpDisposeEpoch() }
+    }
     if let current = completion {
       try { current.Invoke() } catch (error Exception) { }
+    }
+  }
+
+  deinit {
+    if !disposed && Volatile.Read(&rendererBound) {
+      ImageSource.BumpDisposeEpoch()
     }
   }
 

@@ -170,17 +170,11 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
           runtime.MarkDeviceLost()
           rethrow
         }
-        if runtime.Diagnostics != nil || VulkanDiagnostics.Enabled {
-          Console.Error.WriteLine("Goo Windows presentation: Vulkan fallback, " + error.Message)
-        }
         return nil
-      } catch (error InvalidOperationException) {
-        if runtime.Diagnostics != nil || VulkanDiagnostics.Enabled {
-          Console.Error.WriteLine("Goo Windows presentation: Vulkan fallback, " + error.Message)
-        }
+      } catch (_ InvalidOperationException) {
         return nil
-      } catch (error DllNotFoundException) { return nil }
-      catch (error EntryPointNotFoundException) { return nil }
+      } catch (_ DllNotFoundException) { return nil }
+      catch (_ EntryPointNotFoundException) { return nil }
     }
 
     internal func ComputeBucketedCapacity(requested VkExtent2D, monitor VkExtent2D,

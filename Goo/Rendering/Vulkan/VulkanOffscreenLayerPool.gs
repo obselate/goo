@@ -1174,5 +1174,4 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
 
   private func EnsureOpen() { if disposed { throw ObjectDisposedException("VulkanOffscreenLayerPool") } }
 
-  deinit { Dispose() }
 }

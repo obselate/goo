@@ -75,6 +75,7 @@ internal shared class UiTestThread {
             } finally {
                 try {
                     Window.DrainLiveWindowsForTest()
+                    Application.DrainPostedActions()
                 } catch (drainError Exception) {
                     item.Error ??= drainError
                 }

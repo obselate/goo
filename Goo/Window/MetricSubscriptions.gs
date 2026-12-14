@@ -180,11 +180,6 @@ internal class MetricSubscriptions {
       if handle.AttachedWindow()?.DiagnosticsSession != nil {
         if state.HasPrevious && sameElementMetrics(state.Previous, next) {
           if state.Alternations < 9 { state.Alternations++ }
-          if state.Alternations == 8 {
-            let first = state.Last.BorderBox
-            let second = next.BorderBox
-            Console.Error.WriteLine("Goo diagnostics: element '${handle.AttachedNode()?.Key ?? "<unkeyed>"}' metrics alternate between ${first.Width}x${first.Height} and ${second.Width}x${second.Height}.")
-          }
         } else {
           state.Alternations = 0
         }

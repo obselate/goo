@@ -936,5 +936,4 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
   }
 
   private func EnsureOpen() { if disposed { throw ObjectDisposedException("VulkanScissorTable") } }
-  deinit { try { Dispose() } catch (e Exception) { let _ = e } }
 }

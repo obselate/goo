@@ -635,13 +635,6 @@ internal unsafe sealed partial class VulkanTextAtlasSet : IVulkanFrameResource {
     residentByteSize = 0uL
   }
 
-  deinit{
-    try {
-      Dispose()
-    } catch (error Exception) {
-    }
-  }
-
   private func EnsureOpen() {
     if disposed {
       throw ObjectDisposedException("VulkanTextAtlasSet")

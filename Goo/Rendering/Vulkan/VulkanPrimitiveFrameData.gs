@@ -657,10 +657,6 @@ internal unsafe sealed class VulkanPrimitiveFrameData : IDisposable {
     DestroyResources()
   }
 
-  deinit {
-    try { Dispose() } catch (_ Exception) { }
-  }
-
   private func CommitSubmission(slotIndex int32, submissionSerial uint64, reconcile bool) {
     lastStats.SubmittedTransferBytes = lastStats.PlannedTransferBytes
     totalSubmittedTransferBytes = SaturatingAdd(totalSubmittedTransferBytes, lastStats.SubmittedTransferBytes)

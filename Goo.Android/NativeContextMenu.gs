@@ -172,7 +172,7 @@ IMenuItemOnMenuItemClickListener {
             view.NativeContextMenu = session
             view.SetOnCreateContextMenuListener(session)
             try {
-                if !view.ShowContextMenu(x * view.Density, y * view.Density) {
+                if !view.ShowContextMenu(x, y) {
                     session.End(AndroidContextMenuStatus.Failed, "Android did not open the context menu")
                 }
             } catch (exception RuntimeException) {

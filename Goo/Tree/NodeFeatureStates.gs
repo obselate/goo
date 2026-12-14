@@ -161,6 +161,7 @@ internal class NodePointerState {
 internal class NodeContainerFocusScopeState {
     internal var Options FocusScopeOptions
     internal var Scope FocusScope?
+    internal var OwnerSet HashSet[Node]?
 }
 
 internal class NodePortalState {

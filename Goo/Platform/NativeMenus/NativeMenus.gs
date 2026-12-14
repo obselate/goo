@@ -177,6 +177,52 @@ public partial class Window {
         windowsMenuBinding = nil
     }
 
+    internal func TryActivateMenuBarShortcut(key Key, modifiers KeyModifiers) bool {
+        if IsInputBlocked || nativeModalClosePending || host?.IsClosing == true { return false }
+        guard let snapshot = menuBarSnapshot else { return false }
+        for item in snapshot.Actions {
+            if !item.Enabled || item.Items.Count != 0 { continue }
+            guard let shortcut = item.Shortcut else { continue }
+            if matchesMenuShortcut(shortcut, key, modifiers) {
+                MenuActivated?.Invoke(item.Id)
+                return true
+            }
+        }
+        return false
+    }
+
+    private func matchesMenuShortcut(shortcut NativeMenuShortcut, key Key, modifiers KeyModifiers) bool {
+        let s = shortcut.Modifiers
+        if s.HasShift != modifiers.HasShift || s.HasCtrl != modifiers.HasCtrl
+            || s.HasAlt != modifiers.HasAlt || s.HasSuper != modifiers.HasSuper {
+            return false
+        }
+        guard let expected = menuShortcutKey(shortcut.Key) else { return false }
+        return expected == key
+    }
+
+    private func menuShortcutKey(text string) Key? {
+        if text.Length != 1 { return nil }
+        let ch = Char.ToUpperInvariant(text[0])
+        if ch >= 'A' && ch <= 'Z' { return Key(int32(Key.A) + int32(ch) - int32('A')) }
+        if ch >= '0' && ch <= '9' { return Key(int32(Key.Number0) + int32(ch) - int32('0')) }
+        return switch ch {
+            case ' ': Key.Space
+            case '\'': Key.Apostrophe
+            case ',': Key.Comma
+            case '-': Key.Minus
+            case '.': Key.Period
+            case '/': Key.Slash
+            case ';': Key.Semicolon
+            case '=': Key.Equal
+            case '[': Key.LeftBracket
+            case '\\': Key.BackSlash
+            case ']': Key.RightBracket
+            case '`': Key.GraveAccent
+            case _: default(Key?)
+        }
+    }
+
     private func applyNativeMenuBar(snapshot NativeMenuSnapshot) {
         if OperatingSystem.IsWindows() {
             windowsMenuBinding ??= WindowsMenuBinding(this, id -> MenuActivated?.Invoke(id))

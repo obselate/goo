@@ -266,13 +266,16 @@ internal sealed class FileSystemFontResolver {
         let normalizedRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root))
         if !seenRoots.Add(normalizedRoot) || !Directory.Exists(normalizedRoot) { continue }
         try {
-          for file in Directory.EnumerateFiles(normalizedRoot, "*.*", SearchOption.AllDirectories) {
+          let options = EnumerationOptions{ RecurseSubdirectories: true, IgnoreInaccessible: true }
+          for file in Directory.EnumerateFiles(normalizedRoot, "*.*", options) {
             if !IsFontExtension(file) { continue }
-            if FileInfo(file).Length <= VulkanTextFont.MaxFontBytes {
-              result.Add(CreateEntry(file))
-            }
+            try {
+              if FileInfo(file).Length <= VulkanTextFont.MaxFontBytes {
+                result.Add(CreateEntry(file))
+              }
+            } catch (_ IOException) { } catch (_ UnauthorizedAccessException) { }
           }
-        } catch (error Exception) { }
+        } catch (_ IOException) { } catch (_ UnauthorizedAccessException) { }
       }
       entries = result.ToArray()
       return entries

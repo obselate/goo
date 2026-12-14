@@ -561,7 +561,7 @@ internal partial class Reconciler {
     let hasScope = focusScope != nil
     let scopeTabStop bool? = hasScope && !c.Focusable ? false : nil
     applyStyle(n, c, c.Focusable || hasScope, initial, tabStop: scopeTabStop)
-    if ContainerFocusScopes.Configure(n, focusScope) {
+    if ContainerFocusScopes.Configure(Owner?.ContainerFocusNodes, n, focusScope) {
       MarkEffects(ReconcileEffects.Input | ReconcileEffects.Accessibility)
     }
     let vectorViewport = c.Rare?.VectorViewport

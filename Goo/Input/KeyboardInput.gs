@@ -140,6 +140,12 @@ internal class KeyboardInput {
       if dispatch.Repeat && focus.FocusedNode() == target {
         StartKeyRepeat(e.Key, e.Modifiers, repeatStartTicks)
       }
+      if !dispatch.Handled && !compositionActive && (root == nil || FocusScopes.ModalRoot(root) == nil) {
+        if resolver.Owner?.TryActivateMenuBarShortcut(e.Key, e.Modifiers) == true {
+          suppressedTextKey = e.Key
+          return true
+        }
+      }
       return dispatch.Handled
     }
     if e.Kind == KeyboardEventKind.Release {

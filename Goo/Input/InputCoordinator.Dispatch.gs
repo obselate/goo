@@ -115,9 +115,12 @@ internal partial class InputCoordinator {
       }
       pointer.ResetScrollbars(resolver)
       try {
+        text.PreservingPassiveSelection = preserveNative
         focus.SetFocus(resolver, nil)
       } catch (error Exception) {
         if failure == nil { failure = error }
+      } finally {
+        text.PreservingPassiveSelection = false
       }
       try {
         resolver.Flush()

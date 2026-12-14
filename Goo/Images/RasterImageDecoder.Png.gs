@@ -91,7 +91,7 @@ internal unsafe partial class RasterImageDecoder {
         var idatStart = 0
         var idatLength = 0
         var idatCount = 0
-        var combinedIdat NativeBytes? = nil
+        var combinedIdat PooledByteBuffer? = nil
         orientation = 1
         var exifFound = false
         var exifMalformed = false
@@ -185,7 +185,7 @@ internal unsafe partial class RasterImageDecoder {
                     if totalIdat > Int32.MaxValue { throw InvalidDataException("PNG image data exceeds 2 GiB") }
                     scanOffset += PngChunkOverheadBytes + int32(scanSize)
                   }
-                  combinedIdat = NativeBytes(Math.Max(int32(totalIdat), 256))
+                  combinedIdat = PooledByteBuffer(Math.Max(int32(totalIdat), 256))
                   combinedIdat.Append(bytes.Slice(idatStart, idatLength))
                 }
                 combinedIdat.Append(bytes.Slice(start, length))
@@ -212,7 +212,7 @@ internal unsafe partial class RasterImageDecoder {
                   using let inflated = ZLibStream(input, CompressionMode.Decompress)
                   using let output = BoundedInput.ReadAll(inflated, ImageColorProfile.MaxProfileBytes,
                     "ICC profile", token)
-                  profile = output.Bytes.ToArray()
+                  profile = ReadOnlySpan[uint8](output.Buffer, 0, output.Length).ToArray()
                 }
               } else if readProfile && kind == ChunkSrgb {
                 if length != 1 || bytes[start] > PngMaxSrgbIntent {

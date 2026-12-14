@@ -265,12 +265,6 @@ internal unsafe class VulkanSwapchainPresenter {
           composition?.Dispose()
           return VulkanSwapchainCreationResult{}
         }
-        if OperatingSystem.IsWindows() && transparent && !isPopup
-          && VulkanDiagnostics.Enabled {
-          Console.Error.WriteLine(if composition != nil {
-            "Goo Windows presentation: DirectComposition, topmost=FALSE, D3D11 shared texture and fence"
-          } else { "Goo Windows presentation: Vulkan swapchain fallback, interop unavailable" })
-        }
         let format = if composition != nil {
           VkSurfaceFormatKHR{
             format: VkConstants.VK_FORMAT_B8G8R8A8_UNORM,

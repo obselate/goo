@@ -50,6 +50,15 @@ internal class AndroidSoundVoice {
                         return
                     }
                     if Progress == SoundPlaybackStatus.Playing {
+                        if AndroidSoundRuntime.StreamState(Stream) == 13 {
+                            Progress = SoundPlaybackStatus.NativeFailure
+                            return
+                        }
+                        if EndFrame >= 0 && AndroidSoundRuntime.FramesRead(Stream) >= EndFrame {
+                            AndroidSoundRuntime.StopStream(Stream)
+                            Progress = SoundPlaybackStatus.Completed
+                            return
+                        }
                         if remaining == 0 {
                             if EndFrame >= 0 {
                                 Array.Clear(buffer)
@@ -70,6 +79,11 @@ internal class AndroidSoundVoice {
                             offset = 0
                             if remaining == 0 && EndFrame < 0 {
                                 EndFrame = AndroidSoundRuntime.FramesWritten(Stream)
+                                if AndroidSoundRuntime.FramesRead(Stream) >= EndFrame {
+                                    AndroidSoundRuntime.StopStream(Stream)
+                                    Progress = SoundPlaybackStatus.Completed
+                                    return
+                                }
                             }
                         }
                         if remaining > 0 {
@@ -171,14 +185,17 @@ internal unsafe class AndroidSoundRuntime : SoundBackend {
         @DllImport("libaaudio.so", EntryPoint: "AAudioStream_requestPause")
         private func PauseStream(stream nint) int32;
 
+        @DllImport("libaaudio.so", EntryPoint: "AAudioStream_requestStop")
+        internal func StopStream(stream nint) int32;
+
         @DllImport("libaaudio.so", EntryPoint: "AAudioStream_getState")
-        private func StreamState(stream nint) int32;
+        internal func StreamState(stream nint) int32;
 
         @DllImport("libaaudio.so", EntryPoint: "AAudioStream_getFramesWritten")
         internal func FramesWritten(stream nint) int64;
 
         @DllImport("libaaudio.so", EntryPoint: "AAudioStream_getFramesRead")
-        private func FramesRead(stream nint) int64;
+        internal func FramesRead(stream nint) int64;
     }
 
     public func Play(

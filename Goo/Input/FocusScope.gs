@@ -342,29 +342,32 @@ internal class FocusScopes {
 
 internal class ContainerFocusScopes {
   shared {
-    private let gate object = Object()
-    private let activeNodes HashSet[Node] = HashSet[Node]()
-
-    internal func Configure(node Node, options FocusScopeOptions?) bool {
+    internal func Configure(ownerSet HashSet[Node]?, node Node, options FocusScopeOptions?) bool {
       if let opts = options {
         if let state = node.ContainerFocusScopeState {
           let changed = state.Options.Modal != opts.Modal
             || state.Options.RestoreFocus != opts.RestoreFocus
             || !Object.ReferenceEquals(state.Options.InitialFocus, opts.InitialFocus)
           state.Options = opts
+          if !Object.ReferenceEquals(state.OwnerSet, ownerSet) {
+            state.OwnerSet?.Remove(node)
+            state.OwnerSet = ownerSet
+            ownerSet?.Add(node)
+          }
           if changed { state.Scope?.Update(opts) }
           return changed
         }
-        let state = NodeContainerFocusScopeState{ Options: opts }
+        let state = NodeContainerFocusScopeState{ Options: opts, OwnerSet: ownerSet }
         node.ContainerFocusScopeState = state
-        lock gate { let _ = activeNodes.Add(node) }
+        ownerSet?.Add(node)
         return true
       }
       guard let existing = node.ContainerFocusScopeState else { return false }
       existing.Scope?.Dispose()
       existing.Scope = nil
+      existing.OwnerSet?.Remove(node)
+      existing.OwnerSet = nil
       node.ContainerFocusScopeState = nil
-      lock gate { let _ = activeNodes.Remove(node) }
       return true
     }
 
@@ -372,20 +375,18 @@ internal class ContainerFocusScopes {
       guard let existing = node.ContainerFocusScopeState else { return }
       existing.Scope?.Dispose()
       existing.Scope = nil
+      existing.OwnerSet?.Remove(node)
+      existing.OwnerSet = nil
       node.ContainerFocusScopeState = nil
-      lock gate { let _ = activeNodes.Remove(node) }
     }
 
-    internal func Sync(owner Window, tree Node, beginScope Func[Window, Node, Node, FocusScopeOptions, FocusScope]) {
-      var snapshot List[Node]? = nil
-      lock gate {
-        if activeNodes.Count == 0 { return }
-        let copy = List[Node](activeNodes.Count)
-        for node in activeNodes { copy.Add(node) }
-        snapshot = copy
-      }
+    internal func Sync(owner Window, activeNodes HashSet[Node], tree Node,
+      beginScope Func[Window, Node, Node, FocusScopeOptions, FocusScope]) {
+      if activeNodes.Count == 0 { return }
+      let snapshot = List[Node](activeNodes.Count)
+      for node in activeNodes { snapshot.Add(node) }
       var stale List[Node]? = nil
-      for node in snapshot!! {
+      for node in snapshot {
         guard let state = node.ContainerFocusScopeState else {
           let list = stale ?? List[Node]()
           stale = list
@@ -395,6 +396,7 @@ internal class ContainerFocusScopes {
         if node.Retired {
           state.Scope?.Dispose()
           state.Scope = nil
+          state.OwnerSet = nil
           let list = stale ?? List[Node]()
           stale = list
           list.Add(node)
@@ -407,9 +409,7 @@ internal class ContainerFocusScopes {
         }
       }
       if let list = stale {
-        lock gate {
-          for n in list { let _ = activeNodes.Remove(n) }
-        }
+        for n in list { let _ = activeNodes.Remove(n) }
       }
     }
   }

@@ -185,7 +185,7 @@ internal unsafe class VulkanDeviceBootstrap {
       if !enabled.Contains(VkConstants.VK_KHR_SURFACE_EXTENSION_NAME) { enabled.Add(VkConstants.VK_KHR_SURFACE_EXTENSION_NAME) }
       let candidates = if OperatingSystem.IsWindows() { []string{"VK_KHR_win32_surface"} }
         else if OperatingSystem.IsLinux() { []string{"VK_KHR_wayland_surface", "VK_KHR_xcb_surface", "VK_KHR_xlib_surface"} }
-        else if OperatingSystem.IsMacOS() { []string{"VK_EXT_metal_surface"} }
+        else if OperatingSystem.IsMacOS() { []string{"VK_EXT_metal_surface", "VK_MVK_macos_surface"} }
         else if OperatingSystem.IsAndroid() { []string{"VK_KHR_android_surface"} }
         else { Array.Empty[string]() }
       for name in candidates {
@@ -226,6 +226,9 @@ internal unsafe class VulkanDeviceBootstrap {
           if !enabled.Contains(ext) { enabled.Add(ext) }
         }
         if !host.HasPresentationSurface { AddOptionalHeadlessSurfaceExtensions(available, enabled) }
+        if HasExtension(available, "VK_EXT_swapchain_colorspace") && !enabled.Contains("VK_EXT_swapchain_colorspace") {
+          enabled.Add("VK_EXT_swapchain_colorspace")
+        }
         if instanceMaintenanceVariant != VulkanSwapchainMaintenanceVariant.None {
           let maint = if instanceMaintenanceVariant == VulkanSwapchainMaintenanceVariant.Khr {
             VulkanWindowTargetExtensionNames.SurfaceMaintenanceKhr

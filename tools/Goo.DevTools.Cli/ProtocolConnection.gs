@@ -1,9 +1,8 @@
 package Goo.DevTools.Cli
 
+import Goo
 import System
 import System.IO
-import System.IO.Pipes
-import System.Net.Sockets
 import System.Text
 import System.Text.Json
 import System.Text.Json.Nodes
@@ -100,66 +99,17 @@ internal class ProtocolConnection : IAsyncDisposable {
             timeout TimeSpan,
             cancellationToken CancellationToken
         ) ProtocolConnection {
-            using let timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
-            timeoutSource.CancelAfter(timeout)
-            let token = timeoutSource.Token
-            var stream Stream
-            if descriptor.Transport.Equals("unix", StringComparison.OrdinalIgnoreCase) || descriptor.Transport.Equals(
-                "unix-domain",
-                StringComparison.OrdinalIgnoreCase
-            ) ||
-                descriptor
-                .Pipe
-                .StartsWith("/", StringComparison.Ordinal) {
-                if OperatingSystem.IsWindows() {
-                    throw CliException("Endpoint '${descriptor.Pipe}' is a Unix socket, but this host is Windows.")
-                }
-                let socket = Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified)
-                try {
-                    await socket.ConnectAsync(UnixDomainSocketEndPoint(descriptor.Pipe), token)
-                    stream = NetworkStream(socket, ownsSocket: true)
-                } catch {
-                    socket.Dispose()
-                    rethrow
-                }
-            } else if descriptor.Transport.Equals("named-pipe", StringComparison.OrdinalIgnoreCase) ||
-                descriptor
-                .Transport
-                .Equals("namedPipe", StringComparison.OrdinalIgnoreCase) || descriptor.Transport.Equals(
-                "pipe",
-                StringComparison.OrdinalIgnoreCase
-            ) ||
-                string
-                .IsNullOrWhiteSpace(descriptor.Transport) {
-                if !OperatingSystem.IsWindows() && descriptor.Pipe.StartsWith("\\\\", StringComparison.Ordinal) {
-                    throw CliException(
-                        "Named pipe '${descriptor.Pipe}' uses a Windows endpoint, but this host is not Windows."
-                    )
-                }
-                var pipeName = descriptor.Pipe
-                const prefix = "\\\\.\\pipe\\"
-                if pipeName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) {
-                    pipeName = pipeName[prefix.Length ..]
-                }
-                let pipe = NamedPipeClientStream(
-                    ".",
-                    pipeName,
-                    PipeDirection.InOut,
-                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly
+            try {
+                let stream = await DiagnosticClientTransport.ConnectStreamAsync(
+                    descriptor.Pipe,
+                    descriptor.Transport,
+                    timeout,
+                    cancellationToken
                 )
-                try {
-                    await pipe.ConnectAsync(token)
-                    stream = pipe
-                } catch {
-                    pipe.Dispose()
-                    rethrow
-                }
-            } else {
-                throw CliException(
-                    "Endpoint '${descriptor.Pipe}' uses unsupported transport '${descriptor.Transport}'. Goo DevTools accepts local named pipes and Unix sockets."
-                )
+                return ProtocolConnection(stream)
+            } catch (error NotSupportedException) {
+                throw CliException(error.Message)
             }
-            return ProtocolConnection(stream)
         }
 
         func CreateRequest(command string, payload JsonObject? = nil) JsonObject -> JsonObject(){

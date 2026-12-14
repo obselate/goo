@@ -47,7 +47,7 @@ internal class BoundedInput {
       return bytes
     }
 
-    internal func ReadAll(stream Stream, limitBytes int32, what string, token CancellationToken) NativeBytes {
+    internal func ReadAll(stream Stream, limitBytes int32, what string, token CancellationToken) PooledByteBuffer {
       if limitBytes < 0 { throw ArgumentOutOfRangeException("limitBytes") }
       token.ThrowIfCancellationRequested()
       var capacity = Math.Max(1, Math.Min(ChunkBytes, limitBytes))
@@ -56,7 +56,7 @@ internal class BoundedInput {
         if remaining > limitBytes { throw InvalidDataException("$what exceeds $limitBytes bytes") }
         capacity = int32(Math.Max(1L, remaining))
       }
-      let bytes = NativeBytes(capacity)
+      let bytes = PooledByteBuffer(capacity)
       try {
         while true {
           token.ThrowIfCancellationRequested()
@@ -67,13 +67,14 @@ internal class BoundedInput {
           if bytes.Length == capacity {
             let next = stream.ReadByte()
             if next < 0 { break }
-            let tail = bytes.Tail(1, limitBytes)
-            tail[0] = uint8(next)
+            let _ = bytes.ReserveTail(1, limitBytes)
+            bytes.Buffer[bytes.Length] = uint8(next)
             bytes.Length++
             capacity = int32(Math.Min(int64(capacity) * 2, int64(limitBytes)))
             continue
           }
-          let count = stream.Read(bytes.Tail(Math.Min(ChunkBytes, limitBytes - bytes.Length), limitBytes))
+          let avail = bytes.ReserveTail(Math.Min(ChunkBytes, limitBytes - bytes.Length), limitBytes)
+          let count = stream.Read(bytes.Buffer, bytes.Length, avail)
           if count == 0 { break }
           bytes.Length += count
         }

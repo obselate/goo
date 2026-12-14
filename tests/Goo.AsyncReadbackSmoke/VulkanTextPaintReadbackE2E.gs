@@ -123,13 +123,6 @@ internal unsafe sealed class VulkanTextPaintReadbackFixture : IDisposable {
     disposed = true
   }
 
-  deinit{
-    try {
-      Dispose()
-    } catch (error Exception) {
-    }
-  }
-
   private func BuildFrame(target SceneFrame, secondAtlasTexelOffset uint32) {
     let firstBounds = PaintBounds(firstEncoding.Extents)
     let secondBounds = PaintBounds(secondEncoding.Extents)

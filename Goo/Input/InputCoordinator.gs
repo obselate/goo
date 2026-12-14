@@ -13,6 +13,7 @@ internal partial class InputCoordinator {
   private let text TextInput
   private var attachedHost WindowHost?
   private var scopes FocusScopeStack?
+  internal let ContainerFocusNodes HashSet[Node] = HashSet[Node]()
   private var disposed bool
   internal var DiagnosticsInputActive bool
   internal prop IsDispatching bool{ get -> queue.IsDispatching }
@@ -98,7 +99,7 @@ internal partial class InputCoordinator {
           }
         }
       }
-      ContainerFocusScopes.Sync(owner, tree, (w, t, n, opts) -> BeginFocusScope(w, t, n, opts))
+      ContainerFocusScopes.Sync(owner, ContainerFocusNodes, tree, (w, t, n, opts) -> BeginFocusScope(w, t, n, opts))
     }
     refreshScopes(root, resolver)
     if !rebuilt {
@@ -224,6 +225,11 @@ internal partial class InputCoordinator {
 
   internal func FocusedNode() Node ? -> focus.FocusedNode()
 
+  internal func HasCustomTextInput() bool {
+    guard let n = focus.FocusedNode() else { return false }
+    return TextInputCallbacks.HasNodeCallbacks(n)
+  }
+
   internal func EditorSnapshot() FocusedEditorSnapshot ? -> text.EditorSnapshot()
 
   internal func EditorSelection() TextSelection? -> text.EditorSelection()
@@ -232,7 +238,10 @@ internal partial class InputCoordinator {
 
   internal func CommitEditorText(root Node?, value string) bool -> text.CommitPlatformText(root, value)
 
-  internal func ClearEditorFocus(resolver Resolver) -> focus.SetFocus(resolver, nil)
+  internal func ClearEditorFocus(resolver Resolver) {
+    text.ClearPassiveSelection()
+    focus.SetFocus(resolver, nil)
+  }
 
   internal func MoveEditorFocus(root Node?, resolver Resolver, forward bool) bool ->
   focus.MoveFocus(root, resolver, forward)

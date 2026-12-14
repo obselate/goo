@@ -870,5 +870,4 @@ internal unsafe sealed class VulkanColorGlyphAtlas : IVulkanFrameResource {
 
   public func DisposeAfterDeviceLoss() { DisposeCore(true) }
   public func Dispose() { DisposeCore(false) }
-  deinit { try { Dispose() } catch (error Exception) { let _ = error } }
 }

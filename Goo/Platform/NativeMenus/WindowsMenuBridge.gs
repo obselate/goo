@@ -139,32 +139,27 @@ internal unsafe sealed class WindowsMenuBridge {
             if bindings.TryGetValue(handle, out var existing) && existing != binding {
                 throw InvalidOperationException("A native menu bar is already attached to this window")
             }
-            let accelerators = BuildAccelerators(snapshot, out var status)
-            if status != NativeMenuStatus.Success { return if status == NativeMenuStatus.Failed { Failure() } else { NativeMenuResult(status) } }
             let menu = Build(snapshot.Items, snapshot, true)
-            if menu == nint(0) { DestroyAcceleratorTable(accelerators) return Failure() }
+            if menu == nint(0) { return Failure() }
             if binding.Handle == nint(0) {
                 if SetWindowSubclass(handle, subclass, nuint(SubclassId), nuint(0)) == 0 {
                     let failure = Failure()
                     DestroyMenu(menu)
-                    DestroyAcceleratorTable(accelerators)
                     return failure
                 }
                 binding.Handle = handle
                 binding.Previous = GetMenu(handle)
                 bindings.Add(handle, binding)
-                if bindings.Count == 1 { SDL_SetWindowsMessageHook(Marshal.GetFunctionPointerForDelegate(hook), nint(0)) }
             }
             if SetMenu(handle, menu) == 0 {
                 let failure = Failure()
                 DestroyMenu(menu)
-                DestroyAcceleratorTable(accelerators)
                 return failure
             }
             let previous = binding.Menu
             let previousAccelerators = binding.Accelerators
             binding.Menu = menu
-            binding.Accelerators = accelerators
+            binding.Accelerators = nint(0)
             binding.Snapshot = snapshot
             DestroyMenu(previous)
             DestroyAcceleratorTable(previousAccelerators)
@@ -254,10 +249,6 @@ internal unsafe sealed class WindowsMenuBridge {
                 if contexts.TryGetValue(root, out var context) {
                     return if context.Accelerators != nint(0) && TranslateAcceleratorW(root, context.Accelerators, &message) != 0 { uint8(0) } else { uint8(1) }
                 }
-                if bindings.TryGetValue(root, out var binding) && !binding.Closed && !binding.Owner.NativeOwnerClosing
-                    && !binding.Owner.IsInputBlocked && binding.Accelerators != nint(0) {
-                    if TranslateAcceleratorW(root, binding.Accelerators, &message) != 0 { return 0 }
-                }
             } catch (error Exception) {
                 if bindings.TryGetValue(message.Window, out var binding) { binding.Error = error.Message }
             }
@@ -317,12 +308,6 @@ internal unsafe sealed class WindowsMenuBridge {
                                 })
                             }
                         })
-                    } else if message == WmInputLanguageChange && binding.Snapshot != nil {
-                        let table = BuildAccelerators(binding.Snapshot!!, out var status)
-                        let error = if status == NativeMenuStatus.Failed { Failure().Error } else { "" }
-                        DestroyAcceleratorTable(binding.Accelerators)
-                        binding.Accelerators = table
-                        binding.Error = if status == NativeMenuStatus.Unsupported { "The current keyboard layout cannot represent the installed shortcuts" } else { error }
                     } else if message == uint32(0x82) { binding.Dispose() }
                 }
             } catch (error Exception) {
@@ -347,7 +332,7 @@ internal unsafe sealed class WindowsMenuBridge {
             binding.Handle = nint(0)
             binding.Menu = nint(0)
             binding.Accelerators = nint(0)
-            if bindings.Count == 0 && contexts.Count == 0 { SDL_SetWindowsMessageHook(nint(0), nint(0)) }
+            if contexts.Count == 0 { SDL_SetWindowsMessageHook(nint(0), nint(0)) }
         }
 
         private func FilterMenuMessage(code int32, wparam nint, lparam nint) nint {
@@ -404,7 +389,7 @@ internal unsafe sealed class WindowsMenuBridge {
                 lease.Closing = nil
                 contexts.Remove(handle)
                 if ownsSubclass { RemoveWindowSubclass(handle, subclass, nuint(SubclassId)) }
-                if bindings.Count == 0 && contexts.Count == 0 { SDL_SetWindowsMessageHook(nint(0), nint(0)) }
+                if contexts.Count == 0 { SDL_SetWindowsMessageHook(nint(0), nint(0)) }
                 context.Dispose()
                 DestroyAcceleratorTable(table)
                 DestroyMenu(menu)

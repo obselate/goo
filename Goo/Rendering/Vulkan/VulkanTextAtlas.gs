@@ -302,13 +302,6 @@ internal unsafe partial class VulkanTextAtlas : IDisposable {
     DestroyAtlasBuffer()
   }
 
-  deinit{
-    try {
-      Dispose()
-    } catch (error Exception) {
-    }
-  }
-
   private func CreateAtlasBuffer() {
     let creation = VulkanBufferFactory.Create(
       device,

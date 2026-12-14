@@ -136,12 +136,6 @@ internal unsafe sealed class VulkanGpuTableSlot : IDisposable {
         DestroyBuffers()
     }
 
-    deinit {
-        try {
-            Dispose()
-        } catch (cleanup Exception) {
-        }
-    }
 }
 
 internal unsafe sealed class VulkanGpuTable[T] : IDisposable {

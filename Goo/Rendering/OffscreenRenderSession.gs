@@ -31,6 +31,7 @@ public class OffscreenRenderSession : IDisposable {
   private let renderer VulkanOffscreenRenderer?
   private let closed CancellationToken
   private let threadId int32
+  private let ownerSyncContext SynchronizationContext?
   private let sessionGate object = Object()
   private var headlessQueue Queue[HeadlessOffscreenRequest]?
   private var headlessPumpActive bool
@@ -111,6 +112,7 @@ public class OffscreenRenderSession : IDisposable {
     this.renderer = renderer
     this.closed = closed
     threadId = Environment.CurrentManagedThreadId
+    ownerSyncContext = SynchronizationContext.Current
   }
 
   /// Gets the active graphics device for this session, or an empty value after disposal or device loss.
@@ -204,20 +206,37 @@ public class OffscreenRenderSession : IDisposable {
     try {
       while true {
         var keepRunning = false
+        var notifyOwner = false
         lock sessionGate {
           if !closing {
-            ServiceHeadlessLocked(active)
-            keepRunning = active.HasActiveWork || (headlessQueue != nil && headlessQueue!!.Count > 0)
+            VulkanDeviceRecoveryCoordinator.ServiceQueueCompletions(active)
+            active.PollQueueCompletion()
+            keepRunning = active.HasActiveWork
+            notifyOwner = !keepRunning && headlessQueue != nil && headlessQueue!!.Count > 0
           }
           if !keepRunning {
             headlessPumpActive = false
+            if notifyOwner {
+              ownerSyncContext?.Post(_ -> {
+                if !disposed && !closing {
+                  try { Service() } catch (_ Exception) { }
+                }
+              }, nil)
+            }
             return
           }
         }
         active.WaitForActivity(2)
       }
-    } catch (_ Exception) {
-      lock sessionGate { headlessPumpActive = false }
+    } catch (error Exception) {
+      lock sessionGate {
+        headlessPumpActive = false
+        if let queue = headlessQueue {
+          while queue.Count > 0 {
+            queue.Dequeue().Completion.TrySetException(error)
+          }
+        }
+      }
     }
   }
 
@@ -225,6 +244,7 @@ public class OffscreenRenderSession : IDisposable {
     VulkanDeviceRecoveryCoordinator.ServiceQueueCompletions(active)
     active.PollQueueCompletion()
     StartNextQueuedHeadlessLocked(active)
+    if active.HasActiveWork { EnsureHeadlessPumpLocked() }
   }
 
   private func StartNextQueuedHeadlessLocked(active VulkanOffscreenRenderer) {

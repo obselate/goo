@@ -544,6 +544,7 @@ public sealed partial class GpuSurfaceSession : IDisposable {
       timer.Change(0, 4)
     }
     Wake()
+    ImageSource.BumpDisposeEpoch()
     Invalidated?.Invoke()
   }
 
@@ -566,6 +567,7 @@ public sealed partial class GpuSurfaceSession : IDisposable {
       }
     }
     if notify {
+      ImageSource.BumpDisposeEpoch()
       try { Invalidated?.Invoke() } catch (error Exception) { callbackError ??= error }
     }
     let error = callbackError

@@ -688,6 +688,7 @@ public partial class Window {
   private var timeS float64
 
   private var input InputCoordinator
+  internal prop ContainerFocusNodes HashSet[Node] { get -> input.ContainerFocusNodes }
   private var diagnosticsSession DevToolsSession?
   private var accessibility AccessibilityManager?
   private var host WindowHost?

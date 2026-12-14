@@ -149,6 +149,7 @@ internal sealed class ExternalNotifyBridge {
   private let dependency StateDependency
   private var boundWindow Window?
   private var attached bool
+  private var pendingExternalNotify int32
   private let propertyHandler PropertyChangedEventHandler
   private let collectionHandler NotifyCollectionChangedEventHandler
 
@@ -185,11 +186,17 @@ internal sealed class ExternalNotifyBridge {
   private func notifyExternal() {
     let ownerThread = dependency.ThreadId
     if ownerThread != 0 && Environment.CurrentManagedThreadId != ownerThread {
-      if let window = Volatile.Read(&boundWindow) {
-        window.Post(() -> {
-          if dependency.HasReaders { dependency.Changed() }
-        })
+      if Interlocked.Exchange(&pendingExternalNotify, 1) != 0 { return }
+      let dispatch = () -> {
+        Interlocked.Exchange(&pendingExternalNotify, 0)
+        if dependency.HasReaders { dependency.Changed() }
       }
+      let posted = if let window = Volatile.Read(&boundWindow) {
+        window.Post(dispatch)
+      } else {
+        Application.Post(dispatch)
+      }
+      if !posted { Interlocked.Exchange(&pendingExternalNotify, 0) }
       return
     }
     if Cell.IsBuilding { return }
@@ -226,6 +233,7 @@ public sealed class State[T any] {
   private var threadId int32
   private var boundWindow Window?
   private var attachedExternal bool
+  private var pendingExternalNotify int32
   private var propertyHandler PropertyChangedEventHandler?
   private var collectionHandler NotifyCollectionChangedEventHandler?
 
@@ -285,12 +293,18 @@ public sealed class State[T any] {
   private func notifyExternal() {
     let owner = Volatile.Read(&threadId)
     if owner != 0 && Environment.CurrentManagedThreadId != owner {
-      if let window = Volatile.Read(&boundWindow) {
-        window.Post(() -> {
-          Interlocked.Increment(&version)
-          dependency.Changed()
-        })
+      if Interlocked.Exchange(&pendingExternalNotify, 1) != 0 { return }
+      let dispatch = () -> {
+        Interlocked.Exchange(&pendingExternalNotify, 0)
+        Interlocked.Increment(&version)
+        dependency.Changed()
       }
+      let posted = if let window = Volatile.Read(&boundWindow) {
+        window.Post(dispatch)
+      } else {
+        Application.Post(dispatch)
+      }
+      if !posted { Interlocked.Exchange(&pendingExternalNotify, 0) }
       return
     }
     if Cell.IsBuilding { return }
@@ -375,9 +389,10 @@ public sealed class State[T any] {
   public func Post(mutation Action) {
     ArgumentNullException.ThrowIfNull(mutation, "mutation")
     if let window = Volatile.Read(&boundWindow) ?? Window.Current {
-      window.Post(mutation)
-    } else {
-      mutation()
+      let _ = window.Post(mutation)
+      return
     }
+    if Application.Post(mutation) { return }
+    mutation()
   }
 }

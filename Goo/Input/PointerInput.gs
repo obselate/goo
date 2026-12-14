@@ -705,8 +705,14 @@ internal partial class PointerInput {
     current.FocusTarget = focus.FocusedNode() != focusedBefore ? focus.FocusedNode() : nil
 
     if let entry = target {
-      if hasPendingTouchGesture() {
-        current.TouchCaretPending = entry.Kind == NodeKind.Entry || entry.Kind == NodeKind.Editor
+      if hasPendingTouchGesture() || (current.Device == PointerDevice.Touch && !completingTouchTap) {
+        if entry.Kind == NodeKind.Entry || entry.Kind == NodeKind.Editor || entry.Selectable {
+          current.TouchCaretPending = true
+          current.TouchSelectionDeadline = gestureTime + 0.5
+          current.TouchSelectionStartX = x
+          current.TouchSelectionStartY = y
+          current.TouchSelectionModifiers = modifiers
+        }
       } else if entry.Kind == NodeKind.Entry {
         let point = TransformGeometry.WindowToNode(entry, x, y)
         if !point.Valid { return false }
@@ -909,6 +915,8 @@ internal partial class PointerInput {
         return true
       }
       if !prevented && semantic && current.TouchCaretPending {
+        current.TouchCaretPending = false
+        current.TouchSelectionDeadline = Double.PositiveInfinity
         if let text = text {
           completingTouchTap = true
           try { HandlePress(root, resolver, text, x, y, modifiers, true) }

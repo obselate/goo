@@ -1550,9 +1550,4 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
     }
   }
 
-  deinit{
-    Dispose()
-  }
-
-
 }

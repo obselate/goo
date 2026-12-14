@@ -118,13 +118,6 @@ internal unsafe sealed class VulkanTextReadbackFixture : IDisposable {
     disposed = true
   }
 
-  deinit{
-    try {
-      Dispose()
-    } catch (error Exception) {
-    }
-  }
-
   private func BuildFrame(target SceneFrame, effects bool) {
     let extents = encoding.Extents
     let minX = float32(extents.XBearing)

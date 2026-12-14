@@ -519,10 +519,6 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
       VulkanNativeHandleDestroyer.DestroyPipeline(dev, destroy, accounting, ref slots[i].Handle)
     }
   }
-
-  deinit {
-    Dispose()
-  }
 }
 
 internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
@@ -838,9 +834,5 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
 
   private func EnsureOpen() {
     if disposed { throw ObjectDisposedException("VulkanSharedPrimitiveState") }
-  }
-
-  deinit {
-    Dispose()
   }
 }

@@ -172,7 +172,9 @@ internal partial class TextInput {
     if SelectableRange.IsMultiNode {
       return SelectableRange.GetSelectedText()
     }
-    guard let n = focus.FocusedNode() else { return "" }
+    guard let n = focus.FocusedNode() else {
+      return SelectableRange.HasSelection ? SelectableRange.GetSelectedText() : ""
+    }
     if !canReceiveInput(n) { return "" }
     if n.Selectable {
       let from = Math.Clamp(Math.Min(n.Anchor, n.Caret), 0, n.Content.Length)
@@ -186,6 +188,9 @@ internal partial class TextInput {
       let to = Math.Clamp(Math.Max(snapshot.SelectionStart, snapshot.SelectionEnd), 0, snapshot.Text.Length)
       return from == to ? "" : snapshot.Text.Substring(from, to - from)
     }
+    if isWithinPortal(n) && SelectableRange.HasSelection {
+      return SelectableRange.GetSelectedText()
+    }
     return ""
   }
 
@@ -197,7 +202,9 @@ internal partial class TextInput {
       let high = textBoundary(target.Content, Math.Max(start, end), start != end)
       target.AnchorAffinity = selection?.Anchor.Affinity ?? TextAffinity.Upstream
       target.CaretAffinity = selection?.Active.Affinity ?? TextAffinity.Downstream
-      return SelectableText.Set(target, start <= end ? low : high, start <= end ? high : low)
+      let updated = SelectableText.Set(target, start <= end ? low : high, start <= end ? high : low)
+      SelectableRange.TrackSingle(root, target)
+      return updated
     }
     guard let snapshot = EditorSnapshot(), let n = focus.FocusedNode() else { return false }
     if start < 0 || end < 0 || start > snapshot.Text.Length || end > snapshot.Text.Length {
@@ -397,7 +404,14 @@ internal partial class TextInput {
 
   internal func ExecuteEditorCommand(root Node?, resolver Resolver, requested TextCommand) bool {
     var command = requested
-    guard let n = focus.FocusedNode() else { return false }
+    let focused = focus.FocusedNode()
+    if command.Kind == TextCommandKind.Copy && SelectableRange.HasSelection
+      && (focused == nil || (isWithinPortal(focused) && !focused.Selectable
+        && focused.Kind != NodeKind.Entry && focused.Kind != NodeKind.Editor)) {
+      let value = SelectableRange.GetSelectedText()
+      return value == "" || clipboardSet(value)
+    }
+    guard let n = focused else { return false }
     if !canReceiveInput(n) { return false }
     if n.Selectable {
       if command.Kind == TextCommandKind.Copy {
@@ -441,7 +455,19 @@ internal partial class TextInput {
       if !controller.InterceptPaste(command) { return false }
     }
     if isPaste && command.Text == nil {
-      command = TextCommand{ Kind: command.Kind, Text: clipboardGet() }
+      if let owner = resolver.Owner && host != nil {
+        let pending = owner.Clipboard.ReadTextAsync()
+        if pending.IsCompletedSuccessfully {
+          command = TextCommand{ Kind: command.Kind, Text: pending.Result ?? "" }
+        } else if !pending.IsCompleted {
+          applyAsyncPaste(owner, resolver, NodeMount(n), focus.Generation, command.Kind, pending)
+          return true
+        } else {
+          return false
+        }
+      } else {
+        command = TextCommand{ Kind: command.Kind, Text: clipboardGet() }
+      }
     }
     if isPaste
       && (command.Text == "" || !ClipboardTransfer.TextFits(command.Text ?? "")) { return false }
@@ -518,6 +544,23 @@ internal partial class TextInput {
     }
     commitEdit(root, n, before, after)
     return true
+  }
+
+  private async func applyAsyncPaste(owner Window, resolver Resolver, targetMount NodeMount,
+    generation int64, kind TextCommandKind, pending System.Threading.Tasks.Task[string?]) void {
+    var pasted string? = nil
+    try { pasted = await pending.ConfigureAwait(false) }
+    catch (_ Exception) { return }
+    guard let textValue = pasted else { return }
+    if textValue == "" || !ClipboardTransfer.TextFits(textValue) { return }
+    owner.Post(() -> {
+      guard let live = targetMount.Current else { return }
+      if focus.FocusedNode() != live || focus.Generation != generation || live.EditorReadOnly { return }
+      if ExecuteEditorCommand(owner.Tree, resolver, TextCommand{ Kind: kind, Text: textValue }) {
+        resolver.Flush()
+        owner.InvalidatePlatformInput()
+      }
+    })
   }
 
   private func restoreEntry(root Node?, n Node, redo bool) bool {

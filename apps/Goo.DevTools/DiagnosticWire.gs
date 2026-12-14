@@ -9,10 +9,10 @@ import System.Collections.Generic
 import System.Diagnostics
 import System.Globalization
 import System.IO
-import System.IO.Pipes
 import System.Reflection
 import System.Text
 import System.Text.Json
+import System.Threading
 
 class DiagnosticWire {
     shared {
@@ -24,22 +24,20 @@ class DiagnosticWire {
 
         func Clock() string -> DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture)
 
-        func Escape(value string) string {
-            if value == nil {
-                return ""
-            }
-            return value
-                .Replace("\\", "\\\\")
-                .Replace("\"", "\\\"")
-                .Replace("\r", "\\r")
-                .Replace("\n", "\\n")
-                .Replace("\t", "\\t")
-        }
+        func Escape(value string) string -> DiagnosticJson.Escape(value)
 
         func Request(command string, payload string, out requestId string) string {
-            requestId = Guid.NewGuid().ToString("N")
-            return "{\"type\":\"request\",\"id\":\"" + requestId + "\",\"command\":\""
-            + Escape(command) + "\",\"payload\":" + payload + "}"
+            let id = Guid.NewGuid().ToString("N")
+            requestId = id
+            return DiagnosticJson.Write((w Utf8JsonWriter) -> {
+                w.WriteStartObject()
+                w.WriteString("type", "request")
+                w.WriteString("id", id)
+                w.WriteString("command", command)
+                w.WritePropertyName("payload")
+                w.WriteRawValue(payload)
+                w.WriteEndObject()
+            })
         }
 
         func ParseMessage(line string) DiagnosticMessage? {
@@ -821,7 +819,8 @@ class DiagnosticWire {
                 using let document = JsonDocument.Parse(value)
                 return document.RootElement.Clone()
             } catch (_ Exception) {
-                return JsonDocument.Parse("{}").RootElement.Clone()
+                using let empty = JsonDocument.Parse("{}")
+                return empty.RootElement.Clone()
             }
         }
 
@@ -1092,7 +1091,7 @@ class DiagnosticPipeTransport : DiagnosticTransport {
     private var capabilities DiagnosticCapabilities
     private var wake Action?
     private var connectionGeneration int32
-    private var stream NamedPipeClientStream?
+    private var stream Stream?
     private var reader StreamReader?
     private var stopRequested bool
     private var requestSequence int64
@@ -1160,7 +1159,7 @@ class DiagnosticPipeTransport : DiagnosticTransport {
     }
 
     func Disconnect() {
-        var current NamedPipeClientStream?
+        var current Stream?
         lock gate {
             stopRequested = true
             state = DiagnosticConnectionState.Disconnected
@@ -1221,14 +1220,13 @@ class DiagnosticPipeTransport : DiagnosticTransport {
     }
 
     private func Run(generation int32) {
-        var current NamedPipeClientStream?
+        var current Stream?
         try {
-            let pipeName = NormalizePipe(endpoint.PipeName)
-            let created = NamedPipeClientStream(
-                ".",
-                pipeName,
-                PipeDirection.InOut,
-                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly
+            let created = await DiagnosticClientTransport.ConnectStreamAsync(
+                endpoint.PipeName,
+                endpoint.Transport,
+                TimeSpan.FromMilliseconds(3000),
+                CancellationToken.None
             )
             current = created
             lock gate {
@@ -1237,7 +1235,6 @@ class DiagnosticPipeTransport : DiagnosticTransport {
                 }
                 stream = created
             }
-            await created.ConnectAsync(3000)
             using let localReader = StreamReader(created, Encoding.UTF8, false, 16 * 1024, true)
             using let localWriter = StreamWriter(created, Encoding.UTF8, 16 * 1024, true)
             localWriter.AutoFlush = true
@@ -1311,7 +1308,7 @@ class DiagnosticPipeTransport : DiagnosticTransport {
         }
     }
 
-    private func WriteRequests(pipe NamedPipeClientStream, output StreamWriter, queue chan[DiagnosticMessage]) {
+    private func WriteRequests(pipe Stream, output StreamWriter, queue chan[DiagnosticMessage]) {
         try {
             using let pulse = tick(TimeSpan.FromMilliseconds(100))
             var delayed DiagnosticMessage? = nil
@@ -1390,17 +1387,15 @@ class DiagnosticPipeTransport : DiagnosticTransport {
                 snapshotRequestId = id
             }
         }
-        return "{\"type\":\"request\",\"id\":\"" + id + "\",\"command\":\""
-        + DiagnosticWire.Escape(command) + "\",\"payload\":" + payload + "}"
-    }
-
-    private func NormalizePipe(value string) string {
-        let prefix = "\\\\.\\pipe\\"
-        return if value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) {
-            value.Substring(prefix.Length)
-        } else {
-            value
-        }
+        return DiagnosticJson.Write((w Utf8JsonWriter) -> {
+            w.WriteStartObject()
+            w.WriteString("type", "request")
+            w.WriteString("id", id)
+            w.WriteString("command", command)
+            w.WritePropertyName("payload")
+            w.WriteRawValue(payload)
+            w.WriteEndObject()
+        })
     }
 
     private func UpdateCapabilities(message DiagnosticMessage) {
@@ -1458,7 +1453,7 @@ class DiagnosticPipeTransport : DiagnosticTransport {
     }
 
     private func Enqueue(message DiagnosticMessage) {
-        var disconnect NamedPipeClientStream?
+        var disconnect Stream?
         lock gate {
             pendingBytes += int64(message.Raw.Length + message.Payload.Length) * 2L
             if pendingBytes > 16L * 1024L * 1024L {
@@ -1537,189 +1532,5 @@ class DiagnosticDisconnectedTransport : DiagnosticTransport {
 
     func SetWake(callback Action?) {
         wake = callback
-    }
-}
-
-class DiagnosticEndpointDiscovery {
-    shared {
-        func RuntimeDirectories(projectDirectory string) List[string] {
-            let result = List[string]()
-            if let configured = Environment.GetEnvironmentVariable("GOO_DEVTOOLS_DIR") {
-                Add(result, configured)
-            }
-            if projectDirectory != "" {
-                Add(result, Path.Combine(projectDirectory, ".goo", "devtools"))
-            }
-            let runtime = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR")
-            if runtime != nil && runtime != "" {
-                Add(result, Path.Combine(runtime, "goo"))
-                Add(result, Path.Combine(runtime, "goo-devtools"))
-            }
-            let local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
-            if local != "" {
-                Add(result, Path.Combine(local, "Goo"))
-                Add(result, Path.Combine(local, "Goo", "DevTools"))
-            }
-            return result
-        }
-
-        func Scan(projectDirectory string) List[DiagnosticEndpoint] {
-            let result = List[DiagnosticEndpoint]()
-            let directories = RuntimeDirectories(projectDirectory)
-            for directory in directories {
-                if !Directory.Exists(directory) {
-                    continue
-                }
-                try {
-                    for path in Directory.EnumerateFiles(directory, "*.json", SearchOption.TopDirectoryOnly) {
-                        let endpoint = Read(path)
-                        if let actual = endpoint {
-                            if !Alive(actual.PipeName) {
-                                continue
-                            }
-                            var duplicate = false
-                            for prior in result {
-                                if prior.DescriptorPath == actual.DescriptorPath {
-                                    duplicate = true
-                                    break
-                                }
-                            }
-                            if !duplicate {
-                                result.Add(actual)
-                            }
-                        }
-                    }
-                } catch (_ IOException) { } catch (_ UnauthorizedAccessException) { }
-            }
-            return result
-        }
-
-        private func Add(result List[string], value string) {
-            if value == nil || value == "" {
-                return
-            }
-            let full = Path.GetFullPath(value)
-            if !result.Contains(full) {
-                result.Add(full)
-            }
-        }
-
-        private func Read(path string) DiagnosticEndpoint? {
-            try {
-                using let document = JsonDocument.Parse(File.ReadAllText(path))
-                let root = document.RootElement
-                if root.ValueKind != JsonValueKind.Object {
-                    return nil
-                }
-                let protocol = Text(root, []string{"protocol", "protocolVersion"})
-                if !protocol.Equals("goo.devtools/1", StringComparison.OrdinalIgnoreCase)
-                && !protocol.Equals("1", StringComparison.OrdinalIgnoreCase) {
-                    return nil
-                }
-                let pipe = Text(root, []string{"pipe", "pipeName", "endpoint", "socket", "address"})
-                if pipe == "" {
-                    return nil
-                }
-                let pid = Int(root, []string{"pid", "processId"})
-                let process = Text(root, []string{"process", "processName", "name"})
-                let app = Text(root, []string{"app", "application", "applicationName"})
-                var title = Text(root, []string{"window", "windowTitle", "title"})
-                if title == "" {
-                    let windows = Element(root, []string{"windows"})
-                    if let values = windows {
-                        if values.ValueKind == JsonValueKind.Array {
-                            for value in values.EnumerateArray() {
-                                let candidate = Text(value, []string{"title", "windowTitle", "name"})
-                                if candidate != "" {
-                                    title = candidate
-                                    break
-                                }
-                            }
-                        }
-                    }
-                }
-                let started = Text(root, []string{"startedAt", "startTime", "createdUtc"})
-                let transport = Text(root, []string{"transport", "pipeTransport"})
-                return DiagnosticEndpoint{
-                    ProcessId: pid,
-                    ProcessName: process,
-                    PipeName: pipe,
-                    Protocol: DiagnosticProtocolVersion{Major: 1, Minor: 0},
-                    Transport: if transport == "" {
-                        "named-pipe"
-                    } else {
-                        transport
-                    },
-                    DescriptorPath: Path.GetFullPath(path),
-                    ApplicationName: app,
-                    WindowTitle: title,
-                    StartedAt: started,
-                }
-            } catch (_ JsonException) {
-                return nil
-            } catch (_ IOException) {
-                return nil
-            } catch (_ UnauthorizedAccessException) {
-                return nil
-            }
-        }
-
-        private func Alive(pipe string) bool {
-            try {
-                using let client = NamedPipeClientStream(
-                    ".",
-                    pipe,
-                    PipeDirection.InOut,
-                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly
-                )
-                client.Connect(100)
-                return true
-            } catch (_ IOException) {
-                return false
-            } catch (_ TimeoutException) {
-                return false
-            } catch (_ UnauthorizedAccessException) {
-                return false
-            }
-        }
-
-        private func Text(root JsonElement, names[]string) string {
-            if root.ValueKind != JsonValueKind.Object {
-                return ""
-            }
-            for name in names {
-                if !root.TryGetProperty(name, out var value) {
-                    continue
-                }
-                if value.ValueKind == JsonValueKind.String {
-                    return value.GetString() ?? ""
-                }
-                if value.ValueKind == JsonValueKind.Number {
-                    return value.ToString()
-                }
-            }
-            return ""
-        }
-
-        private func Int(root JsonElement, names[]string) int32 {
-            let value = Text(root, names)
-            return if Int32.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var result) {
-                result
-            } else {
-                0
-            }
-        }
-
-        private func Element(root JsonElement, names[]string) JsonElement? {
-            if root.ValueKind != JsonValueKind.Object {
-                return nil
-            }
-            for name in names {
-                if root.TryGetProperty(name, out var value) {
-                    return value
-                }
-            }
-            return nil
-        }
     }
 }

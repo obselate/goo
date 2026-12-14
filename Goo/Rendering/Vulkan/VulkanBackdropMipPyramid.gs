@@ -424,7 +424,4 @@ internal unsafe sealed class VulkanBackdropMipPyramid : IDisposable {
     }
   }
 
-  deinit {
-    Dispose()
-  }
 }

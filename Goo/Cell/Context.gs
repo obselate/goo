@@ -231,6 +231,9 @@ internal data struct ContextEnvironment {
       return previous
     }
 
+    internal func EnterScope(environment ContextEnvironment) ContextEnvironmentScope ->
+      ContextEnvironmentScope(Enter(environment))
+
     internal func HasActiveBuildScope() bool ->
       current.Window != nil
         && (current.Reader != nil || current.Cell != nil || current.Virtual != nil)
@@ -690,13 +693,15 @@ internal sealed class ContextProvider : Cell {
     let reader = EnsureContextReader()
     outgoingContext = frame
     reader.Frame = frame
-    let previous = ContextEnvironment.Enter(ContextEnvironment{
+    using let _ = ContextEnvironment.EnterScope(ContextEnvironment{
       Window: contextWindow, Frame: frame, Reader: reader, CallbackCell: input.ScopeCallbackOwner,
     })
-    try {
-      return input.Builder()
-    } finally {
-      ContextEnvironment.Current = previous
-    }
+    return input.Builder()
   }
+}
+
+internal struct ContextEnvironmentScope : IDisposable {
+  private let previous ContextEnvironment
+  internal init(previous ContextEnvironment) { this.previous = previous }
+  public func Dispose() { ContextEnvironment.Current = previous }
 }

@@ -85,11 +85,11 @@ internal unsafe partial class RasterImageDecoder {
 
     private func Load(stream Stream, bounds RasterDecodeBounds, token CancellationToken) ImageSource {
       token.ThrowIfCancellationRequested()
-      var encoded NativeBytes
+      var encoded PooledByteBuffer
       try { encoded = BoundedInput.ReadAll(stream, bounds.Options.MaxEncodedBytes, "Encoded image", token) }
       catch (error InvalidDataException) { throw EncodedLimit(bounds.Options) }
       using let retained = encoded
-      return DecodeCore(encoded.Bytes, bounds, token)
+      return DecodeCore(ReadOnlySpan[uint8](encoded.Buffer, 0, encoded.Length), bounds, token)
     }
 
     internal func DecodeIconPng(bytes []uint8) NativeImage ->

@@ -11,6 +11,7 @@ internal partial class TextInput {
   private var clipFallback string
   internal let SelectableRange SelectableRangeState = SelectableRangeState()
   internal var UiScale float32 = 1.0F
+  internal var PreservingPassiveSelection bool
 
   internal init(focus FocusManager) {
     this.focus = focus
@@ -41,9 +42,25 @@ internal partial class TextInput {
     }
   }
 
-  private func beforeBlur(n Node) {
+  internal func ClearPassiveSelection() {
     SelectableRange.Clear()
-    if n.Selectable { SelectableText.Set(n, 0, 0) }
+  }
+
+  private func isWithinPortal(node Node?) bool {
+    var cursor = node
+    while let current = cursor {
+      if current.IsPortal { return true }
+      cursor = current.Parent
+    }
+    return false
+  }
+
+  private func beforeBlur(n Node) {
+    let keepPassive = PreservingPassiveSelection || isWithinPortal(focus.FocusedNode())
+    if !keepPassive {
+      SelectableRange.Clear()
+      if n.Selectable { SelectableText.Set(n, 0, 0) }
+    }
     if let history = n.EntryHistory { history.Typing = false }
     cancelEntryComposition(n)
     blurEditor(n)
@@ -75,6 +92,9 @@ internal partial class TextInput {
     SelectableRange.DragTo(region, wx, wy, clicks)
 
   private func afterFocus(n Node) {
+    if !PreservingPassiveSelection && !isWithinPortal(n) && !n.Selectable {
+      SelectableRange.Clear()
+    }
     let restoring = focus.Restoring
     if n.Kind == NodeKind.Entry {
       n.PreFocus = n.Buffer
@@ -455,16 +475,11 @@ internal partial class TextInput {
   private func clipboardGet() string {
     try {
       if let native = host {
-        let result = native.GetClipboardText()
-        if result.Status != ClipboardReadStatus.Success && result.Status != ClipboardReadStatus.Empty {
-          Console.Error.WriteLine("Goo clipboard read failed: " + result.Error)
-        }
-        return result.Text
+        return native.GetClipboardText().Text
       }
       return clipFallback
     }
-    catch (error Exception) {
-      Console.Error.WriteLine("Goo clipboard read failed: " + error.Message)
+    catch (_ Exception) {
       return ""
     }
   }
@@ -472,16 +487,11 @@ internal partial class TextInput {
   private func clipboardSet(value string) bool {
     try {
       if let native = host {
-        let result = native.SetClipboardText(value)
-        if result.Status != DataTransferStatus.Success {
-          Console.Error.WriteLine("Goo clipboard write failed: " + result.Error)
-          return false
-        }
+        return native.SetClipboardText(value).Status == DataTransferStatus.Success
       }
-      else { clipFallback = value }
+      clipFallback = value
       return true
-    } catch (error Exception) {
-      Console.Error.WriteLine("Goo clipboard write failed: " + error.Message)
+    } catch (_ Exception) {
       return false
     }
   }

@@ -556,7 +556,7 @@ internal partial class SvgParser {
                 return LoadStream(stream, path)
             } catch (exception Exception) when exception is IOException || exception is UnauthorizedAccessException
                 || exception is ArgumentException || exception is NotSupportedException || exception is SecurityException {
-                throw SvgParseException("cannot read '$path': ${exception.Message}")
+                throw SvgParseException("cannot read '$path': ${exception.Message}", exception)
             }
         }
 
@@ -575,7 +575,7 @@ internal partial class SvgParser {
             } catch (SvgParseException) {
                 rethrow
             } catch (exception Exception) {
-                throw SvgParseException(exception.Message)
+                throw SvgParseException(exception.Message, exception)
             }
         }
 
@@ -590,7 +590,7 @@ internal partial class SvgParser {
             } catch (exception Exception) when exception is IOException || exception is InvalidDataException
                 || exception is UnauthorizedAccessException || exception is ObjectDisposedException
                 || exception is NotSupportedException {
-                throw SvgParseException("cannot read '$sourceName': ${exception.Message}")
+                throw SvgParseException("cannot read '$sourceName': ${exception.Message}", exception)
             }
         }
 
@@ -606,7 +606,7 @@ internal partial class SvgParser {
             } catch (SvgParseException) {
                 rethrow
             } catch (exception Exception) {
-                throw SvgParseException(exception.Message)
+                throw SvgParseException(exception.Message, exception)
             }
         }
 
@@ -618,9 +618,9 @@ internal partial class SvgParser {
             } catch (SvgParseException) {
                 rethrow
             } catch (exception XmlException) {
-                throw SvgParseException("XML line ${exception.LineNumber}, column ${exception.LinePosition}: ${exception.Message}")
+                throw SvgParseException("XML line ${exception.LineNumber}, column ${exception.LinePosition}: ${exception.Message}", exception)
             } catch (exception Exception) {
-                throw SvgParseException("$sourceName: ${exception.Message}")
+                throw SvgParseException("$sourceName: ${exception.Message}", exception)
             }
         }
 

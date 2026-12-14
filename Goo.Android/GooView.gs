@@ -536,27 +536,21 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             return false
         }
         let key = AndroidKeys.Map(keyCode)
-        var handled = key != Key.Unknown
-        try {
-            if handled {
-                Input.KeyPress(key, Modifiers(e.MetaState))
-            }
-            let scalar = e.UnicodeChar
-            if !e.IsCtrlPressed && !e.IsAltPressed && Rune.TryCreate(scalar, out var character) && !Rune.IsControl(
-                character
-            ) {
-                Input.CommitText(character.ToString())
-                handled = true
-            }
-            if !handled {
-                return base.OnKeyDown(keyCode, e)
-            }
-            return true
-        } finally {
-            if key != Key.Unknown {
-                Input.KeyRelease(key)
-            }
+        var handled = false
+        if key != Key.Unknown {
+            handled = Input.DispatchKeyPress(key, Modifiers(e.MetaState))
         }
+        let scalar = e.UnicodeChar
+        if !e.IsCtrlPressed && !e.IsAltPressed && Rune.TryCreate(scalar, out var character) && !Rune.IsControl(
+            character
+        ) {
+            Input.QueueTextInput(character.ToString())
+            handled = true
+        }
+        if !handled {
+            return base.OnKeyDown(keyCode, e)
+        }
+        return true
     }
 
     override func OnKeyUp(keyCode Keycode, e AndroidKeyEvent?) bool {
@@ -567,75 +561,81 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         if key == Key.Unknown {
             return base.OnKeyUp(keyCode, e)
         }
+        Input.KeyRelease(key, Modifiers(e.MetaState))
         return true
     }
 
-    override func OnCheckIsTextEditor() bool -> Input.Editor is {IsReadOnly: false}
+    override func OnCheckIsTextEditor() bool -> Input.HasTextInputTarget
 
     override func OnCreateInputConnection(outAttrs EditorInfo?) IInputConnection? {
         if disposed || outAttrs == nil {
             return nil
         }
-        guard let editor = Input.Editor else {
-            return nil
-        }
-        if editor.IsReadOnly {
-            return nil
-        }
-        let purpose = if editor.IsPassword {
-            InputPurpose.Password
-        } else {
-            editor.InputOptions?.Purpose ?? InputPurpose.Text
-        }
-        outAttrs.InputType = switch purpose {
-            case InputPurpose.Email: InputTypes.ClassText | InputTypes.TextVariationEmailAddress
-            case InputPurpose.Url: InputTypes.ClassText | InputTypes.TextVariationUri
-            case InputPurpose.Number: InputTypes.ClassNumber
-            case InputPurpose.Decimal: InputTypes.ClassNumber | InputTypes.NumberFlagDecimal
-            case InputPurpose.Phone: InputTypes.ClassPhone
-            case InputPurpose.Password: InputTypes.ClassText | InputTypes.TextVariationPassword
-            default: InputTypes.ClassText
-        }
-        if editor.IsMultiline && (outAttrs.InputType & InputTypes.MaskClass) == InputTypes.ClassText {
-            outAttrs.InputType |= InputTypes.TextFlagMultiLine
-        }
-        let action = editor
-            .InputOptions
-            ?.EnterAction ??
-            (
-            if editor.IsMultiline {
-                EnterAction.None
-            } else {
-                (
-                    if purpose == InputPurpose.Search {
-                        EnterAction.Search
-                    } else {
-                        EnterAction.Done
-                    }
-                )
+        if let editor = Input.Editor {
+            if editor.IsReadOnly {
+                return nil
             }
-        )
-        outAttrs.ImeOptions = ImeFlags(
-            (
-                switch action {
-                    case EnterAction.Go: ImeAction.Go
-                    case EnterAction.Next: ImeAction.Next
-                    case EnterAction.Search: ImeAction.Search
-                    case EnterAction.Send: ImeAction.Send
-                    case EnterAction.None: ImeAction.None
-                    default: ImeAction.Done
+            let purpose = if editor.IsPassword {
+                InputPurpose.Password
+            } else {
+                editor.InputOptions?.Purpose ?? InputPurpose.Text
+            }
+            outAttrs.InputType = switch purpose {
+                case InputPurpose.Email: InputTypes.ClassText | InputTypes.TextVariationEmailAddress
+                case InputPurpose.Url: InputTypes.ClassText | InputTypes.TextVariationUri
+                case InputPurpose.Number: InputTypes.ClassNumber
+                case InputPurpose.Decimal: InputTypes.ClassNumber | InputTypes.NumberFlagDecimal
+                case InputPurpose.Phone: InputTypes.ClassPhone
+                case InputPurpose.Password: InputTypes.ClassText | InputTypes.TextVariationPassword
+                default: InputTypes.ClassText
+            }
+            if editor.IsMultiline && (outAttrs.InputType & InputTypes.MaskClass) == InputTypes.ClassText {
+                outAttrs.InputType |= InputTypes.TextFlagMultiLine
+            }
+            let action = editor
+                .InputOptions
+                ?.EnterAction ??
+                (
+                if editor.IsMultiline {
+                    EnterAction.None
+                } else {
+                    (
+                        if purpose == InputPurpose.Search {
+                            EnterAction.Search
+                        } else {
+                            EnterAction.Done
+                        }
+                    )
                 }
             )
-        ) | ImeFlags.NoExtractUi | (
-            if purpose == InputPurpose.Password {
-                ImeFlags.NoPersonalizedLearning
-            } else {
-                ImeFlags(0)
-            }
-        )
-        outAttrs.InitialSelStart = editor.SelectionStart
-        outAttrs.InitialSelEnd = editor.SelectionEnd
-        return GooInputConnection(this, editor.FocusId)
+            outAttrs.ImeOptions = ImeFlags(
+                (
+                    switch action {
+                        case EnterAction.Go: ImeAction.Go
+                        case EnterAction.Next: ImeAction.Next
+                        case EnterAction.Search: ImeAction.Search
+                        case EnterAction.Send: ImeAction.Send
+                        case EnterAction.None: ImeAction.None
+                        default: ImeAction.Done
+                    }
+                )
+            ) | ImeFlags.NoExtractUi | (
+                if purpose == InputPurpose.Password {
+                    ImeFlags.NoPersonalizedLearning
+                } else {
+                    ImeFlags(0)
+                }
+            )
+            outAttrs.InitialSelStart = editor.SelectionStart
+            outAttrs.InitialSelEnd = editor.SelectionEnd
+            return GooInputConnection(this, editor.FocusId)
+        }
+        if !Input.HasTextInputTarget {
+            return nil
+        }
+        outAttrs.InputType = InputTypes.ClassText
+        outAttrs.ImeOptions = ImeFlags.NoExtractUi
+        return BaseInputConnection(this, false)
     }
 
     internal func BeginTextInput() bool {
@@ -653,11 +653,14 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         if batchDepth > 0 {
             return true
         }
-        let area = AndroidRect(
-            int32((float32(x) * Density)),
-            int32((float32(y) * Density)),
-            int32((float32((x + width)) * Density)),
-            int32((float32((y + height)) * Density))
+        let metrics = Window.CurrentWindowMetrics()
+        let scaleX = float32(metrics.DisplayScaleX > 0.0 ? metrics.DisplayScaleX : float64(Density))
+        let scaleY = float32(metrics.DisplayScaleY > 0.0 ? metrics.DisplayScaleY : float64(Density))
+        using let area = AndroidRect(
+            int32(float32(x) * scaleX),
+            int32(float32(y) * scaleY),
+            int32(float32(x + width) * scaleX),
+            int32(float32(y + height) * scaleY)
         )
         RequestRectangleOnScreen(area)
         let editor FocusedEditorSnapshot? = Input.Editor
@@ -773,11 +776,12 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         editorPending = false
         OnEditorChanged(editor)
         if let value = editor {
+            let scale = Window.UiScale
             SetImeArea(
-                int32(value.CaretArea.X),
-                int32(value.CaretArea.Y),
-                SystemMath.Max(1, int32(SystemMath.Ceiling(value.CaretArea.Width))),
-                SystemMath.Max(1, int32(SystemMath.Ceiling(value.CaretArea.Height)))
+                int32(value.CaretArea.X * scale),
+                int32(value.CaretArea.Y * scale),
+                SystemMath.Max(1, int32(SystemMath.Ceiling(value.CaretArea.Width * scale))),
+                SystemMath.Max(1, int32(SystemMath.Ceiling(value.CaretArea.Height * scale)))
             )
         }
     }
@@ -822,7 +826,8 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
 
     internal func SetClipboardText(value string) {
         let clipboard = cast[Android.Content.ClipboardManager](Context!!.GetSystemService(Context.ClipboardService)!!)
-        clipboard.PrimaryClip = ClipData.NewPlainText("Goo", value)
+        using let clip = ClipData.NewPlainText("Goo", value)
+        clipboard.PrimaryClip = clip
     }
 
     protected override func Dispose(disposing bool) {

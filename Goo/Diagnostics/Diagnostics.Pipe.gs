@@ -31,6 +31,7 @@ internal class DiagnosticPipeClient {
   internal let Stream NamedPipeServerStream
   internal let Capture DiagnosticCaptureTracker
   internal var Worker Thread?
+  internal let RecorderGate object = Object()
   internal var Recorder FrameRecorder?
   internal var TraceOwner Guid
   internal prop IsClosed bool { get -> Volatile.Read(&closed) != 0 }
@@ -43,7 +44,7 @@ internal class DiagnosticPipeClient {
 
   internal func Close() {
     if Interlocked.Exchange(&closed, 1) != 0 { return }
-    lock this {
+    lock RecorderGate {
       Recorder?.Stop(true)
       Recorder = nil
     }
@@ -72,9 +73,6 @@ internal partial class DiagnosticPipeHost : IDisposable {
     if !OperatingSystem.IsWindows() {
       let limit = if OperatingSystem.IsMacOS() { 104 } else { 108 }
       if Encoding.UTF8.GetByteCount(endpoint.PipeName) >= limit {
-        Console.Error.WriteLine("Goo diagnostics: endpoint path '" + endpoint.PipeName
-          + "' exceeds the Unix socket limit of " + limit.ToString()
-          + " bytes including the terminator. Set a shorter GOO_DEVTOOLS_DIR or XDG_RUNTIME_DIR.")
         return
       }
     }
@@ -362,92 +360,256 @@ internal partial class DiagnosticPipeHost : IDisposable {
     throw InvalidOperationException("Unsupported Goo DevTools command: " + command)
   }
 
-  private func hello() string {
-    let builder = StringBuilder()
-    builder.Append("{\"type\":\"hello\",\"protocol\":").Append(quote(endpoint.Protocol)).Append(",\"version\":").Append(endpoint.Version).Append(",\"pid\":").Append(endpoint.ProcessId).Append(",\"windowId\":").Append(quote(endpoint.WindowId)).Append(",\"sessionId\":").Append(quote(endpoint.SessionId)).Append(",\"capabilities\":[\"tree.snapshot\",\"tree.resolved-semantics\",\"target.handles\",\"inspect.enter\",\"inspect.exit\",\"inspect.select\",\"inspect.clear\",\"capture.rgba8\",\"runtime-overrides\",\"runtime-overrides.describe\"")
-    builder.Append(",\"profiler.trace.v1\"")
-    if session.AllowsInput { builder.Append(",\"input\",\"input.gesture-lease\"") }
-    builder.Append("],\"runtimeOverrideProperties\":").Append(diagnosticOverridePropertiesPayload()).Append("}")
-    return builder.ToString()
-  }
-
-  private func response(id string, payload string) string -> "{\"type\":\"response\",\"id\":" + quote(id)
-  +",\"ok\":true,\"payload\":" + payload + "}"
-
-  private func errorResponse(id string, code string, message string) string -> "{\"type\":\"response\",\"id\":" + quote(id)
-  +",\"ok\":false,\"error\":{\"code\":" + quote(code)
-  +",\"message\":" + quote(message) + "}}"
-
-  private func statePayload(command string, inspecting bool, selected int64?) string -> "{\"command\":" + quote(command) + ",\"inspecting\":"
-  +boolText(inspecting) + ",\"selectedId\":" + optional(selected) + "}"
-
-  private func selectPayload(selected bool, selectedId int64?) string -> "{\"command\":\"inspect.select\",\"selected\":" + boolText(selected)
-  +",\"selectedId\":" + optional(selectedId) + "}"
-
-  private func snapshotPayload(value DiagnosticSnapshot) string {
-    let builder = StringBuilder()
-    builder.Append("{\"command\":\"snapshot\",\"sequence\":").Append(value.Sequence).Append(",\"full\":").Append(boolText(value.IsFull)).Append(",\"hasChanges\":").Append(boolText(value.HasChanges)).Append(",\"windowId\":").Append(quote(value.WindowId)).Append(",\"title\":").Append(quote(session.WindowTitle)).Append(",\"dimensions\":").Append(quote(session.WindowDimensions)).Append(",\"scale\":").Append(quote(session.WindowScale)).Append(",\"targetIdentity\":{\"pid\":").Append(endpoint.ProcessId).Append(",\"windowId\":").Append(quote(endpoint.WindowId)).Append(",\"sessionId\":").Append(quote(endpoint.SessionId)).Append("},\"rootId\":").Append(optional(value.RootId)).Append(",\"hoveredId\":").Append(optional(value.HoveredId)).Append(",\"selectedId\":").Append(optional(value.SelectedId)).Append(",\"added\":[")
-    appendNodes(builder, value.Added)
-    builder.Append("],\"updated\":[")
-    appendNodes(builder, value.Updated)
-    builder.Append("],\"removed\":[")
-    var first = true
-    for id in value.Removed {
-      if !first { builder.Append(",") }
-      first = false
-      builder.Append(id)
+  private func hello() string -> DiagnosticJson.Write((w Utf8JsonWriter) -> {
+    w.WriteStartObject()
+    w.WriteString("type", "hello")
+    w.WriteString("protocol", endpoint.Protocol)
+    w.WriteNumber("version", endpoint.Version)
+    w.WriteNumber("pid", endpoint.ProcessId)
+    w.WriteString("windowId", endpoint.WindowId)
+    w.WriteString("sessionId", endpoint.SessionId)
+    w.WriteStartArray("capabilities")
+    for cap in []string{
+      "tree.snapshot", "tree.resolved-semantics", "target.handles",
+      "inspect.enter", "inspect.exit", "inspect.select", "inspect.clear",
+      "capture.rgba8", "runtime-overrides", "runtime-overrides.describe",
+      "profiler.trace.v1",
+    } {
+      w.WriteStringValue(cap)
     }
-    builder.Append("]}")
-    return builder.ToString()
-  }
-
-  private func appendNodes(builder StringBuilder, values System.Collections.Generic.IReadOnlyList[DiagnosticNodeSnapshot]) {
-    var first = true
-    for value in values {
-      if !first { builder.Append(",") }
-      first = false
-      nodePayload(builder, value)
+    if session.AllowsInput {
+      w.WriteStringValue("input")
+      w.WriteStringValue("input.gesture-lease")
     }
+    w.WriteEndArray()
+    w.WritePropertyName("runtimeOverrideProperties")
+    w.WriteRawValue(diagnosticOverridePropertiesPayload())
+    w.WriteEndObject()
+  })
+
+  private func response(id string, payload string) string -> DiagnosticJson.Write((w Utf8JsonWriter) -> {
+    w.WriteStartObject()
+    w.WriteString("type", "response")
+    w.WriteString("id", id)
+    w.WriteBoolean("ok", true)
+    w.WritePropertyName("payload")
+    w.WriteRawValue(payload)
+    w.WriteEndObject()
+  })
+
+  private func errorResponse(id string, code string, message string) string -> DiagnosticJson.Write((w Utf8JsonWriter) -> {
+    w.WriteStartObject()
+    w.WriteString("type", "response")
+    w.WriteString("id", id)
+    w.WriteBoolean("ok", false)
+    w.WriteStartObject("error")
+    w.WriteString("code", code)
+    w.WriteString("message", message)
+    w.WriteEndObject()
+    w.WriteEndObject()
+  })
+
+  private func statePayload(command string, inspecting bool, selected int64?) string -> DiagnosticJson.Write((w Utf8JsonWriter) -> {
+    w.WriteStartObject()
+    w.WriteString("command", command)
+    w.WriteBoolean("inspecting", inspecting)
+    writeOptionalInt64(w, "selectedId", selected)
+    w.WriteEndObject()
+  })
+
+  private func selectPayload(selected bool, selectedId int64?) string -> DiagnosticJson.Write((w Utf8JsonWriter) -> {
+    w.WriteStartObject()
+    w.WriteString("command", "inspect.select")
+    w.WriteBoolean("selected", selected)
+    writeOptionalInt64(w, "selectedId", selectedId)
+    w.WriteEndObject()
+  })
+
+  private func snapshotPayload(value DiagnosticSnapshot) string -> DiagnosticJson.Write((w Utf8JsonWriter) -> {
+    w.WriteStartObject()
+    w.WriteString("command", "snapshot")
+    w.WriteNumber("sequence", value.Sequence)
+    w.WriteBoolean("full", value.IsFull)
+    w.WriteBoolean("hasChanges", value.HasChanges)
+    w.WriteString("windowId", value.WindowId)
+    w.WriteString("title", session.WindowTitle)
+    w.WriteString("dimensions", session.WindowDimensions)
+    w.WriteString("scale", session.WindowScale)
+    w.WriteStartObject("targetIdentity")
+    w.WriteNumber("pid", endpoint.ProcessId)
+    w.WriteString("windowId", endpoint.WindowId)
+    w.WriteString("sessionId", endpoint.SessionId)
+    w.WriteEndObject()
+    writeOptionalInt64(w, "rootId", value.RootId)
+    writeOptionalInt64(w, "hoveredId", value.HoveredId)
+    writeOptionalInt64(w, "selectedId", value.SelectedId)
+    w.WriteStartArray("added")
+    for item in value.Added { writeNodePayload(w, item) }
+    w.WriteEndArray()
+    w.WriteStartArray("updated")
+    for item in value.Updated { writeNodePayload(w, item) }
+    w.WriteEndArray()
+    w.WriteStartArray("removed")
+    for id in value.Removed { w.WriteNumberValue(id) }
+    w.WriteEndArray()
+    w.WriteEndObject()
+  })
+
+  private func writeNodePayload(w Utf8JsonWriter, value DiagnosticNodeSnapshot) {
+    w.WriteStartObject()
+    w.WriteNumber("id", value.Id)
+    w.WriteString("target", value.Target)
+    w.WriteBoolean("visible", value.Visible)
+    w.WriteBoolean("clipped", value.Clipped)
+    w.WriteBoolean("clipApproximate", value.ClipApproximate)
+    w.WriteBoolean("actionable", value.Actionable)
+    w.WriteString("actionStatus", value.ActionStatus)
+    w.WritePropertyName("actionPoint")
+    if let p = value.ActionPoint { writePoint(w, p) } else { w.WriteNullValue() }
+    writeOptionalInt64(w, "accessibilityId", value.AccessibilityId)
+    w.WriteString("text", value.Text)
+    w.WriteNumber("textLength", value.TextLength)
+    w.WriteBoolean("textTruncated", value.TextTruncated)
+    writeOptionalInt32(w, "selectionStart", value.SelectionStart)
+    writeOptionalInt32(w, "selectionLength", value.SelectionLength)
+    writeOptionalInt32(w, "caret", value.Caret)
+    writeOptionalInt64(w, "parentId", value.ParentId)
+    w.WriteNumber("childIndex", value.ChildIndex)
+    w.WriteStartArray("childIds")
+    for id in value.ChildIds { w.WriteNumberValue(id) }
+    w.WriteEndArray()
+    w.WriteString("kind", value.Kind)
+    w.WriteString("key", value.Key)
+    w.WriteString("content", value.Content)
+    w.WriteString("ownerType", value.OwnerType)
+    w.WritePropertyName("bounds")
+    writeRect(w, value.Bounds)
+    w.WritePropertyName("borderBox")
+    writeRect(w, value.BorderBox)
+    w.WritePropertyName("paddingBox")
+    writeRect(w, value.PaddingBox)
+    w.WritePropertyName("contentBox")
+    writeRect(w, value.ContentBox)
+    w.WritePropertyName("marginBox")
+    writeRect(w, value.MarginBox)
+    w.WritePropertyName("clipBox")
+    writeRect(w, value.ClipBox)
+    w.WritePropertyName("scrollOffset")
+    writePoint(w, value.ScrollOffset)
+    w.WritePropertyName("contentSize")
+    writePoint(w, value.ContentSize)
+    w.WriteString("width", value.Width)
+    w.WriteString("height", value.Height)
+    w.WriteString("minWidth", value.MinWidth)
+    w.WriteString("minHeight", value.MinHeight)
+    w.WriteString("maxWidth", value.MaxWidth)
+    w.WriteString("maxHeight", value.MaxHeight)
+    w.WriteString("padding", value.Padding)
+    w.WriteString("paddingLeft", value.PaddingLeft)
+    w.WriteString("paddingTop", value.PaddingTop)
+    w.WriteString("paddingRight", value.PaddingRight)
+    w.WriteString("paddingBottom", value.PaddingBottom)
+    w.WriteString("margin", value.Margin)
+    w.WriteString("marginLeft", value.MarginLeft)
+    w.WriteString("marginTop", value.MarginTop)
+    w.WriteString("marginRight", value.MarginRight)
+    w.WriteString("marginBottom", value.MarginBottom)
+    w.WriteString("gap", value.Gap)
+    w.WriteString("rowGap", value.RowGap)
+    w.WriteString("columnGap", value.ColumnGap)
+    w.WriteString("flexBasis", value.FlexBasis)
+    w.WriteString("left", value.Left)
+    w.WriteString("top", value.Top)
+    w.WriteString("right", value.Right)
+    w.WriteString("bottom", value.Bottom)
+    w.WriteString("flexDirection", value.FlexDirection)
+    w.WriteString("flexWrap", value.FlexWrap)
+    w.WriteString("justifyContent", value.JustifyContent)
+    w.WriteString("alignItems", value.AlignItems)
+    w.WriteString("alignSelf", value.AlignSelf)
+    w.WriteString("alignContent", value.AlignContent)
+    w.WriteString("position", value.Position)
+    w.WriteString("display", value.Display)
+    w.WriteString("direction", value.Direction)
+    w.WriteString("overflowX", value.OverflowX)
+    w.WriteString("overflowY", value.OverflowY)
+    writeFiniteNumber(w, "flexGrow", value.FlexGrow)
+    writeFiniteNumber(w, "flexShrink", value.FlexShrink)
+    writeFiniteNumber(w, "aspectRatio", value.AspectRatio)
+    writeFiniteNumber(w, "opacity", value.Opacity)
+    w.WriteString("backgroundColor", value.BackgroundColor)
+    w.WriteString("borderColor", value.BorderColor)
+    w.WriteString("borderWidth", value.BorderWidth)
+    w.WriteString("borderRadius", value.BorderRadius)
+    w.WriteString("fontFamily", value.FontFamily)
+    w.WriteString("fontSize", value.FontSize)
+    writeFiniteNumber(w, "fontWeight", value.FontWeight)
+    w.WriteString("fontStyle", value.FontStyle)
+    w.WriteString("color", value.Color)
+    w.WriteString("textAlign", value.TextAlign)
+    w.WriteString("textWrap", value.TextWrap)
+    w.WriteString("textTrimming", value.TextTrimming)
+    w.WriteString("layerReasons", value.LayerReasons)
+    w.WriteBoolean("hovered", value.Hovered)
+    w.WriteBoolean("pressed", value.Pressed)
+    w.WriteBoolean("focused", value.Focused)
+    w.WriteBoolean("disabled", value.Disabled)
+    w.WriteBoolean("focusable", value.Focusable)
+    w.WriteBoolean("hitTestSelf", value.HitTestSelf)
+    w.WriteBoolean("hasClickHandler", value.HasClickHandler)
+    w.WriteBoolean("hasPointerHandlers", value.HasPointerHandlers)
+    w.WriteBoolean("hasKeyboardHandlers", value.HasKeyboardHandlers)
+    w.WriteString("accessibilityRole", value.AccessibilityRole)
+    w.WriteString("accessibilityCustomRole", value.AccessibilityCustomRole)
+    w.WriteString("accessibilityName", value.AccessibilityName)
+    w.WriteString("accessibilityDescription", value.AccessibilityDescription)
+    w.WriteString("accessibilityValue", value.AccessibilityValue)
+    w.WriteBoolean("accessibilityHidden", value.AccessibilityHidden)
+    w.WriteString("accessibilityChecked", value.AccessibilityChecked)
+    writeOptionalBool(w, "accessibilitySelected", value.AccessibilitySelected)
+    writeOptionalBool(w, "accessibilityExpanded", value.AccessibilityExpanded)
+    writeOptionalBool(w, "accessibilityReadOnly", value.AccessibilityReadOnly)
+    writeOptionalBool(w, "accessibilityRequired", value.AccessibilityRequired)
+    writeOptionalBool(w, "accessibilityInvalid", value.AccessibilityInvalid)
+    writeOptionalBool(w, "accessibilityBusy", value.AccessibilityBusy)
+    w.WriteString("accessibilityState", value.AccessibilityState)
+    w.WriteString("configuration", value.Configuration)
+    w.WriteString("computed", value.Computed)
+    w.WriteString("state", value.State)
+    w.WriteString("events", value.Events)
+    w.WriteEndObject()
   }
 
-  private func nodePayload(builder StringBuilder, value DiagnosticNodeSnapshot) {
-    builder.Append("{\"id\":").Append(value.Id).Append(",\"target\":").Append(quote(value.Target))
-      .Append(",\"visible\":").Append(boolText(value.Visible))
-      .Append(",\"clipped\":").Append(boolText(value.Clipped))
-      .Append(",\"clipApproximate\":").Append(boolText(value.ClipApproximate))
-      .Append(",\"actionable\":").Append(boolText(value.Actionable))
-      .Append(",\"actionStatus\":").Append(quote(value.ActionStatus))
-      .Append(",\"actionPoint\":").Append(optionalPoint(value.ActionPoint))
-      .Append(",\"accessibilityId\":").Append(optional(value.AccessibilityId))
-      .Append(",\"text\":").Append(quote(value.Text))
-      .Append(",\"textLength\":").Append(value.TextLength)
-      .Append(",\"textTruncated\":").Append(boolText(value.TextTruncated))
-      .Append(",\"selectionStart\":").Append(optional(value.SelectionStart))
-      .Append(",\"selectionLength\":").Append(optional(value.SelectionLength))
-      .Append(",\"caret\":").Append(optional(value.Caret))
-      .Append(",\"parentId\":").Append(optional(value.ParentId)).Append(",\"childIndex\":").Append(value.ChildIndex).Append(",\"childIds\":[")
-    var first = true
-    for id in value.ChildIds {
-      if !first { builder.Append(",") }
-      first = false
-      builder.Append(id)
-    }
-    builder.Append("]").Append(",\"kind\":").Append(quote(value.Kind)).Append(",\"key\":").Append(quote(value.Key)).Append(",\"content\":").Append(quote(value.Content)).Append(",\"ownerType\":").Append(quote(value.OwnerType)).Append(",\"bounds\":").Append(rect(value.Bounds)).Append(",\"borderBox\":").Append(rect(value.BorderBox)).Append(",\"paddingBox\":").Append(rect(value.PaddingBox)).Append(",\"contentBox\":").Append(rect(value.ContentBox)).Append(",\"marginBox\":").Append(rect(value.MarginBox)).Append(",\"clipBox\":").Append(rect(value.ClipBox)).Append(",\"scrollOffset\":").Append(point(value.ScrollOffset)).Append(",\"contentSize\":").Append(point(value.ContentSize)).Append(",\"width\":").Append(quote(value.Width)).Append(",\"height\":").Append(quote(value.Height)).Append(",\"minWidth\":").Append(quote(value.MinWidth)).Append(",\"minHeight\":").Append(quote(value.MinHeight)).Append(",\"maxWidth\":").Append(quote(value.MaxWidth)).Append(",\"maxHeight\":").Append(quote(value.MaxHeight)).Append(",\"padding\":").Append(quote(value.Padding)).Append(",\"paddingLeft\":").Append(quote(value.PaddingLeft)).Append(",\"paddingTop\":").Append(quote(value.PaddingTop)).Append(",\"paddingRight\":").Append(quote(value.PaddingRight)).Append(",\"paddingBottom\":").Append(quote(value.PaddingBottom)).Append(",\"margin\":").Append(quote(value.Margin)).Append(",\"marginLeft\":").Append(quote(value.MarginLeft)).Append(",\"marginTop\":").Append(quote(value.MarginTop)).Append(",\"marginRight\":").Append(quote(value.MarginRight)).Append(",\"marginBottom\":").Append(quote(value.MarginBottom)).Append(",\"gap\":").Append(quote(value.Gap)).Append(",\"rowGap\":").Append(quote(value.RowGap)).Append(",\"columnGap\":").Append(quote(value.ColumnGap)).Append(",\"flexBasis\":").Append(quote(value.FlexBasis)).Append(",\"left\":").Append(quote(value.Left)).Append(",\"top\":").Append(quote(value.Top)).Append(",\"right\":").Append(quote(value.Right)).Append(",\"bottom\":").Append(quote(value.Bottom)).Append(",\"flexDirection\":").Append(quote(value.FlexDirection)).Append(",\"flexWrap\":").Append(quote(value.FlexWrap)).Append(",\"justifyContent\":").Append(quote(value.JustifyContent)).Append(",\"alignItems\":").Append(quote(value.AlignItems)).Append(",\"alignSelf\":").Append(quote(value.AlignSelf)).Append(",\"alignContent\":").Append(quote(value.AlignContent)).Append(",\"position\":").Append(quote(value.Position)).Append(",\"display\":").Append(quote(value.Display)).Append(",\"direction\":").Append(quote(value.Direction)).Append(",\"overflowX\":").Append(quote(value.OverflowX)).Append(",\"overflowY\":").Append(quote(value.OverflowY)).Append(",\"flexGrow\":").Append(numberText(value.FlexGrow)).Append(",\"flexShrink\":").Append(numberText(value.FlexShrink)).Append(",\"aspectRatio\":").Append(numberText(value.AspectRatio)).Append(",\"opacity\":").Append(numberText(value.Opacity)).Append(",\"backgroundColor\":").Append(quote(value.BackgroundColor)).Append(",\"borderColor\":").Append(quote(value.BorderColor)).Append(",\"borderWidth\":").Append(quote(value.BorderWidth)).Append(",\"borderRadius\":").Append(quote(value.BorderRadius)).Append(",\"fontFamily\":").Append(quote(value.FontFamily)).Append(",\"fontSize\":").Append(quote(value.FontSize)).Append(",\"fontWeight\":").Append(numberText(value.FontWeight)).Append(",\"fontStyle\":").Append(quote(value.FontStyle)).Append(",\"color\":").Append(quote(value.Color)).Append(",\"textAlign\":").Append(quote(value.TextAlign)).Append(",\"textWrap\":").Append(quote(value.TextWrap)).Append(",\"textTrimming\":").Append(quote(value.TextTrimming)).Append(",\"layerReasons\":").Append(quote(value.LayerReasons)).Append(",\"hovered\":").Append(boolText(value.Hovered)).Append(",\"pressed\":").Append(boolText(value.Pressed)).Append(",\"focused\":").Append(boolText(value.Focused)).Append(",\"disabled\":").Append(boolText(value.Disabled)).Append(",\"focusable\":").Append(boolText(value.Focusable)).Append(",\"hitTestSelf\":").Append(boolText(value.HitTestSelf)).Append(",\"hasClickHandler\":").Append(boolText(value.HasClickHandler)).Append(",\"hasPointerHandlers\":").Append(boolText(value.HasPointerHandlers)).Append(",\"hasKeyboardHandlers\":").Append(boolText(value.HasKeyboardHandlers)).Append(",\"accessibilityRole\":").Append(quote(value.AccessibilityRole)).Append(",\"accessibilityCustomRole\":").Append(quote(value.AccessibilityCustomRole)).Append(",\"accessibilityName\":").Append(quote(value.AccessibilityName)).Append(",\"accessibilityDescription\":").Append(quote(value.AccessibilityDescription)).Append(",\"accessibilityValue\":").Append(quote(value.AccessibilityValue)).Append(",\"accessibilityHidden\":").Append(boolText(value.AccessibilityHidden)).Append(",\"accessibilityChecked\":").Append(quote(value.AccessibilityChecked)).Append(",\"accessibilitySelected\":").Append(optional(value.AccessibilitySelected)).Append(",\"accessibilityExpanded\":").Append(optional(value.AccessibilityExpanded)).Append(",\"accessibilityReadOnly\":").Append(optional(value.AccessibilityReadOnly)).Append(",\"accessibilityRequired\":").Append(optional(value.AccessibilityRequired)).Append(",\"accessibilityInvalid\":").Append(optional(value.AccessibilityInvalid)).Append(",\"accessibilityBusy\":").Append(optional(value.AccessibilityBusy)).Append(",\"accessibilityState\":").Append(quote(value.AccessibilityState)).Append(",\"configuration\":").Append(quote(value.Configuration)).Append(",\"computed\":").Append(quote(value.Computed)).Append(",\"state\":").Append(quote(value.State)).Append(",\"events\":").Append(quote(value.Events)).Append("}")
+  private func writeRect(w Utf8JsonWriter, value DiagnosticRect) {
+    w.WriteStartObject()
+    writeFiniteNumber(w, "x", value.X)
+    writeFiniteNumber(w, "y", value.Y)
+    writeFiniteNumber(w, "width", value.Width)
+    writeFiniteNumber(w, "height", value.Height)
+    w.WriteEndObject()
   }
 
-  private func rect(value DiagnosticRect) string -> "{\"x\":" + numberText(value.X) + ",\"y\":" + numberText(value.Y)
-  +",\"width\":" + numberText(value.Width) + ",\"height\":" + numberText(value.Height) + "}"
-
-  private func point(value DiagnosticPoint) string -> "{\"x\":" + numberText(value.X) + ",\"y\":" + numberText(value.Y) + "}"
-
-  private func optionalPoint(value DiagnosticPoint?) string {
-    guard let actual = value else { return "null" }
-    return point(actual)
+  private func writePoint(w Utf8JsonWriter, value DiagnosticPoint) {
+    w.WriteStartObject()
+    writeFiniteNumber(w, "x", value.X)
+    writeFiniteNumber(w, "y", value.Y)
+    w.WriteEndObject()
   }
 
-  private func optional(value int32?) string {
-    guard let actual = value else { return "null" }
-    return actual.ToString(CultureInfo.InvariantCulture)
+  private func writeFiniteNumber(w Utf8JsonWriter, name string, value float64) {
+    if Double.IsFinite(value) { w.WriteNumber(name, value) } else { w.WriteNull(name) }
+  }
+
+  private func writeOptionalInt32(w Utf8JsonWriter, name string, value int32?) {
+    if let actual = value { w.WriteNumber(name, actual) } else { w.WriteNull(name) }
+  }
+
+  private func writeOptionalInt64(w Utf8JsonWriter, name string, value int64?) {
+    if let actual = value { w.WriteNumber(name, actual) } else { w.WriteNull(name) }
+  }
+
+  private func writeOptionalBool(w Utf8JsonWriter, name string, value bool?) {
+    if let actual = value { w.WriteBoolean(name, actual) } else { w.WriteNull(name) }
   }
 
   private func number(root JsonElement, name string) float64 {
@@ -478,19 +640,6 @@ internal partial class DiagnosticPipeHost : IDisposable {
     return result ?? ""
   }
 
-  private func optional(value int64?) string {
-    guard let actual = value else { return "null" }
-    return actual.ToString(CultureInfo.InvariantCulture)
-  }
-
-  private func optional(value bool?) string {
-    guard let actual = value else { return "null" }
-    return boolText(actual)
-  }
-
   private func boolText(value bool) string -> value ? "true" : "false"
-
-  private func numberText(value float64) string -> Double.IsFinite(value) ? value.ToString("R", CultureInfo.InvariantCulture) : "null"
-
   private func quote(value string) string -> DiagnosticJson.Quote(value)
 }

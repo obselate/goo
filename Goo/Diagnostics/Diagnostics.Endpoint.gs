@@ -63,17 +63,25 @@ internal class DiagnosticEndpointDiscovery {
     }
 
     private func writeDescriptor(endpoint DiagnosticEndpoint, title string) {
-      let json = "{\"pid\":" + endpoint.ProcessId.ToString(CultureInfo.InvariantCulture)
-      +",\"process\":" + DiagnosticJson.Quote(endpoint.ProcessName)
-      +",\"protocol\":" + DiagnosticJson.Quote(endpoint.Protocol)
-      +",\"version\":" + endpoint.Version.ToString(CultureInfo.InvariantCulture)
-      +",\"transport\":" + DiagnosticJson.Quote(endpoint.Transport)
-      +",\"pipe\":" + DiagnosticJson.Quote(endpoint.PipeName)
-      +",\"sessionId\":" + DiagnosticJson.Quote(endpoint.SessionId)
-      +",\"createdUtc\":" + DiagnosticJson.Quote(endpoint.CreatedUtc)
-      +",\"startedAt\":" + DiagnosticJson.Quote(endpoint.CreatedUtc)
-      +",\"windows\":[{\"id\":" + DiagnosticJson.Quote(endpoint.WindowId)
-      +",\"title\":" + DiagnosticJson.Quote(title) + "}]}"
+      let json = DiagnosticJson.Write((w Utf8JsonWriter) -> {
+        w.WriteStartObject()
+        w.WriteNumber("pid", endpoint.ProcessId)
+        w.WriteString("process", endpoint.ProcessName)
+        w.WriteString("protocol", endpoint.Protocol)
+        w.WriteNumber("version", endpoint.Version)
+        w.WriteString("transport", endpoint.Transport)
+        w.WriteString("pipe", endpoint.PipeName)
+        w.WriteString("sessionId", endpoint.SessionId)
+        w.WriteString("createdUtc", endpoint.CreatedUtc)
+        w.WriteString("startedAt", endpoint.CreatedUtc)
+        w.WriteStartArray("windows")
+        w.WriteStartObject()
+        w.WriteString("id", endpoint.WindowId)
+        w.WriteString("title", title)
+        w.WriteEndObject()
+        w.WriteEndArray()
+        w.WriteEndObject()
+      })
       File.WriteAllText(endpoint.DescriptorPath, json, System.Text.Encoding.UTF8)
       try {
         if !OperatingSystem.IsWindows() {
@@ -94,16 +102,5 @@ internal class DiagnosticEndpointDiscovery {
       }
     }
 
-  }
-}
-
-internal class DiagnosticJson {
-  shared {
-    internal func Quote(value string) string {
-      if value == nil {
-        return "null"
-      }
-      return "\"" + JsonEncodedText.Encode(value).ToString() + "\""
-    }
   }
 }

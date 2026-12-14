@@ -361,8 +361,4 @@ internal unsafe partial class VulkanImageResources : IDisposable {
     }
   }
 
-  deinit{
-    Dispose()
-  }
-
 }

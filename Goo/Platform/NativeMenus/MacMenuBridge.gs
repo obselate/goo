@@ -139,7 +139,7 @@ internal sealed class MacMenuBridge {
                 Observe(Center(), Sel("addObserver:selector:name:object:"), binding.Target,
                     Sel("willClose:"), String("NSWindowWillCloseNotification"), handle)
             }
-            let menu = Build(snapshot.Items, snapshot, binding.Target)
+            let menu = Build(snapshot.Items, snapshot, binding.Target, false)
             let previous = binding.Menu
             binding.Menu = menu
             binding.Snapshot = snapshot
@@ -148,7 +148,8 @@ internal sealed class MacMenuBridge {
             return NativeMenuResult(NativeMenuStatus.Success)
         }
 
-        internal func Build(items IReadOnlyList[NativeMenuItem], snapshot NativeMenuSnapshot, target nint) nint {
+        internal func Build(items IReadOnlyList[NativeMenuItem], snapshot NativeMenuSnapshot, target nint,
+            includeKeyEquivalents bool = true) nint {
             let menu = Arg(Send(objc_getClass("NSMenu"), Sel("alloc")), Sel("initWithTitle:"), String(""))
             Arg(menu, Sel("setAutoenablesItems:"), nint(0))
             try {
@@ -157,21 +158,26 @@ internal sealed class MacMenuBridge {
                     if item.Separator {
                         native = Send(Send(objc_getClass("NSMenuItem"), Sel("separatorItem")), Sel("retain"))
                     } else {
-                        let key = if let shortcut = item.Shortcut { shortcut.Key.ToLowerInvariant() } else { "" }
+                        var key = ""
+                        if includeKeyEquivalents {
+                            if let shortcut = item.Shortcut { key = shortcut.Key.ToLowerInvariant() }
+                        }
                         native = InitItem(Send(objc_getClass("NSMenuItem"), Sel("alloc")), Sel("initWithTitle:action:keyEquivalent:"),
                             String(item.Text), if item.Items.Count == 0 { Sel("activate:") } else { nint(0) }, String(key))
                         Arg(native, Sel("setTarget:"), target)
                         Arg(native, Sel("setTag:"), nint(snapshot.Tags[item.Id]))
                         Arg(native, Sel("setEnabled:"), nint(if item.Enabled { 1 } else { 0 }))
                         Arg(native, Sel("setState:"), nint(if item.Checked { 1 } else { 0 }))
-                        if let shortcut = item.Shortcut {
-                            let m = shortcut.Modifiers
-                            let mask = (if m.HasShift { 1 << 17 } else { 0 }) | (if m.HasCtrl { 1 << 18 } else { 0 })
-                                | (if m.HasAlt { 1 << 19 } else { 0 }) | (if m.HasSuper { 1 << 20 } else { 0 })
-                            Arg(native, Sel("setKeyEquivalentModifierMask:"), nint(mask))
+                        if includeKeyEquivalents {
+                            if let shortcut = item.Shortcut {
+                                let m = shortcut.Modifiers
+                                let mask = (if m.HasShift { 1 << 17 } else { 0 }) | (if m.HasCtrl { 1 << 18 } else { 0 })
+                                    | (if m.HasAlt { 1 << 19 } else { 0 }) | (if m.HasSuper { 1 << 20 } else { 0 })
+                                Arg(native, Sel("setKeyEquivalentModifierMask:"), nint(mask))
+                            }
                         }
                         if item.Items.Count != 0 {
-                            let submenu = Build(item.Items, snapshot, target)
+                            let submenu = Build(item.Items, snapshot, target, includeKeyEquivalents)
                             Arg(native, Sel("setSubmenu:"), submenu)
                             Release(submenu)
                         }
@@ -183,6 +189,32 @@ internal sealed class MacMenuBridge {
             } catch (error Exception) {
                 Release(menu)
                 rethrow
+            }
+        }
+
+        private func SyncKeyEquivalents(menu nint, snapshot NativeMenuSnapshot?, enable bool) {
+            if menu == nint(0) || snapshot == nil { return }
+            let count = int32(Send(menu, Sel("numberOfItems")))
+            for i in 0 ... count {
+                let item = At(menu, Sel("itemAtIndex:"), nint(i))
+                let submenu = Send(item, Sel("submenu"))
+                if submenu != nint(0) {
+                    SyncKeyEquivalents(submenu, snapshot, enable)
+                    continue
+                }
+                let tag = int32(Send(item, Sel("tag"))) - 1
+                if tag < 0 || tag >= snapshot.Actions.Count { continue }
+                guard let shortcut = snapshot.Actions[tag].Shortcut else { continue }
+                if enable {
+                    Arg(item, Sel("setKeyEquivalent:"), String(shortcut.Key.ToLowerInvariant()))
+                    let m = shortcut.Modifiers
+                    let mask = (if m.HasShift { 1 << 17 } else { 0 }) | (if m.HasCtrl { 1 << 18 } else { 0 })
+                        | (if m.HasAlt { 1 << 19 } else { 0 }) | (if m.HasSuper { 1 << 20 } else { 0 })
+                    Arg(item, Sel("setKeyEquivalentModifierMask:"), nint(mask))
+                } else {
+                    Arg(item, Sel("setKeyEquivalent:"), String(""))
+                    Arg(item, Sel("setKeyEquivalentModifierMask:"), nint(0))
+                }
             }
         }
 
@@ -273,12 +305,16 @@ internal sealed class MacMenuBridge {
                         binding.Lease!!.Closing = () -> Send(menu, Sel("cancelTracking"))
                     }
                     binding.Tracking = true
-                    if binding.Handle != nint(0) { binding.Selected = "" }
+                    if binding.Handle != nint(0) {
+                        binding.Selected = ""
+                        SyncKeyEquivalents(active, binding.Snapshot, true)
+                    }
                     tracking++
                 } else if selector == Sel("ended:") {
                     if !binding.Tracking || !OwnsMenu(binding, Send(argument, Sel("object"))) { return }
                     if Send(Send(argument, Sel("object")), Sel("supermenu")) != nint(0) { return }
                     binding.Tracking = false
+                    if binding.Handle != nint(0) { SyncKeyEquivalents(active, binding.Snapshot, false) }
                     tracking--
                     let lease = binding.Lease
                     binding.Lease = nil
