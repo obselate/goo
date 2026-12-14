@@ -21,15 +21,6 @@ internal unsafe partial class SdlHost {
   private var waylandVulkanFrame bool
 
   shared {
-    @DllImport("SDL3", EntryPoint: "Goo_WaylandVulkanGeometryVersion", CallingConvention: CallingConvention.Cdecl)
-    private func WaylandVulkanGeometryVersionNative(window nint) uint64;
-    @DllImport("SDL3", EntryPoint: "Goo_WaylandVulkanFrameReady", CallingConvention: CallingConvention.Cdecl)
-    private func WaylandVulkanFrameReadyNative(window nint) uint8;
-    @DllImport("SDL3", EntryPoint: "Goo_PrepareWaylandVulkanFrame", CallingConvention: CallingConvention.Cdecl)
-    private func PrepareWaylandVulkanFrameNative(window nint);
-    @DllImport("SDL3", EntryPoint: "Goo_FinishWaylandVulkanFrame", CallingConvention: CallingConvention.Cdecl)
-    private func FinishWaylandVulkanFrameNative(window nint, committed uint8);
-
     internal func SupportsBuiltinSoftwarePresentation() bool {
       SdlRuntime.Acquire()
       try {
@@ -67,10 +58,10 @@ internal unsafe partial class SdlHost {
   }
 
   internal func WaylandVulkanFrameReady() bool ->
-    !waylandVulkanFrame || WaylandVulkanFrameReadyNative(windowHandle) != uint8(0)
+    !waylandVulkanFrame || SDL.GooWaylandVulkanFrameReady(windowHandle) != uint8(0)
 
   internal func WaylandVulkanGeometryVersion() uint64 ->
-    waylandVulkanFrame ? WaylandVulkanGeometryVersionNative(windowHandle) : 0uL
+    waylandVulkanFrame ? SDL.GooWaylandVulkanGeometryVersion(windowHandle) : 0uL
 
   internal func WaylandVulkanFrameMatches(version uint64, extent VkExtent2D, verifyPixels bool = false) bool {
     let current = WaylandVulkanGeometryVersion()
@@ -84,11 +75,11 @@ internal unsafe partial class SdlHost {
   }
 
   internal func PrepareWaylandVulkanFrame() {
-    if waylandVulkanFrame { PrepareWaylandVulkanFrameNative(windowHandle) }
+    if waylandVulkanFrame { SDL.GooPrepareWaylandVulkanFrame(windowHandle) }
   }
 
   internal func FinishWaylandVulkanFrame(committed bool) {
-    if waylandVulkanFrame { FinishWaylandVulkanFrameNative(windowHandle, committed ? uint8(1) : uint8(0)) }
+    if waylandVulkanFrame { SDL.GooFinishWaylandVulkanFrame(windowHandle, committed ? uint8(1) : uint8(0)) }
   }
 
   internal var PreferRequestedExtentForTest bool

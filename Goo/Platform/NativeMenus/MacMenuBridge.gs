@@ -78,10 +78,6 @@ internal sealed class MacMenuBridge {
         @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend") private func Bool(value nint, selector nint) uint8;
         @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend") private func Popup(value nint, selector nint, item nint, point MenuMacPoint, view nint) uint8;
         @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend") private func Convert(value nint, selector nint, point MenuMacPoint, view nint) MenuMacPoint;
-        @DllImport("SDL3", EntryPoint: "SDL_GetWindowProperties", CallingConvention: CallingConvention.Cdecl)
-        private func Properties(window nint) uint32;
-        @DllImport("SDL3", EntryPoint: "SDL_GetPointerProperty", CallingConvention: CallingConvention.Cdecl)
-        private func Pointer(properties uint32, name string, fallback nint) nint;
 
         @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend") private func BoundsDirect(value nint, selector nint) MenuMacRect;
         @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend_stret") private func BoundsStret(out rect MenuMacRect, value nint, selector nint);
@@ -121,7 +117,7 @@ internal sealed class MacMenuBridge {
         internal func Install(binding NativeMenuBinding, snapshot NativeMenuSnapshot) NativeMenuResult {
             if binding.Closed || !binding.Owner.IsOpen { return NativeMenuResult(NativeMenuStatus.OwnerClosed) }
             if tracking != 0 { return NativeMenuResult(NativeMenuStatus.Busy) }
-            let handle = Pointer(Properties(binding.Owner.BorrowNativeWindow()), "SDL.window.cocoa.window", nint(0))
+            let handle = SDL.GetPointerPropertyRaw(SDL.GetWindowPropertiesRaw(binding.Owner.BorrowNativeWindow()), "SDL.window.cocoa.window", nint(0))
             if handle == nint(0) { return NativeMenuResult(NativeMenuStatus.Unsupported) }
             if bindings.TryGetValue(handle, out var existing) && existing != binding {
                 throw InvalidOperationException("A native menu bar is already attached to this window")
@@ -347,7 +343,7 @@ internal sealed class MacMenuBridge {
         }
 
         internal func ShowContext(owner Window, point Point, snapshot NativeMenuSnapshot, lease NativeModalLease) NativeMenuResult {
-            let handle = Pointer(Properties(lease.SDLWindow), "SDL.window.cocoa.window", nint(0))
+            let handle = SDL.GetPointerPropertyRaw(SDL.GetWindowPropertiesRaw(lease.SDLWindow), "SDL.window.cocoa.window", nint(0))
             if handle == nint(0) { return NativeMenuResult(NativeMenuStatus.Unsupported) }
             let binding = NativeMenuBinding(owner, (ignored string) -> { })
             try {

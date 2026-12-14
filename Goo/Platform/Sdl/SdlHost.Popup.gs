@@ -11,13 +11,7 @@ internal unsafe partial class SdlHost {
   public prop IsPopup bool { get -> popupParent != nil }
 
   internal prop HasPopupKeyboardFocus bool {
-    get -> !disposed && SDL.GetKeyboardFocus() == window && (focusSubclass == nil || IsChild(focusWindow, GetFocus()) == 0)
-  }
-
-  shared {
-    @DllImport("SDL3", EntryPoint: "Goo_ConfigurePopup", CallingConvention: CallingConvention.Cdecl)
-    private func ConfigurePopupNative(parent nint, popup nint, timestamp uint64,
-      x int32, y int32, width int32, height int32, placement int32) uint8;
+    get -> !disposed && SDL.GetKeyboardFocus() == window && (!focusHookInstalled || IsChild(focusWindow, GetFocus()) == 0)
   }
 
   private func CreatePopup(parent SdlHost, width int32, height int32, kind PopupKind,
@@ -45,7 +39,7 @@ internal unsafe partial class SdlHost {
     if x < 0 || y < 0 || int64(x) + width > parent.LogicalWidth || int64(y) + height > parent.LogicalHeight {
       throw ArgumentOutOfRangeException("anchor", "A Wayland popup anchor must be inside its parent")
     }
-    return ConfigurePopupNative(parent.WindowHandle, nint(window.Handle), popupKind == PopupKind.Menu ? popupTimestamp : 0uL,
+    return SDL.GooConfigurePopup(parent.WindowHandle, nint(window.Handle), popupKind == PopupKind.Menu ? popupTimestamp : 0uL,
       Math.Min(x, parent.LogicalWidth - 1), Math.Min(y, parent.LogicalHeight - 1),
       Math.Max(1, width), Math.Max(1, height), int32(placement)) != uint8(0)
   }

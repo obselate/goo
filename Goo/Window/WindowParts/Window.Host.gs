@@ -70,6 +70,7 @@ public partial class Window {
     internal func RunLiveWindowScheduler() -> scheduler.Run()
     internal func ServiceNativeTracking() -> scheduler.ServiceNativeTracking()
     internal func ServiceLiveResize() -> scheduler.ServiceLiveResize()
+    internal func ServiceLiveHeartbeat() -> scheduler.ServiceLiveHeartbeat()
     internal prop IsSchedulerRunning bool { get -> scheduler.IsRunning }
     internal func RequestHotReload() -> scheduler.RequestHotReload()
     internal func DrainLiveWindowsForTest() -> scheduler.DrainClosingForTest()

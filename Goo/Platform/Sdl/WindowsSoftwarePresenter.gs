@@ -58,7 +58,7 @@ internal sealed class WindowsSoftwarePresenter : SoftwarePresenter {
     private const DirtyOffset int32 = 24
     private let window nint
     private let expose Action
-    private let callback SdlFocusSubclass
+    private let callback WindowsSubclassProc
     private let powerNotification nint
     private let sessionNotification bool
     private var layeredScratch nint
@@ -84,10 +84,6 @@ internal sealed class WindowsSoftwarePresenter : SoftwarePresenter {
             }
             if (style & LayeredStyle) != 0L { SetExtendedStyle(hwnd, style & ~LayeredStyle) }
             SetExtendedStyle(hwnd, style | LayeredStyle)
-            if VulkanDiagnostics.Enabled {
-                Console.Error.WriteLine("Win32 software presentation: path=UpdateLayeredWindowIndirect d3d=none hwnd=$hwnd"
-                    + " exstyle-before=0x${style.ToString("x")} exstyle-after=0x${GetExtendedStyle(hwnd).ToString("x")}")
-            }
             layeredScratch = Marshal.AllocHGlobal(48)
         }
 
@@ -286,9 +282,9 @@ internal sealed class WindowsSoftwarePresenter : SoftwarePresenter {
         @DllImport("wtsapi32.dll") private func WTSRegisterSessionNotification(window nint, flags uint32) int32;
         @DllImport("wtsapi32.dll") private func WTSUnRegisterSessionNotification(window nint) int32;
         @DllImport("comctl32.dll")
-        private func SetWindowSubclass(window nint, callback SdlFocusSubclass, id nuint, data nuint) int32;
+        private func SetWindowSubclass(window nint, callback WindowsSubclassProc, id nuint, data nuint) int32;
         @DllImport("comctl32.dll")
-        private func RemoveWindowSubclass(window nint, callback SdlFocusSubclass, id nuint) int32;
+        private func RemoveWindowSubclass(window nint, callback WindowsSubclassProc, id nuint) int32;
         @DllImport("comctl32.dll")
         private func DefSubclassProc(window nint, message uint32, wparam nuint, lparam nint) nint;
         @DllImport("gdi32.dll") private func CreateCompatibleDC(dc nint) nint;

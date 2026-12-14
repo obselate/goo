@@ -24,9 +24,8 @@ internal unsafe partial class SdlHost {
 
   private func RefreshPreferences(force bool) bool {
     if disposed { return false }
-    PollPreferenceSignals()
     if OperatingSystem.IsLinux() {
-      if !force && linuxPreferencesLoaded && !portalDirty { return false }
+      if !force && linuxPreferencesLoaded && System.Threading.Volatile.Read(in portalDirty) == 0 { return false }
     } else {
       let now = Stopwatch.GetTimestamp()
       if !force && now < nextPreferencesTicks { return false }

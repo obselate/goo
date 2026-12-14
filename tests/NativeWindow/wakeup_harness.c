@@ -5,6 +5,7 @@
 
 #define SDL_MAX_SINT64 INT64_MAX
 #define SDL_GETEVENT 0
+#define SDL_PEEKEVENT 1
 #define SDL_EVENT_FIRST 0
 #define SDL_EVENT_LAST 65535
 #define SDL_min(a, b) ((a) < (b) ? (a) : (b))
@@ -19,9 +20,11 @@ struct SDL_VideoDevice {
 };
 static SDL_VideoDevice *device;
 static int initial_status;
-static bool inject_event;
+static bool inject_on_peek;
+static bool inject_in_wait;
 static bool queued_event;
 static bool wake_sent;
+static bool wait_saw_wakeup_window;
 static int waits;
 static Uint64 ticks;
 
@@ -35,9 +38,18 @@ static Sint64 SDL_events_get_polling_interval(void)
     return SDL_MAX_SINT64;
 }
 
+static bool SDL_HasMainThreadCallbacks(void)
+{
+    return false;
+}
+
 static void SDL_PumpEventsInternal(bool sentinel)
 {
     (void)sentinel;
+    if (inject_on_peek) {
+        inject_on_peek = false;
+        queued_event = true;
+    }
 }
 
 static Uint64 SDL_GetTicksNS(void)
@@ -49,27 +61,37 @@ static int SDL_PeepEvents(SDL_Event *event, int count, int action, int first, in
 {
     (void)event;
     (void)count;
-    (void)action;
     (void)first;
     (void)last;
     if (queued_event) {
+        if (action == SDL_PEEKEVENT) {
+            return 1;
+        }
         queued_event = false;
         return 1;
     }
-    if (inject_event) {
-        inject_event = false;
+    if (action == SDL_PEEKEVENT && inject_on_peek) {
+        inject_on_peek = false;
         queued_event = true;
         wake_sent = device->wakeup_window != NULL;
         device->wakeup_window = NULL;
+        return 1;
     }
     return initial_status;
 }
 
 static int wait_event(SDL_VideoDevice *self, Sint64 timeout)
 {
-    (void)self;
     (void)timeout;
     ++waits;
+    wait_saw_wakeup_window = self->wakeup_window != NULL;
+    if (inject_in_wait) {
+        inject_in_wait = false;
+        queued_event = true;
+        wake_sent = self->wakeup_window != NULL;
+        self->wakeup_window = NULL;
+        return 1;
+    }
     return wake_sent ? 1 : 0;
 }
 
@@ -81,10 +103,19 @@ int main(void)
     SDL_Event event = {0};
     SDL_VideoDevice video = {NULL, wait_event};
     device = &video;
-    inject_event = true;
+
+    // Raced event arriving before wait is caught by SDL_PEEKEVENT without blocking.
+    inject_on_peek = true;
     assert(SDL_WaitEventTimeout_Device(device, &window, &event, 0, 250) == 1);
-    assert(wake_sent && waits == 1 && !queued_event);
+    assert(waits == 0 && !queued_event);
     assert(device->wakeup_window == NULL);
+
+    // Event arriving while blocked in wait_event sees armed wakeup_window and wakes.
+    inject_in_wait = true;
+    assert(SDL_WaitEventTimeout_Device(device, &window, &event, 0, 250) == 1);
+    assert(wait_saw_wakeup_window && wake_sent && waits == 1 && !queued_event);
+    assert(device->wakeup_window == NULL);
+
     initial_status = -1;
     assert(SDL_WaitEventTimeout_Device(device, &window, &event, 0, 250) == 0);
     assert(device->wakeup_window == NULL);

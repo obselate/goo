@@ -99,4 +99,20 @@ public partial class Window {
     return info.DragsWindow || (fullSizeContent && py < titlebarHeight)
       ? WindowHitResult.Draggable : WindowHitResult.Normal
   }
+
+  internal func DispatchSmokeClick(bounds ElementRect) {
+    requireUiThread("Window.DispatchSmokeClick")
+    let centerX = float64(bounds.X) + float64(bounds.Width) * 0.5
+    let centerY = float64(bounds.Y) + float64(bounds.Height) * 0.5
+    let nativeX = int32(Math.Round(centerX * NativeScale))
+    let nativeY = int32(Math.Round(centerY * NativeScale))
+    if hitTest(nativeX, nativeY) != WindowHitResult.Normal {
+      return
+    }
+    let logicalX = centerX * UiScale
+    let logicalY = centerY * UiScale
+    PlatformInputHost.PointerMove(0L, PointerDevice.Mouse, logicalX, logicalY, modifiers, 0.0F)
+    PlatformInputHost.PointerPress(0L, PointerDevice.Mouse, logicalX, logicalY, PointerButton.Primary, modifiers, 1.0F)
+    PlatformInputHost.PointerRelease(0L, PointerDevice.Mouse, logicalX, logicalY, PointerButton.Primary, modifiers, 0.0F)
+  }
 }

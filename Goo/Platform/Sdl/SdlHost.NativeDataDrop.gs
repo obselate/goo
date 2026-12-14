@@ -377,25 +377,18 @@ internal partial class NativeDropState {
 
 internal unsafe partial class SdlHost {
   shared {
-    @DllImport("SDL3", EntryPoint: "Goo_GetDataTransferCapabilities", CallingConvention: CallingConvention.Cdecl)
-    private func GetDataTransferCapabilities(window nint) uint32;
-    @DllImport("SDL3", EntryPoint: "Goo_SetDataDropCallback", CallingConvention: CallingConvention.Cdecl)
-    private func SetDataDropCallback(window nint, callback nint, userData nint, types nint, count uint32) uint8;
-    @DllImport("SDL3", EntryPoint: "Goo_ReceiveDataDrop", CallingConvention: CallingConvention.Cdecl)
-    private func ReceiveDataDropNative(window nint, token uint64, contentType nint) int32;
-    @DllImport("SDL3", EntryPoint: "Goo_FinishDataDrop", CallingConvention: CallingConvention.Cdecl)
-    private func FinishDataDropNative(window nint, token uint64, effect uint32);
+    private func GetDataTransferCapabilities(window nint) uint32 -> SDL.GooGetDataTransferCapabilities(window)
   }
   internal func SetDataDrop(types IReadOnlyList[string], callback nint, userData nint) bool {
     if OperatingSystem.IsWindows() { return SetWindowsDataDrop(callback, userData) }
     using let names = NativeMimeTable(types)
-    return SetDataDropCallback(windowHandle, callback, userData, names.Pointer, uint32(types.Count)) != uint8(0)
+    return SDL.GooSetDataDropCallback(windowHandle, callback, userData, names.Pointer, uint32(types.Count)) != uint8(0)
   }
-  internal func ReceiveDataDrop(token uint64, contentType nint) int32 -> ReceiveDataDropNative(windowHandle, token, contentType)
+  internal func ReceiveDataDrop(token uint64, contentType nint) int32 -> SDL.GooReceiveDataDrop(windowHandle, token, contentType)
   internal func FinishDataDrop(token uint64, effect DragEffect) {
     if OperatingSystem.IsWindows() { windowsDrop?.Commit(token, effect)
       return }
-    FinishDataDropNative(windowHandle, token, uint32(effect))
+    SDL.GooFinishDataDrop(windowHandle, token, uint32(effect))
   }
   internal func NativeDropModifiers() KeyModifiers -> if OperatingSystem.IsMacOS() { MacNativeDropModifiers() }
     else { windowsDrop?.Modifiers ?? MapModifiers(SDL.GetModState()) }

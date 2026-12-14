@@ -38,9 +38,15 @@ static SDL_VideoDevice video_device = { &video_data };
 static SDL_Mouse mouse;
 static int pointer_calls;
 static int tablet_calls;
+static int reset_calls;
 
 static SDL_VideoDevice *SDL_GetVideoDevice(void) { return &video_device; }
 static SDL_Mouse *SDL_GetMouse(void) { return &mouse; }
+static void Wayland_CursorStateResetCursor(SDL_WaylandCursorState *state)
+{
+    (void)state;
+    ++reset_calls;
+}
 static void Wayland_CursorStateSetCursor(SDL_WaylandCursorState *state,
     Wayland_PointerObject *object, void *focus, unsigned serial, SDL_Cursor *cursor)
 {
@@ -61,18 +67,28 @@ __WAYLAND_SHOW_CURSOR__
 
 int main(void)
 {
+    int dummy_focus = 0;
+    SDL_Window focused = { &dummy_focus };
     SDL_WaylandSeat seat = { 0 };
     video_data.seat_list.first = &seat;
+    mouse.focus = &focused;
+
     assert(Wayland_ShowCursor(NULL));
     assert(pointer_calls == 0 && tablet_calls == 0);
 
     seat.pointer.wl_pointer = &seat;
     assert(Wayland_ShowCursor(NULL));
+    assert(pointer_calls == 0 && reset_calls == 1);
+
+    seat.pointer.focus = &dummy_focus;
+    assert(Wayland_ShowCursor(NULL));
     assert(pointer_calls == 1 && tablet_calls == 0);
 
     seat.pointer.wl_pointer = NULL;
+    seat.pointer.focus = NULL;
     SDL_WaylandPenTool tool = { 0 };
     tool.wltool = &tool;
+    tool.focus = &dummy_focus;
     seat.tablet.tool_list.first = &tool;
     assert(Wayland_ShowCursor(NULL));
     assert(pointer_calls == 1 && tablet_calls == 1);

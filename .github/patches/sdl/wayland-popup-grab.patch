@@ -1,21 +1,23 @@
---- a/src/video/wayland/SDL_waylandevents_c.h
-+++ b/src/video/wayland/SDL_waylandevents_c.h
-@@ -300,5 +300,8 @@
-  * - Tablet tool button down/up
-  */
- extern void Wayland_UpdateImplicitGrabSerial(struct SDL_WaylandSeat *seat, Uint32 serial);
-+
-+struct xdg_popup;
-+extern void Goo_GrabPopup(SDL_Window *window, struct xdg_popup *popup);
- 
- #endif // SDL_waylandevents_h_
+diff --git a/src/dynapi/SDL_dynapi.sym b/src/dynapi/SDL_dynapi.sym
+index 40b9906..74c0ec1 100644
+--- a/src/dynapi/SDL_dynapi.sym
++++ b/src/dynapi/SDL_dynapi.sym
+@@ -1273,6 +1273,7 @@ SDL3_0.0.0 {
+     Goo_SetDataDropCallback;
+     Goo_ReceiveDataDrop;
+     Goo_FinishDataDrop;
++    Goo_ConfigurePopup;
+     SDL_RotateSurface;
+     SDL_LoadSurface_IO;
+     SDL_LoadSurface;
+diff --git a/src/video/wayland/SDL_waylandevents.c b/src/video/wayland/SDL_waylandevents.c
+index c5ce6bc..0192b1e 100644
 --- a/src/video/wayland/SDL_waylandevents.c
 +++ b/src/video/wayland/SDL_waylandevents.c
-@@ -87,6 +87,98 @@
- #define WAYLAND_DEFAULT_KEYBOARD_NAME "Virtual core keyboard"
+@@ -89,6 +89,98 @@
  #define WAYLAND_DEFAULT_POINTER_NAME "Virtual core pointer"
  #define WAYLAND_DEFAULT_TOUCH_NAME "Virtual core touch"
-+
+ 
 +#define GOO_POPUP_INPUT_CAPACITY 256
 +typedef struct Goo_PopupInput {
 +    Uint64 timestamp;
@@ -107,17 +109,19 @@
 +        SDL_SetBooleanProperty(props, "Goo.Popup.Grabbed", true);
 +    }
 +}
- 
++
  // Focus clickthrough timeout
  #define WAYLAND_FOCUS_CLICK_TIMEOUT_NS SDL_MS_TO_NS(10)
-@@ -1080,5 +1183,6 @@
+ 
+@@ -1076,6 +1168,7 @@ static void pointer_handle_button_common(SDL_WaylandSeat *seat, uint32_t serial,
+         }
  
          if (!ignore_click) {
 +            Goo_RecordPopupInput(window->sdlwindow, seat, nsTimestamp);
              SDL_SendMouseButton(nsTimestamp, window->sdlwindow, seat->pointer.sdl_id, sdl_button, down);
          }
      }
-@@ -1453,6 +1557,7 @@
+@@ -1451,6 +1544,7 @@ static void touch_handler_down(void *data, struct wl_touch *touch, uint32_t seri
          ++window_data->active_touch_count;
          SDL_SetMouseFocus(window_data->sdlwindow);
  
@@ -125,7 +129,7 @@
          SDL_SendTouch(Wayland_GetTouchTimestamp(seat, timestamp), (SDL_TouchID)(uintptr_t)touch,
                        (SDL_FingerID)(id + 1), window_data->sdlwindow, SDL_EVENT_FINGER_DOWN, x, y, 1.0f);
      }
-@@ -1474,6 +1579,7 @@
+@@ -1472,6 +1566,7 @@ static void touch_handler_up(void *data, struct wl_touch *touch, uint32_t serial
              const float x = (float)wl_fixed_to_double(fx) / window_data->current.logical_width;
              const float y = (float)wl_fixed_to_double(fy) / window_data->current.logical_height;
  
@@ -133,7 +137,7 @@
              SDL_SendTouch(Wayland_GetTouchTimestamp(seat, timestamp), (SDL_TouchID)(uintptr_t)touch,
                            (SDL_FingerID)(id + 1), window_data->sdlwindow, SDL_EVENT_FINGER_UP, x, y, 0.0f);
  
-@@ -2309,6 +2415,7 @@
+@@ -2317,6 +2412,7 @@ static void keyboard_handle_key(void *data, struct wl_keyboard *keyboard,
          }
      }
  
@@ -141,9 +145,23 @@
      SDL_SendKeyboardKeyIgnoreModifiers(timestamp_ns, seat->keyboard.sdl_id, key, scancode, state == WL_KEYBOARD_KEY_STATE_PRESSED);
  
      if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+diff --git a/src/video/wayland/SDL_waylandevents_c.h b/src/video/wayland/SDL_waylandevents_c.h
+index 677d052..9ed28e7 100644
+--- a/src/video/wayland/SDL_waylandevents_c.h
++++ b/src/video/wayland/SDL_waylandevents_c.h
+@@ -300,4 +300,7 @@ extern void Wayland_DisplayRemoveWindowReferencesFromSeats(SDL_VideoData *displa
+  */
+ extern void Wayland_UpdateImplicitGrabSerial(struct SDL_WaylandSeat *seat, Uint32 serial);
+ 
++struct xdg_popup;
++extern void Goo_GrabPopup(SDL_Window *window, struct xdg_popup *popup);
++
+ #endif // SDL_waylandevents_h_
+diff --git a/src/video/wayland/SDL_waylandwindow.c b/src/video/wayland/SDL_waylandwindow.c
+index 2acb6a0..0a9e965 100644
 --- a/src/video/wayland/SDL_waylandwindow.c
 +++ b/src/video/wayland/SDL_waylandwindow.c
-@@ -261,6 +261,40 @@
+@@ -262,6 +262,41 @@ static void AdjustPopupOffset(SDL_Window *popup, int *x, int *y)
  #endif
  }
  
@@ -181,10 +199,11 @@
 +        XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_RESIZE_X | XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_RESIZE_Y);
 +}
 +
++
  static void RepositionPopup(SDL_Window *window, bool use_current_position)
  {
      SDL_WindowData *wind = window->internal;
-@@ -280,6 +317,7 @@
+@@ -281,6 +316,7 @@ static void RepositionPopup(SDL_Window *window, bool use_current_position)
          xdg_positioner_set_anchor_rect(wind->shell_surface.xdg.popup.xdg_positioner, 0, 0, window->parent->internal->current.logical_width, window->parent->internal->current.logical_height);
          xdg_positioner_set_size(wind->shell_surface.xdg.popup.xdg_positioner, wind->current.logical_width, wind->current.logical_height);
          xdg_positioner_set_offset(wind->shell_surface.xdg.popup.xdg_positioner, x, y);
@@ -192,7 +211,8 @@
          xdg_popup_reposition(wind->shell_surface.xdg.popup.xdg_popup,
                               wind->shell_surface.xdg.popup.xdg_positioner,
                               0);
-@@ -1091,9 +1129,5 @@
+@@ -1143,10 +1179,6 @@ static void handle_xdg_popup_configure(void *data,
+ 
      wind->last_configure.width = width;
      wind->last_configure.height = height;
 -
@@ -202,7 +222,7 @@
  }
  
  static void handle_xdg_popup_done(void *data, struct xdg_popup *xdg_popup)
-@@ -1987,6 +2021,7 @@
+@@ -2045,11 +2077,13 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
              xdg_positioner_set_offset(data->shell_surface.xdg.popup.xdg_positioner, position_x, position_y);
  
              // Assign the popup role
@@ -210,17 +230,9 @@
              data->shell_surface.xdg.popup.xdg_popup = xdg_surface_get_popup(data->shell_surface.xdg.surface,
                                                                                  parent_xdg_surface,
                                                                                  data->shell_surface.xdg.popup.xdg_positioner);
-@@ -1994,5 +2029,6 @@
              xdg_popup_add_listener(data->shell_surface.xdg.popup.xdg_popup, &_xdg_popup_listener, data);
  
 +            Goo_GrabPopup(window, data->shell_surface.xdg.popup.xdg_popup);
              if (window->flags & SDL_WINDOW_TOOLTIP) {
                  struct wl_region *region;
  
---- a/src/dynapi/SDL_dynapi.sym
-+++ b/src/dynapi/SDL_dynapi.sym
-@@ -1270,3 +1270,4 @@
-     Goo_SetForeignParent;
-+    Goo_ConfigurePopup;
-     SDL_RotateSurface;
-     SDL_LoadSurface_IO;

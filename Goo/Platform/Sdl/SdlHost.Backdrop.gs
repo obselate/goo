@@ -62,7 +62,7 @@ internal unsafe partial class SdlHost {
     let cocoa = macWindow != nint(0) ? macWindow
       : (windowHandle != nint(0) ? NativePointer(NativeProperties(windowHandle), "SDL.window.cocoa.window", nint(0)) : nint(0))
     if cocoa == nint(0) { return }
-    let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 3
+    let deadline = Stopwatch.GetTimestamp() + (Stopwatch.Frequency * 3) / 2
     while MacBackdrop.IsFullscreenTransitioning(cocoa) && Stopwatch.GetTimestamp() < deadline {
       SDL.PumpEvents()
       SDL.Delay(1u)
@@ -75,22 +75,14 @@ internal unsafe partial class SdlHost {
     let cocoa = macWindow != nint(0) ? macWindow
       : (windowHandle != nint(0) ? NativePointer(NativeProperties(windowHandle), "SDL.window.cocoa.window", nint(0)) : nint(0))
     if cocoa == nint(0) { return }
-    for attempt in 0 ... 4 {
-      let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 3
-      while Stopwatch.GetTimestamp() < deadline {
-        let inStyle = MacBackdrop.HasFullscreenStyle(cocoa)
-        let transitioning = MacBackdrop.IsFullscreenTransitioning(cocoa)
-        if inStyle == targetFullscreen && !transitioning {
-          SDL.PumpEvents()
-          return
-        }
+    let deadline = Stopwatch.GetTimestamp() + (Stopwatch.Frequency * 3) / 2
+    while Stopwatch.GetTimestamp() < deadline {
+      if MacBackdrop.HasFullscreenStyle(cocoa) == targetFullscreen && !MacBackdrop.IsFullscreenTransitioning(cocoa) {
         SDL.PumpEvents()
-        SDL.Delay(2u)
+        return
       }
-      if MacBackdrop.HasFullscreenStyle(cocoa) == targetFullscreen { return }
-      SDL.Delay(50u)
       SDL.PumpEvents()
-      MacBackdrop.ToggleFullscreen(cocoa)
+      SDL.Delay(2u)
     }
   }
 

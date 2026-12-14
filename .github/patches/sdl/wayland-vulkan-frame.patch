@@ -1,6 +1,24 @@
+diff --git a/src/dynapi/SDL_dynapi.sym b/src/dynapi/SDL_dynapi.sym
+index 4f1eb0b..e411aa1 100644
+--- a/src/dynapi/SDL_dynapi.sym
++++ b/src/dynapi/SDL_dynapi.sym
+@@ -1275,6 +1275,10 @@ SDL3_0.0.0 {
+     Goo_FinishDataDrop;
+     Goo_ConfigurePopup;
+     Goo_SetWindowResizeBorder;
++    Goo_WaylandVulkanGeometryVersion;
++    Goo_WaylandVulkanFrameReady;
++    Goo_PrepareWaylandVulkanFrame;
++    Goo_FinishWaylandVulkanFrame;
+     SDL_RotateSurface;
+     SDL_LoadSurface_IO;
+     SDL_LoadSurface;
+diff --git a/src/video/wayland/SDL_waylandwindow.c b/src/video/wayland/SDL_waylandwindow.c
+index 6b01af1..3b99e4c 100644
 --- a/src/video/wayland/SDL_waylandwindow.c
 +++ b/src/video/wayland/SDL_waylandwindow.c
-@@ -302,4 +302,23 @@
+@@ -501,6 +501,25 @@ __attribute__((visibility("default"))) bool SDLCALL Goo_SetWindowResizeBorder(SD
+     return true;
  }
  
 +static bool Goo_UsesVulkanFrames(const SDL_WindowData *wind)
@@ -24,21 +42,27 @@
 +
  static void ConfigureWindowGeometry(SDL_Window *window)
  {
-@@ -365,5 +382,5 @@
+     SDL_WindowData *data = window->internal;
+@@ -566,7 +585,7 @@ static void ConfigureWindowGeometry(SDL_Window *window)
+ 
          if (window_size_changed || buffer_size_changed) {
              if (data->viewport) {
 -                wp_viewport_set_destination(data->viewport, output_width, output_height);
 +                SetWindowBufferGeometry(data, output_width, output_height, 1);
  
                  data->current.logical_width = output_width;
-@@ -373,5 +390,5 @@
+                 data->current.logical_height = output_height;
+@@ -574,7 +593,7 @@ static void ConfigureWindowGeometry(SDL_Window *window)
+                 // Calculate the integer scale from the mode and output.
                  const int32_t int_scale = SDL_max(window->current_fullscreen_mode.w / output_width, 1);
  
 -                wl_surface_set_buffer_scale(data->surface, int_scale);
 +                SetWindowBufferGeometry(data, output_width, output_height, int_scale);
                  data->current.logical_width = window->current_fullscreen_mode.w;
                  data->current.logical_height = window->current_fullscreen_mode.h;
-@@ -389,8 +406,8 @@
+             }
+@@ -590,10 +609,10 @@ static void ConfigureWindowGeometry(SDL_Window *window)
+ 
          if (window_size_changed || buffer_size_changed) {
              if (data->viewport) {
 -                wp_viewport_set_destination(data->viewport, window_width, window_height);
@@ -49,7 +73,9 @@
 +                SetWindowBufferGeometry(data, window_width, window_height, (int32_t)scale_factor);
              }
  
-@@ -409,9 +426,13 @@
+             // Clamp the physical window size to the system minimum required size.
+@@ -610,11 +629,15 @@ static void ConfigureWindowGeometry(SDL_Window *window)
+         }
      }
  
 +    if (Goo_UsesVulkanFrames(data) && (window_size_changed || buffer_size_changed)) {
@@ -64,7 +90,9 @@
 +    if (window_size_changed && !Goo_UsesVulkanFrames(data)) {
          /* XXX: This is a hack and only set on the xdg-toplevel path when viewports
           *      aren't supported to avoid a potential protocol violation if a buffer
-@@ -423,5 +444,6 @@
+          *      with an old size is committed.
+@@ -624,7 +647,8 @@ static void ConfigureWindowGeometry(SDL_Window *window)
+         }
  
          SetSurfaceOpaqueRegion(data, !(window->flags & SDL_WINDOW_TRANSPARENT) && window->opacity == 1.0f);
 -
@@ -72,7 +100,9 @@
 +    if (window_size_changed) {
          // Ensure that child popup windows are still in bounds.
          for (SDL_Window *child = window->first_child; child; child = child->next_sibling) {
-@@ -609,5 +631,7 @@
+             RepositionPopup(child, true);
+@@ -816,7 +840,9 @@ static void SetFullscreen(SDL_Window *window, struct wl_output *output, bool ful
+         ++wind->fullscreen_deadline_count;
          if (fullscreen) {
              Wayland_SetWindowResizable(SDL_GetVideoDevice(), window, true);
 -            wl_surface_commit(wind->surface);
@@ -81,11 +111,13 @@
 +            }
  
              xdg_toplevel_set_fullscreen(wind->shell_surface.xdg.toplevel.xdg_toplevel, output);
-@@ -667,5 +691,16 @@
+         } else {
+@@ -890,6 +916,17 @@ static const struct wl_callback_listener surface_frame_listener;
+ static void surface_frame_done(void *data, struct wl_callback *cb, uint32_t time)
  {
      SDL_WindowData *wind = (SDL_WindowData *)data;
 +    const bool goo_vulkan_frame = Goo_UsesVulkanFrames(wind);
- 
++
 +    if (goo_vulkan_frame) {
 +        wl_callback_destroy(cb);
 +        wind->surface_frame_callback = NULL;
@@ -95,10 +127,11 @@
 +        }
 +        wind->goo_frame_waiting = false;
 +    }
-+
+ 
      /* XXX: This is needed to work around an Nvidia egl-wayland bug due to buffer coordinates
       *      being used with wl_surface_damage, which causes part of the output to not be
-@@ -678,12 +713,14 @@
+@@ -901,14 +938,16 @@ static void surface_frame_done(void *data, struct wl_callback *cb, uint32_t time
+         wl_surface_damage(wind->surface, 0, 0, SDL_MAX_SINT32, SDL_MAX_SINT32);
      }
  
 -    if (wind->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_TOPLEVEL) {
@@ -120,7 +153,9 @@
 -        wind->resizing = false;
      }
  
-@@ -711,7 +748,9 @@
+     if (wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_FRAME) {
+@@ -939,15 +978,86 @@ static void surface_frame_done(void *data, struct wl_callback *cb, uint32_t time
+         }
      }
  
 -    wl_callback_destroy(cb);
@@ -133,7 +168,8 @@
 +    }
  }
  
-@@ -720,4 +761,73 @@
+ static const struct wl_callback_listener surface_frame_listener = {
+     surface_frame_done
  };
  
 +__attribute__((visibility("default"))) Uint64 SDLCALL Goo_WaylandVulkanGeometryVersion(SDL_Window *window)
@@ -207,7 +243,9 @@
 +
  static const struct wl_callback_listener gles_swap_frame_listener;
  
-@@ -747,5 +849,12 @@
+ static void gles_swap_frame_done(void *data, struct wl_callback *cb, uint32_t time)
+@@ -975,7 +1085,14 @@ static void handle_xdg_surface_configure(void *data, struct xdg_surface *xdg, ui
+      * when resizing.
       */
      wind->shell_surface.xdg.serial = serial;
 -    if (!wind->resizing) {
@@ -221,7 +259,9 @@
 +    } else if (!wind->resizing) {
          wind->pending_config_ack = false;
          ConfigureWindowGeometry(window);
-@@ -1519,4 +1628,7 @@
+         xdg_surface_ack_configure(xdg, serial);
+@@ -1792,6 +1909,9 @@ static void Wayland_HandlePreferredScaleChanged(SDL_WindowData *window_data, dou
+ 
      if (factor != old_factor) {
          window_data->scale_factor = factor;
 +        if (Goo_UsesVulkanFrames(window_data)) {
@@ -229,23 +269,21 @@
 +        }
  
          if (window_data->scale_to_display) {
-@@ -1904,4 +2016,8 @@
-     wl_surface_attach(data->surface, NULL, 0, 0);
-     wl_surface_commit(data->surface);
-+    if (!Goo_UsesVulkanFrames(data) && !data->surface_frame_callback) {
-+        data->surface_frame_callback = wl_surface_frame(data->surface);
-+        wl_callback_add_listener(data->surface_frame_callback, &surface_frame_listener, data);
-+    }
+             /* If the window is in the floating state with a user/application specified size, calculate the new
+@@ -2420,7 +2540,7 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
+     }
  
-     // Create the shell surface and map the toplevel/popup
-@@ -2190,4 +2306,16 @@
- 
-     wind->shell_surface_status = WAYLAND_SHELL_SURFACE_STATUS_HIDDEN;
+     // No frame callback on an external surface, as it may already have one attached.
+-    if (!(window->flags & SDL_WINDOW_EXTERNAL)) {
++    if (!Goo_UsesVulkanFrames(data) && !(window->flags & SDL_WINDOW_EXTERNAL)) {
+         // Fire a callback when the compositor wants a new frame.
+         data->surface_frame_callback = wl_surface_frame(data->surface);
+         wl_callback_add_listener(data->surface_frame_callback, &surface_frame_listener, data);
+@@ -2496,6 +2616,14 @@ void Wayland_HideWindow(SDL_VideoDevice *_this, SDL_Window *window)
+         wl_callback_destroy(wind->surface_frame_callback);
+         wind->surface_frame_callback = NULL;
+     }
 +    if (Goo_UsesVulkanFrames(wind)) {
-+        if (wind->surface_frame_callback) {
-+            wl_callback_destroy(wind->surface_frame_callback);
-+            wind->surface_frame_callback = NULL;
-+        }
 +        wind->goo_frame_pending = false;
 +        wind->goo_frame_waiting = false;
 +        wind->goo_frame_armed = false;
@@ -255,7 +293,9 @@
 +    }
  
      if (wind->server_decoration) {
-@@ -2537,6 +2665,7 @@
+         zxdg_toplevel_decoration_v1_destroy(wind->server_decoration);
+@@ -2843,8 +2971,9 @@ void Wayland_MaximizeWindow(SDL_VideoDevice *_this, SDL_Window *window)
+             return; // Can't do anything yet, wait for ShowWindow
          }
  
 -        // Commit to preserve any pending size data.
@@ -265,19 +305,9 @@
 +        }
          xdg_toplevel_set_maximized(wind->shell_surface.xdg.toplevel.xdg_toplevel);
  
-@@ -2780,11 +2909,4 @@
-     }
- 
--    // No frame callback on external surfaces as it may already have one attached.
--    if (!external_surface) {
--        // Fire a callback when the compositor wants a new frame to set the surface damage region.
--        data->surface_frame_callback = wl_surface_frame(data->surface);
--        wl_callback_add_listener(data->surface_frame_callback, &surface_frame_listener, data);
--    }
--
-     if (window->flags & SDL_WINDOW_TRANSPARENT) {
-         if (_this->gl_config.alpha_size == 0) {
-@@ -2830,4 +2952,15 @@
+         ++wind->maximized_restored_deadline_count;
+@@ -3137,6 +3266,14 @@ bool Wayland_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Proper
+         }
      }
  
 +    data->goo_vulkan_frame = SDL_GetBooleanProperty(create_props, "Goo.Wayland.VulkanFrame.1", false);
@@ -286,16 +316,17 @@
 +        data->goo_geometry_pending = true;
 +        data->goo_buffer_scale = (int)GetWindowScale(window);
 +        SDL_SetBooleanProperty(SDL_GetWindowProperties(window), "Goo.Wayland.VulkanFrameAvailable.1", true);
-+    } else if (!external_surface) {
-+        data->surface_frame_callback = wl_surface_frame(data->surface);
-+        wl_callback_add_listener(data->surface_frame_callback, &surface_frame_listener, data);
 +    }
 +
      if (SDL_GetHintBoolean(SDL_HINT_VIDEO_DOUBLE_BUFFER, false)) {
          data->double_buffer = true;
+     }
+diff --git a/src/video/wayland/SDL_waylandwindow.h b/src/video/wayland/SDL_waylandwindow.h
+index 651b54a..567cca5 100644
 --- a/src/video/wayland/SDL_waylandwindow.h
 +++ b/src/video/wayland/SDL_waylandwindow.h
-@@ -207,4 +207,12 @@
+@@ -217,6 +217,14 @@ struct SDL_WindowData
+     bool resizing;
      bool active;
      bool pending_config_ack;
 +    bool goo_vulkan_frame;
@@ -308,14 +339,4 @@
 +    Uint64 goo_geometry_version;
      bool is_fullscreen;
      bool fullscreen_exclusive;
---- a/src/dynapi/SDL_dynapi.sym
-+++ b/src/dynapi/SDL_dynapi.sym
-@@ -1270,4 +1270,8 @@
-     Goo_SetForeignParent;
-     Goo_ConfigurePopup;
-+    Goo_WaylandVulkanGeometryVersion;
-+    Goo_WaylandVulkanFrameReady;
-+    Goo_PrepareWaylandVulkanFrame;
-+    Goo_FinishWaylandVulkanFrame;
-     SDL_RotateSurface;
-     SDL_LoadSurface_IO;
+     bool drop_fullscreen_requests;

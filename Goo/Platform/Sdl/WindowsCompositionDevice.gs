@@ -113,9 +113,6 @@ internal unsafe sealed class WindowsCompositionDevice {
       if adapter == nint(0) { throw InvalidOperationException("No DXGI adapter matches the Vulkan device LUID") }
       let deviceResult = D3D11CreateDevice(adapter, 0, nint(0), 0x20u, nint(0), 0u, 7u,
         out device, out var selectedLevel, out immediate)
-      if VulkanDiagnostics.Enabled {
-        Console.Error.WriteLine("DirectComposition create hwnd=$hwnd d3d=hardware-adapter D3D11CreateDevice=0x${deviceResult.ToString("x8")}")
-      }
       Check(deviceResult, "D3D11CreateDevice")
       Device = Query(device, "8ffde202-a0e7-45df-9e01-e837801b5ea0")
       Context = Query(immediate, "917600da-f58c-4c33-98d8-3e15b390fa24")

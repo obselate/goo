@@ -4,6 +4,7 @@ import System
 import System.Collections.Generic
 import System.IO
 import System.Linq
+import System.Runtime.ExceptionServices
 import System.Runtime.InteropServices
 import System.Threading
 import System.Runtime.CompilerServices
@@ -58,17 +59,8 @@ internal delegate SdlLiveEventWatch(userData nint, nativeEvent nint) uint8;
 
 internal unsafe partial class SdlRuntime {
   shared {
-    @DllImport("SDL3", EntryPoint: "SDL_RegisterApp", CallingConvention: CallingConvention.Cdecl)
-    private func RegisterWindowsApp(name string, style uint32, instance nint) uint8;
-    @DllImport("SDL3", EntryPoint: "SDL_UnregisterApp", CallingConvention: CallingConvention.Cdecl)
-    private func UnregisterWindowsApp();
-
     @DllImport("libdl.so.2", EntryPoint: "dlopen", CallingConvention: CallingConvention.Cdecl)
     private func OpenMainModule(path nint, flags int32) nint;
-    @DllImport("SDL3", EntryPoint: "SDL_AddEventWatch", CallingConvention: CallingConvention.Cdecl)
-    private func AddLiveEventWatch(callback nint, userData nint) uint8;
-    @DllImport("SDL3", EntryPoint: "SDL_RemoveEventWatch", CallingConvention: CallingConvention.Cdecl)
-    private func RemoveLiveEventWatch(callback nint, userData nint);
     private var sdlLibraryHandle nint
     private let libraryConfigured bool = ConfigureLibrary()
     private let requiredSubsystems uint32 = uint32(SDLInitFlags.Video | SDLInitFlags.Events)
@@ -84,6 +76,7 @@ internal unsafe partial class SdlRuntime {
     private var inEventPump bool
     private var inLiveWatch bool
     private var liveWatchInstalled bool
+    private var pendingCallbackException Exception?
     private let cursors []SDLCursorPtr = [int32(Cursor.ResizeWest) + 1]SDLCursorPtr
     private var currentCursor Cursor = Cursor.Default
     private var applicationConfigured bool
@@ -102,6 +95,15 @@ internal unsafe partial class SdlRuntime {
 
     internal func WaylandDisplay() nint ->
       nint(SDL.GetPointerProperty(SDL.GetGlobalProperties(), "SDL.video.wayland.wl_display", nil))
+
+    internal func HasWaylandDisplayError() bool {
+      if !OperatingSystem.IsLinux() || !IsWayland { return false }
+      let display = WaylandDisplay()
+      if display == nint(0) { return false }
+      try { return WaylandBackdrop.wl_display_get_error(display) != 0 }
+      catch (_ DllNotFoundException) { return false }
+      catch (_ EntryPointNotFoundException) { return false }
+    }
 
     internal prop VideoDriver string {
       get -> videoDriver != "" ? videoDriver : CurrentVideoDriver()
@@ -171,33 +173,47 @@ internal unsafe partial class SdlRuntime {
     internal prop InEventPump bool{ get -> inEventPump }
     internal prop InLiveWatch bool{ get -> inLiveWatch }
 
+    internal func CaptureCallbackException(error Exception) {
+      pendingCallbackException ??= error
+    }
+
+    private func RethrowCallbackExceptionIfNeeded() {
+      if let error = pendingCallbackException {
+        pendingCallbackException = nil
+        ExceptionDispatchInfo.Capture(error).Throw()
+      }
+    }
+
     private func WatchLiveWindowEvent(userData nint, nativeEvent nint) uint8 {
       if nativeEvent != nint(0) && SDL.IsMainThread() {
-        let eventType = SDLEventType(uint32(Marshal.ReadInt32(nativeEvent)))
+        let common = Marshal.PtrToStructure[SDLCommonEvent](nativeEvent)
+        let eventType = SDLEventType(common.Type)
         if OperatingSystem.IsMacOS() && eventType == SDLEventType.MouseWheel {
           let tag = MacWheelPrecision.DetectCurrentEvent()
           if tag != 0u {
-            Marshal.WriteInt32(nativeEvent, 4, int32(tag))
+            let wheel = Marshal.PtrToStructure[SDLMouseWheelEvent](nativeEvent)
+            MacWheelPrecision.Record(wheel.Timestamp, wheel.WindowID, tag)
           }
           return uint8(1)
         }
         if inEventPump && !inLiveWatch && Window.IsSchedulerRunning {
-          if eventType == SDLEventType.WindowExposed || eventType == SDLEventType.WindowResized
-            || eventType == SDLEventType.WindowPixelSizeChanged {
-              inLiveWatch = true
-              try {
-                if eventType == SDLEventType.WindowExposed {
-                  let timestamp = uint64(Marshal.ReadInt64(nativeEvent, 8))
-                  let windowId = uint32(Marshal.ReadInt32(nativeEvent, 16))
-                  if !events.NotifyLiveExposed(windowId, timestamp) {
-                    return uint8(1)
-                  }
-                }
+          if eventType == SDLEventType.WindowExposed {
+            let windowEvent = Marshal.PtrToStructure[SDLWindowEvent](nativeEvent)
+            inLiveWatch = true
+            try {
+              if windowEvent.Data1 == 1 {
+                Window.ServiceLiveHeartbeat()
+              } else if events.NotifyLiveExposed(windowEvent.WindowID, windowEvent.Timestamp) {
                 Window.ServiceLiveResize()
               }
-              catch (_ Exception) { }
-              finally { inLiveWatch = false }
-            }
+            } catch (error Exception) { CaptureCallbackException(error) }
+            finally { inLiveWatch = false }
+          } else if eventType == SDLEventType.WindowResized || eventType == SDLEventType.WindowPixelSizeChanged {
+            inLiveWatch = true
+            try { Window.ServiceLiveResize() }
+            catch (error Exception) { CaptureCallbackException(error) }
+            finally { inLiveWatch = false }
+          }
         }
       }
       return uint8(1)
@@ -216,6 +232,7 @@ internal unsafe partial class SdlRuntime {
         var polled bool
         try { polled = SDL.PollEvent(&nativeEvent) }
         finally { inEventPump = previous }
+        RethrowCallbackExceptionIfNeeded()
         if !polled { break }
         DispatchOne(nativeEvent)
         processed = processed + 1
@@ -242,6 +259,7 @@ internal unsafe partial class SdlRuntime {
       var waited bool
       try { waited = SDL.WaitEventTimeout(&nativeEvent, timeoutMs) }
       finally { inEventPump = previous }
+      RethrowCallbackExceptionIfNeeded()
       if waited {
         DispatchOne(nativeEvent)
         processed = 1
@@ -336,12 +354,12 @@ internal unsafe partial class SdlRuntime {
             SDL.SetHint(SDL.SDL_HINT_MAC_SCROLL_MOMENTUM, "1")
           }
           let registerWindowsClass = OperatingSystem.IsWindows()
-          if registerWindowsClass && RegisterWindowsApp("SDL_app", 0x1000u, nint(0)) == uint8(0) {
+          if registerWindowsClass && !SDL.RegisterApp("SDL_app", 0x1000u, nint(0)) {
             throw InvalidOperationException("SDL_RegisterApp failed: " + SDL.GetErrorS())
           }
           var initialized bool
           try { initialized = SDL.InitSubSystem(requiredSubsystems) }
-          finally { if registerWindowsClass { UnregisterWindowsApp() } }
+          finally { if registerWindowsClass { SDL.UnregisterApp() } }
           if !initialized {
             if requiresWayland {
               throw PlatformNotSupportedException(
@@ -372,7 +390,7 @@ internal unsafe partial class SdlRuntime {
           eventModifierMask = SDL.GetModState()
           Interlocked.Exchange(ref wakePending, int32(0))
           if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) && !liveWatchInstalled {
-            liveWatchInstalled = AddLiveEventWatch(liveWatchAddress, nint(0)) != uint8(0)
+            liveWatchInstalled = SDL.AddEventWatch(liveWatchAddress, nint(0))
           }
         }
         references++
@@ -388,7 +406,7 @@ internal unsafe partial class SdlRuntime {
         references--
         if references == 0 {
           if liveWatchInstalled {
-            RemoveLiveEventWatch(liveWatchAddress, nint(0))
+            SDL.RemoveEventWatch(liveWatchAddress, nint(0))
             liveWatchInstalled = false
           }
           eventModifierMask = uint16(0)

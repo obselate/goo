@@ -2,8 +2,8 @@
 set -euo pipefail
 
 output="${1:?usage: build-sdl-macos-arm64.sh OUTPUT_DYLIB}"
-version=3.4.0
-sha256=082cbf5f429e0d80820f68dc2b507a94d4cc1b4e70817b119bbb8ec6a69584b8
+version=3.4.22
+sha256=60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427
 deployment_target=14.0
 work="$(mktemp -d -t goo-sdl-macos.XXXXXX)"
 trap 'rm -rf -- "$work"' EXIT

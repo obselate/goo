@@ -56,13 +56,6 @@ internal unsafe partial class ClipboardTransfer {
         private let cleanupAddress nint = Marshal.GetFunctionPointerForDelegate(cleanupCallback)
         private let watchAddress nint = Marshal.GetFunctionPointerForDelegate(watchCallback)
 
-        @DllImport("SDL3", EntryPoint: "SDL_SetClipboardData", CallingConvention: CallingConvention.Cdecl)
-        private func PublishClipboard(callback nint, cleanup nint, userData nint, types nint, count nuint) uint8;
-        @DllImport("SDL3", EntryPoint: "SDL_AddEventWatch", CallingConvention: CallingConvention.Cdecl)
-        private func AddClipboardWatch(callback nint, userData nint) uint8;
-        @DllImport("SDL3", EntryPoint: "SDL_RemoveEventWatch", CallingConvention: CallingConvention.Cdecl)
-        private func RemoveClipboardWatch(callback nint, userData nint);
-
         internal func ValidateTypes(contentTypes IReadOnlyList[string]) []string {
             if contentTypes == nil { throw ArgumentNullException("contentTypes") }
             if contentTypes.Count > 128 { throw ArgumentOutOfRangeException("contentTypes") }
@@ -116,7 +109,7 @@ internal unsafe partial class ClipboardTransfer {
                     names.Add(name)
                     Marshal.WriteIntPtr(nativeTypes, i * nint.Size, name)
                 }
-                if PublishClipboard(dataAddress, cleanupAddress, GCHandle.ToIntPtr(publication.Handle), nativeTypes, nuint(items.Count)) == 0 {
+                if !SDL.SetClipboardData(dataAddress, cleanupAddress, GCHandle.ToIntPtr(publication.Handle), nativeTypes, nuint(items.Count)) {
                     let error = SDL.GetErrorS() ?? "Native clipboard publication failed"
                     SDL.ClearClipboardData()
                     publication.Dispose()
@@ -176,7 +169,7 @@ internal unsafe partial class ClipboardTransfer {
             if !WaylandDataAvailable() { return ClipboardDataResult(ClipboardReadStatus.Unsupported, error: "This host does not provide multi-format clipboard reads") }
             var watching bool
             try {
-                watching = AddClipboardWatch(watchAddress, nint(0)) != 0
+                watching = SDL.AddEventWatch(watchAddress, nint(0))
                 if !watching { throw IOException(SDL.GetErrorS() ?? "Clipboard change observation failed") }
                 let formats = Query()
                 if formats.Status != ClipboardReadStatus.Success { return ClipboardDataResult(formats.Status, error: formats.Error) }
@@ -209,7 +202,7 @@ internal unsafe partial class ClipboardTransfer {
             catch (error EntryPointNotFoundException) { return ClipboardDataResult(ClipboardReadStatus.Unsupported, error: error.Message) }
             catch (error IOException) { return ClipboardDataResult(ClipboardReadStatus.Failed, error: error.Message) }
             catch (error ArgumentException) { return ClipboardDataResult(ClipboardReadStatus.Failed, error: error.Message) }
-            finally { if watching { RemoveClipboardWatch(watchAddress, nint(0)) } }
+            finally { if watching { SDL.RemoveEventWatch(watchAddress, nint(0)) } }
         }
 
         private func ReadFileIntent(formats IReadOnlyList[string], paths IReadOnlyList[string]) ClipboardIntent {

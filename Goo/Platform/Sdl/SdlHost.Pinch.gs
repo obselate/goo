@@ -12,9 +12,9 @@ internal struct SdlPinchEventNative {
     internal var WindowId uint32
 
     shared {
-        internal const BeginType uint32 = 0x710u
-        internal const UpdateType uint32 = 0x711u
-        internal const EndType uint32 = 0x712u
+        internal const BeginType uint32 = uint32(SDLEventType.PinchBegin)
+        internal const UpdateType uint32 = uint32(SDLEventType.PinchUpdate)
+        internal const EndType uint32 = uint32(SDLEventType.PinchEnd)
         private var pinchWindowId uint32
 
         internal func Matches(type uint32) bool -> type >= BeginType && type <= EndType

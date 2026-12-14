@@ -14,9 +14,7 @@ internal unsafe partial class SdlHost {
 
   internal func AccessibilityWindowHandle() nint {
     let name = if OperatingSystem.IsWindows() { "SDL.window.win32.hwnd" } else { "SDL.window.cocoa.window" }
-    let key = Marshal.StringToCoTaskMemUTF8(name)
-    try { return AccessKitWindowPointer(AccessKitWindowProperties(windowHandle), key, nint(0)) }
-    finally { Marshal.FreeCoTaskMem(key) }
+    return SDL.GetPointerPropertyRaw(SDL.GetWindowPropertiesRaw(windowHandle), name, nint(0))
   }
   internal func InstallAccessibilityFocusForwarder(handle nint) {
     let name = AccessKitObjcClassName(AccessKitObjcClass(handle))
@@ -28,10 +26,6 @@ internal unsafe partial class SdlHost {
     }
   }
 }
-@DllImport("SDL3", EntryPoint: "SDL_GetWindowProperties", CallingConvention: CallingConvention.Cdecl)
-internal func AccessKitWindowProperties(window nint) uint32;
-@DllImport("SDL3", EntryPoint: "SDL_GetPointerProperty", CallingConvention: CallingConvention.Cdecl)
-internal func AccessKitWindowPointer(properties uint32, name nint, fallback nint) nint;
 @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "object_getClass", CallingConvention: CallingConvention.Cdecl)
 internal func AccessKitObjcClass(value nint) nint;
 @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "class_getName", CallingConvention: CallingConvention.Cdecl)

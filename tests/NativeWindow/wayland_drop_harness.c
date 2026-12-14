@@ -15,8 +15,13 @@ typedef int32_t wl_fixed_t;
 struct wl_data_device { int unused; };
 struct wl_surface { int unused; };
 struct wl_data_offer { const char **mimes; struct wl_data_offer *offer; };
-typedef struct { int unused; } SDL_Window;
-typedef struct { SDL_Window *sdlwindow; } SDL_WindowData;
+typedef struct SDL_WindowData SDL_WindowData;
+typedef struct { SDL_WindowData *internal; } SDL_Window;
+struct SDL_WindowData {
+    SDL_Window *sdlwindow;
+    bool accepts_drag_and_drop;
+    struct { double x, y; } pointer_scale;
+};
 typedef struct {
     bool has_mime_file, has_mime_text;
     uint32_t drag_serial;
@@ -27,8 +32,9 @@ typedef struct {
 static const char *accepted;
 static uint32_t selected_action;
 static int positions;
-static SDL_Window window;
-static SDL_WindowData window_data = {&window};
+static SDL_WindowData window_data;
+static SDL_Window window = { &window_data };
+static SDL_WindowData window_data = { &window, true, { 1.0, 1.0 } };
 static double wl_fixed_to_double(wl_fixed_t value) { return value / 256.0; }
 static void *wl_data_offer_get_user_data(struct wl_data_offer *offer) { return offer; }
 static bool Wayland_data_offer_has_mime(struct wl_data_offer *offer, const char *mime) {
@@ -37,8 +43,8 @@ static bool Wayland_data_offer_has_mime(struct wl_data_offer *offer, const char 
 }
 static void wl_data_offer_accept(struct wl_data_offer *offer, uint32_t serial, const char *mime) { accepted = mime; }
 static void *SDL_GetVideoDevice(void) { return NULL; }
-static const char **Wayland_GetTextMimeTypes(void *video, size_t *count) {
-    static const char *mimes[] = {"text/plain;charset=utf-8", "text/plain", "TEXT", "UTF8_STRING", "STRING"};
+static const char *const *Wayland_GetTextMimeTypes(void *video, size_t *count) {
+    static const char *const mimes[] = {"text/plain;charset=utf-8", "text/plain", "TEXT", "UTF8_STRING", "STRING"};
     *count = sizeof(mimes) / sizeof(*mimes);
     return mimes;
 }
@@ -73,8 +79,8 @@ int main(void) {
         assert(device.has_mime_file == (i < 2));
         assert(device.has_mime_text == (i == 2));
         assert(selected_action == (i == 3 ? 0u : 1u));
-        assert(device.dnd_window == &window && device.drag_serial == 41);
+        assert(device.dnd_window == (i == 3 ? NULL : &window) && device.drag_serial == 41);
     }
-    assert(positions == 4);
+    assert(positions == 3);
     puts("Wayland native drop: URI/portal priority, plain text, rejection, position and copy negotiation passed");
 }

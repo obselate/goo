@@ -50,8 +50,6 @@
 !/.github/scripts/check-windows-data-transfer.ps1
 !/.github/scripts/devtools-profiler-ui-smoke.mjs
 !/.github/scripts/fetch-moltenvk-macos-arm64.sh
-!/.github/scripts/fetch-sdl-win-arm64.sh
-!/.github/scripts/fetch-sdl-win-x64.sh
 !/.github/scripts/install-shader-toolchain-linux-x64.sh
 !/.github/scripts/linux-bundle-files.txt
 !/.github/scripts/run-android-accessibility.sh

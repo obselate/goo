@@ -8,12 +8,15 @@ import System.Runtime.InteropServices
 internal unsafe partial class SdlHost {
   private var liveExposedHandled bool
   private var liveExposedTimestamp uint64
+  private var waylandTitlebarClickTimestamp uint64
+  private var waylandTitlebarClickX int32
+  private var waylandTitlebarClickY int32
 
-  private func RaiseExposed() {
+  private func RaiseExposed(resetPacing bool = false) {
     if occlusionSupported {
       OcclusionChanged?.Invoke(WindowOcclusion.Unoccluded)
     }
-    RefreshDisplayPacing(true)
+    RefreshDisplayPacing(resetPacing)
     Exposed?.Invoke()
   }
 
@@ -27,15 +30,15 @@ internal unsafe partial class SdlHost {
   }
 
   shared {
-    @DllImport("SDL3", EntryPoint: "SDL_PeepEvents", CallingConvention: CallingConvention.Cdecl)
     private func PeepEventNative(ref nativeEvent SDLEvent, numevents int32, action int32,
-      minType uint32, maxType uint32) int32;
+      minType uint32, maxType uint32) int32 ->
+      SDL.PeepEvent(ref nativeEvent, numevents, SDLEventAction(action), minType, maxType)
   }
 
   private func NotifyLiveExposed(timestamp uint64) {
     liveExposedHandled = true
     liveExposedTimestamp = timestamp
-    RaiseExposed()
+    RaiseExposed(false)
   }
 
   private func Dispatch(nativeEvent SDLEvent) {
@@ -48,7 +51,8 @@ internal unsafe partial class SdlHost {
     }
     if eventType == SDLEventType.Quit || eventType == SDLEventType.Terminating {
       pendingEvents = true
-      RequestClose(eventType == SDLEventType.Terminating ? WindowCloseReason.Terminating : WindowCloseReason.WindowRequest)
+      let terminating = eventType == SDLEventType.Terminating || SdlRuntime.HasWaylandDisplayError()
+      RequestClose(terminating ? WindowCloseReason.Terminating : WindowCloseReason.WindowRequest)
       return
     }
     if eventType >= SDLEventType.DisplayFirst && eventType <= SDLEventType.DisplayLast {
@@ -89,6 +93,39 @@ internal unsafe partial class SdlHost {
       if nativeEvent.Button.WindowID == windowId && !IsSyntheticMouse(nativeEvent.Button.Which) {
         let button = MapPointerButton(nativeEvent.Button.Button)
         if button != PointerButton.None {
+          if hasWaylandSurface && hitTestEnabled {
+            let hx = int32(nativeEvent.Button.X)
+            let hy = int32(nativeEvent.Button.Y)
+            if button == PointerButton.Primary && hitTest(hx, hy) == WindowHitResult.Draggable {
+              let ts = nativeEvent.Button.Timestamp
+              let isDouble = waylandTitlebarClickTimestamp != 0uL
+                && ts >= waylandTitlebarClickTimestamp
+                && (ts - waylandTitlebarClickTimestamp) <= 500_000_000uL
+                && Math.Abs(hx - waylandTitlebarClickX) <= 8
+                && Math.Abs(hy - waylandTitlebarClickY) <= 8
+              waylandTitlebarClickTimestamp = isDouble ? 0uL : ts
+              waylandTitlebarClickX = hx
+              waylandTitlebarClickY = hy
+              if isDouble {
+                if TitlebarBinding?.Owner.NativeTitlebarDoubleClick(float64(hx), float64(hy)) == true {
+                  return
+                }
+                let flags = SDL.GetWindowFlags(window)
+                if (flags & uint64(SDLWindowFlags.Resizable)) != 0uL
+                  && (flags & uint64(SDLWindowFlags.Fullscreen)) == 0uL {
+                  if (flags & uint64(SDLWindowFlags.Maximized)) != 0uL {
+                    SDL.RestoreWindow(window)
+                  } else {
+                    SDL.MaximizeWindow(window)
+                  }
+                }
+                return
+              }
+              let _ = BeginInteraction(WindowHitResult.Draggable)
+              return
+            }
+            waylandTitlebarClickTimestamp = 0uL
+          }
           pointerButtons = PointerButtons(
             int32(pointerButtons) | int32(ToPointerButtons(button)))
           SDL.CaptureMouse(true)
@@ -119,7 +156,7 @@ internal unsafe partial class SdlHost {
       if nativeEvent.Wheel.WindowID == windowId {
         Wheel?.Invoke(nativeEvent.Wheel.MouseX, nativeEvent.Wheel.MouseY,
           nativeEvent.Wheel.X, nativeEvent.Wheel.Y, MapModifiers(SdlRuntime.EventModifierMask),
-          MacWheelPrecision.Decode(nativeEvent.Wheel.Reserved))
+          MacWheelPrecision.Consume(nativeEvent.Wheel.Timestamp, nativeEvent.Wheel.WindowID, nativeEvent.Wheel.Reserved))
       }
       return
     }
@@ -284,8 +321,7 @@ internal unsafe partial class SdlHost {
       X = nativeEvent.Data1
       Y = nativeEvent.Data2
       Moved?.Invoke(X, Y)
-      RefreshMetrics()
-      RaiseMetrics()
+      RefreshMetricsIfChanged()
     } else if eventType == SDLEventType.WindowResized {
       if IsNormalPlacement(SDL.GetWindowFlags(window)) {
         placementWidth = nativeEvent.Data1
@@ -359,12 +395,15 @@ internal unsafe partial class SdlHost {
     } else if eventType == SDLEventType.WindowOccluded {
       if occlusionSupported { OcclusionChanged?.Invoke(WindowOcclusion.Occluded) }
     } else if eventType == SDLEventType.WindowExposed {
+      if nativeEvent.Data1 == 1 {
+        return
+      }
       if liveExposedHandled && nativeEvent.Timestamp == liveExposedTimestamp {
         liveExposedHandled = false
         return
       }
       liveExposedHandled = false
-      RaiseExposed()
+      RaiseExposed(false)
     } else if eventType == SDLEventType.WindowSafeAreaChanged {
       RefreshSafeArea()
     }

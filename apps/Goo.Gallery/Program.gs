@@ -139,7 +139,7 @@ func RunGalleryScript(window Window, script Func[Task]) {
     Application.Post(() -> {
         script().ContinueWith(completed -> {
             if completed.IsFaulted { failure = completed.Exception?.GetBaseException() }
-            window.RequestClose()
+            let _ = Application.Post(() -> window.RequestClose())
         })
     })
     Application.Run(window)
@@ -210,11 +210,10 @@ func RunSmoke() {
 
         window.Size = LayoutSize(1440, 900)
         await NextFramesAsync(window, 8)
-        let windowId = GallerySdlWindowId()
         guard let composeButton = accessibility.FindExact("Compose") else {
             throw InvalidOperationException("Goo Gallery input smoke could not find the Compose button")
         }
-        GalleryPushClick(windowId, composeButton.Bounds)
+        window.DispatchSmokeClick(composeButton.Bounds)
         await NextFramesAsync(window, 4)
         if root.CurrentShowcase() != 1 {
             throw InvalidOperationException("Goo Gallery drag region blocked top-bar input")
@@ -222,14 +221,14 @@ func RunSmoke() {
         guard let workers = accessibility.FindExact("Go workers") else {
             throw InvalidOperationException("Goo Gallery input smoke could not find the worker button")
         }
-        GalleryPushClick(windowId, workers.Bounds)
+        window.DispatchSmokeClick(workers.Bounds)
         await NextFramesAsync(window, 4)
         root.OpenShowcase(5)
         await NextFramesAsync(window, 8)
         guard let world = accessibility.FindContaining("3D World") else {
             throw InvalidOperationException("Goo Gallery input smoke could not find the 3D World rail item")
         }
-        GalleryPushClick(windowId, world.Bounds)
+        window.DispatchSmokeClick(world.Bounds)
         await NextFramesAsync(window, 4)
         if root.CurrentShowcase() != 6 {
             throw InvalidOperationException("Goo Gallery frame overlay blocked rail input")

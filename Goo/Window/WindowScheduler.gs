@@ -175,6 +175,12 @@ internal class WindowScheduler {
     finally { liveResizeDepth-- }
   }
 
+  internal func ServiceLiveHeartbeat() {
+    liveResizeDepth++
+    try { ServiceWindows(false) }
+    finally { liveResizeDepth-- }
+  }
+
   internal func DispatchGraphicsFailure(window Window?) {
     if servicingWindows || InLiveResize || dispatchingGraphicsFailure { return }
     guard let failure = VulkanDeviceRecoveryCoordinator.PendingFailure ?? window?.GraphicsFailure else { return }
@@ -266,7 +272,8 @@ internal class WindowScheduler {
         if window.IsOpen && !window.ExternallyDriven && (!InLiveResize || !window.SchedulerClosingOrRequested()) {
           if window.GraphicsFailure != nil && !window.SchedulerClosingOrRequested() { return window }
           window.PollSchedulerQueueCompletion()
-          if forceFrame && window.IsVisible && (window.SchedulerHasPendingMetrics() || window.SchedulerHasPendingQueueWork()) {
+          let hadPendingMetrics = window.SchedulerHasPendingMetrics()
+          if forceFrame && window.IsVisible && hadPendingMetrics && window.SchedulerHasPendingQueueWork() {
             window.DrainLiveResizeQueue(24, true)
           }
           let service = window.SchedulerHasImmediateService() || window.SchedulerHasPendingQueueWork()
@@ -278,7 +285,7 @@ internal class WindowScheduler {
             || window.IsOpen && window.GraphicsFailure != nil && !window.SchedulerClosingOrRequested() {
             return window
           }
-          if forceFrame && frameDue && window.IsVisible && window.SchedulerHasPendingQueueWork() {
+          if forceFrame && hadPendingMetrics && frameDue && window.IsVisible && window.SchedulerHasPendingQueueWork() {
             window.DrainLiveResizeQueue(32, false)
           }
         }

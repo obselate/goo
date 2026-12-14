@@ -61,6 +61,9 @@ internal enum SDLEventType {
   FingerUp = 1793;
   FingerMotion = 1794;
   FingerCanceled = 1795;
+  PinchBegin = 1808;
+  PinchUpdate = 1809;
+  PinchEnd = 1810;
   ClipboardUpdate = 2304;
   DropFile = 4096;
   DropText = 4097;

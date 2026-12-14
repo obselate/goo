@@ -8,12 +8,7 @@ internal unsafe partial class SdlHost {
 
   internal prop ResizeConstraints WindowResizeConstraints{
     get -> if waylandWindowProperties == 0u || disposed { WindowResizeConstraints.None }
-      else { WindowResizeConstraints(NativeNumber(waylandWindowProperties, "Goo.Window.ResizeConstraints.1", 0L)) }
-  }
-
-  shared {
-    @DllImport("SDL3", EntryPoint: "SDL_GetNumberProperty", CallingConvention: CallingConvention.Cdecl)
-    private func NativeNumber(properties uint32, name string, fallback int64) int64;
+      else { WindowResizeConstraints(SDL.GetNumberPropertyRaw(waylandWindowProperties, "Goo.Window.ResizeConstraints.1", 0L)) }
   }
 
   internal func GetNativeWindowHandle() NativeWindowHandle {
@@ -34,12 +29,8 @@ internal unsafe partial class SdlHost {
       kind = NativeWindowKind.Wayland
       handle = NativePointer(properties, "SDL.window.wayland.surface", nint(0))
       display = NativePointer(properties, "SDL.window.wayland.display", nint(0))
-    } else if driver == "x11" {
-      kind = NativeWindowKind.X11
-      handle = nint(NativeNumber(properties, "SDL.window.x11.window", 0L))
-      display = NativePointer(properties, "SDL.window.x11.display", nint(0))
     } else { return default(NativeWindowHandle) }
-    if handle == nint(0) || ((kind == NativeWindowKind.Wayland || kind == NativeWindowKind.X11) && display == nint(0)) {
+    if handle == nint(0) || (kind == NativeWindowKind.Wayland && display == nint(0)) {
       return default(NativeWindowHandle)
     }
     return NativeWindowHandle(kind, handle, display)

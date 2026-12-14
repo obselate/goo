@@ -59,8 +59,8 @@ internal sealed partial class MessageBoxRequest {
                 Marshal.StructureToPtr[SdlMessageBoxButton](button, data.Buttons + i * size, false)
             }
             var selected = -1
-            let shown = ShowMessageBox(&data, &selected) != 0
-            let error = if shown { "" } else { Marshal.PtrToStringUTF8(GetError()) ?? "SDL message box failed" }
+            let shown = SDL.ShowMessageBox(ref data, out selected)
+            let error = if shown { "" } else { SDL.GetErrorS() }
             Finish(if !shown { MessageBoxResult(MessageBoxStatus.Failed, error: error) }
                 else if selected == -1 { MessageBoxResult(MessageBoxStatus.Cancelled) }
                 else { MessageBoxResult(MessageBoxStatus.Success, selected) })
@@ -70,13 +70,5 @@ internal sealed partial class MessageBoxRequest {
             for label in labels { Marshal.FreeCoTaskMem(label) }
             if data.Buttons != nint(0) { Marshal.FreeHGlobal(data.Buttons) }
         }
-    }
-
-    shared {
-        @DllImport("SDL3", EntryPoint: "SDL_ShowMessageBox", CallingConvention: CallingConvention.Cdecl)
-        private func ShowMessageBox(ref data SdlMessageBoxData, out selected int32) uint8;
-
-        @DllImport("SDL3", EntryPoint: "SDL_GetError", CallingConvention: CallingConvention.Cdecl)
-        private func GetError() nint;
     }
 }

@@ -5,17 +5,15 @@ import System.Runtime.InteropServices
 
 internal data struct SdlHostPoint(X int32, Y int32) { }
 
-@DllImport("SDL3", EntryPoint: "SDL_SetWindowHitTest", CallingConvention: CallingConvention.Cdecl)
-internal func SDL_SetWindowHitTestRaw(window nint, callback nint, userData nint) uint8;
+internal func SDL_SetWindowHitTestRaw(window nint, callback nint, userData nint) uint8 ->
+  SDL.SetWindowHitTestRaw(window, callback, userData) ? uint8(1) : uint8(0)
 
-@DllImport("SDL3", EntryPoint: "SDL_GetWindowFromID", CallingConvention: CallingConvention.Cdecl)
-internal func SDL_GetWindowFromIdRaw(windowId uint32) nint;
+internal func SDL_GetWindowFromIdRaw(windowId uint32) nint -> SDL.GetWindowFromIdRaw(windowId)
 
-@DllImport("SDL3", EntryPoint: "Goo_SetWindowResizeBorder", CallingConvention: CallingConvention.Cdecl)
-internal func Goo_SetWindowResizeBorderRaw(window nint, size int32) uint8;
+internal func Goo_SetWindowResizeBorderRaw(window nint, size int32) uint8 ->
+  SDL.GooSetWindowResizeBorder(window, size)
 
-@DllImport("SDL3", EntryPoint: "SDL_Vulkan_GetVkGetInstanceProcAddr", CallingConvention: CallingConvention.Cdecl)
-internal func SDL_Vulkan_GetVkGetInstanceProcAddrRaw() nint;
+internal func SDL_Vulkan_GetVkGetInstanceProcAddrRaw() nint -> SDL.VulkanGetVkGetInstanceProcAddr()
 
 @UnmanagedFunctionPointer(CallingConvention.Cdecl)
 internal delegate SdlHostRawHitTest(nativeWindow nint, point nint, userData nint) SDLHitTestResult;

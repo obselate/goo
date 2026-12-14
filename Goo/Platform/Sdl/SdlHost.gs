@@ -69,7 +69,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
       SdlRuntime.Acquire()
       runtimeOwned = true
       let driver = SdlRuntime.VideoDriver
-      occlusionSupported = driver == "wayland" || driver == "cocoa" || driver == "x11"
+      occlusionSupported = driver == "wayland" || driver == "cocoa"
       try {
         if !RendererSelection.Software { vulkanOwned = SdlRuntime.AcquireVulkan() }
         if let parent = popupParent {
@@ -866,7 +866,11 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
       return SDLHitTestResult.Normal
     }
     let point = *SdlHostPoint(pointAddress)
-    return EvaluateHitTest(hitTest, point -> X, point -> Y)
+    let result = EvaluateHitTest(hitTest, point -> X, point -> Y)
+    if hasWaylandSurface && result == SDLHitTestResult.Draggable {
+      return SDLHitTestResult.Normal
+    }
+    return result
   }
 
   private func WindowsHandle() nint {

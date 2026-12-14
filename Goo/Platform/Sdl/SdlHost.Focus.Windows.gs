@@ -24,21 +24,12 @@ private struct WindowsGuiThreadInfo {
   var CaretRect WindowsGuiThreadRect
 }
 
-@UnmanagedFunctionPointer(CallingConvention.Winapi)
-internal delegate SdlFocusSubclass(window nint, message uint32, wparam nuint, lparam nint, id nuint, data nuint) nint;
-
 internal unsafe partial class SdlHost {
-  private var focusSubclass SdlFocusSubclass?
+  private var focusHookInstalled bool
   private var focusWindow nint
   private var keyboardFocused bool
 
   shared {
-    @DllImport("comctl32.dll")
-    private func SetWindowSubclass(window nint, callback SdlFocusSubclass, id nuint, data nuint) int32;
-    @DllImport("comctl32.dll")
-    private func RemoveWindowSubclass(window nint, callback SdlFocusSubclass, id nuint) int32;
-    @DllImport("comctl32.dll")
-    private func DefSubclassProc(window nint, message uint32, wparam nuint, lparam nint) nint;
     @DllImport("user32.dll")
     private func GetFocus() nint;
     @DllImport("user32.dll")
@@ -82,28 +73,31 @@ internal unsafe partial class SdlHost {
     if !OperatingSystem.IsWindows() { return }
     let handle = NativePointer(NativeProperties(WindowHandle), "SDL.window.win32.hwnd", nint(0))
     if handle == nint(0) { return }
-    let callback SdlFocusSubclass = DispatchNativeFocus
-    if SetWindowSubclass(handle, callback, nuint(0x4746), nuint(0)) == 0 { return }
+    if !WindowsBackdrop.RegisterHost(handle, this) { return }
     focusWindow = handle
-    focusSubclass = callback
+    focusHookInstalled = true
   }
 
   private func UnbindNativeFocus() {
-    guard let callback = focusSubclass else { return }
-    RemoveWindowSubclass(focusWindow, callback, nuint(0x4746))
-    focusSubclass = nil
+    if !focusHookInstalled { return }
+    WindowsBackdrop.UnregisterHost(focusWindow, this)
+    focusHookInstalled = false
     focusWindow = nint(0)
   }
 
-  private func DispatchNativeFocus(handle nint, message uint32, wparam nuint, lparam nint, id nuint, data nuint) nint {
-    if message == 0x84u || message == 0x2A2u || message == 0x2A3u || (message >= 0xA0u && message <= 0xA3u) {
-      return DispatchMaximizeButton(handle, message, wparam, lparam)
-    }
+  internal func TryHandleWindowsTitlebarDoubleClick(handle nint, lparam nint) bool {
+    guard let binding = TitlebarBinding else { return false }
+    var point = UnpackPoint(lparam)
+    return ScreenToClient(handle, ref point) != 0
+      && binding.Owner.NativeTitlebarDoubleClick(float64(point.X), float64(point.Y))
+  }
+
+  internal func ObserveWindowsFocusMessage(handle nint, message uint32) {
     if message == 0x7u || message == 0x8u {
-      var nativeEvent SDLEvent
+      var nativeEvent = SDLEvent{}
       nativeEvent.Window.Type = message == 0x7u ? SDLEventType.WindowFocusGained : SDLEventType.WindowFocusLost
       nativeEvent.Window.WindowID = windowId
-      SDL.PeepEvents(&nativeEvent, 1, SDLEventAction.Addevent, 0u, 0u)
+      PeepEventNative(ref nativeEvent, 1, int32(SDLEventAction.Addevent), 0u, 0u)
     } else if message == 0x201u || message == 0x204u || message == 0x207u || message == 0x20Bu || message == 0x246u {
       if ShouldReclaimFocus(handle) {
         SetFocus(handle)
@@ -111,11 +105,10 @@ internal unsafe partial class SdlHost {
         RaiseFocusChanged(true)
       }
     }
-    return DefSubclassProc(handle, message, wparam, lparam)
   }
 
   private func SyncRestoredFocus() {
-    if !OperatingSystem.IsWindows() || focusSubclass == nil || focusWindow == nint(0) { return }
+    if !OperatingSystem.IsWindows() || !focusHookInstalled || focusWindow == nint(0) { return }
     if HasDescendantFocus(focusWindow) { return }
     if GetFocus() == focusWindow {
       RaiseFocusChanged(true)
@@ -123,8 +116,8 @@ internal unsafe partial class SdlHost {
   }
 
   private func RaiseFocusChanged(value bool) {
-    if focusSubclass != nil && keyboardFocused == value { return }
-    if value && focusSubclass != nil && HasDescendantFocus(focusWindow) { return }
+    if focusHookInstalled && keyboardFocused == value { return }
+    if value && focusHookInstalled && HasDescendantFocus(focusWindow) { return }
     keyboardFocused = value
     FocusChanged?.Invoke(value)
   }

@@ -1,234 +1,170 @@
 package Goo
 
 import System
-import System.Runtime.InteropServices
-
-@UnmanagedFunctionPointer(CallingConvention.Cdecl)
-internal delegate PortalPreferenceSignal(connection nint, sender nint, path nint, contract nint,
-  signal nint, parameters nint, data nint);
+import System.Threading
 
 internal unsafe partial class SdlHost {
-  private var preferenceContext nint
-  private var preferenceBus nint
-  private var preferenceSubscription uint32
-  private var preferenceOwnerSubscription uint32
-  private var preferenceSignal PortalPreferenceSignal?
+  private const SettingsPortalDestination string = "org.freedesktop.portal.Desktop"
+  private const SettingsPortalPath string = "/org/freedesktop/portal/desktop"
+  private const SettingsPortalInterface string = "org.freedesktop.portal.Settings"
+  private const SettingsPortalTimeoutMs int32 = 75
+
+  private var preferenceBus DBusClient?
+  private var preferenceSubscription IDisposable?
+  private var preferenceOwnerSubscription IDisposable?
   private var preferencePortalUnavailable bool
   private var linuxPreferencesLoaded bool
-  private var portalDirty bool = true
+  private var portalDirty int32 = 1
   private var portalTheme SystemTheme?
   private var portalSounds bool?
   private var portalAccent Color?
   private var portalContrast bool?
 
   private func ReadLinuxPreferences(theme SystemTheme) PlatformPreferences {
-    try {
-      if !preferencePortalUnavailable {
-        if preferenceContext == nint(0) {
-          preferenceContext = g_main_context_new()
-          g_main_context_push_thread_default(preferenceContext)
-          try {
-            preferenceBus = g_bus_get_sync(2, nint(0), nint(0))
-            if preferenceBus != nint(0) {
-              g_dbus_connection_set_exit_on_close(preferenceBus, 0)
-              let callback PortalPreferenceSignal = (connection, sender, path, contract, signal, parameters, data) -> {
-                portalDirty = true
-                nextPreferencesTicks = 0
-                SdlRuntime.Wake()
-              }
-              preferenceSignal = callback
-              preferenceSubscription = g_dbus_connection_signal_subscribe(preferenceBus,
-                "org.freedesktop.portal.Desktop", "org.freedesktop.portal.Settings", "SettingChanged",
-                "/org/freedesktop/portal/desktop", nint(0), 0, callback, nint(0), nint(0))
-              preferenceOwnerSubscription = g_dbus_connection_signal_subscribe(preferenceBus,
-                "org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged",
-                "/org/freedesktop/DBus", "org.freedesktop.portal.Desktop", 0, callback, nint(0), nint(0))
-            }
-          } finally { g_main_context_pop_thread_default(preferenceContext) }
-        }
-        if preferenceBus != nint(0) && portalDirty {
-          var nextTheme SystemTheme?
-          var nextSounds bool?
-          var nextAccent Color?
-          var nextContrast bool?
-          let all = ReadPortalPreferencesAll()
-          if all != nint(0) {
-            try {
-              let appearance = g_variant_lookup_value(all, "org.freedesktop.appearance", "a{sv}")
-              if appearance != nint(0) {
-                try {
-                  let colorScheme = LookupPortalValue(appearance, "color-scheme")
-                  if colorScheme != nint(0) {
-                    try {
-                      if g_variant_is_of_type(colorScheme, "u") != 0 {
-                        let level = g_variant_get_uint32(colorScheme)
-                        if level == 1u { nextTheme = SystemTheme.Dark }
-                        else if level == 2u { nextTheme = SystemTheme.Light }
-                      }
-                    } finally { g_variant_unref(colorScheme) }
-                  }
-                  nextAccent = ReadPortalAccentColor(appearance)
-                  let contrast = LookupPortalValue(appearance, "contrast")
-                  if contrast != nint(0) {
-                    try {
-                      if g_variant_is_of_type(contrast, "u") != 0 {
-                        let level = g_variant_get_uint32(contrast)
-                        if level <= 2u { nextContrast = level == 1u }
-                      }
-                    } finally { g_variant_unref(contrast) }
-                  }
-                } finally { g_variant_unref(appearance) }
-              }
-              let sound = g_variant_lookup_value(all, "org.gnome.desktop.sound", "a{sv}")
-              if sound != nint(0) {
-                try {
-                  nextSounds = ReadPortalEventSounds(sound)
-                } finally { g_variant_unref(sound) }
-              }
-            } finally { g_variant_unref(all) }
-          }
-          portalTheme = nextTheme
-          portalSounds = nextSounds
-          portalAccent = nextAccent
-          portalContrast = nextContrast
-          portalDirty = false
-        } else if preferenceBus == nint(0) {
-          portalDirty = false
-        }
+    if !preferencePortalUnavailable {
+      if preferenceBus == nil {
+        ConnectPreferencePortal()
       }
-    } catch (_ DllNotFoundException) {
-      preferencePortalUnavailable = true
-      portalDirty = false
-    } catch (_ EntryPointNotFoundException) {
-      preferencePortalUnavailable = true
-      portalDirty = false
+      if let bus = preferenceBus && bus.IsConnected && Interlocked.Exchange(ref portalDirty, 0) != 0 {
+        ReadPortalPreferencesAll(bus)
+      } else if preferenceBus == nil || !preferenceBus!!.IsConnected {
+        Interlocked.Exchange(ref portalDirty, 0)
+      }
     }
     linuxPreferencesLoaded = true
-    return PlatformPreferences{Theme: portalTheme ?? theme, EventSoundsEnabled: portalSounds, AccentColor: portalAccent, HighContrast: portalContrast}
-  }
-
-  private func ReadPortalPreferencesAll() nint {
-    let parameters = g_variant_parse(nint(0), "([\"org.freedesktop.appearance\", \"org.gnome.desktop.sound\"],)",
-      nint(0), nint(0), nint(0))
-    if parameters == nint(0) { return nint(0) }
-    var reply nint
-    try {
-      // G_DBUS_CALL_FLAGS_NO_AUTO_START = 1
-      reply = g_dbus_connection_call_sync(preferenceBus, "org.freedesktop.portal.Desktop",
-        "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings", "ReadAll", parameters,
-        "(a{sa{sv}})", 1, 25, nint(0), nint(0))
-    } finally {
-      g_variant_unref(parameters)
-    }
-    if reply == nint(0) { return nint(0) }
-    try {
-      return g_variant_get_child_value(reply, nuint(0))
-    } finally {
-      g_variant_unref(reply)
+    return PlatformPreferences{
+      Theme: portalTheme ?? theme,
+      EventSoundsEnabled: portalSounds,
+      AccentColor: portalAccent,
+      HighContrast: portalContrast,
     }
   }
 
-  private func LookupPortalValue(dictionary nint, key string) nint {
-    var value = g_variant_lookup_value(dictionary, key, nint(0))
-    if value == nint(0) { return nint(0) }
-    while g_variant_is_of_type(value, "v") != 0 {
-      let child = g_variant_get_variant(value)
-      g_variant_unref(value)
-      value = child
+  private func ConnectPreferencePortal() {
+    guard let address = DBusAddress.Session else {
+      preferencePortalUnavailable = true
+      Interlocked.Exchange(ref portalDirty, 0)
+      return
     }
-    return value
-  }
-
-  private func ReadPortalEventSounds(sound nint) bool? {
-    let value = LookupPortalValue(sound, "event-sounds")
-    if value == nint(0) { return nil }
+    let client = DBusClient(address, (_) -> {
+      Interlocked.Exchange(ref portalDirty, 1)
+      nextPreferencesTicks = 0
+      SdlRuntime.Wake()
+    })
     try {
-      if g_variant_is_of_type(value, "b") != 0 { return g_variant_get_boolean(value) != 0 }
-      return nil
-    } finally { g_variant_unref(value) }
+      using let cts = CancellationTokenSource(SettingsPortalTimeoutMs)
+      client.ConnectAsync(cts.Token).GetAwaiter().GetResult()
+      let onSignal Action[DBusMessage] = (_) -> {
+        Interlocked.Exchange(ref portalDirty, 1)
+        nextPreferencesTicks = 0
+        SdlRuntime.Wake()
+      }
+      preferenceSubscription = client.AddMatchAsync(DBusMatchRule{
+        Sender: SettingsPortalDestination,
+        Path: SettingsPortalPath,
+        Interface: SettingsPortalInterface,
+        Member: "SettingChanged",
+      }, onSignal).GetAwaiter().GetResult()
+      preferenceOwnerSubscription = client.AddMatchAsync(DBusMatchRule{
+        Sender: "org.freedesktop.DBus",
+        Path: "/org/freedesktop/DBus",
+        Interface: "org.freedesktop.DBus",
+        Member: "NameOwnerChanged",
+        Arg0: SettingsPortalDestination,
+      }, onSignal).GetAwaiter().GetResult()
+      preferenceBus = client
+    } catch (_ Exception) {
+      ReleasePreferencePortal()
+      client.Dispose()
+      preferencePortalUnavailable = true
+      Interlocked.Exchange(ref portalDirty, 0)
+    }
   }
 
-  private func ReadPortalAccentColor(appearance nint) Color? {
-    let value = LookupPortalValue(appearance, "accent-color")
-    if value == nint(0) { return nil }
+  private func ReadPortalPreferencesAll(bus DBusClient) {
+    var nextTheme SystemTheme? = nil
+    var nextSounds bool? = nil
+    var nextAccent Color? = nil
+    var nextContrast bool? = nil
     try {
-      if g_variant_is_of_type(value, "(ddd)") == 0 { return nil }
-      var red float64
-      var green float64
-      var blue float64
-      g_variant_get(value, "(ddd)", out red, out green, out blue)
-      if !Double.IsFinite(red) || !Double.IsFinite(green) || !Double.IsFinite(blue)
-        || red < 0.0 || red > 1.0 || green < 0.0 || green > 1.0 || blue < 0.0 || blue > 1.0 { return nil }
-      return Color.FromNormalized(float32(red), float32(green), float32(blue), 1.0F)
-    } finally { g_variant_unref(value) }
+      let writer = DBusWriter(96)
+      writer.WriteStringArray([]string{"org.freedesktop.appearance", "org.gnome.desktop.sound"})
+      using let cts = CancellationTokenSource(SettingsPortalTimeoutMs)
+      let reply = bus.CallAsync(SettingsPortalDestination, SettingsPortalPath, SettingsPortalInterface,
+        "ReadAll", "as", writer.ToArray(), DBusWire.FlagNoAutoStart, cts.Token).GetAwaiter().GetResult()
+      if reply.Signature == "a{sa{sv}}" {
+        let reader = reply.GetBodyReader()
+        let outerEnd = reader.ReadArrayStart(8)
+        while reader.HasNext(outerEnd) {
+          reader.AlignStruct()
+          let ns = reader.ReadString()
+          let innerEnd = reader.ReadArrayStart(8)
+          while reader.HasNext(innerEnd) {
+            reader.AlignStruct()
+            let key = reader.ReadString()
+            if ns == "org.freedesktop.appearance" {
+              if key == "color-scheme" {
+                let sig = UnwrapVariantSignature(reader)
+                if sig == "u" {
+                  let level = reader.ReadUInt32()
+                  if level == 1u { nextTheme = SystemTheme.Dark }
+                  else if level == 2u { nextTheme = SystemTheme.Light }
+                } else { reader.SkipValueBySignature(sig) }
+              } else if key == "accent-color" {
+                let sig = UnwrapVariantSignature(reader)
+                if sig == "(ddd)" {
+                  reader.AlignStruct()
+                  let red = reader.ReadDouble()
+                  let green = reader.ReadDouble()
+                  let blue = reader.ReadDouble()
+                  if Double.IsFinite(red) && Double.IsFinite(green) && Double.IsFinite(blue)
+                    && red >= 0.0 && red <= 1.0 && green >= 0.0 && green <= 1.0 && blue >= 0.0 && blue <= 1.0 {
+                    nextAccent = Color.FromNormalized(float32(red), float32(green), float32(blue), 1.0F)
+                  }
+                } else { reader.SkipValueBySignature(sig) }
+              } else if key == "contrast" {
+                let sig = UnwrapVariantSignature(reader)
+                if sig == "u" {
+                  let level = reader.ReadUInt32()
+                  if level <= 2u { nextContrast = level == 1u }
+                } else { reader.SkipValueBySignature(sig) }
+              } else {
+                reader.SkipVariant()
+              }
+            } else if ns == "org.gnome.desktop.sound" && key == "event-sounds" {
+              let sig = UnwrapVariantSignature(reader)
+              if sig == "b" {
+                nextSounds = reader.ReadBool()
+              } else { reader.SkipValueBySignature(sig) }
+            } else {
+              reader.SkipVariant()
+            }
+          }
+        }
+      }
+    } catch (_ Exception) { }
+    portalTheme = nextTheme
+    portalSounds = nextSounds
+    portalAccent = nextAccent
+    portalContrast = nextContrast
   }
 
-  private func PollPreferenceSignals() {
-    if preferenceContext == nint(0) { return }
-    while g_main_context_iteration(preferenceContext, 0) != 0 { }
+  private func UnwrapVariantSignature(reader DBusReader) string {
+    var sig = reader.ReadSignature()
+    var depth = 0
+    while sig == "v" && depth < 8 {
+      sig = reader.ReadSignature()
+      depth++
+    }
+    return sig
   }
 
   private func ReleasePreferencePortal() {
-    if preferenceBus != nint(0) {
-      g_dbus_connection_signal_unsubscribe(preferenceBus, preferenceSubscription)
-      g_dbus_connection_signal_unsubscribe(preferenceBus, preferenceOwnerSubscription)
-      g_object_unref(preferenceBus)
-      preferenceBus = nint(0)
-    }
-    if preferenceContext != nint(0) {
-      g_main_context_unref(preferenceContext)
-      preferenceContext = nint(0)
-    }
-    preferenceSignal = nil
-  }
-
-  shared {
-    @DllImport("libgio-2.0.so.0")
-    private func g_bus_get_sync(kind int32, cancellable nint, error nint) nint;
-    @DllImport("libgio-2.0.so.0")
-    private func g_dbus_connection_set_exit_on_close(connection nint, enabled int32);
-    @DllImport("libgio-2.0.so.0")
-    private func g_dbus_connection_call_sync(connection nint, bus string, path string, contract string,
-      method string, parameters nint, replyType string, flags int32, timeout int32, cancellable nint, error nint) nint;
-    @DllImport("libgio-2.0.so.0")
-    private func g_dbus_connection_signal_subscribe(connection nint, sender string, contract string, member string,
-      path string, argument nint, flags int32, callback PortalPreferenceSignal, data nint, destroy nint) uint32;
-    @DllImport("libgio-2.0.so.0")
-    private func g_dbus_connection_signal_subscribe(connection nint, sender string, contract string, member string,
-      path string, argument string, flags int32, callback PortalPreferenceSignal, data nint, destroy nint) uint32;
-    @DllImport("libgio-2.0.so.0")
-    private func g_dbus_connection_signal_unsubscribe(connection nint, subscription uint32);
-    @DllImport("libgobject-2.0.so.0")
-    private func g_object_unref(value nint);
-    @DllImport("libglib-2.0.so.0")
-    private func g_main_context_new() nint;
-    @DllImport("libglib-2.0.so.0")
-    private func g_main_context_push_thread_default(context nint);
-    @DllImport("libglib-2.0.so.0")
-    private func g_main_context_pop_thread_default(context nint);
-    @DllImport("libglib-2.0.so.0")
-    private func g_main_context_iteration(context nint, mayBlock int32) int32;
-    @DllImport("libglib-2.0.so.0")
-    private func g_main_context_unref(context nint);
-    @DllImport("libglib-2.0.so.0")
-    private func g_variant_parse(variantType nint, text string, limit nint, endptr nint, error nint) nint;
-    @DllImport("libglib-2.0.so.0")
-    private func g_variant_lookup_value(dictionary nint, key string, expectedType string) nint;
-    @DllImport("libglib-2.0.so.0")
-    private func g_variant_lookup_value(dictionary nint, key string, expectedType nint) nint;
-    @DllImport("libglib-2.0.so.0")
-    private func g_variant_get_child_value(value nint, index nuint) nint;
-    @DllImport("libglib-2.0.so.0")
-    private func g_variant_get_variant(value nint) nint;
-    @DllImport("libglib-2.0.so.0")
-    private func g_variant_is_of_type(value nint, signature string) int32;
-    @DllImport("libglib-2.0.so.0")
-    private func g_variant_get_boolean(value nint) int32;
-    @DllImport("libglib-2.0.so.0")
-    private func g_variant_get_uint32(value nint) uint32;
-    @DllImport("libglib-2.0.so.0")
-    private func g_variant_get(value nint, format string, out red float64, out green float64, out blue float64);
-    @DllImport("libglib-2.0.so.0")
-    private func g_variant_unref(value nint);
+    try { preferenceSubscription?.Dispose() } catch (_ Exception) { }
+    preferenceSubscription = nil
+    try { preferenceOwnerSubscription?.Dispose() } catch (_ Exception) { }
+    preferenceOwnerSubscription = nil
+    try { preferenceBus?.Dispose() } catch (_ Exception) { }
+    preferenceBus = nil
   }
 }

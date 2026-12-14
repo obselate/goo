@@ -5,8 +5,8 @@ output="${1:?usage: build-sdl-linux-x64.sh OUTPUT_PATH [STATIC_OUTPUT_PATH]}"
 static_output="${2:-}"
 static_enabled=OFF
 [[ -z "$static_output" ]] || static_enabled=ON
-version="3.4.0"
-sha256="082cbf5f429e0d80820f68dc2b507a94d4cc1b4e70817b119bbb8ec6a69584b8"
+version="3.4.22"
+sha256="60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427"
 cmake_version="3.31.8"
 host_arch="$(uname -m)"
 if [[ "$host_arch" == "aarch64" ]]; then
@@ -56,8 +56,6 @@ curl -fsSL --retry 5 --retry-connrefused --retry-delay 2 "https://github.com/lib
 printf '%s  %s\n' "$sha256" "$work/SDL3.tar.gz" | sha256sum -c -
 mkdir "$work/src"
 tar -xzf "$work/SDL3.tar.gz" -C "$work/src" --strip-components=1
-patch -d "$work/src" -p1 --fuzz=0 < \
-  "$(dirname "$0")/../patches/sdl/event-wakeup-race.patch"
 python3 "$(dirname "$0")/../../tests/NativeWindow/test_sdl_wakeup.py" "$work/src"
 patch -d "$work/src" -p1 --fuzz=0 < \
   "$(dirname "$0")/../patches/sdl/wayland-wakeup-pipe.patch"
@@ -67,20 +65,11 @@ patch -d "$work/src" -p1 --fuzz=0 < \
 patch -d "$work/src" -p1 --fuzz=0 < \
   "$(dirname "$0")/../patches/sdl/wayland-drop-mime-priority.patch"
 patch -d "$work/src" -p1 --fuzz=0 < \
-  "$(dirname "$0")/../patches/sdl/wayland-no-pointer-cursor.patch"
-patch -d "$work/src" -p1 --fuzz=0 < \
   "$(dirname "$0")/../patches/sdl/wayland-data-transfer.patch"
-patch -d "$work/src" -p1 --fuzz=0 < \
-  "$(dirname "$0")/../patches/sdl/wayland-disconnect.patch"
 python3 "$(dirname "$0")/../../tests/NativeWindow/test_sdl_drop.py" "$work/src"
 python3 "$(dirname "$0")/../../tests/NativeWindow/test_sdl_no_pointer.py" "$work/src"
-python3 "$(dirname "$0")/../../tests/NativeWindow/test_sdl_disconnect.py" "$work/src"
-patch -d "$work/src" -p1 --fuzz=0 < \
-  "$(dirname "$0")/../patches/sdl/portal-dialog-lifetime.patch"
-patch -d "$work/src" -p1 --fuzz=0 < \
-  "$(dirname "$0")/../patches/sdl/wayland-foreign-parent.patch"
 printf '%s  %s\n' \
-  "5cac7e4f15540477490ea3903e374a1d3f959c70ffed1c2c15ec2ab695c69dd2" \
+  "eb9852d91d6c093d8fb88b37b470835606bdfcc669d42762f202cefc8ed36e3d" \
   "$(dirname "$0")/../patches/sdl/wayland-popup-grab.patch" | sha256sum -c -
 patch -d "$work/src" -p1 --fuzz=0 < \
   "$(dirname "$0")/../patches/sdl/wayland-popup-grab.patch"
@@ -89,19 +78,11 @@ patch -d "$work/src" -p1 --fuzz=0 < \
 patch -d "$work/src" -p1 --fuzz=0 < \
   "$(dirname "$0")/../patches/sdl/wayland-secondary-startup.patch"
 patch -d "$work/src" -p1 --fuzz=0 < \
-  "$(dirname "$0")/../patches/sdl/wayland-activation-token.patch"
-patch -d "$work/src" -p1 --fuzz=0 < \
-  "$(dirname "$0")/../patches/sdl/wayland-clipboard-replacement.patch"
-patch -d "$work/src" -p1 --fuzz=0 < \
-  "$(dirname "$0")/../patches/sdl/wayland-selection-serial.patch"
-patch -d "$work/src" -p1 --fuzz=0 < \
   "$(dirname "$0")/../patches/sdl/wayland-resize-border.patch"
 patch -d "$work/src" -p1 --fuzz=0 < \
   "$(dirname "$0")/../patches/sdl/wayland-vulkan-frame.patch"
 patch -d "$work/src" -p1 --fuzz=0 < \
   "$(dirname "$0")/../patches/sdl/wayland-begin-interaction.patch"
-patch -d "$work/src" -p1 --fuzz=0 < \
-  "$(dirname "$0")/../patches/sdl/wayland-session-lock.patch"
 python3 "$(dirname "$0")/../../tests/NativeWindow/test_sdl_wayland.py" "$work/src"
 
 # SDL vendors protocols newer than the baseline wayland-scanner schema.
@@ -119,7 +100,7 @@ find "$work/src/wayland-protocols" -type f -name '*.xml' \
   -DSDL_PULSEAUDIO=ON \
   -DSDL_PULSEAUDIO_SHARED=ON \
   -DSDL_CAMERA=OFF \
-  -DSDL_DIALOG=ON \
+  -DSDL_DIALOG=OFF \
   -DSDL_GPU=OFF \
   -DSDL_HAPTIC=OFF \
   -DSDL_HIDAPI=OFF \
@@ -133,7 +114,7 @@ find "$work/src/wayland-protocols" -type f -name '*.xml' \
   -DSDL_SHARED=ON \
   -DSDL_STATIC="$static_enabled" \
   -DSDL_TEST_LIBRARY=OFF \
-  -DSDL_TRAY=ON \
+  -DSDL_TRAY=OFF \
   -DSDL_VULKAN=ON \
   -DSDL_WAYLAND=ON \
   -DSDL_X11=OFF
@@ -142,7 +123,7 @@ find "$work/src/wayland-protocols" -type f -name '*.xml' \
 LD_LIBRARY_PATH="$work/install/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" python3 "$(dirname "$0")/../../tests/NativeWindow/test_sdl_popup_handlers.py" "$work/src" "$work/install/lib/libSDL3.so"
 
 candidate="$(readlink -f "$work/install/lib/libSDL3.so")"
-for symbol in Goo_ShowPortalFileDialog Goo_CancelFileDialog Goo_GetDataTransferCapabilities Goo_StartDataDrag Goo_CancelDataDrag Goo_SetDataDropCallback Goo_ReceiveDataDrop Goo_FinishDataDrop Goo_SetForeignParent Goo_ConfigurePopup Goo_SetWindowResizeBorder Goo_WaylandVulkanGeometryVersion Goo_WaylandVulkanFrameReady Goo_PrepareWaylandVulkanFrame Goo_FinishWaylandVulkanFrame Goo_BeginWindowInteraction Goo_GetWaylandKeyboardLayoutName; do
+for symbol in Goo_GetDataTransferCapabilities Goo_StartDataDrag Goo_CancelDataDrag Goo_SetDataDropCallback Goo_ReceiveDataDrop Goo_FinishDataDrop Goo_ConfigurePopup Goo_SetWindowResizeBorder Goo_WaylandVulkanGeometryVersion Goo_WaylandVulkanFrameReady Goo_PrepareWaylandVulkanFrame Goo_FinishWaylandVulkanFrame Goo_BeginWindowInteraction; do
   if ! readelf --dyn-syms --wide "$candidate" | grep " $symbol@@" >/dev/null; then
     printf 'libSDL3.so is missing the Goo bridge export: %s\n' "$symbol" >&2
     exit 1

@@ -8,12 +8,6 @@ internal delegate FileDialogWindowVisitor(window nint, owner nint) int32;
 
 internal partial class NativeFileDialog {
   shared {
-    @DllImport("SDL3", EntryPoint: "Goo_CancelFileDialog", CallingConvention: CallingConvention.Cdecl)
-    private func CancelPortal(window nint);
-    @DllImport("SDL3", EntryPoint: "SDL_GetWindowProperties", CallingConvention: CallingConvention.Cdecl)
-    private func WindowProperties(window nint) uint32;
-    @DllImport("SDL3", EntryPoint: "SDL_GetPointerProperty", CallingConvention: CallingConvention.Cdecl)
-    private func PointerProperty(properties uint32, name string, fallback nint) nint;
     @DllImport("user32.dll", EntryPoint: "EnumWindows")
     private func EnumWindows(visitor FileDialogWindowVisitor, owner nint) int32;
     @DllImport("user32.dll", EntryPoint: "GetWindow")
@@ -32,13 +26,11 @@ internal partial class NativeFileDialog {
 
     private func TryDismiss(window nint) {
       try {
-        if OperatingSystem.IsLinux() {
-          CancelPortal(window)
-        } else if OperatingSystem.IsWindows() {
-          let owner = PointerProperty(WindowProperties(window), "SDL.window.win32.hwnd", nint(0))
+        if OperatingSystem.IsWindows() {
+          let owner = SDL.GetPointerPropertyRaw(SDL.GetWindowPropertiesRaw(window), "SDL.window.win32.hwnd", nint(0))
           if owner != nint(0) { EnumWindows(dismissVisitor, owner) }
         } else if OperatingSystem.IsMacOS() {
-          let owner = PointerProperty(WindowProperties(window), "SDL.window.cocoa.window", nint(0))
+          let owner = SDL.GetPointerPropertyRaw(SDL.GetWindowPropertiesRaw(window), "SDL.window.cocoa.window", nint(0))
           if owner == nint(0) { return }
           let sheet = Send(owner, sel_registerName("attachedSheet"))
           if sheet != nint(0) { SendVoid(sheet, sel_registerName("cancel:"), nint(0)) }

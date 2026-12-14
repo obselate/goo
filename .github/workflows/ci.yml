@@ -833,7 +833,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: artifacts/native/win-x64/SDL3.dll
-          key: windows-sdl-x64-${{ hashFiles('.github/scripts/build-sdl-windows.sh', '.github/patches/sdl/event-wakeup-race.patch') }}
+          key: windows-sdl-x64-${{ hashFiles('.github/scripts/build-sdl-windows.sh') }}
 
       - name: Build slim Windows x64 SDL runtime
         if: steps.windows-sdl.outputs.cache-hit != 'true'
@@ -844,7 +844,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: artifacts/native/win-arm64/SDL3.dll
-          key: windows-sdl-arm64-${{ hashFiles('.github/scripts/build-sdl-windows.sh', '.github/patches/sdl/event-wakeup-race.patch') }}
+          key: windows-sdl-arm64-${{ hashFiles('.github/scripts/build-sdl-windows.sh') }}
 
       - name: Build slim Windows ARM64 SDL runtime
         if: steps.windows-arm64-sdl.outputs.cache-hit != 'true'
@@ -970,11 +970,6 @@ jobs:
               dotnet "$checks" wayland-clipboard "$app" artifacts/reports/wayland-clipboard
               python3 tests/NativeWindow/test_native_close.py "$app"
             '
-      - name: Verify Wayland session lock
-        if: needs.changes.outputs.full == 'true'
-        run: |
-          python3 tests/NativeWindow/test_session_lock.py \
-            tests/Goo.AppHostSmoke/bin/Release/net10.0/Goo.AppHostSmoke.dll
       - name: Verify read-only text entry and native clipboard
         if: needs.changes.outputs.full == 'true'
         run: |

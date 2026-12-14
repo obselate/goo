@@ -27,6 +27,7 @@
     <InternalsVisibleTo Include="Goo.Audio" />
     <InternalsVisibleTo Include="Goo.DevTools" />
     <InternalsVisibleTo Include="Goo.DevTools.Cli" />
+    <InternalsVisibleTo Include="Goo.Gallery" />
     <InternalsVisibleTo Include="Goo.PluginMcp" />
     <InternalsVisibleTo Include="Goo.InputFuzz" />
     <VulkanShaderAsset Include="Shaders/Vulkan/*.spv" />

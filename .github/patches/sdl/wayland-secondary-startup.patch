@@ -1,15 +1,8 @@
---- a/src/video/wayland/SDL_waylandwindow.h
-+++ b/src/video/wayland/SDL_waylandwindow.h
-@@ -212,5 +212,6 @@
-     bool drop_fullscreen_requests;
-     bool showing_window;
-+    bool has_been_shown;
-     bool fullscreen_was_positioned;
-     bool show_hide_sync_required;
-     bool scale_to_display;
+diff --git a/src/video/wayland/SDL_waylandwindow.c b/src/video/wayland/SDL_waylandwindow.c
+index 0a9e965..1de8455 100644
 --- a/src/video/wayland/SDL_waylandwindow.c
 +++ b/src/video/wayland/SDL_waylandwindow.c
-@@ -793,6 +793,10 @@
+@@ -824,6 +824,10 @@ static void handle_xdg_surface_configure(void *data, struct xdg_surface *xdg, ui
  
      if (wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE) {
          wind->shell_surface_status = WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_FRAME;
@@ -20,9 +13,9 @@
      }
  }
  
-@@ -1490,6 +1494,10 @@
+@@ -1553,6 +1557,10 @@ static void decoration_frame_configure(struct libdecor_frame *frame,
+ 
      if (wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE) {
-         LibdecorGetMinContentSize(frame, &wind->system_limits.min_width, &wind->system_limits.min_height);
          wind->shell_surface_status = WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_FRAME;
 +        SDL_SetBooleanProperty(SDL_GetWindowProperties(window), "Goo.Wayland.InitialConfigurePending.1", false);
 +        if (SDL_GetBooleanProperty(SDL_GetWindowProperties(window), "Goo.Wayland.NonblockingFirstShow.1", false)) {
@@ -31,7 +24,7 @@
      }
  
      /* Update the resize capability if this config event was the result of the
-@@ -1989,6 +1997,13 @@
+@@ -1949,6 +1957,13 @@ static struct zxdg_exported_v2_listener exported_v2_listener = {
      exported_handle_handler
  };
  
@@ -45,7 +38,7 @@
  void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
  {
      SDL_VideoData *c = _this->internal;
-@@ -2000,6 +2015,7 @@
+@@ -1960,6 +1975,7 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
          return;
      }
  
@@ -53,7 +46,7 @@
      /* If this is a child window, the parent *must* be in the final shown state,
       * meaning that it has received a configure event, followed by a frame callback.
       * If not, a race condition can result, with effects ranging from the child
-@@ -2015,10 +2031,14 @@
+@@ -1975,10 +1991,14 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
          }
      }
  
@@ -72,23 +65,24 @@
  
      data->shell_surface_status = WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE;
  
-@@ -2030,5 +2050,6 @@
+@@ -2084,6 +2104,7 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
+             xdg_popup_add_listener(data->shell_surface.xdg.popup.xdg_popup, &_xdg_popup_listener, data);
  
              Goo_GrabPopup(window, data->shell_surface.xdg.popup.xdg_popup);
 +            wl_surface_commit(data->surface);
              if (window->flags & SDL_WINDOW_TOOLTIP) {
                  struct wl_region *region;
  
-@@ -2194,7 +2214,7 @@
+@@ -2139,7 +2160,7 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
  #ifdef HAVE_LIBDECOR_H
      if (data->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_LIBDECOR) {
          if (data->shell_surface.libdecor.frame) {
 -            while (data->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE) {
 +            while (!defer_configure && data->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE) {
-                 if (libdecor_dispatch(c->shell.libdecor, -1) < 0) {
-                     if (!Wayland_HandleDisplayDisconnected(_this)) {
-                         return;
-@@ -2216,7 +2236,7 @@
+                 /* libdecor_dispatch() with a non-zero timeout will enter a blocking wait even if events
+                  * were already prepared and read into the queue on another thread. It needs to be called
+                  * to run plugin related tasks, but it is not safe to wait for the configure event with it,
+@@ -2168,7 +2189,7 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
           */
          wl_surface_commit(data->surface);
          if (data->shell_surface.xdg.surface) {
@@ -97,7 +91,7 @@
                  if (WAYLAND_wl_display_dispatch(c->display) < 0) {
                      if (!Wayland_HandleDisplayDisconnected(_this)) {
                          return;
-@@ -2831,6 +2851,7 @@
+@@ -2803,6 +2824,7 @@ bool Wayland_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Proper
  
      data->waylandData = c;
      data->sdlwindow = window;
@@ -105,3 +99,15 @@
  
      // Default to all capabilities
      data->wm_caps = WAYLAND_WM_CAPS_ALL;
+diff --git a/src/video/wayland/SDL_waylandwindow.h b/src/video/wayland/SDL_waylandwindow.h
+index 903d666..e6062cf 100644
+--- a/src/video/wayland/SDL_waylandwindow.h
++++ b/src/video/wayland/SDL_waylandwindow.h
+@@ -210,6 +210,7 @@ struct SDL_WindowData
+     bool fullscreen_exclusive;
+     bool drop_fullscreen_requests;
+     bool showing_window;
++    bool has_been_shown;
+     bool fullscreen_was_positioned;
+     bool show_hide_sync_required;
+     bool scale_to_display;

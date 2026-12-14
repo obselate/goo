@@ -9,9 +9,18 @@ internal enum WheelPrecision {
   Discrete = 2;
 }
 
+internal struct MacWheelPrecisionEntry {
+  internal var Timestamp uint64
+  internal var WindowId uint32
+  internal var Tag uint32
+}
+
 internal class MacWheelPrecision {
   shared {
     private const NSEventTypeScrollWheel int64 = 22L
+    private const RingCapacity int32 = 16
+    private let ring []MacWheelPrecisionEntry = [RingCapacity]MacWheelPrecisionEntry
+    private var ringWrite int32
 
     @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_getClass")
     private func objc_getClass(name string) nint;
@@ -55,6 +64,23 @@ internal class MacWheelPrecision {
       return sendBool(current, selHasPreciseScrollingDeltas) != uint8(0)
         ? uint32(int32(WheelPrecision.Precise))
         : uint32(int32(WheelPrecision.Discrete))
+    }
+
+    internal func Record(timestamp uint64, windowId uint32, tag uint32) {
+      if tag == 0u { return }
+      ring[ringWrite] = MacWheelPrecisionEntry{Timestamp: timestamp, WindowId: windowId, Tag: tag}
+      ringWrite = (ringWrite + 1) % RingCapacity
+    }
+
+    internal func Consume(timestamp uint64, windowId uint32, fallbackReserved uint32) WheelPrecision {
+      for i in 0 ... RingCapacity {
+        if ring[i].Tag != 0u && ring[i].Timestamp == timestamp && ring[i].WindowId == windowId {
+          let tag = ring[i].Tag
+          ring[i] = default(MacWheelPrecisionEntry)
+          return Decode(tag)
+        }
+      }
+      return Decode(fallbackReserved)
     }
 
     internal func Decode(reserved uint32) WheelPrecision -> switch reserved {

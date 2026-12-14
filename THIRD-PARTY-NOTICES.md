@@ -190,25 +190,17 @@ PARTICULAR PURPOSE. THE SOFTWARE PROVIDED HEREUNDER IS ON AN "AS IS" BASIS, AND
 THE COPYRIGHT HOLDER HAS NO OBLIGATION TO PROVIDE MAINTENANCE, SUPPORT, UPDATES,
 ENHANCEMENTS, OR MODIFICATIONS.
 
-## Hexa.NET.SDL3, HexaGen.Runtime, and SDL
+## SDL
 
-- Hexa.NET.SDL3 1.2.17: Copyright (c) 2024 Juna Meinhold. License: MIT.
-- HexaGen.Runtime 1.1.24: Copyright (c) 2023 Juna Meinhold. License: MIT.
-- SDL 3.4.0: Copyright (C) 1997-2025 Sam Lantinga. License: zlib.
-- [Hexa.NET.SDL3 license](https://github.com/HexaEngine/Hexa.NET.SDL/blob/15fc3406e473759a2bcddd9c3ea24b8006916fbd/LICENSE.txt)
-- [HexaGen.Runtime license](https://github.com/HexaEngine/HexaGen/blob/e8cde045ae0b15284cddd8f79b491af4a8afc420/LICENSE.txt)
-- [SDL 3.4.0 license](https://github.com/libsdl-org/SDL/blob/release-3.4.0/LICENSE.txt)
+- SDL 3.4.22: Copyright (C) 1997-2026 Sam Lantinga. License: zlib.
+- [SDL 3.4.22 license](https://github.com/libsdl-org/SDL/blob/release-3.4.22/LICENSE.txt)
 
-Hexa.NET.SDL3 distributes SDL native binaries, but its package license covers
-the MIT-licensed wrapper. Goo therefore reproduces SDL's zlib notice directly.
-
-Goo's Linux SDL 3.4.0 payloads are altered versions.
-Build inputs and patches are in `.github/scripts/build-sdl-linux-x64.sh`
-and `.github/patches/sdl/`.
+Goo's Linux and macOS SDL 3.4.22 payloads are altered versions. Windows SDL 3.4.22 payloads are built from upstream SDL source without patches.
+Build inputs and patches are in `.github/scripts/` and `.github/patches/sdl/`.
 
 ### SDL zlib license
 
-Copyright (C) 1997-2025 Sam Lantinga <slouken@libsdl.org>
+Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>
 
 This software is provided 'as-is', without any express or implied warranty. In
 no event will the authors be held liable for any damages arising from the use

@@ -88,9 +88,7 @@ internal shared partial class Repo {
             arguments.Length != 0 &&
             (
             arguments[0] is ".github/scripts/build-sdl-linux-x64.sh" or
-                ".github/scripts/build-sdl-windows.sh" or
-                ".github/scripts/fetch-sdl-win-x64.sh" or
-                ".github/scripts/fetch-sdl-win-arm64.sh"
+                ".github/scripts/build-sdl-windows.sh"
         ) {
             start.Environment["TMPDIR"] = Environment.GetEnvironmentVariable("GOO_REPO_TEMP")
         }

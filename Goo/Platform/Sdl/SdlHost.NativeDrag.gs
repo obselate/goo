@@ -136,11 +136,10 @@ internal unsafe partial class SdlHost {
   internal var NativeDragPost ((Action) -> bool)?
 
   shared {
-    @DllImport("SDL3", EntryPoint: "Goo_StartDataDrag", CallingConvention: CallingConvention.Cdecl)
     private func StartDataDrag(window nint, types nint, count uint32, effects uint32,
-      nativeObject nint, send nint, completed nint, userData nint) int32;
-    @DllImport("SDL3", EntryPoint: "Goo_CancelDataDrag", CallingConvention: CallingConvention.Cdecl)
-    private func CancelDataDrag(window nint);
+      nativeObject nint, send nint, completed nint, userData nint) int32 ->
+      SDL.GooStartDataDrag(window, types, count, effects, nativeObject, send, completed, userData)
+    private func CancelDataDrag(window nint) -> SDL.GooCancelDataDrag(window)
     private let finishedCallback NativeDragFinished = DataDragFinished
     private let finishedAddress nint = Marshal.GetFunctionPointerForDelegate(finishedCallback)
     private let sendCallback NativeDragSend = DataDragSend

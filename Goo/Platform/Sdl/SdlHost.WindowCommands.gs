@@ -4,6 +4,12 @@ import System
 import System.Runtime.InteropServices
 
 @StructLayout(LayoutKind.Sequential)
+internal struct SdlTitlebarPoint {
+  internal var X int32
+  internal var Y int32
+}
+
+@StructLayout(LayoutKind.Sequential)
 internal struct SdlTrackMouseEvent {
   internal var Size uint32
   internal var Flags uint32
@@ -13,8 +19,6 @@ internal struct SdlTrackMouseEvent {
 
 internal unsafe partial class SdlHost {
   shared {
-    @DllImport("SDL3", EntryPoint: "Goo_BeginWindowInteraction", CallingConvention: CallingConvention.Cdecl)
-    private func BeginWindowInteraction(window nint, edge int32) uint8;
     @DllImport("user32.dll", EntryPoint: "PostMessageW")
     private func PostMessage(window nint, message uint32, wparam nuint, lparam nint) int32;
     @DllImport("user32.dll")
@@ -61,7 +65,7 @@ internal unsafe partial class SdlHost {
       return WindowOperationResult.Unsupported
     }
     try {
-      return BeginWindowInteraction(windowHandle, int32(SdlHitTest(edge))) != 0
+      return SDL.GooBeginWindowInteraction(windowHandle, int32(SdlHitTest(edge))) != 0
         ? WindowOperationResult.Accepted : WindowOperationResult.Unsupported
     } catch (_ EntryPointNotFoundException) { return WindowOperationResult.Unsupported }
   }
@@ -83,9 +87,9 @@ internal unsafe partial class SdlHost {
     case _: 2
   }
 
-  private func DispatchMaximizeButton(handle nint, message uint32, wparam nuint, lparam nint) nint {
+  internal func DispatchMaximizeButton(handle nint, message uint32, wparam nuint, lparam nint) nint {
     if message == 0x84u {
-      let result = DefSubclassProc(handle, message, wparam, lparam)
+      let result = WindowsBackdrop.DefSubclassProc(handle, message, wparam, lparam)
       return result == nint(1) && IsMaximizeButton(handle, UnpackPoint(lparam)) ? nint(9) : result
     }
     if message == 0x2A3u && GetCursorPos(out var cursor) != 0 && IsMaximizeButton(handle, cursor) {
@@ -94,12 +98,12 @@ internal unsafe partial class SdlHost {
     }
     if message == 0x2A2u { TrackLeave(handle, 0x2u) }
     if message < 0xA0u || message > 0xA3u || wparam != nuint(9) {
-      return DefSubclassProc(handle, message, wparam, lparam)
+      return WindowsBackdrop.DefSubclassProc(handle, message, wparam, lparam)
     }
     var point = UnpackPoint(lparam)
     ScreenToClient(handle, ref point)
     if message == 0xA0u { TrackLeave(handle, 0x12u) }
-    DefSubclassProc(handle, message + 0x160u, message == 0xA1u || message == 0xA3u ? nuint(1) : nuint(0), PackPoint(point))
+    WindowsBackdrop.DefSubclassProc(handle, message + 0x160u, message == 0xA1u || message == 0xA3u ? nuint(1) : nuint(0), PackPoint(point))
     return nint(0)
   }
 

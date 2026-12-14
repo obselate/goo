@@ -6,6 +6,7 @@ internal unsafe partial class SdlHost {
   private var deferFirstShow bool
   private var firstShowRequested bool
   private var firstShowMapping bool
+  private var pendingActivationToken string?
   private var presentedOnce bool
   private var windowsCloakedUntilPresent bool
   private var minimizePending bool
@@ -69,7 +70,9 @@ internal unsafe partial class SdlHost {
         let properties = SDL.GetWindowProperties(window)
         Require(SDL.SetBooleanProperty(properties, "Goo.Wayland.NonblockingFirstShow.1", true),
           "SDL_SetBooleanProperty")
-        if RequestActivation() != WindowOperationResult.Accepted {
+        let token = pendingActivationToken
+        pendingActivationToken = nil
+        if RequestActivationWithToken(token) != WindowOperationResult.Accepted {
           throw InvalidOperationException("Native secondary window show failed")
         }
       }
@@ -90,7 +93,7 @@ internal unsafe partial class SdlHost {
   public prop Capabilities WindowCapabilities {
     get {
       let driver = SdlRuntime.VideoDriver
-      return if driver == "windows" || driver == "cocoa" || driver == "x11" {
+      return if driver == "windows" || driver == "cocoa" {
         WindowCapabilities.Visibility | WindowCapabilities.ShowWithoutActivation
           | WindowCapabilities.Focusability | WindowCapabilities.Topmost
       } else { WindowCapabilities.Visibility }
@@ -168,13 +171,15 @@ internal unsafe partial class SdlHost {
   }
 
   public func RequestActivation() WindowOperationResult {
+    let token = if OperatingSystem.IsLinux() { Application.CurrentActivationToken } else { nil }
+    return RequestActivationWithToken(token)
+  }
+
+  private func RequestActivationWithToken(token string?) WindowOperationResult {
     if disposed || IsClosing { return WindowOperationResult.Closed }
     minimizePending = false
-    if OperatingSystem.IsLinux() && Application.CurrentActivationToken != nil {
-      if !SDL.SetStringProperty(SDL.GetWindowProperties(window), "Goo.Wayland.ActivationToken.1",
-        Application.CurrentActivationToken!!) { return WindowOperationResult.Failed }
-    }
     if deferFirstShow {
+      pendingActivationToken = token
       firstShowRequested = true
       Wake()
       return WindowOperationResult.Accepted
@@ -183,8 +188,21 @@ internal unsafe partial class SdlHost {
     if (flags & uint64(SDLWindowFlags.Minimized)) != 0uL && !SDL.RestoreWindow(window) {
       return WindowOperationResult.Failed
     }
-    if (flags & uint64(SDLWindowFlags.Hidden)) != 0uL && !ShowMappedWindow() {
-      return WindowOperationResult.Failed
+    if (flags & uint64(SDLWindowFlags.Hidden)) != 0uL {
+      if let activationToken = token && hasWaylandSurface {
+        let env = SDL.GetEnvironment()
+        if env != nint(0) {
+          let _ = SDL.SetEnvironmentVariable(env, "XDG_ACTIVATION_TOKEN", activationToken, true)
+        }
+      }
+      if !ShowMappedWindow() { return WindowOperationResult.Failed }
+      if token != nil && hasWaylandSurface { return WindowOperationResult.Accepted }
+    } else if let activationToken = token && hasWaylandSurface {
+      let display = NativePointer(waylandWindowProperties, "SDL.window.wayland.display", nint(0))
+      let surface = NativePointer(waylandWindowProperties, "SDL.window.wayland.surface", nint(0))
+      if WaylandActivation.Activate(display, surface, activationToken) {
+        return WindowOperationResult.Accepted
+      }
     }
     return SDL.RaiseWindow(window) ? WindowOperationResult.Accepted : WindowOperationResult.Failed
   }

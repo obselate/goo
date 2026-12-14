@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cross-compile slim Win32/Vulkan/Audio/Dialog/Tray SDL3.dll for win-x64 and win-arm64
+# Cross-compile slim Win32/Vulkan/Audio/Dialog SDL3.dll for win-x64 and win-arm64
 # using the pinned llvm-mingw toolchain with zero MinGW/VCRUNTIME DLL dependencies.
 set -euo pipefail
 
@@ -24,8 +24,8 @@ case "$arch" in
 esac
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
-sdl_version="3.4.0"
-sdl_sha256="082cbf5f429e0d80820f68dc2b507a94d4cc1b4e70817b119bbb8ec6a69584b8"
+sdl_version="3.4.22"
+sdl_sha256="60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427"
 llvm_mingw_name="llvm-mingw-20261202-ucrt-ubuntu-22.04-x86_64.tar.xz"
 llvm_mingw_sha256="a6e2251b0e80035795726afe6b8f5be7c095826ff28434188ce18c4b82f0802b"
 docker_image="ubuntu:22.04@sha256:3b06811b2afd352be909dd088a004166d665dc76d38b13eada33522a9d915c6f"
@@ -48,8 +48,6 @@ curl --fail --location --silent --show-error --retry 5 --retry-all-errors --retr
   -o "$work/input/SDL3.tar.gz"
 printf '%s  %s\n' "$sdl_sha256" "$work/input/SDL3.tar.gz" | sha256sum --check --status
 
-cp "$root/.github/patches/sdl/event-wakeup-race.patch" "$work/input/event-wakeup-race.patch"
-
 docker run --rm \
   --mount "type=bind,src=$work/input,dst=/input,readonly" \
   --mount "type=bind,src=$work/output,dst=/output" \
@@ -66,7 +64,6 @@ mkdir -p /opt/llvm-mingw /build/src
 tar -xJf "/input/$LLVM_MINGW_NAME" -C /opt/llvm-mingw --strip-components=1
 export PATH="/opt/llvm-mingw/bin:$PATH"
 tar -xzf /input/SDL3.tar.gz -C /build/src --strip-components=1
-patch -d /build/src -p1 --fuzz=0 < /input/event-wakeup-race.patch
 
 cat > /build/toolchain.cmake <<EOF
 set(CMAKE_SYSTEM_NAME Windows)
@@ -95,7 +92,7 @@ cmake -S /build/src -B /build/out -G Ninja \
   -DSDL_DISKAUDIO=OFF \
   -DSDL_EVENTS=ON \
   -DSDL_DIALOG=ON \
-  -DSDL_TRAY=ON \
+  -DSDL_TRAY=OFF \
   -DSDL_VULKAN=ON \
   -DSDL_RENDER=OFF \
   -DSDL_GPU=OFF \

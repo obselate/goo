@@ -1,3 +1,5 @@
+diff --git a/src/video/wayland/SDL_waylandevents.c b/src/video/wayland/SDL_waylandevents.c
+index bea700e..5fd2a89 100644
 --- a/src/video/wayland/SDL_waylandevents.c
 +++ b/src/video/wayland/SDL_waylandevents.c
 @@ -65,6 +65,8 @@
@@ -9,7 +11,7 @@
  #include <sys/mman.h>
  #include <unistd.h>
  #include <xkbcommon/xkbcommon-compose.h>
-@@ -481,26 +483,38 @@
+@@ -481,24 +483,38 @@ static bool keyboard_repeat_key_is_set(SDL_WaylandKeyboardRepeat *repeat_info, u
      return repeat_info->is_initialized && repeat_info->is_key_down && key == repeat_info->key;
  }
  
@@ -26,18 +28,15 @@
  void Wayland_SendWakeupEvent(SDL_VideoDevice *_this, SDL_Window *window)
  {
      SDL_VideoData *d = _this->internal;
--
--    /* Queue a sync event to unblock the event queue fd if it's empty and being waited on.
--     * TODO: Maybe use a pipe to avoid the compositor roundtrip?
--     */
--    struct wl_callback *cb = wl_display_sync(d->display);
--    wl_callback_add_listener(cb, &sync_listener, NULL);
--    WAYLAND_wl_display_flush(d->display);
 +    const char wake = 1;
 +    while (write(d->wakeup_pipe[1], &wake, sizeof(wake)) < 0 && errno == EINTR) {
 +    }
 +}
-+
+ 
+-    // Queue a sync event to unblock the main event queue if it's being waited on.
+-    struct wl_callback *cb = wl_display_sync(d->display);
+-    wl_callback_add_listener(cb, &sync_listener, NULL);
+-    WAYLAND_wl_display_flush(d->display);
 +static int Wayland_WaitForWakeup(SDL_VideoData *d, int display_fd, short events, Sint64 timeoutNS)
 +{
 +    struct pollfd fds[2] = {{display_fd, events, 0}, {d->wakeup_pipe[0], POLLIN, 0}};
@@ -65,7 +64,7 @@
  }
  
  int Wayland_WaitEventTimeout(SDL_VideoDevice *_this, Sint64 timeoutNS)
-@@ -547,7 +561,11 @@
+@@ -545,7 +561,11 @@ int Wayland_WaitEventTimeout(SDL_VideoDevice *_this, Sint64 timeoutNS)
  
          if (ret == -1 && errno == EAGAIN) {
              // Unable to write to the socket; poll until the socket can be written to, it times out, or is interrupted.
@@ -78,7 +77,7 @@
  
              if (ret <= 0) {
                  // The poll operation timed out or experienced an error, so see if there are any events to read without waiting.
-@@ -569,7 +587,11 @@
+@@ -567,7 +587,11 @@ int Wayland_WaitEventTimeout(SDL_VideoDevice *_this, Sint64 timeoutNS)
          }
  
          // Use SDL_IOR_NO_RETRY to catch EINTR.
@@ -91,9 +90,11 @@
          if (ret <= 0) {
              // Timeout or error, cancel the read.
              WAYLAND_wl_display_cancel_read(d->display);
+diff --git a/src/video/wayland/SDL_waylandvideo.c b/src/video/wayland/SDL_waylandvideo.c
+index 2f31581..283dab9 100644
 --- a/src/video/wayland/SDL_waylandvideo.c
 +++ b/src/video/wayland/SDL_waylandvideo.c
-@@ -473,6 +473,10 @@
+@@ -476,6 +476,10 @@ struct wl_event_queue *Wayland_DisplayCreateQueue(struct wl_display *display, co
  static void Wayland_DeleteDevice(SDL_VideoDevice *device)
  {
      SDL_VideoData *data = device->internal;
@@ -104,7 +105,7 @@
      if (data->display && !data->display_externally_owned) {
          WAYLAND_wl_display_disconnect(data->display);
          SDL_ClearProperty(SDL_GetGlobalProperties(), SDL_PROP_GLOBAL_VIDEO_WAYLAND_WL_DISPLAY_POINTER);
-@@ -613,6 +617,12 @@
+@@ -622,6 +626,12 @@ static SDL_VideoDevice *Wayland_CreateDevice(bool require_preferred_protocols)
      }
  
      device->internal = data;
@@ -117,9 +118,11 @@
  
      // Set the function pointers
      device->VideoInit = Wayland_VideoInit;
+diff --git a/src/video/wayland/SDL_waylandvideo.h b/src/video/wayland/SDL_waylandvideo.h
+index 1339da8..91d4da8 100644
 --- a/src/video/wayland/SDL_waylandvideo.h
 +++ b/src/video/wayland/SDL_waylandvideo.h
-@@ -49,6 +49,7 @@
+@@ -49,6 +49,7 @@ typedef struct
  struct SDL_VideoData
  {
      struct wl_display *display;

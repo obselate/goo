@@ -24,6 +24,7 @@ internal partial class NativeFileDialog {
   private var handle GCHandle
   private var nativeCompleted int32
   private var cancelRetry Timer?
+  private var linuxPortal LinuxPortalFileDialog?
   private var result FileDialogResult?
 
   internal init(owner Window, nativeWindow nint, kind FileDialogKind, options FileDialogOptions) {
@@ -50,6 +51,10 @@ internal partial class NativeFileDialog {
   internal prop NativeCompleted bool{ get -> Interlocked.CompareExchange(&nativeCompleted, 0, 0) != 0 }
 
   internal func Start() {
+    if OperatingSystem.IsLinux() {
+      StartLinuxPortal()
+      return
+    }
     var properties uint32
     try {
       properties = SDL.CreateProperties()
@@ -68,8 +73,7 @@ internal partial class NativeFileDialog {
         Set(SDL.SetNumberProperty(properties, "SDL.filedialog.nfilters", int64(filters.Length)))
       }
       handle = GCHandle.Alloc(this)
-      if OperatingSystem.IsLinux() { ShowPortal(int32(kind), callbackAddress, GCHandle.ToIntPtr(handle), properties) }
-      else { Show(int32(kind), callbackAddress, GCHandle.ToIntPtr(handle), properties) }
+      Show(int32(kind), callbackAddress, GCHandle.ToIntPtr(handle), properties)
     } catch (error Exception) {
       ReleaseBuffers()
       result = FileDialogResult(if error is DllNotFoundException || error is EntryPointNotFoundException { FileDialogStatus.Unsupported } else { FileDialogStatus.Failed }, []string{}, error: error.Message)
@@ -79,9 +83,33 @@ internal partial class NativeFileDialog {
     }
   }
 
+  private func StartLinuxPortal() {
+    var parentWindow = ""
+    if window != nint(0) {
+      let props = SDL.GetWindowPropertiesRaw(window)
+      if props != 0u {
+        let exportHandle = SDL.GetStringPropertyS(props, "SDL.window.wayland.xdg_toplevel_export_handle")
+        if exportHandle.Length > 0 { parentWindow = "wayland:" + exportHandle }
+      }
+    }
+    let portal = LinuxPortalFileDialog(CompleteLinuxPortal)
+    linuxPortal = portal
+    portal.Start(parentWindow, kind, title, initialPath, multiple, filters)
+  }
+
+  private func CompleteLinuxPortal(outcome FileDialogResult) {
+    result = outcome
+    Interlocked.Exchange(&nativeCompleted, 1)
+    try { owner.Post(owner.DrainFileDialog) } catch (_ Exception) { }
+  }
+
   internal func Cancel() {
     completion.TrySetResult(FileDialogResult(FileDialogStatus.Cancelled, []string{}))
     if NativeCompleted { return }
+    if let portal = linuxPortal {
+      portal.Cancel()
+      return
+    }
     TryDismiss(window)
     // SDL creates the Windows chooser on a worker; cancellation can precede its HWND.
     if OperatingSystem.IsWindows() {
@@ -135,12 +163,11 @@ internal partial class NativeFileDialog {
   }
 
   shared {
-    @DllImport("SDL3", EntryPoint: "SDL_ShowFileDialogWithProperties", CallingConvention: CallingConvention.Cdecl)
-    private func Show(kind int32, callback nint, userData nint, properties uint32);
-    @DllImport("SDL3", EntryPoint: "Goo_ShowPortalFileDialog", CallingConvention: CallingConvention.Cdecl)
-    private func ShowPortal(kind int32, callback nint, userData nint, properties uint32);
     private let callback FileDialogCallback = Callback
     private let callbackAddress nint = Marshal.GetFunctionPointerForDelegate(callback)
+
+    private func Show(kind int32, cb nint, userData nint, properties uint32) ->
+      SDL.ShowFileDialogWithProperties(kind, cb, userData, properties)
 
     private func Callback(userData nint, paths nint, filter int32) {
       try {

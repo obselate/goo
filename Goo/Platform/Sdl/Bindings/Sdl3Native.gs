@@ -56,6 +56,26 @@ internal unsafe class SDL {
     @DllImport("SDL3", EntryPoint: "SDL_Delay", CallingConvention: CallingConvention.Cdecl)
     private func SDL_Delay(ms uint32);
 
+    @DllImport("SDL3", EntryPoint: "SDL_GetEnvironment", CallingConvention: CallingConvention.Cdecl)
+    private func SDL_GetEnvironment() nint;
+
+    @DllImport("SDL3", EntryPoint: "SDL_SetEnvironmentVariable", CallingConvention: CallingConvention.Cdecl)
+    private func SDL_SetEnvironmentVariable(
+      env nint,
+      @MarshalAs(UnmanagedType.LPUTF8Str) name string,
+      @MarshalAs(UnmanagedType.LPUTF8Str) value string,
+      overwrite uint8
+    ) uint8;
+
+    @DllImport("SDL3", EntryPoint: "SDL_RegisterApp", CallingConvention: CallingConvention.Cdecl)
+    private func SDL_RegisterApp(@MarshalAs(UnmanagedType.LPUTF8Str) name string, style uint32, instance nint) uint8;
+
+    @DllImport("SDL3", EntryPoint: "SDL_UnregisterApp", CallingConvention: CallingConvention.Cdecl)
+    private func SDL_UnregisterApp();
+
+    @DllImport("SDL3", EntryPoint: "SDL_SetWindowsMessageHook", CallingConvention: CallingConvention.Cdecl)
+    private func SDL_SetWindowsMessageHook(callback nint, data nint);
+
     internal func InitSubSystem(flags uint32) bool -> SDL_InitSubSystem(flags) != uint8(0)
     internal func QuitSubSystem(flags uint32) -> SDL_QuitSubSystem(flags)
     internal func WasInit(flags uint32) uint32 -> SDL_WasInit(flags)
@@ -70,6 +90,13 @@ internal unsafe class SDL {
     internal func Free(mem *uint32) -> SDL_free(*void(mem))
     internal func Free(mem **SDLLocale) -> SDL_free(*void(mem))
     internal func Delay(ms uint32) -> SDL_Delay(ms)
+    internal func GetEnvironment() nint -> SDL_GetEnvironment()
+    internal func SetEnvironmentVariable(env nint, name string, value string, overwrite bool) bool ->
+      SDL_SetEnvironmentVariable(env, name, value, overwrite ? uint8(1) : uint8(0)) != uint8(0)
+    internal func RegisterApp(name string, style uint32, instance nint) bool ->
+      SDL_RegisterApp(name, style, instance) != uint8(0)
+    internal func UnregisterApp() -> SDL_UnregisterApp()
+    internal func SetWindowsMessageHook(callback nint, data nint) -> SDL_SetWindowsMessageHook(callback, data)
 
     @DllImport("SDL3", EntryPoint: "SDL_GetHint", CallingConvention: CallingConvention.Cdecl)
     private func SDL_GetHint(@MarshalAs(UnmanagedType.LPUTF8Str) name string) *uint8;
@@ -105,6 +132,27 @@ internal unsafe class SDL {
       @MarshalAs(UnmanagedType.LPUTF8Str) name string,
       defaultValue *void
     ) *void;
+
+    @DllImport("SDL3", EntryPoint: "SDL_GetPointerProperty", CallingConvention: CallingConvention.Cdecl)
+    private func SDL_GetPointerProperty_raw(
+      props uint32,
+      @MarshalAs(UnmanagedType.LPUTF8Str) name string,
+      defaultValue nint
+    ) nint;
+
+    @DllImport("SDL3", EntryPoint: "SDL_GetStringProperty", CallingConvention: CallingConvention.Cdecl)
+    private func SDL_GetStringProperty(
+      props uint32,
+      @MarshalAs(UnmanagedType.LPUTF8Str) name string,
+      defaultValue nint
+    ) nint;
+
+    @DllImport("SDL3", EntryPoint: "SDL_GetNumberProperty", CallingConvention: CallingConvention.Cdecl)
+    private func SDL_GetNumberProperty(
+      props uint32,
+      @MarshalAs(UnmanagedType.LPUTF8Str) name string,
+      defaultValue int64
+    ) int64;
 
     @DllImport("SDL3", EntryPoint: "SDL_SetPointerProperty", CallingConvention: CallingConvention.Cdecl)
     private func SDL_SetPointerProperty(
@@ -151,6 +199,12 @@ internal unsafe class SDL {
     internal func DestroyProperties(props uint32) -> SDL_DestroyProperties(props)
     internal func GetPointerProperty(props uint32, name string, defaultValue *void) *void ->
       SDL_GetPointerProperty(props, name, defaultValue)
+    internal func GetPointerPropertyRaw(props uint32, name string, defaultValue nint) nint ->
+      SDL_GetPointerProperty_raw(props, name, defaultValue)
+    internal func GetStringPropertyS(props uint32, name string) string ->
+      Marshal.PtrToStringUTF8(SDL_GetStringProperty(props, name, nint(0))) ?? ""
+    internal func GetNumberPropertyRaw(props uint32, name string, defaultValue int64) int64 ->
+      SDL_GetNumberProperty(props, name, defaultValue)
     internal func SetPointerProperty(props uint32, name string, value nint) bool ->
       SDL_SetPointerProperty(props, name, value) != uint8(0)
     internal func SetPointerProperty(props uint32, name string, value *void) bool ->
@@ -334,6 +388,12 @@ internal unsafe class SDL {
     @DllImport("SDL3", EntryPoint: "SDL_ShowWindowSystemMenu", CallingConvention: CallingConvention.Cdecl)
     private func SDL_ShowWindowSystemMenu(window nint, x int32, y int32) uint8;
 
+    @DllImport("SDL3", EntryPoint: "SDL_SetWindowHitTest", CallingConvention: CallingConvention.Cdecl)
+    private func SDL_SetWindowHitTest(window nint, callback nint, userData nint) uint8;
+
+    @DllImport("SDL3", EntryPoint: "SDL_GetWindowFromID", CallingConvention: CallingConvention.Cdecl)
+    private func SDL_GetWindowFromID(windowId uint32) nint;
+
     internal func CreateWindowWithProperties(props uint32) SDLWindowPtr ->
       SDLWindowPtr(SDL_CreateWindowWithProperties(props))
     internal func CreatePopupWindow(parent SDLWindowPtr, offsetX int32, offsetY int32, w int32, h int32, flags uint64) SDLWindowPtr ->
@@ -341,6 +401,10 @@ internal unsafe class SDL {
     internal func DestroyWindow(window SDLWindowPtr) -> SDL_DestroyWindow(window.Handle)
     internal func GetWindowID(window SDLWindowPtr) uint32 -> SDL_GetWindowID(window.Handle)
     internal func GetWindowProperties(window SDLWindowPtr) uint32 -> SDL_GetWindowProperties(window.Handle)
+    internal func GetWindowPropertiesRaw(window nint) uint32 -> SDL_GetWindowProperties(window)
+    internal func GetWindowFromIdRaw(windowId uint32) nint -> SDL_GetWindowFromID(windowId)
+    internal func SetWindowHitTestRaw(window nint, callback nint, userData nint) bool ->
+      SDL_SetWindowHitTest(window, callback, userData) != uint8(0)
     internal func GetWindowFlags(window SDLWindowPtr) uint64 -> SDL_GetWindowFlags(window.Handle)
     internal func GetWindowDisplayScale(window SDLWindowPtr) float32 -> SDL_GetWindowDisplayScale(window.Handle)
     internal func GetWindowPixelDensity(window SDLWindowPtr) float32 -> SDL_GetWindowPixelDensity(window.Handle)
@@ -420,6 +484,15 @@ internal unsafe class SDL {
     @DllImport("SDL3", EntryPoint: "SDL_PeepEvents", CallingConvention: CallingConvention.Cdecl)
     private func SDL_PeepEvents(events *SDLEvent, numevents int32, action int32, minType uint32, maxType uint32) int32;
 
+    @DllImport("SDL3", EntryPoint: "SDL_PeepEvents", CallingConvention: CallingConvention.Cdecl)
+    private func SDL_PeepEvents_ref(ref nativeEvent SDLEvent, numevents int32, action int32, minType uint32, maxType uint32) int32;
+
+    @DllImport("SDL3", EntryPoint: "SDL_AddEventWatch", CallingConvention: CallingConvention.Cdecl)
+    private func SDL_AddEventWatch(callback nint, userData nint) uint8;
+
+    @DllImport("SDL3", EntryPoint: "SDL_RemoveEventWatch", CallingConvention: CallingConvention.Cdecl)
+    private func SDL_RemoveEventWatch(callback nint, userData nint);
+
     @DllImport("SDL3", EntryPoint: "SDL_PollEvent", CallingConvention: CallingConvention.Cdecl)
     private func SDL_PollEvent(ev *SDLEvent) uint8;
 
@@ -440,6 +513,11 @@ internal unsafe class SDL {
       SDL_PeepEvents(events, numevents, int32(action), minType, maxType)
     internal func PeepEvents(events SDLEventPtr, numevents int32, action SDLEventAction, minType uint32, maxType uint32) int32 ->
       SDL_PeepEvents(events.Handle, numevents, int32(action), minType, maxType)
+    internal func PeepEvent(ref nativeEvent SDLEvent, numevents int32, action SDLEventAction, minType uint32, maxType uint32) int32 ->
+      SDL_PeepEvents_ref(ref nativeEvent, numevents, int32(action), minType, maxType)
+    internal func AddEventWatch(callback nint, userData nint) bool ->
+      SDL_AddEventWatch(callback, userData) != uint8(0)
+    internal func RemoveEventWatch(callback nint, userData nint) -> SDL_RemoveEventWatch(callback, userData)
     internal func PollEvent(ev *SDLEvent) bool -> SDL_PollEvent(ev) != uint8(0)
     internal func WaitEventTimeout(ev *SDLEvent, timeoutMS int32) bool -> SDL_WaitEventTimeout(ev, timeoutMS) != uint8(0)
     internal func PushEvent(ev *SDLEvent) bool -> SDL_PushEvent(ev) != uint8(0)
@@ -511,6 +589,15 @@ internal unsafe class SDL {
     @DllImport("SDL3", EntryPoint: "SDL_GetClipboardMimeTypes", CallingConvention: CallingConvention.Cdecl)
     private func SDL_GetClipboardMimeTypes(numMimeTypes *nuint) **uint8;
 
+    @DllImport("SDL3", EntryPoint: "SDL_SetClipboardData", CallingConvention: CallingConvention.Cdecl)
+    private func SDL_SetClipboardData(callback nint, cleanup nint, userData nint, types nint, count nuint) uint8;
+
+    @DllImport("SDL3", EntryPoint: "SDL_ShowFileDialogWithProperties", CallingConvention: CallingConvention.Cdecl)
+    private func SDL_ShowFileDialogWithProperties(kind int32, callback nint, userData nint, props uint32);
+
+    @DllImport("SDL3", EntryPoint: "SDL_ShowMessageBox", CallingConvention: CallingConvention.Cdecl)
+    private func SDL_ShowMessageBox(ref data SdlMessageBoxData, out selected int32) uint8;
+
     @DllImport("SDL3", EntryPoint: "SDL_ShowSimpleMessageBox", CallingConvention: CallingConvention.Cdecl)
     private func SDL_ShowSimpleMessageBox(
       flags uint32,
@@ -524,6 +611,12 @@ internal unsafe class SDL {
     internal func ClearClipboardData() bool -> SDL_ClearClipboardData() != uint8(0)
     internal func GetClipboardData(mimeType string, size *nuint) *void -> SDL_GetClipboardData(mimeType, size)
     internal func GetClipboardMimeTypes(numMimeTypes *nuint) **uint8 -> SDL_GetClipboardMimeTypes(numMimeTypes)
+    internal func SetClipboardData(callback nint, cleanup nint, userData nint, types nint, count nuint) bool ->
+      SDL_SetClipboardData(callback, cleanup, userData, types, count) != uint8(0)
+    internal func ShowFileDialogWithProperties(kind int32, callback nint, userData nint, props uint32) ->
+      SDL_ShowFileDialogWithProperties(kind, callback, userData, props)
+    internal func ShowMessageBox(ref data SdlMessageBoxData, out selected int32) bool ->
+      SDL_ShowMessageBox(ref data, out selected) != uint8(0)
     internal func ShowSimpleMessageBox(flags uint32, title string, message string, window SDLWindowPtr) bool ->
       SDL_ShowSimpleMessageBox(flags, title, message, window.Handle) != uint8(0)
 
@@ -535,6 +628,9 @@ internal unsafe class SDL {
 
     @DllImport("SDL3", EntryPoint: "SDL_Vulkan_GetInstanceExtensions", CallingConvention: CallingConvention.Cdecl)
     private func SDL_Vulkan_GetInstanceExtensions(count *uint32) **uint8;
+
+    @DllImport("SDL3", EntryPoint: "SDL_Vulkan_GetVkGetInstanceProcAddr", CallingConvention: CallingConvention.Cdecl)
+    private func SDL_Vulkan_GetVkGetInstanceProcAddr() nint;
 
     @DllImport("SDL3", EntryPoint: "SDL_Vulkan_CreateSurface", CallingConvention: CallingConvention.Cdecl)
     private func SDL_Vulkan_CreateSurface(
@@ -554,6 +650,7 @@ internal unsafe class SDL {
     internal func VulkanLoadLibrary(path *uint8) bool -> SDL_Vulkan_LoadLibrary(path) != uint8(0)
     internal func VulkanUnloadLibrary() -> SDL_Vulkan_UnloadLibrary()
     internal func VulkanGetInstanceExtensions(count *uint32) **uint8 -> SDL_Vulkan_GetInstanceExtensions(count)
+    internal func VulkanGetVkGetInstanceProcAddr() nint -> SDL_Vulkan_GetVkGetInstanceProcAddr()
     internal func VulkanCreateSurface(
       window SDLWindowPtr,
       instance VkInstance,
@@ -644,5 +741,34 @@ internal unsafe class SDL {
     internal func FlushAudioStream(stream SDLAudioStreamPtr) bool -> SDL_FlushAudioStream(stream.Handle) != uint8(0)
     internal func GetAudioStreamQueued(stream SDLAudioStreamPtr) int32 -> SDL_GetAudioStreamQueued(stream.Handle)
     internal func GetAudioStreamAvailable(stream SDLAudioStreamPtr) int32 -> SDL_GetAudioStreamAvailable(stream.Handle)
+
+    @DllImport("SDL3", EntryPoint: "Goo_GetDataTransferCapabilities", CallingConvention: CallingConvention.Cdecl)
+    internal func GooGetDataTransferCapabilities(window nint) uint32;
+    @DllImport("SDL3", EntryPoint: "Goo_StartDataDrag", CallingConvention: CallingConvention.Cdecl)
+    internal func GooStartDataDrag(window nint, types nint, count uint32, effects uint32,
+      nativeObject nint, send nint, completed nint, userData nint) int32;
+    @DllImport("SDL3", EntryPoint: "Goo_CancelDataDrag", CallingConvention: CallingConvention.Cdecl)
+    internal func GooCancelDataDrag(window nint);
+    @DllImport("SDL3", EntryPoint: "Goo_SetDataDropCallback", CallingConvention: CallingConvention.Cdecl)
+    internal func GooSetDataDropCallback(window nint, callback nint, userData nint, types nint, count uint32) uint8;
+    @DllImport("SDL3", EntryPoint: "Goo_ReceiveDataDrop", CallingConvention: CallingConvention.Cdecl)
+    internal func GooReceiveDataDrop(window nint, token uint64, contentType nint) int32;
+    @DllImport("SDL3", EntryPoint: "Goo_FinishDataDrop", CallingConvention: CallingConvention.Cdecl)
+    internal func GooFinishDataDrop(window nint, token uint64, effect uint32);
+    @DllImport("SDL3", EntryPoint: "Goo_ConfigurePopup", CallingConvention: CallingConvention.Cdecl)
+    internal func GooConfigurePopup(parent nint, popup nint, timestamp uint64,
+      x int32, y int32, width int32, height int32, placement int32) uint8;
+    @DllImport("SDL3", EntryPoint: "Goo_SetWindowResizeBorder", CallingConvention: CallingConvention.Cdecl)
+    internal func GooSetWindowResizeBorder(window nint, size int32) uint8;
+    @DllImport("SDL3", EntryPoint: "Goo_WaylandVulkanGeometryVersion", CallingConvention: CallingConvention.Cdecl)
+    internal func GooWaylandVulkanGeometryVersion(window nint) uint64;
+    @DllImport("SDL3", EntryPoint: "Goo_WaylandVulkanFrameReady", CallingConvention: CallingConvention.Cdecl)
+    internal func GooWaylandVulkanFrameReady(window nint) uint8;
+    @DllImport("SDL3", EntryPoint: "Goo_PrepareWaylandVulkanFrame", CallingConvention: CallingConvention.Cdecl)
+    internal func GooPrepareWaylandVulkanFrame(window nint);
+    @DllImport("SDL3", EntryPoint: "Goo_FinishWaylandVulkanFrame", CallingConvention: CallingConvention.Cdecl)
+    internal func GooFinishWaylandVulkanFrame(window nint, committed uint8);
+    @DllImport("SDL3", EntryPoint: "Goo_BeginWindowInteraction", CallingConvention: CallingConvention.Cdecl)
+    internal func GooBeginWindowInteraction(window nint, edge int32) uint8;
   }
 }
