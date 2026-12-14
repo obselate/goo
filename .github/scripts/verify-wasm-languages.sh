@@ -333,7 +333,7 @@ for entry in "cs:CsWasm.csproj:90:84" "fs:FsWasm.fsproj:110:92" "gs:GsWasm.gspro
     -p:RestorePackagesPath="$work/nuget-cache" \
     -o "$work/$lang/pub"
   "$root/.github/scripts/with-headless-wayland.sh" \
-    node "$root/tests/Goo.WasmSmoke/verify-consumer.mjs" \
+    node "$root/tests/Goo.WasmTests/verify-consumer.mjs" \
     "$work/$lang/pub/wwwroot" "$work/$lang/run" "$work/$lang/out" "$cx" "$cy"
 done
 

@@ -19,7 +19,7 @@
     <Content Include="../../tests/Shared/Assets/Text/VendSans-OFL.txt" Link="VendSans-OFL.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
   </ItemGroup>
   <ItemGroup>
-    <GooShader Include="../../tests/Goo.AsyncReadbackSmoke/Shaders/liquid_glass.frag.slang" Link="Shaders/liquid_glass.slang" />
+    <GooShader Include="../../tests/Goo.AsyncReadbackTests/Shaders/liquid_glass.frag.slang" Link="Shaders/liquid_glass.slang" />
   </ItemGroup>
   <Import Project="../../Goo/Goo.targets" />
 </Project>

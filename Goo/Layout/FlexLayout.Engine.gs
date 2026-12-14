@@ -34,15 +34,15 @@ internal partial class FlexLayoutEngine {
             var current Node? = node
             while let item = current {
                 let parent = item.Parent
-                if !item.FlexMeasures.HasCommitted && !item.FlexMeasures.HasProbes
-                    && item.FlexMeasures.ProbeEpoch == epoch
+                if !item.FlexMeasures.HasCommitted && !item.FlexMeasures.HasMeasures
+                    && item.FlexMeasures.MeasureEpoch == epoch
                     && !item.LogicalLayout.RectSynced
                     && !item.HasCustomLayout
                     && (parent == nil || parent.EditorState == nil) {
                     break
                 }
                 item.FlexMeasures.Clear()
-                item.FlexMeasures.ProbeEpoch = epoch
+                item.FlexMeasures.MeasureEpoch = epoch
                 item.LogicalLayout.RectSynced = false
                 if let custom = CustomLayouts.State(item) {
                     custom.ChildInvalidated()
@@ -71,7 +71,7 @@ internal partial class FlexLayoutEngine {
 
     internal let EngineId uint32 = uint32(Interlocked.Increment(ref nextEngineId))
 
-    internal func ProbeCount(node Node) int32 -> FlexThreadState.Current().Probes.Count(node, EngineId)
+    internal func MeasureCount(node Node) int32 -> FlexThreadState.Current().Measures.Count(node, EngineId)
     internal func RootRequest(width float32, height float32, density float32, direction Direction) FlexRequest ->
     FlexRequest{
         Width: FlexConstraint.Cap(width),
@@ -162,7 +162,7 @@ internal partial class FlexLayoutEngine {
     }
 
     private func Hide(node Node, frame uint64) {
-        if !node.LogicalLayout.Valid && node.LogicalLayout.Generation != 0uL && !node.FlexMeasures.HasProbes {
+        if !node.LogicalLayout.Valid && node.LogicalLayout.Generation != 0uL && !node.FlexMeasures.HasMeasures {
             return
         }
         node.LogicalLayout = LayoutResult{Generation: frame}
@@ -264,7 +264,7 @@ internal partial class FlexLayoutEngine {
                 ContentAxes: node.LogicalLayout.ContentAxes
             }
         }
-        if !arrange && node.FlexMeasures.HasProbes && state.Probes.TryMeasure(node, EngineId, in key, out var cached) {
+        if !arrange && node.FlexMeasures.HasMeasures && state.Measures.TryMeasure(node, EngineId, in key, out var cached) {
             return cached
         }
         var box = ResolveBox(node, in request)
@@ -287,7 +287,7 @@ internal partial class FlexLayoutEngine {
         }
         let measuredLeaf = IsMeasured(node)
         let result = if measuredLeaf {
-            if arrange && node.FlexMeasures.HasProbes && state.Probes.TryMeasure(node, EngineId, in key, out var measured) {
+            if arrange && node.FlexMeasures.HasMeasures && state.Measures.TryMeasure(node, EngineId, in key, out var measured) {
                 measured
             } else {
                 MeasureLeaf(node, in request, box, width, height, frame, state)
@@ -319,7 +319,7 @@ internal partial class FlexLayoutEngine {
             node.FlexMeasures.Committed = key
             node.FlexMeasures.HasCommitted = true
         } else {
-            state.Probes.Store(node, EngineId, in key, result)
+            state.Measures.Store(node, EngineId, in key, result)
         }
         return result
     }

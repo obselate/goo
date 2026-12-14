@@ -983,14 +983,14 @@
     "starter": {
       "name": "goo_starter",
       "arguments": {
-        "name": "AgentProbe",
+        "name": "StarterSample",
         "language": "gsharp"
       }
     },
     "starterLanguage": {
       "name": "goo_starter",
       "arguments": {
-        "name": "AgentProbe"
+        "name": "StarterSample"
       }
     },
     "targets": {

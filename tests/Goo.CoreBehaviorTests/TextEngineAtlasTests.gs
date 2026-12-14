@@ -725,12 +725,12 @@ class TextEngineAtlasTests {
         Assert.Equal(1048576uL, fixedDefault.AtlasAt(0).ByteSize)
         Assert.Equal(1048576uL, fixedDefault.AtlasAt(fixedPage1).ByteSize)
 
-        using let smokeFixed = VulkanTextAtlasSet(8192uL, 8192uL, false)
-        let smokePage1 = smokeFixed.CreateAtlas()
-        let smokePage2 = smokeFixed.CreateAtlas()
-        Assert.Equal(8192uL, smokeFixed.AtlasAt(0).ByteSize)
-        Assert.Equal(8192uL, smokeFixed.AtlasAt(smokePage1).ByteSize)
-        Assert.Equal(8192uL, smokeFixed.AtlasAt(smokePage2).ByteSize)
+        using let testFixed = VulkanTextAtlasSet(8192uL, 8192uL, false)
+        let testPage1 = testFixed.CreateAtlas()
+        let testPage2 = testFixed.CreateAtlas()
+        Assert.Equal(8192uL, testFixed.AtlasAt(0).ByteSize)
+        Assert.Equal(8192uL, testFixed.AtlasAt(testPage1).ByteSize)
+        Assert.Equal(8192uL, testFixed.AtlasAt(testPage2).ByteSize)
     }
 
     @Fact
@@ -847,7 +847,7 @@ class TextEngineAtlasTests {
         frame1.EndChunk()
         Assert.Equal(915, providerA.LastHintPpem)
         Assert.Equal(1, providerA.EncodeDrawCallCount)
-        Assert.Equal(1, scene.CachedGlyphCountForProof)
+        Assert.Equal(1, scene.CachedGlyphCountForTest)
 
         let frame2 = SceneFrame(16)
         scene.BeginCompile(0uL, 1.0F)
@@ -870,7 +870,7 @@ class TextEngineAtlasTests {
         frame2.EndChunk()
         Assert.Equal(915, providerB.LastHintPpem)
         Assert.Equal(1, providerB.EncodeDrawCallCount)
-        Assert.Equal(2, scene.CachedGlyphCountForProof)
+        Assert.Equal(2, scene.CachedGlyphCountForTest)
 
         // Repeat on providerA hits per-provider 26.6 cache without re-encoding.
         let frame3 = SceneFrame(16)
@@ -1096,12 +1096,12 @@ class TextEngineAtlasTests {
             Features: nil,
         }
         let text = "office café"
-        let capacityProbe = VulkanTextShapingWorkspace(0)
-        let capacityResult = provider.ShapeInto(text, options, capacityProbe)
+        let capacityWorkspace = VulkanTextShapingWorkspace(0)
+        let capacityResult = provider.ShapeInto(text, options, capacityWorkspace)
         Assert.Equal(VulkanTextProviderAbi.CapacityExceeded, capacityResult.Status)
         Assert.True(capacityResult.Required > 0)
         Assert.Equal(0, capacityResult.Count)
-        Assert.Equal(0, capacityProbe.GlyphCount)
+        Assert.Equal(0, capacityWorkspace.GlyphCount)
 
         let glyphWorkspace = VulkanTextShapingWorkspace(capacityResult.Required + 2)
         let glyphBuffer = glyphWorkspace.GlyphBuffer
@@ -1125,11 +1125,11 @@ class TextEngineAtlasTests {
         Assert.Equal(0xC0FFEEu, glyphBuffer[capacityResult.Required + 1].GlyphId)
 
         let glyphId = glyphBuffer[0].GlyphId
-        let byteProbe = VulkanTextProviderWorkspace(Array.Empty[uint8]())
-        let byteCap = provider.EncodeGlyphInto(glyphId, byteProbe, 0)
+        let emptyByteWorkspace = VulkanTextProviderWorkspace(Array.Empty[uint8]())
+        let byteCap = provider.EncodeGlyphInto(glyphId, emptyByteWorkspace, 0)
         Assert.Equal(VulkanTextProviderAbi.CapacityExceeded, byteCap.Status)
         Assert.True(byteCap.Required > 0)
-        Assert.Equal(0, byteProbe.ByteCount)
+        Assert.Equal(0, emptyByteWorkspace.ByteCount)
 
         let outputBytes = [byteCap.Required + 2]uint8
         outputBytes[byteCap.Required] = uint8(0xA5)
@@ -1191,8 +1191,8 @@ class TextEngineAtlasTests {
         Assert.Equal(VulkanTextProviderAbi.Success, noLiga.Status)
         Assert.True(ws.GlyphCount > 0 && (ws.GlyphCount != baseCount || ws.GlyphBuffer[1].GlyphId != baseSecondId))
 
-        let baseEncodeProbe = VulkanTextProviderWorkspace(Array.Empty[uint8]())
-        let baseEncCap = font.EncodeGlyphInto(baseFirstId, baseEncodeProbe, 0)
+        let baseEncodeWorkspace = VulkanTextProviderWorkspace(Array.Empty[uint8]())
+        let baseEncCap = font.EncodeGlyphInto(baseFirstId, baseEncodeWorkspace, 0)
         let baseEncBuf = [baseEncCap.Required]uint8
         let baseEncWs = VulkanTextProviderWorkspace(baseEncBuf)
         Assert.Equal(VulkanTextProviderAbi.Success, font.EncodeGlyphInto(baseFirstId, baseEncWs, 0).Status)
@@ -1207,7 +1207,7 @@ class TextEngineAtlasTests {
         var boldTotalAdv = 0
         for i in 0 ... boldWs.GlyphCount { boldTotalAdv += boldWs.GlyphBuffer[i].XAdvance }
         Assert.NotEqual(baseTotalAdv, boldTotalAdv)
-        let boldEncCap = boldFont.EncodeGlyphInto(boldWs.GlyphBuffer[0].GlyphId, baseEncodeProbe, 0)
+        let boldEncCap = boldFont.EncodeGlyphInto(boldWs.GlyphBuffer[0].GlyphId, baseEncodeWorkspace, 0)
         let boldEncBuf = [boldEncCap.Required]uint8
         let boldEncWs = VulkanTextProviderWorkspace(boldEncBuf)
         Assert.Equal(VulkanTextProviderAbi.Success, boldFont.EncodeGlyphInto(boldWs.GlyphBuffer[0].GlyphId, boldEncWs, 0).Status)

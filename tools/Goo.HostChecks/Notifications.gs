@@ -8,7 +8,7 @@ import System.Xml.Linq
 
 class Notifications {
     shared {
-        const Executable string = "Goo.PackageSmoke"
+        const Executable string = "Goo.PackageTests"
 
         public func MacOs(arguments[]string) {
             HostChecks.Require(arguments.Length >= 2, "expected PUBLISH OUTPUT")
@@ -17,8 +17,8 @@ class Notifications {
             HostChecks.Require(Directory.Exists(publish), "publish directory does not exist: " + publish)
             HostChecks.Require(!Directory.Exists(root) && !File.Exists(root), "output already exists: " + root)
             Directory.CreateDirectory(root)
-            HostChecks.Run([]string{Path.Combine(publish, Executable), "--notifications-smoke", "missing"}, 40)
-            let plist = XDocument.Load(Path.Combine(HostChecks.Root, "tests/Goo.PackageSmoke/Info.plist"))
+            HostChecks.Run([]string{Path.Combine(publish, Executable), "--notifications-test", "missing"}, 40)
+            let plist = XDocument.Load(Path.Combine(HostChecks.Root, "tests/Goo.PackageTests/Info.plist"))
             if let declaration = plist.DocumentType {
                 declaration.ReplaceWith(
                     XDocumentType(declaration.Name, declaration.PublicId, declaration.SystemId, nil)
@@ -33,10 +33,10 @@ class Notifications {
                 }
             }
             let values = Dictionary[string, string]()
-            values["CFBundleIdentifier"] = "org.goo.notifications.smoke"
+            values["CFBundleIdentifier"] = "org.goo.notifications.test"
             values["CFBundleExecutable"] = Executable
             values["CFBundleName"] = Executable
-            values["CFBundleDisplayName"] = "Goo notification smoke"
+            values["CFBundleDisplayName"] = "Goo notification test"
             for entry in values {
                 let item = dictionary.Elements("key").FirstOrDefault(x -> x.Value == entry.Key)
                 if item != nil {
@@ -60,7 +60,7 @@ class Notifications {
                 },
                 60
             )
-            HostChecks.Run([]string{Path.Combine(app, "Contents/MacOS", Executable), "--notifications-smoke", "macos"}, 100)
+            HostChecks.Run([]string{Path.Combine(app, "Contents/MacOS", Executable), "--notifications-test", "macos"}, 100)
             Console.WriteLine(
                 "macOS notifications: missing identity and native permission, completion, presence and removal checks passed"
             )
@@ -104,28 +104,28 @@ class Notifications {
                     Thread.Sleep(50)
                 }
                 using let child = LoggedProcess(
-                    command.Concat([]string{"--notifications-smoke", "linux", root}).ToArray(),
-                    Path.Combine(root, "smoke.log"),
+                    command.Concat([]string{"--notifications-test", "linux", root}).ToArray(),
+                    Path.Combine(root, "notifications.log"),
                     environment: environment
                 )
                 deadline.Restart()
                 while !File.Exists(Path.Combine(root, "ready")) {
                     if child.Process.HasExited {
-                        throw InvalidOperationException("Notification proof exited ${child.Process.ExitCode}")
+                        throw InvalidOperationException("Notification check exited ${child.Process.ExitCode}")
                     }
                     HostChecks.Require(deadline.Elapsed.TotalSeconds < 40, "Native notification submission timed out")
                     Thread.Sleep(20)
                 }
                 HostChecks.Run([]string{"makoctl", "invoke", "default"}, 10, environment)
                 child.Wait(40)
-                HostChecks.Require(child.Process.ExitCode == 0, "Notification proof exited ${child.Process.ExitCode}")
-                Console.WriteLine(File.ReadAllText(Path.Combine(root, "smoke.log")))
+                HostChecks.Require(child.Process.ExitCode == 0, "Notification check exited ${child.Process.ExitCode}")
+                Console.WriteLine(File.ReadAllText(Path.Combine(root, "notifications.log")))
                 Console.WriteLine(
                     "Wayland notifications: native replacement, action, UI-thread activation and removal passed"
                 )
             } catch {
                 Console.Error.WriteLine(File.ReadAllText(Path.Combine(root, "mako.log")))
-                let log = Path.Combine(root, "smoke.log")
+                let log = Path.Combine(root, "notifications.log")
                 if File.Exists(log) {
                     Console.Error.WriteLine(File.ReadAllText(log))
                 }

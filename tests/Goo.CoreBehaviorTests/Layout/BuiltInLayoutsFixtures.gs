@@ -3,7 +3,7 @@ package Goo
 import System
 import Xunit
 
-internal class BuiltInLayoutsGapProbeAlgorithm : LayoutAlgorithm {
+internal class BuiltInLayoutsGapTestAlgorithm : LayoutAlgorithm {
     internal var MeasuredRowGap float64
     internal var MeasuredColGap float64
 
@@ -361,12 +361,12 @@ public class BuiltInLayoutsFixtures {
 
     private func check_LayoutContextGapAndZeroAllocationContract() bool {
         let layout = Layout()
-        let probe = BuiltInLayoutsGapProbeAlgorithm()
-        let probeRoot = mount(
-            Container{Width: 200, Height: 100, Gap: 12, ColumnGap: Length.Percent(10), Layout: probe, Container{},}
+        let algorithm = BuiltInLayoutsGapTestAlgorithm()
+        let testRoot = mount(
+            Container{Width: 200, Height: 100, Gap: 12, ColumnGap: Length.Percent(10), Layout: algorithm, Container{},}
         )
-        layout.Calculate(probeRoot, 200.0F, 100.0F)
-        if Math.Abs(probe.MeasuredRowGap - 12.0) > 0.01 || Math.Abs(probe.MeasuredColGap - 20.0) > 0.01 {
+        layout.Calculate(testRoot, 200.0F, 100.0F)
+        if Math.Abs(algorithm.MeasuredRowGap - 12.0) > 0.01 || Math.Abs(algorithm.MeasuredColGap - 20.0) > 0.01 {
             return false
         }
 

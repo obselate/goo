@@ -107,7 +107,7 @@ jobs:
                       path.startsWith('templates/') ||
                       path.startsWith('Goo/Api/') ||
                       path.startsWith('tests/Goo.ApiContractTests/') ||
-                      path.startsWith('tests/Goo.PackageSmoke/') ||
+                      path.startsWith('tests/Goo.PackageTests/') ||
                       /\.(gs|cs|fs|vb)proj$/.test(path)) {
                     packaging = true;
                   }
@@ -126,8 +126,8 @@ jobs:
                   if (path.startsWith('Goo/Rendering/Software/') ||
                       path.startsWith('tests/Goo.SoftwareRendererFixtures/') ||
                       path === '.github/scripts/run-software-parity.sh' ||
-                      path === '.github/scripts/run-linux-software-smokes.sh' ||
-                      path === '.github/scripts/run-linux-renderer-selection-smokes.sh') {
+                      path === '.github/scripts/run-linux-software-checks.sh' ||
+                      path === '.github/scripts/run-linux-renderer-selection-checks.sh') {
                     software = true;
                   }
                 }
@@ -160,13 +160,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
-      macos-native-cached: ${{ steps.macos-native-probe.outputs.cache-hit }}
+      macos-native-cached: ${{ steps.macos-native-cache.outputs.cache-hit }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Probe cached macOS native payloads
-        id: macos-native-probe
+      - name: Check cached macOS native payloads
+        id: macos-native-cache
         if: needs.changes.outputs.full == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
@@ -419,32 +419,32 @@ jobs:
       - *linux-shader-toolchain-install
       - *linux-shader-toolchain
 
-      - name: Build Vulkan render smoke assembly
+      - name: Build Vulkan render test assembly
         run: |
-          dotnet build tests/Goo.AsyncReadbackSmoke/Goo.AsyncReadbackSmoke.gsproj \
+          dotnet build tests/Goo.AsyncReadbackTests/Goo.AsyncReadbackTests.gsproj \
             -c Release -m:4 -p:TreatWarningsAsErrors=true \
             -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so"
 
-      - name: Run batched Vulkan proof and readback smokes
+      - name: Run batched Vulkan verification and readback checks
         run: |
           export SDL_VIDEODRIVER=wayland
           export LIBGL_ALWAYS_SOFTWARE=1
           export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
           export LD_LIBRARY_PATH="$PWD/artifacts/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          .github/scripts/run-linux-readback-smokes.sh \
-            --dll tests/Goo.AsyncReadbackSmoke/bin/Release/net10.0/Goo.AsyncReadbackSmoke.dll
+          .github/scripts/run-linux-readback-checks.sh \
+            --dll tests/Goo.AsyncReadbackTests/bin/Release/net10.0/Goo.AsyncReadbackTests.dll
 
-      - name: Run software renderer parity and smokes
+      - name: Run software renderer parity and checks
         if: needs.changes.outputs.software == 'true'
         run: |
           dotnet build tests/Goo.SoftwareRendererFixtures/Goo.SoftwareRendererFixtures.gsproj \
             -c Release -m:4 -p:TreatWarningsAsErrors=true \
             -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so"
-          dotnet build tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj \
+          dotnet build tests/Goo.PackageTests/Goo.PackageTests.gsproj \
             -c Release -m:4 -p:GooUseProjectReference=true -p:TreatWarningsAsErrors=true \
             -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so"
           .github/scripts/run-software-parity.sh --out artifacts/reports/software-parity
-          .github/scripts/run-linux-software-smokes.sh
+          .github/scripts/run-linux-software-checks.sh
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
@@ -465,7 +465,7 @@ jobs:
       - name: Compile Windows host targets
         run: |
           dotnet build Goo.Accessibility/Goo.Accessibility.gsproj -c Release -m:4 -p:TreatWarningsAsErrors=true
-          dotnet build tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj -c Release -m:4 -p:GooUseProjectReference=true -p:TreatWarningsAsErrors=true
+          dotnet build tests/Goo.PackageTests/Goo.PackageTests.gsproj -c Release -m:4 -p:GooUseProjectReference=true -p:TreatWarningsAsErrors=true
 
   compile-macos:
     needs: [changes, preflight]
@@ -520,21 +520,21 @@ jobs:
       - name: Verify application hosting process ownership
         if: needs.changes.outputs.api == 'true'
         run: |
-          dotnet build tests/Goo.AppHostSmoke/Goo.AppHostSmoke.gsproj \
+          dotnet build tests/Goo.AppHostTests/Goo.AppHostTests.gsproj \
             -c Release -m:4 -p:TreatWarningsAsErrors=true
           dotnet run --project tools/Goo.HostChecks -c Release -- app-host \
-            tests/Goo.AppHostSmoke/bin/Release/net10.0/Goo.AppHostSmoke.dll "$RUNNER_TEMP/app-host-managed"
+            tests/Goo.AppHostTests/bin/Release/net10.0/Goo.AppHostTests.dll "$RUNNER_TEMP/app-host-managed"
 
       - name: Verify NativeAOT application hosting on Linux
         if: needs.changes.outputs.full == 'true'
         run: |
-          dotnet publish tests/Goo.AppHostSmoke/Goo.AppHostSmoke.gsproj \
+          dotnet publish tests/Goo.AppHostTests/Goo.AppHostTests.gsproj \
             -c Release -r linux-x64 --self-contained true -m:4 \
             -p:PublishAot=true -p:TreatWarningsAsErrors=true -o artifacts/app-host-aot
           dotnet run --project tools/Goo.HostChecks -c Release -- app-host \
-            artifacts/app-host-aot/Goo.AppHostSmoke "$RUNNER_TEMP/app-host-aot"
+            artifacts/app-host-aot/Goo.AppHostTests "$RUNNER_TEMP/app-host-aot"
           dotnet run --project tools/Goo.HostChecks -c Release -- desktop \
-            artifacts/app-host-aot/Goo.AppHostSmoke "$RUNNER_TEMP/desktop-activation"
+            artifacts/app-host-aot/Goo.AppHostTests "$RUNNER_TEMP/desktop-activation"
       - name: Build Goo DevTools CLI
         if: needs.changes.outputs.full == 'true' && needs.changes.outputs.heavy == 'true'
         run: dotnet run --project tools/Goo.Repo -- check devtools
@@ -643,38 +643,38 @@ jobs:
           mkdir -p artifacts/macos-candidate/native
           cp -R artifacts/macos-native/. artifacts/macos-candidate/native/
 
-      - name: Publish NativeAOT macOS smoke app
+      - name: Publish NativeAOT macOS test app
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
           mkdir -p artifacts/packages
-          dotnet publish tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj \
+          dotnet publish tests/Goo.PackageTests/Goo.PackageTests.gsproj \
             -c Release -r osx-arm64 --self-contained true \
             -p:PublishAot=true \
             -p:TreatWarningsAsErrors=true \
             -p:GooUseProjectReference=true \
             -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" \
-            -o artifacts/publish-macos-smoke
+            -o artifacts/publish-macos-test
 
-      - name: Stage, sign, and run macOS smoke bundle
+      - name: Stage, sign, and run macOS test bundle
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
           .github/scripts/stage-macos-arm64.sh \
-            artifacts/publish-macos-smoke \
-            artifacts/macos-candidate/Goo.PackageSmoke.app \
+            artifacts/publish-macos-test \
+            artifacts/macos-candidate/Goo.PackageTests.app \
             artifacts/macos-candidate/symbols \
-            Goo.PackageSmoke \
-            tests/Goo.PackageSmoke/Info.plist
+            Goo.PackageTests \
+            tests/Goo.PackageTests/Info.plist
           .github/scripts/with-headless-wayland.sh env MTL_DEBUG_LAYER=1 \
             XDG_CACHE_HOME="$RUNNER_TEMP/goo-metal-cache" \
-            artifacts/macos-candidate/Goo.PackageSmoke.app/Contents/MacOS/Goo.PackageSmoke --case desktop
-          artifacts/macos-candidate/Goo.PackageSmoke.app/Contents/MacOS/Goo.PackageSmoke \
+            artifacts/macos-candidate/Goo.PackageTests.app/Contents/MacOS/Goo.PackageTests --case desktop
+          artifacts/macos-candidate/Goo.PackageTests.app/Contents/MacOS/Goo.PackageTests \
             --case software-renderer --renderer software
-          moltenvk="artifacts/macos-candidate/Goo.PackageSmoke.app/Contents/MacOS/libMoltenVK.dylib"
+          moltenvk="artifacts/macos-candidate/Goo.PackageTests.app/Contents/MacOS/libMoltenVK.dylib"
           if [[ -f "$moltenvk" ]]; then
             mv "$moltenvk" "$moltenvk.disabled"
             trap '[[ -f "$moltenvk.disabled" ]] && mv "$moltenvk.disabled" "$moltenvk"' EXIT
-            artifacts/macos-candidate/Goo.PackageSmoke.app/Contents/MacOS/Goo.PackageSmoke --case renderer-unavailable
-            artifacts/macos-candidate/Goo.PackageSmoke.app/Contents/MacOS/Goo.PackageSmoke --case software-renderer
+            artifacts/macos-candidate/Goo.PackageTests.app/Contents/MacOS/Goo.PackageTests --case renderer-unavailable
+            artifacts/macos-candidate/Goo.PackageTests.app/Contents/MacOS/Goo.PackageTests --case software-renderer
             mv "$moltenvk.disabled" "$moltenvk"
             trap - EXIT
           fi
@@ -682,7 +682,7 @@ jobs:
       - name: Verify native macOS clipboard formats and source exit
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
-          GOO_CLIPBOARD_CHILD="$PWD/artifacts/macos-candidate/Goo.PackageSmoke.app/Contents/MacOS/Goo.PackageSmoke" \
+          GOO_CLIPBOARD_CHILD="$PWD/artifacts/macos-candidate/Goo.PackageTests.app/Contents/MacOS/Goo.PackageTests" \
             dotnet test tests/Goo.ApiContractTests/Goo.ApiContractTests.gsproj \
             -c Release -r osx-arm64 --nologo \
             -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" \
@@ -691,14 +691,14 @@ jobs:
       - name: Verify native macOS MIME drag and effects
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
-          pkill -x Goo.PackageSmoke || true
+          pkill -x Goo.PackageTests || true
           pkill -x macos-data-transfer-peer || true
           nice -n 10 dotnet build tools/Goo.HostChecks/Goo.HostChecks.gsproj -c Release -m:4 -p:TreatWarningsAsErrors=true
           dotnet tools/Goo.HostChecks/bin/Release/net10.0/Goo.HostChecks.dll macos-data-transfer \
-            artifacts/macos-candidate/Goo.PackageSmoke.app/Contents/MacOS/Goo.PackageSmoke \
+            artifacts/macos-candidate/Goo.PackageTests.app/Contents/MacOS/Goo.PackageTests \
             artifacts/macos-transfer-results
 
-      - name: Upload macOS transfer proof
+      - name: Upload macOS transfer logs
         if: always() && needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -716,7 +716,7 @@ jobs:
             DYLD_LIBRARY_PATH="$PWD/artifacts/macos-candidate/native" \
             dotnet tests/Goo.CoreBehaviorTests/bin/Release/net10.0/Goo.CoreBehaviorTests.dll
 
-      - name: Run Vulkan readback and Metal external image smokes on macOS
+      - name: Run Vulkan readback and Metal external image checks on macOS
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
           mkdir -p "$RUNNER_TEMP/slang-2026.16"
@@ -727,59 +727,59 @@ jobs:
           tar -xzf "$RUNNER_TEMP/slang.tar.gz" -C "$RUNNER_TEMP/slang-2026.16"
           test "$("$RUNNER_TEMP/slang-2026.16/bin/slangc" -version 2>&1)" = "2026.16"
           export SLANG_SDK="$RUNNER_TEMP/slang-2026.16"
-          dotnet build tests/Goo.AsyncReadbackSmoke/Goo.AsyncReadbackSmoke.gsproj \
+          dotnet build tests/Goo.AsyncReadbackTests/Goo.AsyncReadbackTests.gsproj \
             -c Release -m:4 --nologo -p:TreatWarningsAsErrors=true \
             -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native"
-          smoke="$PWD/tests/Goo.AsyncReadbackSmoke/bin/Release/net10.0"
+          readback_dir="$PWD/tests/Goo.AsyncReadbackTests/bin/Release/net10.0"
           clang -fobjc-arc -O2 -Wall -Wextra -Werror -dynamiclib \
-            tests/Goo.AsyncReadbackSmoke/VulkanExternalMetalProducer.m \
+            tests/Goo.AsyncReadbackTests/VulkanExternalMetalProducer.m \
             -framework Foundation -framework Metal -framework CoreVideo -framework IOSurface \
-            -o "$smoke/libgoo-external-metal-proof.dylib"
-          codesign --force --sign - --timestamp=none "$smoke/libgoo-external-metal-proof.dylib"
+            -o "$readback_dir/libgoo-external-metal-test.dylib"
+          codesign --force --sign - --timestamp=none "$readback_dir/libgoo-external-metal-test.dylib"
           if ! XDG_CACHE_HOME="$RUNNER_TEMP/goo-metal-cache" \
-            DYLD_LIBRARY_PATH="$smoke:$PWD/artifacts/macos-candidate/native" \
+            DYLD_LIBRARY_PATH="$readback_dir:$PWD/artifacts/macos-candidate/native" \
             MTL_DEBUG_LAYER=1 \
-            dotnet "$smoke/Goo.AsyncReadbackSmoke.dll" 2>"$RUNNER_TEMP/macos-readback.stderr"; then
+            dotnet "$readback_dir/Goo.AsyncReadbackTests.dll" 2>"$RUNNER_TEMP/macos-readback.stderr"; then
             grep -v '^{"kind":' "$RUNNER_TEMP/macos-readback.stderr" >&2 || tail -n 80 "$RUNNER_TEMP/macos-readback.stderr" >&2
             exit 1
           fi
-          DYLD_LIBRARY_PATH="$smoke:$PWD/artifacts/macos-candidate/native" \
-            dotnet "$smoke/Goo.AsyncReadbackSmoke.dll" --case software-offscreen
-          DYLD_LIBRARY_PATH="$smoke:$PWD/artifacts/macos-candidate/native" \
-            dotnet "$smoke/Goo.AsyncReadbackSmoke.dll" --case renderer-selection \
+          DYLD_LIBRARY_PATH="$readback_dir:$PWD/artifacts/macos-candidate/native" \
+            dotnet "$readback_dir/Goo.AsyncReadbackTests.dll" --case software-offscreen
+          DYLD_LIBRARY_PATH="$readback_dir:$PWD/artifacts/macos-candidate/native" \
+            dotnet "$readback_dir/Goo.AsyncReadbackTests.dll" --case renderer-selection \
               --expected software --api software --presentation resize
 
       - name: Verify NativeAOT application hosting on macOS
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
-          dotnet publish tests/Goo.AppHostSmoke/Goo.AppHostSmoke.gsproj \
+          dotnet publish tests/Goo.AppHostTests/Goo.AppHostTests.gsproj \
             -c Release -r osx-arm64 --self-contained true -m:4 \
             -p:PublishAot=true -p:TreatWarningsAsErrors=true \
             -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" -o artifacts/app-host-aot
           dotnet run --project tools/Goo.HostChecks -c Release -- app-host \
-            artifacts/app-host-aot/Goo.AppHostSmoke "$RUNNER_TEMP/app-host-aot"
+            artifacts/app-host-aot/Goo.AppHostTests "$RUNNER_TEMP/app-host-aot"
           dotnet run --project tools/Goo.HostChecks -c Release -- macos-host \
             artifacts/app-host-aot "$RUNNER_TEMP/macos-app-host"
           dotnet run --project tools/Goo.HostChecks -c Release -- placement \
-            "$RUNNER_TEMP/macos-app-host/Goo.AppHostSmoke.app/Contents/MacOS/Goo.AppHostSmoke" \
+            "$RUNNER_TEMP/macos-app-host/Goo.AppHostTests.app/Contents/MacOS/Goo.AppHostTests" \
             "$RUNNER_TEMP/window-placement"
 
       - name: Verify NativeAOT macOS notifications
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
           dotnet tools/Goo.HostChecks/bin/Release/net10.0/Goo.HostChecks.dll macos-notifications \
-            artifacts/publish-macos-smoke "$RUNNER_TEMP/macos-notifications"
+            artifacts/publish-macos-test "$RUNNER_TEMP/macos-notifications"
 
       - name: Verify NativeAOT UI audio on macOS
         if: needs.changes.outputs.full == 'true' && (needs.changes.outputs.heavy == 'true' || needs.changes.outputs.platform-host == 'true')
         run: |
-          dotnet publish tests/Goo.AudioSmoke/Goo.AudioSmoke.gsproj \
+          dotnet publish tests/Goo.AudioTests/Goo.AudioTests.gsproj \
             -c Release -r osx-arm64 -p:PublishAot=true -p:TreatWarningsAsErrors=true \
             -p:GooMacOsArm64NativeRoot="$PWD/artifacts/macos-candidate/native" \
             -o artifacts/audio-nativeaot
-          SDL_AUDIO_DRIVER=dummy artifacts/audio-nativeaot/Goo.AudioSmoke
+          SDL_AUDIO_DRIVER=dummy artifacts/audio-nativeaot/Goo.AudioTests
           SDL_AUDIO_DRIVER=goo-unavailable \
-            artifacts/audio-nativeaot/Goo.AudioSmoke --case audio-unavailable
+            artifacts/audio-nativeaot/Goo.AudioTests --case audio-unavailable
 
   linux-build:
     needs: [changes, preflight]
@@ -918,18 +918,18 @@ jobs:
         run: |
           mkdir -p artifacts/nativeaot-static
           cp artifacts/native/libSDL3.a artifacts/native/text/libgoo-harfbuzz*.a artifacts/nativeaot-static/
-          dotnet publish tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj \
+          dotnet publish tests/Goo.PackageTests/Goo.PackageTests.gsproj \
             -c Release -r linux-x64 --self-contained true -m:4 \
             -p:PublishAot=true -p:TreatWarningsAsErrors=true \
             -p:GooUseProjectReference=true \
             -p:GooNativeAotStaticRoot="$PWD/artifacts/nativeaot-static" \
             -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so" \
-            -o artifacts/package-smoke-nativeaot
+            -o artifacts/package-tests-nativeaot
           env -u DISPLAY -u WAYLAND_DISPLAY SDL_VIDEODRIVER=dummy \
             VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
             GOO_RENDER_OUT="$PWD/artifacts/render-command.png" GOO_RENDER_SCENE=registered \
             GOO_RENDER_SIZE=160x48 GOO_RENDER_SCALE=1.5 \
-            artifacts/package-smoke-nativeaot/Goo.PackageSmoke
+            artifacts/package-tests-nativeaot/Goo.PackageTests
           python3 - <<'PY'
           import pathlib, struct, zlib
           png = pathlib.Path("artifacts/render-command.png").read_bytes()
@@ -951,12 +951,12 @@ jobs:
           GOO_WAYLAND_COMPOSITOR=kwin .github/scripts/with-headless-wayland.sh env \
             SDL_VIDEODRIVER=wayland LIBGL_ALWAYS_SOFTWARE=1 \
             VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
-            artifacts/package-smoke-nativeaot/Goo.PackageSmoke \
+            artifacts/package-tests-nativeaot/Goo.PackageTests \
             --case desktop
       - name: Verify Wayland application activation and placement
         if: needs.changes.outputs.full == 'true'
         run: |
-          dotnet build tests/Goo.AppHostSmoke/Goo.AppHostSmoke.gsproj -c Release -m:4 \
+          dotnet build tests/Goo.AppHostTests/Goo.AppHostTests.gsproj -c Release -m:4 \
             -p:TreatWarningsAsErrors=true -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so"
           dotnet build tools/Goo.HostChecks/Goo.HostChecks.gsproj -c Release -m:4 \
             -p:TreatWarningsAsErrors=true
@@ -964,7 +964,7 @@ jobs:
             LD_LIBRARY_PATH="$PWD/artifacts/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
             bash -euo pipefail -c '
               checks="tools/Goo.HostChecks/bin/Release/net10.0/Goo.HostChecks.dll"
-              app="tests/Goo.AppHostSmoke/bin/Release/net10.0/Goo.AppHostSmoke.dll"
+              app="tests/Goo.AppHostTests/bin/Release/net10.0/Goo.AppHostTests.dll"
               dotnet "$checks" wayland "$app" artifacts/reports/wayland-activation
               dotnet "$checks" placement "$app" artifacts/reports/window-placement
               dotnet "$checks" wayland-clipboard "$app" artifacts/reports/wayland-clipboard
@@ -987,7 +987,7 @@ jobs:
           GOO_WAYLAND_COMPOSITOR=kwin .github/scripts/with-headless-wayland.sh env LIBGL_ALWAYS_SOFTWARE=1 \
             LD_LIBRARY_PATH="$PWD/artifacts/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
             dbus-run-session -- dotnet tools/Goo.HostChecks/bin/Release/net10.0/Goo.HostChecks.dll wayland-notifications \
-            artifacts/package-smoke-nativeaot/Goo.PackageSmoke artifacts/reports/wayland-notifications
+            artifacts/package-tests-nativeaot/Goo.PackageTests artifacts/reports/wayland-notifications
       - name: Build Goo DevTools app
         if: needs.changes.outputs.full == 'true'
         run: |
@@ -997,7 +997,7 @@ jobs:
       - name: Verify real profiler UI
         if: needs.changes.outputs.full == 'true'
         run: |
-          dotnet build tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj \
+          dotnet build tests/Goo.PackageTests/Goo.PackageTests.gsproj \
             -c Release -p:GooUseProjectReference=true -p:TreatWarningsAsErrors=true
           dotnet build tools/Goo.DevTools.Cli/Goo.DevTools.Cli.gsproj \
             -c Release -p:TreatWarningsAsErrors=true
@@ -1005,7 +1005,7 @@ jobs:
             SDL_VIDEODRIVER=wayland LIBGL_ALWAYS_SOFTWARE=1 \
             LD_LIBRARY_PATH="$PWD/artifacts/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
             VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
-            node .github/scripts/devtools-profiler-ui-smoke.mjs artifacts/reports/profiler-ui
+            node .github/scripts/devtools-profiler-ui-check.mjs artifacts/reports/profiler-ui
 
       - name: Verify compiled shader effects
         if: needs.changes.outputs.full == 'true'
@@ -1305,24 +1305,24 @@ jobs:
         with:
           name: linux-packages
           path: artifacts/packages
-      - name: Publish and verify Linux ARM64 FDD and NativeAOT smokes
+      - name: Publish and verify Linux ARM64 FDD and NativeAOT checks
         env:
           NUGET_PACKAGES: ${{ runner.temp }}/goo-arm64-packages
         run: |
-          dotnet publish tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj \
+          dotnet publish tests/Goo.PackageTests/Goo.PackageTests.gsproj \
             -c Release -r linux-arm64 --self-contained false \
             --source "$PWD/artifacts/packages" --source https://api.nuget.org/v3/index.json \
             -p:GooUseAccessibility=true -o artifacts/arm64-fdd
-          dotnet publish tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj \
+          dotnet publish tests/Goo.PackageTests/Goo.PackageTests.gsproj \
             -c Release -r linux-arm64 -p:PublishAot=true \
             --source "$PWD/artifacts/packages" --source https://api.nuget.org/v3/index.json \
             -o artifacts/arm64-aot
           for dir in artifacts/arm64-fdd artifacts/arm64-aot; do
-            "$dir/Goo.PackageSmoke" --case decode
-            bash .github/scripts/with-headless-wayland.sh "$dir/Goo.PackageSmoke" --case software-renderer
-            bash .github/scripts/with-headless-wayland.sh "$dir/Goo.PackageSmoke" --case desktop
+            "$dir/Goo.PackageTests" --case decode
+            bash .github/scripts/with-headless-wayland.sh "$dir/Goo.PackageTests" --case software-renderer
+            bash .github/scripts/with-headless-wayland.sh "$dir/Goo.PackageTests" --case desktop
           done
-          artifacts/arm64-fdd/Goo.PackageSmoke --case accessibility-available
+          artifacts/arm64-fdd/Goo.PackageTests --case accessibility-available
 
   linux-x64:
     needs: [changes, linux-packages]
@@ -1357,7 +1357,7 @@ jobs:
       - name: Verify packaged NativeAOT audio without a hardware device
         if: needs.changes.outputs.full == 'true'
         run: |
-          dotnet publish tests/Goo.AudioSmoke/Goo.AudioSmoke.gsproj \
+          dotnet publish tests/Goo.AudioTests/Goo.AudioTests.gsproj \
             -c Release -r linux-x64 -p:PublishAot=true -p:TreatWarningsAsErrors=true \
             -p:GooUsePackageReference=true -p:RestoreAdditionalProjectSources="$PWD/artifacts/packages" \
             -p:RestorePackagesPath="$RUNNER_TEMP/goo-audio-packages" \
@@ -1368,8 +1368,8 @@ jobs:
           ln -s /usr/share/sounds/freedesktop/stereo/dialog-warning.oga artifacts/audio-theme/sounds/freedesktop/stereo/
           printf 'pcm.!default { type null }\n' > artifacts/audio-asound.conf
           ALSA_CONFIG_PATH="$PWD/artifacts/audio-asound.conf" XDG_DATA_HOME="$PWD/artifacts/audio-theme" \
-            CANBERRA_DRIVER=alsa SDL_AUDIO_DRIVER=dummy artifacts/audio-nativeaot/Goo.AudioSmoke --system-sound
-          SDL_AUDIO_DRIVER=goo-unavailable artifacts/audio-nativeaot/Goo.AudioSmoke --case audio-unavailable
+            CANBERRA_DRIVER=alsa SDL_AUDIO_DRIVER=dummy artifacts/audio-nativeaot/Goo.AudioTests --system-sound
+          SDL_AUDIO_DRIVER=goo-unavailable artifacts/audio-nativeaot/Goo.AudioTests --case audio-unavailable
 
       - name: Validate DevTools package manifests
         if: needs.changes.outputs.full == 'true'
@@ -1378,17 +1378,17 @@ jobs:
       - name: Verify packaged NativeAOT software rendering
         if: needs.changes.outputs.full == 'true'
         run: |
-          dotnet publish tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj -c Release -r linux-x64 \
+          dotnet publish tests/Goo.PackageTests/Goo.PackageTests.gsproj -c Release -r linux-x64 \
             -p:PublishAot=true -p:TreatWarningsAsErrors=true \
             -p:RestorePackagesPath="$RUNNER_TEMP/goo-software-renderer-packages" \
-            --configfile tests/Goo.PackageSmoke/NuGet.config -o artifacts/software-renderer-aot
+            --configfile tests/Goo.PackageTests/NuGet.config -o artifacts/software-renderer-aot
           mkdir -p "$RUNNER_TEMP/goo-empty-icds"
           .github/scripts/with-headless-wayland.sh env \
             VK_DRIVER_FILES="$RUNNER_TEMP/goo-empty-icds" VK_ICD_FILENAMES="$RUNNER_TEMP/goo-empty-icds" \
-            artifacts/software-renderer-aot/Goo.PackageSmoke --case renderer-unavailable
+            artifacts/software-renderer-aot/Goo.PackageTests --case renderer-unavailable
           .github/scripts/with-headless-wayland.sh env \
             VK_DRIVER_FILES="$RUNNER_TEMP/goo-empty-icds" VK_ICD_FILENAMES="$RUNNER_TEMP/goo-empty-icds" \
-            artifacts/software-renderer-aot/Goo.PackageSmoke --case software-renderer
+            artifacts/software-renderer-aot/Goo.PackageTests --case software-renderer
 
       - name: Generate, build and publish Goo template
         if: needs.changes.outputs.full == 'true'
@@ -1407,19 +1407,19 @@ jobs:
           grep -Fq '<OutputType>WinExe</OutputType>' "$template_output/Generated.gsproj"
           grep -Fq '<TargetFramework>net10.0</TargetFramework>' "$template_output/Generated.gsproj"
           dotnet restore "$template_output/Generated.gsproj" \
-            --configfile tests/Goo.PackageSmoke/NuGet.config
+            --configfile tests/Goo.PackageTests/NuGet.config
           dotnet build "$template_output/Generated.gsproj" \
             -c Release --no-restore -p:TreatWarningsAsErrors=true
           dotnet publish "$template_output/Generated.gsproj" \
             -c Release -r linux-x64 --self-contained true -p:PublishTrimmed=true \
             -p:TreatWarningsAsErrors=true \
             -o "$RUNNER_TEMP/goo-template-Trimmed" \
-            --configfile tests/Goo.PackageSmoke/NuGet.config
+            --configfile tests/Goo.PackageTests/NuGet.config
           dotnet publish "$template_output/Generated.gsproj" \
             -c Release -r linux-x64 -p:PublishAot=true \
             -p:TreatWarningsAsErrors=true \
             -o "$RUNNER_TEMP/goo-template-NativeAot" \
-            --configfile tests/Goo.PackageSmoke/NuGet.config
+            --configfile tests/Goo.PackageTests/NuGet.config
           template_output_11="$RUNNER_TEMP/goo-template-11"
           mkdir -p "$template_output_11"
           dotnet new goo --language "G#" --name Generated11 --framework net11.0 --output "$template_output_11" \
@@ -1428,39 +1428,39 @@ jobs:
           grep -Fq '<OutputType>WinExe</OutputType>' "$template_output_11/Generated11.gsproj"
           grep -Fq '<TargetFramework>net11.0</TargetFramework>' "$template_output_11/Generated11.gsproj"
           dotnet restore "$template_output_11/Generated11.gsproj" \
-            --configfile tests/Goo.PackageSmoke/NuGet.config
+            --configfile tests/Goo.PackageTests/NuGet.config
           dotnet build "$template_output_11/Generated11.gsproj" \
             -c Release --no-restore -p:TreatWarningsAsErrors=true
           dotnet publish "$template_output_11/Generated11.gsproj" \
             -c Release -r linux-x64 --self-contained true -p:PublishTrimmed=true \
             -p:TreatWarningsAsErrors=true \
             -o "$RUNNER_TEMP/goo-template-11-Trimmed" \
-            --configfile tests/Goo.PackageSmoke/NuGet.config
+            --configfile tests/Goo.PackageTests/NuGet.config
           dotnet publish "$template_output_11/Generated11.gsproj" \
             -c Release -r linux-x64 -p:PublishAot=true \
             -p:TreatWarningsAsErrors=true \
             -o "$RUNNER_TEMP/goo-template-11-NativeAot" \
-            --configfile tests/Goo.PackageSmoke/NuGet.config
+            --configfile tests/Goo.PackageTests/NuGet.config
           template_output_cs="$RUNNER_TEMP/goo-template-cs"
           mkdir -p "$template_output_cs"
           dotnet new goo --name GeneratedCs --output "$template_output_cs" \
             --debug:custom-hive "$template_hive"
           test -f "$template_output_cs/GeneratedCs.csproj"
           dotnet restore "$template_output_cs/GeneratedCs.csproj" \
-            --configfile tests/Goo.PackageSmoke/NuGet.config
+            --configfile tests/Goo.PackageTests/NuGet.config
           dotnet build "$template_output_cs/GeneratedCs.csproj" \
             -c Release --no-restore -p:TreatWarningsAsErrors=true
           dotnet publish "$template_output_cs/GeneratedCs.csproj" \
             -c Release -r linux-x64 -p:PublishAot=true \
             -p:TreatWarningsAsErrors=true \
             -o "$RUNNER_TEMP/goo-template-cs-NativeAot" \
-            --configfile tests/Goo.PackageSmoke/NuGet.config
+            --configfile tests/Goo.PackageTests/NuGet.config
           template_output_fs="$RUNNER_TEMP/goo-template-fs"
           mkdir -p "$template_output_fs"
           dotnet new goo --language "F#" --name GeneratedFs --output "$template_output_fs" \
             --debug:custom-hive "$template_hive"
           dotnet restore "$template_output_fs/GeneratedFs.fsproj" \
-            --configfile tests/Goo.PackageSmoke/NuGet.config
+            --configfile tests/Goo.PackageTests/NuGet.config
           dotnet build "$template_output_fs/GeneratedFs.fsproj" \
             -c Release --no-restore -p:TreatWarningsAsErrors=true
           template_output_vb="$RUNNER_TEMP/goo-template-vb"
@@ -1468,7 +1468,7 @@ jobs:
           dotnet new goo --language VB --name GeneratedVb --output "$template_output_vb" \
             --debug:custom-hive "$template_hive"
           dotnet restore "$template_output_vb/GeneratedVb.vbproj" \
-            --configfile tests/Goo.PackageSmoke/NuGet.config
+            --configfile tests/Goo.PackageTests/NuGet.config
           dotnet build "$template_output_vb/GeneratedVb.vbproj" \
             -c Release --no-restore -p:TreatWarningsAsErrors=true
           template_output_pwsh="$RUNNER_TEMP/goo-template-pwsh"
@@ -1477,7 +1477,7 @@ jobs:
             --debug:custom-hive "$template_hive"
           dotnet build "$template_output_pwsh/GeneratedPwsh.csproj" \
             -c Release -r linux-x64 -p:TreatWarningsAsErrors=true \
-            --configfile tests/Goo.PackageSmoke/NuGet.config
+            --configfile tests/Goo.PackageTests/NuGet.config
           test -f "$template_output_pwsh/GeneratedPwsh/lib/Goo.dll"
 
       - name: Install packed Goo developer tools
@@ -1500,21 +1500,21 @@ jobs:
           NUGET_PACKAGES: ${{ runner.temp }}/goo-nuget-packages
         run: |
           rm -rf "$NUGET_PACKAGES" artifacts/publish artifacts/linux-x64 artifacts/symbols
-          dotnet publish tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj \
+          dotnet publish tests/Goo.PackageTests/Goo.PackageTests.gsproj \
             -c Release -r linux-x64 --self-contained false \
             -p:UseAppHost=false \
-            --configfile tests/Goo.PackageSmoke/NuGet.config \
+            --configfile tests/Goo.PackageTests/NuGet.config \
             -o artifacts/publish
           GOO_WAYLAND_COMPOSITOR=kwin LIBGL_ALWAYS_SOFTWARE=1 .github/scripts/with-headless-wayland.sh \
-            dotnet artifacts/publish/Goo.PackageSmoke.dll --case desktop
+            dotnet artifacts/publish/Goo.PackageTests.dll --case desktop
 
       - name: Verify clean package consumer IL
         if: needs.changes.outputs.full == 'true'
         run: |
           dotnet tool restore
           dotnet run --project tools/Goo.RepositoryChecks -c Release -- ilverify \
-            artifacts/publish/Goo.PackageSmoke.dll \
-            --assets tests/Goo.PackageSmoke/obj/project.assets.json
+            artifacts/publish/Goo.PackageTests.dll \
+            --assets tests/Goo.PackageTests/obj/project.assets.json
 
       - name: Publish and run clean NativeAOT consumer
         if: needs.changes.outputs.full == 'true'
@@ -1523,22 +1523,22 @@ jobs:
         run: |
           set -o pipefail
           rm -rf "$NUGET_PACKAGES" artifacts/publish-nativeaot
-          dotnet publish tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj \
+          dotnet publish tests/Goo.PackageTests/Goo.PackageTests.gsproj \
             -c Release -r linux-x64 --self-contained true \
             -p:PublishAot=true \
-            --configfile tests/Goo.PackageSmoke/NuGet.config \
+            --configfile tests/Goo.PackageTests/NuGet.config \
             -o artifacts/publish-nativeaot
           mkdir -p artifacts/nativeaot-onefile
-          install -m0755 artifacts/publish-nativeaot/Goo.PackageSmoke \
-            artifacts/nativeaot-onefile/Goo.PackageSmoke
-          if readelf -d artifacts/nativeaot-onefile/Goo.PackageSmoke \
+          install -m0755 artifacts/publish-nativeaot/Goo.PackageTests \
+            artifacts/nativeaot-onefile/Goo.PackageTests
+          if readelf -d artifacts/nativeaot-onefile/Goo.PackageTests \
             | grep -Eq 'libSDL3|libgoo-harfbuzz|libdbus|libobjc|AppKit|PDFKit'; then
             echo 'NativeAOT consumer retains a bundled or optional Goo native shared dependency' >&2
             exit 1
           fi
           GOO_WAYLAND_COMPOSITOR=kwin LIBGL_ALWAYS_SOFTWARE=1 .github/scripts/with-headless-wayland.sh \
             env -u LD_LIBRARY_PATH \
-            artifacts/nativeaot-onefile/Goo.PackageSmoke --case desktop \
+            artifacts/nativeaot-onefile/Goo.PackageTests --case desktop \
             2>&1 | tee artifacts/reports/vulkan-nativeaot-cpu-startup.txt
           grep -F 'rendering_device kind=Cpu' artifacts/reports/vulkan-nativeaot-cpu-startup.txt
 
@@ -1560,7 +1560,7 @@ jobs:
           if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
             printf 'Linux x64 bundle size: %s bytes (advisory)\n' "$size" >>"$GITHUB_STEP_SUMMARY"
           fi
-          dotnet artifacts/linux-x64/Goo.PackageSmoke.dll --case decode
+          dotnet artifacts/linux-x64/Goo.PackageTests.dll --case decode
 
       - name: Upload release validation artifacts
         if: needs.changes.outputs.full == 'true'
@@ -1608,7 +1608,7 @@ jobs:
       matrix:
         include:
           - lane: async-readback
-            project: tests/Goo.AsyncReadbackSmoke/Goo.AsyncReadbackSmoke.gsproj
+            project: tests/Goo.AsyncReadbackTests/Goo.AsyncReadbackTests.gsproj
           - lane: software-renderer
             project: tests/Goo.SoftwareRendererFixtures/Goo.SoftwareRendererFixtures.gsproj
           - lane: core
@@ -1642,19 +1642,19 @@ jobs:
       - name: Run async readback checks
         if: matrix.lane == 'async-readback'
         run: |
-          .github/scripts/run-linux-readback-smokes.sh \
-            --dll tests/Goo.AsyncReadbackSmoke/bin/Release/net10.0/Goo.AsyncReadbackSmoke.dll
+          .github/scripts/run-linux-readback-checks.sh \
+            --dll tests/Goo.AsyncReadbackTests/bin/Release/net10.0/Goo.AsyncReadbackTests.dll
 
-      - name: Run software renderer parity and smokes
+      - name: Run software renderer parity and checks
         if: needs.changes.outputs.full == 'true' && matrix.lane == 'software-renderer'
         run: |
-          dotnet build tests/Goo.AsyncReadbackSmoke/Goo.AsyncReadbackSmoke.gsproj -c Release \
+          dotnet build tests/Goo.AsyncReadbackTests/Goo.AsyncReadbackTests.gsproj -c Release \
             -p:TreatWarningsAsErrors=true -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so"
-          dotnet build tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj -c Release \
+          dotnet build tests/Goo.PackageTests/Goo.PackageTests.gsproj -c Release \
             -p:GooUseProjectReference=true -p:TreatWarningsAsErrors=true \
             -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so"
           .github/scripts/run-software-parity.sh --out artifacts/reports/software-parity
-          .github/scripts/run-linux-software-smokes.sh
+          .github/scripts/run-linux-software-checks.sh
 
       - name: Run focused core behavior tests
         if: needs.changes.outputs.full == 'true' && (matrix.lane == 'core')
@@ -1760,13 +1760,13 @@ jobs:
         if: needs.changes.outputs.full == 'true'
         shell: pwsh
         run: |
-          dotnet publish tests/Goo.AppHostSmoke/Goo.AppHostSmoke.gsproj `
+          dotnet publish tests/Goo.AppHostTests/Goo.AppHostTests.gsproj `
             -c Release -r win-x64 --self-contained true -m:4 `
             -p:PublishAot=true -p:TreatWarningsAsErrors=true -o artifacts/app-host-aot
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet run --project tools/Goo.HostChecks -c Release -- app-host artifacts/app-host-aot/Goo.AppHostSmoke.exe "$env:RUNNER_TEMP/app-host-aot"
+          dotnet run --project tools/Goo.HostChecks -c Release -- app-host artifacts/app-host-aot/Goo.AppHostTests.exe "$env:RUNNER_TEMP/app-host-aot"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet run --project tools/Goo.HostChecks -c Release -- desktop artifacts/app-host-aot/Goo.AppHostSmoke.exe "$env:RUNNER_TEMP/desktop-activation"
+          dotnet run --project tools/Goo.HostChecks -c Release -- desktop artifacts/app-host-aot/Goo.AppHostTests.exe "$env:RUNNER_TEMP/desktop-activation"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         if: needs.changes.outputs.full == 'true'
@@ -1799,13 +1799,13 @@ jobs:
           dotnet new goo --language "G#" --name GuiStarter --output $starter10 --debug:custom-hive $hive
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $proj10 = Join-Path $starter10 'GuiStarter.gsproj'
-          dotnet publish $proj10 -c Release -r win-x64 -p:PublishAot=true -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-10-aot"
+          dotnet publish $proj10 -c Release -r win-x64 -p:PublishAot=true -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageTests/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-10-aot"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Assert-PeSubsystem "$env:RUNNER_TEMP/gui-starter-10-aot/GuiStarter.exe" 2
-          dotnet publish $proj10 -c Release -r win-x64 --self-contained false -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-10-managed"
+          dotnet publish $proj10 -c Release -r win-x64 --self-contained false -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageTests/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-10-managed"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Assert-PeSubsystem "$env:RUNNER_TEMP/gui-starter-10-managed/GuiStarter.exe" 2
-          dotnet publish $proj10 -c Release -r win-x64 --self-contained false -p:OutputType=Exe -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-10-exe"
+          dotnet publish $proj10 -c Release -r win-x64 --self-contained false -p:OutputType=Exe -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageTests/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-10-exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Assert-PeSubsystem "$env:RUNNER_TEMP/gui-starter-10-exe/GuiStarter.exe" 3
 
@@ -1813,10 +1813,10 @@ jobs:
           dotnet new goo --language "G#" --name GuiStarter11 --framework net11.0 --output $starter11 --debug:custom-hive $hive
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $proj11 = Join-Path $starter11 'GuiStarter11.gsproj'
-          dotnet publish $proj11 -c Release -r win-x64 -p:PublishAot=true -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-11-aot"
+          dotnet publish $proj11 -c Release -r win-x64 -p:PublishAot=true -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageTests/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-11-aot"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Assert-PeSubsystem "$env:RUNNER_TEMP/gui-starter-11-aot/GuiStarter11.exe" 2
-          dotnet publish $proj11 -c Release -r win-x64 --self-contained false -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-11-managed"
+          dotnet publish $proj11 -c Release -r win-x64 --self-contained false -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageTests/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-11-managed"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Assert-PeSubsystem "$env:RUNNER_TEMP/gui-starter-11-managed/GuiStarter11.exe" 2
       - name: Verify Windows NativeAOT software renderer
@@ -1826,16 +1826,16 @@ jobs:
           NUGET_PACKAGES: ${{ runner.temp }}/goo-windows-candidate-packages
         run: |
           $version = dotnet msbuild Directory.Build.props -getProperty:GooReleaseVersion -nologo
-          dotnet publish tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj -c Release -r win-x64 `
+          dotnet publish tests/Goo.PackageTests/Goo.PackageTests.gsproj -c Release -r win-x64 `
             -p:PublishAot=true -p:ImportDirectoryBuildProps=false `
             -p:GooReleaseVersion=$version -p:TreatWarningsAsErrors=true `
-            --configfile tests/Goo.PackageSmoke/NuGet.config -o artifacts/software-renderer-aot
+            --configfile tests/Goo.PackageTests/NuGet.config -o artifacts/software-renderer-aot
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force artifacts/software-renderer-results | Out-Null
-          & artifacts/software-renderer-aot/Goo.PackageSmoke.exe --case renderer-unavailable 2>&1 |
+          & artifacts/software-renderer-aot/Goo.PackageTests.exe --case renderer-unavailable 2>&1 |
             Tee-Object artifacts/software-renderer-results/windows-without-vulkan.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & artifacts/software-renderer-aot/Goo.PackageSmoke.exe --case software-renderer 2>&1 |
+          & artifacts/software-renderer-aot/Goo.PackageTests.exe --case software-renderer 2>&1 |
             Tee-Object artifacts/software-renderer-results/windows-fallback.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (!(Select-String -Quiet "rendering_device kind=Cpu name=Goo software rasterizer" artifacts/software-renderer-results/windows-fallback.log)) {
@@ -1885,30 +1885,30 @@ jobs:
           NUGET_PACKAGES: ${{ runner.temp }}/goo-windows-candidate-packages
         run: |
           $version = dotnet msbuild Directory.Build.props -getProperty:GooReleaseVersion -nologo
-          dotnet restore tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj -r win-x64 -p:PublishAot=true -p:ImportDirectoryBuildProps=false -p:GooReleaseVersion=$version --configfile tests/Goo.PackageSmoke/NuGet.config
+          dotnet restore tests/Goo.PackageTests/Goo.PackageTests.gsproj -r win-x64 -p:PublishAot=true -p:ImportDirectoryBuildProps=false -p:GooReleaseVersion=$version --configfile tests/Goo.PackageTests/NuGet.config
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet publish tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj -c Release -r win-x64 --self-contained true --no-restore -p:PublishAot=true -p:ImportDirectoryBuildProps=false -p:GooReleaseVersion=$version -o artifacts/windows-smoke
+          dotnet publish tests/Goo.PackageTests/Goo.PackageTests.gsproj -c Release -r win-x64 --self-contained true --no-restore -p:PublishAot=true -p:ImportDirectoryBuildProps=false -p:GooReleaseVersion=$version -o artifacts/windows-tests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify Windows protocol-only notifications
         if: needs.changes.outputs.full == 'true'
         shell: pwsh
         run: |
-          & artifacts/windows-smoke/Goo.PackageSmoke.exe --case windows-notifications
+          & artifacts/windows-tests/Goo.PackageTests.exe --case windows-notifications
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify NativeAOT window placement on Windows
         if: needs.changes.outputs.full == 'true'
         shell: pwsh
         run: |
           foreach ($name in "SDL3.dll", "goo-harfbuzz.dll", "goo-harfbuzz-gpu.dll") {
-            Copy-Item "artifacts/windows-smoke/$name" artifacts/app-host-aot -Force
+            Copy-Item "artifacts/windows-tests/$name" artifacts/app-host-aot -Force
           }
-          dotnet run --project tools/Goo.HostChecks -c Release -- placement artifacts/app-host-aot/Goo.AppHostSmoke.exe "$env:RUNNER_TEMP/window-placement"
+          dotnet run --project tools/Goo.HostChecks -c Release -- placement artifacts/app-host-aot/Goo.AppHostTests.exe "$env:RUNNER_TEMP/window-placement"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check Windows rendering, dialogs, menus, tray, printing and desktop lifecycle
         if: needs.changes.outputs.full == 'true'
         shell: pwsh
         run: |
-          & artifacts/windows-smoke/run-windows-qualification.ps1
+          & artifacts/windows-tests/run-windows-qualification.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify packed Goo.DevTools CLI on Windows x64
         if: needs.changes.outputs.full == 'true'
@@ -1929,23 +1929,23 @@ jobs:
           NUGET_PACKAGES: ${{ runner.temp }}/goo-windows-candidate-packages
         run: |
           $version = dotnet msbuild Directory.Build.props -getProperty:GooReleaseVersion -nologo
-          $env:GOO_CLIPBOARD_CHILD = (Resolve-Path artifacts/windows-smoke/Goo.PackageSmoke.exe).Path
-          dotnet restore tests/Goo.ApiContractTests/Goo.ApiContractTests.gsproj --configfile tests/Goo.PackageSmoke/NuGet.config -p:ImportDirectoryBuildProps=false -p:GooSmokeUsePackages=true -p:GooReleaseVersion=$version
+          $env:GOO_CLIPBOARD_CHILD = (Resolve-Path artifacts/windows-tests/Goo.PackageTests.exe).Path
+          dotnet restore tests/Goo.ApiContractTests/Goo.ApiContractTests.gsproj --configfile tests/Goo.PackageTests/NuGet.config -p:ImportDirectoryBuildProps=false -p:GooTestUsePackages=true -p:GooReleaseVersion=$version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test tests/Goo.ApiContractTests/Goo.ApiContractTests.gsproj -c Release --no-restore -p:ImportDirectoryBuildProps=false -p:GooSmokeUsePackages=true -p:GooReleaseVersion=$version --filter FullyQualifiedName~WindowsClipboardTests
+          dotnet test tests/Goo.ApiContractTests/Goo.ApiContractTests.gsproj -c Release --no-restore -p:ImportDirectoryBuildProps=false -p:GooTestUsePackages=true -p:GooReleaseVersion=$version --filter FullyQualifiedName~WindowsClipboardTests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check native Windows data drag and effects
         if: needs.changes.outputs.full == 'true'
         shell: pwsh
         run: |
           .github/scripts/check-windows-data-transfer.ps1 `
-            -Application artifacts/windows-smoke/Goo.PackageSmoke.exe `
-            -OutputDirectory artifacts/windows-smoke/results-data-transfer
+            -Application artifacts/windows-tests/Goo.PackageTests.exe `
+            -OutputDirectory artifacts/windows-tests/results-data-transfer
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: needs.changes.outputs.full == 'true' && (always())
         with:
           name: goo-windows-qualification
-          path: artifacts/windows-smoke/results-*/
+          path: artifacts/windows-tests/results-*/
 
   windows-arm64:
     needs: [changes, linux-packages]
@@ -1970,13 +1970,13 @@ jobs:
         if: needs.changes.outputs.full == 'true'
         shell: pwsh
         run: |
-          dotnet publish tests/Goo.AppHostSmoke/Goo.AppHostSmoke.gsproj `
+          dotnet publish tests/Goo.AppHostTests/Goo.AppHostTests.gsproj `
             -c Release -r win-arm64 --self-contained true -m:4 `
             -p:PublishAot=true -p:TreatWarningsAsErrors=true -o artifacts/app-host-aot
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet run --project tools/Goo.HostChecks -c Release -- app-host artifacts/app-host-aot/Goo.AppHostSmoke.exe "$env:RUNNER_TEMP/app-host-aot"
+          dotnet run --project tools/Goo.HostChecks -c Release -- app-host artifacts/app-host-aot/Goo.AppHostTests.exe "$env:RUNNER_TEMP/app-host-aot"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet run --project tools/Goo.HostChecks -c Release -- desktop artifacts/app-host-aot/Goo.AppHostSmoke.exe "$env:RUNNER_TEMP/desktop-activation"
+          dotnet run --project tools/Goo.HostChecks -c Release -- desktop artifacts/app-host-aot/Goo.AppHostTests.exe "$env:RUNNER_TEMP/desktop-activation"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify Windows ARM64 starter defaults and PE headers
         if: needs.changes.outputs.full == 'true'
@@ -2008,13 +2008,13 @@ jobs:
           dotnet new goo --language "G#" --name GuiStarter --output $starter10 --debug:custom-hive $hive
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $proj10 = Join-Path $starter10 'GuiStarter.gsproj'
-          dotnet publish $proj10 -c Release -r win-arm64 -p:PublishAot=true -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-arm64-10-aot"
+          dotnet publish $proj10 -c Release -r win-arm64 -p:PublishAot=true -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageTests/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-arm64-10-aot"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Assert-PeArm64 "$env:RUNNER_TEMP/gui-starter-arm64-10-aot/GuiStarter.exe" 2
-          dotnet publish $proj10 -c Release -r win-arm64 --self-contained false -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-arm64-10-managed"
+          dotnet publish $proj10 -c Release -r win-arm64 --self-contained false -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageTests/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-arm64-10-managed"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Assert-PeArm64 "$env:RUNNER_TEMP/gui-starter-arm64-10-managed/GuiStarter.exe" 2
-          dotnet publish $proj10 -c Release -r win-arm64 --self-contained false -p:OutputType=Exe -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-arm64-10-exe"
+          dotnet publish $proj10 -c Release -r win-arm64 --self-contained false -p:OutputType=Exe -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageTests/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-arm64-10-exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Assert-PeArm64 "$env:RUNNER_TEMP/gui-starter-arm64-10-exe/GuiStarter.exe" 3
 
@@ -2022,7 +2022,7 @@ jobs:
           dotnet new goo --language "G#" --name GuiStarter11 --framework net11.0 --output $starter11 --debug:custom-hive $hive
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $proj11 = Join-Path $starter11 'GuiStarter11.gsproj'
-          dotnet publish $proj11 -c Release -r win-arm64 -p:PublishAot=true -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageSmoke/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-arm64-11-aot"
+          dotnet publish $proj11 -c Release -r win-arm64 -p:PublishAot=true -p:TreatWarningsAsErrors=true --configfile tests/Goo.PackageTests/NuGet.config -o "$env:RUNNER_TEMP/gui-starter-arm64-11-aot"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Assert-PeArm64 "$env:RUNNER_TEMP/gui-starter-arm64-11-aot/GuiStarter11.exe" 2
       - name: Verify packaged NativeAOT consumer and AccessKit on Windows ARM64
@@ -2032,17 +2032,17 @@ jobs:
           NUGET_PACKAGES: ${{ runner.temp }}/goo-windows-arm64-candidate-packages
         run: |
           $version = dotnet msbuild Directory.Build.props -getProperty:GooReleaseVersion -nologo
-          dotnet publish tests/Goo.PackageSmoke/Goo.PackageSmoke.gsproj -c Release -r win-arm64 --self-contained true `
+          dotnet publish tests/Goo.PackageTests/Goo.PackageTests.gsproj -c Release -r win-arm64 --self-contained true `
             -p:PublishAot=true -p:GooUseAccessibility=true -p:ImportDirectoryBuildProps=false -p:GooReleaseVersion=$version `
-            --configfile tests/Goo.PackageSmoke/NuGet.config -o artifacts/windows-arm64-smoke
+            --configfile tests/Goo.PackageTests/NuGet.config -o artifacts/windows-arm64-tests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & artifacts/windows-arm64-smoke/Goo.PackageSmoke.exe --case decode
+          & artifacts/windows-arm64-tests/Goo.PackageTests.exe --case decode
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & artifacts/windows-arm64-smoke/Goo.PackageSmoke.exe --case accessibility-available
+          & artifacts/windows-arm64-tests/Goo.PackageTests.exe --case accessibility-available
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & artifacts/windows-arm64-smoke/Goo.PackageSmoke.exe --case renderer-unavailable
+          & artifacts/windows-arm64-tests/Goo.PackageTests.exe --case renderer-unavailable
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & artifacts/windows-arm64-smoke/Goo.PackageSmoke.exe --case software-renderer
+          & artifacts/windows-arm64-tests/Goo.PackageTests.exe --case software-renderer
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify packed Goo.DevTools CLI on Windows ARM64
         if: needs.changes.outputs.full == 'true'
@@ -2298,11 +2298,11 @@ jobs:
             cmp "artifacts/android-rebuild/$rid/libgoo-harfbuzz.so" "Goo/Runtime/Vulkan/$rid/libgoo-harfbuzz.so"
             cmp "artifacts/android-rebuild/$rid/libgoo-harfbuzz-gpu.so" "Goo/Runtime/Vulkan/$rid/libgoo-harfbuzz-gpu.so"
           done
-      - name: Build Android adapter and smokes
+      - name: Build Android adapter and tests
         if: needs.changes.outputs.full == 'true'
         run: |
           dotnet build Goo.Android/Goo.Android.gsproj -c Release -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME" -p:TreatWarningsAsErrors=true -p:ContinuousIntegrationBuild=true -p:RepositoryCommit="$GITHUB_SHA"
-          dotnet build tests/Goo.AndroidSmoke/Goo.AndroidSmoke.gsproj -c Release -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME" -p:TreatWarningsAsErrors=true -p:ContinuousIntegrationBuild=true -p:RepositoryCommit="$GITHUB_SHA"
+          dotnet build tests/Goo.AndroidTests/Goo.AndroidTests.gsproj -c Release -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME" -p:TreatWarningsAsErrors=true -p:ContinuousIntegrationBuild=true -p:RepositoryCommit="$GITHUB_SHA"
       - name: Pack Android adapter
         if: needs.changes.outputs.full == 'true'
         run: |
@@ -2329,16 +2329,16 @@ jobs:
       - name: Verify Release APK and AAB payloads
         if: needs.changes.outputs.full == 'true'
         run: |
-          dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- android tests/Goo.AndroidSmoke/bin/Release/net10.0-android/org.goo.androidsmoke-Signed.apk
-          dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- android tests/Goo.AndroidSmoke/bin/Release/net10.0-android/org.goo.androidsmoke.aab
-          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 tests/Goo.AndroidSmoke/bin/Release/net10.0-android/org.goo.androidsmoke-Signed.apk
+          dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- android tests/Goo.AndroidTests/bin/Release/net10.0-android/org.goo.androidtests-Signed.apk
+          dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- android tests/Goo.AndroidTests/bin/Release/net10.0-android/org.goo.androidtests.aab
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 tests/Goo.AndroidTests/bin/Release/net10.0-android/org.goo.androidtests-Signed.apk
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: needs.changes.outputs.full == 'true'
         with:
-          name: android-smoke
+          name: android-tests
           path: |
-            tests/Goo.AndroidSmoke/bin/Release/net10.0-android/*.apk
-            tests/Goo.AndroidSmoke/bin/Release/net10.0-android/*.aab
+            tests/Goo.AndroidTests/bin/Release/net10.0-android/*.apk
+            tests/Goo.AndroidTests/bin/Release/net10.0-android/*.aab
 
   android-native-menus:
     needs: [changes, android]
@@ -2349,7 +2349,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: android-smoke
+          name: android-tests
           path: artifacts/android-native-menu-app
       - &android-emulator-cache
         name: Restore cached Android emulator and system image
@@ -2384,7 +2384,7 @@ jobs:
       - name: Check native Android context menus and detached pages
         run: |
           .github/scripts/run-android-native-menus.sh \
-            "$(find artifacts/android-native-menu-app -name org.goo.androidsmoke-Signed.apk -print -quit)"
+            "$(find artifacts/android-native-menu-app -name org.goo.androidtests-Signed.apk -print -quit)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
@@ -2400,14 +2400,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: android-smoke
-          path: artifacts/android-smoke
+          name: android-tests
+          path: artifacts/android-tests
       - *android-emulator-cache
       - *android-emulator-prepare
       - name: Enable KVM
         run: sudo chmod a+rw /dev/kvm
       - name: Check native accessibility through UiAutomation
-        run: .github/scripts/run-android-accessibility.sh "$(find artifacts/android-smoke -name org.goo.androidsmoke-Signed.apk -print -quit)"
+        run: .github/scripts/run-android-accessibility.sh "$(find artifacts/android-tests -name org.goo.androidtests-Signed.apk -print -quit)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
@@ -2476,17 +2476,17 @@ jobs:
           mkdir -p "$consumer"
           cp global.json "$consumer/"
           set -o pipefail
-          test ! -e "$consumer/Goo.AndroidSmoke"
-          tar -C tests --dereference --exclude=bin --exclude=obj -cf - Goo.AndroidSmoke | tar -C "$consumer" -xf -
+          test ! -e "$consumer/Goo.AndroidTests"
+          tar -C tests --dereference --exclude=bin --exclude=obj -cf - Goo.AndroidTests | tar -C "$consumer" -xf -
           font=Shared/Assets/Text/VendSans-VariableFont_wght.ttf
           mkdir -p "$consumer/$(dirname "$font")"
           cp "tests/$font" "$consumer/$font"
-          dotnet build artifacts/android-consumer/Goo.AndroidSmoke/Goo.AndroidSmoke.gsproj -c Release -p:GooSmokeUsePackages=true -p:RestoreConfigFile="$PWD/artifacts/android-nuget.config" -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME" -p:TreatWarningsAsErrors=true
-          strings "$consumer/Goo.AndroidSmoke/obj/Release/net10.0-android/_Microsoft.Android.Resource.Designer.dll" | grep -Fx get_goo_accessibility_mixed
-          dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- android artifacts/android-consumer/Goo.AndroidSmoke/bin/Release/net10.0-android/org.goo.androidsmoke-Signed.apk
-          dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- android artifacts/android-consumer/Goo.AndroidSmoke/bin/Release/net10.0-android/org.goo.androidsmoke.aab
-          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 artifacts/android-consumer/Goo.AndroidSmoke/bin/Release/net10.0-android/org.goo.androidsmoke-Signed.apk
-          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump resources artifacts/android-consumer/Goo.AndroidSmoke/bin/Release/net10.0-android/org.goo.androidsmoke-Signed.apk | grep -F goo_accessibility_mixed
+          dotnet build artifacts/android-consumer/Goo.AndroidTests/Goo.AndroidTests.gsproj -c Release -p:GooTestUsePackages=true -p:RestoreConfigFile="$PWD/artifacts/android-nuget.config" -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME" -p:TreatWarningsAsErrors=true
+          strings "$consumer/Goo.AndroidTests/obj/Release/net10.0-android/_Microsoft.Android.Resource.Designer.dll" | grep -Fx get_goo_accessibility_mixed
+          dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- android artifacts/android-consumer/Goo.AndroidTests/bin/Release/net10.0-android/org.goo.androidtests-Signed.apk
+          dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- android artifacts/android-consumer/Goo.AndroidTests/bin/Release/net10.0-android/org.goo.androidtests.aab
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 artifacts/android-consumer/Goo.AndroidTests/bin/Release/net10.0-android/org.goo.androidtests-Signed.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump resources artifacts/android-consumer/Goo.AndroidTests/bin/Release/net10.0-android/org.goo.androidtests-Signed.apk | grep -F goo_accessibility_mixed
       - name: Build Android starter from the packed template
         if: needs.changes.outputs.full == 'true'
         env:
@@ -2515,8 +2515,8 @@ jobs:
         run: |
           set -o pipefail
           log=artifacts/android-consumer-nativeaot.log
-          dotnet publish artifacts/android-consumer/Goo.AndroidSmoke/Goo.AndroidSmoke.gsproj -c Release -r android-arm64 \
-            -p:PublishAot=true -p:GooSmokeUsePackages=true -p:RestoreConfigFile="$PWD/artifacts/android-nuget.config" \
+          dotnet publish artifacts/android-consumer/Goo.AndroidTests/Goo.AndroidTests.gsproj -c Release -r android-arm64 \
+            -p:PublishAot=true -p:GooTestUsePackages=true -p:RestoreConfigFile="$PWD/artifacts/android-nuget.config" \
             -p:AndroidSdkDirectory="$ANDROID_HOME" -p:AndroidNdkDirectory="$ANDROID_HOME/ndk/28.2.13676358" \
             -p:JavaSdkDirectory="$JAVA_HOME" 2>&1 | tee "$log"
           if grep -E "ILC: Method '\[Goo(\.Android)?\].*will always throw" "$log"; then
@@ -2532,7 +2532,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: android-nativeaot-consumer
-          path: artifacts/android-consumer/Goo.AndroidSmoke/bin/Release/net10.0-android/android-arm64/publish/org.goo.androidsmoke-Signed.apk
+          path: artifacts/android-consumer/Goo.AndroidTests/bin/Release/net10.0-android/android-arm64/publish/org.goo.androidtests-Signed.apk
           if-no-files-found: error
 
   android-nativeaot-accessibility:
@@ -2551,7 +2551,7 @@ jobs:
       - name: Enable KVM
         run: sudo chmod a+rw /dev/kvm
       - name: Check NativeAOT accessibility through UiAutomation
-        run: .github/scripts/run-android-accessibility.sh artifacts/android-nativeaot-consumer/org.goo.androidsmoke-Signed.apk
+        run: .github/scripts/run-android-accessibility.sh artifacts/android-nativeaot-consumer/org.goo.androidtests-Signed.apk
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
@@ -2607,12 +2607,12 @@ jobs:
           dotnet pack Goo.Wasm/Goo.Wasm.gsproj -c Release --no-build -o artifacts/wasm-packages -p:GooWasmNativeRoot="$PWD/artifacts/wasm-native" -p:ContinuousIntegrationBuild=true -p:RepositoryCommit="$GITHUB_SHA"
           version="$(dotnet msbuild Directory.Build.props -getProperty:GooReleaseVersion -nologo)"
           dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- wasm "artifacts/wasm-packages/Goo.Wasm.$version.nupkg"
-      - name: Publish WasmSmoke for net10.0 and net11.0
+      - name: Publish WasmTests for net10.0 and net11.0
         run: |
           for tfm in net10.0 net11.0; do
-            dotnet publish tests/Goo.WasmSmoke/Goo.WasmSmoke.gsproj -c Release -p:GooWasmTargetFramework="$tfm" -p:GooWasmNativeRoot="$PWD/artifacts/wasm-native" -o "$RUNNER_TEMP/wasm-smoke-$tfm"
-            test -f "$RUNNER_TEMP/wasm-smoke-$tfm/wwwroot/_framework/dotnet.native.wasm"
-            test -f "$RUNNER_TEMP/wasm-smoke-$tfm/wwwroot/goo-wasm.js"
+            dotnet publish tests/Goo.WasmTests/Goo.WasmTests.gsproj -c Release -p:GooWasmTargetFramework="$tfm" -p:GooWasmNativeRoot="$PWD/artifacts/wasm-native" -o "$RUNNER_TEMP/wasm-tests-$tfm"
+            test -f "$RUNNER_TEMP/wasm-tests-$tfm/wwwroot/_framework/dotnet.native.wasm"
+            test -f "$RUNNER_TEMP/wasm-tests-$tfm/wwwroot/goo-wasm.js"
           done
       - name: Upload Wasm adapter package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

@@ -310,9 +310,9 @@ internal unsafe sealed partial class VulkanTextScene {
     if resolved <= MaxPooledSegmentCapacity {
       let bucket = SegmentBucketIndex(resolved)
       let maxSearch = Math.Min(bucket + 2, TextSegmentPoolBucketCount - 1)
-      var probe = bucket
-      while probe <= maxSearch {
-        if let list = segmentPool[probe] {
+      var index = bucket
+      while index <= maxSearch {
+        if let list = segmentPool[index] {
           if list.Count > 0 {
             let last = list.Count - 1
             let reused = list[last]
@@ -322,7 +322,7 @@ internal unsafe sealed partial class VulkanTextScene {
             return reused
           }
         }
-        probe = probe + 1
+        index = index + 1
       }
       var smaller = bucket - 1
       while smaller >= 0 {

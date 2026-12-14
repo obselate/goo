@@ -10,11 +10,11 @@
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
-  <ItemGroup Condition="'$(GooSmokeUsePackages)' != 'true'">
+  <ItemGroup Condition="'$(GooTestUsePackages)' != 'true'">
     <ProjectReference Include="..\..\Goo\Goo.gsproj" />
     <ProjectReference Include="..\..\Goo.Audio\Goo.Audio.gsproj" />
   </ItemGroup>
-  <ItemGroup Condition="'$(GooSmokeUsePackages)' == 'true'">
+  <ItemGroup Condition="'$(GooTestUsePackages)' == 'true'">
     <PackageReference Include="Goo" VersionOverride="$(GooReleaseVersion)" />
     <PackageReference Include="Goo.Audio" VersionOverride="$(GooReleaseVersion)" />
   </ItemGroup>

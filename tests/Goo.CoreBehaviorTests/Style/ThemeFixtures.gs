@@ -459,7 +459,7 @@ public class ThemeFixtures {
             Dark: darkTheme,
         }
 
-        using let host = EmbeddedSmokeHost()
+        using let host = EmbeddedTestHost()
         let cell = ThemeFixtureCell(() -> Column{Children: []Blob{Button{Children: []Blob{Text("toggle")}}},})
         let window = Window{Root: cell, Theme: lightTheme}
         try {
@@ -789,7 +789,7 @@ public class ThemeFixtures {
             }
         )
 
-        using let host = EmbeddedSmokeHost()
+        using let host = EmbeddedTestHost()
         let rootCell = ThemeFixtureCell(
             () -> Column{
                 Children: []Blob{

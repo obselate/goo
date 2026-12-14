@@ -27,7 +27,6 @@
     <InternalsVisibleTo Include="Goo.Audio" />
     <InternalsVisibleTo Include="Goo.DevTools" />
     <InternalsVisibleTo Include="Goo.DevTools.Cli" />
-    <InternalsVisibleTo Include="Goo.Gallery" />
     <InternalsVisibleTo Include="Goo.PluginMcp" />
     <InternalsVisibleTo Include="Goo.InputFuzz" />
     <VulkanShaderAsset Include="Shaders/Vulkan/*.spv" />
@@ -38,7 +37,7 @@
     <PackageReference Include="Unicode.Bidi" />
   </ItemGroup>
   <ItemGroup Condition="'$(IncludeTestInternals)' == 'true' or '$(IncludeTestFixtures)' == 'true'">
-    <InternalsVisibleTo Include="Goo.AsyncReadbackSmoke" />
+    <InternalsVisibleTo Include="Goo.AsyncReadbackTests" />
     <InternalsVisibleTo Include="Goo.CoreBehaviorTests" />
     <InternalsVisibleTo Include="Goo.ImageLoadingTests" />
     <InternalsVisibleTo Include="Goo.SoftwareRendererFixtures" />

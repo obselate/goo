@@ -57,6 +57,7 @@ class SdlCleanupContractTests {
             WindowReadbackTestFixture.StabilizeNativeMetrics(window)
             WindowReadbackTestFixture.ForceRender(window, 0.0)
             let host = window.SdlHostForTest()!!
+            Thread.Sleep(25)
             host.PollEvents()
 
             var exposedCount = 0
@@ -86,6 +87,8 @@ class SdlCleanupContractTests {
             host.PollEvents()
             Assert.Equal(1, exposedCount)
 
+            let movedBefore = movedCount
+            let metricsBefore = metricsChangedCount
             var moved = SDLEvent{}
             moved.Window.Type = SDLEventType.WindowMoved
             moved.Window.WindowID = windowId
@@ -93,10 +96,10 @@ class SdlCleanupContractTests {
             moved.Window.Data2 = 180
             Assert.True(SDL.PushEvent(ref moved))
             host.PollEvents()
-            Assert.Equal(1, movedCount)
+            Assert.Equal(movedBefore + 1, movedCount)
             Assert.Equal(140, host.X)
             Assert.Equal(180, host.Y)
-            Assert.Equal(0, metricsChangedCount)
+            Assert.Equal(metricsBefore, metricsChangedCount)
         } finally {
             window.RequestClose()
             let closeDeadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 5

@@ -211,25 +211,25 @@ shared class Verify {
         File.WriteAllText(Path.Combine(checkout, "Goo/Goo.gsproj"), "")
         Directory.CreateDirectory(Path.Combine(checkout, "docs/api"))
         let fresh = Path.Combine(checkout, "docs/api/new-api.md")
-        File.WriteAllText(fresh, "# Newly added API\n\nHeaderOnlyProbe\n\n## Probe\n\nAgentFreshDocument\n")
+        File.WriteAllText(fresh, "# Newly added API\n\nHeaderOnlyCheck\n\n## Sample\n\nAgentFreshDocument\n")
         let current = await Read(client, "context", repository)
         Check(JsonNode.DeepEquals(current["documents"], Strings([]string{"docs/api/new-api.md"})), current)
         Check(S(current["provenance"]!!, "kind") == "checkout", current)
         let header = await Read(
             client,
             "sectionSearch",
-            JsonObject(){["repository"] = checkout, ["query"] = "HeaderOnlyProbe"}
+            JsonObject(){["repository"] = checkout, ["query"] = "HeaderOnlyCheck"}
         )
         Check(S(header["results"]!![0]!!, "section") == "# Newly added API", header)
         let imageGuide = Path.Combine(checkout, "docs/images.md")
-        File.WriteAllText(imageGuide, "# Images\n\nImageHeaderProbe\n")
+        File.WriteAllText(imageGuide, "# Images\n\nImageHeaderCheck\n")
         let imageContext = await Read(client, "context", repository)
         Check(imageContext["documents"]!!.AsArray().Any(x -> x.GetValue[string]() == "docs/images.md"), imageContext)
         Check(
             S(
                 await Read(client, "sectionRead", JsonObject(){["repository"] = checkout, ["path"] = "docs/images.md"}),
                 "text"
-            ).Contains("ImageHeaderProbe"),
+            ).Contains("ImageHeaderCheck"),
             imageContext
         )
         File.Delete(imageGuide)
@@ -249,7 +249,7 @@ shared class Verify {
         Check(I(lines, "totalLines") == 4, lines)
         File.WriteAllText(
             fresh,
-            "# Probe\n\n## `Provider`\n\nProvider for values. TypeOnlyNeedle\n\n### `Value`\n\nField summary.\n\n## Clip\n\n" +
+            "# Sample\n\n## `Provider`\n\nProvider for values. TypeOnlyNeedle\n\n### `Value`\n\nField summary.\n\n## Clip\n\n" +
                 String('a', 500) +
                 " DelayedSnippetTerm."
         )
@@ -274,7 +274,7 @@ shared class Verify {
         File.Delete(fresh)
         File.WriteAllText(
             fresh,
-            "# Probe\n\n## Type\n\n### Row\n\nArrange a row.\n\n### Throw\n\nThrow an exception.\n\n### Long\n\n" +
+            "# Sample\n\n## Type\n\n### Row\n\nArrange a row.\n\n### Throw\n\nThrow an exception.\n\n### Long\n\n" +
                 String('x', 5000)
         )
         Directory.CreateDirectory(Path.Combine(checkout, "obj"))
@@ -351,7 +351,7 @@ shared class Verify {
         File.Delete(fresh)
         File.WriteAllText(
             fresh,
-            "# Probe\n\n## `TransferSession`\n\nA retained transfer session.\n\n### `BeginTransfer()`\n\nBegin a transfer. Call EndTransfer to end the transfer session. EndTransfer closes the transfer session.\n\n### `EndTransfer()`\n\nEnd the transfer.\n"
+            "# Sample\n\n## `TransferSession`\n\nA retained transfer session.\n\n### `BeginTransfer()`\n\nBegin a transfer. Call EndTransfer to end the transfer session. EndTransfer closes the transfer session.\n\n### `EndTransfer()`\n\nEnd the transfer.\n"
         )
         let ending = await Read(
             client,
@@ -383,7 +383,7 @@ shared class Verify {
         }
         File.WriteAllText(
             fresh,
-            "# Probe\n\n## `DrawingSession`\n\nA retained drawing buffer.\n\n### `Begin()`\n\nBegin drawing. Call End to end the drawing buffer. End closes the drawing buffer.\n\n### `End()`\n\nEnd drawing.\n"
+            "# Sample\n\n## `DrawingSession`\n\nA retained drawing buffer.\n\n### `Begin()`\n\nBegin drawing. Call End to end the drawing buffer. End closes the drawing buffer.\n\n### `End()`\n\nEnd drawing.\n"
         )
         let scoped = await Read(
             client,
@@ -398,7 +398,7 @@ shared class Verify {
         Directory.CreateDirectory(Path.GetDirectoryName(packagePath)!!)
         File.WriteAllText(
             packagePath,
-            "<doc><members><member name=\"M:Goo.DevTools.Cli.CliApplication.RunAsync(System.String[])\"><summary>Run the declaration probe.</summary><param name=\"args\">Arguments to parse.</param><returns>The exit code.</returns><exception cref=\"T:System.ArgumentException\">Invalid arguments.</exception><seealso cref=\"T:System.String\" /></member></members></doc>"
+            "<doc><members><member name=\"M:Goo.DevTools.Cli.CliApplication.RunAsync(System.String[])\"><summary>Run the declaration check.</summary><param name=\"args\">Arguments to parse.</param><returns>The exit code.</returns><exception cref=\"T:System.ArgumentException\">Invalid arguments.</exception><seealso cref=\"T:System.String\" /></member></members></doc>"
         )
         File.Copy(Assembly.GetEntryAssembly()!!.Location, Path.ChangeExtension(packagePath, ".dll"))
         let assets = JsonObject(){
@@ -462,28 +462,28 @@ shared class Verify {
         let wasmCs = await Read(
             client,
             "starterQuery",
-            JsonObject(){["name"] = "WasmProbe", ["target"] = "wasm", ["language"] = "csharp"}
+            JsonObject(){["name"] = "WasmSample", ["target"] = "wasm", ["language"] = "csharp"}
         )
         Check(
-            S(wasmCs, "build") == "dotnet publish WasmProbe.csproj -c Release --nologo -warnaserror" &&
-                S(wasmCs["files"]!!, "WasmProbe.csproj").Contains("Goo.Wasm") &&
-                S(wasmCs["files"]!!, "wwwroot/index.html").Contains("WasmProbe") &&
+            S(wasmCs, "build") == "dotnet publish WasmSample.csproj -c Release --nologo -warnaserror" &&
+                S(wasmCs["files"]!!, "WasmSample.csproj").Contains("Goo.Wasm") &&
+                S(wasmCs["files"]!!, "wwwroot/index.html").Contains("WasmSample") &&
                 S(wasmCs["files"]!!, "wwwroot/main.js").Contains("startGooApp"),
             wasmCs
         )
         let wasmGs = await Read(
             client,
             "starterQuery",
-            JsonObject(){["name"] = "WasmGsharpProbe", ["target"] = "wasm", ["language"] = "gsharp"}
+            JsonObject(){["name"] = "WasmGsharpSample", ["target"] = "wasm", ["language"] = "gsharp"}
         )
         Check(
-            S(wasmGs["files"]!!, "WasmGsharpProbe.gsproj").Contains(";Microsoft.NET.Sdk.WebAssembly") &&
-                S(wasmGs["files"]!!, "WasmGsharpProbe.gsproj").Contains("Goo.Wasm") &&
+            S(wasmGs["files"]!!, "WasmGsharpSample.gsproj").Contains(";Microsoft.NET.Sdk.WebAssembly") &&
+                S(wasmGs["files"]!!, "WasmGsharpSample.gsproj").Contains("Goo.Wasm") &&
                 wasmGs["files"]!!["global.json"] != nil,
             wasmGs
         )
         Check(S(starter, "run") == "goo dev", starter)
-        Check(S(starter, "build") == "dotnet build AgentProbe.gsproj -c Release --nologo -warnaserror", starter)
+        Check(S(starter, "build") == "dotnet build StarterSample.gsproj -c Release --nologo -warnaserror", starter)
         Check(S(starter, "lint") == "unavailable", starter)
         let provenance = starter["provenance"]!!
         Check(
@@ -506,7 +506,7 @@ shared class Verify {
                 .AsObject()
                 .Select(x -> x.Key)
                 .Order()
-                .SequenceEqual([]string{".gitignore", "AgentProbe.gsproj", "Program.gs", "global.json"}),
+                .SequenceEqual([]string{".gitignore", "StarterSample.gsproj", "Program.gs", "global.json"}),
             starter
         )
         File.Copy(Path.Combine(root, "../../global.json"), Path.Combine(checkout, "global.json"))
@@ -529,7 +529,7 @@ shared class Verify {
                 Check(S(trusted, "build") == S(starter, "build"), trusted)
             }
         }
-        let starterProject = S(starter["files"]!!, "AgentProbe.gsproj")
+        let starterProject = S(starter["files"]!!, "StarterSample.gsproj")
         Check(
             starterProject.Contains("<OutputType>WinExe</OutputType>") && starterProject.Contains(
                 "<TargetFramework>net10.0</TargetFramework>"
@@ -544,7 +544,7 @@ shared class Verify {
             []string{
                 "dotnet",
                 "build",
-                Path.Combine(app, "AgentProbe.gsproj"),
+                Path.Combine(app, "StarterSample.gsproj"),
                 "-c",
                 "Release",
                 "--nologo",
@@ -556,7 +556,7 @@ shared class Verify {
         File.WriteAllText(Path.Combine(output, "build.log"), build.Output + build.Error)
         Check(build.Code == 0, build.Output + build.Error)
         let starter11 = await Read(client, "starter", JsonObject(){["framework"] = "net11.0"})
-        let starter11Project = S(starter11["files"]!!, "AgentProbe.gsproj")
+        let starter11Project = S(starter11["files"]!!, "StarterSample.gsproj")
         Check(
             starter11Project.Contains("<OutputType>WinExe</OutputType>") && starter11Project.Contains(
                 "<TargetFramework>net11.0</TargetFramework>"
@@ -572,7 +572,7 @@ shared class Verify {
             []string{
                 "dotnet",
                 "build",
-                Path.Combine(app11, "AgentProbe.gsproj"),
+                Path.Combine(app11, "StarterSample.gsproj"),
                 "-c",
                 "Release",
                 "--nologo",
@@ -586,18 +586,18 @@ shared class Verify {
         let defaultStarter = await Read(client, "starterLanguage")
         Check(S(defaultStarter, "language") == "csharp", defaultStarter)
         Check(
-            S(defaultStarter, "build") == "dotnet build AgentProbe.csproj -c Release --nologo -warnaserror",
+            S(defaultStarter, "build") == "dotnet build StarterSample.csproj -c Release --nologo -warnaserror",
             defaultStarter
         )
         Check(S(defaultStarter, "run") == "goo dev", defaultStarter)
-        BuildStarterLanguage(output, "csharp", "AgentProbe.csproj", false, defaultStarter)
+        BuildStarterLanguage(output, "csharp", "StarterSample.csproj", false, defaultStarter)
         for lang in[]string{"fsharp", "vb", "powershell"} {
             let langStarter = await Read(client, "starterLanguage", JsonObject(){["language"] = lang})
             Check(S(langStarter, "language") == lang, langStarter)
             let projectFile = switch lang {
-                case "fsharp": "AgentProbe.fsproj"
-                case "vb": "AgentProbe.vbproj"
-                default: "AgentProbe.csproj"
+                case "fsharp": "StarterSample.fsproj"
+                case "vb": "StarterSample.vbproj"
+                default: "StarterSample.csproj"
             }
             BuildStarterLanguage(output, lang, projectFile, lang == "powershell", langStarter)
         }
@@ -653,7 +653,7 @@ shared class Verify {
             RedirectStandardError = true,
             UseShellExecute = false
         }
-        start.ArgumentList.Add(Path.Combine(app, "bin/Release/net10.0/AgentProbe.dll"))
+        start.ArgumentList.Add(Path.Combine(app, "bin/Release/net10.0/StarterSample.dll"))
         start.Environment["GOO_DEVTOOLS"] = "1"
         start.Environment["GOO_DEVTOOLS_INPUT"] = if enabled {
             "1"

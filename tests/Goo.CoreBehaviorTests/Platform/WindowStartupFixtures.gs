@@ -184,7 +184,7 @@ public class WindowStartupFixtures {
         SynchronizationContext.SetSynchronizationContext(nil)
         try {
             let owner = WindowAsyncCell()
-            let host = EmbeddedSmokeHost()
+            let host = EmbeddedTestHost()
             host.Resize(100, 100, 100, 100)
             let window = Window{Root: owner, CloseDrainMs: 10000.0}.Attach(host)
             host.RenderFrame(TimeSpan.Zero)
@@ -210,7 +210,7 @@ public class WindowStartupFixtures {
         SynchronizationContext.SetSynchronizationContext(nil)
         try {
             let owner = WindowAsyncCell()
-            let host = EmbeddedSmokeHost()
+            let host = EmbeddedTestHost()
             host.Resize(100, 100, 100, 100)
             let window = Window{Root: owner}.Attach(host)
             host.RenderFrame(TimeSpan.Zero)
@@ -809,14 +809,14 @@ public class WindowStartupFixtures {
 
     private func check_EmbeddedHostPreferencesAndLayoutTransitionsContract() bool {
         {
-            using let preFrame = EmbeddedSmokeHost()
+            using let preFrame = EmbeddedTestHost()
             let preWindow = Window{Root: EmbeddedFixturePreferenceCell()}
             preWindow.Attach(preFrame)
             preFrame.Dispose()
             preFrame.Dispose()
         }
         {
-            using let host = EmbeddedSmokeHost()
+            using let host = EmbeddedTestHost()
             let root = EmbeddedFixtureLayoutTransitionCell()
             let window = Window{Root: root}
             host.Resize(400, 200, 400, 200)
@@ -835,7 +835,7 @@ public class WindowStartupFixtures {
                 }
             }
         }
-        using let host = EmbeddedSmokeHost()
+        using let host = EmbeddedTestHost()
         let root = EmbeddedFixturePreferenceCell()
         let window = Window{Root: root}
         host.Resize(640, 200, 1280, 400)

@@ -70,7 +70,7 @@ internal class ThrowingQueueWakeHost : VulkanSurfaceHost {
     public func Wake() {
         if Interlocked.Exchange(ref throwNext, 0) != 0 {
             Interlocked.Increment(ref throws)
-            throw InvalidOperationException("queue wake failure probe")
+            throw InvalidOperationException("queue wake failure test")
         }
         Interlocked.Increment(ref wakes)
     }

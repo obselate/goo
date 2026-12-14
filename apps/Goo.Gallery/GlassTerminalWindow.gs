@@ -14,7 +14,6 @@ public class GlassTerminalCell : Cell {
     private var tintStrength float32 = 0.58F
     private var noiseStrength float32 = 0.05F
     private var borderGlow float32 = 0.34F
-    private var testActionCount int32 = 0
     private var lastAction string = "Window initialized"
 
     public init(effect Shader) {
@@ -45,7 +44,7 @@ public class GlassTerminalCell : Cell {
             return Vector3(0.095F, 0.035F, 0.125F) // Amethyst Night
 
         } else {
-            return Vector3(0.012F, 0.015F, 0.020F) // Pure Smoke
+            return Vector3(0.012F, 0.015F, 0.020F) // Graphite
 
         }
     }
@@ -69,7 +68,7 @@ public class GlassTerminalCell : Cell {
         if tintIndex == 5 {
             return "Amethyst"
         }
-        return "Smoke"
+        return "Graphite"
     }
 
     private func syncShader() {
@@ -82,7 +81,6 @@ public class GlassTerminalCell : Cell {
     private func setCornerRadius(radius float32, label string) {
         cornerRadius = radius
         lastAction = "Border radius set to " + label
-        testActionCount++
         syncShader()
         Rebuild()
     }
@@ -90,7 +88,6 @@ public class GlassTerminalCell : Cell {
     private func setOpacity(value float32, label string) {
         opacity = value
         lastAction = "Window opacity set to " + label
-        testActionCount++
         syncShader()
         Rebuild()
     }
@@ -98,7 +95,6 @@ public class GlassTerminalCell : Cell {
     private func setTint(index int32) {
         tintIndex = index
         lastAction = "Tint color set to " + currentTintName()
-        testActionCount++
         syncShader()
         Rebuild()
     }
@@ -551,7 +547,7 @@ public class GlassTerminalCell : Cell {
                     }
                 ),
                 dockButton(
-                    "Smoke",
+                    "Graphite",
                     tintIndex == 6,
                     btnRadius,
                     func () {
@@ -613,41 +609,12 @@ public class GlassTerminalCell : Cell {
             },
         }
     }
-
-    internal func SetSquareBorder() {
-        setCornerRadius(0.0F, "Square (0px)")
-    }
-
-    internal func SetRoundedBorder(radius float32 = 12.0F) {
-        setCornerRadius(radius, radius.ToString("F0") + "px")
-    }
-
-    internal func SetTestOpacity(value float32) {
-        setOpacity(value, (value * 100.0F).ToString("F0") + "%")
-    }
-
-    internal func SetTestTint(index int32) {
-        setTint(index)
-    }
-
-    internal prop CornerRadius float32 {
-        get -> cornerRadius
-    }
-    internal prop Opacity float32 {
-        get -> opacity
-    }
-    internal prop TintIndex int32 {
-        get -> tintIndex
-    }
-    internal prop Effect Shader {
-        get -> effect
-    }
 }
 
 public class GlassTerminalWindow {
     shared {
         public func CreateWindow() Window {
-            let effect = Shader("Shaders/terminal_glass.slang"){ .BackdropOutset: 24.0 }
+            let effect = Shader("Shaders/terminal_glass.slang"){.BackdropOutset: 24.0}
             effect.Playing = false
 
             let cell = GlassTerminalCell(effect)
@@ -669,38 +636,6 @@ public class GlassTerminalWindow {
             let window = CreateWindow()
             window.Open()
             Application.Run(window)
-        }
-
-        public func VerifyGlassPipeline() {
-            let window = CreateWindow()
-            guard let cell = window.Root as GlassTerminalCell? else {
-                throw InvalidOperationException("Root cell is not GlassTerminalCell")
-            }
-            window.Open()
-            cell.SetSquareBorder()
-            if cell.CornerRadius != 0.0F {
-                throw InvalidOperationException("Failed to set square border")
-            }
-            cell.SetRoundedBorder(12.0F)
-            if cell.CornerRadius != 12.0F {
-                throw InvalidOperationException("Failed to set rounded border")
-            }
-            cell.SetTestOpacity(0.70F)
-            if MathF.Abs(cell.Opacity - 0.70F) > 0.01F {
-                throw InvalidOperationException("Failed to set opacity")
-            }
-            cell.SetTestTint(2)
-            if cell.TintIndex != 2 {
-                throw InvalidOperationException("Failed to set tint")
-            }
-            var ticks = 0
-            window.Every(TimeSpan.FromMilliseconds(1.0), () -> {
-                ticks++
-                if ticks >= 2 { window.RequestClose() }
-            })
-            Application.Run(window)
-            CloseCleanly(window)
-            Console.WriteLine("glass-pipeline-verified: square=ok rounded=ok opacity=ok tint=ok chrome=ok")
         }
     }
 }

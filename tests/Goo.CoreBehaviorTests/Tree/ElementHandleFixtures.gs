@@ -1359,9 +1359,9 @@ public class ElementHandleFixtures {
             rejected = true
         }
         ElementHandleFailureCell.Target = nil
-        let probe = ElementHandle{}
-        let node = Reconciler{Res: Resolver{}}.Mount(Container{Handle: probe, Focusable: true})
-        let leaked = probe.Focus()
+        let handle = ElementHandle{}
+        let node = Reconciler{Res: Resolver{}}.Mount(Container{Handle: handle, Focusable: true})
+        let leaked = handle.Focus()
         NodeLifecycle.DisposeTree(node)
         return rejected && !leaked
     }

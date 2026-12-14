@@ -882,7 +882,7 @@ internal partial class TextShaping {
                 return nil
             }
             let lang = language ?? ""
-            let probeKey = RunShapeCacheKey{
+            let lookupKey = RunShapeCacheKey{
                 FaceId: lease.FaceId,
                 Direction: direction,
                 Script: script,
@@ -892,7 +892,7 @@ internal partial class TextShaping {
                 Length: itemLength,
             }
             lock (runCacheLock) {
-                if runCacheMap.TryGetValue(probeKey, out var existing) {
+                if runCacheMap.TryGetValue(lookupKey, out var existing) {
                     MoveRunCacheNodeToHead(existing)
                     runCacheHits++
                     return existing.Entry

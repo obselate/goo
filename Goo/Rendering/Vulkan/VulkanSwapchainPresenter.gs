@@ -93,7 +93,7 @@ internal unsafe class VulkanSwapchainPresenter {
         let hwnd = host.WindowsPresentationHandle
         StartupTask = Task.Run[VulkanSwapchainCreationResult](() -> {
           try {
-            if let probe = VulkanWindowTarget.SecondaryStartupForTest { probe() }
+            if let hook = VulkanWindowTarget.SecondaryStartupForTest { hook() }
             return CreateGeneration(
               device,
               dispatch,
@@ -456,8 +456,8 @@ internal unsafe class VulkanSwapchainPresenter {
         if result != VkConstants.VK_SUCCESS {
           throw InvalidOperationException("Vulkan surface capabilities query failed: " + result.ToString())
         }
-        if let probe = VulkanWindowTarget.CompositeAlphaForTest {
-          capabilities.supportedCompositeAlpha = probe(capabilities.supportedCompositeAlpha)
+        if let hook = VulkanWindowTarget.CompositeAlphaForTest {
+          capabilities.supportedCompositeAlpha = hook(capabilities.supportedCompositeAlpha)
         }
         return capabilities
       }

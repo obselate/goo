@@ -16,9 +16,9 @@ class ImagePublicationTests {
         let window = Window{Root: root, Size: LayoutSize(100, 100)}
         try {
             window.UpdateTree()
-            using let probe = source.Acquire()
+            using let lease = source.Acquire()
             using let ready = ManualResetEventSlim()
-            using let registration = probe.OnCompleted(() -> ready.Set())
+            using let registration = lease.OnCompleted(() -> ready.Set())
             Assert.Equal(Color.Rgb(255, 0, 0), window.Tree!!.Children[0].Children[0].BackgroundColor)
             if failed { completion.SetException(InvalidOperationException("load failed")) }
             else { completion.SetResult(ImageSource(1, 1, []uint8{0, 0, 255, 255})) }
@@ -76,9 +76,9 @@ class ImagePublicationTests {
         let window = Window{Root: root, Size: LayoutSize(200, 200)}
         try {
             window.UpdateTree()
-            using let probe = source.Acquire()
+            using let lease = source.Acquire()
             using let ready = ManualResetEventSlim()
-            using let registration = probe.OnCompleted(() -> ready.Set())
+            using let registration = lease.OnCompleted(() -> ready.Set())
             completion.SetResult(ImageSource(80, 40, [12800]uint8))
             Assert.True(ready.Wait(5000))
             window.drainPostedActions()

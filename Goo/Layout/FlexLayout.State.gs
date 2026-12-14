@@ -176,15 +176,15 @@ internal struct LayoutResult {
     }
 }
 
-internal struct FlexProbe {
+internal struct FlexCachedMeasure {
     internal var Key FlexKey
     internal var Size FlexSize
 }
 
 internal struct FlexCache {
     internal var Committed FlexKey
-    internal var ProbeEpoch uint64
-    internal var ProbeSlot int32
+    internal var MeasureEpoch uint64
+    internal var MeasureSlot int32
     private var flags uint8
 
     internal prop HasCommitted bool {
@@ -192,7 +192,7 @@ internal struct FlexCache {
         set -> flags = value ? flags | uint8(1) : flags & ~uint8(1)
     }
 
-    internal prop HasProbes bool { get -> ProbeSlot != 0 }
+    internal prop HasMeasures bool { get -> MeasureSlot != 0 }
 
     internal prop OwnerIndependent uint8 {
         get -> (flags >> 1) & uint8(3)
@@ -200,34 +200,34 @@ internal struct FlexCache {
     }
 
     internal func Clear() {
-        ProbeSlot = 0
-        ProbeEpoch = 0uL
+        MeasureSlot = 0
+        MeasureEpoch = 0uL
         flags = uint8(0)
     }
 }
 
-internal struct FlexProbeBucket {
+internal struct FlexMeasureBucket {
     internal var Epoch uint64
     internal var EngineId uint32
     internal var Count uint8
     internal var Next uint8
-    internal var P0 FlexProbe
-    internal var P1 FlexProbe
-    internal var P2 FlexProbe
-    internal var P3 FlexProbe
+    internal var P0 FlexCachedMeasure
+    internal var P1 FlexCachedMeasure
+    internal var P2 FlexCachedMeasure
+    internal var P3 FlexCachedMeasure
 }
 
-internal sealed class FlexProbeStore {
+internal sealed class FlexMeasureCache {
     shared {
         private const InitialCapacity int32 = 256
         private const MaxCapacity int32 = 16384
     }
 
-    private var buckets []FlexProbeBucket = [InitialCapacity]FlexProbeBucket
+    private var buckets []FlexMeasureBucket = [InitialCapacity]FlexMeasureBucket
     private var nextSlot int32
     private var nextEpoch uint64 = 1uL
 
-    private func TryMatch(in bucket FlexProbeBucket, engineId uint32, epoch uint64, in key FlexKey, out size FlexSize) bool {
+    private func TryMatch(in bucket FlexMeasureBucket, engineId uint32, epoch uint64, in key FlexKey, out size FlexSize) bool {
         if bucket.Epoch != epoch || bucket.EngineId != engineId {
             size = FlexSize{}
             return false
@@ -253,7 +253,7 @@ internal sealed class FlexProbeStore {
         return false
     }
 
-    private func AppendProbe(ref bucket FlexProbeBucket, value FlexProbe) {
+    private func AppendMeasure(ref bucket FlexMeasureBucket, value FlexCachedMeasure) {
         let next = int32(bucket.Next)
         switch next {
             case 0 { bucket.P0 = value }
@@ -268,26 +268,26 @@ internal sealed class FlexProbeStore {
     }
 
     internal func TryMeasure(node Node, engineId uint32, in key FlexKey, out size FlexSize) bool {
-        let slot = node.FlexMeasures.ProbeSlot
+        let slot = node.FlexMeasures.MeasureSlot
         if slot <= 0 || slot > buckets.Length {
             size = FlexSize{}
             return false
         }
-        return TryMatch(in buckets[slot - 1], engineId, node.FlexMeasures.ProbeEpoch, in key, out size)
+        return TryMatch(in buckets[slot - 1], engineId, node.FlexMeasures.MeasureEpoch, in key, out size)
     }
 
     internal func Store(node Node, engineId uint32, in key FlexKey, size FlexSize) {
-        let value = FlexProbe{Key: key, Size: size}
-        let slot = node.FlexMeasures.ProbeSlot
+        let value = FlexCachedMeasure{Key: key, Size: size}
+        let slot = node.FlexMeasures.MeasureSlot
         if slot > 0 && slot <= buckets.Length {
             let index = slot - 1
-            if buckets[index].Epoch == node.FlexMeasures.ProbeEpoch && buckets[index].EngineId == engineId {
-                AppendProbe(ref buckets[index], value)
+            if buckets[index].Epoch == node.FlexMeasures.MeasureEpoch && buckets[index].EngineId == engineId {
+                AppendMeasure(ref buckets[index], value)
                 return
             }
         }
         if nextSlot >= buckets.Length && buckets.Length < MaxCapacity {
-            let next = [buckets.Length * 2]FlexProbeBucket
+            let next = [buckets.Length * 2]FlexMeasureBucket
             Array.Copy(buckets, next, buckets.Length)
             buckets = next
         }
@@ -300,22 +300,22 @@ internal sealed class FlexProbeStore {
         let epoch = nextEpoch
         nextEpoch++
         if nextEpoch == 0uL { nextEpoch = 1uL }
-        buckets[index] = FlexProbeBucket{
+        buckets[index] = FlexMeasureBucket{
             EngineId: engineId,
             Epoch: epoch,
             Count: uint8(1),
             Next: uint8(1),
             P0: value
         }
-        node.FlexMeasures.ProbeSlot = index + 1
-        node.FlexMeasures.ProbeEpoch = epoch
+        node.FlexMeasures.MeasureSlot = index + 1
+        node.FlexMeasures.MeasureEpoch = epoch
     }
 
     internal func Count(node Node, engineId uint32) int32 {
-        let slot = node.FlexMeasures.ProbeSlot
+        let slot = node.FlexMeasures.MeasureSlot
         if slot <= 0 || slot > buckets.Length { return 0 }
         let index = slot - 1
-        if buckets[index].Epoch != node.FlexMeasures.ProbeEpoch || buckets[index].EngineId != engineId {
+        if buckets[index].Epoch != node.FlexMeasures.MeasureEpoch || buckets[index].EngineId != engineId {
             return 0
         }
         return int32(buckets[index].Count)
@@ -381,6 +381,6 @@ internal sealed class FlexThreadState {
         }
     }
 
-    internal let Probes FlexProbeStore = FlexProbeStore()
+    internal let Measures FlexMeasureCache = FlexMeasureCache()
     internal let Arena FlexScratchArena = FlexScratchArena()
 }

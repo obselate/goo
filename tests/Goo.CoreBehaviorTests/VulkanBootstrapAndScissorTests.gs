@@ -935,7 +935,7 @@ unsafe class VulkanBootstrapAndScissorTests {
                 let _ = runtime.Runtime.EnqueueGraphicsSubmission(
                     mailbox,
                     (serial uint64) -> {
-                        throw InvalidOperationException("timeline validation probe")
+                        throw InvalidOperationException("timeline validation test")
                     }
                 )
             } catch (InvalidOperationException) {

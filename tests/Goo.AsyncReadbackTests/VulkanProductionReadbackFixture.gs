@@ -1,0 +1,293 @@
+package Goo
+
+import System
+
+internal unsafe sealed class VulkanProductionReadbackCapture : IDisposable {
+  private let request VulkanAsyncReadback
+  private let defaultRegion VulkanReadbackRegion
+  private var lastRequestAllocatedBytes uint64
+  private var lastSubmissionSerial uint64
+  private var disposed bool
+
+  internal init(nativeRequest VulkanAsyncReadback, region VulkanReadbackRegion) {
+    request = nativeRequest
+    defaultRegion = region
+  }
+
+  internal prop SubmissionSerial uint64{ get -> lastSubmissionSerial }
+  internal prop LastRequestAllocatedBytes uint64{ get -> lastRequestAllocatedBytes }
+
+  internal func Request(frame SceneFrame, clearColor VkClearColorValue,
+    textScaleX float32 = 1.0F, textScaleY float32 = 1.0F) VkResult ->
+  Request(frame, clearColor, defaultRegion, textScaleX, textScaleY)
+
+  internal func Request(frame SceneFrame, clearColor VkClearColorValue,
+    region VulkanReadbackRegion, textScaleX float32,
+    textScaleY float32) VkResult{
+      EnsureOpen()
+      if request.State != VulkanReadbackState.Idle {
+        throw InvalidOperationException("Vulkan production readback capture is busy")
+      }
+      let allocatedBefore = GC.GetAllocatedBytesForCurrentThread()
+      try {
+        let result = request.Request(frame, clearColor, region,
+          textScaleX, textScaleY)
+        lastSubmissionSerial = request.SubmissionSerial
+        if result == VkConstants.VK_ERROR_DEVICE_LOST {
+          request.AbandonAfterDeviceLoss()
+        }
+        return result
+      } finally {
+        let allocatedAfter = GC.GetAllocatedBytesForCurrentThread()
+        lastRequestAllocatedBytes = uint64(allocatedAfter - allocatedBefore)
+      }
+    }
+
+  internal func Poll() VkResult {
+    EnsureOpen()
+    return request.PollCompletion()
+  }
+
+  internal func Take() VulkanReadbackResult? {
+    EnsureOpen()
+    guard let result = request.Result else {
+      return nil
+    }
+    request.Reset()
+    return result
+  }
+
+  public func Dispose() {
+    if disposed {
+      return
+    }
+    if request.TargetPending {
+      request.DrainAndDispose()
+    } else {
+      request.Dispose()
+    }
+    disposed = true
+  }
+
+  private func EnsureOpen() {
+    if disposed {
+      throw ObjectDisposedException("VulkanProductionReadbackCapture")
+    }
+  }
+}
+
+internal partial class VulkanWindowTarget {
+  internal prop ImageResourcesForTest VulkanImageResources? { get -> imageResources }
+  internal prop ImageIdentityRegistryForTest VulkanImageIdentityRegistry? { get -> runtime?.Runtime.ImageIdentityRegistry }
+  internal prop TextAtlasesForTest VulkanTextAtlasSet? { get -> textAtlas }
+  internal prop MemoryAllocatorForTest VulkanMemoryAllocator? { get -> memoryAllocator }
+  internal prop ResourceGenerationForTest uint64{ get -> runtime?.Runtime.Generation ?? 0uL }
+  internal prop NextUploadBatchForTest VulkanUploadBatch? {
+    get {
+      if frameBegun || queueStage != QueueStageIdle || runtime?.Runtime.QueueWorker.HasOutstandingWork == true {
+        return frameSlots.Slot((activeFrameSlotIndex + 1u) % 2u)?.UploadBatch
+      }
+      return (activeFrameSlot ?? frameSlots.Current)?.UploadBatch
+    }
+  }
+
+  internal func CompletedSubmissionSerialForTest() uint64 ->
+  CompletedGlobalSubmissionSerial()
+
+  internal func AcceptedSubmissionSerialForTest() uint64 {
+    let first = frameSlots.Slot(0u)?.GlobalSubmissionSerial ?? 0uL
+    let second = frameSlots.Slot(1u)?.GlobalSubmissionSerial ?? 0uL
+    return if first > second { first } else { second }
+  }
+
+  internal func OpenProductionReadbackForTest(region VulkanReadbackRegion) VulkanProductionReadbackCapture{
+    PollQueueCompletion()
+    if disposed || frameFailed {
+      throw InvalidOperationException("Vulkan production readback target is unavailable")
+    }
+    if frameBegun || queueStage != QueueStageIdle {
+      throw InvalidOperationException("Vulkan production readback requires an idle window target")
+    }
+    if let activeRequest = readbackRequest {
+      if activeRequest.State == VulkanReadbackState.Pending
+        || activeRequest.State == VulkanReadbackState.Complete{
+          throw InvalidOperationException("Vulkan window readback is busy")
+        }
+    }
+    guard let activeRuntime = runtime else {
+      throw InvalidOperationException("Vulkan shared runtime is unavailable")
+    }
+    if activeRuntime.Runtime.DeviceLost || activeRuntime.Runtime.Terminal {
+      throw InvalidOperationException("Vulkan shared runtime is unavailable")
+    }
+    guard let currentGeneration = generation else {
+      throw InvalidOperationException("Vulkan swapchain generation is unavailable")
+    }
+    let plan = VulkanReadbackPlan.Create(region, currentGeneration.Extent)
+    if plan.ResourceByteSize > ReadbackBudgetBytes {
+      throw InvalidOperationException("Vulkan production readback exceeds the byte budget")
+    }
+    if !ReadbackFormatSupported(VkConstants.VK_FORMAT_R8G8B8A8_UNORM) {
+      throw NotSupportedException("Vulkan production readback format is unavailable")
+    }
+    if memoryAllocator == nil || imageResources == nil {
+      throw InvalidOperationException("Vulkan production readback resources are unavailable")
+    }
+    guard let readbackLease = VulkanSharedRuntime.TryAcquire() else {
+      throw InvalidOperationException("Vulkan shared runtime lease is unavailable")
+    }
+    var createdTarget VulkanOffscreenTarget? = nil
+    var request VulkanAsyncReadback? = nil
+    try {
+      createdTarget = VulkanOffscreenTarget(
+        currentGeneration.Extent,
+        plan.ByteSize,
+        VkConstants.VK_FORMAT_R8G8B8A8_UNORM,
+        textAtlas,
+        objectAccounting,
+        diagnostics,
+        timestampState,
+        activeRuntime.Runtime.QueueWorker.CreateMailbox(nil),
+        readbackLease)
+      request = VulkanAsyncReadback(createdTarget, readbackLease,
+        activeRuntime.Runtime.Generation)
+    } catch (error Exception) {
+      if let activeTarget = createdTarget { try { activeTarget.Dispose() } catch (cleanup Exception) { } }
+      try { readbackLease.Release() } catch (cleanup Exception) { }
+      throw error
+    }
+    try {
+      return VulkanProductionReadbackCapture(request, region)
+    } catch (error Exception) {
+      try { request.Dispose() } catch (cleanup Exception) { }
+      throw error
+    }
+  }
+}
+
+internal unsafe partial class VulkanImageResources {
+  internal prop LogicalCapacityForTest int32{ get -> logicalRecords.Length }
+
+  internal func CreateTinyForTest() VulkanImageResources ->
+  VulkanImageResources(device, dispatch, allocator, 1, 1, 16uL, 16uL, 1, nil, generation, objectAccounting)
+
+  internal func CopyLogicalResourcesForTest(destination []VulkanLogicalResource) int32 {
+    EnsureOpen()
+    if destination.Length < logicalStats.LogicalCount {
+      throw ArgumentException("Logical resource destination is too small", "destination")
+    }
+    var output int32 = 0
+    for index in 0 ... logicalRecords.Length {
+      let logical = logicalRecords[index]
+      if logical.Id.IsValid
+        && (logical.PhysicalSlot < 0 || !entries[logical.PhysicalSlot].GpuPublished) {
+          destination[output] = VulkanLogicalResource{
+            Id: logical.Id,
+            Source: VulkanResourceSource{
+              ProviderId: logical.ProviderId,
+              SourceId: logical.SourceId,
+              Version: logical.Id.Version,
+              Bytes: logical.Bytes,
+            },
+            Bytes: logical.Bytes,
+            Cacheable: logical.Cacheable,
+          }
+          output++
+        }
+    }
+    return output
+  }
+
+  internal func CollectAfterDescriptorRetryForTest(
+    id ResourceId,
+    completedFence uint64) int32{
+      let index = FindExactIndex(id)
+      if index < 0 {
+        throw InvalidOperationException("Vulkan image check resource is unavailable")
+      }
+      EnsureFreeDescriptorSlots(2)
+      let slot = freeDescriptorSlots[freeDescriptorCount - 2]
+      let descriptor = descriptorSets[slot]
+      if descriptor == VkDescriptorSet.Null {
+        throw InvalidOperationException("Vulkan image check descriptor is unavailable")
+      }
+      let before = Stats
+      var rejected bool
+      descriptorSets[slot] = VkDescriptorSet.Null
+      try {
+        Collect(completedFence)
+      } catch (error InvalidOperationException) {
+        if error.Message != "Vulkan image descriptor capacity reached" {
+          throw error
+        }
+        rejected = true
+      } finally {
+        descriptorSets[slot] = descriptor
+      }
+      let after = Stats
+      var expected = before
+      expected.HighestCompletedFence = after.HighestCompletedFence
+      if !rejected || !expected.Equals(after) {
+        throw InvalidOperationException("Vulkan production descriptor failure changed image state")
+      }
+      return Collect(completedFence)
+    }
+}
+
+internal unsafe sealed partial class VulkanTextScene {
+  internal prop CachedGlyphCountForTest int32 { get -> cachedGlyphCount }
+}
+
+internal class VulkanProductionReadbackFixture {
+  shared {
+    internal func Open(window Window, width uint32, height uint32) VulkanProductionReadbackCapture{
+      if width == 0u || height == 0u {
+        throw ArgumentOutOfRangeException("width")
+      }
+      guard let target = WindowReadbackTestFixture.CaptureTarget(window) else {
+        throw InvalidOperationException("Vulkan window target is unavailable")
+      }
+      return target.OpenProductionReadbackForTest(VulkanReadbackRegion{
+        X: 0u,
+        Y: 0u,
+        Width: width,
+        Height: height,
+      })
+    }
+
+    internal func PollQueueCompletion(window Window) bool ->
+    window.PollQueueCompletionForTest()
+
+    internal func ImageResources(window Window) VulkanImageResources ? ->
+    WindowReadbackTestFixture.CaptureTarget(window)?.ImageResourcesForTest
+
+    internal func TextAtlases(window Window) VulkanTextAtlasSet ? ->
+    WindowReadbackTestFixture.CaptureTarget(window)?.TextAtlasesForTest
+
+    internal func MemoryAllocator(window Window) VulkanMemoryAllocator ? ->
+    WindowReadbackTestFixture.CaptureTarget(window)?.MemoryAllocatorForTest
+
+    internal func ResourceGeneration(window Window) uint64 ->
+    WindowReadbackTestFixture.CaptureTarget(window)?.ResourceGenerationForTest ?? 0uL
+
+    internal func NextUploadBatch(window Window) VulkanUploadBatch? ->
+    WindowReadbackTestFixture.CaptureTarget(window)?.NextUploadBatchForTest
+
+    internal func ImageIdentityRegistry(window Window) VulkanImageIdentityRegistry? ->
+    WindowReadbackTestFixture.CaptureTarget(window)?.ImageIdentityRegistryForTest
+
+    internal func CompletedSubmissionSerial(window Window) uint64 {
+      guard let target = WindowReadbackTestFixture.CaptureTarget(window) else {
+        return 0uL
+      }
+      return target.CompletedSubmissionSerialForTest()
+    }
+
+    internal func AcceptedSubmissionSerial(window Window) uint64 {
+      guard let target = WindowReadbackTestFixture.CaptureTarget(window) else {
+        return 0uL
+      }
+      return target.AcceptedSubmissionSerialForTest()
+    }
+  }
+}

@@ -77,19 +77,19 @@ done
 timeout 180 "$adb" -P 5038 -s emulator-5560 shell am wait-for-broadcast-idle --flush-broadcast-loopers
 "$adb" -P 5038 -s emulator-5560 install --no-incremental -r "$apk"
 timeout 180 "$adb" -P 5038 -s emulator-5560 shell am instrument -w -r \
-  org.goo.androidsmoke/org.goo.androidsmoke.AccessibilityChecks | tee "$work/logs/instrumentation.txt"
+  org.goo.androidtests/org.goo.androidtests.AccessibilityChecks | tee "$work/logs/instrumentation.txt"
 grep -q 'GOO_ACCESSIBILITY_PASS' "$work/logs/instrumentation.txt"
 grep -q 'INSTRUMENTATION_CODE: -1' "$work/logs/instrumentation.txt"
 ! grep -q 'GOO_ACCESSIBILITY_FAIL\|INSTRUMENTATION_FAILED\|INSTRUMENTATION_ABORTED' "$work/logs/instrumentation.txt"
-"$adb" -P 5038 -s emulator-5560 shell pm clear org.goo.androidsmoke
+"$adb" -P 5038 -s emulator-5560 shell pm clear org.goo.androidtests
 timeout 180 "$adb" -P 5038 -s emulator-5560 shell am instrument -w -r \
-  org.goo.androidsmoke/org.goo.androidsmoke.NotificationChecks | tee "$work/logs/notifications.txt"
+  org.goo.androidtests/org.goo.androidtests.NotificationChecks | tee "$work/logs/notifications.txt"
 grep -q 'GOO_NOTIFICATIONS_PASS' "$work/logs/notifications.txt"
 grep -q 'INSTRUMENTATION_CODE: -1' "$work/logs/notifications.txt"
 ! grep -q 'GOO_NOTIFICATIONS_FAIL\|INSTRUMENTATION_FAILED\|INSTRUMENTATION_ABORTED' "$work/logs/notifications.txt"
 "$adb" -P 5038 -s emulator-5560 shell input keyevent HOME
-"$adb" -P 5038 -s emulator-5560 shell am kill org.goo.androidsmoke
-! "$adb" -P 5038 -s emulator-5560 shell pidof org.goo.androidsmoke
+"$adb" -P 5038 -s emulator-5560 shell am kill org.goo.androidtests
+! "$adb" -P 5038 -s emulator-5560 shell pidof org.goo.androidtests
 "$adb" -P 5038 -s emulator-5560 logcat -c
 "$adb" -P 5038 -s emulator-5560 shell cmd statusbar expand-notifications
 python3 - "$adb" "$work/logs/notifications.xml" > "$work/logs/notification-tap.txt" <<'PY'

@@ -3,12 +3,12 @@ package Goo
 import System
 
 internal partial class VulkanSceneCompiler {
-  private const MaxCornerProbeNodes int32 = 2048
-  private const MaxOpacityProbeNodes int32 = 32
+  private const MaxCornerCheckNodes int32 = 2048
+  private const MaxOpacityCheckNodes int32 = 32
   private const TextEffectCornerInflate float32 = 8.0F
   private const CornerSafeRadiusInset float32 = 0.5F
 
-  private let opacityProbeBounds []ConservativeBounds = [8]ConservativeBounds
+  private let opacityCheckBounds []ConservativeBounds = [8]ConservativeBounds
 
   private func OwnBoxPaintLayerCount(node Node) int32 {
     var layers int32 = 0
@@ -73,7 +73,7 @@ internal partial class VulkanSceneCompiler {
     return layers
   }
 
-  private func TransformProbeBounds(expanded ConservativeBounds, childTransform PrimitiveTransform) ConservativeBounds {
+  private func TransformCheckBounds(expanded ConservativeBounds, childTransform PrimitiveTransform) ConservativeBounds {
     if expanded.IsEmpty {
       return ConservativeBounds{}
     }
@@ -144,7 +144,7 @@ internal partial class VulkanSceneCompiler {
         let tlR = leftW > 0.0F ? Radius(node.BorderTopLeftRadius, node.BorderRadius, rect) : 0.0F
         let trR = rightW > 0.0F ? Radius(node.BorderTopRightRadius, node.BorderRadius, rect) : 0.0F
         let topH = MathF.Max(topW, MathF.Max(tlR, trR))
-        let strip = TransformProbeBounds(
+        let strip = TransformCheckBounds(
           ConservativeBounds{ X: rect.X, Y: rect.Y, Width: rect.Width, Height: topH },
           childTransform)
         if OverlapsRoundedCorner(strip, clipBox, radius, isLeft, isTop) { return true }
@@ -153,7 +153,7 @@ internal partial class VulkanSceneCompiler {
         let blR = leftW > 0.0F ? Radius(node.BorderBottomLeftRadius, node.BorderRadius, rect) : 0.0F
         let brR = rightW > 0.0F ? Radius(node.BorderBottomRightRadius, node.BorderRadius, rect) : 0.0F
         let bottomH = MathF.Max(bottomW, MathF.Max(blR, brR))
-        let strip = TransformProbeBounds(
+        let strip = TransformCheckBounds(
           ConservativeBounds{ X: rect.X, Y: rect.Bottom - bottomH, Width: rect.Width, Height: bottomH },
           childTransform)
         if OverlapsRoundedCorner(strip, clipBox, radius, isLeft, isTop) { return true }
@@ -162,7 +162,7 @@ internal partial class VulkanSceneCompiler {
         let tlR = topW > 0.0F ? Radius(node.BorderTopLeftRadius, node.BorderRadius, rect) : 0.0F
         let blR = bottomW > 0.0F ? Radius(node.BorderBottomLeftRadius, node.BorderRadius, rect) : 0.0F
         let leftSpan = MathF.Max(leftW, MathF.Max(tlR, blR))
-        let strip = TransformProbeBounds(
+        let strip = TransformCheckBounds(
           ConservativeBounds{ X: rect.X, Y: rect.Y, Width: leftSpan, Height: rect.Height },
           childTransform)
         if OverlapsRoundedCorner(strip, clipBox, radius, isLeft, isTop) { return true }
@@ -171,7 +171,7 @@ internal partial class VulkanSceneCompiler {
         let trR = topW > 0.0F ? Radius(node.BorderTopRightRadius, node.BorderRadius, rect) : 0.0F
         let brR = bottomW > 0.0F ? Radius(node.BorderBottomRightRadius, node.BorderRadius, rect) : 0.0F
         let rightSpan = MathF.Max(rightW, MathF.Max(trR, brR))
-        let strip = TransformProbeBounds(
+        let strip = TransformCheckBounds(
           ConservativeBounds{ X: rect.Right - rightSpan, Y: rect.Y, Width: rightSpan, Height: rect.Height },
           childTransform)
         if OverlapsRoundedCorner(strip, clipBox, radius, isLeft, isTop) { return true }
@@ -192,7 +192,7 @@ internal partial class VulkanSceneCompiler {
     return result
   }
 
-  private func ExpandedProbeBounds(node Node, bounds ConservativeBounds) ConservativeBounds {
+  private func ExpandedCheckBounds(node Node, bounds ConservativeBounds) ConservativeBounds {
     var result = ExpandedPaintBounds(node, bounds)
     if node.BackdropBlur > 0.0F {
       result = unionVulkanSceneBounds(result, bounds.Inflate(node.BackdropBlur * 3.0F))
@@ -346,12 +346,12 @@ internal partial class VulkanSceneCompiler {
         for b in 0 ... blocks.Length {
           let blk = blocks[b]
           if blk.W < 0.0F || blk.H < 0.0F { continue }
-          let blkWorld = TransformProbeBounds(ConservativeBounds{ X: blk.X, Y: blk.Y, Width: blk.W, Height: blk.H }, contentTransform)
+          let blkWorld = TransformCheckBounds(ConservativeBounds{ X: blk.X, Y: blk.Y, Width: blk.W, Height: blk.H }, contentTransform)
           if !OverlapsAnyRoundedCorner(blkWorld, clipBox, tl, tr, br, bl) { continue }
           let blockStart = b << 5
           let blockEnd = Math.Min(children.Count, blockStart + 32)
           for index in blockStart ... blockEnd {
-            if ProbeRoundedCorners(children[index], contentTransform, clipBox, tl, tr, br, bl, limit,
+            if CheckRoundedCorners(children[index], contentTransform, clipBox, tl, tr, br, bl, limit,
               ref cTL, ref cTR, ref cBR, ref cBL, ref visited) {
               return true
             }
@@ -359,7 +359,7 @@ internal partial class VulkanSceneCompiler {
         }
       } else {
         for index in 0 ... children.Count {
-          if ProbeRoundedCorners(children[index], contentTransform, clipBox, tl, tr, br, bl, limit,
+          if CheckRoundedCorners(children[index], contentTransform, clipBox, tl, tr, br, bl, limit,
             ref cTL, ref cTR, ref cBR, ref cBL, ref visited) {
             return true
           }
@@ -373,7 +373,7 @@ internal partial class VulkanSceneCompiler {
       && a.X < b.Right && a.Right > b.X
       && a.Y < b.Bottom && a.Bottom > b.Y
 
-  private func ProbeRoundedCorners(
+  private func CheckRoundedCorners(
     node Node,
     relTransform PrimitiveTransform,
     clipBox ConservativeBounds,
@@ -391,7 +391,7 @@ internal partial class VulkanSceneCompiler {
         || node.Visibility == Visibility.Hidden || node.Opacity <= 0.0F {
         return false
       }
-      if visited >= MaxCornerProbeNodes {
+      if visited >= MaxCornerCheckNodes {
         return true
       }
       visited++
@@ -404,7 +404,7 @@ internal partial class VulkanSceneCompiler {
       let expanded = node.Kind == NodeKind.Text
         ? TextOnlyCornerBounds(node, rect)
         : ExpandedPaintBounds(node, rect)
-      let world = TransformProbeBounds(expanded, childTransform)
+      let world = TransformCheckBounds(expanded, childTransform)
       let hitTL = OverlapsRoundedCorner(world, clipBox, tl, true, true)
       let hitTR = OverlapsRoundedCorner(world, clipBox, tr, false, true)
       let hitBR = OverlapsRoundedCorner(world, clipBox, br, false, false)
@@ -418,7 +418,7 @@ internal partial class VulkanSceneCompiler {
           let expandedDiffers = expanded.X != rect.X || expanded.Y != rect.Y
             || expanded.Width != rect.Width || expanded.Height != rect.Height
           let boxWorld = expandedDiffers && node.Kind != NodeKind.Text
-            ? TransformProbeBounds(rect, childTransform) : world
+            ? TransformCheckBounds(rect, childTransform) : world
           if hitTL {
             let inBox = !expandedDiffers || node.Kind == NodeKind.Text
               || OverlapsRoundedCorner(boxWorld, clipBox, tl, true, true)
@@ -457,7 +457,7 @@ internal partial class VulkanSceneCompiler {
         return false
       } else if node.SubtreeCullable && node.SubtreeBounds.W >= 0.0F && node.SubtreeBounds.H >= 0.0F {
         let sub = node.SubtreeBounds
-        let subWorld = TransformProbeBounds(ConservativeBounds{ X: sub.X, Y: sub.Y, Width: sub.W, Height: sub.H }, childTransform)
+        let subWorld = TransformCheckBounds(ConservativeBounds{ X: sub.X, Y: sub.Y, Width: sub.W, Height: sub.H }, childTransform)
         if !OverlapsAnyRoundedCorner(subWorld, clipBox, tl, tr, br, bl) {
           return false
         }
@@ -478,7 +478,7 @@ internal partial class VulkanSceneCompiler {
         contentTransform.TY -= node.ScrollY
       }
       for index in 0 ... children.Count {
-        if ProbeRoundedCorners(children[index], contentTransform, clipBox, tl, tr, br, bl, limit,
+        if CheckRoundedCorners(children[index], contentTransform, clipBox, tl, tr, br, bl, limit,
           ref cTL, ref cTR, ref cBR, ref cBL, ref visited) {
           return true
         }
@@ -505,14 +505,14 @@ internal partial class VulkanSceneCompiler {
       }
       let children = node.Children
       for index in 0 ... children.Count {
-        if ProbeOpacityOverlap(children[index], contentTransform, ref count, ref visited) {
+        if CheckOpacityOverlap(children[index], contentTransform, ref count, ref visited) {
           return true
         }
       }
       return false
     }
 
-  private func ProbeOpacityOverlap(
+  private func CheckOpacityOverlap(
     node Node,
     relTransform PrimitiveTransform,
     ref count int32,
@@ -521,7 +521,7 @@ internal partial class VulkanSceneCompiler {
         || node.Visibility == Visibility.Hidden || node.Opacity <= 0.0F {
         return false
       }
-      if visited >= MaxOpacityProbeNodes {
+      if visited >= MaxOpacityCheckNodes {
         return true
       }
       visited++
@@ -545,10 +545,10 @@ internal partial class VulkanSceneCompiler {
         relTransform
       }
       if layers == 1 {
-        if count >= opacityProbeBounds.Length {
+        if count >= opacityCheckBounds.Length {
           return true
         }
-        let expanded = ExpandedProbeBounds(node, rect)
+        let expanded = ExpandedCheckBounds(node, rect)
         let painted = if expanded.IsEmpty {
           ConservativeBounds{}
         } else if childTransform.A == 1.0F && childTransform.B == 0.0F
@@ -564,11 +564,11 @@ internal partial class VulkanSceneCompiler {
         }
         if !painted.IsEmpty {
           for index in 0 ... count {
-            if BoundsOverlaps(opacityProbeBounds[index], painted) {
+            if BoundsOverlaps(opacityCheckBounds[index], painted) {
               return true
             }
           }
-          opacityProbeBounds[count] = painted
+          opacityCheckBounds[count] = painted
           count++
         }
       }
@@ -582,7 +582,7 @@ internal partial class VulkanSceneCompiler {
         contentTransform.TY -= node.ScrollY
       }
       for index in 0 ... children.Count {
-        if ProbeOpacityOverlap(children[index], contentTransform, ref count, ref visited) {
+        if CheckOpacityOverlap(children[index], contentTransform, ref count, ref visited) {
           return true
         }
       }

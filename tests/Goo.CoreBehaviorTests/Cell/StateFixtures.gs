@@ -66,13 +66,13 @@ public class StateFixtures {
 
     private func check_StateOnlySchedulingAndMountedContract() bool {
         for mode in[]string{"mounted-no-write", "mounted-write"} {
-            StateRigorProbe.Builds = 0
+            StateTestTracker.Builds = 0
             let window = Window{Root: StateRigorFixtureCell(mode), Size: LayoutSize(200, 100)}
             try {
                 window.UpdateTree()
                 window.UpdateTree()
                 let expected = mode == "mounted-write" ? 2 : 1
-                if StateRigorProbe.Builds != expected || window.Tree?.Content != (expected - 1).ToString() {
+                if StateTestTracker.Builds != expected || window.Tree?.Content != (expected - 1).ToString() {
                     return false
                 }
             } finally {
@@ -89,32 +89,32 @@ public class StateFixtures {
     )
 
     private func check_InputChangedTracksOnlyBuildReadsContract() bool {
-        StateRigorProbe.Builds = 0
-        StateRigorProbe.Inputs = 0
+        StateTestTracker.Builds = 0
+        StateTestTracker.Inputs = 0
         let child = StateInputRigorCell()
         let parent = StateInputRigorParent(child)
         let window = Window{Root: parent, Size: LayoutSize(200, 100)}
         try {
             window.UpdateTree()
             window.UpdateTree()
-            if StateRigorProbe.Inputs != 1 || StateRigorProbe.Builds != 1 || window.Tree?.Content != "1:1" {
+            if StateTestTracker.Inputs != 1 || StateTestTracker.Builds != 1 || window.Tree?.Content != "1:1" {
                 return false
             }
             parent.RequestRebuild()
             window.UpdateTree()
-            if StateRigorProbe.Inputs != 1 || StateRigorProbe.Builds != 1 {
+            if StateTestTracker.Inputs != 1 || StateTestTracker.Builds != 1 {
                 return false
             }
             parent.InputValue = 2
             parent.RequestRebuild()
             window.UpdateTree()
             window.UpdateTree()
-            if StateRigorProbe.Inputs != 2 || StateRigorProbe.Builds != 2 || window.Tree?.Content != "2:2" {
+            if StateTestTracker.Inputs != 2 || StateTestTracker.Builds != 2 || window.Tree?.Content != "2:2" {
                 return false
             }
             child.Untracked.Value = 7
             window.UpdateTree()
-            return StateRigorProbe.Inputs == 2 && StateRigorProbe.Builds == 2 && !parent.IsDirty() && !child.IsDirty()
+            return StateTestTracker.Inputs == 2 && StateTestTracker.Builds == 2 && !parent.IsDirty() && !child.IsDirty()
         } finally {
             window.Close()
         }
@@ -313,7 +313,7 @@ public class StateFixtures {
     }
 }
 
-internal class StateRigorProbe {
+internal class StateTestTracker {
     shared {
         internal var Builds int32
         internal var Inputs int32
@@ -346,7 +346,7 @@ internal class StateRigorFixtureCell : Cell {
     }
 
     protected override func Build() Blob {
-        StateRigorProbe.Builds++
+        StateTestTracker.Builds++
         let value = Value.Value
         if mode == "build-write" {
             Value.Value = 1
@@ -368,7 +368,7 @@ internal class StateRigorFixtureCell : Cell {
         if mode == "scrim" {
             return Portal{Scrim: Color.Black, Text("scrim")}
         }
-        return Text(mode == "context" ? StateRigorProbe.Context.Read().ToString() : value.ToString())
+        return Text(mode == "context" ? StateTestTracker.Context.Read().ToString() : value.ToString())
     }
 }
 
@@ -377,13 +377,13 @@ internal class StateInputRigorCell : Cell[int32] {
     private let value FixtureBox[int32] = FixtureBox[int32](0)
 
     protected override func PropsChanged(previous int32) {
-        StateRigorProbe.Inputs++
+        StateTestTracker.Inputs++
         let ignored = Untracked.Value
         value.Value = Props
     }
 
     protected override func Build() Blob {
-        StateRigorProbe.Builds++
+        StateTestTracker.Builds++
         return Text("${Props}:${value.Value}")
     }
 }
@@ -400,7 +400,7 @@ internal class StateInputRigorParent : Cell {
 
 internal func StateOnlySchedulingForTest(window Window) bool {
     window.OpenForTest()
-    StateRigorProbe.Builds = 0
+    StateTestTracker.Builds = 0
     let cell = cast[StateRigorFixtureCell](window.Root!!)
     try {
         window.UpdateTree()
@@ -413,7 +413,7 @@ internal func StateOnlySchedulingForTest(window Window) bool {
         }
         window.drainPostedActions()
         window.UpdateTree()
-        if StateRigorProbe.Builds != 1 {
+        if StateTestTracker.Builds != 1 {
             return false
         }
         using let once = cell.Delay(
@@ -423,7 +423,7 @@ internal func StateOnlySchedulingForTest(window Window) bool {
         )
         window.DrainTimersForTest(float64(Stopwatch.GetTimestamp()) + float64(Stopwatch.Frequency))
         window.UpdateTree()
-        if StateRigorProbe.Builds != 1 || once.IsActive {
+        if StateTestTracker.Builds != 1 || once.IsActive {
             return false
         }
         using let repeat = cell.Repeat(
@@ -433,7 +433,7 @@ internal func StateOnlySchedulingForTest(window Window) bool {
         )
         window.DrainTimersForTest(float64(Stopwatch.GetTimestamp()) + float64(Stopwatch.Frequency))
         window.UpdateTree()
-        if StateRigorProbe.Builds != 1 || !repeat.IsActive {
+        if StateTestTracker.Builds != 1 || !repeat.IsActive {
             return false
         }
         cell.Enqueue(
@@ -443,7 +443,7 @@ internal func StateOnlySchedulingForTest(window Window) bool {
         )
         window.drainPostedActions()
         window.UpdateTree()
-        return StateRigorProbe.Builds == 2 && window.Tree?.Content == "1"
+        return StateTestTracker.Builds == 2 && window.Tree?.Content == "1"
     } finally {
         window.Close()
     }

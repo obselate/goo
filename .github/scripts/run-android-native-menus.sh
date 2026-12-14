@@ -87,8 +87,8 @@ if installed.returncode:
 run('logcat', '-c')
 run('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP')
 run('shell', 'wm', 'dismiss-keyguard')
-started = run('shell', 'am', 'start', '-n', 'org.goo.androidsmoke/org.goo.androidsmoke.MainActivity',
-    '--ez', 'goo.native_menu_smoke', 'true')
+started = run('shell', 'am', 'start', '-n', 'org.goo.androidtests/org.goo.androidtests.MainActivity',
+    '--ez', 'goo.native_menu_test', 'true')
 if started.returncode or 'Error' in started.stderr:
     raise RuntimeError(started.stdout + started.stderr)
 until(lambda: 'passed activity-relaunch' in run('logcat', '-d', '-s', 'GooNativeMenus:I', '*:S').stdout,
@@ -109,9 +109,9 @@ until(lambda: item('Cancel this menu with Back'), 'Native cancellation row did n
 run('shell', 'input', 'keyevent', '4')
 until(lambda: 'passed selection cancellation busy shortcuts owner-close' in run('logcat', '-d', '-s', 'GooNativeMenus:I', '*:S').stdout,
     'Android native menu checks did not finish')
-native_pid = run('shell', 'pidof', 'org.goo.androidsmoke').stdout.strip()
-started = run('shell', 'am', 'start', '-f', '0x18000000', '-n', 'org.goo.androidsmoke/org.goo.androidsmoke.MainActivity',
-    '--ez', 'goo.native_menu_smoke', 'true', '--ez', 'goo.native_menu_destroy', 'true')
+native_pid = run('shell', 'pidof', 'org.goo.androidtests').stdout.strip()
+started = run('shell', 'am', 'start', '-f', '0x18000000', '-n', 'org.goo.androidtests/org.goo.androidtests.MainActivity',
+    '--ez', 'goo.native_menu_test', 'true', '--ez', 'goo.native_menu_destroy', 'true')
 if started.returncode or 'Error' in started.stderr:
     raise RuntimeError(started.stdout + started.stderr)
 until(lambda: 'activity-close' in run('logcat', '-d', '-s', 'GooNativeMenus:I', '*:S').stdout,
@@ -128,9 +128,9 @@ print('GOO_NATIVE_MENUS_PASS')
 PY
 "$adb" -P 5042 -s emulator-5564 logcat -c
 "$adb" -P 5042 -s emulator-5564 shell am start \
-    -n org.goo.androidsmoke/org.goo.androidsmoke.OffscreenSmokeActivity
+    -n org.goo.androidtests/org.goo.androidtests.OffscreenTestActivity
 for _ in {1..90}; do
-    "$adb" -P 5042 -s emulator-5564 logcat -d -s GooOffscreenProof:I '*:S' > "$work/logs/offscreen.txt"
+    "$adb" -P 5042 -s emulator-5564 logcat -d -s GooOffscreenCheck:I '*:S' > "$work/logs/offscreen.txt"
     if grep -q 'PASS:\|FAIL:' "$work/logs/offscreen.txt"; then break; fi
     sleep 0.5
 done

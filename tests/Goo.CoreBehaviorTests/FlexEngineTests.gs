@@ -24,7 +24,7 @@ class FlexEngineTests {
                 key.OwnerWidth = float32(index * 100)
                 engine.MeasureSubtree(root, key)
             }
-            Assert.Equal(4, engine.ProbeCount(root))
+            Assert.Equal(4, engine.MeasureCount(root))
             key.OwnerWidth = 100.0F
             Assert.Equal(30.0F, engine.MeasureSubtree(root, key).Width)
             Assert.Equal(6, calls)

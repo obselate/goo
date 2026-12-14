@@ -39,13 +39,13 @@ internal partial class Host {
         let identity = "org.goo.host." + Guid.NewGuid().ToString("N")
         let scheme = "goo-host-" + Guid.NewGuid().ToString("N")
         let extension = "goohost" + Guid.NewGuid().ToString("N")
-        let app = Path.Combine(Root, "Goo.AppHostSmoke.app")
-        let plist = XDocument.Load("tests/Goo.PackageSmoke/Info.plist")
+        let app = Path.Combine(Root, "Goo.AppHostTests.app")
+        let plist = XDocument.Load("tests/Goo.PackageTests/Info.plist")
         let dictionary = plist.Root!!.Element("dict")!!
         SetPlist(dictionary, "CFBundleIdentifier", XElement("string", identity))
-        SetPlist(dictionary, "CFBundleExecutable", XElement("string", "Goo.AppHostSmoke"))
-        SetPlist(dictionary, "CFBundleName", XElement("string", "Goo.AppHostSmoke"))
-        SetPlist(dictionary, "CFBundleDisplayName", XElement("string", "Goo AppHost Smoke"))
+        SetPlist(dictionary, "CFBundleExecutable", XElement("string", "Goo.AppHostTests"))
+        SetPlist(dictionary, "CFBundleName", XElement("string", "Goo.AppHostTests"))
+        SetPlist(dictionary, "CFBundleDisplayName", XElement("string", "Goo AppHost Tests"))
         SetPlist(
             dictionary,
             "CFBundleURLTypes",
@@ -85,7 +85,7 @@ internal partial class Host {
                 Program,
                 app,
                 Path.Combine(Root, "symbols"),
-                "Goo.AppHostSmoke",
+                "Goo.AppHostTests",
                 plistPath
             },
             60
@@ -135,7 +135,7 @@ internal partial class Host {
         } finally {
             Touch(Path.Combine(session, "stop"))
             if !File.Exists(Path.Combine(session, "exited")) {
-                SignalOwned(Path.Combine(session, "pid"), Path.Combine(app, "Contents/MacOS/Goo.AppHostSmoke"), session)
+                SignalOwned(Path.Combine(session, "pid"), Path.Combine(app, "Contents/MacOS/Goo.AppHostTests"), session)
             }
         }
     }

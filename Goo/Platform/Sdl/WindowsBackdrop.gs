@@ -514,7 +514,7 @@ internal class WindowsBackdrop : NativeBackdrop {
     private func SizingFrame(window nint) bool ->
       !IsDecorated(window) && (GetWindowLongPtr(window, -16) & nint(0x00040000)) != nint(0)
 
-    private func ProbeAutoHideEdges(monitor WindowsRect) uint32 {
+    private func GetAutoHideEdges(monitor WindowsRect) uint32 {
       var stateData = WindowsAppBarData{Size: uint32(Marshal.SizeOf[WindowsAppBarData]())}
       if (SHAppBarMessage(4u, ref stateData) & nuint(1u)) == nuint(0u) { return 0u }
       var edges = 0u
@@ -545,7 +545,7 @@ internal class WindowsBackdrop : NativeBackdrop {
         return false
       }
       monitor = info.Monitor
-      adjusted = ComputeMaximizedWorkRect(info.Monitor, info.Work, ProbeAutoHideEdges(info.Monitor))
+      adjusted = ComputeMaximizedWorkRect(info.Monitor, info.Work, GetAutoHideEdges(info.Monitor))
       return true
     }
 

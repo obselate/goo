@@ -150,7 +150,7 @@ internal unsafe partial class VulkanWindowTarget {
     if host.HasPresentationSurface && !RecreateSwapchain(width, height, true) {
       throw InvalidOperationException("Vulkan initial swapchain creation failed")
     }
-    if let probe = CandidateStartupForTest { probe(this) }
+    if let hook = CandidateStartupForTest { hook(this) }
     runtime!!.Runtime.Publish()
     validation = nil
     validationMessenger = VkDebugUtilsMessengerEXT.Null

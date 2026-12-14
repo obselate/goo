@@ -10,22 +10,22 @@ import Xunit
 
 public class DiagnosticsFixtures {
     @Fact
-    public func QueuedPipeConnectionsSurviveProbeDisconnectContract() -> UiTestThread.Check(
-        check_QueuedPipeConnectionsSurviveProbeDisconnectContract
+    public func QueuedPipeConnectionsSurviveClientDisconnectContract() -> UiTestThread.Check(
+        check_QueuedPipeConnectionsSurviveClientDisconnectContract
     )
 
-    private func check_QueuedPipeConnectionsSurviveProbeDisconnectContract() bool {
+    private func check_QueuedPipeConnectionsSurviveClientDisconnectContract() bool {
         let window = Window{Root: DiagnosticsOverrideCell{}, Size: LayoutSize(200, 100),}
         window.UpdateTree()
         using let session = window.AttachDiagnostics()
         for index in 0 ... 32 {
-            using let probe = NamedPipeClientStream(
+            using let firstClient = NamedPipeClientStream(
                 ".",
                 session.Endpoint.PipeName,
                 PipeDirection.InOut,
                 PipeOptions.Asynchronous
             )
-            probe.Connect(5000)
+            firstClient.Connect(5000)
             using let client = NamedPipeClientStream(
                 ".",
                 session.Endpoint.PipeName,
@@ -33,7 +33,7 @@ public class DiagnosticsFixtures {
                 PipeOptions.Asynchronous
             )
             client.Connect(5000)
-            probe.Dispose()
+            firstClient.Dispose()
             using let reader = StreamReader(client, leaveOpen: true)
             using let writer = StreamWriter(client, leaveOpen: true){AutoFlush = true, NewLine = "\n"}
             let hello = reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult()
@@ -618,7 +618,7 @@ public class DiagnosticsFixtures {
             let active = VulkanStartupReport.Current!!
             active.Fallback(InvalidOperationException("primary-failed"))
             active.Device(VulkanSharedDeviceFacts{DeviceName: "MockCpu"})
-            active.Exception(InvalidOperationException("probe-error"))
+            active.Exception(InvalidOperationException("test-error"))
             VulkanStartupReport.Finish()
             if VulkanStartupReport.Current != nil {
                 return false

@@ -1,6 +1,6 @@
-Goo.PackageSmoke.deps.json
-Goo.PackageSmoke.dll
-Goo.PackageSmoke.runtimeconfig.json
+Goo.PackageTests.deps.json
+Goo.PackageTests.dll
+Goo.PackageTests.runtimeconfig.json
 Goo.dll
 Gsharp.Extensions.dll
 Gsharp.Runtime.Channels.dll

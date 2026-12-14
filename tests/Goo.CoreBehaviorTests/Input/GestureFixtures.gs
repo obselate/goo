@@ -20,8 +20,8 @@ public class GestureFixtures {
         let focus = FocusManager()
         let pointer = PointerInput(focus, InputEventQueue())
         let text = TextInput(focus)
-        let first = GestureProbe()
-        let second = GestureProbe()
+        let first = TestGestureRecognizer()
+        let second = TestGestureRecognizer()
         var clicks = 0
         var canceled = 0
         let root = Reconciler{Res: resolver}.Mount(
@@ -63,13 +63,13 @@ public class GestureFixtures {
         let focus = FocusManager()
         let pointer = PointerInput(focus, InputEventQueue())
         let text = TextInput(focus)
-        let probe = GestureProbe{Timed: true}
+        let recognizer = TestGestureRecognizer{Timed: true}
         var clicks = 0
         let root = Reconciler{Res: resolver}.Mount(
             Container{
                 Width: 200,
                 Height: 100,
-                Gestures: []GestureRecognizer{probe},
+                Gestures: []GestureRecognizer{recognizer},
                 OnClick: () -> {
                     clicks++
                 },
@@ -80,7 +80,7 @@ public class GestureFixtures {
         if pointer.GestureDeadlineSeconds() != 10.5 {
             return false
         }
-        if pointer.StepGestures(root, resolver, 10.4) || probe.Phases.Count != 0 {
+        if pointer.StepGestures(root, resolver, 10.4) || recognizer.Phases.Count != 0 {
             return false
         }
         if !pointer.StepGestures(root, resolver, 10.5) {
@@ -90,8 +90,8 @@ public class GestureFixtures {
             return false
         }
         Send(pointer, text, resolver, root, PointerEventKind.Release, 1, 20.0F, 20.0F, 10.6)
-        return clicks == 0 && probe.Phases.Count == 2 && probe.Phases[0] == GesturePhase.Started
-        && probe.Phases[1] == GesturePhase.Canceled
+        return clicks == 0 && recognizer.Phases.Count == 2 && recognizer.Phases[0] == GesturePhase.Started
+        && recognizer.Phases[1] == GesturePhase.Canceled
         && Double.IsPositiveInfinity(pointer.GestureDeadlineSeconds())
     }
 
@@ -136,7 +136,7 @@ public class GestureFixtures {
             Send(pointer, text, resolver, root, PointerEventKind.Release, int64(index + 1), 20.0F, 20.0F, time + 0.6)
         }
 
-        let pinch = GestureProbe()
+        let pinch = TestGestureRecognizer()
         root = reconciler.Diff(
             root,
             Container{
@@ -164,7 +164,7 @@ public class GestureFixtures {
         let focus = FocusManager()
         let pointer = PointerInput(focus, InputEventQueue())
         let text = TextInput(focus)
-        let captured = GestureProbe()
+        let captured = TestGestureRecognizer()
         let root = Reconciler{Res: resolver}.Mount(
             Container{
                 Width: 200,
@@ -193,7 +193,7 @@ public class GestureFixtures {
         let pointer = PointerInput(focus, InputEventQueue())
         let text = TextInput(focus)
         let failure = InvalidOperationException("gesture callback")
-        let probe = GestureProbe{
+        let recognizer = TestGestureRecognizer{
             Started: () -> {
                 throw failure
             }
@@ -203,7 +203,7 @@ public class GestureFixtures {
             Container{
                 Width: 200,
                 Height: 100,
-                Gestures: []GestureRecognizer{probe},
+                Gestures: []GestureRecognizer{recognizer},
                 OnClick: () -> {
                     clicks++
                 },
@@ -218,8 +218,8 @@ public class GestureFixtures {
             caught = Object.ReferenceEquals(error, failure)
         }
         Send(pointer, text, resolver, root, PointerEventKind.Release, 1, 20.0F, 40.0F, 10.2)
-        return caught && clicks == 0 && probe.Phases.Count == 2
-        && probe.Phases[0] == GesturePhase.Started && probe.Phases[1] == GesturePhase.Canceled
+        return caught && clicks == 0 && recognizer.Phases.Count == 2
+        && recognizer.Phases[0] == GesturePhase.Started && recognizer.Phases[1] == GesturePhase.Canceled
     }
 
     @Fact
@@ -240,17 +240,17 @@ public class GestureFixtures {
         let focus = FocusManager()
         let pointer = PointerInput(focus, InputEventQueue())
         let text = TextInput(focus)
-        let probe = GestureProbe()
+        let recognizer = TestGestureRecognizer()
         let root = Reconciler{Res: resolver}.Mount(
-            Container{Width: 200, Height: 100, Gestures: []GestureRecognizer{probe},}
+            Container{Width: 200, Height: 100, Gestures: []GestureRecognizer{recognizer},}
         )
         Layout().Calculate(root, 200.0F, 100.0F)
         Send(pointer, text, resolver, root, PointerEventKind.PinchBegin, 0, 20.0F, 20.0F, 10.0)
         Send(pointer, text, resolver, root, PointerEventKind.PinchUpdate, 0, 20.0F, 20.0F, 10.1, 2.0F)
         Send(pointer, text, resolver, root, PointerEventKind.PinchEnd, 0, 20.0F, 20.0F, 10.2)
-        return probe.Phases.Count == 3 && probe.Phases[0] == GesturePhase.Started
-        && probe.Phases[1] == GesturePhase.Changed && probe.Phases[2] == GesturePhase.Completed
-        && probe.Source == GestureSource.Trackpad && probe.Samples == 0 && probe.Scale == 2.0
+        return recognizer.Phases.Count == 3 && recognizer.Phases[0] == GesturePhase.Started
+        && recognizer.Phases[1] == GesturePhase.Changed && recognizer.Phases[2] == GesturePhase.Completed
+        && recognizer.Source == GestureSource.Trackpad && recognizer.Samples == 0 && recognizer.Scale == 2.0
     }
 
     @Fact
@@ -262,7 +262,7 @@ public class GestureFixtures {
         let resolver = Resolver{}
         let input = InputCoordinator()
         let observed = List[Point]()
-        let probe = GestureProbe{
+        let recognizer = TestGestureRecognizer{
             Evaluate: (sample GestureInput) -> {
                 if sample.Kind == GestureInputKind.Move {
                     observed.Add(
@@ -277,7 +277,7 @@ public class GestureFixtures {
             Container{
                 Width: 200,
                 Height: 100,
-                Gestures: []GestureRecognizer{probe},
+                Gestures: []GestureRecognizer{recognizer},
                 OnClick: () -> {
                     clicks++
                 },
@@ -296,7 +296,7 @@ public class GestureFixtures {
         if observed.Count != 1 || observed[0].X != 40.0 || observed[0].Y != 60.0 {
             return false
         }
-        probe.Changed = () -> {
+        recognizer.Changed = () -> {
             reset = true
             input.Reset(root, resolver)
         }
@@ -305,8 +305,8 @@ public class GestureFixtures {
         input.QueuePointerRelease(1, PointerDevice.Touch, 40.0F, 20.0F, PointerButton.Primary, KeyModifiers{})
         input.QueuePointerRelease(2, PointerDevice.Touch, 60.0F, 20.0F, PointerButton.Primary, KeyModifiers{})
         input.Drain(root, resolver, 10.3, nil)
-        return reset && clicks == 0 && observed.Count == 2 && probe.Phases.Count == 3
-        && probe.Phases[2] == GesturePhase.Canceled
+        return reset && clicks == 0 && observed.Count == 2 && recognizer.Phases.Count == 3
+        && recognizer.Phases[2] == GesturePhase.Canceled
     }
 
     private func NativePinch(kind uint32, windowId uint32, scale float32) SDLEvent {
@@ -513,7 +513,7 @@ public class GestureFixtures {
     )
 }
 
-internal class GestureProbe : GestureRecognizer {
+internal class TestGestureRecognizer : GestureRecognizer {
     internal var Timed bool
     internal var Started Action?
     internal var Changed Action?
@@ -523,29 +523,29 @@ internal class GestureProbe : GestureRecognizer {
     internal var Scale float64
     internal let Phases List[GesturePhase] = List[GesturePhase]()
 
-    internal override func CreateSession() GestureSession -> GestureProbeSession(this)
+    internal override func CreateSession() GestureSession -> TestGestureSession(this)
 }
 
-internal class GestureProbeSession : GestureSession {
-    private let probe GestureProbe
+internal class TestGestureSession : GestureSession {
+    private let recognizer TestGestureRecognizer
     private var deadline float64 = Double.PositiveInfinity
     private var start Point
 
-    internal init(probe GestureProbe) {
-        this.probe = probe
+    internal init(recognizer TestGestureRecognizer) {
+        this.recognizer = recognizer
     }
 
     internal override func Evaluate(input GestureInput) GestureDecision {
-        probe.Source = input.Source
-        probe.Evaluate?.Invoke(input)
-        probe.Samples = input.PointerCount
-        probe.Scale = input.Scale
+        recognizer.Source = input.Source
+        recognizer.Evaluate?.Invoke(input)
+        recognizer.Samples = input.PointerCount
+        recognizer.Scale = input.Scale
         if input.Source == GestureSource.Trackpad {
             return input.Kind == GestureInputKind.Up ? GestureDecision.Complete : GestureDecision.Accept
         }
         if input.Kind == GestureInputKind.Down {
             start = input.PointerAt(0).WindowPosition
-            if probe.Timed {
+            if recognizer.Timed {
                 deadline = input.TimeSeconds + 0.5
             }
         }
@@ -556,7 +556,7 @@ internal class GestureProbeSession : GestureSession {
             deadline = Double.PositiveInfinity
             return GestureDecision.Accept
         }
-        if probe.Timed {
+        if recognizer.Timed {
             return GestureDecision.Pending
         }
         let position = input.PointerAt(0).WindowPosition
@@ -570,15 +570,15 @@ internal class GestureProbeSession : GestureSession {
     internal override func NextDeadlineSeconds() float64 -> deadline
 
     internal override func Notify(phase GesturePhase, reason GestureCancelReason, owner Cell?) {
-        probe.Phases.Add(phase)
+        recognizer.Phases.Add(phase)
         if phase == GesturePhase.Canceled || phase == GesturePhase.Completed {
             deadline = Double.PositiveInfinity
         }
         if phase == GesturePhase.Started {
-            CallbackDispatch.Invoke(probe.Started, owner)
+            CallbackDispatch.Invoke(recognizer.Started, owner)
         }
         if phase == GesturePhase.Changed {
-            CallbackDispatch.Invoke(probe.Changed, owner)
+            CallbackDispatch.Invoke(recognizer.Changed, owner)
         }
     }
 }

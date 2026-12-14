@@ -437,11 +437,11 @@ public class TreeFixtures {
     public func SizedStateAndContextContract() -> UiTestThread.Check(check_SizedStateAndContextContract)
 
     private func check_SizedStateAndContextContract() bool {
-        SizedFixtureProbe.OwnerBuilds = 0
-        SizedFixtureProbe.ContentBuilds = 0
+        SizedTestFixture.OwnerBuilds = 0
+        SizedTestFixture.ContentBuilds = 0
         let cell = SizedStateFixtureCell()
         let window = Window{Root: cell, Size: LayoutSize(200, 100)}
-        SizedFixtureProbe.Context.Set(window, 10)
+        SizedTestFixture.Context.Set(window, 10)
         try {
             window.UpdateTree()
             let root = window.Tree!!
@@ -451,22 +451,22 @@ public class TreeFixtures {
             if content.Children[0].Content != "1:10" {
                 return false
             }
-            SizedFixtureProbe.Context.Set(window, 11)
+            SizedTestFixture.Context.Set(window, 11)
             window.UpdateTree()
             if content.Children[0].Content != "1:11" {
                 return false
             }
             cell.Store.UseOther = true
             window.UpdateTree()
-            let builds = SizedFixtureProbe.ContentBuilds
+            let builds = SizedTestFixture.ContentBuilds
             cell.Store.Value = 2
             window.UpdateTree()
-            if SizedFixtureProbe.ContentBuilds != builds {
+            if SizedTestFixture.ContentBuilds != builds {
                 return false
             }
             cell.Store.Other = 7
             window.UpdateTree()
-            return SizedFixtureProbe.ContentBuilds == builds + 1 && content.Children[0].Content == "7:11"
+            return SizedTestFixture.ContentBuilds == builds + 1 && content.Children[0].Content == "7:11"
         } finally {
             window.Close()
         }
@@ -478,9 +478,9 @@ public class TreeFixtures {
     )
 
     private func check_SizedCallbackOwnershipAndVerificationContract() bool {
-        SizedFixtureProbe.Mode = 0
-        SizedFixtureProbe.Inside = 0
-        SizedFixtureProbe.Outside = 0
+        SizedTestFixture.Mode = 0
+        SizedTestFixture.Inside = 0
+        SizedTestFixture.Outside = 0
         let cell = SizedVerificationFixtureCell()
         let window = Window{Root: cell, Size: LayoutSize(200, 100)}
         try {
@@ -491,7 +491,7 @@ public class TreeFixtures {
             if content.Children[0].Content != "1:0" {
                 return false
             }
-            SizedFixtureProbe.Mode = 1
+            SizedTestFixture.Mode = 1
             PlatformInput.For(window).PointerMove(0, PointerDevice.Mouse, 11, 30, KeyModifiers.None, 0)
             window.UpdateTree()
             return content.Children[0].Content == "1:1" && !cell.IsDirty()
@@ -506,14 +506,14 @@ public class TreeFixtures {
     )
 
     private func check_SizedFailedBuildRetainsSubscriptionsContract() bool {
-        let previousFailure = SizedFixtureProbe.Fail
-        SizedFixtureProbe.Fail = false
+        let previousFailure = SizedTestFixture.Fail
+        SizedTestFixture.Fail = false
         let cell = SizedStateFixtureCell()
         let window = Window{Root: cell, Size: LayoutSize(200, 100)}
-        SizedFixtureProbe.Context.Set(window, 0)
+        SizedTestFixture.Context.Set(window, 0)
         try {
             window.UpdateTree()
-            SizedFixtureProbe.Fail = true
+            SizedTestFixture.Fail = true
             cell.RequestRebuild()
             var failed = false
             try {
@@ -525,11 +525,11 @@ public class TreeFixtures {
                 return false
             }
             cell.Store.Value = 2
-            SizedFixtureProbe.Fail = false
+            SizedTestFixture.Fail = false
             window.UpdateTree()
             return window.Tree!!.Children[1].Children[0].Content == "2:0"
         } finally {
-            SizedFixtureProbe.Fail = previousFailure
+            SizedTestFixture.Fail = previousFailure
             window.Close()
         }
     }
@@ -1650,7 +1650,7 @@ internal class SizedMountedFixture : Cell {
     }
 }
 
-internal class SizedFixtureProbe {
+internal class SizedTestFixture {
     shared {
         internal let Context Goo.Context[int32] = Goo.Context[int32]()
         internal var OwnerBuilds int32
@@ -1685,20 +1685,20 @@ internal class SizedStateFixtureCell : Cell {
     internal let Store SizedTestObservable = SizedTestObservable()
 
     protected override func Build() Blob {
-        SizedFixtureProbe.OwnerBuilds++
+        SizedTestFixture.OwnerBuilds++
         return Container{
             Width: Length.Percent(100),
             Height: Length.Percent(100),
             Text{Content: "sibling", Height: 20},
             Cell.Scope(
                 () -> {
-                    if SizedFixtureProbe.Fail {
+                    if SizedTestFixture.Fail {
                         let _ = Store.Other
                         throw InvalidOperationException("Sized fixture failure.")
                     }
-                    SizedFixtureProbe.ContentBuilds++
+                    SizedTestFixture.ContentBuilds++
                     let value = Store.UseOther ? Store.Other : Store.Value
-                    let context = SizedFixtureProbe.Context.Read()
+                    let context = SizedTestFixture.Context.Read()
                     return Container{
                         Key: "content",
                         Width: Length.Percent(100),
@@ -1718,7 +1718,7 @@ internal class SizedVerificationFixtureCell : Cell {
     protected override func Build() Blob -> Container{
         Width: Length.Percent(100),
         Height: Length.Percent(100),
-        Text{Content: SizedFixtureProbe.Outside.ToString(), Height: 20},
+        Text{Content: SizedTestFixture.Outside.ToString(), Height: 20},
         Cell.Mount[SizedTestObservable, SizedVerificationContentCell](Store, "content")
     }
 }
@@ -1729,17 +1729,17 @@ internal class SizedVerificationContentCell : Cell[SizedTestObservable] {
         Width: Length.Percent(100),
         Height: Length.Percent(100),
         OnPointerMove: Move,
-        Text("${Props.Value}:${SizedFixtureProbe.Inside}")
+        Text("${Props.Value}:${SizedTestFixture.Inside}")
     }
 
     private func Move(event PointerEvent) {
-        if SizedFixtureProbe.Mode == 0 {
+        if SizedTestFixture.Mode == 0 {
             let store = Props
             store.Value = store.Value + 1
-        } else if SizedFixtureProbe.Mode == 1 {
-            SizedFixtureProbe.Inside++
+        } else if SizedTestFixture.Mode == 1 {
+            SizedTestFixture.Inside++
         } else {
-            SizedFixtureProbe.Outside++
+            SizedTestFixture.Outside++
         }
     }
 }

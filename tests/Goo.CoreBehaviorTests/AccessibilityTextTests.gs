@@ -56,7 +56,7 @@ class AccessibilityTextTests {
     @Fact
     func NativeRolesAndSparseGridReachAccessKit() {
         using let adapter = NativeAccessibilityAdapter()
-        let window = Window{Size: LayoutSize(420, 760), Root: AccessibilitySmokeCell{}}
+        let window = Window{Size: LayoutSize(420, 760), Root: AccessibilityTestCell{}}
         window.AccessibilityAdapter = adapter
         try {
             window.UpdateTree()
@@ -88,7 +88,7 @@ class AccessibilityTextTests {
         }
     }
 
-    private class AccessibilitySmokeCell : Cell {
+    private class AccessibilityTestCell : Cell {
         private var divider float64 = 40.0
         protected override func Build() Blob -> Container(){
             .Gap: 8,

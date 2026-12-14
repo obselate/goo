@@ -17,7 +17,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Goo/Goo.gsproj" />
-    <InternalsVisibleTo Include="Goo.AudioSmoke" />
+    <InternalsVisibleTo Include="Goo.AudioTests" />
     <None Include="../docs/audio.md" Pack="true" PackagePath="README.md" />
     <None Include="../LICENSE" Pack="true" PackagePath="/" />
   </ItemGroup>

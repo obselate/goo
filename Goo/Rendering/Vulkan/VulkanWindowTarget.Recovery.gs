@@ -310,7 +310,7 @@ internal unsafe partial class VulkanWindowTarget {
   public func RebuildAfterDeviceRecovery() {
     nativePresentationReleased = false
     Bootstrap()
-    if let probe = RecoveryStartupForTest { probe(this) }
+    if let hook = RecoveryStartupForTest { hook(this) }
     sceneCompiler.SetTextScene(textScene)
     sceneCompiler.SetImageScene(imageScene)
     let width = if requestedWidth > 0 { requestedWidth } else { framebufferWidth }

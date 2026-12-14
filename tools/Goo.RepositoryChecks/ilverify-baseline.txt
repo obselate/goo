@@ -55,7 +55,6 @@
 [IL]: Error [StackUnexpected]: [Goo.Audio.dll : Goo.Audio.AndroidSoundRuntime::Play([Goo.Audio]Goo.Audio.SoundPlayer, int32, int32, float32[], [S.P.CoreLib]System.Func`3<float32[],int32,int32>, float32)][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.Audio.dll : Goo.Audio.SoundRuntime::EnumerateOutputs()][offset][found address of Int32][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.Audio.dll : Goo.Audio.SystemSoundRuntime::Play([Goo.Audio]Goo.Audio.SystemSound)][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.PackageSmoke.dll : GooPackageSmoke.<Program>::RunApplicationQuitSmoke()][offset][found address of '[Goo.PackageSmoke]GooPackageSmoke.QuitSmokeSdlEvent'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.ClipboardTransfer::Query()][offset][found address of UIntPtr][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.ClipboardTransfer::ReadData(string, int32)][offset][found address of UIntPtr][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.Embedding.GpuSurfaceSession::ImportMetalReady([Goo]Goo.Embedding.GpuSurfaceFrameLease)][offset][found address of '[Goo]Goo.VkImportMetalSharedEventInfoEXT'][expected Native Int] Unexpected type on the stack.
@@ -192,7 +191,7 @@
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WindowsTrayBackend::ShowMenu()][offset][found address of '[Goo]Goo.TrayWinRect'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [UnmanagedPointer]: [Goo.Android.dll : Goo.Android.AndroidVulkanHost::CreateVulkanSurface(native int)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.Android.dll : Goo.Android.AndroidVulkanHost::DestroyVulkanSurface(native int, uint64)][offset] Unmanaged pointers are not a verifiable type.
-[IL]: Error [UnmanagedPointer]: [Goo.PackageSmoke.dll : GooPackageSmoke.WindowsInstalledIdentity::.ctor(string, string)][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.PackageTests.dll : GooPackageTests.WindowsInstalledIdentity::.ctor(string, string)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.Wasm.dll : Goo.Wasm.WebGpuWindowTarget::AppendCommand(uint32, uint32, uint32, uint32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.Wasm.dll : Goo.Wasm.WebGpuWindowTarget::AppendEffectMeta(int32, int32, int32, int32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.Wasm.dll : Goo.Wasm.WebGpuWindowTarget::AppendEffectParams([Goo]Goo.ShaderEffectRecord)][offset] Unmanaged pointers are not a verifiable type.
@@ -392,8 +391,8 @@
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.WindowsTrayBackend::GuidFor(string)][offset] Instruction cannot be verified.
 [IL]: Error []: [Goo.Android.dll : Goo.Android.AndroidVulkanHost::CreateVulkanSurface(native int)] ImportCalli not implemented
 [IL]: Error []: [Goo.Android.dll : Goo.Android.AndroidVulkanHost::DestroyVulkanSurface(native int, uint64)] ImportCalli not implemented
-[IL]: Error []: [Goo.PackageSmoke.dll : GooPackageSmoke.WindowsInstalledIdentity::.ctor(string, string)] ImportCalli not implemented
-[IL]: Error []: [Goo.PackageSmoke.dll : GooPackageSmoke.WindowsInstalledIdentity::SetProperty(native int, uint32, uint16, native int)] ImportCalli not implemented
+[IL]: Error []: [Goo.PackageTests.dll : GooPackageTests.WindowsInstalledIdentity::.ctor(string, string)] ImportCalli not implemented
+[IL]: Error []: [Goo.PackageTests.dll : GooPackageTests.WindowsInstalledIdentity::SetProperty(native int, uint32, uint16, native int)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.ClipboardTransfer::WindowsAddFormat(native int, uint32, [S.P.CoreLib]System.ReadOnlySpan`1<uint8>, bool)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.ClipboardTransfer::WindowsGetMedium(native int, uint32, uint32, [Goo]Goo.WindowsTransferMedium&)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.ClipboardTransfer::WindowsQueryFormats(native int)] ImportCalli not implemented

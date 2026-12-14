@@ -606,7 +606,7 @@ internal class Node {
       SubtreeCullable = false
       if let next = value { next.SubtreeCullable = false }
       if HasAutoFocusSubtree { value?.MarkAutoFocusSubtree() }
-      FlexMeasures.ProbeEpoch = 0uL
+      FlexMeasures.MeasureEpoch = 0uL
       FlexLayoutEngine.Invalidate(this)
       MarkSceneDirty()
       value?.MarkSceneDirty()

@@ -98,15 +98,15 @@ internal partial class FlexLayoutEngine {
         if !Known(basis) {
             basis = Known(preferred) ? preferred : transfer
             if !Known(basis) {
-                var probe = request
-                SetAxis(ref probe, !horizontal, crossRequest)
+                var intrinsicRequest = request
+                SetAxis(ref intrinsicRequest, !horizontal, crossRequest)
                 SetAxis(
-                    ref probe,
+                    ref intrinsicRequest,
                     horizontal,
                     intrinsic == FlexMeasureMode.MinContent ? FlexConstraint.Minimum() : FlexConstraint{}
                 )
-                probe.Override = horizontal ? FlexOverride.WidthIntrinsic : FlexOverride.HeightIntrinsic
-                let size = Solve(child, ref probe, false, frame, state)
+                intrinsicRequest.Override = horizontal ? FlexOverride.WidthIntrinsic : FlexOverride.HeightIntrinsic
+                let size = Solve(child, ref intrinsicRequest, false, frame, state)
                 basis = axis.Select(size.Width, size.Height)
                 intrinsicBasis = (size.ContentAxes & (horizontal ? 1 : 2)) != 0
                 basisFromContent = true
@@ -139,11 +139,11 @@ internal partial class FlexLayoutEngine {
                         needsAutoMin = true
                         autoMinCap = Known(preferred) ? MathF.Min(preferred, maximum) : maximum
                     } else {
-                        var probe = request
-                        SetAxis(ref probe, !horizontal, replaced && stretch ? FlexConstraint{} : crossRequest)
-                        SetAxis(ref probe, horizontal, FlexConstraint.Minimum())
-                        probe.Override = horizontal ? FlexOverride.WidthIntrinsic : FlexOverride.HeightIntrinsic
-                        let size = Solve(child, ref probe, false, frame, state)
+                        var intrinsicRequest = request
+                        SetAxis(ref intrinsicRequest, !horizontal, replaced && stretch ? FlexConstraint{} : crossRequest)
+                        SetAxis(ref intrinsicRequest, horizontal, FlexConstraint.Minimum())
+                        intrinsicRequest.Override = horizontal ? FlexOverride.WidthIntrinsic : FlexOverride.HeightIntrinsic
+                        let size = Solve(child, ref intrinsicRequest, false, frame, state)
                         content = axis.Select(size.Width, size.Height)
                     }
                 }
@@ -413,11 +413,11 @@ internal partial class FlexLayoutEngine {
                 if arena.Items[slot].NeedsAutoMin {
                     let child = node.Children[arena.Items[slot].ChildIndex]
                     if child.FlexShrink != 0.0F {
-                        var probe = childRequest
-                        SetAxis(ref probe, !axis.Horizontal, arena.Items[slot].CrossRequest)
-                        SetAxis(ref probe, axis.Horizontal, FlexConstraint.Minimum())
-                        probe.Override = axis.Horizontal ? FlexOverride.WidthIntrinsic : FlexOverride.HeightIntrinsic
-                        let size = Solve(child, ref probe, false, frame, state)
+                        var intrinsicRequest = childRequest
+                        SetAxis(ref intrinsicRequest, !axis.Horizontal, arena.Items[slot].CrossRequest)
+                        SetAxis(ref intrinsicRequest, axis.Horizontal, FlexConstraint.Minimum())
+                        intrinsicRequest.Override = axis.Horizontal ? FlexOverride.WidthIntrinsic : FlexOverride.HeightIntrinsic
+                        let size = Solve(child, ref intrinsicRequest, false, frame, state)
                         let content = axis.Select(size.Width, size.Height)
                         arena.Items[slot].Minimum = MathF.Max(
                             arena.Items[slot].Minimum,
