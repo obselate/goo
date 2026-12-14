@@ -8,7 +8,7 @@ internal sealed class ComposeChapter : Component[ComposeChapterCell], IEquatable
     internal var Window Window?
 
     public func Equals(other ComposeChapter?) bool ->
-        other != nil && Showcase == other.Showcase && Object.Equals(Window, other.Window)
+    other != nil && Showcase == other.Showcase && Object.Equals(Window, other.Window)
 
     public override func Equals(obj object?) bool -> Equals(obj as ComposeChapter?)
 

@@ -248,11 +248,11 @@ func RunDesktopWindowTest() {
       if !PackageTestCell.Root.IsMounted || windowMetricEvents == 0 || rootMetricEvents == 0 {
         throw InvalidOperationException("Native test resize handles did not report initial metrics")
       }
-      imageProvider.Publish(imageV1)
-      backgroundProvider.Publish(backgroundV1)
+      imageProvider.Publish(imageV1, takeOwnership: false)
+      backgroundProvider.Publish(backgroundV1, takeOwnership: false)
       await NextTickAsync(window)
-      let imageWorker = Thread(() -> imageProvider.Publish(imageV2))
-      let backgroundWorker = Thread(() -> backgroundProvider.Publish(backgroundV2))
+      let imageWorker = Thread(() -> imageProvider.Publish(imageV2, takeOwnership: false))
+      let backgroundWorker = Thread(() -> backgroundProvider.Publish(backgroundV2, takeOwnership: false))
       imageWorker.Start()
       backgroundWorker.Start()
       var asyncAttempts int32
@@ -266,8 +266,8 @@ func RunDesktopWindowTest() {
       imageProvider.Clear()
       backgroundProvider.Clear()
       await NextTickAsync(window)
-      imageProvider.Publish(imageV2)
-      backgroundProvider.Publish(backgroundV2)
+      imageProvider.Publish(imageV2, takeOwnership: false)
+      backgroundProvider.Publish(backgroundV2, takeOwnership: false)
       await NextTickAsync(window)
 
       if !OperatingSystem.IsLinux() {
@@ -316,18 +316,22 @@ func RunDesktopWindowTest() {
       if !PackageTestCell.Viewport.ScrollTo(24.0, 0.0) {
         throw InvalidOperationException("Native test public scroll failed")
       }
-      await NextTickAsync(window, 50.0)
+      var scrollAttempts int32
+      while scrollAttempts < 600 && Math.Abs(PackageTestCell.Viewport.ScrollOffset.X - 24.0) > 0.01 {
+        await NextTickAsync(window, 16.0)
+        scrollAttempts = scrollAttempts + 1
+      }
       let afterOffset = PackageTestCell.Viewport.ScrollOffset.X
       let after = PackageTestCell.ScrollLeaf.BorderBox
-      let density = float32(latestMetrics.DisplayScaleX) * float32(latestMetrics.UiScale)
-      let offsetShift = if density > 0.0f {
-        float64((MathF.Round(float32(afterOffset) * density) - MathF.Round(float32(beforeOffset) * density)) / density)
+      let density = latestMetrics.DisplayScaleX * latestMetrics.UiScale
+      let offsetShift = if density > 0.0 {
+        (Math.Floor(afterOffset * density + 0.5) - Math.Floor(beforeOffset * density + 0.5)) / density
       } else {
         afterOffset - beforeOffset
       }
       let borderShift = before.X - after.X
-      if afterOffset <= beforeOffset || after.Y != before.Y
-        || after.Width != before.Width || after.Height != before.Height
+      if afterOffset <= beforeOffset || Math.Abs(afterOffset - 24.0) > 0.01
+        || after.Y != before.Y || after.Width != before.Width || after.Height != before.Height
         || Math.Abs(borderShift - offsetShift) > 0.01 {
         throw InvalidOperationException("Native test public scroll geometry was not single-shifted")
       }

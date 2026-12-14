@@ -506,7 +506,7 @@ shared class Verify {
                 .AsObject()
                 .Select(x -> x.Key)
                 .Order()
-                .SequenceEqual([]string{".gitignore", "StarterSample.gsproj", "Program.gs", "global.json"}),
+                .SequenceEqual([]string{".gitignore", "Program.gs", "StarterSample.gsproj", "global.json"}),
             starter
         )
         File.Copy(Path.Combine(root, "../../global.json"), Path.Combine(checkout, "global.json"))

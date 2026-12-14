@@ -226,9 +226,15 @@ internal sealed class LinuxPortalFileDialog {
           let name = Path.GetFileName(initialPath)
           if folder.Length > 0 { WriteByteArrayOption(writer, "current_folder", EncodeNullTerminatedUtf8(folder)) }
           if name.Length > 0 { WriteStringOption(writer, "current_name", name) }
+          if File.Exists(initialPath) {
+            WriteByteArrayOption(writer, "current_file", EncodeNullTerminatedUtf8(initialPath))
+          }
         }
       } else {
-        WriteByteArrayOption(writer, "current_folder", EncodeNullTerminatedUtf8(initialPath))
+        let folder = if Directory.Exists(initialPath) { initialPath } else { Path.GetDirectoryName(initialPath) ?? "" }
+        if folder.Length > 0 {
+          WriteByteArrayOption(writer, "current_folder", EncodeNullTerminatedUtf8(folder))
+        }
       }
     }
 

@@ -108,7 +108,8 @@ class NativeGlassWindow {
             window.Open()
             root.Refresh()
             var available = window.BackdropAvailable
-            window.Every(TimeSpan.FromMilliseconds(1000.0),
+            window.Every(
+                TimeSpan.FromMilliseconds(1000.0),
                 () -> {
                     if available != window.BackdropAvailable {
                         available = window.BackdropAvailable

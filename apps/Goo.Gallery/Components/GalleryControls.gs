@@ -12,10 +12,10 @@ internal sealed class GalleryRange : Component[GalleryRangeCell], IEquatable[Gal
     internal var OnChange Action[float64]?
 
     public func Equals(other GalleryRange?) bool ->
-        other != nil && String.Equals(Label, other.Label, StringComparison.Ordinal)
-            && MinValue.Equals(other.MinValue) && MaxValue.Equals(other.MaxValue)
-            && Value.Equals(other.Value) && Step.Equals(other.Step)
-            && Object.Equals(OnChange, other.OnChange)
+    other != nil && String.Equals(Label, other.Label, StringComparison.Ordinal)
+    && MinValue.Equals(other.MinValue) && MaxValue.Equals(other.MaxValue)
+    && Value.Equals(other.Value) && Step.Equals(other.Step)
+    && Object.Equals(OnChange, other.OnChange)
 
     public override func Equals(obj object?) bool -> Equals(obj as GalleryRange?)
 

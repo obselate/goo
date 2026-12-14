@@ -10,7 +10,7 @@ internal sealed class Hero : Component[HeroCell], IEquatable[Hero] {
     internal var Active bool
 
     public func Equals(other Hero?) bool ->
-        other != nil && Object.Equals(Programs, other.Programs) && Compact == other.Compact && Active == other.Active
+    other != nil && Object.Equals(Programs, other.Programs) && Compact == other.Compact && Active == other.Active
 
     public override func Equals(obj object?) bool -> Equals(obj as Hero?)
 

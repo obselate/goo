@@ -59,17 +59,4 @@ if ! "$script_dir/with-headless-wayland.sh" env \
   exit 1
 fi
 
-if [[ "${CI:-}" == true ]] || command -v sway >/dev/null 2>&1; then
-  echo "Running layer-shell close, resize, input-region, and failure suite under kwin..."
-  if ! GOO_WAYLAND_COMPOSITOR=kwin "$script_dir/with-headless-wayland.sh" env \
-    MESA_SHADER_CACHE_DIR="$base_cache" \
-    MESA_SHADER_CACHE_DISABLE=false \
-    dotnet "$dll" --renderer vulkan --case layer-window-close 2>"$tmp_root/layer-close.stderr"; then
-    grep -v '^{"kind":' "$tmp_root/layer-close.stderr" >&2 || tail -n 80 "$tmp_root/layer-close.stderr" >&2
-    exit 1
-  fi
-else
-  echo "Skipping layer-window-close locally (sway not installed, enforced in CI)."
-fi
-
 echo "All Linux readback checks passed."

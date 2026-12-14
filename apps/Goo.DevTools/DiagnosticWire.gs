@@ -29,15 +29,17 @@ class DiagnosticWire {
         func Request(command string, payload string, out requestId string) string {
             let id = Guid.NewGuid().ToString("N")
             requestId = id
-            return DiagnosticJson.Write((w Utf8JsonWriter) -> {
-                w.WriteStartObject()
-                w.WriteString("type", "request")
-                w.WriteString("id", id)
-                w.WriteString("command", command)
-                w.WritePropertyName("payload")
-                w.WriteRawValue(payload)
-                w.WriteEndObject()
-            })
+            return DiagnosticJson.Write(
+                (w Utf8JsonWriter) -> {
+                    w.WriteStartObject()
+                    w.WriteString("type", "request")
+                    w.WriteString("id", id)
+                    w.WriteString("command", command)
+                    w.WritePropertyName("payload")
+                    w.WriteRawValue(payload)
+                    w.WriteEndObject()
+                }
+            )
         }
 
         func ParseMessage(line string) DiagnosticMessage? {
@@ -1387,15 +1389,17 @@ class DiagnosticPipeTransport : DiagnosticTransport {
                 snapshotRequestId = id
             }
         }
-        return DiagnosticJson.Write((w Utf8JsonWriter) -> {
-            w.WriteStartObject()
-            w.WriteString("type", "request")
-            w.WriteString("id", id)
-            w.WriteString("command", command)
-            w.WritePropertyName("payload")
-            w.WriteRawValue(payload)
-            w.WriteEndObject()
-        })
+        return DiagnosticJson.Write(
+            (w Utf8JsonWriter) -> {
+                w.WriteStartObject()
+                w.WriteString("type", "request")
+                w.WriteString("id", id)
+                w.WriteString("command", command)
+                w.WritePropertyName("payload")
+                w.WriteRawValue(payload)
+                w.WriteEndObject()
+            }
+        )
     }
 
     private func UpdateCapabilities(message DiagnosticMessage) {

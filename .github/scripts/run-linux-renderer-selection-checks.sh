@@ -156,7 +156,7 @@ PY
     timeout -k 3s 30s "${command[@]}" >"$log" 2>&1 || status=$?
   summary="$(grep -m 1 "^$summary_prefix" "$log" || true)"
   if [[ "$case_name" == builtin-opaque-alpha ]] \
-    && ! grep -Eq 'wl_shm_pool@[0-9]+\.create_buffer\(new id wl_buffer@[0-9]+, 0, [0-9]+, [0-9]+, [0-9]+, 1\)' "$log"; then
+    && ! grep -Eq 'wl_shm_pool[#@][0-9]+\.create_buffer\(new id wl_buffer[#@][0-9]+, 0, [0-9]+, [0-9]+, [0-9]+, 1\)' "$log"; then
     status=1
   fi
   local pixel

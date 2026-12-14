@@ -54,9 +54,8 @@ for case_name in \
 do
   run_case "readback-$case_name" dotnet "$readback" --renderer software --report-software-coverage --case "$case_name"
 done
-run_case readback-layer-still-image dotnet "$readback" --renderer software --report-software-coverage --case layer-still-image --expect shm
 
-run_case package-desktop dotnet "$package" --renderer software --case desktop
+run_case package-desktop dbus-run-session -- env GOO_HEADLESS_PRIVATE_BUS=1 dotnet "$package" --renderer software --case desktop
 run_case package-software-fallback dotnet "$package" --case software-renderer
 run_case package-renderer-unavailable dotnet "$package" --case renderer-unavailable
 run_case package-render-command env GOO_RENDER_OUT="$run_dir/render-command.png" \

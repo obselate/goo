@@ -6,6 +6,7 @@ import System.Diagnostics
 import System.IO
 import System.IO.Pipes
 import System.Linq
+import System.Net.Sockets
 import System.Text.Json
 
 internal data class DiscoveryDescriptor(
@@ -37,6 +38,28 @@ internal data class DiscoveryDescriptor(
     prop IsProcessAlive bool {
         get {
             if Metadata.TryGetProperty("sessionId", out var sessionId) && sessionId.ValueKind == JsonValueKind.String {
+                let isUnixSocket = !OperatingSystem.IsWindows() &&
+                    (Transport.Equals("unix", StringComparison.OrdinalIgnoreCase) ||
+                        Transport.Equals("unix-domain", StringComparison.OrdinalIgnoreCase) ||
+                        Pipe.StartsWith("/", StringComparison.Ordinal))
+                if isUnixSocket {
+                    if !File.Exists(Pipe) {
+                        return false
+                    }
+                    try {
+                        using let socket = Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified)
+                        socket.Connect(UnixDomainSocketEndPoint(Pipe))
+                        return true
+                    } catch (SocketException) {
+                        return false
+                    } catch (IOException) {
+                        return false
+                    } catch (UnauthorizedAccessException) {
+                        return false
+                    } catch (ArgumentException) {
+                        return false
+                    }
+                }
                 try {
                     using let client = NamedPipeClientStream(
                         ".",
@@ -100,7 +123,8 @@ internal shared class Discovery {
                 directories.Add(full)
             }
         }
-        Add(Environment.GetEnvironmentVariable("GOO_DEVTOOLS_DIR"))
+        let configured = Environment.GetEnvironmentVariable("GOO_DEVTOOLS_DIR")
+        Add(configured)
         Add(
             if projectDirectory == nil {
                 default(string?)
@@ -108,6 +132,9 @@ internal shared class Discovery {
                 Path.Combine(projectDirectory, ".goo", "devtools")
             }
         )
+        if !string.IsNullOrWhiteSpace(configured) {
+            return directories
+        }
         let runtime = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR")
         if !string.IsNullOrWhiteSpace(runtime) {
             Add(Path.Combine(runtime, "goo"))

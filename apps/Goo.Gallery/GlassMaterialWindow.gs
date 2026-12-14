@@ -130,9 +130,9 @@ internal sealed class GlassMaterialPanel : Component[GlassMaterialPanelCell], IE
     internal var InitialTerminal bool
 
     public func Equals(other GlassMaterialPanel?) bool ->
-        other != nil && Object.Equals(LiquidEffect, other.LiquidEffect)
-            && Object.Equals(TerminalEffect, other.TerminalEffect)
-            && InitialTerminal == other.InitialTerminal
+    other != nil && Object.Equals(LiquidEffect, other.LiquidEffect)
+    && Object.Equals(TerminalEffect, other.TerminalEffect)
+    && InitialTerminal == other.InitialTerminal
 
     public override func Equals(obj object?) bool -> Equals(obj as GlassMaterialPanel?)
 
@@ -458,8 +458,8 @@ public class GlassMaterialWindow {
         }
 
         public func CreateWindow() Window {
-            let liquidEffect = Shader("Shaders/liquid_glass.slang"){ .BackdropOutset: 24.0 }
-            let terminalEffect = Shader("Shaders/terminal_glass.slang"){ .BackdropOutset: 24.0 }
+            let liquidEffect = Shader("Shaders/liquid_glass.slang"){.BackdropOutset: 24.0}
+            let terminalEffect = Shader("Shaders/terminal_glass.slang"){.BackdropOutset: 24.0}
             configureLiquid(liquidEffect)
             configureTerminal(terminalEffect)
             let requested = Environment.GetEnvironmentVariable("GOO_GLASS_MATERIAL")

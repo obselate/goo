@@ -13,8 +13,8 @@ internal sealed class World3D : Component[World3DCell], IEquatable[World3D] {
     internal var Playing bool
 
     public func Equals(other World3D?) bool ->
-        other != nil && Object.Equals(Effect, other.Effect) && Fov.Equals(other.Fov)
-            && Contrast.Equals(other.Contrast) && Fog.Equals(other.Fog) && Playing == other.Playing
+    other != nil && Object.Equals(Effect, other.Effect) && Fov.Equals(other.Fov)
+    && Contrast.Equals(other.Contrast) && Fog.Equals(other.Fog) && Playing == other.Playing
 
     public override func Equals(obj object?) bool -> Equals(obj as World3D?)
 

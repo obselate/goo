@@ -27,15 +27,15 @@ internal sealed class Profiler : Component[ProfilerCell], IEquatable[Profiler] {
     internal var WindowCount int32
 
     public func Equals(other Profiler?) bool ->
-        other != nil && Object.Equals(Session, other.Session) && Object.Equals(Owner, other.Owner)
-            && Width.Equals(other.Width) && Object.Equals(Trace, other.Trace)
-            && Revision == other.Revision && State == other.State
-            && CanRecord == other.CanRecord && WindowCount == other.WindowCount
+    other != nil && Object.Equals(Session, other.Session) && Object.Equals(Owner, other.Owner)
+    && Width.Equals(other.Width) && Object.Equals(Trace, other.Trace)
+    && Revision == other.Revision && State == other.State
+    && CanRecord == other.CanRecord && WindowCount == other.WindowCount
 
     public override func Equals(obj object?) bool -> Equals(obj as Profiler?)
 
     public override func GetHashCode() int32 ->
-        HashCode.Combine(Session, Owner, Width, Trace, Revision, int32(State), CanRecord, WindowCount)
+    HashCode.Combine(Session, Owner, Width, Trace, Revision, int32(State), CanRecord, WindowCount)
 }
 
 internal partial class ProfilerCell : Cell[Profiler] {

@@ -546,91 +546,91 @@ class DevToolsCell : Cell {
                 Rebuild()
             },
             RenderContent = (row DevToolsTreeRow) -> {
-                    if !nodeMeta.TryGetValue(row.Node.Id, out var meta) {
-                        return Text{
-                            Content: row.Node.Label,
-                            FontSize: theme.FontSize,
-                            Color: theme.TextColor,
+                if !nodeMeta.TryGetValue(row.Node.Id, out var meta) {
+                    return Text{
+                        Content: row.Node.Label,
+                        FontSize: theme.FontSize,
+                        Color: theme.TextColor,
+                        TextWrap: TextWrap.NoWrap,
+                    }
+                }
+                let items = List[Blob]()
+                if meta.IsCellBoundary {
+                    items.Add(
+                        Container{
+                            Padding: Edges{Left: 5.0, Right: 5.0, Top: 1.0, Bottom: 1.0},
+                            BackgroundColor: Color.Rgba(71, 138, 209, 36),
+                            BorderRadius: 4.0,
+                            Text{
+                                Content: meta.CellLabel,
+                                FontFamily: theme.MonoFontFamily,
+                                FontSize: theme.CodeFontSize,
+                                FontWeight: 600.0,
+                                Color: Color.Hex(0x8CC2FF),
+                                TextWrap: TextWrap.NoWrap,
+                            },
+                        }
+                    )
+                    items.Add(
+                        Text{
+                            Content: meta.KindLabel,
+                            FontSize: theme.CodeFontSize,
+                            Color: theme.MutedTextColor,
                             TextWrap: TextWrap.NoWrap,
                         }
-                    }
-                    let items = List[Blob]()
-                    if meta.IsCellBoundary {
-                        items.Add(
-                            Container{
-                                Padding: Edges{Left: 5.0, Right: 5.0, Top: 1.0, Bottom: 1.0},
-                                BackgroundColor: Color.Rgba(71, 138, 209, 36),
-                                BorderRadius: 4.0,
-                                Text{
-                                    Content: meta.CellLabel,
-                                    FontFamily: theme.MonoFontFamily,
-                                    FontSize: theme.CodeFontSize,
-                                    FontWeight: 600.0,
-                                    Color: Color.Hex(0x8CC2FF),
-                                    TextWrap: TextWrap.NoWrap,
-                                },
-                            }
-                        )
-                        items.Add(
+                    )
+                } else {
+                    items.Add(
+                        Text{
+                            Content: meta.KindLabel,
+                            FontSize: theme.FontSize,
+                            Color: meta.IsDimmed ? theme.FaintTextColor : theme.TextColor,
+                            TextWrap: TextWrap.NoWrap,
+                        }
+                    )
+                }
+                if meta.KeyLabel != "" {
+                    items.Add(
+                        Text{
+                            Content: meta.KeyLabel,
+                            FontFamily: theme.MonoFontFamily,
+                            FontSize: theme.CodeFontSize,
+                            Color: theme.LinkColor,
+                            TextWrap: TextWrap.NoWrap,
+                        }
+                    )
+                }
+                if meta.PreviewText != "" {
+                    items.Add(
+                        Text{
+                            Content: meta.PreviewText,
+                            FontFamily: theme.MonoFontFamily,
+                            FontSize: theme.CodeFontSize,
+                            Color: theme.MutedTextColor,
+                            TextWrap: TextWrap.NoWrap,
+                            TextTrimming: TextTrimming.Ellipsis,
+                        }
+                    )
+                }
+                if meta.StatusTag != "" {
+                    items.Add(
+                        Container{
+                            Margin: Edges{Left: 4.0},
+                            Padding: Edges{Left: 5.0, Right: 5.0, Top: 1.0, Bottom: 1.0},
+                            BackgroundColor: Color.Rgba(255, 255, 255, 14),
+                            BorderRadius: 4.0,
                             Text{
-                                Content: meta.KindLabel,
-                                FontSize: theme.CodeFontSize,
-                                Color: theme.MutedTextColor,
-                                TextWrap: TextWrap.NoWrap,
-                            }
-                        )
-                    } else {
-                        items.Add(
-                            Text{
-                                Content: meta.KindLabel,
-                                FontSize: theme.FontSize,
-                                Color: meta.IsDimmed ? theme.FaintTextColor : theme.TextColor,
-                                TextWrap: TextWrap.NoWrap,
-                            }
-                        )
-                    }
-                    if meta.KeyLabel != "" {
-                        items.Add(
-                            Text{
-                                Content: meta.KeyLabel,
+                                Content: meta.StatusTag,
                                 FontFamily: theme.MonoFontFamily,
-                                FontSize: theme.CodeFontSize,
-                                Color: theme.LinkColor,
+                                FontSize: 10.0,
+                                Color: meta.StatusColor,
                                 TextWrap: TextWrap.NoWrap,
-                            }
-                        )
-                    }
-                    if meta.PreviewText != "" {
-                        items.Add(
-                            Text{
-                                Content: meta.PreviewText,
-                                FontFamily: theme.MonoFontFamily,
-                                FontSize: theme.CodeFontSize,
-                                Color: theme.MutedTextColor,
-                                TextWrap: TextWrap.NoWrap,
-                                TextTrimming: TextTrimming.Ellipsis,
-                            }
-                        )
-                    }
-                    if meta.StatusTag != "" {
-                        items.Add(
-                            Container{
-                                Margin: Edges{Left: 4.0},
-                                Padding: Edges{Left: 5.0, Right: 5.0, Top: 1.0, Bottom: 1.0},
-                                BackgroundColor: Color.Rgba(255, 255, 255, 14),
-                                BorderRadius: 4.0,
-                                Text{
-                                    Content: meta.StatusTag,
-                                    FontFamily: theme.MonoFontFamily,
-                                    FontSize: 10.0,
-                                    Color: meta.StatusColor,
-                                    TextWrap: TextWrap.NoWrap,
-                                },
-                            }
-                        )
-                    }
-                    return Row{AlignItems: AlignItems.Center, Gap: 6.0, Children: items,}
-                },
+                            },
+                        }
+                    )
+                }
+                return Row{AlignItems: AlignItems.Center, Gap: 6.0, Children: items,}
+            },
         }
     }
 

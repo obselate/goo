@@ -147,8 +147,8 @@ internal sealed class DevToolsTooltipProps : Component[DevToolsTooltipCell], IEq
     internal var Placement PortalPlacement
 
     public func Equals(other DevToolsTooltipProps?) bool ->
-        other != nil && String.Equals(Text, other.Text, StringComparison.Ordinal)
-            && Object.Equals(Target, other.Target) && Placement == other.Placement
+    other != nil && String.Equals(Text, other.Text, StringComparison.Ordinal)
+    && Object.Equals(Target, other.Target) && Placement == other.Placement
 
     public override func Equals(obj object?) bool -> Equals(obj as DevToolsTooltipProps?)
 
@@ -217,11 +217,11 @@ internal sealed class DevToolsSelectProps : Component[DevToolsSelectCell], IEqua
     internal var Width Length
 
     public func Equals(other DevToolsSelectProps?) bool ->
-        other != nil && Object.Equals(Items, other.Items)
-            && String.Equals(SelectedId, other.SelectedId, StringComparison.Ordinal)
-            && Object.Equals(OnSelect, other.OnSelect)
-            && String.Equals(AccessibilityName, other.AccessibilityName, StringComparison.Ordinal)
-            && Width == other.Width
+    other != nil && Object.Equals(Items, other.Items)
+    && String.Equals(SelectedId, other.SelectedId, StringComparison.Ordinal)
+    && Object.Equals(OnSelect, other.OnSelect)
+    && String.Equals(AccessibilityName, other.AccessibilityName, StringComparison.Ordinal)
+    && Width == other.Width
 
     public override func Equals(obj object?) bool -> Equals(obj as DevToolsSelectProps?)
 
@@ -361,16 +361,16 @@ internal sealed class DevToolsSplitProps : Component[DevToolsSplitPane], IEquata
     internal var OnChange Action[float64]
 
     public func Equals(other DevToolsSplitProps?) bool ->
-        other != nil && Object.Equals(First, other.First) && Object.Equals(Second, other.Second)
-            && Value.Equals(other.Value) && MinimumFirst.Equals(other.MinimumFirst)
-            && MinimumSecond.Equals(other.MinimumSecond)
-            && String.Equals(AccessibilityName, other.AccessibilityName, StringComparison.Ordinal)
-            && Object.Equals(OnChange, other.OnChange)
+    other != nil && Object.Equals(First, other.First) && Object.Equals(Second, other.Second)
+    && Value.Equals(other.Value) && MinimumFirst.Equals(other.MinimumFirst)
+    && MinimumSecond.Equals(other.MinimumSecond)
+    && String.Equals(AccessibilityName, other.AccessibilityName, StringComparison.Ordinal)
+    && Object.Equals(OnChange, other.OnChange)
 
     public override func Equals(obj object?) bool -> Equals(obj as DevToolsSplitProps?)
 
     public override func GetHashCode() int32 ->
-        HashCode.Combine(First, Second, Value, MinimumFirst, MinimumSecond, AccessibilityName, OnChange)
+    HashCode.Combine(First, Second, Value, MinimumFirst, MinimumSecond, AccessibilityName, OnChange)
 }
 
 internal class DevToolsSplitPane : Cell[DevToolsSplitProps] {
@@ -606,14 +606,14 @@ internal sealed class DevToolsTreeProps : Component[DevToolsTreeCell], IEquatabl
     internal var RenderContent Func[DevToolsTreeRow, Blob]
 
     public func Equals(other DevToolsTreeProps?) bool ->
-        other != nil && Object.Equals(Nodes, other.Nodes) && Object.Equals(ExpandedIds, other.ExpandedIds)
-            && String.Equals(SelectedId, other.SelectedId, StringComparison.Ordinal)
-            && String.Equals(HoveredId, other.HoveredId, StringComparison.Ordinal)
-            && Indent.Equals(other.Indent)
-            && String.Equals(AccessibilityName, other.AccessibilityName, StringComparison.Ordinal)
-            && Object.Equals(OnExpandedChange, other.OnExpandedChange)
-            && Object.Equals(OnSelect, other.OnSelect)
-            && Object.Equals(RenderContent, other.RenderContent)
+    other != nil && Object.Equals(Nodes, other.Nodes) && Object.Equals(ExpandedIds, other.ExpandedIds)
+    && String.Equals(SelectedId, other.SelectedId, StringComparison.Ordinal)
+    && String.Equals(HoveredId, other.HoveredId, StringComparison.Ordinal)
+    && Indent.Equals(other.Indent)
+    && String.Equals(AccessibilityName, other.AccessibilityName, StringComparison.Ordinal)
+    && Object.Equals(OnExpandedChange, other.OnExpandedChange)
+    && Object.Equals(OnSelect, other.OnSelect)
+    && Object.Equals(RenderContent, other.RenderContent)
 
     public override func Equals(obj object?) bool -> Equals(obj as DevToolsTreeProps?)
 

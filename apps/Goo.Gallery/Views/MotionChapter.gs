@@ -13,8 +13,8 @@ internal sealed class MotionChapter : Component[MotionChapterCell], IEquatable[M
     internal var Active bool
 
     public func Equals(other MotionChapter?) bool ->
-        other != nil && Object.Equals(Assets, other.Assets) && Object.Equals(Programs, other.Programs)
-            && Compact == other.Compact && Showcase == other.Showcase && Active == other.Active
+    other != nil && Object.Equals(Assets, other.Assets) && Object.Equals(Programs, other.Programs)
+    && Compact == other.Compact && Showcase == other.Showcase && Active == other.Active
 
     public override func Equals(obj object?) bool -> Equals(obj as MotionChapter?)
 

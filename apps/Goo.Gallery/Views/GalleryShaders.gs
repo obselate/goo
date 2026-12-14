@@ -12,8 +12,8 @@ internal sealed class ShaderLab : Component[ShaderLabCell], IEquatable[ShaderLab
     internal var Active bool
 
     public func Equals(other ShaderLab?) bool ->
-        other != nil && Object.Equals(Programs, other.Programs) && Compact == other.Compact
-            && Showcase == other.Showcase && Active == other.Active
+    other != nil && Object.Equals(Programs, other.Programs) && Compact == other.Compact
+    && Showcase == other.Showcase && Active == other.Active
 
     public override func Equals(obj object?) bool -> Equals(obj as ShaderLab?)
 

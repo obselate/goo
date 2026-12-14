@@ -223,7 +223,11 @@ internal partial class ProfilerCell {
                         let r = trace.Records[bar.Record]
                         let name = ScopeTitle(trace, r)
                         let text = bar.Width >= 120.0 ? name + "  " + Time(trace, r.EndTicks - r.Ticks) : name
-                        p.Text(text, ElementRect(bar.Left + 4.0, float64(bar.Depth) * Row, bar.Width - 6.0, Row), labelStyle)
+                        p.Text(
+                            text,
+                            ElementRect(bar.Left + 4.0, float64(bar.Depth) * Row, bar.Width - 6.0, Row),
+                            labelStyle
+                        )
                     }
                 }
             )

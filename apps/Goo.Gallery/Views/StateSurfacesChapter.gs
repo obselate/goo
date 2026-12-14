@@ -9,7 +9,7 @@ internal sealed class StateSurfacesChapter : Component[StateSurfacesChapterCell]
     internal var Active bool
 
     public func Equals(other StateSurfacesChapter?) bool ->
-        other != nil && Compact == other.Compact && Active == other.Active
+    other != nil && Compact == other.Compact && Active == other.Active
 
     public override func Equals(obj object?) bool -> Equals(obj as StateSurfacesChapter?)
 
