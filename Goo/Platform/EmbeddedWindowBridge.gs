@@ -69,7 +69,7 @@ internal partial class EmbeddedWindowBridge : WindowHost, VulkanSurfaceHost {
   public prop Preferences PlatformPreferences { get -> host.Preferences }
   internal func RaisePreferencesChanged(value PlatformPreferences) { PreferencesChanged?.Invoke(value) }
   internal func RaiseVisibilityChanged() { VisibilityChanged?.Invoke() }
-  public prop Transparent bool{ get -> Owner.Transparent }
+  public prop Transparent bool{ get -> Owner.Backdrop != WindowBackdrop.Opaque }
   public prop VSync bool{ get -> Owner.VSync }
   public prop WindowHandle nint{ get -> host.NativeHandle() }
 

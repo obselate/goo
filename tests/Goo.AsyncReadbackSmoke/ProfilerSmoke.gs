@@ -378,7 +378,7 @@ internal class ProfilerSmoke {
                 "Second client did not receive Busy"
             )
             let rebuildBoundary = Stopwatch.GetTimestamp() - origin
-            window.Post(
+            Application.Post(
                 () -> {
                     let cache = sourceCache
                     root.Source = cache.LoadAsync(Path.Combine(AppContext.BaseDirectory, "local-rgba.png")).GetAwaiter().GetResult()
@@ -431,7 +431,7 @@ internal class ProfilerSmoke {
                 after = payload.GetProperty("nextSeq").GetString() ?? after
                 remaining = payload.GetProperty("more").GetBoolean()
                 if holdWaitDeadline == 0L && buildPump >= 0L {
-                    window.Post(() -> {
+                    Application.Post(() -> {
                         WindowReadbackTestFixture.RuntimeHoldNextQueueSubmit(window)
                         root.Frame++
                         root.RequestRebuild()
@@ -487,7 +487,7 @@ internal class ProfilerSmoke {
                 && trace.GpuPrimitiveUploadAvailable && trace.GpuManyScopesAvailable)
                 && Stopwatch.GetTimestamp() < gpuDeadline {
                 if gpuFrames < 3 && trace.Submitted.Count >= submittedCount {
-                    window.Post(() -> {
+                    Application.Post(() -> {
                         root.Frame++
                         root.RequestRebuild()
                     })
@@ -505,7 +505,7 @@ internal class ProfilerSmoke {
                 VulkanMemoryOwnerKind.Image, VulkanMemoryOwnerKind.Staging, VulkanMemoryOwnerKind.LayerTarget} {
                 Require(trace.OwnerKinds.Contains(int32(owner)), "Missing scene allocation owner: " + owner.ToString())
             }
-            window.Post(() -> {
+            Application.Post(() -> {
                 root.Source?.Dispose()
                 root.Source = nil
                 sourceCache.Dispose()
@@ -524,7 +524,7 @@ internal class ProfilerSmoke {
             pacing.Reset()
             traceRead.Set()
             using let presentArmed = ManualResetEventSlim(false)
-            window.Post(() -> {
+            Application.Post(() -> {
                 WindowReadbackTestFixture.RuntimeHoldNextQueuePresent(window)
                 root.Frame++
                 root.RequestRebuild()
@@ -661,7 +661,7 @@ internal class ProfilerSmoke {
             guard let closing = FrameRecorder.Current else {
                 throw InvalidOperationException("Disconnect trace is absent")
             }
-            window.Post(
+            Application.Post(
                 () -> {
                     WindowReadbackTestFixture.RuntimeHoldNextQueueSubmit(window)
                     root.Frame++

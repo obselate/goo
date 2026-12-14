@@ -6,7 +6,7 @@ import System.Text
 import System.Threading.Tasks
 
 /// Reports the outcome of a native menu operation.
-public enum NativeMenuStatus { Success; Cancelled; Unsupported; Busy; OwnerClosed; Failed }
+internal enum NativeMenuStatus { Success; Cancelled; Unsupported; Busy; OwnerClosed; Failed }
 
 /// Describes one logical printable key and its exact modifiers.
 public struct NativeMenuShortcut : IEquatable[NativeMenuShortcut] {
@@ -123,19 +123,15 @@ public class NativeMenuItem {
 }
 
 /// Contains an explicit native menu outcome.
-public data struct NativeMenuResult {
+internal data struct NativeMenuResult {
     private let status NativeMenuStatus
     private let itemId string?
     private let error string?
 
-    /// Gets the operation status.
-    public prop Status NativeMenuStatus { get -> status }
-    /// Gets whether the menu operation succeeded.
-    public prop IsSuccess bool { get -> status == NativeMenuStatus.Success }
-    /// Gets the selected context-menu identifier, or an empty string for all other outcomes.
-    public prop ItemId string { get -> itemId ?? "" }
-    /// Gets copied native failure details, or an empty string.
-    public prop Error string { get -> error ?? "" }
+    internal prop Status NativeMenuStatus { get -> status }
+    internal prop IsSuccess bool { get -> status == NativeMenuStatus.Success }
+    internal prop ItemId string { get -> itemId ?? "" }
+    internal prop Error string { get -> error ?? "" }
 
     internal init(status NativeMenuStatus, itemId string = "", error string = "") {
         this.status = status
@@ -144,61 +140,75 @@ public data struct NativeMenuResult {
     }
 }
 
-/// Owns one native bar for an open Window. Operations are owner-thread-affine.
-public class NativeMenuBar : IDisposable {
-    private let owner Window
-    private var binding NativeMenuBinding?
-    private var windowsBinding WindowsMenuBinding?
-    private var disposed bool
-    /// Reports a selected bar identifier on the owner's Goo queue after native dispatch.
-    public event Activated Action[string]
+/// Hosts native menu bars and context menus on a Window.
+public partial class Window {
+    private var menuBarItems IReadOnlyList[NativeMenuItem] = Array.Empty[NativeMenuItem]()
+    private var menuBarSnapshot NativeMenuSnapshot?
+    private var macMenuBinding NativeMenuBinding?
+    private var windowsMenuBinding WindowsMenuBinding?
 
-    /// Binds a bar to an open owner. Unsupported platforms report Unsupported from SetItems.
-    /// @param owner The open owner window on its UI thread.
-    public init(owner Window) {
-        if owner == nil { throw ArgumentNullException("owner") }
-        owner.RequireNativeServiceThread()
-        if !owner.IsOpen { throw InvalidOperationException("A native menu bar requires an open owner") }
-        this.owner = owner
-    }
+    /// Occurs on the window UI thread when a native menu bar item is activated.
+    public event MenuActivated Action[string]
 
-    /// Replaces the complete snapshot. Duplicate identifiers and shortcuts are argument errors.
-    /// @param items The complete menu model. Use an empty list to remove document menus.
-    /// @returns Success with an empty ItemId, or an explicit platform or lifetime status.
-    public func SetItems(items IReadOnlyList[NativeMenuItem]) NativeMenuResult {
-        owner.RequireNativeServiceThread()
-        ObjectDisposedException.ThrowIf(disposed, this)
-        let snapshot = NativeMenuSnapshot(items)
-        if !owner.IsOpen { return NativeMenuResult(NativeMenuStatus.OwnerClosed) }
-        if OperatingSystem.IsWindows() {
-            windowsBinding ??= WindowsMenuBinding(owner, id -> Activated?.Invoke(id))
-            return windowsBinding!!.SetItems(snapshot)
+    /// Gets or sets the native menu bar items for this window.
+    /// Unsupported hosts validate and store the items as a safe no-op.
+    public prop MenuBar IReadOnlyList[NativeMenuItem] {
+        get -> menuBarItems
+        set(value) {
+            requireUiThread("Window.MenuBar")
+            let items = value ?? Array.Empty[NativeMenuItem]()
+            let snapshot = NativeMenuSnapshot(items)
+            menuBarItems = snapshot.Items
+            menuBarSnapshot = snapshot
+            if IsOpen { applyNativeMenuBar(snapshot) }
         }
-        if !OperatingSystem.IsMacOS() { return NativeMenuResult(NativeMenuStatus.Unsupported) }
-        binding ??= NativeMenuBinding(owner, id -> Activated?.Invoke(id))
-        return binding!!.SetItems(snapshot)
     }
 
-    /// Detaches this bar and releases its native handles on the owner thread.
-    public func Dispose() {
-        owner.RequireNativeServiceThread()
-        if disposed { return }
-        disposed = true
-        binding?.Dispose()
-        binding = nil
-        windowsBinding?.Dispose()
-        windowsBinding = nil
+    internal func syncMenuBarOnOpen() {
+        if let snapshot = menuBarSnapshot && snapshot.Items.Count > 0 {
+            applyNativeMenuBar(snapshot)
+        }
+    }
+
+    internal func disposeMenuBar() {
+        macMenuBinding?.Dispose()
+        macMenuBinding = nil
+        windowsMenuBinding?.Dispose()
+        windowsMenuBinding = nil
+    }
+
+    private func applyNativeMenuBar(snapshot NativeMenuSnapshot) {
+        if OperatingSystem.IsWindows() {
+            windowsMenuBinding ??= WindowsMenuBinding(this, id -> MenuActivated?.Invoke(id))
+            let _ = windowsMenuBinding!!.SetItems(snapshot)
+        } else if OperatingSystem.IsMacOS() {
+            macMenuBinding ??= NativeMenuBinding(this, id -> MenuActivated?.Invoke(id))
+            let _ = macMenuBinding!!.SetItems(snapshot)
+        }
+    }
+
+    /// Shows a native context menu anchored at a window layout coordinate.
+    /// @param point The anchor in window-content Goo layout coordinates.
+    /// @param items The menu model, copied before native launch.
+    /// @returns The selected item identifier, or nil when cancelled, unsupported, busy, or closed.
+    public func ShowContextMenuAsync(point Point, items IReadOnlyList[NativeMenuItem]) Task[string?] {
+        let pending = NativeMenus.ShowContextMenuAsync(this, point, items)
+        if pending.IsCompletedSuccessfully {
+            let result = pending.Result
+            return Task.FromResult[string?](if result.IsSuccess { result.ItemId } else { nil })
+        }
+        return unwrapContextMenuAsync(pending)
+    }
+
+    private async func unwrapContextMenuAsync(pending Task[NativeMenuResult]) Task[string?] {
+        let result = await pending.ConfigureAwait(false)
+        return if result.IsSuccess { result.ItemId } else { nil }
     }
 }
 
 /// Opens operating-system context menus. No managed-widget fallback is implicit.
-public shared class NativeMenus {
-        /// Queues native tracking on the owner thread. Desktop tracking blocks the Goo scheduler.
-        /// @param owner The open owner on its UI thread.
-        /// @param point The anchor in owner-content Goo layout coordinates.
-        /// @param items The complete menu model, copied before native launch.
-        /// @returns Selection or cancellation through the task only, never a bar activation event.
-        public func ShowContextMenuAsync(owner Window, point Point,
+internal shared class NativeMenus {
+        internal func ShowContextMenuAsync(owner Window, point Point,
             items IReadOnlyList[NativeMenuItem]) Task[NativeMenuResult] {
             if owner == nil { throw ArgumentNullException("owner") }
             owner.RequireNativeServiceThread()

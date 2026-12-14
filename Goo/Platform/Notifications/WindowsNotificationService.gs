@@ -24,23 +24,23 @@ internal class WindowsNotificationService : NotificationService {
 
     public func RequestPermissionAsync() Task[NotificationResult] -> GetPermissionAsync()
 
-    public func ShowAsync(message NotificationMessage) Task[NotificationResult] {
+    public func ShowAsync(message Notification) Task[NotificationResult] {
         ArgumentNullException.ThrowIfNull(message)
         message.Validate()
         return Perform(1, message.Id, message)
     }
 
     public func GetStatusAsync(id string) Task[NotificationResult] {
-        NotificationMessage.ValidateId(id)
+        Notification.ValidateId(id)
         return Perform(2, id, nil)
     }
 
     public func RemoveAsync(id string) Task[NotificationResult] {
-        NotificationMessage.ValidateId(id)
+        Notification.ValidateId(id)
         return Perform(3, id, nil)
     }
 
-    private func Perform(operation int32, id string, message NotificationMessage?) Task[NotificationResult] {
+    private func Perform(operation int32, id string, message Notification?) Task[NotificationResult] {
         ObjectDisposedException.ThrowIf(disposed, this)
         let initialized = WindowsToastNative.RoInitialize(1u)
         if initialized < 0 && initialized != -2147417850 {
@@ -78,7 +78,7 @@ internal class WindowsNotificationService : NotificationService {
         }
     }
 
-    private func Show(notifier nint, message NotificationMessage) {
+    private func Show(notifier nint, message Notification) {
         let xml = Content(scheme, message)
         let document = WindowsToastNative.Activate("Windows.Data.Xml.Dom.XmlDocument",
             "f7f3a506-1e87-42d6-bcfb-b8c809fa5494")
@@ -156,7 +156,7 @@ internal class WindowsNotificationService : NotificationService {
         NotificationResult(status, permission, delivery, NotificationActivationSupport.WarmAndCold, id)
 
     shared {
-        internal func Content(scheme string, message NotificationMessage) string {
+        internal func Content(scheme string, message Notification) string {
             let launch = scheme + "://goo-notification/activate?id=" + Uri.EscapeDataString(message.Id)
                 + "&action=&data=" + Uri.EscapeDataString(message.Payload)
             let audio = if message.Silent { `<audio silent="true"/>` } else { "" }

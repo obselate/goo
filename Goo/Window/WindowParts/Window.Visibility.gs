@@ -61,48 +61,33 @@ public partial class Window {
   public prop Capabilities WindowCapabilities { get -> host?.Capabilities ?? WindowCapabilities.None }
 
   /// Gets or sets whether the desktop window may receive keyboard focus.
-  /// Unsupported hosts throw before changing the requested value. Modal windows must remain focusable.
+  /// Unsupported hosts treat changes as a safe no-op. Modal windows must remain focusable.
   public prop Focusable bool {
     get -> focusable
     set(value) {
       requireUiThread("Window.Focusable")
       if focusable == value { return }
       if !value && (Modal || IsInputBlocked) { throw InvalidOperationException("A modal window or its blocked owner must remain focusable") }
-      host?.SetFocusable(value)
+      if let native = host && (native.Capabilities & WindowCapabilities.Focusability) != WindowCapabilities.None {
+        native.SetFocusable(value)
+      }
       focusable = value
       if !value && IsOpen { handleFocusChanged(false) }
     }
   }
 
-  /// Gets or initializes the desktop topmost preference before Open.
-  /// Use SetTopmost to change it at runtime. Desktop policy controls the final stacking order.
+  /// Gets or sets the desktop topmost stacking preference.
+  /// Unsupported hosts treat changes as a safe no-op. Desktop policy controls the final stacking order.
   public prop Topmost bool {
     get -> topmost
-    init(value) {
+    set(value) {
       requireUiThread("Window.Topmost")
-      if IsOpen || host != nil { throw InvalidOperationException("Window topmost preference must be configured before Open") }
+      if topmost == value { return }
       topmost = value
-    }
-  }
-
-  /// Attempts to submit a topmost request to the current native host.
-  /// Returning true means the host accepted the request; desktop policy still controls observed stacking.
-  /// @param value Whether to request topmost stacking.
-  /// @returns True when the host accepted the request.
-  public func SetTopmost(value bool) bool {
-    requireUiThread("Window.SetTopmost")
-    guard let native = host else { return false }
-    if !IsOpen || native.IsClosing { return false }
-    if (native.Capabilities & WindowCapabilities.Topmost) == WindowCapabilities.None {
-      topmost = value
-      return false
-    }
-    try {
-      native.SetTopmost(value)
-      topmost = value
-      return true
-    } catch (_ Exception) {
-      return false
+      if let native = host && IsOpen && !native.IsClosing
+        && (native.Capabilities & WindowCapabilities.Topmost) != WindowCapabilities.None {
+        try { native.SetTopmost(value) } catch (_ Exception) { }
+      }
     }
   }
 

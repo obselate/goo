@@ -20,18 +20,20 @@ class WindowActivationTests {
                 InitiallyVisible: false,
                 Topmost: true,
             }
-            Assert.False(window.SetTopmost(false))
+            window.Topmost = false
+            Assert.False(window.Topmost)
+            window.Topmost = true
             Assert.True(window.Topmost)
             window.Open()
             try {
                 Assert.False(window.IsVisible)
                 Assert.False(window.IsFocused)
-                let topmostSupported = (window.Capabilities & WindowCapabilities.Topmost) != WindowCapabilities.None
-                Assert.Equal(topmostSupported, window.SetTopmost(false))
+                window.Topmost = false
                 Assert.False(window.Topmost)
-                let _ = window.SetTopmost(true)
+                window.Topmost = true
                 Assert.True(window.Topmost)
-                let _ = window.SetTopmost(false)
+                window.Topmost = false
+                Assert.False(window.Topmost)
                 window.Pump(0.0)
                 let mounted = window.Tree
                 var visibility = 0

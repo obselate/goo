@@ -504,22 +504,9 @@ public partial class Window {
     }
   }
 
-  /// Gets or sets per-pixel alpha before Open or Attach. Throws if mutated after Open.
-  /// If Vulkan cannot provide transparency, the window opens opaque.
-  public prop Transparent bool{
-    get -> transparent
-    set(v) {
-      requireUiThread("Window.Transparent")
-      if IsOpen || embeddedHost != nil {
-        throw InvalidOperationException("Window.Transparent must be configured before Open or Attach")
-      }
-      transparent = v
-    }
-  }
-
   /// Reports whether the window presents with per-pixel alpha.
   /// False until the presentation surface is ready.
-  public prop IsTransparent bool {
+  internal prop IsTransparent bool {
     get -> (windowTarget as VulkanWindowTarget?)?.IsTransparent
       ?? ((windowTarget as SoftwareWindowTarget?)?.SupportsPerPixelAlpha == true)
   }
@@ -769,7 +756,6 @@ public partial class Window {
   private var positionSet bool
   private var decorated bool
   private var resizable bool
-  private var transparent bool
   private var resizeBand float64
   private var closeRequested int32
   private var postedActions Queue[WindowPostedWork]?

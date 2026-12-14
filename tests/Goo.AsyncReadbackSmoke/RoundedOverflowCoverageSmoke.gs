@@ -100,7 +100,7 @@ func RunRoundedOverflowCoverageSmoke() {
   replacementEffect.SetParameter(0, Vector4(1.0F, 1.0F, 1.0F, 0.0F))
   let opened = Window{
     Title: "Goo rounded overflow gate", Size: LayoutSize(608, 304),
-    VSync: false, Decorated: false, Transparent: true,
+    VSync: false, Decorated: false, Backdrop: WindowBackdrop.Transparent,
     Root: RoundedOverflowCoverageCell(replacementEffect), Background: Color.Transparent,
   }
   Console.SetError(capturedError)

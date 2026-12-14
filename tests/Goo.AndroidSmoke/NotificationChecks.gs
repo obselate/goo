@@ -10,6 +10,7 @@ import Goo.Android
 import GooAndroidSmoke
 import GooWindow = Goo.Window
 import GooApplication = Goo.Application
+import GooNotification = Goo.Notification
 import System
 import System.Threading
 import System.Threading.Tasks
@@ -52,7 +53,6 @@ sealed class NotificationActivity : GooActivity {
 sealed class NotificationChecks : Instrumentation {
     private var activity NotificationActivity?
     private var automation UiAutomation?
-    private var service NotificationService?
     public init() {}
     public init(handle nint, ownership Android.Runtime.JniHandleOwnership) : base(handle, ownership) {}
 
@@ -74,17 +74,14 @@ sealed class NotificationChecks : Instrumentation {
             intent.AddFlags(ActivityFlags.NewTask | ActivityFlags.ClearTask)
             activity = NotificationActivity(StartActivitySync(intent)!!)
             RunOnMainSync(() -> {
-                let opened = AndroidNotifications.Open(activity!!, Options("smoke"))
-                Require(opened.Status == NotificationStatus.Success, "Open failed: " + opened.Error)
-                service = opened.Service!!
+                GooApplication.ConfigureNotifications(Options("smoke"))
             })
             CheckPermission()
             CheckDelivery()
             CheckDisabledChannel()
             CheckActivityRecreation()
-            Require(Call(() -> service!!.ShowAsync(Message("cold", "Goo cold activation", "cold-payload"))).Status == NotificationStatus.Accepted,
+            Require(Call(() -> GooApplication.ShowNotificationAsync(Message("cold", "Goo cold activation", "cold-payload"))),
                 "Cold activation notification was not accepted.")
-            RunOnMainSync(service!!.Dispose)
             result.PutString("stream", "GOO_NOTIFICATIONS_PASS\n")
         } catch (error Exception) {
             result.PutString("stream", "GOO_NOTIFICATIONS_FAIL\n" + error.ToString() + "\n")
@@ -94,27 +91,20 @@ sealed class NotificationChecks : Instrumentation {
     }
 
     private func CheckPermission() {
-        Require(Call(service!!.GetPermissionAsync).Permission == NotificationPermission.NotDetermined, "A new install did not report NotDetermined.")
-        Require(Call(() -> service!!.ShowAsync(Message("blocked", "Blocked", ""))).Status == NotificationStatus.PermissionRequired, "Show requested or bypassed permission.")
-        var pending Task[NotificationResult]? = nil
-        RunOnMainSync(() -> { pending = service!!.RequestPermissionAsync() })
-        Require(Call(service!!.RequestPermissionAsync).Status == NotificationStatus.Failed, "A second permission request was accepted.")
+        Require(!Call(() -> GooApplication.ShowNotificationAsync(Message("blocked", "Blocked", ""))), "Show requested or bypassed permission.")
+        var pending Task[bool]? = nil
+        RunOnMainSync(() -> { pending = GooApplication.RequestNotificationPermissionAsync() })
+        Require(!Call(() -> GooApplication.RequestNotificationPermissionAsync()), "A second permission request was accepted.")
         Wait(() -> HasPermissionButton("permission_allow_button"), "Permission dialog did not open.")
         DismissPermission()
-        Require(Await(pending!!).Permission == NotificationPermission.NotDetermined, "Dismissal changed the permission decision.")
-        RunOnMainSync(() -> { pending = service!!.RequestPermissionAsync() })
-        Wait(() -> HasPermissionButton("permission_allow_button"), "Permission dialog did not reopen.")
-        RunOnMainSync(service!!.Dispose)
-        Require(Await(pending!!).Status == NotificationStatus.Failed, "Disposal left a pending permission task.")
-        DismissPermission()
-        RunOnMainSync(() -> { service = AndroidNotifications.Open(activity!!, Options("smoke")).Service!! })
-        RunOnMainSync(() -> { pending = service!!.RequestPermissionAsync() })
+        Require(!Await(pending!!), "Dismissal changed the permission decision.")
+        RunOnMainSync(() -> { pending = GooApplication.RequestNotificationPermissionAsync() })
         ClickPermission("permission_deny_button")
-        Require(Await(pending!!).Permission == NotificationPermission.Denied, "Denial did not report Denied.")
-        Require(Call(() -> service!!.ShowAsync(Message("blocked", "Blocked", ""))).Status == NotificationStatus.Denied, "Show ignored permission denial.")
-        RunOnMainSync(() -> { pending = service!!.RequestPermissionAsync() })
+        Require(!Await(pending!!), "Denial reported granted.")
+        Require(!Call(() -> GooApplication.ShowNotificationAsync(Message("blocked", "Blocked", ""))), "Show ignored permission denial.")
+        RunOnMainSync(() -> { pending = GooApplication.RequestNotificationPermissionAsync() })
         ClickPermission("permission_allow_button")
-        Require(Await(pending!!).Permission == NotificationPermission.Granted, "Grant did not report Granted.")
+        Require(Await(pending!!), "Grant did not report granted.")
     }
 
     private func DismissPermission() {
@@ -126,13 +116,14 @@ sealed class NotificationChecks : Instrumentation {
     }
 
     private func CheckDelivery() {
-        Require(Call(() -> service!!.ShowAsync(Message("warm", "Goo warm activation", "old"))).Delivery == NotificationDelivery.Accepted, "Submission did not report Accepted.")
+        Require(Call(() -> GooApplication.ShowNotificationAsync(Message("warm", "Goo warm activation", "old"))), "Submission was not accepted.")
         RunOnMainSync(() -> {
-            using let replacement = AndroidNotifications.Open(activity!!, Options("replacement")).Service!!
-            Require(replacement.ShowAsync(Message("warm", "Goo warm activation", "new-😀")).Result.Status == NotificationStatus.Accepted, "Cross-channel replacement failed.")
+            GooApplication.ConfigureNotifications(Options("replacement"))
+            Require(GooApplication.ShowNotificationAsync(Message("warm", "Goo warm activation", "new-😀")).Result, "Cross-channel replacement failed.")
+            GooApplication.ConfigureNotifications(Options("smoke"))
         })
-        Wait(() -> Call(() -> service!!.GetStatusAsync("warm")).Delivery == NotificationDelivery.PresentInCenter, "Accepted notification was not in the center.")
         let manager = NotificationManager(activity!!.GetSystemService(Context.NotificationService)!!)
+        Wait(() -> HasActiveNotification(manager, "warm"), "Accepted notification was not in the center.")
         let active = manager.GetActiveNotifications()!!
         try {
             Require(active.Length == 1, "Replacement created a second notification.")
@@ -142,9 +133,20 @@ sealed class NotificationChecks : Instrumentation {
             let activation = NotificationActivity.LastNotification!!
             Require(!activation.IsInitial && activation.Payload == "new-😀" && activation.ActionId == "", "Warm activation lost replacement data or initial state.")
         } finally { for entry in active { entry.Dispose() } }
-        Require(Call(service!!.GetPermissionAsync).ActivationSupport == NotificationActivationSupport.WarmAndCold, "The explicit activity route did not report WarmAndCold.")
-        Require(Call(() -> service!!.RemoveAsync("warm")).Delivery == NotificationDelivery.Removed, "Removal was not accepted.")
-        Wait(() -> Call(() -> service!!.GetStatusAsync("warm")).Delivery == NotificationDelivery.Removed, "Removal left an active entry.")
+        Require(Call(() -> GooApplication.RemoveNotificationAsync("warm")), "Removal was not accepted.")
+        Wait(() -> !HasActiveNotification(manager, "warm"), "Removal left an active entry.")
+    }
+
+    private func HasActiveNotification(manager NotificationManager, tag string) bool {
+        let active = manager.GetActiveNotifications()!!
+        try {
+            for entry in active {
+                if entry.Tag == tag && entry.Id == 0 { return true }
+            }
+            return false
+        } finally {
+            for entry in active { entry.Dispose() }
+        }
     }
 
     private func CheckDisabledChannel() {
@@ -152,14 +154,13 @@ sealed class NotificationChecks : Instrumentation {
             let manager = NotificationManager(activity!!.GetSystemService(Context.NotificationService)!!)
             using let channel = NotificationChannel("disabled", "Disabled smoke", NotificationImportance.None)
             manager.CreateNotificationChannel(channel)
-            using let disabled = AndroidNotifications.Open(activity!!, Options("disabled")).Service!!
-            Require(disabled.GetPermissionAsync().Result.Permission == NotificationPermission.Disabled, "Disabled channel did not report Disabled.")
-            Require(disabled.ShowAsync(Message("disabled", "Disabled", "")).Result.Status == NotificationStatus.Disabled, "Show ignored the disabled channel.")
+            GooApplication.ConfigureNotifications(Options("disabled"))
+            Require(!GooApplication.ShowNotificationAsync(Message("disabled", "Disabled", "")).Result, "Show ignored the disabled channel.")
+            GooApplication.ConfigureNotifications(Options("smoke"))
         })
     }
 
     private func CheckActivityRecreation() {
-        let oldService = service!!
         let monitor = AddMonitor("org.goo.androidsmoke.NotificationActivity", nil, false)!!
         try {
             RunOnMainSync(activity!!.Recreate)
@@ -170,11 +171,7 @@ sealed class NotificationChecks : Instrumentation {
                 return true
             }, "The activity did not recreate.")
             RunOnMainSync(() -> {
-                var closed = false
-                try { oldService.GetPermissionAsync() }
-                catch (_ ObjectDisposedException) { closed = true }
-                Require(closed, "Activity destruction did not close the old service.")
-                service = AndroidNotifications.Open(activity!!, Options("smoke")).Service!!
+                GooApplication.ConfigureNotifications(Options("smoke"))
             })
         } finally {
             RemoveMonitor(monitor)
@@ -186,17 +183,17 @@ sealed class NotificationChecks : Instrumentation {
         ChannelId: channel, ChannelName: "Goo notification smoke", SmallIconResource: "goo_notification"
     }
 
-    private func Message(id string, title string, payload string) NotificationMessage -> NotificationMessage{
+    private func Message(id string, title string, payload string) GooNotification -> GooNotification{
         Id: id, Title: title, Body: "Android NotificationManager smoke", Payload: payload
     }
 
-    private func Call(operation Func[Task[NotificationResult]]) NotificationResult {
-        var task Task[NotificationResult]? = nil
+    private func Call(operation Func[Task[bool]]) bool {
+        var task Task[bool]? = nil
         RunOnMainSync(() -> { task = operation() })
         return Await(task!!)
     }
 
-    private func Await(task Task[NotificationResult]) NotificationResult {
+    private func Await(task Task[bool]) bool {
         Require(task.Wait(TimeSpan.FromSeconds(10)), "Notification operation did not complete.")
         return task.GetAwaiter().GetResult()
     }

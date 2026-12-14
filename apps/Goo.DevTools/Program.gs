@@ -115,7 +115,7 @@ private func RunWindow(descriptor DiscoveryDescriptor?, sample bool) int32 {
         Title: "Goo DevTools",
         Size: LayoutSize(1540, 960),
         MinSize: LayoutSize(800, 560),
-        Transparent: true,
+        Backdrop: WindowBackdrop.Transparent,
         ResizeBand: 8.0F,
         Resizable: true,
         VSync: true,

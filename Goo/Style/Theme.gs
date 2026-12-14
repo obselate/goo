@@ -137,13 +137,8 @@ public open class Theme : Style {
   private var fonts []?FontSource
   private var customColors Dictionary[string, Color]?
   private var customMetrics Dictionary[string, float64]?
-  private var transparent bool?
-  private var frameTheme SystemTheme?
   private var backdrop WindowBackdrop?
   private var backdropFallbackColor Color?
-  private var windowsBackdrop WindowsBackdropOptions?
-  private var macOSBackdrop MacOSBackdropOptions?
-  private var waylandBackdrop WaylandBackdropOptions?
   private var contentUnderTitlebar bool?
   private var scopedInheritedEntries StyleEntries?
   private var scopedScrollbarEntries StyleEntries?
@@ -238,13 +233,8 @@ public open class Theme : Style {
       if dark == nil && source.dark != nil { dark = source.dark }
       if highContrast == nil && source.highContrast != nil { highContrast = source.highContrast }
     }
-    if let v = source.transparent { transparent = v }
-    if let v = source.frameTheme { frameTheme = v }
     if let v = source.backdrop { backdrop = v }
     if let v = source.backdropFallbackColor { backdropFallbackColor = v }
-    if let v = source.windowsBackdrop { windowsBackdrop = v }
-    if let v = source.macOSBackdrop { macOSBackdrop = v }
-    if let v = source.waylandBackdrop { waylandBackdrop = v }
     if let v = source.contentUnderTitlebar { contentUnderTitlebar = v }
   }
 
@@ -448,30 +438,15 @@ public open class Theme : Style {
   /// @returns The stored metric or fallback.
   public func GetMetric(key string, fallback float64) float64 -> GetMetric(key) ?? fallback
 
-  /// Gets or sets whether a Window using this theme requests per-pixel transparency before Open.
-  public prop Transparent bool? {
-    get -> transparent
-    set { CheckMutable()
-      transparent = value }
-  }
-  /// Gets or sets the native window frame theme applied when this theme is active on a Window.
-  public prop FrameTheme SystemTheme? {
-    get -> frameTheme
-    set {
-      CheckMutable()
-      if let v = value {
-        if !Enum.IsDefined[SystemTheme](v) { throw ArgumentOutOfRangeException("FrameTheme") }
-      }
-      frameTheme = value
-    }
-  }
   /// Gets or sets the native window backdrop applied when this theme is active on a Window.
   public prop Backdrop WindowBackdrop? {
     get -> backdrop
     set {
       CheckMutable()
       if let v = value {
-        if v != WindowBackdrop.None && v != WindowBackdrop.Blur { throw ArgumentOutOfRangeException("Backdrop") }
+        if v != WindowBackdrop.Opaque && v != WindowBackdrop.Transparent && v != WindowBackdrop.Blurred {
+          throw ArgumentOutOfRangeException("Backdrop")
+        }
       }
       backdrop = value
     }
@@ -486,24 +461,6 @@ public open class Theme : Style {
       }
       backdropFallbackColor = value
     }
-  }
-  /// Gets or sets Windows-only backdrop options applied when this theme is active on a Window.
-  public prop WindowsBackdrop WindowsBackdropOptions? {
-    get -> windowsBackdrop
-    set { CheckMutable()
-      windowsBackdrop = value }
-  }
-  /// Gets or sets macOS-only backdrop options applied when this theme is active on a Window.
-  public prop MacOSBackdrop MacOSBackdropOptions? {
-    get -> macOSBackdrop
-    set { CheckMutable()
-      macOSBackdrop = value }
-  }
-  /// Gets or sets Wayland-only backdrop options applied when this theme is active on a Window.
-  public prop WaylandBackdrop WaylandBackdropOptions? {
-    get -> waylandBackdrop
-    set { CheckMutable()
-      waylandBackdrop = value }
   }
   /// Gets or sets whether window content extends under the native titlebar when this theme is active.
   public prop ContentUnderTitlebar bool? {

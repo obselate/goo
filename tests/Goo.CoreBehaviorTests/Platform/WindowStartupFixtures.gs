@@ -479,8 +479,8 @@ public class WindowStartupFixtures {
         try {
             window.Attach(host)
             try {
-                let result = Application.AcquireSingleInstance([]string{})
-                result.Lease?.Dispose()
+                let election = Application.AcquireSingleInstance([]string{})
+                election?.Dispose()
                 return false
             } catch (error InvalidOperationException) {
                 return error.Message == "Acquire a single instance before opening the first window"

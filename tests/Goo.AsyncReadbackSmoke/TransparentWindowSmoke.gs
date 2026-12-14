@@ -22,7 +22,7 @@ class TransparentWindowCell : Cell {
 func RunTransparentWindowSmoke() {
   let root = TransparentWindowCell()
   let window = Window{ Title: "Goo transparent window gate", Size: LayoutSize(96, 96),
-    VSync: false, Transparent: true, Background: Color.Transparent, Root: root }
+    VSync: false, Backdrop: WindowBackdrop.Transparent, Background: Color.Transparent, Root: root }
   let capturedError = StringWriter()
   let originalError = Console.Error
   try {

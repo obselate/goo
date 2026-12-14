@@ -85,7 +85,7 @@ class DevToolsCell : Cell {
                     return
                 }
                 try {
-                    window.Post(
+                    Application.Post(
                         () -> {
                             Interlocked.Exchange(&wakePending, 0)
                             let previousState = session.State

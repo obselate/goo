@@ -114,7 +114,7 @@ internal class EmbeddedHostSmoke {
         if target == 1.0 {
           animation.To(target, Motion.Tween(TimeSpan.FromMilliseconds(1000.0)))
         } else {
-          window.Post(() -> animation.To(target, Motion.Tween(TimeSpan.FromMilliseconds(1000.0))))
+          Application.Post(() -> animation.To(target, Motion.Tween(TimeSpan.FromMilliseconds(1000.0))))
         }
         host.RenderFrame(TimeSpan.FromSeconds(5.0))
         Require(animation.Value == previous,
@@ -157,7 +157,7 @@ internal class EmbeddedHostSmoke {
         let baselineBuilds = root.Builds
         WindowReadbackTestFixture.RuntimeHoldNextQueuePresent(window)
         try {
-          window.Post(() -> {
+          Application.Post(() -> {
             root.Red = true
             root.RequestRebuild()
           })
@@ -171,7 +171,7 @@ internal class EmbeddedHostSmoke {
             }
           }
           Require(held, "Embedded frame did not reach held presentation")
-          window.Post(() -> {
+          Application.Post(() -> {
             root.Red = false
             root.RequestRebuild()
           })
@@ -327,7 +327,7 @@ internal class EmbeddedHostSmoke {
           presented++
         }
         WindowReadbackTestFixture.RuntimeHoldNextQueueSubmit(window)
-        window.Post(() -> {
+        Application.Post(() -> {
           root.Red = !root.Red
           root.RequestRebuild()
         })
@@ -439,7 +439,7 @@ internal class EmbeddedHostSmoke {
         Require(window.Tree == mounted && root.Disposals == 0,
           "Surface detach disposed or replaced the mounted Cell")
         let buildsBeforeSuspend = root.Builds
-        window.Post(() -> {
+        Application.Post(() -> {
           root.Red = true
           root.RequestRebuild()
         })

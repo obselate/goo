@@ -62,7 +62,7 @@ func RunRendererHandoffSmoke(mode string, hold bool) {
     let adapter = RendererHandoffAccessibility{}
     let first = Window{Title: "Renderer handoff", Size: multi ? LayoutSize(160, 136) : LayoutSize(96, 96),
         Background: transparent ? Color.Transparent : original,
-        Transparent: transparent, Decorated: mode != "undecorated" && mode != "transparent",
+        Backdrop: transparent ? WindowBackdrop.Transparent : WindowBackdrop.Opaque, Decorated: mode != "undecorated" && mode != "transparent",
         Root: popupMode ? entry : (transparent ? surface : EmptySmokeCell{}), AccessibilityAdapter: popupMode ? adapter : nil}
     let peer = Window{Title: "Renderer handoff peer", Size: LayoutSize(104, 88), Background: Color.Rgb(71, 151, 63)}
     using let popup = PopupWindow(first, RendererHandoffPopupCell{}, PopupKind.Tooltip)

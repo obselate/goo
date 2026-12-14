@@ -185,7 +185,7 @@ class AccessibilityChecks : Instrumentation {
         using let serviced = ManualResetEventSlim()
         using let command = Runnable(
             () -> {
-                RunOnMainSync(() -> activity!!.NativeView.Window.Post(serviced.Set))
+                RunOnMainSync(() -> { let _ = Goo.Application.Post(serviced.Set) })
                 Require(serviced.Wait(TimeSpan.FromSeconds(5)), "Unchanged frame was not serviced.")
             }
         )

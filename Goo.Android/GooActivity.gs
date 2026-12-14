@@ -10,23 +10,22 @@ import Goo
 import Java.Lang
 import System
 import System.Collections.Generic
+import System.Threading
+import System.Threading.Tasks
+import AndroidUri = Android.Net.Uri
+import GooApp = Goo.Application
 
 /// Hosts a Goo window and forwards Android activity lifecycle and activation events.
 abstract class GooActivity : Activity {
     internal var PermissionsResultReceived Action[int32, []string, []Permission]?
     internal var Destroyed Action?
+    internal var FilePicker AndroidFilePicker?
     private var view GooView?
     private var insets InsetsListener?
     private var content FrameLayout?
 
     /// Gets the saved activity state passed to CreateWindow, or null for a fresh activity.
     protected prop SavedInstanceState Bundle? {
-        get;
-        private set;
-    }
-
-    /// Gets the Activity-owned system document picker and content URI stream service.
-    public prop Documents AndroidDocuments {
         get;
         private set;
     }
@@ -57,7 +56,24 @@ abstract class GooActivity : Activity {
     protected open override func OnCreate(savedInstanceState Bundle?) {
         base.OnCreate(savedInstanceState)
         SavedInstanceState = savedInstanceState
-        Documents = AndroidDocuments(this)
+        FilePicker = AndroidFilePicker(this)
+        GooApp.OpenUriHost = (uri Uri, token CancellationToken) -> {
+            if token.IsCancellationRequested { return Task.FromCanceled[bool](token) }
+            try {
+                using let intent = Intent(Intent.ActionView, AndroidUri.Parse(uri.AbsoluteUri))
+                intent.AddFlags(ActivityFlags.NewTask)
+                StartActivity(intent)
+                return Task.FromResult(true)
+            } catch (_ ActivityNotFoundException) {
+                return Task.FromResult(false)
+            } catch (_ Java.Lang.Exception) {
+                return Task.FromResult(false)
+            }
+        }
+        GooApp.NotificationHost = (options NotificationOptions) -> {
+            let opened = AndroidNotifications.Open(this, options)
+            return if opened.IsSuccess { opened.Service } else { nil }
+        }
         if !OperatingSystem.IsAndroidVersionAtLeast(35) {
             Window!!.SetDecorFitsSystemWindows(false)
         }
@@ -196,12 +212,16 @@ abstract class GooActivity : Activity {
     }
 
     protected open override func OnActivityResult(requestCode int32, resultCode Result, data Intent?) {
-        if Documents.HandleResult(requestCode, resultCode, data) { return }
+        if FilePicker?.HandleResult(requestCode, resultCode, data) == true { return }
         base.OnActivityResult(requestCode, resultCode, data)
     }
 
     protected open override func OnDestroy() {
-        Documents?.Dispose()
+        FilePicker?.Dispose()
+        FilePicker = nil
+        GooApp.ResetNotificationService()
+        GooApp.NotificationHost = nil
+        GooApp.OpenUriHost = nil
         Destroyed?.Invoke()
         Destroyed = nil
         PermissionsResultReceived = nil

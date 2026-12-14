@@ -31,9 +31,16 @@ internal partial class NativeFileDialog {
     window = nativeWindow
     this.kind = kind
     title = options.Title
-    initialPath = if OperatingSystem.IsLinux() && kind == FileDialogKind.OpenFile && File.Exists(options.InitialPath) {
-      Path.GetDirectoryName(options.InitialPath)!!
+    let rawInitial = if kind == FileDialogKind.SaveFile && options.SuggestedName.Length > 0 {
+      if options.InitialPath == "" {
+        Path.Combine(Environment.CurrentDirectory, options.SuggestedName)
+      } else if Directory.Exists(options.InitialPath) {
+        Path.Combine(options.InitialPath, options.SuggestedName)
+      } else { options.InitialPath }
     } else { options.InitialPath }
+    initialPath = if OperatingSystem.IsLinux() && kind == FileDialogKind.OpenFile && File.Exists(rawInitial) {
+      Path.GetDirectoryName(rawInitial)!!
+    } else { rawInitial }
     multiple = options.Multiple
     filters = [options.Filters.Count]FileDialogFilter
     for i in 0 ... filters.Length { filters[i] = options.Filters[i] }
@@ -146,11 +153,12 @@ internal partial class NativeFileDialog {
       if !success { throw IOException(SDL.GetErrorS() ?? "Native chooser option failed") }
     }
 
-    internal func Validate(kind FileDialogKind, options FileDialogOptions) {
+    internal func Validate(kind FileDialogKind, options FileDialogOptions, embedded bool = false) {
       if kind < FileDialogKind.OpenFile || kind > FileDialogKind.Folder { throw ArgumentOutOfRangeException("kind") }
       ValidateString(options.Title, 256, "Title")
       ValidateString(options.InitialPath, 32768, "InitialPath")
-      if options.InitialPath != "" && !Path.IsPathFullyQualified(options.InitialPath) { throw ArgumentException("InitialPath must be absolute") }
+      ValidateString(options.SuggestedName, 256, "SuggestedName")
+      if !embedded && options.InitialPath != "" && !Path.IsPathFullyQualified(options.InitialPath) { throw ArgumentException("InitialPath must be absolute") }
       if options.Multiple && kind == FileDialogKind.SaveFile { throw ArgumentException("Save dialogs select one file") }
       if options.Filters == nil || options.Filters.Count > 64 { throw ArgumentException("Filters must contain at most 64 entries") }
       if kind == FileDialogKind.Folder && options.Filters.Count != 0 { throw ArgumentException("Folder dialogs do not use file filters") }

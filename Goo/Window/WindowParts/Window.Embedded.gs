@@ -47,13 +47,9 @@ public partial class Window {
     if IsOpen { throw InvalidOperationException("Window is already open") }
     if popup == nil {
       if Owner != nil || Modal { throw NotSupportedException("Embedded hosts own their native window relationships") }
-      if !InitiallyVisible || !Focusable || Topmost { throw NotSupportedException("Embedded hosts own visibility, focusability and stacking") }
     }
     if accessibility?.Adapter is NativeAccessibilityAdapter { throw NotSupportedException("Embedded hosts provide their own native accessibility adapter") }
     if NativeFileDropEnabled { throw NotSupportedException("Embedded hosts own their native file-drop ingress") }
-    if minWidth != 0 || minHeight != 0 || maxWidth != 0 || maxHeight != 0 {
-      throw NotSupportedException("Embedded hosts own their viewport size constraints")
-    }
     ownerThreadId = WindowOwnerThread.Acquire()
     ownerThreadRegistered = true
     uiThreadBound = true

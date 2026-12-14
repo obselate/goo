@@ -103,17 +103,16 @@ internal shared class NotificationsSmoke {
     internal func Run(arguments []string) {
         Application.Configure("Goo notification smoke", "1.0", Identity)
         let instance = Application.AcquireSingleInstance([]string{})
-        Require(instance.Status == SingleInstanceStatus.Primary, "Activation initialization failed")
-        using let lease = instance.Lease
-        let opened = Notifications.Open(NotificationOptions{})
+        Require(instance != nil, "Activation initialization failed")
+        using let lease = instance!!
+        Application.ConfigureNotifications(NotificationOptions{})
         if arguments.Length > 0 && arguments[0] == "missing" {
-            Require(opened.Status == NotificationStatus.MissingIdentity, "An unbundled macOS process claimed identity")
-            Console.WriteLine("notifications: missing bundle identity returned MissingIdentity")
+            Require(!Application.ShowNotificationAsync(Notification{ Id: Id, Title: "Probe" }).GetAwaiter().GetResult(),
+                "An unbundled macOS process claimed identity")
+            Console.WriteLine("notifications: missing bundle identity returned false")
             return
         }
-        Require(opened.Status == NotificationStatus.Success && opened.Service != nil,
-            "Notification service did not open: ${opened.Status}: ${opened.Error}")
-        using let service = opened.Service!!
+        Require(Application.CanShowNotifications, "Notification support unavailable")
         let window = Window{ Size: LayoutSize(160, 100), InitiallyVisible: false, Root: EmptySmokeCell() }.Open()
         let owner = Environment.CurrentManagedThreadId
         var received = false
@@ -128,20 +127,15 @@ internal shared class NotificationsSmoke {
         Application.Activated += callback
         try {
             RunSmokeWindow(window, async () -> {
-                let permission = await CompleteAsync(service.GetPermissionAsync(), window)
-                Require(permission.Status == NotificationStatus.Success || permission.Status == NotificationStatus.Denied
-                    || permission.Status == NotificationStatus.Disabled,
-                    "Permission query failed: ${permission.Status}: ${permission.Error}")
-                let message = NotificationMessage{
+                let permission = await CompleteAsync(Application.RequestNotificationPermissionAsync(), window)
+                let message = Notification{
                     Id: Id, Title: "Native notification proof", Body: "plain <&> text", Payload: Payload,
                 }
                 if OperatingSystem.IsLinux() {
-                    Require(permission.Permission == NotificationPermission.Unknown, "Linux invented a permission query")
-                    Require(permission.ActivationSupport == NotificationActivationSupport.WarmOnly,
-                        "The native daemon did not expose default actions")
-                    Require((await CompleteAsync(service.ShowAsync(NotificationMessage{ Id: Id, Title: "Old notification", Payload: "old" }), window)).Delivery
-                        == NotificationDelivery.Accepted, "Initial native notification was not accepted")
-                    Require((await CompleteAsync(service.ShowAsync(message), window)).Delivery == NotificationDelivery.Accepted,
+                    Require(permission, "Linux permission check failed")
+                    Require(await CompleteAsync(Application.ShowNotificationAsync(Notification{ Id: Id, Title: "Old notification", Payload: "old" }), window),
+                        "Initial native notification was not accepted")
+                    Require(await CompleteAsync(Application.ShowNotificationAsync(message), window),
                         "Native notification replacement was not accepted")
                     let root = Path.GetFullPath(arguments[1])
                     Directory.CreateDirectory(root)
@@ -151,22 +145,15 @@ internal shared class NotificationsSmoke {
                         await NextTickAsync(window, 10.0)
                     }
                     Require(received, "The native daemon action did not reach Application.Activated")
-                    Require((await CompleteAsync(service.ShowAsync(message), window)).Delivery == NotificationDelivery.Accepted,
+                    Require(await CompleteAsync(Application.ShowNotificationAsync(message), window),
                         "Native notification could not be resubmitted after activation")
                 } else {
-                    let shown = await CompleteAsync(service.ShowAsync(message), window)
-                    Require(shown.Status == NotificationStatus.Accepted || shown.Status == NotificationStatus.PermissionRequired
-                        || shown.Status == NotificationStatus.Denied || shown.Status == NotificationStatus.Disabled,
-                        "Native submission returned ${shown.Status}: ${shown.Error}")
-                    let state = await CompleteAsync(service.GetStatusAsync(Id), window)
-                    Require(state.Status == NotificationStatus.Success && (state.Delivery == NotificationDelivery.Unknown
-                        || state.Delivery == NotificationDelivery.PresentInCenter), "Native Notification Center query failed")
-                    Console.WriteLine("notifications: permission=${permission.Permission}")
-                    Console.WriteLine("notifications: submission=${shown.Status}, presence=${state.Delivery}")
+                    let shown = await CompleteAsync(Application.ShowNotificationAsync(message), window)
+                    Console.WriteLine("notifications: permission=$permission, submission=$shown")
                 }
-                Require((await CompleteAsync(service.RemoveAsync(Id), window)).Delivery == NotificationDelivery.Removed,
+                Require(await CompleteAsync(Application.RemoveNotificationAsync(Id), window),
                     "Native removal was not accepted")
-                Console.WriteLine("notifications: native permission, submission, presence and removal checks passed")
+                Console.WriteLine("notifications: native permission, submission, and removal checks passed")
             }, 60000.0)
         } finally {
             Application.Activated -= callback
@@ -191,8 +178,8 @@ internal shared class NotificationsSmoke {
             Application.Activated += callback
             Application.Configure("Notifications activation smoke", "1.0", "org.goo.notifications.activation." + Guid.NewGuid().ToString("N"))
             let instance = Application.AcquireSingleInstance(args)
-            Require(instance.Status == SingleInstanceStatus.Primary, "Activation initialization failed")
-            using let lease = instance.Lease
+            Require(instance != nil, "Activation initialization failed")
+            using let lease = instance!!
             let window = Window{ Size: LayoutSize(64, 64), InitiallyVisible: false, Root: EmptySmokeCell() }.Open()
             try {
                 RunSmokeWindow(window, async () -> {
@@ -218,30 +205,21 @@ internal shared class NotificationsSmoke {
         let identifier = "org.goo.notifications." + Guid.NewGuid().ToString("N")
         Application.Configure("Notifications smoke", "1.0", identifier)
         let options = NotificationOptions{ ActivationScheme: scheme }
-        let missing = Notifications.Open(options)
-        Require(missing.Status == NotificationStatus.MissingIdentity && missing.Service == nil, "Missing installation was accepted")
-        using let identity = WindowsInstalledIdentity(identifier, scheme)
-        let opened = Notifications.Open(options)
-        Require(opened.Status == NotificationStatus.Success && opened.Service != nil, "${opened.Status}: ${opened.Error}")
-        using let service = opened.Service!!
-        let permission = await service.GetPermissionAsync()
-        Console.WriteLine("permission: ${permission.Status} / ${permission.Permission}")
-        let message = NotificationMessage{
+        Application.ConfigureNotifications(options)
+        let message = Notification{
             Id: "notice λ & \"quoted\"", Title: "Goo <notification> & protocol", Body: "Headless acceptance check",
             Payload: "opaque λ😀 & ? = # % + \"quoted\" \\ path\nsecond line",
         }
-        let shown = await service.ShowAsync(message)
-        Require(Enum.IsDefined(shown.Status) && shown.Id == message.Id, "Show did not return a typed result")
-        Require(shown.Status == NotificationStatus.Accepted || shown.Status == NotificationStatus.Disabled || shown.Status == NotificationStatus.Denied
-            || shown.Status == NotificationStatus.MissingIdentity || shown.Status == NotificationStatus.Unsupported || shown.Status == NotificationStatus.Failed,
-            "Unexpected show status: ${shown.Status}")
-        Console.WriteLine("show: ${shown.Status} / ${shown.Delivery} / ${shown.Error}")
-        if shown.Status == NotificationStatus.Accepted {
-            let history = await service.GetStatusAsync(message.Id)
-            Console.WriteLine("history: ${history.Status} / ${history.Delivery}")
-            let removed = await service.RemoveAsync(message.Id)
-            Require(removed.Status == NotificationStatus.Accepted && removed.Delivery == NotificationDelivery.Removed,
-                "Remove failed: ${removed.Status} / ${removed.Error}")
+        Require(!await Application.ShowNotificationAsync(message), "Missing installation was accepted")
+        using let identity = WindowsInstalledIdentity(identifier, scheme)
+        Application.ConfigureNotifications(options)
+        let permission = await Application.RequestNotificationPermissionAsync()
+        Console.WriteLine("permission: $permission")
+        let shown = await Application.ShowNotificationAsync(message)
+        Console.WriteLine("show: $shown")
+        if shown {
+            let removed = await Application.RemoveNotificationAsync(message.Id)
+            Require(removed, "Remove failed")
         }
 
         let launch = scheme + "://goo-notification/activate?id=" + Uri.EscapeDataString(message.Id)

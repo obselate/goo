@@ -64,7 +64,7 @@ internal class MacNotificationService : NotificationService {
         }
     }
 
-    public async func ShowAsync(message NotificationMessage) Task[NotificationResult] {
+    public async func ShowAsync(message Notification) Task[NotificationResult] {
         ArgumentNullException.ThrowIfNull(message)
         message.Validate()
         RequireOpen()
@@ -84,7 +84,7 @@ internal class MacNotificationService : NotificationService {
     }
 
     public async func GetStatusAsync(id string) Task[NotificationResult] {
-        NotificationMessage.ValidateId(id)
+        Notification.ValidateId(id)
         RequireOpen()
         let reply = await QueryAsync("getDeliveredNotificationsWithCompletionHandler:").ConfigureAwait(false)
         try {
@@ -105,7 +105,7 @@ internal class MacNotificationService : NotificationService {
     }
 
     public func RemoveAsync(id string) Task[NotificationResult] {
-        NotificationMessage.ValidateId(id)
+        Notification.ValidateId(id)
         RequireOpen()
         let pool = Send(objc_getClass("NSAutoreleasePool"), Sel("new"))
         try {
@@ -130,7 +130,7 @@ internal class MacNotificationService : NotificationService {
         return block.Completion.Task
     }
 
-    private func SubmitAsync(message NotificationMessage) Task[MacNotificationReply] {
+    private func SubmitAsync(message Notification) Task[MacNotificationReply] {
         let pool = Send(objc_getClass("NSAutoreleasePool"), Sel("new"))
         let content = Send(objc_getClass("UNMutableNotificationContent"), Sel("new"))
         try {

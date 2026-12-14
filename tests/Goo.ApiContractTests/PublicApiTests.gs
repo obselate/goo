@@ -129,7 +129,6 @@ open class PublicApiTests {
                     violations.Add("${type.FullName}.${method.Name}")
                 }
                 for p in method.GetParameters() {
-                    if type.FullName == "Goo.Application" && method.Name == "AcquireSingleInstance" && p.Name == "timeoutMs" { continue }
                     if let name = p.Name && hasRawUnit(name) {
                         violations.Add("${type.FullName}.${method.Name}($name)")
                     }
@@ -179,7 +178,7 @@ open class PublicApiTests {
     func ApplicationRejectsMissingIdentityAndInvalidTimeouts() {
         let missing = Assert.Throws[InvalidOperationException](() -> Application.Configure(typeof(object).Assembly))
         Assert.Contains("GooPackageId", missing.Message)
-        for timeout in []float64{0.0, -1.0, Double.NaN, Double.PositiveInfinity, float64(Int32.MaxValue) + 1.0} {
+        for timeout in []TimeSpan{TimeSpan.Zero, TimeSpan.FromMilliseconds(-1.0), TimeSpan.FromMilliseconds(float64(Int32.MaxValue) + 1.0)} {
             Assert.Throws[ArgumentOutOfRangeException](() -> Application.AcquireSingleInstance([]string{}, timeout))
         }
     }

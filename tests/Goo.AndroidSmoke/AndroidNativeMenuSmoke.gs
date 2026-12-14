@@ -13,31 +13,32 @@ internal shared class AndroidNativeMenuSmoke {
             return false
         }
         if finishActivity != nil {
-            let closing = NativeMenus.ShowContextMenuAsync(
-                view.Window,
+            let closing = view.Window.ShowContextMenuAsync(
                 Point(),
                 []NativeMenuItem{NativeMenuItem{Id: "finish", Text: "Activity closes this menu"}}
             )
             closing.ContinueWith(
-                (task Task[NativeMenuResult]) -> Log.Info(
-                    "GooNativeMenus",
-                    if task.Result.Status == NativeMenuStatus.OwnerClosed {
-                        "passed activity-close"
-                    } else {
-                        "failed activity-close " + task.Result.Status.ToString()
-                    }
-                )
+                _ -> {
+                    let chosen = closing.GetAwaiter().GetResult()
+                    Log.Info(
+                        "GooNativeMenus",
+                        if chosen == nil {
+                            "passed activity-close"
+                        } else {
+                            "failed activity-close " + chosen
+                        }
+                    )
+                }
             )
             view.PostDelayed(finishActivity.Finish, 500)
             return true
         }
-        using let bar = NativeMenuBar(view.Window)
+        view.Window.MenuBar = []NativeMenuItem{}
         Check(
-            bar.SetItems([]NativeMenuItem{}).Status == NativeMenuStatus.Unsupported,
-            "Android desktop bar must be unsupported"
+            view.Window.MenuBar.Count == 0,
+            "Android desktop bar must be empty"
         )
-        let shortcut = NativeMenus.ShowContextMenuAsync(
-            view.Window,
+        let shortcut = view.Window.ShowContextMenuAsync(
             Point(),
             []NativeMenuItem{
                 NativeMenuItem{
@@ -48,11 +49,10 @@ internal shared class AndroidNativeMenuSmoke {
             }
         )
         Check(
-            shortcut.IsCompleted && shortcut.Result.Status == NativeMenuStatus.Unsupported,
+            shortcut.IsCompleted && shortcut.Result == nil,
             "Android shortcuts must be rejected"
         )
-        let selected = NativeMenus.ShowContextMenuAsync(
-            view.Window,
+        let selected = view.Window.ShowContextMenuAsync(
             Point{X: 12.0, Y: 20.0},
             []NativeMenuItem{
                 NativeMenuItem{
@@ -67,44 +67,41 @@ internal shared class AndroidNativeMenuSmoke {
             }
         )
         Check(
-            NativeMenus
-                .ShowContextMenuAsync(view.Window, Point(), []NativeMenuItem{})
-                .Result
-                .Status == NativeMenuStatus.Busy,
-            "Conflicting context menu must be Busy"
+            view.Window
+                .ShowContextMenuAsync(Point(), []NativeMenuItem{})
+                .Result == nil,
+            "Conflicting context menu must return nil"
         )
         Log.Info("GooNativeMenus", "selection-ready")
         selected.ContinueWith(
-            (task Task[NativeMenuResult]) -> view.Post(
+            _ -> view.Post(
                 () -> {
                     Check(
-                        task.Result.Status == NativeMenuStatus.Success && task.Result.ItemId == "select",
+                        selected.GetAwaiter().GetResult() == "select",
                         "Native selection ID"
                     )
-                    let cancelled = NativeMenus.ShowContextMenuAsync(
-                        view.Window,
+                    let cancelled = view.Window.ShowContextMenuAsync(
                         Point(),
                         []NativeMenuItem{NativeMenuItem{Id: "cancel", Text: "Cancel this menu with Back"}}
                     )
                     Log.Info("GooNativeMenus", "cancellation-ready")
                     cancelled.ContinueWith(
-                        (result Task[NativeMenuResult]) -> view.Post(
+                        _ -> view.Post(
                             () -> {
                                 Check(
-                                    result.Result.Status == NativeMenuStatus.Cancelled && result.Result.ItemId == "",
+                                    cancelled.GetAwaiter().GetResult() == nil,
                                     "Native cancellation"
                                 )
-                                let closing = NativeMenus.ShowContextMenuAsync(
-                                    view.Window,
+                                let closing = view.Window.ShowContextMenuAsync(
                                     Point(),
                                     []NativeMenuItem{NativeMenuItem{Id: "close", Text: "Owner closes this menu"}}
                                 )
-                                view.Window.Post(() -> view.Window.RequestClose())
+                                let _ = Goo.Application.Post(() -> view.Window.RequestClose())
                                 closing.ContinueWith(
-                                    (closed Task[NativeMenuResult]) -> view.Post(
+                                    _ -> view.Post(
                                         () -> {
                                             Check(
-                                                closed.Result.Status == NativeMenuStatus.OwnerClosed,
+                                                closing.GetAwaiter().GetResult() == nil,
                                                 "Owner-close completion"
                                             )
                                             Log.Info(

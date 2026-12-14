@@ -73,30 +73,30 @@ internal class Program {
                 return 0
             }
             if mode == "closed" {
-                Require(Application.AcquireSingleInstance([]string{}).Status == SingleInstanceStatus.Rejected, "Closed queue was accepted")
+                Require(Application.AcquireSingleInstance([]string{}) == nil, "Closed queue was accepted")
                 File.WriteAllText(Path.Combine(root, "closed.done"), "passed")
                 return 0
             }
             if mode == "timeout" {
-                let result = Application.AcquireSingleInstance([]string{}, 200.0)
-                Require(result.Status == SingleInstanceStatus.TimedOut && result.Lease == nil, "Timeout elected another primary")
+                let election = Application.AcquireSingleInstance([]string{}, TimeSpan.FromMilliseconds(200.0))
+                Require(election == nil, "Timeout elected another primary")
                 return 0
             }
             if mode == "unsupported" {
                 Environment.SetEnvironmentVariable("XDG_RUNTIME_DIR", "")
-                Require(Application.AcquireSingleInstance([]string{}).Status == SingleInstanceStatus.Unsupported, "Missing runtime context was accepted")
+                Require(Application.AcquireSingleInstance([]string{}) == nil, "Missing runtime context was accepted")
                 return 0
             }
             if mode == "elect" { WaitFor(Path.Combine(root, "start")) }
             let election = Application.AcquireSingleInstance([]string{})
             let statusPath = Path.Combine(root, tag + ".status")
             let temporaryStatusPath = statusPath + ".new"
-            File.WriteAllText(temporaryStatusPath, election.Status.ToString())
+            File.WriteAllText(temporaryStatusPath, if election != nil { "Primary" } else { "Forwarded" })
             File.Move(temporaryStatusPath, statusPath)
-            if election.Status == SingleInstanceStatus.Forwarded { return 0 }
-            Require(election.Status == SingleInstanceStatus.Primary && election.Lease != nil, "${election.Status}: ${election.Error}")
-            using let lease = election.Lease!!
+            if election == nil { return 0 }
+            using let leaseGuard = election
             if mode == "stall" {
+                let lease = typeof(SingleInstanceGuard).GetField("Lease", BindingFlags.Instance | BindingFlags.NonPublic)!!.GetValue(leaseGuard)!!
                 let implementation = Type.GetType("Goo.InstancePipe, Goo", throwOnError: true)!!
                 let pipe = implementation.GetField("pipe", BindingFlags.Instance | BindingFlags.NonPublic)!!.GetValue(lease) as NamedPipeServerStream
                 pipe!!.Dispose()
@@ -141,15 +141,15 @@ internal class Program {
                 []string{"--goo-notification", "example-private://goo-notification/activate?id=notice&action=open&data=opaque%20%CE%BB"},
             }
             for request in requests {
-                let result = Application.AcquireSingleInstance(request)
-                Require(result.Status == SingleInstanceStatus.Forwarded && result.Lease == nil, "${result.Status}: ${result.Error}")
+                let forwarded = Application.AcquireSingleInstance(request)
+                Require(forwarded == nil, "Request was not forwarded to the primary instance")
             }
             arguments[1] = "changed after forwarding"
             let tooLarge = Application.AcquireSingleInstance([]string{String('x', 65537)})
-            Require(tooLarge.Status == SingleInstanceStatus.Rejected, "Oversized request was accepted")
+            Require(tooLarge == nil, "Oversized request was accepted")
             if OperatingSystem.IsLinux() {
                 Environment.SetEnvironmentVariable("XDG_ACTIVATION_TOKEN", String('x', 65516))
-                Require(Application.AcquireSingleInstance([]string{}).Status == SingleInstanceStatus.Rejected, "Oversized native token was accepted")
+                Require(Application.AcquireSingleInstance([]string{}) == nil, "Oversized native token was accepted")
                 Environment.SetEnvironmentVariable("XDG_ACTIVATION_TOKEN", NativeToken)
             }
             File.WriteAllText(Path.Combine(root, "send.done"), "passed")
@@ -202,11 +202,10 @@ internal class Program {
             }
             Application.Activated += handler
             try {
-                let result = Application.AcquireSingleInstance(activationArguments)
-                if result.Status == SingleInstanceStatus.Forwarded { return }
-                Require(result.Status == SingleInstanceStatus.Primary && result.Lease != nil, "${result.Status}: ${result.Error}")
+                let election = Application.AcquireSingleInstance(activationArguments)
+                if election == nil { return }
                 {
-                    using let lease = result.Lease!!
+                    using let leaseGuard = election
                     if OperatingSystem.IsMacOS() || nativeWayland {
                         native = Window{ Size: LayoutSize(160, 100),  Root: EmptyCell() }.Open()
                     }
@@ -385,11 +384,11 @@ internal class Program {
             main.Every(TimeSpan.FromMilliseconds(20), () -> {
                 if !ready && main.IsVisible && child.IsVisible {
                     if mode == "tray" {
-                        let result = TrayIcon.Create(main, "org.goo.native-close", TrayOptions{
+                        let created = Application.TryOpenTrayIcon("org.goo.native-close", TrayOptions{
                             Icons: []ImageSource{ ImageSource(1, 1, []uint8{255, 255, 255, 255}) },
                         })
-                        Require(result.Icon != nil, "Tray creation failed: ${result.Status}: ${result.Error}")
-                        tray = result.Icon
+                        Require(created != nil, "Tray creation failed")
+                        tray = created
                     }
                     if mode != "visible" { main.Hide() }
                     ready = true
@@ -399,7 +398,10 @@ internal class Program {
                     Require(closing == 1, "Native owned close did not invoke OnClosing once")
                     File.WriteAllText(Path.Combine(root, "child.closed"), main.IsOpen.ToString())
                 }
-                if File.Exists(Path.Combine(root, "stop")) { main.RequestClose() }
+                if File.Exists(Path.Combine(root, "stop")) {
+                    tray?.Dispose()
+                    main.RequestClose()
+                }
             })
             try {
                 Application.Run(main)
@@ -451,10 +453,10 @@ internal class Program {
                 failure ??= TimeoutException("AppHost smoke timed out: " + window.Title)
                 window.RequestClose()
             })
-            window.Post(() -> {
+            Application.Post(() -> {
                 script().ContinueWith(completed -> {
                     if completed.IsFaulted { failure = completed.Exception?.GetBaseException() }
-                    if !window.Post(() -> {
+                    if !Application.Post(() -> {
                         watchdog.Dispose()
                         window.RequestClose()
                     }) { watchdog.Dispose() }

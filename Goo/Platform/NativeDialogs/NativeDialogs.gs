@@ -9,7 +9,7 @@ import System.Threading.Tasks
 public enum MessageBoxIcon { Information; Warning; Error }
 
 /// Distinguishes selection, dismissal, platform limits, owner conflicts and native failure.
-public enum MessageBoxStatus { Success; Cancelled; Unsupported; Busy; OwnerClosed; Failed }
+internal enum MessageBoxStatus { Success; Cancelled; Unsupported; Busy; OwnerClosed; Failed }
 
 /// Describes one native message-box button.
 public struct MessageBoxButton : IEquatable[MessageBoxButton] {
@@ -82,19 +82,15 @@ public class MessageBoxOptions {
 }
 
 /// Contains a native message-box outcome.
-public data struct MessageBoxResult {
+internal data struct MessageBoxResult {
     private let status MessageBoxStatus
     private let buttonId int32
     private let error string?
 
-    /// Gets the explicit outcome.
-    public prop Status MessageBoxStatus { get -> status }
-    /// Gets whether the message box succeeded.
-    public prop IsSuccess bool { get -> status == MessageBoxStatus.Success }
-    /// Gets the selected application button identifier, or -1 when no application button was selected.
-    public prop ButtonId int32 { get -> buttonId }
-    /// Gets copied failure detail, or an empty string.
-    public prop Error string { get -> error ?? "" }
+    internal prop Status MessageBoxStatus { get -> status }
+    internal prop IsSuccess bool { get -> status == MessageBoxStatus.Success }
+    internal prop ButtonId int32 { get -> buttonId }
+    internal prop Error string { get -> error ?? "" }
 
     internal init(status MessageBoxStatus, buttonId int32 = -1, error string = "") {
         this.status = status
@@ -106,20 +102,28 @@ public data struct MessageBoxResult {
 /// Shows owned native message boxes on a Window.
 public partial class Window {
     /// Queues an owned native message box from this open window's UI thread.
+    /// @param options The message box title, message, icon, and buttons.
+    /// @param cancellationToken Cancels the message box where supported.
+    /// @returns The selected button identifier, or nil when cancelled, dismissed, unsupported, busy, or closed.
     public func ShowMessageBoxAsync(options MessageBoxOptions,
-        cancellationToken CancellationToken = default(CancellationToken)) Task[MessageBoxResult] ->
-        NativeDialogs.ShowMessageBoxAsync(this, options, cancellationToken)
+        cancellationToken CancellationToken = default(CancellationToken)) Task[int?] {
+        let pending = NativeDialogs.ShowMessageBoxAsync(this, options, cancellationToken)
+        if pending.IsCompletedSuccessfully {
+            let result = pending.Result
+            return Task.FromResult[int?](if result.IsSuccess { result.ButtonId } else { nil })
+        }
+        return unwrapMessageBoxAsync(pending)
+    }
+
+    private async func unwrapMessageBoxAsync(pending Task[MessageBoxResult]) Task[int?] {
+        let result = await pending.ConfigureAwait(false)
+        return if result.IsSuccess { result.ButtonId } else { nil }
+    }
 }
 
 /// Shows owned native dialogs without a managed fallback.
-public shared class NativeDialogs {
-        /// Shows a synchronous ownerless platform error box before or after window use.
-        /// Call on the main thread. Blocks the calling thread. Do not call while Goo windows are open.
-        /// Linux and Android return Unsupported. Write the message to standard error when unsupported.
-        /// @param title The native title.
-        /// @param message The plain-text error message.
-        /// @returns Success, Unsupported when no simple message box exists, or Failed with native Error detail. ButtonId is -1.
-        public func ShowError(title string, message string) MessageBoxResult {
+internal shared class NativeDialogs {
+        internal func ShowError(title string, message string) MessageBoxResult {
             ValidateText(title, "title")
             ValidateText(message, "message")
             if !OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS() {
@@ -137,8 +141,7 @@ public shared class NativeDialogs {
             }
         }
 
-        /// Queues an owned native message box from the open owner's UI thread.
-        public func ShowMessageBoxAsync(owner Window, options MessageBoxOptions,
+        internal func ShowMessageBoxAsync(owner Window, options MessageBoxOptions,
             cancellationToken CancellationToken = default(CancellationToken)) Task[MessageBoxResult] {
             if owner == nil { throw ArgumentNullException("owner") }
             owner.RequireNativeServiceThread()

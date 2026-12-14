@@ -61,6 +61,16 @@ internal static partial class BrowserInterop
     [return: JSMarshalAs<JSType.Promise<JSType.Boolean>>]
     public static partial Task<bool> WriteSystemClipboard(string text);
 
+    [JSImport("openUri", "goo-wasm")]
+    public static partial bool OpenUri(string url);
+
+    [JSImport("pickFiles", "goo-wasm")]
+    [return: JSMarshalAs<JSType.Promise<JSType.String>>]
+    public static partial Task<string?> PickFiles(string accept, bool multiple);
+
+    [JSImport("saveFile", "goo-wasm")]
+    public static partial bool SaveFile(string name, string base64);
+
     [JSImport("dispose", "goo-wasm")]
     public static partial void Dispose(int host);
 }

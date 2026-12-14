@@ -6,12 +6,12 @@ import System.Threading
 import System.Threading.Tasks
 
 internal class LinuxNotificationEntry {
-    internal let Message NotificationMessage
+    internal let Message Notification
     internal let NativeId uint32
     internal var Token string?
     internal var Error string = ""
 
-    internal init(message NotificationMessage, nativeId uint32) {
+    internal init(message Notification, nativeId uint32) {
         Message = message
         NativeId = nativeId
     }
@@ -58,7 +58,7 @@ internal class LinuxNotificationService : NotificationService {
         return reply.GetBodyReader().ReadArrayOfString()
     }
 
-    private async func NotifyAsync(message NotificationMessage, previous uint32) Task[uint32] {
+    private async func NotifyAsync(message Notification, previous uint32) Task[uint32] {
         let writer = DBusWriter()
         writer.WriteString(identifier)
         writer.WriteUInt32(previous)
@@ -108,7 +108,7 @@ internal class LinuxNotificationService : NotificationService {
 
     public func RequestPermissionAsync() Task[NotificationResult] -> GetPermissionAsync()
 
-    public async func ShowAsync(message NotificationMessage) Task[NotificationResult] {
+    public async func ShowAsync(message Notification) Task[NotificationResult] {
         ArgumentNullException.ThrowIfNull(message)
         message.Validate()
         RequireOpen()
@@ -137,7 +137,7 @@ internal class LinuxNotificationService : NotificationService {
     }
 
     public func GetStatusAsync(id string) Task[NotificationResult] {
-        NotificationMessage.ValidateId(id)
+        Notification.ValidateId(id)
         RequireOpen()
         lock gate {
             if watcher!!.GetOwnerChangedCancellationToken(destination).IsCancellationRequested {
@@ -152,7 +152,7 @@ internal class LinuxNotificationService : NotificationService {
     }
 
     public async func RemoveAsync(id string) Task[NotificationResult] {
-        NotificationMessage.ValidateId(id)
+        Notification.ValidateId(id)
         RequireOpen()
         await requests.WaitAsync().ConfigureAwait(false)
         try {

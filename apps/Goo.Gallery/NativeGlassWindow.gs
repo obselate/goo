@@ -85,7 +85,7 @@ class NativeGlassCell : Cell {
     private func SetSolid(value bool) {
         solid = value
         if let window = Window {
-            window.Backdrop = value ? WindowBackdrop.None : WindowBackdrop.Blur
+            window.Backdrop = value ? WindowBackdrop.Opaque : WindowBackdrop.Blurred
             window.Background = Color.Parse("#090b10").WithOpacity(value ? 1.0 : 0.78)
         }
     }
@@ -99,7 +99,7 @@ class NativeGlassWindow {
                 Title: "Goo Ink - native desktop glass",
                 Size: LayoutSize(660, 430),
                 MinSize: LayoutSize(520, 400),
-                Backdrop: WindowBackdrop.Blur,
+                Backdrop: WindowBackdrop.Blurred,
                 BackdropFallbackColor: Color.Parse("#090b10"),
                 Background: Color.Parse("#090b10").WithOpacity(0.78),
                 Root: root,

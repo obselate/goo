@@ -410,5 +410,23 @@ internal unsafe sealed class WindowsMenuBridge {
                 DestroyMenu(menu)
             }
         }
+
+        internal func ShowTrayContext(handle nint, screenX int32, screenY int32, snapshot NativeMenuSnapshot) NativeMenuResult {
+            if snapshot.Actions.Count > int16.MaxValue { return NativeMenuResult(NativeMenuStatus.Unsupported) }
+            let menu = Build(snapshot.Items, snapshot, false, 0x8000)
+            if menu == nint(0) { return Failure() }
+            try {
+                SetLastError(0)
+                let command = TrackPopupMenuEx(menu, uint32(0x102), screenX, screenY, handle, nint(0))
+                if command == 0 {
+                    return if Marshal.GetLastPInvokeError() == 0 { NativeMenuResult(NativeMenuStatus.Cancelled) } else { Failure() }
+                }
+                let index = int32(command & uint32(0x7FFF)) - 1
+                if index < 0 || index >= snapshot.Actions.Count { return NativeMenuResult(NativeMenuStatus.Cancelled) }
+                return NativeMenuResult(NativeMenuStatus.Success, snapshot.Actions[index].Id)
+            } finally {
+                DestroyMenu(menu)
+            }
+        }
     }
 }

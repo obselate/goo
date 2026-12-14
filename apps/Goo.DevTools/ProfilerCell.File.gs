@@ -2,6 +2,7 @@ package GooDevTools
 
 import Goo
 import System
+import System.Collections.Generic
 import System.IO
 import System.Threading
 import System.Threading.Tasks
@@ -72,6 +73,10 @@ internal partial class ProfilerCell {
         if fileBusy {
             return
         }
+        if !window.CanPickFiles {
+            fileStatus = "File chooser unavailable. Enter a path directly."
+            return
+        }
         try {
             let task = window.ShowFileDialogAsync(
                 fileAction == "Import" ? FileDialogKind.OpenFile : FileDialogKind.SaveFile,
@@ -90,16 +95,14 @@ internal partial class ProfilerCell {
         }
     }
 
-    private func CompleteBrowse(task Task[FileDialogResult], token CancellationToken) {
+    private func CompleteBrowse(task Task[IReadOnlyList[PickedFile]], token CancellationToken) {
         try {
-            let result = await task.WaitAsync(token)
+            let files = await task.WaitAsync(token)
             Post(
                 () -> {
                     fileBusy = false
-                    if result.IsSuccess && result.Paths.Count == 1 {
-                        filePath = result.Paths[0]
-                    } else if result.Status != FileDialogStatus.Cancelled {
-                        fileStatus = result.Error == "" ? "File chooser unavailable. Enter a path directly." : result.Error
+                    if files.Count == 1 {
+                        filePath = files[0].LocalPath ?? files[0].Uri.AbsoluteUri
                     }
                     Rebuild()
                 }

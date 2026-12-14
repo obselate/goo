@@ -224,10 +224,10 @@ func RunSmokeWindow(window Window, script Func[Task], timeoutMs float64 = 30000.
     failure ??= TimeoutException("Package smoke timed out: " + window.Title)
     window.RequestClose()
   })
-  window.Post(() -> {
+  Application.Post(() -> {
     script().ContinueWith(completed -> {
       if completed.IsFaulted { failure = completed.Exception?.GetBaseException() }
-      if !window.Post(() -> {
+      if !Application.Post(() -> {
         watchdog.Dispose()
         window.RequestClose()
       }) { watchdog.Dispose() }
@@ -269,7 +269,7 @@ func RunRendererSmoke(expectSoftware bool = false) {
     let pending = window.CaptureAsync()
     pending.ContinueWith(_ -> {
       let capture = pending.GetAwaiter().GetResult()
-      window.Post(() -> {
+      Application.Post(() -> {
         if capture == nil {
           requested = false
           return
@@ -543,7 +543,7 @@ func RunMultiWindowSmoke() {
     }
     if OperatingSystem.IsWindows() { first.State = WindowState.Minimized }
     second.Background = Color.Rgb(20, 28, 40)
-    second.Post(func() {
+    Application.Post(func() {
       Interlocked.Exchange(&secondScheduled, 1)
       first.RequestClose()
     })
@@ -551,7 +551,7 @@ func RunMultiWindowSmoke() {
   using let done = ManualResetEventSlim(false)
   first.OnClosing = () -> {
     Interlocked.Increment(&closingCount)
-    third.Post(() -> {
+    Application.Post(() -> {
       Interlocked.Exchange(&thirdScheduled, 1)
       done.Set()
       second.RequestClose()

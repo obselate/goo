@@ -65,7 +65,7 @@ internal delegate TrayWinSubclass(window nint, message uint32, wparam nuint, lpa
 
 internal unsafe class WindowsTrayBackend : TrayBackend {
     private let icon TrayIcon
-    private let window nint
+    private var window nint
     private let identity Guid
     private let id uint32
     private var root GCHandle
@@ -110,6 +110,10 @@ internal unsafe class WindowsTrayBackend : TrayBackend {
             RemoveWindowSubclass(window, subclass, nuint(id))
             root.Free()
         }
+        if window != nint(0) {
+            DestroyWindow(window)
+            window = nint(0)
+        }
         if image != nint(0) { DestroyIcon(image) image = nint(0) }
         ReleaseId(id)
     }
@@ -139,33 +143,23 @@ internal unsafe class WindowsTrayBackend : TrayBackend {
     }
 
     private func ShowMenu() {
-        if closed || icon.Owner.NativeOwnerClosing || content.Menu.Items.Count == 0 { return }
-        guard let lease = icon.Owner.BeginNativeModal(out var modalStatus) else { return }
-        try {
-            var location = MenuWinPoint{}
-            var bounds = TrayWinRect{}
-            var identifier = TrayWinIdentifier{
-                Size: uint32(Marshal.SizeOf[TrayWinIdentifier]()), Window: window, Id: id, Guid: identity
-            }
-            if Shell_NotifyIconGetRect(&identifier, &bounds) >= 0 {
-                location.X = bounds.Left + (bounds.Right - bounds.Left) / 2
-                location.Y = bounds.Bottom
-            } else if GetCursorPos(&location) == 0 { icon.PostStatus(TrayStatus.Failed) return }
-            if ScreenToClient(window, &location) == 0 { icon.PostStatus(TrayStatus.Failed) return }
-            SetForegroundWindow(window)
-            let point = Point{
-                X: float64(location.X) / icon.Owner.NativeScale,
-                Y: float64(location.Y) / icon.Owner.NativeScale
-            }
-            let result = WindowsMenuBridge.ShowContext(icon.Owner, point, content.Menu, lease)
-            if result.Status == NativeMenuStatus.Success { icon.PostCommand(result.ItemId) }
-            else if result.Status == NativeMenuStatus.Failed { icon.PostStatus(TrayStatus.Failed) }
-        } finally {
-            lease.Dispose()
-            if !closed {
-                Notify(NimSetFocus, image, content.Tooltip)
-                PostMessageW(window, WmNull, nuint(0), nint(0))
-            }
+        if closed || content.Menu.Items.Count == 0 { return }
+        var location = MenuWinPoint{}
+        var bounds = TrayWinRect{}
+        var identifier = TrayWinIdentifier{
+            Size: uint32(Marshal.SizeOf[TrayWinIdentifier]()), Window: window, Id: id, Guid: identity
+        }
+        if Shell_NotifyIconGetRect(&identifier, &bounds) >= 0 {
+            location.X = bounds.Left + (bounds.Right - bounds.Left) / 2
+            location.Y = bounds.Bottom
+        } else if GetCursorPos(&location) == 0 { icon.PostStatus(TrayStatus.Failed) return }
+        SetForegroundWindow(window)
+        let result = WindowsMenuBridge.ShowTrayContext(window, location.X, location.Y, content.Menu)
+        if result.Status == NativeMenuStatus.Success { icon.PostCommand(result.ItemId) }
+        else if result.Status == NativeMenuStatus.Failed { icon.PostStatus(TrayStatus.Failed) }
+        if !closed {
+            Notify(NimSetFocus, image, content.Tooltip)
+            PostMessageW(window, WmNull, nuint(0), nint(0))
         }
     }
 
@@ -206,10 +200,10 @@ internal unsafe class WindowsTrayBackend : TrayBackend {
             lock idGate { recycledIds.Push(value) }
         }
 
-        @DllImport("SDL3", CallingConvention: CallingConvention.Cdecl)
-        private func SDL_GetWindowProperties(window nint) uint32;
-        @DllImport("SDL3", CallingConvention: CallingConvention.Cdecl)
-        private func SDL_GetPointerProperty(properties uint32, name string, fallback nint) nint;
+        @DllImport("user32.dll", CharSet: CharSet.Unicode, SetLastError: true)
+        private func CreateWindowExW(exStyle uint32, className string, windowName string, style uint32,
+            x int32, y int32, width int32, height int32, parent nint, menu nint, instance nint, param nint) nint;
+        @DllImport("user32.dll") private func DestroyWindow(window nint) int32;
         @DllImport("shell32.dll") private func Shell_NotifyIconW(operation uint32, value *TrayWinData) int32;
         @DllImport("shell32.dll") private func Shell_NotifyIconGetRect(value *TrayWinIdentifier, bounds *TrayWinRect) int32;
         @DllImport("user32.dll", CharSet: CharSet.Unicode) private func RegisterWindowMessageW(name string) uint32;
@@ -232,11 +226,15 @@ internal unsafe class WindowsTrayBackend : TrayBackend {
             status = TrayStatus.Unsupported
             error = ""
             if content.Menu.Actions.Count > int16.MaxValue { return nil }
-            let handle = SDL_GetPointerProperty(SDL_GetWindowProperties(icon.Owner.BorrowNativeWindow()),
-                "SDL.window.win32.hwnd", nint(0))
-            if handle == nint(0) { return nil }
+            let handle = CreateWindowExW(0u, "STATIC", "GooTrayHost", 0u, 0, 0, 0, 0, nint(-3), nint(0), nint(0), nint(0))
+            if handle == nint(0) {
+                status = TrayStatus.Failed
+                error = "Windows did not create a tray message window"
+                return nil
+            }
             let identifier = AcquireId()
             if identifier == 0u {
+                DestroyWindow(handle)
                 error = "The process exhausted Windows tray callback identities"
                 return nil
             }
@@ -246,6 +244,7 @@ internal unsafe class WindowsTrayBackend : TrayBackend {
             }
             status = TrayStatus.Failed
             if callbackMessage == 0 || taskbarCreated == 0 {
+                DestroyWindow(handle)
                 ReleaseId(identifier)
                 error = "Windows did not register tray callback messages"
                 return nil
@@ -277,7 +276,7 @@ internal unsafe class WindowsTrayBackend : TrayBackend {
                         && uint32((nuint(lparam) >> 16) & nuint(0xFFFF)) == current.id {
                         let action = uint32(nuint(lparam) & nuint(0xFFFF))
                         if action == NinSelect || action == NinKeySelect { current.icon.PostActivation() }
-                        else if action == WmContextMenu { current.icon.Owner.Post(current.ShowMenu) }
+                        else if action == WmContextMenu { let _ = Application.Post(current.ShowMenu) }
                         return nint(0)
                     }
                 }

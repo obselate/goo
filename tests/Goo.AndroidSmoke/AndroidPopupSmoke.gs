@@ -107,7 +107,7 @@ internal shared class AndroidPopupSmoke {
 
         view.Window.After(TimeSpan.FromMilliseconds(15000.0), () -> Require(completed, "Android popup lifecycle timed out."))
         AndroidExternalImageSmoke.VerifyAsync(view.Window).ContinueWith(task -> {
-            view.Window.Post(() -> {
+            let _ = Application.Post(() -> {
                 if task.IsFaulted { throw task.Exception!!.GetBaseException() }
                 StartPopups()
             })

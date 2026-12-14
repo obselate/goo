@@ -42,11 +42,6 @@ internal class MacBackdrop : NativeBackdrop {
 
   internal func Configure(value MacOSBackdropOptions) {
     if view == nint(0) || (configured && options == value) { return }
-    if !configured || !Object.ReferenceEquals(options.Mask, value.Mask) {
-      let mask = if let source = value.Mask { CreateMask(source) } else { nint(0) }
-      try { SetValue(view, sel_registerName("setMaskImage:"), mask) }
-      finally { if mask != nint(0) { Send(mask, sel_registerName("release")) } }
-    }
     let material = value.Material == MacOSBackdropMaterial.UnderWindowBackground ? 21 : int32(value.Material)
     SetValue(view, sel_registerName("setMaterial:"), nint(material))
     SetValue(view, sel_registerName("setState:"), nint(value.State))
@@ -185,38 +180,6 @@ internal class MacBackdrop : NativeBackdrop {
       return GetRect(receiver, selector)
     }
 
-    private func CreateMask(mask WindowBackdropMask) nint {
-      let colorSpace = CGColorSpaceCreateDeviceRGB()
-      if colorSpace == nint(0) { throw InvalidOperationException("Unable to create backdrop mask color space") }
-      var context nint
-      var image nint
-      try {
-        context = CGBitmapContextCreate(nint(0), nuint(mask.Width), nuint(mask.Height), nuint(8),
-          nuint(mask.Width * 4), colorSpace, 0x4001u)
-        if context == nint(0) { throw InvalidOperationException("Unable to create backdrop mask bitmap") }
-        Marshal.Copy(mask.Pixels, 0, CGBitmapContextGetData(context), mask.Pixels.Length)
-        image = CGBitmapContextCreateImage(context)
-        if image == nint(0) { throw InvalidOperationException("Unable to create backdrop mask image") }
-        let result = InitImage(Send(objc_getClass("NSImage"), sel_registerName("alloc")),
-          sel_registerName("initWithCGImage:size:"), image,
-          BackdropMacSize{Width: float64(mask.Width), Height: float64(mask.Height)})
-        if result == nint(0) { throw InvalidOperationException("Unable to create native backdrop mask") }
-        return result
-      } finally {
-        if image != nint(0) { CGImageRelease(image) }
-        if context != nint(0) { CGContextRelease(context) }
-        CGColorSpaceRelease(colorSpace)
-      }
-    }
-
-    @DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics") private func CGColorSpaceCreateDeviceRGB() nint;
-    @DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics") private func CGColorSpaceRelease(space nint);
-    @DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics") private func CGBitmapContextCreate(data nint, width nuint, height nuint,
-      bitsPerComponent nuint, bytesPerRow nuint, colorSpace nint, bitmapInfo uint32) nint;
-    @DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics") private func CGBitmapContextGetData(context nint) nint;
-    @DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics") private func CGBitmapContextCreateImage(context nint) nint;
-    @DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics") private func CGContextRelease(context nint);
-    @DllImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics") private func CGImageRelease(image nint);
     @DllImport("/usr/lib/libobjc.A.dylib") private func objc_getClass(name string) nint;
     @DllImport("/usr/lib/libobjc.A.dylib") private func sel_registerName(name string) nint;
     @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend") private func Send(receiver nint, selector nint) nint;

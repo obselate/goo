@@ -253,6 +253,7 @@ public partial class Window {
       if !Enum.IsDefined[ThemeMode](value) { throw ArgumentOutOfRangeException("value") }
       if themeMode == value { return }
       themeMode = value
+      syncFrameTheme()
       bumpThemeVariantEpoch()
       if declaredTheme != nil || node != nil {
         applyThemeResolved(declaredTheme, themeTransition, themeTransitionOverlay, true)
@@ -489,30 +490,21 @@ public partial class Window {
 
     var fallbackOpaqueBg = false
     if let eff = nextEffective {
-      if !IsOpen {
-        if eff.Transparent == true || eff.Backdrop == WindowBackdrop.Blur {
-          transparent = true
-        }
-      }
-      if let ft = eff.FrameTheme { FrameTheme = ft }
       if let under = eff.ContentUnderTitlebar { ContentUnderTitlebar = under }
       if let fb = eff.BackdropFallbackColor { BackdropFallbackColor = fb }
-      if let wb = eff.WindowsBackdrop { WindowsBackdrop = wb }
-      if let mb = eff.MacOSBackdrop { MacOSBackdrop = mb }
-      if let lb = eff.WaylandBackdrop { WaylandBackdrop = lb }
       if let bd = eff.Backdrop {
         let canBlur = if let native = host as SdlHost? { native.Transparent && IsTransparent } else { !IsOpen || IsTransparent }
-        if bd == WindowBackdrop.Blur && !canBlur {
+        if bd == WindowBackdrop.Blurred && !canBlur {
           fallbackOpaqueBg = true
-          if backdrop != WindowBackdrop.None { Backdrop = WindowBackdrop.None }
+          if backdrop != WindowBackdrop.Opaque { Backdrop = WindowBackdrop.Opaque }
         } else {
           Backdrop = bd
         }
-      } else if backdrop != WindowBackdrop.None {
-        Backdrop = WindowBackdrop.None
+      } else if backdrop != WindowBackdrop.Opaque {
+        Backdrop = WindowBackdrop.Opaque
       }
-    } else if backdrop != WindowBackdrop.None {
-      Backdrop = WindowBackdrop.None
+    } else if backdrop != WindowBackdrop.Opaque {
+      Backdrop = WindowBackdrop.Opaque
     }
 
     var targetBg = Color.White

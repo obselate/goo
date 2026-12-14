@@ -32,26 +32,15 @@ func BackdropClose(window Window) {
 }
 
 func RunNativeBackdropSmoke(requireBackdrop bool? = nil) {
-    let maskAlpha = []uint8{0, 255, 128, 255}
-    let mask = WindowBackdropMask(2, 2, maskAlpha)
-    Array.Clear(maskAlpha)
     for opening in 0 ... 3 {
         let root = TitlebarProbeCell{}
         let window = Window{
             Title: "Goo native backdrop smoke " + opening.ToString(),
             Size: LayoutSize(320, 200),
             VSync: false,
-            Backdrop: WindowBackdrop.Blur,
-            FrameTheme: SystemTheme.Dark,
+            Backdrop: WindowBackdrop.Blurred,
+            ThemeMode: ThemeMode.Dark,
             ContentUnderTitlebar: true,
-            WindowsBackdrop: WindowsBackdropOptions{Material: WindowsBackdropMaterial.Mica},
-            MacOSBackdrop: MacOSBackdropOptions{
-                Material: MacOSBackdropMaterial.Sidebar,
-                State: MacOSBackdropState.Active,
-                Emphasized: true,
-                Mask: mask,
-            },
-            WaylandBackdrop: WaylandBackdropOptions{CornerRadius: 12, Region: ElementRect{X: 8.5, Y: 12.5, Width: 143, Height: 95}},
             BackdropFallbackColor: Color.Rgb(18, 52, 86),
             Background: Color.Rgb(9, 11, 16).WithOpacity(0.35),
             Root: root,
@@ -72,23 +61,15 @@ func RunNativeBackdropSmoke(requireBackdrop bool? = nil) {
         }
 
         let continueAfterFullscreen = () -> {
-            window.FrameTheme = SystemTheme.Light
-            window.WindowsBackdrop = WindowsBackdropOptions{Material: WindowsBackdropMaterial.MicaAlt}
-            window.MacOSBackdrop = MacOSBackdropOptions{
-                Material: MacOSBackdropMaterial.HudWindow,
-                State: MacOSBackdropState.Inactive,
-            }
-            window.WaylandBackdrop = WaylandBackdropOptions{Region: ElementRect{X: 20, Y: 24, Width: 80, Height: 64}}
-            window.Post(() -> {
-                NativeBackdropProbe.Verify(window, 4, 13, 2, false, false)
-                BackdropRequire(window.BackdropAvailable == available, "Live native options changed support")
-                window.WindowsBackdrop = WindowsBackdropOptions{Material: WindowsBackdropMaterial.Automatic}
-                window.FrameTheme = SystemTheme.Unknown
-                window.WaylandBackdrop = WaylandBackdropOptions{Region: ElementRect{X: 0.5, Width: 0, Height: 50}}
-                window.Post(() -> {
-                    NativeBackdropProbe.Verify(window, 0, 13, 2, false, false)
-                    window.Backdrop = WindowBackdrop.None
-                    window.Post(() -> {
+            window.ThemeMode = ThemeMode.Light
+            Application.Post(() -> {
+                NativeBackdropProbe.Verify(window)
+                BackdropRequire(window.BackdropAvailable == available, "Live theme mode changed backdrop support")
+                window.ThemeMode = ThemeMode.System
+                Application.Post(() -> {
+                    NativeBackdropProbe.Verify(window)
+                    window.Backdrop = WindowBackdrop.Transparent
+                    Application.Post(() -> {
                         BackdropRequire(!window.BackdropAvailable, "Disabled backdrop retained native blur")
                         stage = 4
                         requestCapture(false)
@@ -115,7 +96,7 @@ func RunNativeBackdropSmoke(requireBackdrop bool? = nil) {
                 "Backdrop fallback did not preserve the expected framebuffer alpha: " + alpha.ToString()
             )
             if stage == 1 {
-                NativeBackdropProbe.Verify(window, 2, 7, 1, true, true)
+                NativeBackdropProbe.Verify(window)
                 if OperatingSystem.IsMacOS() {
                     BackdropRequire(root.Controls != nil, "Build did not see native titlebar controls")
                     stage = 2
@@ -125,19 +106,16 @@ func RunNativeBackdropSmoke(requireBackdrop bool? = nil) {
                     continueAfterFullscreen()
                 }
             } else if stage == 4 {
-                window.WindowsBackdrop = WindowsBackdropOptions{}
-                window.MacOSBackdrop = MacOSBackdropOptions{}
-                window.WaylandBackdrop = WaylandBackdropOptions{CornerRadius: 12}
-                window.Backdrop = WindowBackdrop.Blur
+                window.Backdrop = WindowBackdrop.Blurred
                 window.Size = LayoutSize(360 + opening * 8, 220 + opening * 8)
-                window.Post(() -> {
+                Application.Post(() -> {
                     BackdropRequire(window.BackdropAvailable == available, "Backdrop support changed after resize")
                     window.ContentUnderTitlebar = false
                     BackdropRequire(window.TitlebarControlsRect == nil, "Disabled full-size content retained titlebar controls")
                     window.ContentUnderTitlebar = true
-                    NativeBackdropProbe.Verify(window, 3, 21, 0, false, false)
+                    NativeBackdropProbe.Verify(window)
                     BackdropRequire(window.Hide(), "Backdrop window did not hide")
-                    window.Post(() -> {
+                    Application.Post(() -> {
                         BackdropRequire(window.Show(), "Backdrop window did not show")
                         GC.Collect()
                         GC.WaitForPendingFinalizers()
@@ -146,26 +124,7 @@ func RunNativeBackdropSmoke(requireBackdrop bool? = nil) {
                     })
                 })
             } else if stage == 6 {
-                var invalidRegionRejected bool
-                try {
-                    window.WaylandBackdrop = WaylandBackdropOptions{Region: ElementRect{Width: Double.NaN}}
-                } catch (error ArgumentOutOfRangeException) {
-                    invalidRegionRejected = true
-                }
-                BackdropRequire(invalidRegionRejected && window.WaylandBackdrop.Region == nil,
-                    "Invalid region changed the active backdrop")
-                for radius in []float64{-1.0, Double.NaN, Double.PositiveInfinity} {
-                    var rejected bool
-                    try {
-                        window.WaylandBackdrop = WaylandBackdropOptions{CornerRadius: radius}
-                    } catch (error ArgumentOutOfRangeException) {
-                        rejected = true
-                    }
-                    BackdropRequire(rejected && window.WaylandBackdrop.CornerRadius == 12,
-                        "Invalid radius changed the active backdrop")
-                }
-                window.WaylandBackdrop = WaylandBackdropOptions{}
-                window.Post(() -> {
+                Application.Post(() -> {
                     completed = true
                     Console.WriteLine("Native backdrop opening=" + opening.ToString() + " available=" + available.ToString())
                     window.RequestClose()
@@ -178,7 +137,7 @@ func RunNativeBackdropSmoke(requireBackdrop bool? = nil) {
             let pending = window.CaptureAsync()
             pending.ContinueWith(_ -> {
                 let capture = pending.GetAwaiter().GetResult()
-                window.Post(() -> {
+                Application.Post(() -> {
                     if capture == nil {
                         capturePending = true
                         return
@@ -188,7 +147,7 @@ func RunNativeBackdropSmoke(requireBackdrop bool? = nil) {
             })
         }
 
-        root.OnBuild = () -> window.Post(checkFullscreen)
+        root.OnBuild = () -> { let _ = Application.Post(checkFullscreen) }
         window.StateChanged += _ -> checkFullscreen()
         window.Open()
         window.Every(TimeSpan.FromMilliseconds(16.0), () -> {
@@ -227,16 +186,12 @@ func RunNativeBackdropSmoke(requireBackdrop bool? = nil) {
     let opaque = Window{Title: "Goo opaque backdrop smoke", Size: LayoutSize(160, 100), VSync: false, Root: EmptySmokeCell{}}
     opaque.Open()
     try {
-        var rejected bool
-        try {
-            opaque.Backdrop = WindowBackdrop.Blur
-        } catch (error InvalidOperationException) {
-            rejected = true
-        }
+        opaque.Backdrop = WindowBackdrop.Blurred
         BackdropRequire(
-            rejected && opaque.Backdrop == WindowBackdrop.None,
-            "Opaque window accepted live blur without an alpha surface"
+            opaque.Backdrop == WindowBackdrop.Blurred && !opaque.BackdropAvailable,
+            "Opaque window post-Open backdrop toggle failed"
         )
+        opaque.Backdrop = WindowBackdrop.Opaque
     } finally {
         BackdropClose(opaque)
     }

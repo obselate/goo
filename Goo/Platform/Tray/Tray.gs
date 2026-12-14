@@ -52,76 +52,58 @@ public class TrayOptions {
     }
 }
 
-/// Reports tray creation. NoHost can return a live Icon that observes host availability.
-public data struct TrayResult {
-    private let status TrayStatus
-    private let icon TrayIcon?
-    private let error string?
-
-    /// Gets the creation status.
-    public prop Status TrayStatus { get -> status }
-
-    /// Gets whether the tray icon was created (Registered or observing via NoHost).
-    public prop IsSuccess bool { get -> status == TrayStatus.Registered || status == TrayStatus.NoHost }
-
-    /// Gets the owned icon for Registered or NoHost, otherwise nil.
-    public prop Icon TrayIcon? { get -> icon }
-
-    /// Gets bounded native failure detail, or an empty string.
-    public prop Error string { get -> error ?? "" }
-
-    internal init(status TrayStatus, icon TrayIcon? = nil, error string = "") {
-        this.status = status
-        this.icon = icon
-        this.error = if error.Length > 512 { error.Substring(0, 512) } else { error }
-    }
-}
-
-/// Owns a native tray icon on an open desktop Window's UI thread.
+/// Owns a native tray icon on the application's UI thread.
 public class TrayIcon : IDisposable {
-    internal let Owner Window
+    private let ownerThreadId int32
     private let id string
     private var backend TrayBackend?
     private var status TrayStatus
 
-    /// Gets the stable icon identity supplied to Create.
+    /// Gets the stable icon identity supplied when opened.
     public prop Id string { get -> id }
 
-    /// Gets the current registration status on the owner UI thread.
+    /// Gets the current registration status on the UI thread.
     public prop Status TrayStatus { get -> status }
 
-    /// Occurs on the owner UI thread when registration changes.
+    /// Occurs on the UI thread when registration changes.
     public event StatusChanged Action[TrayStatus]
 
-    /// Occurs on the owner UI thread after native primary activation. A menu can consume this gesture.
+    /// Occurs on the UI thread after native primary activation. A menu can consume this gesture.
     public event Activated Action
 
-    /// Occurs on the owner UI thread after a native menu selects a stable item ID.
+    /// Occurs on the UI thread after a native menu selects a stable item ID.
     public event CommandActivated Action[string]
 
-    private init(owner Window, identity string) {
-        Owner = owner
+    private init(identity string) {
+        ownerThreadId = Environment.CurrentManagedThreadId
         id = identity
     }
 
+    private func requireUiThread(operation string) {
+        if Environment.CurrentManagedThreadId != ownerThreadId {
+            throw InvalidOperationException(operation + " must run on the UI thread that opened the tray icon")
+        }
+    }
+
     /// Replaces icon images, tooltip, and menu while keeping the immutable Id.
-    public func Update(options TrayOptions) TrayStatus {
-        Owner.RequireNativeServiceThread()
-        if status == TrayStatus.Closed { return TrayStatus.Closed }
+    /// @param options The replacement icon images, tooltip, and menu.
+    /// @returns True when the icon remains registered or observing host availability.
+    public func Update(options TrayOptions) bool {
+        requireUiThread("TrayIcon.Update")
+        if status == TrayStatus.Closed { return false }
         let content = TrayContent(id, options)
         let result = backend!!.Update(content, content.PrimaryPixels)
         if result != TrayStatus.Failed && result != TrayStatus.Unsupported { SetStatus(result) }
-        return result
+        return result == TrayStatus.Registered || result == TrayStatus.NoHost
     }
 
-    /// Unregisters the icon on its owner UI thread. Repeated calls have no effect.
+    /// Unregisters the icon on its UI thread. Repeated calls have no effect.
     public func Dispose() {
-        Owner.RequireNativeServiceThread()
+        requireUiThread("TrayIcon.Dispose")
         if status == TrayStatus.Closed { return }
-        Owner.NativeWindowClosing -= Dispose
         backend?.Dispose()
         backend = nil
-        ActiveCount--
+        activeIcons.Remove(this)
         SetStatus(TrayStatus.Closed)
     }
 
@@ -132,12 +114,12 @@ public class TrayIcon : IDisposable {
     }
 
     internal func PostStatus(value TrayStatus) {
-        Owner.Post(() -> { if status != TrayStatus.Closed { SetStatus(value) } })
+        let _ = Application.Post(() -> { if status != TrayStatus.Closed { SetStatus(value) } })
     }
 
     internal func PostActivation(nativeToken string? = nil) {
-        Owner.Post(() -> {
-            if status == TrayStatus.Closed || Owner.NativeOwnerClosing { return }
+        let _ = Application.Post(() -> {
+            if status == TrayStatus.Closed { return }
             let previous = Application.CurrentActivationToken
             Application.CurrentActivationToken = nativeToken
             try { Activated?.Invoke() }
@@ -146,8 +128,8 @@ public class TrayIcon : IDisposable {
     }
 
     internal func PostCommand(itemId string, nativeToken string? = nil) {
-        Owner.Post(() -> {
-            if status == TrayStatus.Closed || Owner.NativeOwnerClosing { return }
+        let _ = Application.Post(() -> {
+            if status == TrayStatus.Closed { return }
             let previous = Application.CurrentActivationToken
             Application.CurrentActivationToken = nativeToken
             try { CommandActivated?.Invoke(itemId) }
@@ -156,18 +138,23 @@ public class TrayIcon : IDisposable {
     }
 
     shared {
-        internal var ActiveCount int32
+        private let activeIcons List[TrayIcon] = List[TrayIcon]()
+        internal prop ActiveCount int32 { get -> activeIcons.Count }
 
-        /// Creates a tray icon with an immutable id for an open desktop owner.
-        public func Create(owner Window, id string, options TrayOptions) TrayResult {
-            ArgumentNullException.ThrowIfNull(owner)
-            owner.RequireNativeServiceThread()
-            if !owner.IsOpen || owner.NativeOwnerClosing { return TrayResult(TrayStatus.Closed) }
-            if owner.BorrowNativeWindow() == nint(0) || OperatingSystem.IsAndroid() {
-                return TrayResult(TrayStatus.Unsupported)
+        internal func DisposeAll() {
+            while activeIcons.Count > 0 {
+                let last = activeIcons[activeIcons.Count - 1]
+                last.Dispose()
             }
+        }
+
+        internal func Open(id string, options TrayOptions) TrayIcon? {
             let content = TrayContent(id, options)
-            let icon = TrayIcon(owner, content.Id)
+            if OperatingSystem.IsAndroid() || OperatingSystem.IsBrowser()
+                || (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS() && !OperatingSystem.IsLinux()) {
+                return nil
+            }
+            let icon = TrayIcon(content.Id)
             var result = TrayStatus.Unsupported
             var error = ""
             if OperatingSystem.IsWindows() {
@@ -178,10 +165,9 @@ public class TrayIcon : IDisposable {
                 icon.backend = LinuxTrayBackend.Create(icon, content, content.PrimaryPixels, out result, out error)
             }
             icon.status = result
-            if icon.backend == nil { return TrayResult(result, error: error) }
-            owner.NativeWindowClosing += icon.Dispose
-            ActiveCount++
-            return TrayResult(result, icon, error)
+            if icon.backend == nil { return nil }
+            activeIcons.Add(icon)
+            return icon
         }
     }
 }

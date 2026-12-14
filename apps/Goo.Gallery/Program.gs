@@ -89,7 +89,7 @@ func Main() {
         Title: "Goo UI gallery",
         Size: LayoutSize(1440, 900),
         Decorated: false,
-        Transparent: true,
+        Backdrop: WindowBackdrop.Transparent,
         Resizable: true,
         ResizeBand: 8.0F,
         VSync: true,
@@ -135,7 +135,7 @@ func NextFramesAsync(window Window, count int32) Task {
 
 func RunGalleryScript(window Window, script Func[Task]) {
     var failure Exception? = nil
-    window.Post(() -> {
+    Application.Post(() -> {
         script().ContinueWith(completed -> {
             if completed.IsFaulted { failure = completed.Exception?.GetBaseException() }
             window.RequestClose()
@@ -161,7 +161,7 @@ func RunSmoke() {
         Title: "Goo Gallery",
         Size: LayoutSize(1440, 900),
         Decorated: false,
-        Transparent: true,
+        Backdrop: WindowBackdrop.Transparent,
         Resizable: true,
         ResizeBand: 8.0F,
         VSync: false,

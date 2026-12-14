@@ -4,6 +4,7 @@ import System
 import System.Collections.Generic
 import System.Diagnostics
 import System.Runtime.ExceptionServices
+import System.Threading
 
 internal class WindowScheduler {
   private const EventBudget int32 = 64
@@ -20,6 +21,7 @@ internal class WindowScheduler {
   private var dispatchingGraphicsFailure bool
   private var liveResizeDepth int32
   private var closedVisibleWindow bool
+  private var quitRequested int32
 
   internal prop InLiveResize bool { get -> liveResizeDepth != 0 }
   internal prop IsRunning bool { get -> running }
@@ -106,7 +108,17 @@ internal class WindowScheduler {
         }
       }
     }
-    target?.WakeForApplicationActivation()
+    if let openWindow = target { openWindow.WakeForApplicationActivation() }
+    else if !OperatingSystem.IsBrowser() && !OperatingSystem.IsAndroid() { SdlRuntime.Wake() }
+  }
+
+  internal func WakeForApplicationWork() {
+    WakeForApplicationActivation()
+  }
+
+  internal func RequestQuit() {
+    Volatile.Write(ref quitRequested, 1)
+    WakeForApplicationWork()
   }
 
   internal func HasPendingStartup() bool {
@@ -285,17 +297,30 @@ internal class WindowScheduler {
     }
     running = true
     nextWindow = 0
+    Volatile.Write(ref quitRequested, 0)
+    Application.BeginDispatcherSession()
+    var headlessSdlAcquired = false
     try {
       while true {
+        Application.DrainPostedActions()
+        Application.DrainActivations()
+        let quitting = Volatile.Read(in quitRequested) != 0
         let currentCount = CaptureSnapshot()
-        if currentCount == 0 {
-          break
+        if quitting {
+          Application.BeginDispatcherShutdown()
+          TrayIcon.DisposeAll()
+          for index in 0 ... currentCount {
+            let window = snapshot[index]
+            if window.IsOpen && !window.ExternallyDriven { window.RequestClose() }
+          }
         }
         var hasOpenWindow bool
         var hasVisibleWindow bool
         var hasPendingService bool
         let now = float64(Stopwatch.GetTimestamp())
-        var waitMs int32 = if (nativeStarts?.Count ?? 0) > 0 || VulkanDeviceRecoveryCoordinator.PendingFailure != nil { 0 } else { DefaultWaitMs }
+        let hasAppWork = Application.HasPendingPostedWork || Application.HasPendingActivation
+        var waitMs int32 = if quitting || hasAppWork || (nativeStarts?.Count ?? 0) > 0
+          || VulkanDeviceRecoveryCoordinator.PendingFailure != nil { 0 } else { DefaultWaitMs }
         var currentIndex int32
         while currentIndex < currentCount {
           let window = snapshot[currentIndex]
@@ -315,11 +340,18 @@ internal class WindowScheduler {
           }
           currentIndex = currentIndex + 1
         }
-        if !hasOpenWindow || (closedVisibleWindow && !hasVisibleWindow
-          && !hasPendingService && TrayIcon.ActiveCount == 0) {
+        let hasTray = TrayIcon.ActiveCount > 0
+        if quitting {
+          if !hasOpenWindow { break }
+        } else if (!hasOpenWindow && !hasTray && !hasAppWork)
+          || (closedVisibleWindow && !hasVisibleWindow && !hasPendingService && !hasTray && !hasAppWork) {
           break
         }
         if hasVisibleWindow { closedVisibleWindow = false }
+        if !hasOpenWindow && !headlessSdlAcquired {
+          SdlRuntime.Acquire()
+          headlessSdlAcquired = true
+        }
         if waitMs == 0 {
           SdlRuntime.PumpEvents(EventBudget)
         } else {
@@ -332,6 +364,9 @@ internal class WindowScheduler {
       }
     } finally {
       running = false
+      Volatile.Write(ref quitRequested, 0)
+      if headlessSdlAcquired { SdlRuntime.Release() }
+      Application.EndDispatcherSession()
     }
   }
 }

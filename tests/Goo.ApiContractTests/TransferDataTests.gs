@@ -6,25 +6,12 @@ import Xunit
 
 public sealed class TransferDataTests {
     @Fact
-    public async func PlatformOpenRejectsRelativePathsAndHonorsCancellation() Task {
-        Assert.Throws[ArgumentNullException](() -> Platform.OpenAsync(nil))
-        Assert.Throws[ArgumentException](() -> Platform.OpenAsync("relative/file.txt"))
-        Assert.Throws[ArgumentException](() -> Platform.OpenAsync(""))
+    public async func OpenUriRejectsRelativeUrisAndHonorsCancellation() Task {
+        Assert.Throws[ArgumentNullException](() -> Application.OpenUriAsync(nil))
+        Assert.Throws[ArgumentException](() -> Application.OpenUriAsync(Uri("relative/file.txt", UriKind.Relative)))
         using let cancellation = CancellationTokenSource()
         cancellation.Cancel()
-        await Assert.ThrowsAnyAsync[OperationCanceledException](() -> Platform.OpenAsync("https://example.invalid/", cancellation.Token))
-    }
-
-    @Fact
-    public func ErrorBoxRejectsInvalidNativeTextBeforeLaunch() {
-        Assert.Throws[ArgumentException](() -> NativeDialogs.ShowError(nil, "message"))
-        if OperatingSystem.IsLinux() {
-            let result = NativeDialogs.ShowError("title", "message")
-            Assert.Equal(MessageBoxStatus.Unsupported, result.Status)
-            Assert.Equal(-1, result.ButtonId)
-            Assert.Equal("", result.Error)
-        }
-        Assert.Throws[ArgumentException](() -> NativeDialogs.ShowError("title", "bad" + char(0)))
+        await Assert.ThrowsAnyAsync[OperationCanceledException](() -> Application.OpenUriAsync(Uri("https://example.invalid/"), cancellation.Token))
     }
 
     @Fact

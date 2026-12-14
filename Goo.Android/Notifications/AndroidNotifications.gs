@@ -6,6 +6,8 @@ import Android.Content.PM
 import Goo
 import Android.OS
 import AndroidUri = Android.Net.Uri
+import AndroidNotification = Android.App.Notification
+import GooNotification = Goo.Notification
 import Goo.Android
 import System
 import System.Threading
@@ -14,15 +16,8 @@ import System.Threading.Tasks
 @assembly: UsesPermission("android.permission.POST_NOTIFICATIONS")
 
 /// Opens Android notifications. Calls must run on the activity's UI thread.
-public shared class AndroidNotifications {
-    /// Creates the channel and a service bound to the activity, without requesting permission.
-    /// @param owner The Goo activity that receives permission results and notification taps.
-    /// @param options The channel ID, channel name and installed drawable small-icon resource name.
-    /// @returns An owned service on Success, or an identity or native failure.
-    /// @remarks Subscribe to Application.Activated before the activity finishes CreateWindow.
-    /// The service closes when the activity is destroyed. Existing notifications remain in the system.
-    /// Activity launch and task policy remain under application control.
-    public func Open(owner GooActivity, options NotificationOptions) NotificationServiceResult {
+internal shared class AndroidNotifications {
+    internal func Open(owner GooActivity, options NotificationOptions) NotificationServiceResult {
         ArgumentNullException.ThrowIfNull(owner)
         AndroidNotificationService.CheckThread()
         ObjectDisposedException.ThrowIf(owner.IsDestroyed, owner)
@@ -130,7 +125,7 @@ continue }
         }
     }
 
-    public func ShowAsync(message NotificationMessage) Task[NotificationResult] {
+    public func ShowAsync(message GooNotification) Task[NotificationResult] {
         let activity = GetOwner()
         ArgumentNullException.ThrowIfNull(message)
         message.Validate()
@@ -144,7 +139,7 @@ continue }
             intent.PutExtra("Goo.ActionId", "")
             intent.PutExtra("Goo.Payload", message.Payload)
             using let click = PendingIntent.GetActivity(activity, 0, intent, PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable)
-            using let builder = Notification.Builder(activity, channelId)
+            using let builder = AndroidNotification.Builder(activity, channelId)
             builder.SetSmallIcon(icon)
             builder.SetContentTitle(message.Title)
             builder.SetContentText(message.Body)
@@ -161,7 +156,7 @@ continue }
 
     public func GetStatusAsync(id string) Task[NotificationResult] {
         GetOwner()
-        NotificationMessage.ValidateId(id)
+        GooNotification.ValidateId(id)
         try {
             var delivery = NotificationDelivery.Removed
             for entry in manager.GetActiveNotifications()!! {
@@ -176,7 +171,7 @@ continue }
 
     public func RemoveAsync(id string) Task[NotificationResult] {
         GetOwner()
-        NotificationMessage.ValidateId(id)
+        GooNotification.ValidateId(id)
         try {
             manager.Cancel(id, 0)
             return Task.FromResult(Result(NotificationStatus.Accepted, QueryPermission().Permission, NotificationDelivery.Removed, id))

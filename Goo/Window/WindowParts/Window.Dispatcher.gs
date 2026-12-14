@@ -32,10 +32,7 @@ public partial class Window {
   }
 
   /// Queues an action on the UI thread and awaits its result or exception.
-  /// @param action action to run
-  /// @param cancellationToken cancels pending dispatch
-  /// @returns the pending dispatch task
-  public func InvokeAsync(action Action, cancellationToken CancellationToken = default(CancellationToken)) Task {
+  internal func InvokeAsync(action Action, cancellationToken CancellationToken = default(CancellationToken)) Task {
     if action == nil { throw ArgumentNullException("action") }
     return InvokeAsync[bool](() -> {
       action()
@@ -44,11 +41,7 @@ public partial class Window {
   }
 
   /// Queues a function on the UI thread and awaits its result or exception.
-  /// @typeparam T result type
-  /// @param action function to run
-  /// @param cancellationToken cancels pending dispatch
-  /// @returns the function result
-  public async func InvokeAsync[T any](action Func[T], cancellationToken CancellationToken = default(CancellationToken)) Task[T] {
+  internal async func InvokeAsync[T any](action Func[T], cancellationToken CancellationToken = default(CancellationToken)) Task[T] {
     if action == nil { throw ArgumentNullException("action") }
     let token = PendingTaskToken()
     let completion = TaskCompletionSource[T](TaskCreationOptions.RunContinuationsAsynchronously)
@@ -66,10 +59,7 @@ public partial class Window {
   }
 
   /// Queues an async action on the UI thread and awaits its work or exception.
-  /// @param action async action to run
-  /// @param cancellationToken cancels dispatch or the wait for its work
-  /// @returns the task that completes after the action's work
-  public func InvokeAsync(action Func[Task], cancellationToken CancellationToken = default(CancellationToken)) Task {
+  internal func InvokeAsync(action Func[Task], cancellationToken CancellationToken = default(CancellationToken)) Task {
     if action == nil { throw ArgumentNullException("action") }
     let close = PendingTaskToken()
     let work = TaskExtensions.Unwrap(InvokeAsync[Task](action, cancellationToken))
@@ -77,11 +67,7 @@ public partial class Window {
   }
 
   /// Queues an async function on the UI thread and awaits its result or exception.
-  /// @typeparam T result type
-  /// @param action async function to run
-  /// @param cancellationToken cancels dispatch or the wait for its work
-  /// @returns the result after the function's work completes
-  public async func InvokeAsync[T any](action Func[Task[T]], cancellationToken CancellationToken = default(CancellationToken)) Task[T] {
+  internal async func InvokeAsync[T any](action Func[Task[T]], cancellationToken CancellationToken = default(CancellationToken)) Task[T] {
     if action == nil { throw ArgumentNullException("action") }
     let close = PendingTaskToken()
     let work = await InvokeAsync[Task[T]](action, cancellationToken).ConfigureAwait(false)
@@ -132,10 +118,7 @@ public partial class Window {
   }
 
   /// Attempts to queue an action for the UI thread.
-  /// A successful enqueue can still be discarded if teardown begins before the action runs.
-  /// @param action action to run during a later Pump
-  /// @returns True when the action was accepted into the queue.
-  public func Post(action Action) bool -> postWork(action, LayoutCause.Application)
+  internal func Post(action Action) bool -> postWork(action, LayoutCause.Application)
 
   internal func PostEnvironment(action Action) bool -> postWork(action, LayoutCause.Environment)
 
@@ -179,6 +162,7 @@ public partial class Window {
   private func hasPostedActions() bool -> Interlocked.CompareExchange(&pendingPostedActions, 0, 0) != 0 || hasContinuations()
 
   internal func drainPostedActions() {
+    Application.DrainPostedActions()
     using let context = CallbackScope(CallbackContext())
     var count int32
     var hasBatch bool

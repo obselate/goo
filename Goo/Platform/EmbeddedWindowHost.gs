@@ -3,6 +3,7 @@ package Goo.Embedding
 import Goo
 import System
 import System.Collections.Generic
+import System.Threading
 import System.Threading.Tasks
 
 /// Connects a host-owned viewport and frame loop to an ordinary Goo window.
@@ -169,6 +170,18 @@ public open class EmbeddedWindowHost : IDisposable {
   /// Updates the pointer cursor when the platform supports one.
   protected open func SetCursor(value Cursor) { }
 
+  /// Reports whether this host can present a platform file picker.
+  protected open prop CanPickFiles bool { get -> false }
+
+  /// Shows a platform file picker for the attached window.
+  /// @param kind The open-file, save-file, or folder picker kind.
+  /// @param options Validated chooser hints.
+  /// @param cancellationToken Cancels the picker request.
+  /// @returns The selected files or folders, or an empty list when cancelled or unsupported.
+  protected open func ShowFileDialogAsync(kind FileDialogKind, options FileDialogOptions,
+    cancellationToken CancellationToken) Task[IReadOnlyList[PickedFile]] ->
+    Task.FromResult[IReadOnlyList[PickedFile]](Array.Empty[PickedFile]())
+
   /// Queries available native clipboard content types.
   protected open func QueryClipboardFormats() ClipboardFormats ->
     ClipboardFormats(ClipboardReadStatus.Unsupported, []string{}, "The embedded host does not provide clipboard data")
@@ -243,6 +256,10 @@ public open class EmbeddedWindowHost : IDisposable {
       return ClipboardWriteResult(DataTransferStatus.Failed, error.Message)
     }
   }
+  internal prop HostCanPickFiles bool { get -> CanPickFiles }
+  internal func HostShowFileDialogAsync(kind FileDialogKind, options FileDialogOptions,
+    cancellationToken CancellationToken) Task[IReadOnlyList[PickedFile]] ->
+    ShowFileDialogAsync(kind, options, cancellationToken)
   internal func HostQueryClipboardFormats() ClipboardFormats -> QueryClipboardFormats()
   internal func HostReadClipboardDataAsync(contentTypes IReadOnlyList[string]) Task[ClipboardDataResult] ->
     ReadClipboardDataAsync(contentTypes)

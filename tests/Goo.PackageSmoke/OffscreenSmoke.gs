@@ -113,7 +113,7 @@ internal shared class OffscreenSmoke {
             owner.RequestClose()
         })
         pending.ContinueWith(_ -> {
-            owner.Post(() -> {
+            Application.Post(() -> {
                 guard let capture = pending.GetAwaiter().GetResult() else {
                     throw InvalidOperationException("automatic session render failed")
                 }

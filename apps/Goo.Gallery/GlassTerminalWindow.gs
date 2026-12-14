@@ -655,7 +655,7 @@ public class GlassTerminalWindow {
                 Title: "Glass Terminal",
                 Size: LayoutSize(960, 600),
                 Decorated: false,
-                Transparent: true,
+                Backdrop: WindowBackdrop.Transparent,
                 Resizable: true,
                 ResizeBand: 8.0F,
                 Background: Color.Transparent,

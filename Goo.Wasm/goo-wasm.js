@@ -780,6 +780,73 @@ export function createBrowserImports(getMemory) {
                 return false;
             }
         },
+        openUri(url) {
+            try {
+                return Boolean(globalThis.open?.(url, '_blank', 'noopener,noreferrer'));
+            } catch {
+                return false;
+            }
+        },
+        pickFiles(accept, multiple) {
+            return new Promise((resolve) => {
+                if (!globalThis.document?.createElement) { resolve(''); return; }
+                const input = document.createElement('input');
+                input.type = 'file';
+                if (accept) input.accept = accept;
+                input.multiple = Boolean(multiple);
+                input.style.display = 'none';
+                let settled = false;
+                const finish = (value) => {
+                    if (settled) return;
+                    settled = true;
+                    input.remove();
+                    resolve(value);
+                };
+                input.addEventListener('cancel', () => finish(''), { once: true });
+                input.addEventListener('change', async () => {
+                    try {
+                        const files = Array.from(input.files ?? []);
+                        if (files.length === 0) { finish(''); return; }
+                        const lines = [];
+                        for (const file of files) {
+                            const bytes = new Uint8Array(await file.arrayBuffer());
+                            let binary = '';
+                            for (let i = 0; i < bytes.length; i += 0x8000) {
+                                binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+                            }
+                            const safeName = (file.name || 'file').replace(/[\t\r\n]/g, ' ');
+                            lines.push(`${safeName}\t${btoa(binary)}`);
+                        }
+                        finish(lines.join('\n'));
+                    } catch {
+                        finish('');
+                    }
+                }, { once: true });
+                document.body?.appendChild(input);
+                input.click();
+            });
+        },
+        saveFile(name, base64) {
+            try {
+                if (!globalThis.document?.createElement || !globalThis.URL?.createObjectURL) return false;
+                const binary = atob(base64 || '');
+                const bytes = new Uint8Array(binary.length);
+                for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+                const blob = new Blob([bytes], { type: 'application/octet-stream' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = name || 'download';
+                link.style.display = 'none';
+                document.body?.appendChild(link);
+                link.click();
+                link.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+                return true;
+            } catch {
+                return false;
+            }
+        },
         isSoftware(id) {
             return hosts.get(id)?.mode === '2d';
         },

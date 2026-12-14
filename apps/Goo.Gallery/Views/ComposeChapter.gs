@@ -117,7 +117,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                 }
             )
             cancellation.Token.ThrowIfCancellationRequested()
-            window.Post(
+            Application.Post(
                 () -> {
                     if generation != workerGeneration {
                         return

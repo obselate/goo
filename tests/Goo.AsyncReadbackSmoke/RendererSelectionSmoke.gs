@@ -145,7 +145,7 @@ func RunRendererSelectionSmoke(options RendererSelectionSmokeOptions) {
     let alpha = transparent || mode == "opaque-alpha"
     let decorated = mode != "transparent" && mode != "undecorated" && mode != "resize"
     let window = Window{Title: "Renderer selection", Size: LayoutSize(64, 64),
-        Root: RendererSelectionSmokeCell(alpha), Transparent: transparent, Decorated: decorated,
+        Root: RendererSelectionSmokeCell(alpha), Backdrop: transparent ? WindowBackdrop.Transparent : WindowBackdrop.Opaque, Decorated: decorated,
         Background: alpha ? Color.Transparent : Color.White}
     Require(!window.SupportsShaders, "An unopened window reported shader support")
 

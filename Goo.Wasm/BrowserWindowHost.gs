@@ -7,6 +7,7 @@ import System
 import System.Collections.Generic
 import System.IO
 import System.Text
+import System.Threading
 import System.Threading.Tasks
 
 /// Hosts one Goo window in a WebGPU canvas with browser-owned frame pacing.
@@ -27,7 +28,16 @@ public class BrowserWindowHost : EmbeddedWindowHost {
 
     /// Routes Application.Run to the canvas without changing application source.
     public func Configure(canvasId string = "goo") {
+      EnsureOpenUriHost()
       Application.RunHost = (window Window) -> { Start(window, canvasId) }
+    }
+
+    private func EnsureOpenUriHost() {
+      if Application.OpenUriHost != nil { return }
+      Application.OpenUriHost = (uri Uri, token CancellationToken) -> {
+        if token.IsCancellationRequested { return Task.FromCanceled[bool](token) }
+        return Task.FromResult(BrowserInterop.OpenUri(uri.AbsoluteUri))
+      }
     }
 
     private async func Start(window Window, canvasId string) void {
@@ -42,6 +52,7 @@ public class BrowserWindowHost : EmbeddedWindowHost {
     /// Initializes WebGPU asynchronously, then attaches the window without SDL.
     public async func AttachAsync(window Window, canvasId string) Task[BrowserWindowHost] {
       if !OperatingSystem.IsBrowser() { throw PlatformNotSupportedException("The browser host requires browser-wasm") }
+      EnsureOpenUriHost()
       EnsureDefaultFont()
       let host = BrowserWindowHost()
       host.handle = await BrowserInterop.Initialize(canvasId, []string{
@@ -233,6 +244,62 @@ public class BrowserWindowHost : EmbeddedWindowHost {
     if handle != 0 { BrowserInterop.SetCursor(handle, int32(value)) }
   }
 
+  protected override prop CanPickFiles bool { get -> handle != 0 }
+
+  protected override async func ShowFileDialogAsync(kind FileDialogKind, options FileDialogOptions,
+    cancellationToken CancellationToken) Task[IReadOnlyList[PickedFile]] {
+    cancellationToken.ThrowIfCancellationRequested()
+    if handle == 0 || kind == FileDialogKind.Folder { return Array.Empty[PickedFile]() }
+    if kind == FileDialogKind.SaveFile {
+      let fileName = if options.SuggestedName.Length > 0 { options.SuggestedName } else { "download" }
+      let uri = Uri("blob:goo-save/" + Uri.EscapeDataString(fileName))
+      let file = PickedFile.FromStreams(fileName, uri, nil, nil, (token CancellationToken) -> {
+        if token.IsCancellationRequested { return Task.FromCanceled[Stream?](token) }
+        let stream Stream = BrowserDownloadStream(fileName)
+        return Task.FromResult[Stream?](stream)
+      })
+      return []PickedFile{ file }
+    }
+    let accept = buildAcceptAttribute(options.Filters)
+    let payload = await BrowserInterop.PickFiles(accept, options.Multiple).WaitAsync(cancellationToken)
+    if payload == nil || payload.Length == 0 { return Array.Empty[PickedFile]() }
+    let lines = payload.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+    let results = List[PickedFile](lines.Length)
+    for line in lines {
+      let tab = line.IndexOf('\t')
+      if tab <= 0 { continue }
+      let name = line.Substring(0, tab)
+      let base64 = line.Substring(tab + 1)
+      let bytes = Convert.FromBase64String(base64)
+      let uri = Uri("blob:goo-pick/" + Uri.EscapeDataString(name))
+      results.Add(PickedFile.FromStreams(name, uri, nil, (token CancellationToken) -> {
+        if token.IsCancellationRequested { return Task.FromCanceled[Stream?](token) }
+        let stream Stream = MemoryStream(bytes, false)
+        return Task.FromResult[Stream?](stream)
+      }, nil))
+    }
+    return results
+  }
+
+  private func buildAcceptAttribute(filters IReadOnlyList[FileDialogFilter]) string {
+    if filters.Count == 0 { return "" }
+    let parts = List[string]()
+    for filter in filters {
+      for pattern in filter.Pattern.Split(';') {
+        let trimmed = pattern.Trim()
+        if trimmed.Length == 0 || trimmed == "*" || trimmed == "*.*" { continue }
+        if trimmed.StartsWith("*.", StringComparison.Ordinal) {
+          parts.Add(trimmed.Substring(1))
+        } else if trimmed.StartsWith(".", StringComparison.Ordinal) {
+          parts.Add(trimmed)
+        } else {
+          parts.Add("." + trimmed)
+        }
+      }
+    }
+    return String.Join(",", parts)
+  }
+
   internal override func ChangeTitle(value string) {
     if handle != 0 { BrowserInterop.SetTitle(value) }
   }
@@ -332,5 +399,22 @@ public class BrowserWindowHost : EmbeddedWindowHost {
       await Task.Delay(1)
       window.Close()
     }
+  }
+}
+
+internal sealed class BrowserDownloadStream : MemoryStream {
+  private let fileName string
+  private var saved bool
+
+  internal init(fileName string) {
+    this.fileName = fileName
+  }
+
+  protected override func Dispose(disposing bool) {
+    if disposing && !saved {
+      saved = true
+      let _ = BrowserInterop.SaveFile(fileName, Convert.ToBase64String(ToArray()))
+    }
+    base.Dispose(disposing)
   }
 }

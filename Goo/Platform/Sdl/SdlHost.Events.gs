@@ -43,7 +43,7 @@ internal unsafe partial class SdlHost {
     let eventType = SDLEventType(nativeEvent.Type)
     if eventType == SDLEventType.SystemThemeChanged || eventType == SDLEventType.LocaleChanged {
       if eventType == SDLEventType.LocaleChanged { preferredLocalesRead = false }
-      if RefreshPreferences(true) { pendingEvents = true }
+      let _ = RefreshPreferences(true)
       return
     }
     if eventType == SDLEventType.Quit || eventType == SDLEventType.Terminating {

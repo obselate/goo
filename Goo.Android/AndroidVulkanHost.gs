@@ -6,6 +6,7 @@ import Android.Views
 import Goo
 import System
 import System.Collections.Generic
+import System.Threading
 import System.Threading.Tasks
 import System.Runtime.InteropServices
 
@@ -67,6 +68,16 @@ internal class AndroidVulkanHost(view GooView) : EmbeddedWindowHost {
         height int32,
         cursor int32
     ) bool -> view.SetImeArea(x, y, width, height)
+
+    protected override prop CanPickFiles bool { get -> view.HostActivity?.FilePicker != nil }
+
+    protected override func ShowFileDialogAsync(kind FileDialogKind, options FileDialogOptions,
+        cancellationToken CancellationToken) Task[IReadOnlyList[PickedFile]] {
+        guard let picker = view.HostActivity?.FilePicker else {
+            return Task.FromResult[IReadOnlyList[PickedFile]](Array.Empty[PickedFile]())
+        }
+        return picker.ShowAsync(kind, options, cancellationToken)
+    }
 
     protected override func ReadClipboardText() ClipboardTextResult -> view.Clipboard.ReadText()
 

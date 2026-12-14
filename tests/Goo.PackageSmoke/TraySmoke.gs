@@ -201,12 +201,12 @@ internal shared class TraySmoke {
             try {
                 RunSmokeWindow(owner!!, async () -> {
                     await NextTickAsync(owner!!)
-                    let result = TrayIcon.Create(owner!!, "org.goo.TraySmoke", Options("Initial"))
-                    Check(result.Icon != nil, "Create: ${result.Status}: ${result.Error}")
-                    createdStatus = result.Status
-                    using let icon = result.Icon!!
-                    Check(result.Status == TrayStatus.Registered || OperatingSystem.IsWindows() && result.Status == TrayStatus.NoHost,
-                        "Native registration: ${result.Status}")
+                    let created = Application.TryOpenTrayIcon("org.goo.TraySmoke", Options("Initial"))
+                    Check(created != nil, "TryOpenTrayIcon returned nil")
+                    using let icon = created!!
+                    createdStatus = icon.Status
+                    Check(icon.Status == TrayStatus.Registered || OperatingSystem.IsWindows() && icon.Status == TrayStatus.NoHost,
+                        "Native registration: ${icon.Status}")
                     var activations = 0
                     var commands = 0
                     let thread = Environment.CurrentManagedThreadId
@@ -223,7 +223,7 @@ internal shared class TraySmoke {
                         await WaitAsync(watcher.Registered.Task)
                         await WaitAsync(watcher.VerifyAsync("Initial", true))
                     }
-                    Check(icon.Update(Options("Updated")) == result.Status, "Native update")
+                    Check(icon.Update(Options("Updated")), "Native update")
                     if watcher != nil { await WaitAsync(watcher.VerifyAsync("Updated", false)) }
                     else if OperatingSystem.IsMacOS() { TrayMacSmoke.Invoke(backend) }
                     else if OperatingSystem.IsWindows() {
@@ -232,14 +232,15 @@ internal shared class TraySmoke {
                     await UntilAsync(() -> commands == (if watcher != nil { 2 } else { 1 }) && (OperatingSystem.IsMacOS() || activations == 1))
                     icon.Dispose()
                     icon.Dispose()
-                    Check(icon.Status == TrayStatus.Closed && icon.Update(Options("Closed")) == TrayStatus.Closed, "Idempotent disposal")
+                    Check(icon.Status == TrayStatus.Closed && !icon.Update(Options("Closed")), "Idempotent disposal")
                     if watcher != nil { await WaitAsync(watcher.VerifyDisposedAsync()) }
                     else if OperatingSystem.IsMacOS() { Check(nint(Field(backend, "item")) == nint(0), "Status item released") }
                     else if OperatingSystem.IsWindows() { Check(nint(Field(backend, "image")) == nint(0), "Native icon released") }
-                    closing = TrayIcon.Create(owner!!, "org.goo.TraySmoke", Options("Owner close")).Icon!!
+                    closing = Application.TryOpenTrayIcon("org.goo.TraySmoke", Options("App quit"))!!
+                    Application.Quit()
                 })
-                Check(closing!!.Status == TrayStatus.Closed, "Owner closes tray")
-                Console.WriteLine("Tray smoke passed: $createdStatus, create, update, menu invocation, dispose, owner close.")
+                Check(closing!!.Status == TrayStatus.Closed, "Application.Quit closes tray")
+                Console.WriteLine("Tray smoke passed: $createdStatus, create, update, menu invocation, dispose, quit close.")
             } finally {
                 closing?.Dispose()
                 CloseWindow(owner!!)

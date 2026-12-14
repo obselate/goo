@@ -257,7 +257,7 @@ internal class DiagnosticCaptureFixture {
           && target.ReadbackRequestCount == 1uL && !window.QueueWorkPending,
           "Idle capture did not start readback without a native present")
         let _ = pending.ContinueWith(_ -> {
-          window.Post(() -> {
+          Application.Post(() -> {
             let result = pending.GetAwaiter().GetResult()
             Require(!completed && Environment.CurrentManagedThreadId == uiThread
               && result != nil,

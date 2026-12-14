@@ -31,6 +31,7 @@ import System.Threading
 /// Presents a Goo window on an Android surface and forwards input and accessibility events.
 class GooView : SurfaceView, ISurfaceHolderCallback {
     private let host AndroidVulkanHost
+    internal prop HostActivity GooActivity? { get -> Context as GooActivity? }
     internal prop Clipboard AndroidClipboard { get; }
     private let handler Handler = Handler(Looper.MainLooper!!)
     private let frameCallback FrameCallback
@@ -72,7 +73,7 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         Focusable = true
         FocusableInTouchMode = true
         Clickable = true
-        if window.Transparent {
+        if window.Backdrop != WindowBackdrop.Opaque {
             SetZOrderOnTop(true)
             Holder!!.SetFormat(Format.Translucent)
         }

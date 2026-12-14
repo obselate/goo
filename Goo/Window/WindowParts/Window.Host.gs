@@ -61,6 +61,9 @@ public partial class Window {
   shared {
     private let scheduler WindowScheduler = WindowScheduler()
     internal func WakeForApplicationActivations() -> scheduler.WakeForApplicationActivation()
+    internal func WakeForApplicationWork() -> scheduler.WakeForApplicationWork()
+    internal func RequestApplicationQuit() -> scheduler.RequestQuit()
+    internal func RunHeadlessApplication() -> scheduler.Run()
     internal func RegisterLiveWindow(window Window) -> scheduler.Register(window)
     internal func UnregisterLiveWindow(window Window) ->
       scheduler.Unregister(window, window.callbackClosing ? window.callbackWasVisible : window.observedVisible)
@@ -212,7 +215,7 @@ public partial class Window {
         native.BindMinimizeGuard(vulkan.CanMinimizeNativeWindow)
         if captureStartup { vulkan.RecordSdlWindowCreate(sdlStart, sdlEnd) }
       }
-      native.SetBackdrop(backdrop == WindowBackdrop.Blur, windowsBackdrop, macOSBackdrop, waylandBackdrop)
+      native.SetBackdrop(backdrop == WindowBackdrop.Blurred, WindowsBackdropOptions{}, MacOSBackdropOptions{}, WaylandBackdropOptions{})
       configureHost(native)
       profiler.Sink = target?.ProfileSink
       initializingGraphics = true
@@ -230,6 +233,7 @@ public partial class Window {
       input.Attach(native)
       IsOpen = true
       Application.HasOpenedWindow = true
+      syncMenuBarOnOpen()
       attachPresentationNotifications(target)
       family?.NativeDrop?.Bind(native)
       if accessibility == nil && embeddedHost == nil && NativeAccessibilityAdapter.IsAvailable {
@@ -284,11 +288,11 @@ public partial class Window {
     if minWidth != 0 || minHeight != 0 { applyMinimumSize(minWidth, minHeight) }
     if maxWidth != 0 || maxHeight != 0 { native.SetMaximumSize(scaledSize(maxWidth), scaledSize(maxHeight)) }
     if icon != nil || (icons != nil && icons!!.Count != 0) { native.SetIcons(icon, icons) }
-    if !focusable { native.SetFocusable(false) }
+    if !focusable && (native.Capabilities & WindowCapabilities.Focusability) != WindowCapabilities.None { native.SetFocusable(false) }
     if topmost && (native.Capabilities & WindowCapabilities.Topmost) != WindowCapabilities.None { native.SetTopmost(true) }
     SyncTitlebarHook()
     configureOwnership(native)
-    native.SetFrameTheme(frameTheme)
+    native.SetFrameTheme(resolvedFrameTheme())
     native.SetContentUnderTitlebar(contentUnderTitlebar)
     native.TitlebarControlsChanged += RebuildAllCells
   }
@@ -710,6 +714,7 @@ public partial class Window {
     || Interlocked.CompareExchange(&closeRequested, 0, 0) != 0
 
   internal func SchedulerHasImmediateService() bool -> callbackClosing || host?.HasPendingEvents == true || hasPostedActions()
+    || Application.HasPendingPostedWork
     || Interlocked.CompareExchange(&closeRequested, 0, 0) != 0
     || host?.IsClosing == true
     || Application.HasPendingActivation
@@ -854,6 +859,7 @@ public partial class Window {
     if let drop = family?.NativeDrop {
       try { drop.Unbind() } catch (e Exception) { firstError ??= e }
     }
+    try { disposeMenuBar() } catch (e Exception) { firstError ??= e }
     try { input.Reset(node, resolver) } catch (e Exception) { firstError ??= e }
     try { input.Dispose() } catch (e Exception) { firstError ??= e }
     try { RefreshPlatformInput() } catch (e Exception) { firstError ??= e }
