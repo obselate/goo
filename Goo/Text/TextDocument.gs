@@ -158,13 +158,19 @@ public class TextDocument {
       return applyTransaction(edits, false, true, nil, TextDocumentMutationKind.Normal, nil, layer, styles)
     }
 
-  /// Starts an undo group. Nested groups commit when the outer group ends.
-  public func BeginUndoGroup() {
+  /// Starts an undo group scope. Dispose the returned scope to commit its edits as one history entry.
+  /// Nested scopes commit when the outer scope is disposed.
+  /// @returns A disposable scope that closes this undo group.
+  public func UndoGroup() UndoGroupScope {
+    BeginUndoGroup()
+    return UndoGroupScope(this)
+  }
+
+  internal func BeginUndoGroup() {
     undoGroupDepth++
   }
 
-  /// Ends an undo group and commits its pending edits as one history entry.
-  public func EndUndoGroup() {
+  internal func EndUndoGroup() {
     if undoGroupDepth == 0 {
       throw InvalidOperationException("No undo group is active")
     }
@@ -305,6 +311,22 @@ public class TextDocument {
     undoHistory.AddLast(TextHistoryEntry(groupHistory, nil))
     while undoHistory.Count > HistoryLimit { undoHistory.RemoveFirst() }
     groupHistory.Clear()
+  }
+}
+
+/// Closes an undo group opened by TextDocument.UndoGroup when disposed.
+public struct UndoGroupScope : IDisposable {
+  private var document TextDocument?
+
+  internal init(document TextDocument) {
+    this.document = document
+  }
+
+  /// Ends the undo group if this scope has not already been disposed.
+  public func Dispose() {
+    guard let target = document else { return }
+    document = nil
+    target.EndUndoGroup()
   }
 }
 

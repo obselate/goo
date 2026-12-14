@@ -1139,12 +1139,7 @@ class DevToolsCell : Cell {
         return text
     }
 
-    private func Swatch(hex string) Color {
-        if Color.TryParse(hex, out var parsed) {
-            return parsed
-        }
-        return Color.Transparent
-    }
+    private func Swatch(hex string) Color -> Color.TryParse(hex) ?? Color.Transparent
 
     private func Box(fields Dictionary[string, string], name string)[]float64 {
         let result = [4]float64

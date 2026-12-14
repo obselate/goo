@@ -330,9 +330,9 @@ internal class StateRigorFixtureCell : Cell {
 
     internal func Enqueue(action Action) bool -> Post(action)
 
-    internal func Delay(action Action) WindowTimer -> After(0, action)
+    internal func Delay(action Action) WindowTimer -> After(TimeSpan.Zero, action)
 
-    internal func Repeat(action Action) WindowTimer -> Every(1, action)
+    internal func Repeat(action Action) WindowTimer -> Every(TimeSpan.FromMilliseconds(1.0), action)
 
     internal func SuppressRebuild() {
         SkipRebuild()

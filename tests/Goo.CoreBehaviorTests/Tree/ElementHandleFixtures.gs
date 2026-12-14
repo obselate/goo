@@ -398,16 +398,16 @@ public class ElementHandleFixtures {
         let cell = VirtualFixtureCell(1000)
         let window = Window{Root: cell}
         window.Attach(host)
-        host.RenderFrame(0.016)
+        host.RenderFrame(TimeSpan.FromSeconds(0.016))
         if !cell.Handle.ScrollToItem("row-30") {
             return false
         }
-        host.RenderFrame(0.016)
+        host.RenderFrame(TimeSpan.FromSeconds(0.016))
         if !cell.Handles[30].IsMounted || cell.Handles[0].IsMounted {
             return false
         }
         cell.Handle.JumpTo(0.0, 4000.0)
-        host.RenderFrame(0.016)
+        host.RenderFrame(TimeSpan.FromSeconds(0.016))
         return cell.Handles[200].IsMounted && !cell.Handles[30].IsMounted
     }
 
@@ -1394,7 +1394,7 @@ internal class ElementHandleEmbeddedHost : EmbeddedWindowHost {
 
     protected override func GetVulkanInstanceExtensions()[]string -> throw NotSupportedException()
 
-    protected override func CreateVulkanSurface(instance nint, out surface uint64) bool {
+    protected override func CreateVulkanSurface(instance nint) uint64? {
         throw NotSupportedException()
     }
 

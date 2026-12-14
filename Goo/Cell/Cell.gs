@@ -268,27 +268,25 @@ public open class Cell {
     }, token)
   }
 
-  /// Runs an action once on the UI thread after a delay in milliseconds.
-  protected func After(delayMs float64, action Action) WindowTimer {
+  /// Runs an action once on the UI thread after a delay.
+  /// @param delay The nonnegative delay before invoking action.
+  /// @param action The callback to run once.
+  /// @returns A cancellable window timer.
+  protected func After(delay TimeSpan, action Action) WindowTimer {
     if IsBuilding { throw InvalidOperationException("Cell.After is not allowed during Build.") }
     if disposed || contextWindow == nil { return WindowTimer.Inactive() }
-    return Host.AddCellTimer(this, delayMs, action, false)
-  }
-
-  /// Runs an action once on the UI thread after a delay.
-  protected func After(delay TimeSpan, action Action) WindowTimer ->
-    After(delay.TotalMilliseconds, action)
-
-  /// Runs an action repeatedly on the UI thread at an interval in milliseconds.
-  protected func Every(intervalMs float64, action Action) WindowTimer {
-    if IsBuilding { throw InvalidOperationException("Cell.Every is not allowed during Build.") }
-    if disposed || contextWindow == nil { return WindowTimer.Inactive() }
-    return Host.AddCellTimer(this, intervalMs, action, true)
+    return Host.AddCellTimer(this, delay.TotalMilliseconds, action, false)
   }
 
   /// Runs an action repeatedly on the UI thread at an interval.
-  protected func Every(interval TimeSpan, action Action) WindowTimer ->
-    Every(interval.TotalMilliseconds, action)
+  /// @param interval The positive interval between invocations.
+  /// @param action The callback to run repeatedly.
+  /// @returns A cancellable window timer.
+  protected func Every(interval TimeSpan, action Action) WindowTimer {
+    if IsBuilding { throw InvalidOperationException("Cell.Every is not allowed during Build.") }
+    if disposed || contextWindow == nil { return WindowTimer.Inactive() }
+    return Host.AddCellTimer(this, interval.TotalMilliseconds, action, true)
+  }
 
   /// Runs once on the UI thread after the first layout and before paint. Handles have geometry.
   protected open func Mounted() { }

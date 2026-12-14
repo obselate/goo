@@ -471,7 +471,7 @@ class ExplicitKeyBindingTests {
         let window = Window{Root: BuildCell(() -> Button{Handle: handle})}
         host.Resize(100, 40, 100, 40)
         window.Attach(host)
-        host.RenderFrame(0.0)
+        host.RenderFrame(TimeSpan.Zero)
         host.SetFocused(true)
         ExplicitKeyBindingTests.Press(window.PlatformInput, Key.Tab)
         Assert.False(host.IsPresentationAttached)
@@ -1328,7 +1328,7 @@ internal class TestClipboardHost : EmbeddedWindowHost {
 
     protected override func GetVulkanInstanceExtensions()[]string -> throw NotSupportedException()
 
-    protected override func CreateVulkanSurface(instance nint, out surface uint64) bool {
+    protected override func CreateVulkanSurface(instance nint) uint64? {
         throw NotSupportedException()
     }
 

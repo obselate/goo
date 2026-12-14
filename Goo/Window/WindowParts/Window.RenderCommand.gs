@@ -65,11 +65,11 @@ public partial class Window {
             settle
         )
         this.root = root
-        let creation = OffscreenRenderSession.Create()
+        let creation = OffscreenRenderSession.CreateResult()
         using let session = creation.Session ?? throw InvalidOperationException("Offscreen renderer: " + creation.Error)
         session.RenderWindow = this
         using let cancellation = CancellationTokenSource(TimeSpan.FromSeconds(30))
-        let pending = session.RenderAsync(root, options, cancellation.Token)
+        let pending = session.RenderResultAsync(root, options, cancellation.Token)
         while !pending.IsCompleted {
             session.Service()
             Thread.Sleep(1)

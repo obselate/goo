@@ -88,30 +88,32 @@ public partial class Window {
 
     /// Runs an action once on the UI thread after a delay. Call on the UI thread while the window is open.
     /// Does not rebuild a Cell. Closing the window cancels pending timers.
-    /// @param delayMs finite, nonnegative delay in milliseconds
+    /// @param delay finite, nonnegative delay
     /// @param action callback to run once
     /// @returns a timer to cancel on the UI thread, or an inactive timer when the window rejects work
     /// @exception InvalidOperationException when called off the UI thread or before opening the window
     /// @exception ArgumentNullException when action is nil and the window accepts work
-    /// @exception ArgumentOutOfRangeException when delayMs is invalid and the window accepts work
-    public func After(delayMs float64, action Action) WindowTimer {
+    /// @exception ArgumentOutOfRangeException when delay is negative and the window accepts work
+    public func After(delay TimeSpan, action Action) WindowTimer {
         if !acceptingPosts { return WindowTimer.Inactive() }
-        validateTimer(action, delayMs, false)
-        return addTimer(action, delayMs, 0.0)
+        let ms = delay.TotalMilliseconds
+        validateTimer(action, ms, false)
+        return addTimer(action, ms, 0.0)
     }
 
     /// Runs an action repeatedly on the UI thread. Call on the UI thread while the window is open.
     /// Skips missed ticks. Does not rebuild a Cell. Closing the window cancels pending timers.
-    /// @param intervalMs finite, positive interval in milliseconds
+    /// @param interval finite, positive interval
     /// @param action callback to run at each interval
     /// @returns a timer to cancel on the UI thread, or an inactive timer when the window rejects work
     /// @exception InvalidOperationException when called off the UI thread or before opening the window
     /// @exception ArgumentNullException when action is nil and the window accepts work
-    /// @exception ArgumentOutOfRangeException when intervalMs is invalid and the window accepts work
-    public func Every(intervalMs float64, action Action) WindowTimer {
+    /// @exception ArgumentOutOfRangeException when interval is nonpositive and the window accepts work
+    public func Every(interval TimeSpan, action Action) WindowTimer {
         if !acceptingPosts { return WindowTimer.Inactive() }
-        validateTimer(action, intervalMs, true)
-        return addTimer(action, intervalMs, intervalMs)
+        let ms = interval.TotalMilliseconds
+        validateTimer(action, ms, true)
+        return addTimer(action, ms, ms)
     }
 
 

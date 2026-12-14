@@ -14,7 +14,7 @@ class WindowDisplayTests {
             Size: LayoutSize(320, 200),
             InitiallyVisible: false,
         }
-        Assert.Equal(WindowOperationResult.Closed, window.SetFullscreenDisplay(missingDisplay))
+        Assert.False(window.SetFullscreenDisplay(missingDisplay))
         var earlyChanges = 0
         var removedChanges = 0
         var lateChanges = 0
@@ -22,10 +22,10 @@ class WindowDisplayTests {
         let removed Action = () -> { removedChanges++ }
         window.DisplayChanged += early
         window.DisplayChanged += removed
-        Assert.Equal(WindowOperationResult.Accepted, window.ApplyPlacement(WindowPlacement{
+        Assert.Equal(WindowPlacementFields.NormalSize, window.ApplyPlacement(WindowPlacement{
             Fields: WindowPlacementFields.NormalSize,
             NormalBounds: ElementRect{ Width: 420.0, Height: 260.0 },
-        }).Status)
+        }))
         window.Open()
         window.DisplayChanged -= removed
         window.DisplayChanged += () -> { lateChanges++ }
@@ -37,26 +37,26 @@ class WindowDisplayTests {
             let display = displays[0]
             Assert.NotEqual(0u, display.Id.NativeValue)
             Assert.True(display.Bounds.Width > 0.0 && display.Bounds.Height > 0.0 && display.ContentScale >= 0.0F)
-            Assert.Equal(WindowOperationResult.Failed, window.SetFullscreenDisplay(missingDisplay))
+            Assert.False(window.SetFullscreenDisplay(missingDisplay))
             Assert.Equal(WindowState.Normal, window.State)
-            Assert.Equal(WindowOperationResult.Accepted, window.Show())
+            Assert.True(window.Show())
             window.State = WindowState.Maximized
             let maxDeadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 5L
             while Stopwatch.GetTimestamp() < maxDeadline {
                 window.Pump(0.0)
-                if window.CapturePlacement().Placement?.State == WindowState.Maximized { break }
+                if window.CapturePlacement()?.State == WindowState.Maximized { break }
                 Thread.Sleep(1)
             }
-            Assert.Equal(WindowState.Maximized, window.CapturePlacement().Placement?.State)
+            Assert.Equal(WindowState.Maximized, window.CapturePlacement()?.State)
 
             var observedFullscreen = false
             window.StateChanged += (value WindowState) -> {
                 if value == WindowState.Fullscreen { observedFullscreen = true }
             }
             let target = displays.Count > 1 ? displays[1] : display
-            Assert.Equal(WindowOperationResult.Accepted, window.SetFullscreenDisplay(target.Id))
+            Assert.True(window.SetFullscreenDisplay(target.Id))
             Assert.Equal(WindowState.Fullscreen, window.State)
-            Assert.Equal(WindowOperationResult.Accepted, window.Show())
+            Assert.True(window.Show())
             let targetId = target.Id.NativeValue
             let fsDeadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 5L
             var nativeState WindowNativeDisplayStateForTest
@@ -74,14 +74,14 @@ class WindowDisplayTests {
             let retarget = displays.Count > 1 ? display : target
             let retargetDeadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency
             while Stopwatch.GetTimestamp() < retargetDeadline {
-                Assert.Equal(WindowOperationResult.Accepted, window.SetFullscreenDisplay(retarget.Id))
+                Assert.True(window.SetFullscreenDisplay(retarget.Id))
                 window.Pump(0.0)
                 nativeState = window.NativeDisplayStateForTest()
                 Thread.Sleep(1)
             }
             Assert.True(nativeState.Fullscreen)
             Assert.Equal(WindowState.Fullscreen, window.State)
-            Assert.Equal(WindowState.Fullscreen, window.CapturePlacement().Placement?.State)
+            Assert.Equal(WindowState.Fullscreen, window.CapturePlacement()?.State)
         } finally {
             CloseWindow(window)
         }

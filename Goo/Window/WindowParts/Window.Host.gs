@@ -244,9 +244,8 @@ public partial class Window {
       applyPreferences(native.Preferences)
       measureInitialContent()
       if initiallyVisible {
-        let shown = Show()
-        if shown != WindowOperationResult.Accepted {
-          throw InvalidOperationException("Native window show failed: " + shown.ToString())
+        if !Show() {
+          throw InvalidOperationException("Native window show failed")
         }
       }
       schedulerLastTicks = float64(Stopwatch.GetTimestamp())

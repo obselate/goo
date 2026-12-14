@@ -4,7 +4,7 @@ import System
 
 /// Controls when a built-in scrollbar axis is visible.
 public enum ScrollbarVisibility {
-  /// Shows while scrolling or hovering and fades out after HideDelayMs.
+  /// Shows while scrolling or hovering and fades out after HideDelay.
   Auto;
   /// Always visible while the axis can scroll.
   Always;
@@ -28,8 +28,8 @@ public class Scrollbar : IEquatable[Scrollbar] {
   private var thumbActiveColor Color?
   private var trackColor Color
   private var trackHoverColor Color?
-  private var hideDelayMs float64
-  private var fadeMs float64
+  private var hideDelay TimeSpan
+  private var fadeDuration TimeSpan
 
   internal func Freeze(owner Type, depth int32) {
     if frozenOwner != nil { return }
@@ -160,21 +160,23 @@ public class Scrollbar : IEquatable[Scrollbar] {
     }
   }
 
-  /// Gets or sets the delay in milliseconds before automatic hiding begins.
-  public prop HideDelayMs float64 {
-    get -> hideDelayMs
+  /// Gets or sets the delay before automatic hiding begins.
+  public prop HideDelay TimeSpan {
+    get -> hideDelay
     set {
       CheckMutable()
-      hideDelayMs = checkedScrollbarValue(value, "HideDelayMs", false)
+      checkedScrollbarValue(value.TotalMilliseconds, "HideDelay", false)
+      hideDelay = value
     }
   }
 
-  /// Gets or sets the fade duration in milliseconds after automatic hiding begins.
-  public prop FadeMs float64 {
-    get -> fadeMs
+  /// Gets or sets the fade duration after automatic hiding begins.
+  public prop FadeDuration TimeSpan {
+    get -> fadeDuration
     set {
       CheckMutable()
-      fadeMs = checkedScrollbarValue(value, "FadeMs", false)
+      checkedScrollbarValue(value.TotalMilliseconds, "FadeDuration", false)
+      fadeDuration = value
     }
   }
 
@@ -193,8 +195,8 @@ public class Scrollbar : IEquatable[Scrollbar] {
     thumbActiveColor = nil
     trackColor = Color.Transparent
     trackHoverColor = nil
-    hideDelayMs = 1000.0
-    fadeMs = 250.0
+    hideDelay = TimeSpan.FromMilliseconds(1000.0)
+    fadeDuration = TimeSpan.FromMilliseconds(250.0)
   }
 
   /// Creates a copy of another scrollbar descriptor.
@@ -213,8 +215,8 @@ public class Scrollbar : IEquatable[Scrollbar] {
     thumbActiveColor = basedOn.thumbActiveColor
     trackColor = basedOn.trackColor
     trackHoverColor = basedOn.trackHoverColor
-    hideDelayMs = basedOn.hideDelayMs
-    fadeMs = basedOn.fadeMs
+    hideDelay = basedOn.hideDelay
+    fadeDuration = basedOn.fadeDuration
   }
 
   /// Reports whether another scrollbar has equal visual and timing settings.
@@ -239,8 +241,8 @@ public class Scrollbar : IEquatable[Scrollbar] {
     h.Add(thumbActiveColor)
     h.Add(trackColor)
     h.Add(trackHoverColor)
-    h.Add(hideDelayMs)
-    h.Add(fadeMs)
+    h.Add(hideDelay)
+    h.Add(fadeDuration)
     return h.ToHashCode()
   }
 
@@ -378,6 +380,6 @@ internal func sameScrollbar(left Scrollbar?, right Scrollbar?) bool {
     && a.ThumbActiveColor == b.ThumbActiveColor
     && a.TrackColor == b.TrackColor
     && a.TrackHoverColor == b.TrackHoverColor
-    && a.HideDelayMs == b.HideDelayMs
-    && a.FadeMs == b.FadeMs
+    && a.HideDelay == b.HideDelay
+    && a.FadeDuration == b.FadeDuration
 }

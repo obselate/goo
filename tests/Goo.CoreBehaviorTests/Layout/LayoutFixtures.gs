@@ -1069,7 +1069,7 @@ public class LayoutFixtures {
                     Width: wide.Value ? 120 : 40,
                     Height: 20,
                     FlexShrink: 0,
-                    TransitionMs: 1000,
+                    TransitionDuration: TimeSpan.FromMilliseconds(1000),
                     TransitionEasing: Easing.Linear,
                     TransitionProperties: []TransitionProperty{TransitionProperty.Width},
                     LayoutTransition: transition
@@ -1412,7 +1412,7 @@ public class LayoutFixtures {
             window.UpdateTree()
             window.UpdateTree(0.25)
             let animation = cell.Simulations[0]
-            let offset = float32(animation.Position(0.25))
+            let offset = float32(animation.Position(TimeSpan.FromSeconds(0.25)))
             if MathF.Abs(sibling.Rect.X - (140.0F + offset)) > 0.001F {
                 return false
             }
@@ -1422,14 +1422,14 @@ public class LayoutFixtures {
                 return false
             }
             window.UpdateTree(0.25)
-            let velocity = animation.Velocity(0.5)
+            let velocity = animation.Velocity(TimeSpan.FromSeconds(0.5))
             let visual = sibling.Rect.X
             cell.Expanded.Value = false
             window.Size = LayoutSize(800, 200)
             window.UpdateTree()
             if cell.Simulations.Count != 4 || sibling.Rect.X != visual
             || Math.Abs(cell.Simulations[2].InitialVelocity - velocity) > 0.000001
-            || Math.Abs(cell.Simulations[2].Position(0.0) - (animation.Position(0.5) + 30.0)) > 0.000001 {
+            || Math.Abs(cell.Simulations[2].Position(TimeSpan.Zero) - (animation.Position(TimeSpan.FromSeconds(0.5)) + 30.0)) > 0.000001 {
                 return false
             }
             window.UpdateTree(1.0)
@@ -1663,7 +1663,7 @@ public class LayoutFixtures {
                     JustifyContent.SpaceEvenly
                 } {
                     for auto in[]bool{false, true} {
-                        let transition = LayoutTransition(1000.0, Easing.Linear)
+                        let transition = LayoutTransition(TimeSpan.FromMilliseconds(1000.0), Easing.Linear)
                         let scene = (width float64, height float64, motion LayoutTransition?) -> Container{
                             Width: width,
                             Height: height,
@@ -1750,7 +1750,7 @@ public class LayoutFixtures {
 
     private func check_LayoutTransitionWrappedPlacementContract() bool {
         for wrap in[]FlexWrap{FlexWrap.NoWrap, FlexWrap.Wrap} {
-            let motion = LayoutTransition(1000.0, Easing.Linear)
+            let motion = LayoutTransition(TimeSpan.FromMilliseconds(1000.0), Easing.Linear)
             let scene = (width float64, height float64) -> Container{
                 Width: width,
                 Height: height,
@@ -1801,7 +1801,7 @@ public class LayoutFixtures {
         var baselineBytes = 0L
         for animated in[]bool{false, true} {
             let expanded = FixtureBox[bool](false)
-            let transition = LayoutTransition(1000.0, Easing.Linear)
+            let transition = LayoutTransition(TimeSpan.FromMilliseconds(1000.0), Easing.Linear)
             let window = Window{
                 Size: LayoutSize(400, 200),
                 Root: SizedRootFixture(
@@ -2107,7 +2107,7 @@ public class LayoutFixtures {
                         Width: (696.0 / columns) - 16.0,
                         Height: 100,
                         FlexShrink: 0,
-                        LayoutTransition: LayoutTransition(duration, Easing.Linear)
+                        LayoutTransition: LayoutTransition(TimeSpan.FromMilliseconds(duration), Easing.Linear)
                     }
                 )
             }
@@ -2162,7 +2162,7 @@ public class LayoutFixtures {
             simulations.Add(simulation)
             return simulation
         }
-        let transition = LayoutTransition{DurationMs: 100.0, Easing: Easing.Linear, SimulationFactory: factory,}
+        let transition = LayoutTransition{Duration: TimeSpan.FromMilliseconds(100.0), Easing: Easing.Linear, SimulationFactory: factory,}
         let pump = MotionPump()
         let reconciler = Reconciler{
             Res: Resolver{},
@@ -2188,8 +2188,8 @@ public class LayoutFixtures {
         layout.RefreshRects(root)
         let firstX = target.Rect.X
         let firstY = target.Rect.Y
-        let velocityX = simulations[0].Velocity(0.25)
-        let velocityY = simulations[1].Velocity(0.25)
+        let velocityX = simulations[0].Velocity(TimeSpan.FromSeconds(0.25))
+        let velocityY = simulations[1].Velocity(TimeSpan.FromSeconds(0.25))
 
         root = reconciler.Diff(root, layoutSimulationScene(150.0, 40.0, transition))
         layout.MarkStructureDirty()
@@ -2208,8 +2208,8 @@ public class LayoutFixtures {
         layout.RefreshRects(root)
         let secondX = target.Rect.X
         let secondY = target.Rect.Y
-        let secondVelocityX = simulations[4].Velocity(0.1)
-        let secondVelocityY = simulations[5].Velocity(0.1)
+        let secondVelocityX = simulations[4].Velocity(TimeSpan.FromSeconds(0.1))
+        let secondVelocityY = simulations[5].Velocity(TimeSpan.FromSeconds(0.1))
         root = reconciler.Diff(root, layoutSimulationScene(70.0, 80.0, transition))
         layout.MarkStructureDirty()
         layout.Calculate(root, 200.0F, 200.0F)
@@ -2975,7 +2975,7 @@ public class LayoutFixtures {
         let reconciler = Reconciler{Res: Resolver{}}
         let childBlob = spanKey.Set(Container{Width: 20, Height: 20}, 2)
         tagKey.Set(childBlob, "a")
-        if !spanKey.TryGet(childBlob, out var bSpan) || bSpan != 2 {
+        if !spanKey.Has(childBlob) || spanKey.Get(childBlob) != 2 {
             return false
         }
         if !tagKey.Clear(childBlob) || tagKey.Clear(childBlob) {
@@ -3087,7 +3087,7 @@ public class LayoutFixtures {
                 invalidThrown++
             }
             try {
-                let _ = policy.Context!!.ChildTrait(0, colKey)
+                let _ = policy.Context!!.GetChildTrait(0, colKey)
             } catch (_ InvalidOperationException) {
                 invalidThrown++
             }
@@ -3330,7 +3330,7 @@ public class LayoutFixtures {
         .Height: 40,
         .FlexDirection: FlexDirection.Row,
         Container{Key: "first", Width: firstWidth, Height: 20},
-        Container{Key: "target", Width: 20, Height: 20, LayoutTransition: LayoutTransition(100.0, Easing.Linear),},
+        Container{Key: "target", Width: 20, Height: 20, LayoutTransition: LayoutTransition(TimeSpan.FromMilliseconds(100.0), Easing.Linear),},
     }
 
     private func layoutWrappingScene(
@@ -3359,7 +3359,7 @@ public class LayoutFixtures {
             BorderRadius: 20,
             Overflow: overflow,
             BackgroundColor: Color.White,
-            LayoutTransition: LayoutTransition(100, Easing.Linear),
+            LayoutTransition: LayoutTransition(TimeSpan.FromMilliseconds(100), Easing.Linear),
             Text{Content: "Wrapping card", AccessibilityName: "Card label", Height: 24, OnClick: () -> { }},
         },
     }
@@ -3475,8 +3475,8 @@ internal class LayoutFixtureSimulation : Simulation {
         this.initialVelocity = initialVelocity
     }
 
-    public override func Position(elapsed float64) float64 {
-        let t = Math.Clamp(elapsed, 0.0, 1.0)
+    public override func Position(elapsed TimeSpan) float64 {
+        let t = Math.Clamp(elapsed.TotalSeconds, 0.0, 1.0)
         let square = t * t
         let cube = square * t
         return (2.0 * cube - 3.0 * square + 1.0) * start
@@ -3484,17 +3484,18 @@ internal class LayoutFixtureSimulation : Simulation {
         + (-2.0 * cube + 3.0 * square) * target
     }
 
-    public override func Velocity(elapsed float64) float64 {
-        if elapsed < 0.0 || elapsed >= 1.0 {
+    public override func Velocity(elapsed TimeSpan) float64 {
+        let t = elapsed.TotalSeconds
+        if t < 0.0 || t >= 1.0 {
             return 0.0
         }
-        let square = elapsed * elapsed
-        return (6.0 * square - 6.0 * elapsed) * start
-        + (3.0 * square - 4.0 * elapsed + 1.0) * initialVelocity
-        + (-6.0 * square + 6.0 * elapsed) * target
+        let square = t * t
+        return (6.0 * square - 6.0 * t) * start
+        + (3.0 * square - 4.0 * t + 1.0) * initialVelocity
+        + (-6.0 * square + 6.0 * t) * target
     }
 
-    public override func Done(elapsed float64) bool -> elapsed >= 1.0
+    public override func Done(elapsed TimeSpan) bool -> elapsed.TotalSeconds >= 1.0
 }
 
 internal class LayoutPlacementSpeedSimulation : Simulation {
@@ -3508,11 +3509,11 @@ internal class LayoutPlacementSpeedSimulation : Simulation {
         velocity = Math.CopySign(speed, to - from)
     }
 
-    public override func Position(elapsed float64) float64 -> Done(elapsed) ? to : from + velocity * elapsed
+    public override func Position(elapsed TimeSpan) float64 -> Done(elapsed) ? to : from + velocity * elapsed.TotalSeconds
 
-    public override func Velocity(elapsed float64) float64 -> Done(elapsed) ? 0.0 : velocity
+    public override func Velocity(elapsed TimeSpan) float64 -> Done(elapsed) ? 0.0 : velocity
 
-    public override func Done(elapsed float64) bool -> Math.Abs(velocity * elapsed) >= Math.Abs(to - from)
+    public override func Done(elapsed TimeSpan) bool -> Math.Abs(velocity * elapsed.TotalSeconds) >= Math.Abs(to - from)
 }
 
 internal class LayoutVisibilityFixtureAlgorithm : LayoutAlgorithm {
@@ -3710,8 +3711,8 @@ internal class UpgradedContextFixtureAlgorithm(colKey LayoutKey[int32]) : Layout
         && context.ChildCount == 3
         && context.ChildDisplay(0) == Display.Flex
         && context.ChildDisplay(1) == Display.None
-        && context.ChildTrait(0, colKey) == 2
-        && !context.TryGetChildTrait(1, colKey, out var missing) && missing == 0
+        && context.GetChildTrait(0, colKey) == 2
+        && !context.HasChildTrait(1, colKey) && context.GetChildTrait(1, colKey) == 0
 
         let unbounded = context.MeasureChild(0, LayoutConstraint.Unbounded, LayoutConstraint.Unbounded)
         let minContent = context.MeasureChild(0, LayoutConstraint.MinContent, LayoutConstraint.Unbounded)

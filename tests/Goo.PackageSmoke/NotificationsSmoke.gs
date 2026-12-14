@@ -186,8 +186,6 @@ internal shared class NotificationsSmoke {
     private async func RunWindowsAsync(args []string) Task {
         if !OperatingSystem.IsWindows() { throw PlatformNotSupportedException() }
         if args.Length == 2 && args[0] == "--goo-notification" {
-            let read = ActivationArguments.Read(args, Environment.CurrentDirectory)
-            Require(read.Status == ActivationReadStatus.Accepted && read.Activation != nil, read.Error)
             var received ApplicationActivation? = nil
             let callback Action[ApplicationActivation] = value -> { received = value }
             Application.Activated += callback

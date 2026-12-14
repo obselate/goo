@@ -41,22 +41,42 @@ public class Context[T any] {
     return slot.HasValue ? slot.Value : defaultValue
   }
 
-  /// Tries to read the nearest retained provider and records the current owner as a dependent.
-  /// The dependent invalidates if a Scope or window value is later provided or changed.
-  /// @param value Receives the provided value, or the default value when absent.
+  /// Reports whether an active Scope or window value exists for this key and records the current owner as a dependent.
   /// @returns True when an active Scope or window value exists for this key.
   /// @exception InvalidOperationException when no owned build or virtual callback is active.
-  public func TryRead(out value T) bool {
+  public func HasValue() bool {
     let environment = ContextEnvironment.Current
     let window = ContextEnvironment.OwnedWindow()
     let slot = FindSlot(environment.Frame, window, true)!!
     observe(environment, slot)
-    if slot.HasValue {
-      value = slot.Value
-      return true
-    }
-    value = hasDefault ? defaultValue : default(T)
-    return false
+    return slot.HasValue
+  }
+
+  /// Reads the nearest retained provider and records the current owner as a dependent, or returns the default value when absent.
+  /// The dependent invalidates if a Scope or window value is later provided or changed.
+  /// @returns The provided value, configured default, or default of T when absent.
+  /// @exception InvalidOperationException when no owned build or virtual callback is active.
+  public func ReadOrDefault() T {
+    let environment = ContextEnvironment.Current
+    let window = ContextEnvironment.OwnedWindow()
+    let slot = FindSlot(environment.Frame, window, true)!!
+    observe(environment, slot)
+    if slot.HasValue { return slot.Value }
+    return hasDefault ? defaultValue : default(T)
+  }
+
+  /// Reads the nearest retained provider and records the current owner as a dependent, or returns fallback when absent.
+  /// The dependent invalidates if a Scope or window value is later provided or changed.
+  /// @param fallback The value returned when no provider or configured default exists.
+  /// @returns The provided value, configured default, or fallback when absent.
+  /// @exception InvalidOperationException when no owned build or virtual callback is active.
+  public func ReadOrDefault(fallback T) T {
+    let environment = ContextEnvironment.Current
+    let window = ContextEnvironment.OwnedWindow()
+    let slot = FindSlot(environment.Frame, window, true)!!
+    observe(environment, slot)
+    if slot.HasValue { return slot.Value }
+    return hasDefault ? defaultValue : fallback
   }
 
   private func observe(environment ContextEnvironment, slot ContextValue[T]) {
@@ -89,18 +109,35 @@ public class Context[T any] {
     throw InvalidOperationException("Context[${typeof(T).Name}].Read(window) has no window value: call Set(window, value) on the same Context instance before reading.")
   }
 
-  /// Tries to read only the window value without registering a dependency.
+  /// Reports whether the window has an explicit value for this key without registering a dependency.
   /// @param window The owner-thread window.
-  /// @param value Receives the value, or the default value when absent.
   /// @returns True when the window has a value for this key.
-  public func TryRead(window Window, out value T) bool {
+  public func HasValue(window Window) bool {
+    window.RequireContextThread()
+    return if let frame = window.ContextValue(this) as ContextValue[T]? { frame.HasValue } else { false }
+  }
+
+  /// Reads only the window value without registering a dependency, or returns the default value when absent.
+  /// @param window The owner-thread window.
+  /// @returns The window value, configured default, or default of T when absent.
+  public func ReadOrDefault(window Window) T {
     window.RequireContextThread()
     if let frame = window.ContextValue(this) as ContextValue[T]? && frame.HasValue {
-      value = frame.Value
-      return true
+      return frame.Value
     }
-    value = hasDefault ? defaultValue : default(T)
-    return false
+    return hasDefault ? defaultValue : default(T)
+  }
+
+  /// Reads only the window value without registering a dependency, or returns fallback when absent.
+  /// @param window The owner-thread window.
+  /// @param fallback The value returned when the window has no value and no default is configured.
+  /// @returns The window value, configured default, or fallback when absent.
+  public func ReadOrDefault(window Window, fallback T) T {
+    window.RequireContextThread()
+    if let frame = window.ContextValue(this) as ContextValue[T]? && frame.HasValue {
+      return frame.Value
+    }
+    return hasDefault ? defaultValue : fallback
   }
 
   /// Sets the window value and queues affected owners without synchronously building them.

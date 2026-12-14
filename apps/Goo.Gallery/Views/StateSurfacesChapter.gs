@@ -830,7 +830,7 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
             (event DragEvent) -> queryMagnetDrop(event),
             (event DragEvent) -> changeMagnetDrop(event)
         ),
-        TransitionMs: 250.0,
+        TransitionDuration: TimeSpan.FromMilliseconds(250.0),
         BackgroundColor: Color.Rgb(91, 70, 54),
         Container{
             Position: PositionType.Absolute,
@@ -900,7 +900,7 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
         Top: 0,
         Right: 0,
         Bottom: 0,
-        TransitionMs: 250.0,
+        TransitionDuration: TimeSpan.FromMilliseconds(250.0),
         BackgroundColor: Color.Rgb(224, 217, 198),
         Container{
             Position: PositionType.Absolute,
@@ -983,7 +983,7 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
         Top: 0,
         Right: 0,
         Bottom: 0,
-        TransitionMs: 250.0,
+        TransitionDuration: TimeSpan.FromMilliseconds(250.0),
         BackgroundColor: Color.Rgb(9, 18, 18),
         BorderWidth: 1,
         BorderColor: Color.Rgb(39, 73, 64),
@@ -1030,7 +1030,7 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
             GalleryTheme.Border
         },
         BorderRadius: 8,
-        TransitionMs: 100.0,
+        TransitionDuration: TimeSpan.FromMilliseconds(100.0),
         HoverStyle: Style{
             BackgroundColor: if activeAct == act {
                 GalleryTheme.Ink

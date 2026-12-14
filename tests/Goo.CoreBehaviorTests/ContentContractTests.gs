@@ -196,7 +196,7 @@ class ContentContractTests {
         cell.BindPump(pump)
         let animation = cell.CreateAnim(0.0)
         try {
-            Motion.Default = Motion.Tween(1000.0)
+            Motion.Default = Motion.Tween(TimeSpan.FromMilliseconds(1000.0))
             animation.Play(2.0, 10.0)
             Assert.Equal(2.0, animation.Value)
             Assert.Equal(10.0, animation.Target)

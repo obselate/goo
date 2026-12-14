@@ -16,11 +16,11 @@ internal sealed class ThemeSimulationDriver {
       throw InvalidOperationException("ThemeTransition simulation factory returned nil")
     }
     simulation = sim
-    if sim.Done(0.0) {
+    if sim.Done(TimeSpan.Zero) {
       progress = 1.0
       done = true
     } else {
-      progress = sim.Position(0.0)
+      progress = sim.Position(TimeSpan.Zero)
       done = false
     }
   }
@@ -38,11 +38,12 @@ internal sealed class ThemeSimulationDriver {
       return
     }
     elapsed = elapsed + dt * scale
-    if simulation.Done(elapsed) {
+    let span = secondsToTimeSpan(elapsed)
+    if simulation.Done(span) {
       progress = 1.0
       done = true
     } else {
-      progress = simulation.Position(elapsed)
+      progress = simulation.Position(span)
     }
   }
 }

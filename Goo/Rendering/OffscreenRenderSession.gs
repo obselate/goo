@@ -43,9 +43,11 @@ public class OffscreenRenderSession : IDisposable {
   internal var RenderWindow Window?
 
   shared {
-    /// Creates a renderer without a native window or presentation surface.
-    /// @returns A session on Success, or an explicit renderer status and error.
-    public func Create() OffscreenRenderSessionResult {
+    /// Creates a renderer without a native window or presentation surface, or returns nil when creation fails.
+    /// @returns A caller-owned offscreen render session, or nil on failure.
+    public func Create() OffscreenRenderSession? -> CreateResult().Session
+
+    internal func CreateResult() OffscreenRenderSessionResult {
       try {
         let preference = RendererSelection.Resolve()
         if RendererSelection.Software { return CreateSoftware(CancellationToken.None) }
@@ -70,6 +72,18 @@ public class OffscreenRenderSession : IDisposable {
 
     internal func CreateSoftware(closed CancellationToken) OffscreenRenderSessionResult ->
       OffscreenRenderSessionResult{ Status: OffscreenRenderStatus.Success, Session: OffscreenRenderSession(nil, closed), Error: "" }
+
+    internal func UnwrapCapture(task Task[OffscreenRenderResult]) Task[WindowCapture?] {
+      if task.IsCompletedSuccessfully {
+        return Task.FromResult[WindowCapture?](task.Result.Capture)
+      }
+      return UnwrapCaptureAsync(task)
+    }
+
+    private async func UnwrapCaptureAsync(task Task[OffscreenRenderResult]) Task[WindowCapture?] {
+      let result = await task.ConfigureAwait(false)
+      return result.Capture
+    }
   }
 
   internal init(renderer VulkanOffscreenRenderer?, closed CancellationToken) {
@@ -86,14 +100,19 @@ public class OffscreenRenderSession : IDisposable {
   }
 
   /// Renders a fresh page at the logical-to-pixel render scale, including fractional scales.
-  /// The session remains usable without its source window's presentation surface. Failed results retain the error detail.
+  /// The session remains usable without its source window's presentation surface.
   /// @param root Independent, unattached page content.
   /// @param options Logical viewport, output pixels, background and allocation limit.
   /// @param cancellation Cancels after in-flight GPU work is safe to release.
   /// @param reusable Previous pixels to reuse when the output size matches.
-  /// @returns Owned pixels or an explicit render status.
+  /// @returns Owned pixels on success, or nil on cancellation, budget limit, device loss, or render failure.
   /// @exception InvalidOperationException when root is attached to a window.
   public func RenderAsync(root Cell, options OffscreenRenderOptions,
+    cancellation CancellationToken = default(CancellationToken),
+    reusable WindowCapture? = nil) Task[WindowCapture?] ->
+    UnwrapCapture(RenderResultAsync(root, options, cancellation, reusable))
+
+  internal func RenderResultAsync(root Cell, options OffscreenRenderOptions,
     cancellation CancellationToken = default(CancellationToken),
     reusable WindowCapture? = nil) Task[OffscreenRenderResult] {
       requireThread()
@@ -270,8 +289,8 @@ public class OffscreenRenderSession : IDisposable {
 }
 
 /// Contains Status, a Session on Success and Error detail on failure.
-public data struct OffscreenRenderSessionResult(Status OffscreenRenderStatus,
+internal data struct OffscreenRenderSessionResult(Status OffscreenRenderStatus,
   Session OffscreenRenderSession?, Error string = "") {
   /// Gets whether the session was created successfully.
-  public prop IsSuccess bool { get -> Status == OffscreenRenderStatus.Success }
+  internal prop IsSuccess bool { get -> Status == OffscreenRenderStatus.Success }
 }

@@ -99,7 +99,7 @@ public class ShapeGeometryFixtures {
         let node = reconciler.Mount(
             Shape{
                 Fill: Paint(start),
-                TransitionMs: 1000,
+                TransitionDuration: TimeSpan.FromMilliseconds(1000),
                 TransitionEasing: Easing.Linear,
                 TransitionProperties: transitionProps,
             }
@@ -110,7 +110,7 @@ public class ShapeGeometryFixtures {
                 node,
                 Shape{
                     Fill: Paint(target),
-                    TransitionMs: 1000,
+                    TransitionDuration: TimeSpan.FromMilliseconds(1000),
                     TransitionEasing: Easing.Linear,
                     TransitionProperties: transitionProps,
                 }

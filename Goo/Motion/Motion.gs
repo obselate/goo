@@ -4,7 +4,7 @@ import System
 import System.Collections.Generic
 
 /// Configures the animation core.
-/// Animation durations use milliseconds or TimeSpan. Simulation elapsed time and velocity use seconds.
+/// Animation durations use TimeSpan. Simulation velocities use units per second.
 public shared class Motion {
   private var timeScale float64
 
@@ -25,53 +25,51 @@ public shared class Motion {
   public prop Default((float64, float64, float64) -> Simulation) { get; set; }
 
   /// Creates an exact-duration scalar simulation factory.
-  public func Tween(durationMs float64, easing Easing = Easing.Linear)(float64, float64, float64) -> Simulation {
-    if !motionFinite(durationMs) || durationMs < 0.0 {
-      throw ArgumentOutOfRangeException("durationMs")
+  /// @param duration The nonnegative tween duration.
+  /// @param easing The easing curve to apply.
+  /// @returns A simulation factory.
+  public func Tween(duration TimeSpan, easing Easing = Easing.Linear)(float64, float64, float64) -> Simulation {
+    let seconds = duration.TotalSeconds
+    if !motionFinite(seconds) || seconds < 0.0 {
+      throw ArgumentOutOfRangeException("duration")
     }
     if easing != Easing.Linear && easing != Easing.EaseIn
       && easing != Easing.EaseOut && easing != Easing.EaseInOut{
         throw ArgumentOutOfRangeException("easing")
       }
-    let duration = durationMs / 1000.0
     return (from float64, to float64, velocity float64) ->
-    LinearTimed(duration, from, to, easing)
+      LinearTimed(seconds, from, to, easing)
   }
 
-  /// Creates an exact-duration scalar simulation factory.
-  public func Tween(duration TimeSpan, easing Easing = Easing.Linear)(float64, float64, float64) -> Simulation ->
-    Tween(duration.TotalMilliseconds, easing)
-
   /// Holds the start value before running a scalar simulation factory.
-  public func Delay(delayMs float64, spec(float64, float64, float64) -> Simulation)(float64, float64, float64) -> Simulation {
-    if !motionFinite(delayMs) || delayMs < 0.0 {
-      throw ArgumentOutOfRangeException("delayMs")
+  /// @param delay The nonnegative delay before the inner simulation starts.
+  /// @param spec The inner simulation factory.
+  /// @returns A delayed simulation factory.
+  public func Delay(delay TimeSpan, spec(float64, float64, float64) -> Simulation)(float64, float64, float64) -> Simulation {
+    let seconds = delay.TotalSeconds
+    if !motionFinite(seconds) || seconds < 0.0 {
+      throw ArgumentOutOfRangeException("delay")
     }
     if spec == nil {
       throw ArgumentNullException("spec")
     }
-    if delayMs == 0.0 { return spec }
-    let delay = delayMs / 1000.0
+    if delay == TimeSpan.Zero { return spec }
     return (from float64, to float64, velocity float64) ->
       DelayedSimulation(delay, from, spec(from, to, velocity))
   }
 
-  /// Holds the start value before running a scalar simulation factory.
-  public func Delay(delay TimeSpan, spec(float64, float64, float64) -> Simulation)(float64, float64, float64) -> Simulation ->
-    Delay(delay.TotalMilliseconds, spec)
-
   init{
     TimeScale = 1.0
-    Default = Tween(180.0)
+    Default = Tween(TimeSpan.FromMilliseconds(180.0))
   }
 }
 
 internal class DelayedSimulation : Simulation {
-  private let delay float64
+  private let delay TimeSpan
   private let from float64
   private let simulation Simulation
 
-  internal init(delay float64, from float64, simulation Simulation) {
+  internal init(delay TimeSpan, from float64, simulation Simulation) {
     if simulation == nil {
       throw InvalidOperationException("motion specification returned nil")
     }
@@ -81,11 +79,11 @@ internal class DelayedSimulation : Simulation {
   }
 
   public override prop IsInfinite bool { get -> simulation.IsInfinite }
-  public override func Position(elapsed float64) float64 ->
+  public override func Position(elapsed TimeSpan) float64 ->
     if elapsed < delay { from } else { simulation.Position(elapsed - delay) }
-  public override func Velocity(elapsed float64) float64 ->
+  public override func Velocity(elapsed TimeSpan) float64 ->
     if elapsed < delay { 0.0 } else { simulation.Velocity(elapsed - delay) }
-  public override func Done(elapsed float64) bool ->
+  public override func Done(elapsed TimeSpan) bool ->
     elapsed >= delay && simulation.Done(elapsed - delay)
 }
 

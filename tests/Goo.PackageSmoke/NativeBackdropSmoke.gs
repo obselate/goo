@@ -98,7 +98,7 @@ func RunNativeBackdropSmoke(requireBackdrop bool? = nil) {
         }
 
         let checkFullscreen = () -> {
-            let actual = window.CapturePlacement().Placement?.State
+            let actual = window.CapturePlacement()?.State
             if stage == 2 && window.State == WindowState.Fullscreen && actual == WindowState.Fullscreen && root.Controls == nil {
                 stage = 3
                 window.State = WindowState.Normal
@@ -136,9 +136,9 @@ func RunNativeBackdropSmoke(requireBackdrop bool? = nil) {
                     BackdropRequire(window.TitlebarControlsRect == nil, "Disabled full-size content retained titlebar controls")
                     window.ContentUnderTitlebar = true
                     NativeBackdropProbe.Verify(window, 3, 21, 0, false, false)
-                    BackdropRequire(window.Hide() == WindowOperationResult.Accepted, "Backdrop window did not hide")
+                    BackdropRequire(window.Hide(), "Backdrop window did not hide")
                     window.Post(() -> {
-                        BackdropRequire(window.Show() == WindowOperationResult.Accepted, "Backdrop window did not show")
+                        BackdropRequire(window.Show(), "Backdrop window did not show")
                         GC.Collect()
                         GC.WaitForPendingFinalizers()
                         GC.Collect()
@@ -175,17 +175,15 @@ func RunNativeBackdropSmoke(requireBackdrop bool? = nil) {
 
         startCapture = () -> {
             capturePending = false
-            window.CaptureAsync().ContinueWith((task Task[OffscreenRenderResult]) -> {
-                let result = task.GetAwaiter().GetResult()
+            let pending = window.CaptureAsync()
+            pending.ContinueWith(_ -> {
+                let capture = pending.GetAwaiter().GetResult()
                 window.Post(() -> {
-                    if result.Status == OffscreenRenderStatus.Busy || result.Status == OffscreenRenderStatus.NotReady {
+                    if capture == nil {
                         capturePending = true
                         return
                     }
-                    if result.Status != OffscreenRenderStatus.Success || result.Capture == nil {
-                        throw InvalidOperationException("Backdrop capture failed: " + result.Status.ToString())
-                    }
-                    handleCapture(result.Capture!!)
+                    handleCapture(capture)
                 })
             })
         }
@@ -193,7 +191,7 @@ func RunNativeBackdropSmoke(requireBackdrop bool? = nil) {
         root.OnBuild = () -> window.Post(checkFullscreen)
         window.StateChanged += _ -> checkFullscreen()
         window.Open()
-        window.Every(16.0, () -> {
+        window.Every(TimeSpan.FromMilliseconds(16.0), () -> {
             if !window.IsVisible { return }
             if capturePending {
                 startCapture?()
@@ -218,7 +216,7 @@ func RunNativeBackdropSmoke(requireBackdrop bool? = nil) {
             }
         })
 
-        window.After(30000.0, () -> { throw InvalidOperationException("Backdrop smoke timed out at stage " + stage.ToString()) })
+        window.After(TimeSpan.FromMilliseconds(30000.0), () -> { throw InvalidOperationException("Backdrop smoke timed out at stage " + stage.ToString()) })
         try {
             Application.Run(window)
             BackdropRequire(completed, "Backdrop smoke closed before completing")

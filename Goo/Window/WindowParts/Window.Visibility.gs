@@ -6,7 +6,7 @@ import System.Threading
 
 /// Reports whether a window operation was submitted to the host.
 /// Accepted does not guarantee that desktop policy grants activation or stacking.
-public enum WindowOperationResult { Accepted; Closed; Unsupported; Failed }
+internal enum WindowOperationResult { Accepted; Closed; Unsupported; Failed }
 
 /// Reports native lifecycle operations supported by the current host.
 @Flags
@@ -86,22 +86,23 @@ public partial class Window {
   }
 
   /// Attempts to submit a topmost request to the current native host.
-  /// Accepted means the host accepted the request; desktop policy still controls observed stacking.
-  /// @returns Closed, Unsupported, Accepted, or Failed for the host operation.
-  public func SetTopmost(value bool) WindowOperationResult {
+  /// Returning true means the host accepted the request; desktop policy still controls observed stacking.
+  /// @param value Whether to request topmost stacking.
+  /// @returns True when the host accepted the request.
+  public func SetTopmost(value bool) bool {
     requireUiThread("Window.SetTopmost")
-    guard let native = host else { return WindowOperationResult.Closed }
-    if !IsOpen || native.IsClosing { return WindowOperationResult.Closed }
+    guard let native = host else { return false }
+    if !IsOpen || native.IsClosing { return false }
     if (native.Capabilities & WindowCapabilities.Topmost) == WindowCapabilities.None {
       topmost = value
-      return WindowOperationResult.Unsupported
+      return false
     }
     try {
       native.SetTopmost(value)
       topmost = value
-      return WindowOperationResult.Accepted
-    } catch (e Exception) {
-      return WindowOperationResult.Failed
+      return true
+    } catch (_ Exception) {
+      return false
     }
   }
 
@@ -119,38 +120,43 @@ public partial class Window {
 
   /// Shows an open desktop window, optionally requesting activation. The mounted tree survives Hide.
   /// Activation follows RequestActivation, including modal child routing. Nonfocusable windows show passively.
-  /// Embedded hosts return Unsupported.
-  public func Show(activate bool = true) WindowOperationResult {
+  /// Embedded hosts return false.
+  /// @param activate Whether to also request window activation.
+  /// @returns True when the host accepted the request.
+  public func Show(activate bool = true) bool {
     requireUiThread("Window.Show")
     if activate && focusable { return RequestActivation() }
-    guard let native = host else { return WindowOperationResult.Closed }
-    if !IsOpen || native.IsClosing { return WindowOperationResult.Closed }
-    let result = native.ShowWithoutActivation()
-    if result == WindowOperationResult.Accepted { cancelNativeHide() }
+    guard let native = host else { return false }
+    if !IsOpen || native.IsClosing { return false }
+    let accepted = native.ShowWithoutActivation() == WindowOperationResult.Accepted
+    if accepted { cancelNativeHide() }
     observeVisibility()
-    return result
+    return accepted
   }
 
   /// Hides an open desktop window and cancels transient input without destroying its tree.
   /// Releases the swapchain and clip atlas after pending GPU work completes. Show recreates them.
   /// Modal windows and owners blocked by a modal child or chooser cannot be hidden.
   /// Visibility and input change immediately. Regular desktop unmapping can be deferred until pending queue calls complete.
-  public func Hide() WindowOperationResult {
+  /// @returns True when the host accepted the hide request.
+  public func Hide() bool {
     requireUiThread("Window.Hide")
-    guard let native = host else { return WindowOperationResult.Closed }
-    if !IsOpen || native.IsClosing { return WindowOperationResult.Closed }
-    if Modal || IsInputBlocked { return WindowOperationResult.Unsupported }
-    if (native.Capabilities & WindowCapabilities.Visibility) == WindowCapabilities.None { return native.Hide() }
+    guard let native = host else { return false }
+    if !IsOpen || native.IsClosing { return false }
+    if Modal || IsInputBlocked { return false }
+    if (native.Capabilities & WindowCapabilities.Visibility) == WindowCapabilities.None {
+      return native.Hide() == WindowOperationResult.Accepted
+    }
     if let target = windowTarget {
       target.SetHidden(true)
       if target.QueueWorkPending {
         nativeHidePending = true
         observeVisibility()
         native.Wake()
-        return WindowOperationResult.Accepted
+        return true
       }
     }
-    return hideNative(native)
+    return hideNative(native) == WindowOperationResult.Accepted
   }
 
   private func hideNative(native WindowHost) WindowOperationResult {

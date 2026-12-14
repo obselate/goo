@@ -50,8 +50,8 @@ public partial class Window {
 
   /// Enables an exact MIME allow-list for native drops on the owning UI thread.
   /// @param formats At most 128 unique MIME names. An empty list disables MIME drops.
-  /// @returns Accepted, Closed, Unsupported or Failed without changing an unsupported host.
-  public func SetNativeDataDropFormats(formats IReadOnlyList[string]) WindowOperationResult {
+  /// @returns True when the host accepted the format registration.
+  public func SetNativeDataDropFormats(formats IReadOnlyList[string]) bool {
     requireUiThread("Window.SetNativeDataDropFormats")
     if formats == nil { throw ArgumentNullException("formats") }
     if formats.Count > 128 { throw ArgumentOutOfRangeException("formats") }
@@ -62,10 +62,10 @@ public partial class Window {
       if !seen.Add(formats[i]) { throw ArgumentException("Native MIME formats must be unique", "formats") }
       copied[i] = formats[i]
     }
-    if !IsOpen || host?.IsClosing == true { return WindowOperationResult.Closed }
-    guard let native = host as SdlHost? else { return WindowOperationResult.Unsupported }
+    if !IsOpen || host?.IsClosing == true { return false }
+    guard let native = host as SdlHost? else { return false }
     if (native.TransferCapabilities() & Goo.NativeTransferCapabilities.DataDrop) == Goo.NativeTransferCapabilities.None {
-      return WindowOperationResult.Unsupported
+      return false
     }
     let state = GetNativeDropState()
     let previous = state.Formats
@@ -73,11 +73,13 @@ public partial class Window {
     if copied.Length == 0 && !state.FileEnabled {
       state.Unbind()
       family!!.NativeDrop = nil
-      return WindowOperationResult.Accepted
+      return true
     }
-    if !state.ConfigureDataDrop() { state.Formats = previous
-      return WindowOperationResult.Failed }
-    return WindowOperationResult.Accepted
+    if !state.ConfigureDataDrop() {
+      state.Formats = previous
+      return false
+    }
+    return true
   }
 
   /// Gets the latest native drop capture status.

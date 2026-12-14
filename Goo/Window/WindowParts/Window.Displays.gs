@@ -114,17 +114,18 @@ public partial class Window {
   }
 
   /// Requests borderless fullscreen on the selected display, including retargeting an already-fullscreen window.
-  /// This must run on the window's UI thread. Returns Closed before Open or after close, Unsupported for embedded
-  /// hosts, Failed for a stale ID or native failure, and Accepted when SDL accepts the request. Acceptance does not
+  /// This must run on the window's UI thread. Returns true when SDL accepts the request; acceptance does not
   /// guarantee compositor placement. The compositor may keep the current display when retargeting fullscreen.
-  public func SetFullscreenDisplay(display WindowDisplayId) WindowOperationResult {
+  /// @param display The target display identifier.
+  /// @returns True when the host accepted the fullscreen display request.
+  public func SetFullscreenDisplay(display WindowDisplayId) bool {
     requireUiThread("Window.SetFullscreenDisplay")
-    guard let native = host else { return WindowOperationResult.Closed }
-    if !IsOpen || native.IsClosing { return WindowOperationResult.Closed }
-    let result = native.SetFullscreenDisplay(display)
-    if result == WindowOperationResult.Accepted {
+    guard let native = host else { return false }
+    if !IsOpen || native.IsClosing { return false }
+    let accepted = native.SetFullscreenDisplay(display) == WindowOperationResult.Accepted
+    if accepted {
       state = WindowState.Fullscreen
     }
-    return result
+    return accepted
   }
 }

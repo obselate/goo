@@ -126,7 +126,7 @@ public class Anim[T] {
         return zeroVelocity()
       }
       if boundPump == nil { return zeroVelocity() }
-      let elapsed = elapsedAt(currentNow())
+      let elapsed = secondsToTimeSpan(elapsedAt(currentNow()))
       for var i = 0; i < sims.Length; i++ {
         velRead[i] = simAt(i).Velocity(elapsed)
       }
@@ -252,13 +252,14 @@ public class Anim[T] {
   /// Sets elapsed time on an active Motion.Tween animation, preserving pause state.
   /// Times beyond the duration land on the target. Completion is delivered on the
   /// next pump, even when paused. Non-tween or inactive animations throw InvalidOperationException.
-  /// @param elapsedMs finite, nonnegative elapsed milliseconds, independent of TimeScale
-  public func Seek(elapsedMs float64) {
+  /// @param elapsed nonnegative elapsed time, independent of TimeScale
+  public func Seek(elapsed TimeSpan) {
     if disposed { return }
     beginMutation()
     try {
-      if !motionFinite(elapsedMs) || elapsedMs < 0.0 {
-        throw ArgumentOutOfRangeException("elapsedMs")
+      let seconds = elapsed.TotalSeconds
+      if !motionFinite(seconds) || seconds < 0.0 {
+        throw ArgumentOutOfRangeException("elapsed")
       }
       if !running {
         throw InvalidOperationException("Seek requires an active Motion.Tween animation")
@@ -268,7 +269,7 @@ public class Anim[T] {
           throw InvalidOperationException("Seek requires Motion.Tween in every dimension")
         }
       }
-      elapsedOffset = elapsedMs / 1000.0
+      elapsedOffset = seconds
       startTime = currentNow()
       memoValid = false
       currentT = memoize(startTime)
@@ -277,9 +278,6 @@ public class Anim[T] {
       mutating = false
     }
   }
-
-  /// Sets elapsed time on an active Motion.Tween animation, preserving pause state.
-  public func Seek(elapsed TimeSpan) { Seek(elapsed.TotalMilliseconds) }
 
   /// Snaps to value, stops all scalar simulations, and notifies the owner.
   /// @param value value to set
@@ -397,7 +395,7 @@ public class Anim[T] {
     converter.Read(target, Span[float64](toDims))
     let now = currentNow()
     if running && boundPump != nil {
-      let elapsed = elapsedAt(now)
+      let elapsed = secondsToTimeSpan(elapsedAt(now))
       for var i = 0; i < sims.Length; i++ {
         let sim = simAt(i)
         work[i] = sim.Position(elapsed)
@@ -469,7 +467,7 @@ public class Anim[T] {
 
   private func memoize(now float64) T {
     let scale = Motion.TimeScale
-    let elapsed = elapsedAt(now)
+    let elapsed = secondsToTimeSpan(elapsedAt(now))
     for var i = 0; i < sims.Length; i++ {
       work[i] = simAt(i).Position(elapsed)
     }
@@ -525,7 +523,7 @@ public class Anim[T] {
       notifyOwner(currentT)
       return false
     }
-    let elapsed = elapsedAt(now)
+    let elapsed = secondsToTimeSpan(elapsedAt(now))
     var done = true
     for var i = 0; i < sims.Length; i++ {
       if !simAt(i).Done(elapsed) {

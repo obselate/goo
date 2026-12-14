@@ -253,7 +253,7 @@ class GalleryRangeCell : Cell[GalleryRange] {
                 Height: 24,
                 MinWidth: 120,
                 AlignItems: AlignItems.Center,
-                TransitionMs: 100.0,
+                TransitionDuration: TimeSpan.FromMilliseconds(100.0),
                 HoverStyle: Style{Opacity: 0.9},
                 FocusStyle: Style{OutlineWidth: 1, OutlineColor: GalleryTheme.BorderStrong, OutlineOffset: 2,},
                 Accessibility: Accessibility{

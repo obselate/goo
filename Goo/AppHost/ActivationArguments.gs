@@ -5,17 +5,12 @@ import System.Collections.Generic
 import System.IO
 import System.Text
 
-/// Reports whether desktop startup arguments form an owned activation request.
-public enum ActivationReadStatus { Accepted; Rejected }
+internal enum ActivationReadStatus { Accepted; Rejected }
 
-/// Contains owned startup data or an explicit rejection.
-public class ActivationReadResult {
-    /// Gets whether the arguments formed a valid bounded request.
-    public prop Status ActivationReadStatus { get; }
-    /// Gets the owned request when Accepted, or nil when Rejected.
-    public prop Activation ApplicationActivation? { get; }
-    /// Gets a bounded explanation without argument or document contents.
-    public prop Error string { get; }
+internal class ActivationReadResult {
+    internal prop Status ActivationReadStatus { get; }
+    internal prop Activation ApplicationActivation? { get; }
+    internal prop Error string { get; }
 
     internal init(activation ApplicationActivation?, error string = "") {
         Status = if activation == nil { ActivationReadStatus.Rejected } else { ActivationReadStatus.Accepted }
@@ -24,20 +19,11 @@ public class ActivationReadResult {
     }
 }
 
-/// Converts explicit desktop association arguments without changing the current directory.
-public class ActivationArguments {
+internal class ActivationArguments {
     private init() {}
 
     shared {
-        /// Reads arguments without the executable name and copies the resulting request.
-        /// Ordinary arguments produce Launch. Reserved leading flags select URI, documents or notification activation.
-        /// --goo-open-uri requires one absolute URI. --goo-open-documents accepts URI or path values.
-        /// Relative document paths resolve against workingDirectory. URI values do not grant document access.
-        /// @param arguments Argument values with their original boundaries, excluding the executable name.
-        /// @param workingDirectory The sender's captured working directory.
-        /// @returns An owned initial activation, or Rejected for malformed or oversized association data.
-        /// @exception ArgumentNullException when arguments or workingDirectory is nil.
-        public func Read(arguments IReadOnlyList[string], workingDirectory string) ActivationReadResult {
+        internal func Read(arguments IReadOnlyList[string], workingDirectory string) ActivationReadResult {
             if arguments == nil { throw ArgumentNullException("arguments") }
             if workingDirectory == nil { throw ArgumentNullException("workingDirectory") }
             try {

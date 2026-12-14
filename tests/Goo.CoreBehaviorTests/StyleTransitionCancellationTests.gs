@@ -90,7 +90,7 @@ internal class TransitionCancelCell : Cell {
   protected override func Build() Blob {
     let faded = Container{
       Handle: FadedHandle, Width: 40, Height: 40,
-      TransitionMs: FadedTransitionMs,
+      TransitionDuration: TimeSpan.FromMilliseconds(FadedTransitionMs),
     }
     if !OmitFadedStyles {
       faded.Opacity = 0.2
@@ -100,7 +100,7 @@ internal class TransitionCancelCell : Cell {
       Width: 400, Height: 120, FlexDirection: FlexDirection.Row,
       Container{
         Handle: DrawerHandle, Width: DrawerWidth, Height: 100,
-        TransitionMs: DrawerTransitionMs,
+        TransitionDuration: TimeSpan.FromMilliseconds(DrawerTransitionMs),
         TransitionProperties: []TransitionProperty{ TransitionProperty.Width },
       },
       faded,
@@ -115,12 +115,12 @@ internal class DeferredTransitionCell : Cell {
     Width: 400, Height: 120, FlexDirection: FlexDirection.Row,
     Container{
       Width: 20, Height: 20,
-      LayoutTransition: LayoutTransition{ DurationMs: 120 },
+      LayoutTransition: LayoutTransition{ Duration: TimeSpan.FromMilliseconds(120) },
     },
     Container{
       Handle: BoxHandle, Width: 100, Height: 40,
       HoverStyle: Style{ Width: 240 },
-      TransitionMs: 200,
+      TransitionDuration: TimeSpan.FromMilliseconds(200),
       TransitionProperties: []TransitionProperty{ TransitionProperty.Width },
     },
   }

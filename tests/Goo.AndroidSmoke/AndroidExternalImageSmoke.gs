@@ -49,7 +49,7 @@ public class AndroidExternalImageSmoke {
 
         private func NextTickAsync(window Window, delayMs float64 = 8.0) Task {
             let completion = TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
-            window.After(delayMs, () -> { completion.TrySetResult() })
+            window.After(TimeSpan.FromMilliseconds(delayMs), () -> { completion.TrySetResult() })
             return completion.Task
         }
 
@@ -123,11 +123,10 @@ public class AndroidExternalImageSmoke {
                     await NextTickAsync(window, 8.0)
                 }
                 if !session.HasReadyFrame { throw InvalidOperationException("Android GPU surface did not become ready") }
-                let offscreenResult = window.CreateOffscreenSession()
-                if offscreenResult.Status != OffscreenRenderStatus.Success || offscreenResult.Session == nil {
-                    throw InvalidOperationException("Android offscreen session unavailable: " + offscreenResult.Status.ToString())
+                guard let createdOffscreen = window.CreateOffscreenSession() else {
+                    throw InvalidOperationException("Android offscreen session unavailable")
                 }
-                using let offscreen = offscreenResult.Session!!
+                using let offscreen = createdOffscreen
                 let render = offscreen.RenderAsync(
                     AndroidExternalCell{ Session: session },
                     OffscreenRenderOptions{
@@ -143,11 +142,9 @@ public class AndroidExternalImageSmoke {
                     offscreen.Service()
                     await NextTickAsync(window, 8.0)
                 }
-                let output = render.GetAwaiter().GetResult()
-                if output.Status != OffscreenRenderStatus.Success || output.Capture == nil {
-                    throw InvalidOperationException("Android GPU surface offscreen render failed: " + output.Status.ToString())
+                guard let capture = render.GetAwaiter().GetResult() else {
+                    throw InvalidOperationException("Android GPU surface offscreen render failed")
                 }
-                let capture = output.Capture!!
                 let sample = (sampleX int32, sampleY int32, expectedR int32, expectedG int32, expectedB int32) -> {
                     let offset = (capture.Height * sampleY / 8 * capture.Width + capture.Width * sampleX / 8) * 4
                     if Math.Abs(int32(capture.Pixels[offset]) - expectedR) > 4

@@ -268,7 +268,7 @@ func CloseGateWindow(window Window) {
   }
 }
 
-func PumpOffscreenRotatedClip(window Window, root Cell, width uint32, height uint32) OffscreenRenderResult {
+func PumpOffscreenRotatedClip(window Window, root Cell, width uint32, height uint32) WindowCapture? {
   let options = OffscreenRenderOptions{
     Size: LayoutSize(float32(width), float32(height)),
     PixelWidth: int32(width),
@@ -318,9 +318,8 @@ func RunRotatedAnalyticScissorGate() {
     let offscreenDoc = TextDocument("RotatedEditor814\nLineTwo")
     using let offscreenController = TextEditorController(offscreenDoc)
     let offscreen = PumpOffscreenRotatedClip(window, RotatedAnalyticScissorCell(offscreenController), 320u, 220u)
-    Require(offscreen.Status == OffscreenRenderStatus.Success && offscreen.Capture != nil,
-      "Offscreen rotated scissor render failed: " + offscreen.Status.ToString() + " " + offscreen.Error)
-    let offscreenCapture = offscreen.Capture!!
+    Require(offscreen != nil, "Offscreen rotated scissor render failed")
+    let offscreenCapture = offscreen!!
     let offscreenMetrics = WindowMetrics{
       NativeWidth: 320,
       NativeHeight: 220,

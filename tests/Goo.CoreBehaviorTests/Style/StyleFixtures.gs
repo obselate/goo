@@ -92,7 +92,7 @@ public class StyleFixtures {
                 Container{
                     BorderRadius: 16,
                     BorderTopLeftRadius: 0,
-                    TransitionMs: 1000,
+                    TransitionDuration: TimeSpan.FromMilliseconds(1000),
                     TransitionEasing: Easing.Linear,
                     TransitionProperties: []TransitionProperty{TransitionProperty.BorderRadius}
                 }
@@ -139,7 +139,7 @@ public class StyleFixtures {
                 Container{
                     BorderRadius: 16,
                     BorderTopLeftRadius: 6,
-                    TransitionMs: 1000,
+                    TransitionDuration: TimeSpan.FromMilliseconds(1000),
                     TransitionEasing: Easing.Linear,
                     TransitionProperties: []TransitionProperty{
                         TransitionProperty.BorderRadius,
@@ -173,7 +173,7 @@ public class StyleFixtures {
                 Container{
                     BorderTopLeftRadius: 4,
                     BorderRadius: 16,
-                    TransitionMs: 1000,
+                    TransitionDuration: TimeSpan.FromMilliseconds(1000),
                     TransitionEasing: Easing.Linear,
                     TransitionProperties: []TransitionProperty{TransitionProperty.BorderRadius}
                 }
@@ -216,7 +216,7 @@ public class StyleFixtures {
         let resolver = Resolver{}
         let root = Reconciler{Res: resolver}.Mount(
             Container{
-                TransitionMs: 1000,
+                TransitionDuration: TimeSpan.FromMilliseconds(1000),
                 TransitionEasing: Easing.Linear,
                 TransitionProperties: []TransitionProperty{
                     TransitionProperty.OutlineWidth,
@@ -273,7 +273,7 @@ public class StyleFixtures {
         let resolver = Resolver{}
         let root = Reconciler{Res: resolver}.Mount(
             Container{
-                TransitionMs: 1000,
+                TransitionDuration: TimeSpan.FromMilliseconds(1000),
                 TransitionEasing: Easing.Linear,
                 TransitionProperties: []TransitionProperty{
                     TransitionProperty.OutlineWidth,
@@ -374,7 +374,7 @@ public class StyleFixtures {
             let root = Reconciler{Res: resolver}.Mount(
                 Container{
                     BackgroundGradient: sources[i],
-                    TransitionMs: 1000,
+                    TransitionDuration: TimeSpan.FromMilliseconds(1000),
                     TransitionEasing: Easing.Linear,
                     TransitionProperties: []TransitionProperty{TransitionProperty.BackgroundGradient},
                     HoverStyle: Style{BackgroundGradient: targets[i]}
@@ -427,7 +427,7 @@ public class StyleFixtures {
             let root = Reconciler{Res: resolver}.Mount(
                 Container{
                     BackgroundGradient: sources[0],
-                    TransitionMs: 1000,
+                    TransitionDuration: TimeSpan.FromMilliseconds(1000),
                     TransitionProperties: []TransitionProperty{TransitionProperty.BackgroundGradient},
                     HoverStyle: Style{BackgroundGradient: target}
                 }
@@ -446,7 +446,7 @@ public class StyleFixtures {
             Text{
                 Content: "shadow fade",
                 TextShadow: TextShadow{Color: Color.Transparent},
-                TransitionMs: 1000,
+                TransitionDuration: TimeSpan.FromMilliseconds(1000),
                 TransitionEasing: Easing.Linear,
                 TransitionProperties: []TransitionProperty{TransitionProperty.TextShadow},
                 HoverStyle: Style{TextShadow: TextShadow{OffsetX: 8, Color: blue}}
@@ -512,7 +512,7 @@ public class StyleFixtures {
                         StrokeStart: changed ? 0.4 : 0.2,
                         StrokeEnd: changed ? 0.8 : 0.6,
                         Stroke: stroke,
-                        TransitionMs: 1000,
+                        TransitionDuration: TimeSpan.FromMilliseconds(1000),
                         TransitionEasing: Easing.Linear,
                         TransitionProperties: []TransitionProperty{
                             TransitionProperty.ShapeCornerRadius,
@@ -527,7 +527,7 @@ public class StyleFixtures {
                         Controller: controller,
                         SelectionColor: changed ? blue : red,
                         CaretColor: changed ? red : blue,
-                        TransitionMs: 1000,
+                        TransitionDuration: TimeSpan.FromMilliseconds(1000),
                         TransitionEasing: Easing.Linear,
                         TransitionProperties: []TransitionProperty{
                             TransitionProperty.SelectionColor,
@@ -591,7 +591,7 @@ public class StyleFixtures {
             let mismatch = Shape{
                 Path: path,
                 Stroke: mismatchStroke,
-                TransitionMs: 1000,
+                TransitionDuration: TimeSpan.FromMilliseconds(1000),
                 TransitionProperties: []TransitionProperty{TransitionProperty.DashIntervals}
             }
             let sourceStroke = Stroke.Dashed(Paint(Color.White), 2, source.Intervals, source.Offset)
@@ -599,7 +599,7 @@ public class StyleFixtures {
                 Shape{
                     Path: path,
                     Stroke: sourceStroke,
-                    TransitionMs: 1000,
+                    TransitionDuration: TimeSpan.FromMilliseconds(1000),
                     TransitionProperties: []TransitionProperty{TransitionProperty.DashIntervals}
                 }
             )
@@ -908,7 +908,7 @@ public class StyleFixtures {
 
     private func check_StyleConstructionContract() bool {
         let resolved = Reconciler{Res: Resolver{}}.Mount(
-            Container{Opacity: 2.0, BoxShadow: BoxShadow{Blur: -8}, TransitionMs: -1.0,}
+            Container{Opacity: 2.0, BoxShadow: BoxShadow{Blur: -8}, TransitionDuration: TimeSpan.FromMilliseconds(-1.0),}
         )
         let low = Reconciler{Res: Resolver{}}.Mount(Container{Opacity: -2.0, Margin: -1})
         if resolved.Opacity != 1.0 || GooTestInternals.boxShadowCount(resolved.BoxShadows) != 1
@@ -935,7 +935,7 @@ public class StyleFixtures {
 
         let resolver = Resolver{}
         let root = Reconciler{Res: resolver}.Mount(
-            Container{ClipPath: path, TransitionMs: 100.0, HoverStyle: Style{ClipPathFit: ContentFit.Contain},}
+            Container{ClipPath: path, TransitionDuration: TimeSpan.FromMilliseconds(100.0), HoverStyle: Style{ClipPathFit: ContentFit.Contain},}
         )
         guard let initial = ClipPaths.Get(root) else {
             return false
@@ -1589,7 +1589,7 @@ public class StyleFixtures {
                     TextShadow{OffsetX: 2, Color: red},
                     TextShadow{OffsetY: 3, Blur: 4, Color: blue},
                 },
-                .TransitionMs: 100.0,
+                .TransitionDuration: TimeSpan.FromMilliseconds(100.0),
                 .HoverStyle: Style{TextShadow: TextShadow{OffsetX: 8, Color: blue}},
                 Text{Content: "inherited"},
                 TextEntry{Value: "entry"},
@@ -1672,7 +1672,7 @@ public class StyleFixtures {
             Container(){
                 .TextStrokeWidth: 2,
                 .TextStrokeColor: red,
-                .TransitionMs: 100.0,
+                .TransitionDuration: TimeSpan.FromMilliseconds(100.0),
                 .HoverStyle: Style{TextStrokeWidth: 4, TextStrokeColor: blue},
                 Text{Content: "inherited"},
                 TextEntry{Value: "entry"},
@@ -1939,7 +1939,7 @@ public class StyleFixtures {
         let n = reconciler.Mount(
             Shape{
                 Stroke: Stroke(red, 2),
-                TransitionMs: 100.0,
+                TransitionDuration: TimeSpan.FromMilliseconds(100.0),
                 TransitionEasing: Easing.Linear,
                 TransitionProperties: []TransitionProperty{
                     TransitionProperty.BorderWidth,
@@ -1951,7 +1951,7 @@ public class StyleFixtures {
             n,
             Shape{
                 Stroke: Stroke(blue, 6),
-                TransitionMs: 100.0,
+                TransitionDuration: TimeSpan.FromMilliseconds(100.0),
                 TransitionEasing: Easing.Linear,
                 TransitionProperties: []TransitionProperty{
                     TransitionProperty.BorderWidth,
@@ -2054,7 +2054,7 @@ public class StyleFixtures {
         let root = Reconciler{Res: resolver}.Mount(
             Container(){
                 .TextTransform: TextTransform.Uppercase,
-                .TransitionMs: 100.0,
+                .TransitionDuration: TimeSpan.FromMilliseconds(100.0),
                 .HoverStyle: Style{TextTransform: TextTransform.Lowercase},
                 Text{Content: "i I"},
                 Text{Content: "local", TextTransform: TextTransform.None},
@@ -2108,7 +2108,7 @@ public class StyleFixtures {
             Container(){
                 .TextWrap: TextWrap.NoWrap,
                 .TextTrimming: TextTrimming.Ellipsis,
-                .TransitionMs: 100.0,
+                .TransitionDuration: TimeSpan.FromMilliseconds(100.0),
                 .HoverStyle: Style{TextWrap: TextWrap.Wrap, TextTrimming: TextTrimming.None},
                 Text{Content: "inherited"},
                 Text{Content: "local", TextWrap: TextWrap.Wrap, TextTrimming: TextTrimming.Ellipsis},
@@ -2166,7 +2166,7 @@ public class StyleFixtures {
 
         let resolver = Resolver{}
         let n = Reconciler{Res: resolver}.Mount(
-            Text{Content: "one\ntwo\nthree", TextMaxLines: 1, TransitionMs: 100.0, HoverStyle: Style{TextMaxLines: 2},}
+            Text{Content: "one\ntwo\nthree", TextMaxLines: 1, TransitionDuration: TimeSpan.FromMilliseconds(100.0), HoverStyle: Style{TextMaxLines: 2},}
         )
         resolver.FlushEffects()
         let retained = TextLayouts.For(n, 100.0F)
@@ -2211,7 +2211,7 @@ public class StyleFixtures {
                 .OutlineWidth: 2,
                 .OutlineColor: Color.Rgb(255, 0, 0),
                 .OutlineOffset: 1,
-                .TransitionMs: 100.0,
+                .TransitionDuration: TimeSpan.FromMilliseconds(100.0),
                 .FocusStyle: Style{OutlineWidth: 4, OutlineColor: Color.Rgb(0, 0, 255), OutlineOffset: -2,},
                 Container{},
             }
@@ -2292,7 +2292,7 @@ public class StyleFixtures {
         let root = Reconciler{Res: resolver}.Mount(
             Container(){
                 .Visibility: Visibility.Visible,
-                .TransitionMs: 100.0,
+                .TransitionDuration: TimeSpan.FromMilliseconds(100.0),
                 .HoverStyle: Style{Visibility: Visibility.Hidden},
                 Container{},
             }
@@ -2338,7 +2338,7 @@ public class StyleFixtures {
         let root = Reconciler{Res: resolver}.Mount(
             Container(){
                 .TextDecoration: TextDecoration.Underline,
-                .TransitionMs: 100.0,
+                .TransitionDuration: TimeSpan.FromMilliseconds(100.0),
                 .HoverStyle: Style{TextDecoration: TextDecoration.LineThrough},
                 Text{Content: "inherited"},
                 TextEntry{Value: "entry"},
@@ -2386,7 +2386,7 @@ public class StyleFixtures {
         let root = Reconciler{Res: resolver}.Mount(
             Container(){
                 .Cursor: Cursor.Move,
-                .TransitionMs: 100.0,
+                .TransitionDuration: TimeSpan.FromMilliseconds(100.0),
                 .HoverStyle: Style{Cursor: Cursor.Crosshair},
                 Text{Content: "inherited"},
                 Container{Cursor: Cursor.Pointer},
@@ -2551,7 +2551,7 @@ public class StyleFixtures {
     private func check_TransitionDeclarationContract() bool {
         let selected = []TransitionProperty{TransitionProperty.Opacity}
         let blob = Container{
-            TransitionDelayMs: -10.0,
+            TransitionDelay: TimeSpan.FromMilliseconds(-10.0),
             TransitionEasing: Easing.EaseIn,
             TransitionProperties: selected,
             Focusable: true,
@@ -2561,7 +2561,7 @@ public class StyleFixtures {
         guard let first = blob.TransitionProperties else {
             return false
         }
-        if blob.TransitionDelayMs != 0.0 || blob.TransitionEasing != Easing.EaseIn
+        if blob.TransitionDelay != TimeSpan.Zero || blob.TransitionEasing != Easing.EaseIn
         || !blob.Focusable || !blob.Disabled || first.Count != 1
         || first[0] != TransitionProperty.Opacity {
             return false
@@ -2667,7 +2667,7 @@ public class StyleFixtures {
         let n = reconciler.Mount(
             Shape{
                 Stroke: Stroke(red, 2),
-                TransitionMs: 100.0,
+                TransitionDuration: TimeSpan.FromMilliseconds(100.0),
                 TransitionProperties: []TransitionProperty{
                     TransitionProperty.BorderLeftWidth,
                     TransitionProperty.BorderLeftColor,
@@ -2678,7 +2678,7 @@ public class StyleFixtures {
             n,
             Shape{
                 Stroke: Stroke(blue, 6),
-                TransitionMs: 100.0,
+                TransitionDuration: TimeSpan.FromMilliseconds(100.0),
                 TransitionProperties: []TransitionProperty{
                     TransitionProperty.BorderLeftWidth,
                     TransitionProperty.BorderLeftColor,
@@ -2847,7 +2847,7 @@ public class StyleFixtures {
             Container{
                 Opacity: 0.0,
                 BoxShadow: BoxShadow{OffsetX: 0, Color: Color.Black},
-                TransitionMs: 100.0,
+                TransitionDuration: TimeSpan.FromMilliseconds(100.0),
                 TransitionEasing: Easing.Linear,
                 HoverStyle: Style{Opacity: 1.0, BoxShadow: BoxShadow{OffsetX: 10, Color: Color.White},},
             }
@@ -2866,8 +2866,8 @@ public class StyleFixtures {
             Container{
                 Opacity: 0.0,
                 BoxShadow: BoxShadow{OffsetX: 0, Color: Color.Black},
-                TransitionMs: 1000.0,
-                TransitionDelayMs: 1000.0,
+                TransitionDuration: TimeSpan.FromMilliseconds(1000.0),
+                TransitionDelay: TimeSpan.FromMilliseconds(1000.0),
                 TransitionEasing: Easing.EaseIn,
                 HoverStyle: Style{Opacity: 1.0, BoxShadow: BoxShadow{OffsetX: 10, Color: Color.White},},
             }

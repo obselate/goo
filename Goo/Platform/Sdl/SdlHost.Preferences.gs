@@ -22,14 +22,14 @@ internal unsafe partial class SdlHost {
     }
   }
 
-  private func RefreshPreferences(force bool) {
-    if disposed { return }
+  private func RefreshPreferences(force bool) bool {
+    if disposed { return false }
     PollPreferenceSignals()
     if OperatingSystem.IsLinux() {
-      if !force && linuxPreferencesLoaded && !portalDirty { return }
+      if !force && linuxPreferencesLoaded && !portalDirty { return false }
     } else {
       let now = Stopwatch.GetTimestamp()
-      if !force && now < nextPreferencesTicks { return }
+      if !force && now < nextPreferencesTicks { return false }
       nextPreferencesTicks = now + Stopwatch.Frequency
     }
     if !preferredLocalesRead {
@@ -48,10 +48,11 @@ internal unsafe partial class SdlHost {
     if let motion = ReducedMotionOverrideForTest {
       value = value.WithReducedMotion(motion)
     }
-    if preferences == value { return }
+    if preferences == value { return false }
     preferences = value
     if frameTheme == SystemTheme.Unknown && OperatingSystem.IsWindows() { ApplyFrameTheme() }
     PreferencesChanged?.Invoke(value)
+    return true
   }
 
   private func ReadPreferredLocales() IReadOnlyList[string]? {

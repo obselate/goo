@@ -104,15 +104,14 @@ internal class AndroidVulkanHost(view GooView) : EmbeddedWindowHost {
         library = 0
     }
 
-    protected override func CreateVulkanSurface(instance nint, out surface uint64) bool {
+    protected override func CreateVulkanSurface(instance nint) uint64? {
         unsafe {
-            surface = uint64(0)
             if nativeWindow == 0 {
-                return false
+                return nil
             }
             let get = GetVulkanGetInstanceProcAddr() as (unmanaged[Cdecl](nint, *uint8) -> nint)?
             if get == nil {
-                return false
+                return nil
             }
             let name = []uint8{
                 0x76,
@@ -147,13 +146,12 @@ internal class AndroidVulkanHost(view GooView) : EmbeddedWindowHost {
                     unmanaged[Cdecl](nint, *AndroidSurfaceCreateInfo, nint, *uint64) -> int32
                 )?
                 if create == nil {
-                    return false
+                    return nil
                 }
                 var info = AndroidSurfaceCreateInfo{Type: 1000008000, Window: nativeWindow}
                 var created uint64 = uint64(0)
                 let result = create(instance, &info, 0, &created)
-                surface = created
-                return result == 0
+                return result == 0 ? created : nil
             }
         }
     }

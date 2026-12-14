@@ -751,7 +751,7 @@ public partial class Window {
   private var captureStatus WindowReadbackPollStatus
   private var reusableCapture WindowCapture?
   private var terminalCaptureFailure Exception?
-  private var captureCompletion TaskCompletionSource[OffscreenRenderResult]?
+  private var captureCompletion TaskCompletionSource[WindowCapture?]?
   private var captureCancellation CancellationTokenRegistration
   private var captureCancelled int32
   private var captureAsyncOwned bool
@@ -881,37 +881,28 @@ public partial class Window {
   /// Must be called on the UI thread while the window loop is running.
   /// @param cancellation Cancels the returned task if triggered before capture completes.
   /// @param reusable Previous capture pixels to reuse when dimensions match.
-  /// @returns Owned pixels on Success or an explicit capture status and error.
+  /// @returns Owned pixels on success, or nil when cancelled, busy, not ready, unsupported, or failed.
   public func CaptureAsync(
     cancellation CancellationToken = default(CancellationToken),
-    reusable WindowCapture? = nil) Task[OffscreenRenderResult] {
+    reusable WindowCapture? = nil) Task[WindowCapture?] {
       requireUiThread("Window.CaptureAsync")
       if cancellation.IsCancellationRequested || Closed.IsCancellationRequested {
-        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Cancelled, Error: "" })
+        return Task.FromResult[WindowCapture?](nil)
       }
       if !IsOpen {
-        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.NotReady, Error: "" })
+        return Task.FromResult[WindowCapture?](nil)
       }
       if embeddedHost != nil {
-        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Unsupported, Error: "" })
+        return Task.FromResult[WindowCapture?](nil)
       }
       if captureOwner != WindowCaptureOwner.None || captureCompletion != nil {
-        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Busy, Error: "" })
+        return Task.FromResult[WindowCapture?](nil)
       }
       let status = requestCaptureInternal(reusable)
       if status != WindowReadbackRequestStatus.Accepted {
-        let mapped = switch status {
-          case WindowReadbackRequestStatus.Busy: OffscreenRenderStatus.Busy
-          case WindowReadbackRequestStatus.BudgetExceeded: OffscreenRenderStatus.BudgetExceeded
-          case WindowReadbackRequestStatus.NotReady: OffscreenRenderStatus.NotReady
-          case WindowReadbackRequestStatus.DeviceLost: OffscreenRenderStatus.DeviceLost
-          case _: OffscreenRenderStatus.Failed
-        }
-        let message = mapped == OffscreenRenderStatus.Failed
-          ? (windowTarget?.CaptureFailure?.Message ?? "Window capture request failed") : ""
-        return Task.FromResult(OffscreenRenderResult{ Status: mapped, Error: message })
+        return Task.FromResult[WindowCapture?](nil)
       }
-      let completion = TaskCompletionSource[OffscreenRenderResult](TaskCreationOptions.RunContinuationsAsynchronously)
+      let completion = TaskCompletionSource[WindowCapture?](TaskCreationOptions.RunContinuationsAsynchronously)
       captureCompletion = completion
       captureAsyncOwned = true
       Interlocked.Exchange(&captureCancelled, 0)
@@ -931,7 +922,7 @@ public partial class Window {
     captureCompletion = nil
     captureCancellation.Dispose()
     captureCancellation = default(CancellationTokenRegistration)
-    completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Cancelled, Error: "" })
+    completion.TrySetResult(nil)
   }
 
   private func completePendingCaptureAsync() bool {
@@ -943,23 +934,14 @@ public partial class Window {
     captureCancellation = default(CancellationTokenRegistration)
     if completion == nil || Interlocked.CompareExchange(&captureCancelled, 0, 0) != 0 {
       try { let _ = pollCaptureInternal() } catch (_ Exception) { }
-      completion?.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Cancelled, Error: "" })
+      completion?.TrySetResult(nil)
       return true
     }
     try {
       let captured = pollCaptureInternal()
-      if let image = captured {
-        completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Success, Capture: image, Error: "" })
-      } else {
-        completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Failed, Error: "Window capture result was unavailable" })
-      }
-    } catch (error Exception) {
-      let lost = error is GraphicsUnavailableException
-        || (windowTarget as VulkanWindowTarget?)?.DeviceLossDetectedForCapture == true
-      completion.TrySetResult(OffscreenRenderResult{
-        Status: lost ? OffscreenRenderStatus.DeviceLost : OffscreenRenderStatus.Failed,
-        Error: error.Message,
-      })
+      completion.TrySetResult(captured)
+    } catch (_ Exception) {
+      completion.TrySetResult(nil)
     }
     return true
   }

@@ -184,7 +184,7 @@ internal class Program {
             let handler Action[ApplicationActivation] = value -> {
                 Require(Environment.CurrentManagedThreadId == owner, "Native activation left the owner thread")
                 if native != nil && value.Kind != ApplicationActivationKind.Launch {
-                    Require(native.RequestActivation() == WindowOperationResult.Accepted, "Native activation request failed")
+                    Require(native.RequestActivation(), "Native activation request failed")
                 }
                 if nativeWayland {
                     Require(Environment.GetEnvironmentVariable("XDG_ACTIVATION_TOKEN") == nil, "Forwarding changed the receiver environment")
@@ -215,8 +215,8 @@ internal class Program {
                     let stop = Path.Combine(root, "stop")
                     let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 40
                     if let shown = native {
-                        let watchdog = shown.After(40000.0, () -> { shown.RequestClose() })
-                        shown.Every(5.0, () -> {
+                        let watchdog = shown.After(TimeSpan.FromMilliseconds(40000.0), () -> { shown.RequestClose() })
+                        shown.Every(TimeSpan.FromMilliseconds(5.0), () -> {
                             if File.Exists(stop) {
                                 watchdog.Dispose()
                                 shown.RequestClose()
@@ -261,25 +261,26 @@ internal class Program {
                 }
             }
             var window = Window{ InitiallyVisible: false, Root: EmptyCell() }
-            Require(window.CapturePlacement().Status == WindowOperationResult.Closed, "Closed placement capture changed")
+            Require(window.CapturePlacement() == nil, "Closed placement capture changed")
             let staged = window.ApplyPlacement(WindowPlacement{
                 Fields: WindowPlacementFields.NormalSize | WindowPlacementFields.Position | WindowPlacementFields.State,
                 NormalBounds: ElementRect{ X: 64, Y: 70, Width: 360, Height: 240 }, State: state,
             })
-            Require(staged.Status == WindowOperationResult.Accepted, staged.Error)
-            Require(staged.AppliedFields.HasFlag(WindowPlacementFields.Position) == !OperatingSystem.IsLinux(), "Staged position mask changed")
+            Require(staged != WindowPlacementFields.None, "Staged placement was rejected")
+            Require(staged.HasFlag(WindowPlacementFields.Position) == !OperatingSystem.IsLinux(), "Staged position mask changed")
             window.Open()
             var saved = WindowPlacement{}
             var restored = WindowPlacement{}
             try {
                 RunWindowScript(window, async () -> {
-                    Require(window.Show() == WindowOperationResult.Accepted, "Placement window did not show")
+                    Require(window.Show(), "Placement window did not show")
                     await PumpUntilAsync(window, () -> window.IsVisible
                         && ((state == WindowState.Normal && window.NativeWidth == 360 && window.NativeHeight == 240)
                             || (state != WindowState.Normal && window.NativeWidth > 360 && window.NativeHeight > 240)))
-                    let captured = window.CapturePlacement()
-                    Require(captured.Status == WindowOperationResult.Accepted && captured.Placement != nil, captured.Error)
-                    saved = captured.Placement!!
+                    guard let captured = window.CapturePlacement() else {
+                        throw InvalidOperationException("Placement capture failed")
+                    }
+                    saved = captured
                     Require(saved.State == state && saved.NormalBounds.Width == 360 && saved.NormalBounds.Height == 240,
                         "Cold ${mode} lost normal bounds: ${saved.NormalBounds} ${saved.State}")
                     Require(saved.Fields.HasFlag(WindowPlacementFields.Position) == !OperatingSystem.IsLinux(), "Captured position mask changed")
@@ -290,22 +291,20 @@ internal class Program {
                     await PumpUntilAsync(window, () -> window.NativeWidth > 360 && window.NativeHeight > 240)
                     window.State = WindowState.Minimized
                     for i in 0 ... 20 { await NextTickAsync(window, 5.0) }
-                    let minimized = window.CapturePlacement().Placement!!
+                    let minimized = window.CapturePlacement()!!
                     Require(minimized.State == WindowState.Maximized && minimized.NormalBounds.Width == 360,
                         "Minimize replaced restorable state or normal size")
-                    let applied = window.RestorePlacement(restored)
-                    Require(applied.Status == WindowOperationResult.Accepted, "${applied.Status}: ${applied.Error}")
+                    Require(window.RestorePlacement(restored), "RestorePlacement failed")
                 })
                 CloseWindow(window)
                 window = Window{ InitiallyVisible: false, Root: EmptyCell() }.Open()
                 RunWindowScript(window, async () -> {
-                    let cold = window.RestorePlacement(restored)
-                    Require(cold.Status == WindowOperationResult.Accepted, "${cold.Status}: ${cold.Error}")
-                    Require(window.Show() == WindowOperationResult.Accepted, "Restored placement window did not show")
-                    await PumpUntilAsync(window, () -> window.CapturePlacement().Placement?.State == state
+                    Require(window.RestorePlacement(restored), "Cold RestorePlacement failed")
+                    Require(window.Show(), "Restored placement window did not show")
+                    await PumpUntilAsync(window, () -> window.CapturePlacement()?.State == state
                         && ((state == WindowState.Normal && window.NativeWidth == 360 && window.NativeHeight == 240)
                             || (state != WindowState.Normal && window.NativeWidth > 360 && window.NativeHeight > 240)))
-                    Require(window.CapturePlacement().Placement!!.NormalBounds.Width == 360, "Cold restore replaced normal size")
+                    Require(window.CapturePlacement()!!.NormalBounds.Width == 360, "Cold restore replaced normal size")
                     window.MinSize = LayoutSize(100, 100)
                     window.MaxSize = LayoutSize(500, 400)
                     let moved = window.RestorePlacement(WindowPlacement{
@@ -315,17 +314,16 @@ internal class Program {
                         DisplayBounds: ElementRect{ X: 100000, Y: 100000, Width: 1920, Height: 1080 },
                         DisplayScale: Math.Max(1, saved.DisplayScale * 2),
                     })
-                    Require(moved.Status == WindowOperationResult.Accepted, "${moved.Status}: ${moved.Error}")
-                    Require(moved.AppliedFields.HasFlag(WindowPlacementFields.Position) == !OperatingSystem.IsLinux(), "Restored position mask changed")
+                    Require(moved, "Clamped RestorePlacement failed")
                     await PumpUntilAsync(window, () -> window.NativeWidth == 500 && window.NativeHeight == 400)
-                    Require(window.CapturePlacement().Placement!!.State == WindowState.Normal, "Saved minimized state was restored")
+                    Require(window.CapturePlacement()!!.State == WindowState.Normal, "Saved minimized state was restored")
                     let invalid = window.ApplyPlacement(WindowPlacement{
                         Fields: WindowPlacementFields.NormalSize,
                         NormalBounds: ElementRect{ Width: Double.NaN, Height: 240 },
                     })
-                    Require(invalid.Status == WindowOperationResult.Failed && window.NativeWidth == 500, "Invalid placement changed geometry")
+                    Require(invalid == WindowPlacementFields.None && window.NativeWidth == 500, "Invalid placement changed geometry")
                     let stateOnly = window.ApplyPlacement(WindowPlacement{ Fields: WindowPlacementFields.State, State: WindowState.Normal })
-                    Require(stateOnly.Status == WindowOperationResult.Accepted && stateOnly.AppliedFields == WindowPlacementFields.State,
+                    Require(stateOnly == WindowPlacementFields.State,
                         "State-only placement changed its applied mask")
                     Console.WriteLine("placement: cold ${mode}, JSON persistence, normal bounds, minimize, display/scale change and masks passed")
                 })
@@ -384,7 +382,7 @@ internal class Program {
             }
             var ready = false
             var tray TrayIcon? = nil
-            main.Every(20, () -> {
+            main.Every(TimeSpan.FromMilliseconds(20), () -> {
                 if !ready && main.IsVisible && child.IsVisible {
                     if mode == "tray" {
                         let result = TrayIcon.Create(main, "org.goo.native-close", TrayOptions{
@@ -440,7 +438,7 @@ internal class Program {
                 registration.Dispose()
                 completion.TrySetCanceled()
             })
-            window.After(delayMs, () -> {
+            window.After(TimeSpan.FromMilliseconds(delayMs), () -> {
                 registration.Dispose()
                 completion.TrySetResult()
             })
@@ -449,7 +447,7 @@ internal class Program {
 
         private func RunWindowScript(window Window, script Func[Task], timeoutMs float64 = 45000.0) {
             var failure Exception? = nil
-            let watchdog = window.After(timeoutMs, () -> {
+            let watchdog = window.After(TimeSpan.FromMilliseconds(timeoutMs), () -> {
                 failure ??= TimeoutException("AppHost smoke timed out: " + window.Title)
                 window.RequestClose()
             })
@@ -473,7 +471,7 @@ internal class Program {
                 if ready() { return }
                 if Stopwatch.GetTimestamp() >= deadline { break }
             }
-            throw TimeoutException("Native placement did not reach ${condition}: ${window.NativeWidth}x${window.NativeHeight}, ${window.CapturePlacement().Placement?.State}")
+            throw TimeoutException("Native placement did not reach ${condition}: ${window.NativeWidth}x${window.NativeHeight}, ${window.CapturePlacement()?.State}")
         }
 
         private func RequireFrameInside(handle nint, usable ElementRect) {

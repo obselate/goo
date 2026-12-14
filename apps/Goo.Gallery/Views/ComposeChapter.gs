@@ -247,7 +247,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                     BorderColor: Color.Rgba(8, 8, 10, 180),
                     BackgroundColor: fill,
                     Transform: Transform{Rotate: rotation},
-                    TransitionMs: 350.0,
+                    TransitionDuration: TimeSpan.FromMilliseconds(350.0),
                     TransitionEasing: Easing.EaseInOut,
                     JustifyContent: JustifyContent.Center,
                     AlignItems: AlignItems.Center,
@@ -323,7 +323,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                     } else {
                         540
                     },
-                    TransitionMs: 180.0,
+                    TransitionDuration: TimeSpan.FromMilliseconds(180.0),
                     TransitionEasing: Easing.EaseInOut,
                     TransitionProperties: GalleryPosterTransitions.Frame,
                     Position: PositionType.Relative,
@@ -392,7 +392,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                             } else {
                                 500
                             },
-                            TransitionMs: 180.0,
+                            TransitionDuration: TimeSpan.FromMilliseconds(180.0),
                             TransitionEasing: Easing.EaseInOut,
                             TransitionProperties: GalleryPosterTransitions.Module,
                             MinWidth: 180,
@@ -414,7 +414,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                                 } else {
                                     88
                                 },
-                                TransitionMs: 180.0,
+                                TransitionDuration: TimeSpan.FromMilliseconds(180.0),
                                 TransitionEasing: Easing.EaseInOut,
                                 TransitionProperties: GalleryPosterTransitions.Type,
                                 FontWeight: 850,
@@ -439,7 +439,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                             } else {
                                 220
                             },
-                            TransitionMs: 180.0,
+                            TransitionDuration: TimeSpan.FromMilliseconds(180.0),
                             TransitionEasing: Easing.EaseInOut,
                             TransitionProperties: GalleryPosterTransitions.Module,
                             MinWidth: 84,
@@ -471,7 +471,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                                 } else {
                                     36
                                 },
-                                TransitionMs: 180.0,
+                                TransitionDuration: TimeSpan.FromMilliseconds(180.0),
                                 TransitionEasing: Easing.EaseInOut,
                                 TransitionProperties: GalleryPosterTransitions.Marker,
                                 BackgroundColor: ink,
@@ -484,7 +484,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                                     } else {
                                         22
                                     },
-                                    TransitionMs: 180.0,
+                                    TransitionDuration: TimeSpan.FromMilliseconds(180.0),
                                     TransitionEasing: Easing.EaseInOut,
                                     TransitionProperties: GalleryPosterTransitions.Type,
                                     FontWeight: 800,
@@ -508,7 +508,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                             } else {
                                 360
                             },
-                            TransitionMs: 180.0,
+                            TransitionDuration: TimeSpan.FromMilliseconds(180.0),
                             TransitionEasing: Easing.EaseInOut,
                             TransitionProperties: GalleryPosterTransitions.Module,
                             MinWidth: 150,
@@ -524,7 +524,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                                 } else {
                                     62
                                 },
-                                TransitionMs: 180.0,
+                                TransitionDuration: TimeSpan.FromMilliseconds(180.0),
                                 TransitionEasing: Easing.EaseInOut,
                                 TransitionProperties: GalleryPosterTransitions.Type,
                                 FontWeight: 850,
@@ -561,7 +561,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                             } else {
                                 160
                             },
-                            TransitionMs: 180.0,
+                            TransitionDuration: TimeSpan.FromMilliseconds(180.0),
                             TransitionEasing: Easing.EaseInOut,
                             TransitionProperties: GalleryPosterTransitions.Module,
                             MinWidth: 76,
@@ -577,7 +577,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                                 } else {
                                     52
                                 },
-                                TransitionMs: 180.0,
+                                TransitionDuration: TimeSpan.FromMilliseconds(180.0),
                                 TransitionEasing: Easing.EaseInOut,
                                 TransitionProperties: GalleryPosterTransitions.Type,
                                 FontWeight: 850,
@@ -601,7 +601,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                             } else {
                                 150
                             },
-                            TransitionMs: 180.0,
+                            TransitionDuration: TimeSpan.FromMilliseconds(180.0),
                             TransitionEasing: Easing.EaseInOut,
                             TransitionProperties: GalleryPosterTransitions.Module,
                             MinWidth: 72,
@@ -623,7 +623,7 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
                                 } else {
                                     52
                                 },
-                                TransitionMs: 180.0,
+                                TransitionDuration: TimeSpan.FromMilliseconds(180.0),
                                 TransitionEasing: Easing.EaseInOut,
                                 TransitionProperties: GalleryPosterTransitions.Type,
                                 FontWeight: 850,

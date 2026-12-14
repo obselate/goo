@@ -41,13 +41,13 @@ class ReactiveCellTests {
         try {
             window.UpdateTree()
             Assert.Equal(42, defaultCtx.Read(window))
-            Assert.False(optionalCtx.TryRead(window, out var missing))
+            Assert.False(optionalCtx.HasValue(window))
             Assert.Equal("42:none", window.Tree!!.Content)
 
             optionalCtx.Set(window, "hello")
             window.UpdateTree()
-            Assert.True(optionalCtx.TryRead(window, out var present))
-            Assert.Equal("hello", present)
+            Assert.True(optionalCtx.HasValue(window))
+            Assert.Equal("hello", optionalCtx.ReadOrDefault(window))
             Assert.Equal("42:hello", window.Tree!!.Content)
 
             defaultCtx.Set(window, 99)
@@ -754,11 +754,7 @@ private class DefaultAndOptionalContextCell : Cell {
             )
         }
         let num = defaultCtx.Read()
-        let text = if optionalCtx.TryRead(out var value) {
-            value
-        } else {
-            "none"
-        }
+        let text = optionalCtx.ReadOrDefault("none")
         return Text("$num:$text")
     }
 }
@@ -774,11 +770,7 @@ private class ScopedContextLeafCell : Cell {
 
     protected override func Build() Blob {
         let num = defaultCtx.Read()
-        let text = if optionalCtx.TryRead(out var value) {
-            value
-        } else {
-            "none"
-        }
+        let text = optionalCtx.ReadOrDefault("none")
         return Text("$num:$text")
     }
 }

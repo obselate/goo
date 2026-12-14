@@ -211,7 +211,7 @@ func NextTickAsync(window Window, delayMs float64 = 1.0) Task {
     registration.Dispose()
     completion.TrySetCanceled()
   })
-  window.After(delayMs, () -> {
+  window.After(TimeSpan.FromMilliseconds(delayMs), () -> {
     registration.Dispose()
     completion.TrySetResult()
   })
@@ -220,7 +220,7 @@ func NextTickAsync(window Window, delayMs float64 = 1.0) Task {
 
 func RunSmokeWindow(window Window, script Func[Task], timeoutMs float64 = 30000.0) {
   var failure Exception? = nil
-  let watchdog = window.After(timeoutMs, () -> {
+  let watchdog = window.After(TimeSpan.FromMilliseconds(timeoutMs), () -> {
     failure ??= TimeoutException("Package smoke timed out: " + window.Title)
     window.RequestClose()
   })
@@ -261,27 +261,25 @@ func RunRendererSmoke(expectSoftware bool = false) {
   var device = RenderingDeviceInfo{}
   var requested = false
   window.Open()
-  window.Every(16.0, () -> {
+  window.Every(TimeSpan.FromMilliseconds(16.0), () -> {
     if !window.IsVisible { return }
     device = window.RenderingDevice
     if requested { return }
     requested = true
-    window.CaptureAsync().ContinueWith((task Task[OffscreenRenderResult]) -> {
-      let result = task.GetAwaiter().GetResult()
+    let pending = window.CaptureAsync()
+    pending.ContinueWith(_ -> {
+      let capture = pending.GetAwaiter().GetResult()
       window.Post(() -> {
-        if result.Status == OffscreenRenderStatus.Busy || result.Status == OffscreenRenderStatus.NotReady {
+        if capture == nil {
           requested = false
           return
         }
-        if result.Status != OffscreenRenderStatus.Success || result.Capture == nil {
-          throw InvalidOperationException("Renderer capture failed: " + result.Status.ToString())
-        }
-        captured = result.Capture
+        captured = capture
         window.RequestClose()
       })
     })
   })
-  window.After(30000.0, () -> { throw InvalidOperationException("Renderer capture timed out.") })
+  window.After(TimeSpan.FromMilliseconds(30000.0), () -> { throw InvalidOperationException("Renderer capture timed out.") })
   Application.Run(window)
   guard let capture = captured else { throw InvalidOperationException("Renderer capture timed out.") }
   for pixel in 0 ... capture.Pixels.Length / 4 {
@@ -539,7 +537,7 @@ func RunMultiWindowSmoke() {
   var secondScheduled int32 = 0
   var thirdScheduled int32 = 0
   var closingCount int32 = 0
-  first.After(16.0, () -> {
+  first.After(TimeSpan.FromMilliseconds(16.0), () -> {
     if !first.IsOpen || !second.IsOpen || !third.IsOpen {
       throw InvalidOperationException("Native multi-window smoke did not keep all windows open")
     }

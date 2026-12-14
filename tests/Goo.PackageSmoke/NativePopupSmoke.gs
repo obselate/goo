@@ -20,12 +20,13 @@ func RunNativePopupSmoke(kind PopupKind = PopupKind.Tooltip) {
       throw InvalidOperationException("Native popup was dismissed before presentation: " + reason.ToString())
     }
   }
-  owner.Every(16.0, () -> {
+  owner.Every(TimeSpan.FromMilliseconds(16.0), () -> {
     if completed || !owner.IsVisible { return }
     if !opened {
       opened = true
-      let result = popup.Open(ElementRect{ X: 290.0, Y: 170.0, Width: 20.0, Height: 20.0 }, LayoutSize(120, 80))
-      if result.Status != PopupStatus.Opened { throw InvalidOperationException("Native popup failed: " + result.Error) }
+      if !popup.Open(ElementRect{ X: 290.0, Y: 170.0, Width: 20.0, Height: 20.0 }, LayoutSize(120, 80)) {
+        throw InvalidOperationException("Native popup failed to open")
+      }
       return
     }
     if !popup.IsOpen || popup.Metrics.FramebufferWidth <= 0 || popup.Metrics.FramebufferHeight <= 0 { return }
@@ -37,7 +38,7 @@ func RunNativePopupSmoke(kind PopupKind = PopupKind.Tooltip) {
     popup.Close()
     owner.RequestClose()
   })
-  owner.After(15000.0, () -> { throw InvalidOperationException("Native popup presentation timed out") })
+  owner.After(TimeSpan.FromMilliseconds(15000.0), () -> { throw InvalidOperationException("Native popup presentation timed out") })
   Application.Run(owner)
   if !completed || popup.IsOpen { throw InvalidOperationException("Native popup did not present and retire") }
   Console.WriteLine("native-popup: owner_presented=passed popup_presented=passed outside_bounds=passed teardown=passed")

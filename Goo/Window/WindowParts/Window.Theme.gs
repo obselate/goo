@@ -69,7 +69,7 @@ internal sealed class WindowThemeMotionParticle : MotionParticle {
     this.toFg = toFg
     simulation = sim
     startTime = pump.Now
-    if sim.Done(0.0) {
+    if sim.Done(TimeSpan.Zero) {
       Cancel()
       owner.SetColors(toBg, toFg)
       return
@@ -92,7 +92,7 @@ internal sealed class WindowThemeMotionParticle : MotionParticle {
     }
     let scale = Motion.TimeScale
     let reduced = owner.Preferences.ReducedMotion == true
-    let elapsed = Math.Max(0.0, (now - startTime) * scale)
+    let elapsed = secondsToTimeSpan(Math.Max(0.0, (now - startTime) * scale))
     if reduced || scale <= 0.0 || sim.Done(elapsed) {
       active = false
       simulation = nil
@@ -131,11 +131,11 @@ internal sealed class WindowThemeOverlayParticle : MotionParticle {
     simulation = sim
     this.builder = builder
     startTime = pump.Now
-    if sim.Done(0.0) {
+    if sim.Done(TimeSpan.Zero) {
       Cancel()
       return
     }
-    let initialProgress = sim.Position(0.0)
+    let initialProgress = sim.Position(TimeSpan.Zero)
     if !owner.updateThemeOverlayPortal(snapshot, initialProgress, builder) {
       Cancel()
       return
@@ -161,7 +161,7 @@ internal sealed class WindowThemeOverlayParticle : MotionParticle {
     }
     let scale = Motion.TimeScale
     let reduced = owner.Preferences.ReducedMotion == true
-    let elapsed = Math.Max(0.0, (now - startTime) * scale)
+    let elapsed = secondsToTimeSpan(Math.Max(0.0, (now - startTime) * scale))
     if reduced || scale <= 0.0 || sim.Done(elapsed) {
       Cancel()
       return false

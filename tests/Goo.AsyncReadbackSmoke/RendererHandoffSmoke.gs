@@ -108,11 +108,11 @@ func RunRendererHandoffSmoke(mode string, hold bool) {
         }
         if popupMode {
             Require(popup.Open(ElementRect{X: 68.0, Y: 8.0, Width: 10.0, Height: 10.0},
-                maximum: LayoutSize(40, 28)).Status == PopupStatus.Opened, "Could not open the child tooltip")
+                maximum: LayoutSize(40, 28)), "Could not open the child tooltip")
             RendererSelectionAwait(popup.HostedWindowForTest, 0uL)
             if chain {
-                Require(child.Open(ElementRect{X: 8.0, Y: 8.0, Width: 8.0, Height: 8.0}, LayoutSize(24, 20)).Status
-                    == PopupStatus.Opened, "Could not open the descendant tooltip")
+                Require(child.Open(ElementRect{X: 8.0, Y: 8.0, Width: 8.0, Height: 8.0}, LayoutSize(24, 20)),
+                    "Could not open the descendant tooltip")
                 RendererSelectionAwait(child.HostedWindowForTest, 0uL)
             }
             first.handleFocusChanged(true)

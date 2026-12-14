@@ -173,10 +173,10 @@ func RetainedEqualityOpen(root RetainedEqualityCell, host EmbeddedSmokeHost, wid
     let window = Window{Title: "Goo retained frame equality", Size: LayoutSize(width, height),  Root: root, VSync: false}
     host.Resize(width, height, root.GeometryOnly ? width: width * 5 / 4, root.GeometryOnly ? height: height * 3 / 2)
     window.Attach(host)
-    host.RenderFrame(0.0)
+    host.RenderFrame(TimeSpan.Zero)
     if root.Step >= 1 || root.GeometryOnly {
         Require(root.Scroller.JumpTo(0.0, 7656), "Retained equality scroll did not apply")
-        host.RenderFrame(0.0)
+        host.RenderFrame(TimeSpan.Zero)
     }
     host.CreateNative()
     host.AttachPresentation()

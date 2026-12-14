@@ -77,9 +77,9 @@ public class ScrollbarFixtures {
             zeroRejected = error.ParamName == "Thickness"
         }
         try {
-            let ignored = Scrollbar{FadeMs: Double.NaN}
+            let ignored = Scrollbar{FadeDuration: TimeSpan.FromMilliseconds(-1.0)}
         } catch (error ArgumentOutOfRangeException) {
-            nonFiniteRejected = error.ParamName == "FadeMs"
+            nonFiniteRejected = error.ParamName == "FadeDuration"
         }
         try {
             let ignored = Scrollbar{HitThickness: Double.MaxValue}
@@ -829,8 +829,8 @@ public class ScrollbarFixtures {
         HitThickness: hitThickness,
         Inset: inset,
         MinThumbLength: minThumbLength,
-        HideDelayMs: 1000.0,
-        FadeMs: 250.0,
+        HideDelay: TimeSpan.FromMilliseconds(1000.0),
+        FadeDuration: TimeSpan.FromMilliseconds(250.0),
         ReserveSpace: reserveSpace,
         TrackColor: Color.Rgb(20, 30, 40),
         ThumbColor: Color.Rgb(40, 50, 60),
@@ -843,8 +843,8 @@ public class ScrollbarFixtures {
         HitThickness: 10.0,
         Inset: 2.0,
         MinThumbLength: 24.0,
-        HideDelayMs: 50.0,
-        FadeMs: 100.0,
+        HideDelay: TimeSpan.FromMilliseconds(50.0),
+        FadeDuration: TimeSpan.FromMilliseconds(100.0),
         TrackColor: Color.Rgb(20, 30, 40),
         ThumbColor: Color.Rgb(40, 50, 60),
     }
@@ -920,8 +920,8 @@ internal class ScrollbarPublicCell(handle ElementHandle) : Cell {
             HitThickness: 10.0,
             Inset: 2.0,
             MinThumbLength: 24.0,
-            HideDelayMs: 1000.0,
-            FadeMs: 250.0,
+            HideDelay: TimeSpan.FromMilliseconds(1000.0),
+            FadeDuration: TimeSpan.FromMilliseconds(250.0),
             ReserveSpace: false,
             TrackColor: Color.Rgb(20, 30, 40),
             ThumbColor: Color.Rgb(40, 50, 60),

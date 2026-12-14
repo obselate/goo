@@ -93,7 +93,7 @@ internal partial class ScrollState {
 
     private func scheduleHide(state ScrollAxisActivity, descriptor Scrollbar) {
       state.HideDeadlineTicks = float64(Stopwatch.GetTimestamp())
-        + descriptor.HideDelayMs * float64(Stopwatch.Frequency) * 0.001
+        + descriptor.HideDelay.TotalSeconds * float64(Stopwatch.Frequency)
     }
 
     private func descriptor(n Node, vertical bool) Scrollbar? ->
@@ -360,7 +360,7 @@ internal partial class ScrollState {
       guard let descriptor = state.Descriptor else { return false }
       return state.Visibility == ScrollbarVisibility.Auto && state.Alpha > 0.0F
         && !state.Hovered && !state.Captured
-        && (state.Idle >= float32(descriptor.HideDelayMs) * 0.001F
+        && (state.Idle >= float32(descriptor.HideDelay.TotalSeconds)
           || hideDeadlineReached(state))
     }
 
@@ -412,7 +412,7 @@ internal partial class ScrollState {
         || state.Hovered || state.Captured {
           return false
         }
-      let hideDelay = float32(descriptor.HideDelayMs) * 0.001F
+      let hideDelay = float32(descriptor.HideDelay.TotalSeconds)
       if hideDeadlineReached(state) && state.Idle < hideDelay {
         state.Idle = hideDelay
       }
@@ -421,7 +421,7 @@ internal partial class ScrollState {
       if state.Idle <= hideDelay {
         return false
       }
-      let fadeMs = float32(descriptor.FadeMs)
+      let fadeMs = float32(descriptor.FadeDuration.TotalMilliseconds)
       if fadeMs <= 0.0F {
         if state.Alpha == 0.0F { return false }
         state.Alpha = 0.0F

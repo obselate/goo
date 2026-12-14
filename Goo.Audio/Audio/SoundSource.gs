@@ -36,9 +36,9 @@ public class SoundSource {
     /// Gets one for mono or two for stereo.
     public prop Channels int32 { get; }
 
-    /// Gets cue duration in seconds.
-    public prop DurationSeconds float64 {
-        get -> float64(Samples.Length) / Channels / SampleRate
+    /// Gets the cue duration.
+    public prop Duration TimeSpan {
+        get -> TimeSpan.FromSeconds(float64(Samples.Length) / Channels / SampleRate)
     }
 
     shared {

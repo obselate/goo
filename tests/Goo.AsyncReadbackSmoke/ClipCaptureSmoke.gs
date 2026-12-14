@@ -184,12 +184,12 @@ func RunHideResourcesSmoke() {
     window.State = WindowState.Normal
     ReadbackRequestReadbackUntilAccepted(window,
       uint32(metrics.FramebufferWidth), uint32(metrics.FramebufferHeight))
-    Require(window.Hide() == WindowOperationResult.Accepted, "Hide was rejected")
+    Require(window.Hide(), "Hide was rejected")
     AwaitHiddenResources(window)
     ReadbackAwaitReadbackReady(window, 10000)
     let pending = ReadbackTakeReadback(window)
     RoundedResizeRequireFirstFrame(pending, metrics, 0)
-    Require(window.Show() == WindowOperationResult.Accepted, "Show was rejected")
+    Require(window.Show(), "Show was rejected")
     WindowReadbackTestFixture.ForceRender(window, 0.0)
     let after = PrimitiveReadback(window, metrics)
     Require(target.CurrentPresentGeneration > generation,
@@ -245,7 +245,7 @@ func RunHideResourcesSmoke() {
       }
       let previousEvents = visibilityEvents
       let previousActivities = inputActivities
-      Require(window.Hide() == WindowOperationResult.Accepted, "Queued Hide was rejected")
+      Require(window.Hide(), "Queued Hide was rejected")
       Require(!window.IsVisible && !window.IsFocused && !visible && visibilityEvents == previousEvents + 1,
         "Queued Hide did not publish hidden state immediately")
       Require(window.SdlHostForTest()?.IsVisible == true, "Hide unmapped a window with an in-flight present")
@@ -261,7 +261,7 @@ func RunHideResourcesSmoke() {
       Require(inputActivities == previousActivities && !window.IsFocused,
         "Queued Hide routed native input")
       if operation == "show" {
-        Require(window.Show() == WindowOperationResult.Accepted && window.IsVisible && visible
+        Require(window.Show() && window.IsVisible && visible
             && visibilityEvents == previousEvents + 2 && window.IsFocused == window.ObservedNativeFocusForTest,
           "Show did not cancel a pending native hide")
       } else if operation == "close" {
@@ -292,7 +292,7 @@ func RunHideResourcesSmoke() {
           "Native hide did not finish after the present drained")
         window.handleFocusChanged(true)
         Require(!window.IsFocused, "Completed Hide accepted a late focus gain")
-        Require(window.Show() == WindowOperationResult.Accepted, "Queued Show was rejected")
+        Require(window.Show(), "Queued Show was rejected")
       }
       WindowReadbackTestFixture.ForceRender(window, 0.0)
       RoundedResizeRequireFirstFrame(PrimitiveReadback(window, metrics), metrics, 2)
@@ -339,11 +339,11 @@ func RunHiddenDeviceRecoverySmoke() {
       throw InvalidOperationException("Hidden window runtime is unavailable")
     }
     let oldGeneration = oldRuntime.Runtime.Generation
-    Require(hiddenWindow.Hide() == WindowOperationResult.Accepted
+    Require(hiddenWindow.Hide()
         && !hiddenWindow.IsVisible, "Recovery window did not hide")
     AwaitHiddenResources(hiddenWindow)
     VulkanSharedRuntime.FailNextGraphicsSubmissionForTest()
-    let pending = hiddenWindow.RenderOffscreenAsync(ReadbackSmokeCell{},
+    let pending = hiddenWindow.RenderOffscreenResultAsync(ReadbackSmokeCell{},
       OffscreenRenderOptions{ Size: LayoutSize(64.0F, 64.0F), PixelWidth: 64, PixelHeight: 64, Background: Color.Black, MaxBytes: 16777216L },
       CancellationToken.None)
     let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10L
@@ -367,7 +367,7 @@ func RunHiddenDeviceRecoverySmoke() {
     RoundedResizeRequireFirstFrame(PrimitiveReadback(newWindow,
       WindowReadbackTestFixture.Metrics(newWindow)),
       WindowReadbackTestFixture.Metrics(newWindow), 0)
-    Require(hiddenWindow.Show() == WindowOperationResult.Accepted, "Recovered window did not show")
+    Require(hiddenWindow.Show(), "Recovered window did not show")
     WindowReadbackTestFixture.ForceRender(hiddenWindow, 0.0)
     RoundedResizeRequireFirstFrame(PrimitiveReadback(hiddenWindow,
       WindowReadbackTestFixture.Metrics(hiddenWindow)),

@@ -559,9 +559,12 @@ func RunExclusiveEmptyDriversSmoke() {
   if !OperatingSystem.IsLinux() && !OperatingSystem.IsWindows() { return }
   VulkanDrivers.Direct = []string{}
   VulkanDrivers.Exclusive = true
-  let created = OffscreenRenderSession.Create()
+  let created = OffscreenRenderSession.CreateResult()
   created.Session?.Dispose()
   Require(created.Status == OffscreenRenderStatus.Failed && created.Error.Length != 0,
     "an empty exclusive driver list did not return a failure: " + created.Status.ToString())
+  let publicSession = OffscreenRenderSession.Create()
+  publicSession?.Dispose()
+  Require(publicSession == nil, "an empty exclusive driver list returned a public session")
   Console.WriteLine("offscreen: empty exclusive driver list rejected")
 }

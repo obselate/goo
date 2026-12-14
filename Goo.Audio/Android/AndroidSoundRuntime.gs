@@ -110,21 +110,21 @@ internal unsafe class AndroidSoundRuntime : SoundBackend {
         private let sharedGate object = Object()
         private var sharedRuntime AndroidSoundRuntime?
 
-        internal func Open() SoundOpenResult {
+        internal func Open() SoundPlayer? {
             lock sharedGate {
                 if let current = sharedRuntime {
                     current.references++
-                    return SoundOpenResult(SoundOpenStatus.Opened, SoundPlayer(current))
+                    return SoundPlayer(current)
                 }
                 try {
                     var builder nint
                     if CreateBuilder(&builder) != 0 {
-                        return SoundOpenResult(SoundOpenStatus.SubsystemUnavailable)
+                        return nil
                     }
                     var stream nint
                     try {
                         if OpenStream(builder, &stream) != 0 {
-                            return SoundOpenResult(SoundOpenStatus.DeviceUnavailable)
+                            return nil
                         }
                         CloseStream(stream)
                     } finally {
@@ -132,11 +132,11 @@ internal unsafe class AndroidSoundRuntime : SoundBackend {
                     }
                     let runtime = AndroidSoundRuntime()
                     sharedRuntime = runtime
-                    return SoundOpenResult(SoundOpenStatus.Opened, SoundPlayer(runtime))
+                    return SoundPlayer(runtime)
                 } catch (error DllNotFoundException) {
-                    return SoundOpenResult(SoundOpenStatus.Unsupported)
+                    return nil
                 } catch (error EntryPointNotFoundException) {
-                    return SoundOpenResult(SoundOpenStatus.Unsupported)
+                    return nil
                 }
             }
         }
@@ -188,7 +188,7 @@ internal unsafe class AndroidSoundRuntime : SoundBackend {
         samples([]float32)?,
         read Func[[]float32, int32, int32]?,
         gain float32
-    ) SoundPlayResult {
+    ) SoundPlayback? {
         SoundPlayer.ValidateGain(gain)
         lock gate {
             if owner.Disposed {
@@ -205,14 +205,14 @@ internal unsafe class AndroidSoundRuntime : SoundBackend {
                 SoundRuntime.StreamFrames * channels * 4
             }
             if voices.Count >= SoundPlayer.MaxVoices {
-                return SoundPlayResult(SoundPlayStatus.VoiceLimit)
+                return nil
             }
             if bytes > SoundPlayer.MaxQueueBytes - queuedBytes {
-                return SoundPlayResult(SoundPlayStatus.QueueBudget)
+                return nil
             }
             var builder nint
             if CreateBuilder(&builder) != 0 {
-                return SoundPlayResult(SoundPlayStatus.NativeFailure)
+                return nil
             }
             let state = AndroidSoundVoice(channels, samples, read, gain)
             try {
@@ -221,12 +221,12 @@ internal unsafe class AndroidSoundRuntime : SoundBackend {
                 SetFormat(builder, 2)
                 var stream nint
                 if OpenStream(builder, &stream) != 0 {
-                    return SoundPlayResult(SoundPlayStatus.NativeFailure)
+                    return nil
                 }
                 state.Stream = stream
                 if StartStream(stream) != 0 {
                     CloseStream(stream)
-                    return SoundPlayResult(SoundPlayStatus.NativeFailure)
+                    return nil
                 }
             } finally {
                 DeleteBuilder(builder)
@@ -235,7 +235,7 @@ internal unsafe class AndroidSoundRuntime : SoundBackend {
             voices.Add(playback)
             queuedBytes += bytes
             state.Worker.Start()
-            return SoundPlayResult(SoundPlayStatus.Queued, playback)
+            return playback
         }
     }
 

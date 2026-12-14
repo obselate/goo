@@ -43,7 +43,7 @@ internal shared class AndroidPopupSmoke {
                     "PASS tooltip_render scale placement nested_close menu_focus owner_pause teardown"
                 )
             }
-            Require(popup.Open(Anchor(8.0), LayoutSize(120, 80)).Status == PopupStatus.Opened, "Native menu popup did not open.")
+            Require(popup.Open(Anchor(8.0), LayoutSize(120, 80)), "Native menu popup did not open.")
         }
 
         let StartPopups = () -> {
@@ -60,10 +60,10 @@ internal shared class AndroidPopupSmoke {
                 created.Dispose()
                 OpenMenu()
             }
-            Require(created.Open(Anchor(8.0), LayoutSize(120, 80)).Status == PopupStatus.Opened, "Tooltip did not open.")
+            Require(created.Open(Anchor(8.0), LayoutSize(120, 80)), "Tooltip did not open.")
         }
 
-        timer = view.Window.Every(16.0, () -> {
+        timer = view.Window.Every(TimeSpan.FromMilliseconds(16.0), () -> {
             if stage == 0 {
                 guard let current = tooltip else { return }
                 let metrics = current.Metrics
@@ -76,7 +76,7 @@ internal shared class AndroidPopupSmoke {
                 )
                 stage = 1
                 Require(
-                    current.UpdatePlacement(Anchor(12.0), LayoutSize(160, 90)) == WindowOperationResult.Accepted,
+                    current.UpdatePlacement(Anchor(12.0), LayoutSize(160, 90)),
                     "Popup placement update failed."
                 )
             } else if stage == 1 {
@@ -90,7 +90,7 @@ internal shared class AndroidPopupSmoke {
                     Require(reason == PopupDismissReason.Programmatic, "Nested popup lost its dismissal reason.")
                     nestedClosed = true
                 }
-                Require(child.Open(Anchor(4.0), LayoutSize(60, 40)).Status == PopupStatus.Opened, "Nested tooltip did not open.")
+                Require(child.Open(Anchor(4.0), LayoutSize(60, 40)), "Nested tooltip did not open.")
             } else if stage == 2 {
                 guard let child = nested, let current = tooltip else { return }
                 if child.Metrics.FramebufferWidth <= 0 { return }
@@ -105,7 +105,7 @@ internal shared class AndroidPopupSmoke {
             }
         })
 
-        view.Window.After(15000.0, () -> Require(completed, "Android popup lifecycle timed out."))
+        view.Window.After(TimeSpan.FromMilliseconds(15000.0), () -> Require(completed, "Android popup lifecycle timed out."))
         AndroidExternalImageSmoke.VerifyAsync(view.Window).ContinueWith(task -> {
             view.Window.Post(() -> {
                 if task.IsFaulted { throw task.Exception!!.GetBaseException() }

@@ -114,7 +114,7 @@ internal unsafe partial class VulkanExternalImageProof {
         private func VerifyPremultipliedAlpha(window Window, target VulkanWindowTarget, session GpuSurfaceSession) {
             using let producer = target.CreateExternalProducerForProof(false, premultiplied: true)
             producer.Complete()
-            using let offscreen = window.CreateOffscreenSession().Session!!
+            using let offscreen = window.CreateOffscreenSession()!!
             for mode in []GpuSurfaceAlphaMode{GpuSurfaceAlphaMode.Premultiplied, GpuSurfaceAlphaMode.Opaque} {
                 using let texture = session.ImportVulkan(producer.Description(session)).Texture!!
                 var released = 0
@@ -130,8 +130,8 @@ internal unsafe partial class VulkanExternalImageProof {
                     return pending.IsCompleted
                 })
                 let result = pending.GetAwaiter().GetResult()
-                Require(result.Status == OffscreenRenderStatus.Success, "alpha render failed: " + result.Error)
-                let capture = result.Capture!!
+                Require(result != nil, "alpha render failed")
+                let capture = result!!
                 let row = 32 * int32(capture.RowBytes)
                 for x in []int32{8, 56} {
                     let index = row + x * 4
@@ -176,7 +176,7 @@ internal unsafe partial class VulkanExternalImageProof {
             Require(session.Publish(texture, GpuSurfaceFrame{ AlphaMode: GpuSurfaceAlphaMode.Opaque }, ready,
                 (_ GpuSurfaceFrameRelease) -> { released++ }) == GpuSurfaceStatus.Success, "sampling frame publish failed")
             WaitReady(window, session)
-            using let offscreen = window.CreateOffscreenSession().Session!!
+            using let offscreen = window.CreateOffscreenSession()!!
             for sampling in []GpuSurfaceSampling{GpuSurfaceSampling.Nearest, GpuSurfaceSampling.Linear} {
                 let pending = offscreen.RenderAsync(VulkanExternalSamplingCell{ Session: session, Sampling: sampling },
                     OffscreenRenderOptions{ Size: LayoutSize(64, 64), PixelWidth: 64, PixelHeight: 64, Background: Color.White, MaxBytes: 134217728L },
@@ -186,8 +186,8 @@ internal unsafe partial class VulkanExternalImageProof {
                     return pending.IsCompleted
                 })
                 let result = pending.GetAwaiter().GetResult()
-                Require(result.Status == OffscreenRenderStatus.Success, "sampling render failed: " + result.Error)
-                let capture = result.Capture!!
+                Require(result != nil, "sampling render failed")
+                let capture = result!!
                 VerifyPixel(capture, 1u, 1u, 128, 0, 0)
                 VerifyPixel(capture, 3u, 1u, 0, 128, 0)
                 VerifyPixel(capture, 4u, 0u, 0, 0, 255)

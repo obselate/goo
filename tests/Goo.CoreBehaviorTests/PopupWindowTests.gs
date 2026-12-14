@@ -27,11 +27,11 @@ class PopupWindowTests {
             using let noInput = PopupWindow(owner, PopupTestCell{})
             if SdlRuntime.IsWayland {
                 let denied = noInput.Open(ElementRect{ X: 20.0, Y: 20.0, Width: 20.0, Height: 20.0 }, LayoutSize(100, 80))
-                Assert.Equal(PopupStatus.RequiresUserAction, denied.Status)
+                Assert.False(denied)
                 Assert.False(noInput.IsOpen)
             }
             let result = popup.Open(ElementRect{ X: 190.0, Y: 110.0, Width: 20.0, Height: 20.0 }, maximum: LayoutSize(200, 160))
-            Assert.Equal(PopupStatus.Opened, result.Status)
+            Assert.True(result)
             if SdlRuntime.IsWayland {
                 Assert.False(popup.HostedWindowForTest.SdlHostForTest()!!.PrepareFirstPresent())
             }
@@ -50,7 +50,7 @@ class PopupWindowTests {
             Assert.Equal(100.0, root.Handle.BorderBox.Width)
             Assert.Equal(80.0, root.Handle.BorderBox.Height)
 
-            Assert.Equal(WindowOperationResult.Accepted,
+            Assert.True(
                 popup.UpdatePlacement(ElementRect{ X: 10.0, Y: 10.0, Width: 20.0, Height: 20.0 }, maximum: LayoutSize(240, 180)))
             WindowReadbackTestFixture.ForceRender(root.AttachedWindow!!, 0.0, 15.0)
             Assert.Equal(120.0, root.Handle.BorderBox.Width)
@@ -58,23 +58,23 @@ class PopupWindowTests {
 
             let childRoot = PopupTestCell{}
             using let child = PopupWindow(popup, childRoot, PopupKind.Tooltip)
-            Assert.Equal(PopupStatus.Opened,
+            Assert.True(
                 child.Open(ElementRect{ X: 20.0, Y: 20.0, Width: 10.0, Height: 10.0 }, LayoutSize(60, 40),
-                    placement: PortalPlacement.RightStart).Status)
+                    placement: PortalPlacement.RightStart))
             PumpUntil(owner, popup, () -> childRoot.AttachedWindow?.IsVisible == true, child)
             WindowReadbackTestFixture.ForceRender(childRoot.AttachedWindow!!, 0.0, 15.0)
 
-            Assert.Equal(WindowOperationResult.Accepted, owner.Hide())
+            Assert.True(owner.Hide())
             PumpUntil(owner, popup, () -> !popup.IsOpen && !child.IsOpen, child)
             Assert.Equal(1, dismissed)
             Assert.Equal(PopupDismissReason.OwnerHidden, dismissReason)
 
-            Assert.Equal(WindowOperationResult.Accepted, owner.Show())
+            Assert.True(owner.Show())
             WindowReadbackTestFixture.ForceRender(owner, 0.0, 15.0)
             let modalRoot = PopupTestCell{}
             using let modalPopup = PopupWindow(owner, modalRoot, PopupKind.Tooltip)
-            Assert.Equal(PopupStatus.Opened,
-                modalPopup.Open(ElementRect{ X: 10.0, Y: 10.0, Width: 20.0, Height: 20.0 }, LayoutSize(80, 60)).Status)
+            Assert.True(
+                modalPopup.Open(ElementRect{ X: 10.0, Y: 10.0, Width: 20.0, Height: 20.0 }, LayoutSize(80, 60)))
             PumpUntil(owner, modalPopup, () -> modalRoot.AttachedWindow?.IsVisible == true)
             WindowReadbackTestFixture.ForceRender(modalRoot.AttachedWindow!!, 0.0, 15.0)
             var modalStatus NativeModalStatus

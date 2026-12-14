@@ -324,7 +324,7 @@ public class ContextFixtures {
         let first = Window{Root: firstCell, Size: LayoutSize(100, 100),}
         let second = Window{Root: secondCell, Size: LayoutSize(100, 100),}
         try {
-            if key.TryRead(first, out var missing) || missing != 0 {
+            if key.HasValue(first) || key.ReadOrDefault(first) != 0 {
                 return false
             }
             var threw = false
@@ -362,7 +362,7 @@ public class ContextFixtures {
             return reader.Value == 20 && reader.Builds == builds + 1
             && otherReader.Value == 50 && secondReader.Value == 30
             && key.Read(first) == 20 && key.Read(second) == 30
-            && key.TryRead(first, out var present) && present == 20
+            && key.HasValue(first) && key.ReadOrDefault(first) == 20
         } finally {
             first.Close()
             second.Close()

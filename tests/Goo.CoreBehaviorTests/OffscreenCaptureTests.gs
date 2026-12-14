@@ -70,34 +70,24 @@ class OffscreenCaptureTests {
     }
 
     @Fact
-    func WindowCaptureAsyncReturnsExplicitStatusBeforeOpenAndOnCancellation() {
+    func WindowCaptureAsyncReturnsNilBeforeOpenAndOnCancellation() {
         let window = Window{Title: "UnopenedCaptureAsync", Size: LayoutSize(160, 90)}
-        let notReady = window.CaptureAsync().GetAwaiter().GetResult()
-        Assert.Equal(OffscreenRenderStatus.NotReady, notReady.Status)
-        Assert.Equal("", notReady.Error)
-        Assert.Null(notReady.Capture)
+        Assert.Null(window.CaptureAsync().GetAwaiter().GetResult())
 
         using let cts = CancellationTokenSource()
         cts.Cancel()
-        let cancelled = window.CaptureAsync(cts.Token).GetAwaiter().GetResult()
-        Assert.Equal(OffscreenRenderStatus.Cancelled, cancelled.Status)
-        Assert.Equal("", cancelled.Error)
-        Assert.Null(cancelled.Capture)
+        Assert.Null(window.CaptureAsync(cts.Token).GetAwaiter().GetResult())
 
-        let sessionNotReady = window.CreateOffscreenSession()
-        Assert.Equal(OffscreenRenderStatus.NotReady, sessionNotReady.Status)
-        Assert.Equal("", sessionNotReady.Error)
-        Assert.Null(sessionNotReady.Session)
+        Assert.Null(window.CreateOffscreenSession())
     }
 
     @Fact
     func OffscreenRenderHandlesMultipleClippedHoistedShaderEffectsAndPrecedingBackdropLayer() {
         let created = OffscreenRenderSession.Create()
-        if created.Status != OffscreenRenderStatus.Success || created.Session == nil {
-            created.Session?.Dispose()
+        if created == nil {
             return
         }
-        using let session = created.Session!!
+        using let session = created
         let program = ShaderProgram.LoadBuiltIn("filtered_backdrop")
         let firstEffect = Shader(program)
         firstEffect.SetParameter(0, Vector4(0.0F, 0.0F, 4.0F, 0.0F))
@@ -122,10 +112,9 @@ class OffscreenCaptureTests {
         }
         Assert.True(pending.IsCompleted)
         let rendered = pending.GetAwaiter().GetResult()
-        Assert.Equal(OffscreenRenderStatus.Success, rendered.Status)
-        Assert.NotNull(rendered.Capture)
-        Assert.Equal(360, rendered.Capture!!.Width)
-        Assert.Equal(120, rendered.Capture!!.Height)
+        Assert.NotNull(rendered)
+        Assert.Equal(360, rendered!!.Width)
+        Assert.Equal(120, rendered!!.Height)
     }
 }
 
@@ -193,8 +182,8 @@ class OffscreenInlineAndSettleTests {
             .RenderAsync(BuildCell(() -> text), OffscreenRenderOptions(LayoutSize(200, 120), 1.0, Color.Black))
             .GetAwaiter()
             .GetResult()
-        Assert.Equal(OffscreenRenderStatus.Success, rendered.Status)
-        let px = rendered.Capture!!.Pixels
+        Assert.NotNull(rendered)
+        let px = rendered!!.Pixels
         var foundHighlight = false
         var i = 0
         while i + 3 < px.Length {

@@ -15,13 +15,13 @@ internal class ScrollMomentum : Simulation {
     VelocityY = velocityY
   }
 
-  public override func Position(elapsed float64) float64 ->
-  (1.0 - Math.Exp(-Math.Max(0.0, elapsed) * 8.0)) / 8.0
+  public override func Position(elapsed TimeSpan) float64 ->
+  (1.0 - Math.Exp(-Math.Max(0.0, elapsed.TotalSeconds) * 8.0)) / 8.0
 
-  public override func Velocity(elapsed float64) float64 ->
-  Math.Exp(-Math.Max(0.0, elapsed) * 8.0)
+  public override func Velocity(elapsed TimeSpan) float64 ->
+  Math.Exp(-Math.Max(0.0, elapsed.TotalSeconds) * 8.0)
 
-  public override func Done(elapsed float64) bool ->
+  public override func Done(elapsed TimeSpan) bool ->
   float64(Math.Max(Math.Abs(VelocityX), Math.Abs(VelocityY))) * Velocity(elapsed) < 5.0
 }
 
@@ -30,7 +30,7 @@ internal partial class ScrollState {
     internal func StartMomentum(n Node, velocityX float32, velocityY float32) {
       let state = ScrollActivityStates.For(n)
       let motion = ScrollMomentum(n.ScrollX, n.ScrollY, velocityX, velocityY)
-      state.Momentum = motion.Done(0.0) ? nil : motion
+      state.Momentum = motion.Done(TimeSpan.Zero) ? nil : motion
       state.MomentumElapsed = 0.0
     }
 
@@ -54,7 +54,8 @@ internal partial class ScrollState {
         return false
       }
       state.MomentumElapsed = state.MomentumElapsed + float64(dt)
-      let distance = float32(motion.Position(state.MomentumElapsed))
+      let elapsed = secondsToTimeSpan(state.MomentumElapsed)
+      let distance = float32(motion.Position(elapsed))
       let x = motion.X + motion.VelocityX * distance
       let y = motion.Y + motion.VelocityY * distance
       let changed = setTarget(n, x, y, true, true)
@@ -66,7 +67,7 @@ internal partial class ScrollState {
         motion.Y = n.ScrollY
         motion.VelocityY = 0.0F
       }
-      if motion.Done(state.MomentumElapsed) { state.Momentum = nil }
+      if motion.Done(elapsed) { state.Momentum = nil }
       return changed
     }
 

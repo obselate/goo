@@ -93,22 +93,17 @@ public func (left WindowPlacement) operator == (right WindowPlacement) bool -> l
 public func (left WindowPlacement) operator != (right WindowPlacement) bool -> !left.Equals(right)
 
 /// Reports captured placement or the fields accepted by an apply request.
-public data struct WindowPlacementResult {
+internal data struct WindowPlacementResult {
     private let status WindowOperationResult
     private let placement WindowPlacement?
     private let appliedFields WindowPlacementFields
     private let error string?
 
-    /// Gets Accepted, Closed, Unsupported or Failed for this placement operation.
-    public prop Status WindowOperationResult { get -> status }
-    /// Gets whether the placement operation was accepted.
-    public prop IsSuccess bool { get -> status == WindowOperationResult.Accepted }
-    /// Gets captured placement, or nil for an apply request or a failed capture.
-    public prop Placement WindowPlacement? { get -> placement }
-    /// Gets fields accepted for application. Capture results use None.
-    public prop AppliedFields WindowPlacementFields { get -> appliedFields }
-    /// Gets bounded failure detail, or an empty string.
-    public prop Error string { get -> error ?? "" }
+    internal prop Status WindowOperationResult { get -> status }
+    internal prop IsSuccess bool { get -> status == WindowOperationResult.Accepted }
+    internal prop Placement WindowPlacement? { get -> placement }
+    internal prop AppliedFields WindowPlacementFields { get -> appliedFields }
+    internal prop Error string { get -> error ?? "" }
 
     internal init(status WindowOperationResult, placement WindowPlacement? = nil,
         appliedFields WindowPlacementFields = WindowPlacementFields.None, error string = "") {

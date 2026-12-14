@@ -36,11 +36,13 @@ public open class EmbeddedWindowHost : IDisposable {
   public prop IsPresentationAttached bool{ get -> Window?.EmbeddedPresentationAttached == true }
   /// Reports whether frame simulation and presentation are suspended.
   public prop IsSuspended bool{ get -> suspended }
-  /// Gets seconds until frame service is needed, or positive infinity while idle.
-  public prop NextFrameDelaySeconds float64{
+  /// Gets the time until frame service is needed, or nil while idle.
+  public prop NextFrameDelay TimeSpan? {
     get {
       RequireOwnerThread()
-      return Window?.EmbeddedFrameDelay(suspended) ?? Double.PositiveInfinity
+      let seconds = Window?.EmbeddedFrameDelay(suspended) ?? Double.PositiveInfinity
+      if !Double.IsFinite(seconds) { return nil }
+      return seconds <= 0.0 ? TimeSpan.Zero : TimeSpan.FromSeconds(seconds)
     }
   }
 
@@ -84,9 +86,10 @@ public open class EmbeddedWindowHost : IDisposable {
 
   /// Processes queued work and one externally timed frame without polling native events.
   /// The first frame after idle preserves wall time but does not advance animation time.
-  public func RenderFrame(dt float64) {
+  /// @param dt The nonnegative elapsed time since the previous frame.
+  public func RenderFrame(dt TimeSpan) {
     RequireOwnerThread()
-    RequireWindow().PumpEmbedded(dt, suspended)
+    RequireWindow().PumpEmbedded(dt.TotalSeconds, suspended)
   }
 
   /// Reports whether the viewport has native input focus.
@@ -142,11 +145,8 @@ public open class EmbeddedWindowHost : IDisposable {
   protected open func UnloadVulkanLibrary() { }
   /// Returns the Vulkan instance extensions needed by this native surface.
   protected open func GetVulkanInstanceExtensions() []string -> Array.Empty[string]()
-  /// Creates a Vulkan surface owned by Goo for the supplied instance.
-  protected open func CreateVulkanSurface(instance nint, out surface uint64) bool {
-    surface = 0uL
-    return false
-  }
+  /// Creates a Vulkan surface owned by Goo for the supplied instance, or nil when unavailable.
+  protected open func CreateVulkanSurface(instance nint) uint64? -> nil
   /// Destroys a Vulkan surface previously created for the supplied instance.
   protected open func DestroyVulkanSurface(instance nint, surface uint64) { }
   /// Returns the native viewport handle used for diagnostics.
@@ -209,7 +209,14 @@ public open class EmbeddedWindowHost : IDisposable {
   internal func LookupLoader() nint -> GetVulkanGetInstanceProcAddr()
   internal func UnloadLoader() { UnloadVulkanLibrary() }
   internal func InstanceExtensions() []string -> GetVulkanInstanceExtensions()
-  internal func CreateSurface(instance nint, out surface uint64) bool -> CreateVulkanSurface(instance, out surface)
+  internal func CreateSurface(instance nint, out surface uint64) bool {
+    if let created = CreateVulkanSurface(instance) {
+      surface = created
+      return true
+    }
+    surface = 0uL
+    return false
+  }
   internal func DestroySurface(instance nint, surface uint64) { DestroyVulkanSurface(instance, surface) }
   internal func NativeHandle() nint -> GetNativeHandle()
   internal func UsesRequestedFramebufferExtent() bool -> PreferRequestedFramebufferExtent()

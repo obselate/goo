@@ -313,7 +313,7 @@ public class Shader {
     return SetData(slot, ShaderData(bytes.ToArray(), false))
   }
 
-  /// Gets or sets whether Goo advances ElapsedSeconds and renders attached shaders continuously.
+  /// Gets or sets whether Goo advances Elapsed and renders attached shaders continuously.
   /// Playback is disabled by default.
   public prop Playing bool {
     get {
@@ -334,19 +334,20 @@ public class Shader {
     }
   }
 
-  /// Gets or sets the elapsed playback position in seconds.
-  public prop ElapsedSeconds float64 {
+  /// Gets or sets the elapsed playback position.
+  public prop Elapsed TimeSpan {
     get {
-      lock gate { return elapsedAt(Stopwatch.GetTimestamp()) }
+      lock gate { return TimeSpan.FromSeconds(elapsedAt(Stopwatch.GetTimestamp())) }
     }
     set(v) {
-      if Double.IsNaN(v) || Double.IsInfinity(v) || !finite(float32(v)) || v < 0.0 {
+      let seconds = v.TotalSeconds
+      if Double.IsNaN(seconds) || Double.IsInfinity(seconds) || !finite(float32(seconds)) || seconds < 0.0 {
         throw ArgumentOutOfRangeException("value")
       }
       var callbacks([]Action)?
       lock gate {
-        if elapsedAt(Stopwatch.GetTimestamp()) == v { return }
-        elapsedSeconds = v
+        if elapsedAt(Stopwatch.GetTimestamp()) == seconds { return }
+        elapsedSeconds = seconds
         playbackTimestamp = playing ? Stopwatch.GetTimestamp() : 0L
         callbacks = changedObservers.Snapshot()
       }

@@ -13,11 +13,13 @@ public partial class Window {
   private var offscreenSessions List[OffscreenRenderSession]?
   private var offscreenServiceTicks float64
 
-  /// Creates a renderer lease from an open window. Returns NotReady before Open or after close.
+  /// Creates a renderer lease from an open window, or returns nil before Open, after close, or when unsupported.
   /// The lease does not require the window's presentation surface to remain attached.
   /// Pages complete in the window loop without calling Service while the window is open.
-  /// @returns A session on Success, or an explicit renderer status.
-  public func CreateOffscreenSession() OffscreenRenderSessionResult {
+  /// @returns A caller-owned offscreen render session, or nil when unavailable.
+  public func CreateOffscreenSession() OffscreenRenderSession? -> CreateOffscreenSessionResult().Session
+
+  internal func CreateOffscreenSessionResult() OffscreenRenderSessionResult {
     requireUiThread("Window.CreateOffscreenSession")
     if !IsOpen || Closed.IsCancellationRequested {
       return OffscreenRenderSessionResult{ Status: OffscreenRenderStatus.NotReady, Error: "" }
@@ -96,9 +98,13 @@ public partial class Window {
   /// @param options The logical viewport, pixel size, background and memory limit.
   /// @param cancellation Cancels the operation after in-flight GPU work is safe to release.
   /// @param reusable Previous pixels to reuse when the output size matches. Do not access them until completion.
-  /// @returns Owned pixels or an explicit operation status.
+  /// @returns Owned pixels on success, or nil on cancellation, budget limit, device loss, or render failure.
   /// @exception InvalidOperationException when root is attached to a window.
   public func RenderOffscreenAsync(root Cell, options OffscreenRenderOptions,
+    cancellation CancellationToken = default(CancellationToken), reusable WindowCapture? = nil) Task[WindowCapture?] ->
+    OffscreenRenderSession.UnwrapCapture(RenderOffscreenResultAsync(root, options, cancellation, reusable))
+
+  internal func RenderOffscreenResultAsync(root Cell, options OffscreenRenderOptions,
     cancellation CancellationToken = default(CancellationToken), reusable WindowCapture? = nil) Task[OffscreenRenderResult] {
       requireUiThread("Window.RenderOffscreenAsync")
       if root == nil { throw ArgumentNullException("root") }

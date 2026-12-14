@@ -307,7 +307,7 @@ class ShaderLabCell : Cell[ShaderLab] {
         Focusable: true,
         AlignItems: AlignItems.Center,
         JustifyContent: JustifyContent.Center,
-        TransitionMs: 100.0,
+        TransitionDuration: TimeSpan.FromMilliseconds(100.0),
         HoverStyle: Style{
             BackgroundColor: if selected {
                 GalleryTheme.Accent

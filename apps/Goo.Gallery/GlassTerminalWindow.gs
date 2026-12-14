@@ -694,7 +694,7 @@ public class GlassTerminalWindow {
                 throw InvalidOperationException("Failed to set tint")
             }
             var ticks = 0
-            window.Every(1.0, () -> {
+            window.Every(TimeSpan.FromMilliseconds(1.0), () -> {
                 ticks++
                 if ticks >= 2 { window.RequestClose() }
             })

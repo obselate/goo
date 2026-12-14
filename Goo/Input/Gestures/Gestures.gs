@@ -208,20 +208,20 @@ public class TransformGesture : GestureRecognizer {
 /// Recognizes a stationary direct-touch hold, then retains ownership until release or cancellation.
 public class LongPressGesture : GestureRecognizer {
     internal let Changed Action[PressGestureEvent]
-    internal let Duration float64
+    internal let DurationSeconds float64
 
-    /// Creates a hold recognizer with eight logical units of movement slop.
-    /// Duration must be finite and positive, in milliseconds.
-    public init(changed Action[PressGestureEvent], durationMs float64 = 500.0) {
-        if changed == nil { throw ArgumentNullException("changed") }
-        if !Double.IsFinite(durationMs) || durationMs <= 0.0 {
-            throw ArgumentOutOfRangeException("durationMs")
-        }
-        Changed = changed
-        Duration = durationMs / 1000.0
+    /// Gets the hold duration required to recognize the long press.
+    public prop Duration TimeSpan { get -> TimeSpan.FromSeconds(DurationSeconds) }
+
+    /// Creates a hold recognizer with eight logical units of movement slop and a 500ms default duration.
+    /// @param changed Callback invoked as the press transitions phases.
+    public convenience init(changed Action[PressGestureEvent]) {
+        init(changed, TimeSpan.FromMilliseconds(500.0))
     }
 
-    /// Creates a hold recognizer with eight logical units of movement slop and a TimeSpan duration.
+    /// Creates a hold recognizer with eight logical units of movement slop and an explicit duration.
+    /// @param changed Callback invoked as the press transitions phases.
+    /// @param duration The positive hold duration.
     public init(changed Action[PressGestureEvent], duration TimeSpan) {
         if changed == nil { throw ArgumentNullException("changed") }
         let seconds = duration.TotalSeconds
@@ -229,7 +229,7 @@ public class LongPressGesture : GestureRecognizer {
             throw ArgumentOutOfRangeException("duration")
         }
         Changed = changed
-        Duration = seconds
+        DurationSeconds = seconds
     }
 
     internal override func CreateSession() GestureSession -> LongPressSession(this)
@@ -402,7 +402,7 @@ internal class LongPressSession : GestureSession {
         if active { return GestureDecision.Accept }
         if input.Kind == GestureInputKind.Down {
             origin = pointer.WindowPosition
-            deadline = input.TimeSeconds + owner.Duration
+            deadline = input.TimeSeconds + owner.DurationSeconds
         }
         let dx = pointer.WindowPosition.X - origin.X
         let dy = pointer.WindowPosition.Y - origin.Y

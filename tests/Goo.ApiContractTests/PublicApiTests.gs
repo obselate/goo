@@ -73,6 +73,73 @@ open class PublicApiTests {
     }
 
     @Fact
+    func PublicMethodsHaveNoOutOrRefParameters() {
+        let violations = List[string]()
+        for type in ApiTypes() {
+            let flags = !type.IsSealed && !type.IsValueType ? PublicDeclared | ProtectedDeclared : PublicDeclared
+            for ctor in type.GetConstructors(flags).Where((m ConstructorInfo) -> m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly) {
+                for p in ctor.GetParameters() {
+                    if p.ParameterType.IsByRef {
+                        violations.Add("${type.FullName}.ctor(${p.Name})")
+                    }
+                }
+            }
+            for method in type.GetMethods(flags).Where((m MethodInfo) -> (m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly) && m.Name != "Deconstruct") {
+                if type.FullName == "Goo.NativeFileDrag" && method.Name == "TryCreate" { continue }
+                for p in method.GetParameters() {
+                    if p.ParameterType.IsByRef {
+                        violations.Add("${type.FullName}.${method.Name}(${p.Name})")
+                    }
+                }
+            }
+            for prop in type.GetProperties(flags) {
+                for p in prop.GetIndexParameters() {
+                    if p.ParameterType.IsByRef {
+                        violations.Add("${type.FullName}.${prop.Name}[${p.Name}]")
+                    }
+                }
+            }
+        }
+        Assert.Empty(violations)
+        Assert.True(typeof(ISpanParsable[Color]).IsAssignableFrom(typeof(Color)))
+        Assert.True(typeof(ISpanParsable[Length]).IsAssignableFrom(typeof(Length)))
+        Assert.True(typeof(ISpanParsable[VectorPath]).IsAssignableFrom(typeof(VectorPath)))
+    }
+
+    @Fact
+    func PublicSurfaceUsesTimeSpanInsteadOfRawMillisecondsOrSeconds() {
+        let violations = List[string]()
+        let hasRawUnit = (name string) -> name.EndsWith("Ms", StringComparison.Ordinal) || name.EndsWith("Seconds", StringComparison.Ordinal)
+        for type in ApiTypes() {
+            let flags = !type.IsSealed && !type.IsValueType ? PublicDeclared | ProtectedDeclared : PublicDeclared
+            for prop in type.GetProperties(flags).Where((p PropertyInfo) -> p.GetAccessors(true).Any((m MethodInfo) -> m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly)) {
+                if hasRawUnit(prop.Name) {
+                    violations.Add("${type.FullName}.${prop.Name}")
+                }
+            }
+            for ctor in type.GetConstructors(flags).Where((m ConstructorInfo) -> m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly) {
+                for p in ctor.GetParameters() {
+                    if let name = p.Name && hasRawUnit(name) {
+                        violations.Add("${type.FullName}.ctor($name)")
+                    }
+                }
+            }
+            for method in type.GetMethods(flags).Where((m MethodInfo) -> m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly) {
+                if hasRawUnit(method.Name) {
+                    violations.Add("${type.FullName}.${method.Name}")
+                }
+                for p in method.GetParameters() {
+                    if type.FullName == "Goo.Application" && method.Name == "AcquireSingleInstance" && p.Name == "timeoutMs" { continue }
+                    if let name = p.Name && hasRawUnit(name) {
+                        violations.Add("${type.FullName}.${method.Name}($name)")
+                    }
+                }
+            }
+        }
+        Assert.Empty(violations)
+    }
+
+    @Fact
     func PublicDeconstructsMatchPublicProperties() {
         for forbidden in []Type{
             typeof(ElementMetrics),

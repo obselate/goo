@@ -103,7 +103,7 @@ class NonScalingDashTransitionCell : Cell {
             dashes: Expanded ? []float64{12, 15} : []float64{4, 8}
         ),
         BoxShadow: BoxShadow{Color: Color.Rgb(255, 0, 0), OffsetY: 16},
-        TransitionMs: 1000, TransitionEasing: Easing.Linear,
+        TransitionDuration: TimeSpan.FromMilliseconds(1000), TransitionEasing: Easing.Linear,
         TransitionProperties: []TransitionProperty{TransitionProperty.DashIntervals},
     }
 }
@@ -170,12 +170,9 @@ func RunNonScalingStrokeSmoke() {
 
 func VerifyNonScalingStrokePixels() {
     let root = NonScalingStrokeCell()
-    let creation = OffscreenRenderSession.Create()
-    Require(
-        creation.Status == OffscreenRenderStatus.Success && creation.Session != nil,
-        "Stroke offscreen session creation failed"
-    )
-    using let session = creation.Session!!
+    let createdSession = OffscreenRenderSession.Create()
+    Require(createdSession != nil, "Stroke offscreen session creation failed")
+    using let session = createdSession!!
     let poses = []Transform{
         Transform{TranslateX: 20, TranslateY: 20, Scale: 0.5},
         Transform{TranslateX: 20, TranslateY: 20},
@@ -237,9 +234,8 @@ func VerifyNonScalingStrokePixels() {
         }
         Require(pending.IsCompleted, "Fitted stroke readback timed out")
         let result = pending.GetAwaiter().GetResult()
-        Require(result.Status == OffscreenRenderStatus.Success && result.Capture != nil,
-            "Fitted stroke readback failed")
-        let frame = result.Capture!!
+        Require(result != nil, "Fitted stroke readback failed")
+        let frame = result!!
         Require(frame.Pixels[(44 * 100 + 50) * 4] == (effect == VectorEffect.None ? 255 : 0),
             "Default stroke width must scale from view-box units, unlike NonScalingStroke")
         Require(frame.Pixels[(50 * 100 + 50) * 4] == 255, "Fitted stroke center must remain painted")
@@ -277,11 +273,8 @@ func RenderNonScalingStrokePair(
     }
     Require(pending.IsCompleted, "Offscreen stroke did not complete: " + context)
     let result = pending.GetAwaiter().GetResult()
-    Require(
-        result.Status == OffscreenRenderStatus.Success && result.Capture != nil,
-        "Offscreen stroke failed: " + context + " " + result.Status.ToString() + " " + result.Error
-    )
-    CompareNonScalingStrokePixels(result.Capture!!, context)
+    Require(result != nil, "Offscreen stroke failed: " + context)
+    CompareNonScalingStrokePixels(result!!, context)
 }
 
 func NonScalingStrokeHostMatrix(pose Transform, stretch bool) Affine2D {

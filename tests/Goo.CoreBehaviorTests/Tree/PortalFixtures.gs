@@ -1034,11 +1034,11 @@ public class PortalFixtures {
                 if !cell.Trigger.Focus() {
                     return false
                 }
-                let registration = cell.Outer.BeginFocusScope()
+                let registration = cell.Outer.FocusScope()
                 window.UpdateTree()
                 var child FocusScope?
                 if nested {
-                    child = cell.Inner.BeginFocusScope()
+                    child = cell.Inner.FocusScope()
                     window.UpdateTree()
                 }
                 if cell.Trigger.AttachedNode()?.Focused != false {

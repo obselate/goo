@@ -13,7 +13,7 @@ public class InputFixtures {
     private func check_NonmodalFocusScopePreservesExplicitOutsideFocusAcrossTreeRefresh() bool {
         let cell = NonmodalOutsideFocusCell{}
         let driver = InputFixtureDriver(cell, 360, 200)
-        using let focusScope = cell.ScopeRoot.BeginFocusScope(FocusScopeOptions{Modal: false})
+        using let focusScope = cell.ScopeRoot.FocusScope(FocusScopeOptions{Modal: false})
         driver.Update()
         if driver.Input.FocusedNode() != cell.InsideButton.AttachedNodeFor(driver.Window) {
             return false
@@ -36,7 +36,7 @@ public class InputFixtures {
         if !cell.Outside.Focus() || driver.Input.FocusedNode() != cell.Outside.AttachedNodeFor(driver.Window) {
             return false
         }
-        using let modalScope = cell.ModalRoot.BeginFocusScope(FocusScopeOptions{Modal: true})
+        using let modalScope = cell.ModalRoot.FocusScope(FocusScopeOptions{Modal: true})
         driver.Update()
         return driver.Input.FocusedNode() == cell.ModalButton.AttachedNodeFor(driver.Window)
     }
@@ -76,7 +76,7 @@ public class InputFixtures {
         if previewCalls != 10 || cell.Builds != builds {
             return false
         }
-        using let focusScope = cell.ScopeHandle.BeginFocusScope(FocusScopeOptions{Modal: true})
+        using let focusScope = cell.ScopeHandle.FocusScope(FocusScopeOptions{Modal: true})
         for i in 0 ... 10 {
             driver.Input.QueuePointerPress(75.0F, 25.0F)
             driver.Input.QueuePointerRelease(75.0F, 25.0F)
@@ -2046,7 +2046,7 @@ public class InputFixtures {
             }
             scopedDriver.FocusLost()
             scopedDriver.Update()
-            using let activeScope = scopedCell.ScopeHandle.BeginFocusScope(FocusScopeOptions{Modal: true})
+            using let activeScope = scopedCell.ScopeHandle.FocusScope(FocusScopeOptions{Modal: true})
             scopedDriver.Input.FocusGained()
             scopedDriver.Update()
             return scopedDriver.Input.FocusedNode()?.Key == "scoped"
@@ -3104,7 +3104,7 @@ public class InputFixtures {
         guard let modalRoot = modalWindow.Tree, let modalScroller = modalCell.ScopeHandle.AttachedNode() else {
             return false
         }
-        using let modalRegistration = modalCell.ScopeHandle.BeginFocusScope(FocusScopeOptions{Modal: true})
+        using let modalRegistration = modalCell.ScopeHandle.FocusScope(FocusScopeOptions{Modal: true})
         modalCell.DisableScopeOnWheel = true
         modalWindow.InputForTest.QueuePointerWheel(50.0F, 50.0F, 0.0F, -1.0F)
         modalWindow.InputForTest.QueuePointerWheel(50.0F, 50.0F, 0.0F, -1.0F)

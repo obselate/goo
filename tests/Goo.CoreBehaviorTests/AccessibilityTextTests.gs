@@ -251,7 +251,7 @@ class AccessibilityTextTests {
     func EditorGeometrySurvivesLayoutSizeTransition() {
         using let controller = TextEditorController(TextDocument("hello"))
         using let adapter = NativeAccessibilityAdapter()
-        let transition = LayoutTransition(1000.0, Easing.Linear)
+        let transition = LayoutTransition(TimeSpan.FromMilliseconds(1000.0), Easing.Linear)
         var expanded = false
         let cell = SizedRootFixture(
             () -> Container{

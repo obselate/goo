@@ -487,8 +487,8 @@ internal partial class Reconciler {
         focusChanged = !sameStyleEntries(n.FocusStyle, focus)
         disabledStyleChanged = !sameStyleEntries(n.DisabledStyle, disabled)
       }
-      transitionChanged = n.TransitionMs != b.TransitionMs
-        || n.TransitionDelayMs != b.TransitionDelayMs
+      transitionChanged = n.TransitionMs != (b.TransitionDuration?.TotalMilliseconds ?? 0.0)
+        || n.TransitionDelayMs != (b.TransitionDelay?.TotalMilliseconds ?? 0.0)
         || n.TransitionEasing != b.TransitionEasing
         || !sameTransitionSelection(n.TransitionSelection, b.TransitionSelection)
     } else if !sameTransitionSelection(n.TransitionSelection, allTransitionSelection()) {
@@ -509,8 +509,8 @@ internal partial class Reconciler {
       if focusChanged { n.FocusStyle = focus }
       if disabledStyleChanged { n.DisabledStyle = disabled }
       if transitionChanged {
-        n.TransitionMs = b.TransitionMs ?? 0.0
-        n.TransitionDelayMs = b.TransitionDelayMs ?? 0.0
+        n.TransitionMs = b.TransitionDuration?.TotalMilliseconds ?? 0.0
+        n.TransitionDelayMs = b.TransitionDelay?.TotalMilliseconds ?? 0.0
         n.TransitionEasing = b.TransitionEasing ?? Easing.Linear
         n.TransitionSelection = b.TransitionSelection
       }

@@ -43,12 +43,11 @@ class OffscreenSmokeActivity : GooActivity {
             return
         }
         started = true
-        let result = GooView.Window.CreateOffscreenSession()
-        if result.Status != OffscreenRenderStatus.Success || result.Session == nil {
-            throw InvalidOperationException("session creation: " + result.Status.ToString())
+        guard let created = GooView.Window.CreateOffscreenSession() else {
+            throw InvalidOperationException("session creation failed")
         }
         Source = this
-        Session = result.Session
+        Session = created
         StartActivity(Intent(this, typeof(OffscreenPageActivity)))
     }
 
@@ -140,12 +139,9 @@ class OffscreenPageActivity : Android.App.Activity {
                 return
             }
             Require(task.IsCompleted, "detached page render did not complete")
-            let rendered = await task
-            Require(
-                rendered.Status == OffscreenRenderStatus.Success && rendered.Capture != nil,
-                "detached render: " + rendered.Status.ToString()
-            )
-            let image = rendered.Capture!!
+            guard let image = await task else {
+                throw InvalidOperationException("detached render failed")
+            }
             let pixel = 330 * int32(image.RowBytes) + 450 * 4
             Require(
                 image.Width == uint32(480) && image.Height == uint32(360) && image.Pixels[pixel + 1] > uint8(140),

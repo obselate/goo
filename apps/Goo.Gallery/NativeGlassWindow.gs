@@ -1,6 +1,7 @@
 package GooGallery
 
 import Goo
+import System
 
 class NativeGlassCell : Cell {
     internal var Window Window?
@@ -107,8 +108,7 @@ class NativeGlassWindow {
             window.Open()
             root.Refresh()
             var available = window.BackdropAvailable
-            window.Every(
-                1000.0,
+            window.Every(TimeSpan.FromMilliseconds(1000.0),
                 () -> {
                     if available != window.BackdropAvailable {
                         available = window.BackdropAvailable

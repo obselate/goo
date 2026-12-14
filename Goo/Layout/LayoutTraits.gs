@@ -33,16 +33,20 @@ public class LayoutKey[T any] {
   }
 
   /// Reads this trait from child, or returns Default when absent.
+  /// @param child The child blob to inspect.
+  /// @returns The attached value or Default when absent.
   public func Get(child Blob) T {
     if Object.ReferenceEquals(child, nil) { throw ArgumentNullException("child") }
     LayoutTraits.TryGetBlob[T](child, this, out var value)
     return value
   }
 
-  /// Attempts to read this trait from child, returning false if not declared.
-  public func TryGet(child Blob, out value T) bool {
+  /// Reports whether this trait is explicitly declared on child.
+  /// @param child The child blob to inspect.
+  /// @returns True when child declares this trait.
+  public func Has(child Blob) bool {
     if Object.ReferenceEquals(child, nil) { throw ArgumentNullException("child") }
-    return LayoutTraits.TryGetBlob[T](child, this, out value)
+    return LayoutTraits.TryGetBlob[T](child, this, out _)
   }
 
   /// Removes this trait from child.

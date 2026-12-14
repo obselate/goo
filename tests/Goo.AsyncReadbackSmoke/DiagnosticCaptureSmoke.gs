@@ -256,13 +256,13 @@ internal class DiagnosticCaptureFixture {
         Require(!pending.IsCompleted
           && target.ReadbackRequestCount == 1uL && !window.QueueWorkPending,
           "Idle capture did not start readback without a native present")
-        let _ = pending.ContinueWith((task Task[OffscreenRenderResult]) -> {
+        let _ = pending.ContinueWith(_ -> {
           window.Post(() -> {
-            let result = task.GetAwaiter().GetResult()
+            let result = pending.GetAwaiter().GetResult()
             Require(!completed && Environment.CurrentManagedThreadId == uiThread
-              && result.Status == OffscreenRenderStatus.Success && result.Capture != nil,
+              && result != nil,
               "Capture notification did not run once on the UI thread")
-            let capture = result.Capture!!
+            let capture = result!!
             Require(capture.Width == idleMetrics.FramebufferWidth
               && capture.Height == idleMetrics.FramebufferHeight
               && capture.Pixels.Length == capture.RowBytes * capture.Height,
@@ -271,7 +271,7 @@ internal class DiagnosticCaptureFixture {
             window.RequestClose()
           })
         })
-        window.After(10000.0, () -> {
+        window.After(TimeSpan.FromMilliseconds(10000.0), () -> {
           throw TimeoutException("Idle capture did not notify the UI thread")
         })
         Application.Run(window)

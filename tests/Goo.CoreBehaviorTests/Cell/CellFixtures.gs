@@ -1127,9 +1127,9 @@ internal class LifecycleFixtureCell : Cell, IDisposable {
 
     internal func Enqueue(action Action) bool -> Post(action)
 
-    internal func Delay(milliseconds float64, action Action) WindowTimer -> After(milliseconds, action)
+    internal func Delay(milliseconds float64, action Action) WindowTimer -> After(TimeSpan.FromMilliseconds(milliseconds), action)
 
-    internal func Repeat(milliseconds float64, action Action) WindowTimer -> Every(milliseconds, action)
+    internal func Repeat(milliseconds float64, action Action) WindowTimer -> Every(TimeSpan.FromMilliseconds(milliseconds), action)
 
     internal func RecordCall() {
         Calls++
@@ -1183,7 +1183,7 @@ internal class SchedulingPhaseFixtureCell : Cell[int32] {
             Scheduled++
         }
         if After(
-            0.0,
+            TimeSpan.Zero,
             () -> {
                 Calls++
             }
@@ -1191,7 +1191,7 @@ internal class SchedulingPhaseFixtureCell : Cell[int32] {
             Scheduled++
         }
         using let timer = Every(
-            1.0,
+            TimeSpan.FromMilliseconds(1.0),
             () -> {
                 Calls++
             }
@@ -1217,12 +1217,12 @@ internal class SchedulingPhaseFixtureCell : Cell[int32] {
             Rejected++
         }
         try {
-            After(0.0, () -> { })
+            After(TimeSpan.Zero, () -> { })
         } catch (_ InvalidOperationException) {
             Rejected++
         }
         try {
-            Every(1.0, () -> { })
+            Every(TimeSpan.FromMilliseconds(1.0), () -> { })
         } catch (_ InvalidOperationException) {
             Rejected++
         }
@@ -1321,7 +1321,7 @@ internal func CellSchedulingForTest(window Window) bool {
         if scopeRejections != 3 {
             return false
         }
-        for value in[]float64{Double.NaN, Double.PositiveInfinity, -1.0} {
+        for value in[]TimeSpan{TimeSpan.FromMilliseconds(-1.0), TimeSpan.MinValue} {
             var rejected int32
             try {
                 window.After(value, () -> { })
@@ -1338,7 +1338,7 @@ internal func CellSchedulingForTest(window Window) bool {
             }
         }
         try {
-            window.Every(0.0, () -> { })
+            window.Every(TimeSpan.Zero, () -> { })
             return false
         } catch (_ ArgumentOutOfRangeException) { }
         let once = cell.Delay(
@@ -1395,7 +1395,7 @@ internal func CellSchedulingForTest(window Window) bool {
         }
         window.Close()
         window.drainPostedActions()
-        return !pending.IsActive && cell.Calls == 2 && !window.After(0.0, () -> { }).IsActive
+        return !pending.IsActive && cell.Calls == 2 && !window.After(TimeSpan.Zero, () -> { }).IsActive
     } finally {
         window.Close()
     }

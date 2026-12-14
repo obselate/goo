@@ -6,30 +6,6 @@ import System.Globalization
 import System.Linq
 import System.Text
 
-/// Reports rich clipboard parsing, publication or editing.
-public enum RichTextStatus {
-    /// The supported rich content was transferred.
-    Success,
-    /// Plain text was transferred without formatting.
-    PlainText,
-    /// The host cannot provide the requested transfer.
-    Unsupported,
-    /// The content uses document features outside the supported inline subset.
-    UnsupportedContent,
-    /// The selection or clipboard has no text.
-    Empty,
-    /// The encoded content, decoded text or style count exceeds its limit.
-    TooLarge,
-    /// The editor does not allow this edit.
-    ReadOnly,
-    /// The command was cancelled.
-    Cancelled,
-    /// The document, selection or formatting changed before completion.
-    Stale,
-    /// The content is malformed or a native operation failed.
-    Failed
-}
-
 /// Owns source text and persistent, fragment-relative UTF-16 style spans.
 public class RichTextFragment {
     /// Creates an owned fragment. Every range must end on a UTF-16 boundary.
@@ -83,12 +59,6 @@ public class RichTextFragment {
         /// Gets an immutable empty rich text fragment.
         public prop Empty RichTextFragment { get -> emptyFragment }
     }
-}
-
-/// Contains Status, Fragment and bounded Error detail.
-public data struct RichTextResult(Status RichTextStatus, Fragment RichTextFragment, Error string = "") {
-    /// Gets whether the rich text transfer succeeded (rich or plain text).
-    public prop IsSuccess bool { get -> Status == RichTextStatus.Success || Status == RichTextStatus.PlainText }
 }
 
 internal shared class RichInput {

@@ -40,27 +40,30 @@ internal unsafe partial class SdlHost {
 
   private func Dispatch(nativeEvent SDLEvent) {
     using let callbackScope = CallbackScope(CallbackContext)
-    pendingEvents = true
     let eventType = SDLEventType(nativeEvent.Type)
     if eventType == SDLEventType.SystemThemeChanged || eventType == SDLEventType.LocaleChanged {
       if eventType == SDLEventType.LocaleChanged { preferredLocalesRead = false }
-      RefreshPreferences(true)
+      if RefreshPreferences(true) { pendingEvents = true }
       return
     }
     if eventType == SDLEventType.Quit || eventType == SDLEventType.Terminating {
+      pendingEvents = true
       RequestClose(eventType == SDLEventType.Terminating ? WindowCloseReason.Terminating : WindowCloseReason.WindowRequest)
       return
     }
     if eventType >= SDLEventType.DisplayFirst && eventType <= SDLEventType.DisplayLast {
+      pendingEvents = true
       RefreshDisplayPacingForDisplay(nativeEvent.Display.DisplayID)
       return
     }
     if eventType >= SDLEventType.WindowFirst && eventType <= SDLEventType.WindowLast {
       if nativeEvent.Window.WindowID == windowId {
+        pendingEvents = true
         DispatchWindow(eventType, nativeEvent.Window)
       }
       return
     }
+    pendingEvents = true
 
     if eventType >= SDLEventType.DropFile && eventType <= SDLEventType.DropPosition {
       if nativeEvent.Drop.WindowID == windowId && !IsClosing {

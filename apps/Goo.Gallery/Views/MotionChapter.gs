@@ -513,7 +513,7 @@ class MotionChapterCell : Cell[MotionChapter] {
         BorderRadius: 4,
         Cursor: Cursor.Pointer,
         Focusable: true,
-        TransitionMs: 100.0,
+        TransitionDuration: TimeSpan.FromMilliseconds(100.0),
         HoverStyle: Style{
             BackgroundColor: if isAct {
                 GalleryTheme.Accent
@@ -607,7 +607,7 @@ class MotionChapterCell : Cell[MotionChapter] {
             JustifyContent: JustifyContent.Center,
             Cursor: Cursor.Pointer,
             Focusable: true,
-            TransitionMs: 120.0,
+            TransitionDuration: TimeSpan.FromMilliseconds(120.0),
             TransitionProperties: []TransitionProperty{
                 TransitionProperty.Transform,
                 TransitionProperty.BorderColor,
@@ -988,7 +988,7 @@ class MotionChapterCell : Cell[MotionChapter] {
             JustifyContent: JustifyContent.Center,
             Cursor: Cursor.Pointer,
             Focusable: true,
-            TransitionMs: 80.0,
+            TransitionDuration: TimeSpan.FromMilliseconds(80.0),
             HoverStyle: Style{BackgroundColor: GalleryTheme.AccentStrong},
             OnClick: () -> triggerImpulse(),
             Text{
@@ -1324,7 +1324,7 @@ class MotionChapterCell : Cell[MotionChapter] {
             },
             Cursor: Cursor.Pointer,
             Focusable: true,
-            TransitionMs: 120.0,
+            TransitionDuration: TimeSpan.FromMilliseconds(120.0),
             HoverStyle: Style{
                 BackgroundColor: if isSel {
                     GalleryTheme.Accent
@@ -1427,7 +1427,7 @@ class MotionChapterCell : Cell[MotionChapter] {
         BackgroundColor: Color.Transparent,
         BorderRadius: 3,
         Padding: 4,
-        TransitionMs: 100.0,
+        TransitionDuration: TimeSpan.FromMilliseconds(100.0),
         HoverStyle: Style{BackgroundColor: Color.Rgb(31, 31, 35)},
         FocusStyle: Style{OutlineWidth: 1, OutlineColor: GalleryTheme.AccentStrong},
         OnClick: onToggle,
@@ -1489,7 +1489,7 @@ class MotionChapterCell : Cell[MotionChapter] {
         } else {
             Color.Transparent
         },
-        TransitionMs: 100.0,
+        TransitionDuration: TimeSpan.FromMilliseconds(100.0),
         HoverStyle: Style{
             BackgroundColor: if isSelected {
                 GalleryTheme.AccentMuted
@@ -1536,7 +1536,7 @@ class MotionChapterCell : Cell[MotionChapter] {
         Focusable: true,
         AlignItems: AlignItems.Center,
         JustifyContent: JustifyContent.Center,
-        TransitionMs: 100.0,
+        TransitionDuration: TimeSpan.FromMilliseconds(100.0),
         HoverStyle: Style{BackgroundColor: Color.Rgb(36, 36, 42), BorderColor: GalleryTheme.BorderStrong},
         FocusStyle: Style{OutlineWidth: 1, OutlineColor: GalleryTheme.AccentStrong},
         OnClick: onClick,
@@ -1582,7 +1582,7 @@ class MotionChapterCell : Cell[MotionChapter] {
                 BorderWidth: 1,
                 BorderColor: GalleryTheme.BorderStrong,
                 SelectionColor: GalleryTheme.Accent,
-                TransitionMs: 100.0,
+                TransitionDuration: TimeSpan.FromMilliseconds(100.0),
                 FocusStyle: Style{BorderColor: GalleryTheme.AccentStrong},
                 OnChange: onType,
             },
@@ -1600,7 +1600,7 @@ class MotionChapterCell : Cell[MotionChapter] {
                         Focusable: true,
                         AlignItems: AlignItems.Center,
                         JustifyContent: JustifyContent.Center,
-                        TransitionMs: 100.0,
+                        TransitionDuration: TimeSpan.FromMilliseconds(100.0),
                         HoverStyle: Style{BackgroundColor: Color.Rgb(36, 36, 42)},
                         FocusStyle: Style{OutlineWidth: 1, OutlineColor: GalleryTheme.AccentStrong},
                         OnClick: onClear,
@@ -1642,7 +1642,7 @@ class MotionChapterCell : Cell[MotionChapter] {
                 Focusable: true,
                 AlignItems: AlignItems.Center,
                 JustifyContent: JustifyContent.Center,
-                TransitionMs: 100.0,
+                TransitionDuration: TimeSpan.FromMilliseconds(100.0),
                 HoverStyle: Style{BackgroundColor: Color.Rgb(36, 36, 42)},
                 FocusStyle: Style{OutlineWidth: 1, OutlineColor: GalleryTheme.AccentStrong},
                 OnClick: onDec,
@@ -1665,7 +1665,7 @@ class MotionChapterCell : Cell[MotionChapter] {
                 Focusable: true,
                 AlignItems: AlignItems.Center,
                 JustifyContent: JustifyContent.Center,
-                TransitionMs: 100.0,
+                TransitionDuration: TimeSpan.FromMilliseconds(100.0),
                 HoverStyle: Style{BackgroundColor: Color.Rgb(36, 36, 42)},
                 FocusStyle: Style{OutlineWidth: 1, OutlineColor: GalleryTheme.AccentStrong},
                 OnClick: onInc,
@@ -1800,7 +1800,7 @@ class MotionChapterCell : Cell[MotionChapter] {
                 Focusable: true,
                 AlignItems: AlignItems.Center,
                 JustifyContent: JustifyContent.Center,
-                TransitionMs: 100.0,
+                TransitionDuration: TimeSpan.FromMilliseconds(100.0),
                 HoverStyle: Style{BackgroundColor: Color.Rgb(40, 42, 54), BorderColor: GalleryTheme.AccentStrong},
                 FocusStyle: Style{OutlineWidth: 1, OutlineColor: GalleryTheme.AccentStrong},
                 OnClick: onStep,
@@ -1863,7 +1863,7 @@ class MotionChapterCell : Cell[MotionChapter] {
             Focusable: true,
             AlignItems: AlignItems.Center,
             JustifyContent: JustifyContent.Center,
-            TransitionMs: 100.0,
+            TransitionDuration: TimeSpan.FromMilliseconds(100.0),
             HoverStyle: Style{
                 BackgroundColor: if isFollowing {
                     Color.Rgb(36, 36, 42)
@@ -1919,7 +1919,7 @@ class MotionChapterCell : Cell[MotionChapter] {
                     BackgroundColor: Color.Transparent,
                     Cursor: Cursor.Pointer,
                     Focusable: true,
-                    TransitionMs: 100.0,
+                    TransitionDuration: TimeSpan.FromMilliseconds(100.0),
                     HoverStyle: Style{BackgroundColor: Color.Rgb(31, 31, 35)},
                     FocusStyle: Style{OutlineWidth: 1, OutlineColor: GalleryTheme.AccentStrong},
                     OnClick: onDismiss,
@@ -1952,7 +1952,7 @@ class MotionChapterCell : Cell[MotionChapter] {
                 Focusable: true,
                 AlignItems: AlignItems.Center,
                 JustifyContent: JustifyContent.Center,
-                TransitionMs: 100.0,
+                TransitionDuration: TimeSpan.FromMilliseconds(100.0),
                 HoverStyle: Style{BackgroundColor: Color.Rgb(36, 36, 42)},
                 FocusStyle: Style{OutlineWidth: 1, OutlineColor: GalleryTheme.AccentStrong},
                 OnClick: onDismiss,
@@ -1975,7 +1975,7 @@ class MotionChapterCell : Cell[MotionChapter] {
             FlexDirection: FlexDirection.Row,
             AlignItems: AlignItems.Center,
             JustifyContent: JustifyContent.SpaceBetween,
-            TransitionMs: 100.0,
+            TransitionDuration: TimeSpan.FromMilliseconds(100.0),
             HoverStyle: Style{BackgroundColor: Color.Rgb(31, 31, 35)},
             FocusStyle: Style{OutlineWidth: 1, OutlineColor: GalleryTheme.AccentStrong},
             OnClick: onToggle,
@@ -2048,7 +2048,7 @@ class MotionChapterCell : Cell[MotionChapter] {
         Focusable: true,
         AlignItems: AlignItems.Center,
         JustifyContent: JustifyContent.Center,
-        TransitionMs: 100.0,
+        TransitionDuration: TimeSpan.FromMilliseconds(100.0),
         HoverStyle: Style{
             BackgroundColor: if isSel {
                 GalleryTheme.Accent
@@ -2099,7 +2099,7 @@ class MotionChapterCell : Cell[MotionChapter] {
         Focusable: true,
         AlignItems: AlignItems.Center,
         JustifyContent: JustifyContent.Center,
-        TransitionMs: 100.0,
+        TransitionDuration: TimeSpan.FromMilliseconds(100.0),
         HoverStyle: Style{BackgroundColor: GalleryTheme.AccentMuted, BorderColor: GalleryTheme.AccentStrong},
         FocusStyle: Style{OutlineWidth: 1, OutlineColor: GalleryTheme.AccentStrong},
         OnClick: onClick,
@@ -2117,7 +2117,7 @@ class MotionChapterCell : Cell[MotionChapter] {
         Focusable: true,
         AlignItems: AlignItems.Center,
         JustifyContent: JustifyContent.Center,
-        TransitionMs: 100.0,
+        TransitionDuration: TimeSpan.FromMilliseconds(100.0),
         HoverStyle: Style{BackgroundColor: Color.Rgba(97, 26, 26, 166)},
         FocusStyle: Style{OutlineWidth: 1, OutlineColor: Color.Rgb(248, 113, 113)},
         OnClick: onClick,
@@ -2132,8 +2132,8 @@ class MotionChapterCell : Cell[MotionChapter] {
             HitThickness: 18,
             Inset: 4,
             MinThumbLength: 28,
-            HideDelayMs: 1000,
-            FadeMs: 250,
+            HideDelay: TimeSpan.FromMilliseconds(1000),
+            FadeDuration: TimeSpan.FromMilliseconds(250),
             ReserveSpace: true,
             Radius: 4,
             TrackColor: Color.Rgba(26, 31, 51, 242),

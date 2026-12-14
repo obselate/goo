@@ -122,7 +122,7 @@ func NextFramesAsync(window Window, count int32) Task {
         closed.Dispose()
         completion.TrySetCanceled()
     })
-    timer = window.Every(16.0, () -> {
+    timer = window.Every(TimeSpan.FromMilliseconds(16.0), () -> {
         remaining--
         if remaining <= 0 {
             timer?.Dispose()
@@ -346,7 +346,7 @@ async func MeasureRunAsync(window Window, samples[]float64, spot string) Task[in
     let clock = Stopwatch.StartNew()
     var index int32 = 0
     var timer IDisposable? = nil
-    timer = window.Every(1.0, () -> {
+    timer = window.Every(TimeSpan.FromMilliseconds(1.0), () -> {
         samples[index] = float64(clock.ElapsedTicks) * 1000.0 / float64(Stopwatch.Frequency)
         clock.Restart()
         index = index + 1

@@ -196,14 +196,14 @@ public class TextInputPrimitivesFixtures {
             using let controller = TextEditorController(document)
             for i in 0 ... 1005 {
                 if grouped {
-                    document.BeginUndoGroup()
-                    document.BeginUndoGroup()
-                    document.Apply(TextChange(TextRange(0, document.Length), "pending"))
-                    document.EndUndoGroup()
-                }
-                document.Apply(TextChange(TextRange(0, document.Length), i.ToString()))
-                if grouped {
-                    document.EndUndoGroup()
+                    using let outer = document.UndoGroup()
+                    {
+                        using let inner = document.UndoGroup()
+                        document.Apply(TextChange(TextRange(0, document.Length), "pending"))
+                    }
+                    document.Apply(TextChange(TextRange(0, document.Length), i.ToString()))
+                } else {
+                    document.Apply(TextChange(TextRange(0, document.Length), i.ToString()))
                 }
             }
             controller.Execute(TextCommand{Kind: TextCommandKind.MoveDocumentEnd})

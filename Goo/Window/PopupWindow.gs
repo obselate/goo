@@ -10,22 +10,6 @@ public enum PopupKind {
   Tooltip
 }
 
-/// Reports native popup creation without substituting an ordinary window.
-public enum PopupStatus {
-  /// Native creation and mapping were accepted, subject to compositor policy.
-  Opened;
-  /// The owner is closed or closing.
-  Closed;
-  /// The host does not provide the requested native popup operation.
-  Unsupported;
-  /// A Wayland menu requires an originating native input event.
-  RequiresUserAction;
-  /// Native creation or presentation initialization failed.
-  Failed;
-  /// The owner already has a popup or modal operation.
-  Busy
-}
-
 /// Identifies why a complete native popup chain was dismissed.
 public enum PopupDismissReason {
   /// The application requested dismissal.
@@ -42,26 +26,6 @@ public enum PopupDismissReason {
   OwnerClosed;
   /// The compositor dismissed the popup without a more specific reason.
   PlatformDismissed
-}
-
-/// Contains a native popup creation outcome and owned failure detail.
-public data struct PopupResult {
-  private let status PopupStatus
-  private let error string?
-
-  /// Gets the native creation outcome.
-  public prop Status PopupStatus { get -> status }
-
-  /// Reports whether the popup opened.
-  public prop IsSuccess bool { get -> status == PopupStatus.Opened }
-
-  /// Gets native failure detail, or an empty string.
-  public prop Error string { get -> error ?? "" }
-
-  internal init(status PopupStatus, error string = "") {
-    this.status = status
-    this.error = error ?? ""
-  }
 }
 
 /// Hosts one new Goo root in a transient native surface outside its owner's bounds.
@@ -137,16 +101,14 @@ public partial class PopupWindow : IDisposable {
   /// @param size Positive content size in layout units. Nil measures the root once.
   /// @param maximum Positive measurement limits in layout units. The display work area also bounds measurement.
   /// @param placement Preferred side and alignment before native display constraints.
-  /// @returns An explicit native creation result, never a top-level-window fallback.
+  /// @returns True when native creation and mapping were accepted, never a top-level-window fallback.
   public func Open(anchor ElementRect, size LayoutSize? = nil, maximum LayoutSize? = nil,
-    placement PortalPlacement = PortalPlacement.BottomStart) PopupResult {
+    placement PortalPlacement = PortalPlacement.BottomStart) bool {
     requireUsable()
     ValidatePlacement(anchor, size, maximum, placement)
     if started { throw InvalidOperationException("Create a new PopupWindow and root for each opening") }
-    if !owner.PopupOwnerOpen { return PopupResult(PopupStatus.Closed) }
-    if !owner.PopupOwnerSupported { return PopupResult(PopupStatus.Unsupported) }
-    if !owner.IsVisible { return PopupResult(PopupStatus.Unsupported) }
-    if owner.IsInputBlocked || owner.HasChildPopup { return PopupResult(PopupStatus.Busy) }
+    if !owner.PopupOwnerOpen || !owner.PopupOwnerSupported || !owner.IsVisible
+      || owner.IsInputBlocked || owner.HasChildPopup { return false }
     NativeTimestamp = PopupInputContext.Timestamp
     closing = false
     reason = PopupDismissReason.Programmatic
@@ -157,11 +119,10 @@ public partial class PopupWindow : IDisposable {
       if let factory = owner.EmbeddedPopupFactory {
         let surface = factory(window, kind, Dismiss)
         embeddedSurface = surface
-        let result = surface.Open(anchor, window.NativeWidth, window.NativeHeight, window.NativePopupPlacement)
-        if result.Status != PopupStatus.Opened {
+        if !surface.Open(anchor, window.NativeWidth, window.NativeHeight, window.NativePopupPlacement) {
           surface.Dispose()
           embeddedSurface = nil
-          return result
+          return false
         }
       } else {
         window.Open()
@@ -169,16 +130,16 @@ public partial class PopupWindow : IDisposable {
       }
       owner.SuspendPopupInput(kind)
       announced = true
-      return PopupResult(PopupStatus.Opened)
-    } catch (error PopupActivationException) {
+      return true
+    } catch (PopupActivationException) {
       window.Close()
-      return PopupResult(PopupStatus.RequiresUserAction, error.Message)
-    } catch (error EntryPointNotFoundException) {
+      return false
+    } catch (EntryPointNotFoundException) {
       window.Close()
-      return PopupResult(PopupStatus.Unsupported, error.Message)
-    } catch (error InvalidOperationException) {
+      return false
+    } catch (InvalidOperationException) {
       window.Close()
-      return PopupResult(PopupStatus.Failed, error.Message)
+      return false
     }
   }
 
@@ -187,13 +148,13 @@ public partial class PopupWindow : IDisposable {
   /// @param size Positive content size in layout units. Nil measures the root once again.
   /// @param maximum Positive measurement limits in layout units. The display work area also bounds measurement.
   /// @param placement Preferred side and alignment before native display constraints.
-  /// @returns Accepted, Closed, Unsupported or Failed from the native operation.
+  /// @returns True when the host accepted the placement update.
   public func UpdatePlacement(anchor ElementRect, size LayoutSize? = nil, maximum LayoutSize? = nil,
-    placement PortalPlacement = PortalPlacement.BottomStart) WindowOperationResult {
+    placement PortalPlacement = PortalPlacement.BottomStart) bool {
     requireUsable()
     ValidatePlacement(anchor, size, maximum, placement)
-    if !IsOpen || closing { return WindowOperationResult.Closed }
-    return window.UpdateNativePopup(anchor, resolveSize(size, maximum), placement, embeddedSurface)
+    if !IsOpen || closing { return false }
+    return window.UpdateNativePopup(anchor, resolveSize(size, maximum), placement, embeddedSurface) == WindowOperationResult.Accepted
   }
 
   /// Requests descendant-first dismissal. GPU retirement can defer native destruction.

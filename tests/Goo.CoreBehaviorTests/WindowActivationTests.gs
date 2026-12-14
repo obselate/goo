@@ -20,17 +20,14 @@ class WindowActivationTests {
                 InitiallyVisible: false,
                 Topmost: true,
             }
-            Assert.Equal(WindowOperationResult.Closed, window.SetTopmost(false))
+            Assert.False(window.SetTopmost(false))
             Assert.True(window.Topmost)
             window.Open()
             try {
                 Assert.False(window.IsVisible)
                 Assert.False(window.IsFocused)
                 let topmostSupported = (window.Capabilities & WindowCapabilities.Topmost) != WindowCapabilities.None
-                Assert.Equal(
-                    topmostSupported ? WindowOperationResult.Accepted : WindowOperationResult.Unsupported,
-                    window.SetTopmost(false)
-                )
+                Assert.Equal(topmostSupported, window.SetTopmost(false))
                 Assert.False(window.Topmost)
                 let _ = window.SetTopmost(true)
                 Assert.True(window.Topmost)
@@ -43,13 +40,13 @@ class WindowActivationTests {
                 }
                 let passive = window.Show(false)
                 if (window.Capabilities & WindowCapabilities.ShowWithoutActivation) != WindowCapabilities.None {
-                    Assert.Equal(WindowOperationResult.Accepted, passive)
+                    Assert.True(passive)
                     Assert.True(window.IsVisible)
                     Assert.False(window.IsFocused)
                 } else {
-                    Assert.Equal(WindowOperationResult.Unsupported, passive)
+                    Assert.False(passive)
                     Assert.False(window.IsVisible)
-                    Assert.Equal(WindowOperationResult.Accepted, window.Show())
+                    Assert.True(window.Show())
                 }
                 WindowReadbackTestFixture.ForceRender(window, 0.0)
                 Assert.True(root.Entry.Focus())
@@ -61,7 +58,7 @@ class WindowActivationTests {
                 for _ in 0 ... 3 {
                     let focused = window.IsFocused
                     let events = notifications
-                    Assert.Equal(WindowOperationResult.Accepted, window.RequestActivation())
+                    Assert.True(window.RequestActivation())
                     Assert.Equal(focused, window.IsFocused)
                     Assert.Equal(events, notifications)
                     let current = window.Focus.Editor!!
@@ -72,21 +69,21 @@ class WindowActivationTests {
                 }
                 window.State = WindowState.Minimized
                 PumpFor(window, Stopwatch.Frequency / 4L)
-                Assert.Equal(WindowOperationResult.Accepted, window.Show())
+                Assert.True(window.Show())
                 PumpFor(window, Stopwatch.Frequency / 2L)
-                Assert.Equal(WindowOperationResult.Accepted, window.Hide())
+                Assert.True(window.Hide())
                 Assert.False(window.IsVisible)
                 Assert.Same(mounted, window.Tree)
                 Assert.True(window.IsOpen)
                 Assert.False(window.IsFocused)
                 if (window.Capabilities & WindowCapabilities.Focusability) != WindowCapabilities.None {
                     window.Focusable = false
-                    Assert.Equal(WindowOperationResult.Unsupported, window.RequestActivation())
-                    Assert.Equal(WindowOperationResult.Accepted, window.Show())
+                    Assert.False(window.RequestActivation())
+                    Assert.True(window.Show())
                     Assert.False(window.IsFocused)
                     window.Focusable = true
                 } else {
-                    Assert.Equal(WindowOperationResult.Accepted, window.Show())
+                    Assert.True(window.Show())
                 }
                 Assert.True(visibility >= 3)
                 VerifyPendingStartup(window)
@@ -103,7 +100,7 @@ class WindowActivationTests {
                     Assert.True(window.IsInputBlocked)
                     let focused = window.IsFocused
                     let events = notifications
-                    Assert.Equal(WindowOperationResult.Accepted, window.Show())
+                    Assert.True(window.Show())
                     Assert.True(window.IsInputBlocked && child.IsVisible)
                     Assert.Equal(focused, window.IsFocused)
                     Assert.Equal(events, notifications)
@@ -113,7 +110,7 @@ class WindowActivationTests {
                 Assert.False(window.IsInputBlocked)
             } finally {
                 CloseWindow(window)
-                Assert.Equal(WindowOperationResult.Closed, window.RequestActivation())
+                Assert.False(window.RequestActivation())
             }
         }
     )

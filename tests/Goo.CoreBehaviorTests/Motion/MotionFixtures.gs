@@ -22,14 +22,14 @@ public class MotionFixtures {
 
     @Fact
     public func TweenInterpolatesExtremeFiniteEndpoints() {
-        let tween = Motion.Tween(1000.0)
+        let tween = Motion.Tween(TimeSpan.FromMilliseconds(1000.0))
         for from in[]float64{Double.MaxValue, -Double.MaxValue} {
             let simulation = tween(from, -from, 0.0)
-            Assert.Equal(from, simulation.Position(0.0))
-            Assert.InRange(simulation.Position(0.25) / from, 0.4999999999999999, 0.5000000000000001)
-            Assert.Equal(0.0, simulation.Position(0.5))
-            Assert.InRange(simulation.Position(0.75) / from, -0.5000000000000001, -0.4999999999999999)
-            Assert.Equal(-from, simulation.Position(1.0))
+            Assert.Equal(from, simulation.Position(TimeSpan.Zero))
+            Assert.InRange(simulation.Position(TimeSpan.FromSeconds(0.25)) / from, 0.4999999999999999, 0.5000000000000001)
+            Assert.Equal(0.0, simulation.Position(TimeSpan.FromSeconds(0.5)))
+            Assert.InRange(simulation.Position(TimeSpan.FromSeconds(0.75)) / from, -0.5000000000000001, -0.4999999999999999)
+            Assert.Equal(-from, simulation.Position(TimeSpan.FromSeconds(1.0)))
         }
     }
 
@@ -44,7 +44,7 @@ public class MotionFixtures {
             return state.Resolve(x, 0.0F, x, 0.0F, 0.0F, 0.0F, LayoutTransitionPhase.StandalonePositions).X
         }
         try {
-            state.Configure(LayoutTransition{DurationMs: 1000.0, Easing: Easing.Linear}, pump, nil)
+            state.Configure(LayoutTransition{Duration: TimeSpan.FromMilliseconds(1000.0), Easing: Easing.Linear}, pump, nil)
             resolve(0.0F)
             Motion.TimeScale = 0.5
             resolve(100.0F)
@@ -96,21 +96,21 @@ public class MotionFixtures {
     public func TweenFactoryContract() -> UiTestThread.Check(check_TweenFactoryContract)
 
     private func check_TweenFactoryContract() bool {
-        let tween = Motion.Tween(durationMs: 2000.0, easing: Easing.EaseInOut)
+        let tween = Motion.Tween(duration: TimeSpan.FromMilliseconds(2000.0), easing: Easing.EaseInOut)
         let simulation = tween(2.0, 10.0, 99.0)
-        let instantTween = Motion.Tween(0.0)
+        let instantTween = Motion.Tween(TimeSpan.Zero)
         let instant = instantTween(2.0, 10.0, 99.0)
-        return Math.Abs(simulation.Position(0.5) - 3.0) < 1e-9
-        && Math.Abs(simulation.Velocity(0.5) - 4.0) < 1e-9
-        && Math.Abs(simulation.Position(1.5) - 9.0) < 1e-9
-        && Math.Abs(simulation.Velocity(1.5) - 4.0) < 1e-9
-        && !simulation.Done(1.999)
-        && simulation.Done(2.0)
-        && simulation.Position(2.0) == 10.0
-        && simulation.Velocity(2.0) == 0.0
-        && instant.Done(0.0)
-        && instant.Position(0.0) == 10.0
-        && instant.Velocity(0.0) == 0.0
+        return Math.Abs(simulation.Position(TimeSpan.FromSeconds(0.5)) - 3.0) < 1e-9
+        && Math.Abs(simulation.Velocity(TimeSpan.FromSeconds(0.5)) - 4.0) < 1e-9
+        && Math.Abs(simulation.Position(TimeSpan.FromSeconds(1.5)) - 9.0) < 1e-9
+        && Math.Abs(simulation.Velocity(TimeSpan.FromSeconds(1.5)) - 4.0) < 1e-9
+        && !simulation.Done(TimeSpan.FromSeconds(1.999))
+        && simulation.Done(TimeSpan.FromSeconds(2.0))
+        && simulation.Position(TimeSpan.FromSeconds(2.0)) == 10.0
+        && simulation.Velocity(TimeSpan.FromSeconds(2.0)) == 0.0
+        && instant.Done(TimeSpan.Zero)
+        && instant.Position(TimeSpan.Zero) == 10.0
+        && instant.Velocity(TimeSpan.Zero) == 0.0
     }
 
     @Fact
@@ -129,8 +129,8 @@ public class MotionFixtures {
                     }
                 )
                 let point = cell.Animate(Point{})
-                scalar.Play(2.0, 10.0, Motion.Tween(1000.0))
-                point.Play(Point{X: 2.0, Y: 4.0}, Point{X: 10.0, Y: 12.0}, Motion.Tween(1000.0), Motion.Tween(2000.0))
+                scalar.Play(2.0, 10.0, Motion.Tween(TimeSpan.FromMilliseconds(1000.0)))
+                point.Play(Point{X: 2.0, Y: 4.0}, Point{X: 10.0, Y: 12.0}, Motion.Tween(TimeSpan.FromMilliseconds(1000.0)), Motion.Tween(TimeSpan.FromMilliseconds(2000.0)))
                 if changes != 0 || scalar.Value != 2.0 || scalar.Target != 10.0 || !scalar.IsRunning {
                     return false
                 }
@@ -140,7 +140,7 @@ public class MotionFixtures {
                 }
                 scalar.Pause()
                 cell.ClearDirty()
-                scalar.Play(4.0, 8.0, Motion.Tween(1000.0))
+                scalar.Play(4.0, 8.0, Motion.Tween(TimeSpan.FromMilliseconds(1000.0)))
                 if changes != 1 || cell.HasDirtyFor(LayoutCause.None) || scalar.Value != 4.0 || scalar.IsPaused {
                     return false
                 }
@@ -157,36 +157,30 @@ public class MotionFixtures {
     )
 
     private func check_DelayHoldsAndOffsetsSimulationContract() bool {
-        let spec = Motion.Delay(500.0, Motion.Tween(1000.0))
+        let spec = Motion.Delay(TimeSpan.FromMilliseconds(500.0), Motion.Tween(TimeSpan.FromMilliseconds(1000.0)))
         let simulation = spec(2.0, 10.0, 99.0)
-        let zero = Motion.Delay(0.0, Motion.Tween(0.0))
-        let instant = Motion.Delay(500.0, Motion.Tween(0.0))
+        let zero = Motion.Delay(TimeSpan.Zero, Motion.Tween(TimeSpan.Zero))
+        let instant = Motion.Delay(TimeSpan.FromMilliseconds(500.0), Motion.Tween(TimeSpan.Zero))
         let immediate = zero(2.0, 10.0, 0.0)
         let delayed = instant(2.0, 10.0, 0.0)
-        return simulation.Position(0.25) == 2.0 && simulation.Velocity(0.25) == 0.0
-        && !simulation.Done(0.25) && simulation.Position(0.5) == 2.0
-        && simulation.Velocity(0.5) == 8.0 && !simulation.Done(0.5)
-        && simulation.Position(1.0) == 6.0 && simulation.Velocity(1.0) == 8.0
-        && !simulation.Done(1.499) && simulation.Done(1.5)
-        && simulation.Position(1.5) == 10.0 && simulation.Velocity(1.5) == 0.0
-        && immediate.Done(0.0) && immediate.Position(0.0) == 10.0
-        && !delayed.Done(0.499) && delayed.Done(0.5) && delayed.Position(0.5) == 10.0
+        return simulation.Position(TimeSpan.FromSeconds(0.25)) == 2.0 && simulation.Velocity(TimeSpan.FromSeconds(0.25)) == 0.0
+        && !simulation.Done(TimeSpan.FromSeconds(0.25)) && simulation.Position(TimeSpan.FromSeconds(0.5)) == 2.0
+        && simulation.Velocity(TimeSpan.FromSeconds(0.5)) == 8.0 && !simulation.Done(TimeSpan.FromSeconds(0.5))
+        && simulation.Position(TimeSpan.FromSeconds(1.0)) == 6.0 && simulation.Velocity(TimeSpan.FromSeconds(1.0)) == 8.0
+        && !simulation.Done(TimeSpan.FromSeconds(1.499)) && simulation.Done(TimeSpan.FromSeconds(1.5))
+        && simulation.Position(TimeSpan.FromSeconds(1.5)) == 10.0 && simulation.Velocity(TimeSpan.FromSeconds(1.5)) == 0.0
+        && immediate.Done(TimeSpan.Zero) && immediate.Position(TimeSpan.Zero) == 10.0
+        && !delayed.Done(TimeSpan.FromSeconds(0.499)) && delayed.Done(TimeSpan.FromSeconds(0.5)) && delayed.Position(TimeSpan.FromSeconds(0.5)) == 10.0
         &&
             throws(
             () -> {
-                let ignored = Motion.Delay(-1.0, Motion.Tween(1.0))
+                let ignored = Motion.Delay(TimeSpan.FromMilliseconds(-1.0), Motion.Tween(TimeSpan.FromMilliseconds(1.0)))
             }
         )
         &&
             throws(
             () -> {
-                let ignored = Motion.Delay(Double.NaN, Motion.Tween(1.0))
-            }
-        )
-        &&
-            throws(
-            () -> {
-                let ignored = Motion.Delay(Double.PositiveInfinity, Motion.Tween(1.0))
+                let ignored = Motion.Delay(TimeSpan.MinValue, Motion.Tween(TimeSpan.FromMilliseconds(1.0)))
             }
         )
     }
@@ -223,7 +217,7 @@ public class MotionFixtures {
         }
         try {
             Motion.TimeScale = 2.0
-            anim.Play(2.0, 10.0, Motion.Delay(500.0, Motion.Tween(1000.0)))
+            anim.Play(2.0, 10.0, Motion.Delay(TimeSpan.FromMilliseconds(500.0), Motion.Tween(TimeSpan.FromMilliseconds(1000.0))))
             pump.Sweep(0.125)
             if anim.Value != 2.0 || changes != 0 || !anim.IsRunning {
                 return false
@@ -236,7 +230,7 @@ public class MotionFixtures {
             if anim.Value != 10.0 || finished != 1 || anim.IsRunning {
                 return false
             }
-            anim.Play(0.0, 1.0, Motion.Delay(10000.0, Motion.Tween(1000.0)))
+            anim.Play(0.0, 1.0, Motion.Delay(TimeSpan.FromMilliseconds(10000.0), Motion.Tween(TimeSpan.FromMilliseconds(1000.0))))
             pump.ReducedMotion = true
             pump.Sweep(0.0)
             if anim.Value != 1.0 || reduced != 1 || anim.IsRunning {
@@ -245,7 +239,7 @@ public class MotionFixtures {
             pump.ReducedMotion = false
             for scale in[]float64{0.0, -1.0} {
                 Motion.TimeScale = scale
-                anim.Play(0.0, 1.0, Motion.Delay(10000.0, Motion.Tween(1000.0)))
+                anim.Play(0.0, 1.0, Motion.Delay(TimeSpan.FromMilliseconds(10000.0), Motion.Tween(TimeSpan.FromMilliseconds(1000.0))))
                 pump.Sweep(0.0)
                 if anim.Value != 1.0 || anim.IsRunning {
                     return false
@@ -277,8 +271,8 @@ public class MotionFixtures {
                     completions++
                 }
             }
-            anim.To(8.0, Motion.Tween(1000.0))
-            other.To(8.0, Motion.Tween(1000.0))
+            anim.To(8.0, Motion.Tween(TimeSpan.FromMilliseconds(1000.0)))
+            other.To(8.0, Motion.Tween(TimeSpan.FromMilliseconds(1000.0)))
             pump.Sweep(0.25)
             anim.Pause()
             anim.Pause()
@@ -294,7 +288,7 @@ public class MotionFixtures {
             if anim.IsPaused || anim.Value != 4.0 || other.Value != 8.0 {
                 return false
             }
-            anim.Seek(250.0)
+            anim.Seek(TimeSpan.FromMilliseconds(250.0))
             if anim.Value != 2.0 {
                 return false
             }
@@ -303,12 +297,12 @@ public class MotionFixtures {
                 return false
             }
             anim.Pause()
-            anim.Seek(750.0)
+            anim.Seek(TimeSpan.FromMilliseconds(750.0))
             pump.Sweep(1.0)
             if anim.Value != 6.0 || !anim.IsPaused || completions != 0 {
                 return false
             }
-            anim.Seek(2000.0)
+            anim.Seek(TimeSpan.FromMilliseconds(2000.0))
             if anim.Value != 8.0 || completions != 0 {
                 return false
             }
@@ -343,7 +337,7 @@ public class MotionFixtures {
             pump.Sweep(0.25)
             anim.Pause()
             try {
-                anim.Seek(500.0)
+                anim.Seek(TimeSpan.FromMilliseconds(500.0))
                 return false
             } catch (error InvalidOperationException) {
                 if !error.Message.Contains("Motion.Tween") {
@@ -359,7 +353,7 @@ public class MotionFixtures {
             if anim.Value != 0.5 {
                 return false
             }
-            anim.To(8.0, Motion.Tween(1000.0))
+            anim.To(8.0, Motion.Tween(TimeSpan.FromMilliseconds(1000.0)))
             anim.Pause()
             pump.ReducedMotion = true
             pump.Sweep(0.0)
@@ -367,7 +361,7 @@ public class MotionFixtures {
                 return false
             }
             pump.ReducedMotion = false
-            anim.To(16.0, Motion.Tween(1000.0))
+            anim.To(16.0, Motion.Tween(TimeSpan.FromMilliseconds(1000.0)))
             anim.Pause()
             Motion.TimeScale = 0.0
             pump.Sweep(0.0)
@@ -396,7 +390,7 @@ public class MotionFixtures {
             if calls != 1 || latest != 2.0 || cell.HasDirtyFor(LayoutCause.None) {
                 return false
             }
-            anim.To(10.0, Motion.Tween(1000.0, Easing.EaseIn))
+            anim.To(10.0, Motion.Tween(TimeSpan.FromMilliseconds(1000.0), Easing.EaseIn))
             pump.Sweep(0.5)
             if calls != 2 || latest != 4.0 || cell.HasDirtyFor(LayoutCause.None) {
                 return false
@@ -406,7 +400,7 @@ public class MotionFixtures {
                 return false
             }
             cell.DisposeMounted()
-            anim.To(20.0, Motion.Tween(1000.0))
+            anim.To(20.0, Motion.Tween(TimeSpan.FromMilliseconds(1000.0)))
             pump.Sweep(1.0)
             return calls == 3
         }
@@ -426,7 +420,7 @@ public class MotionFixtures {
                     calls++
                 }
             )
-            anim.To(10.0, Motion.Tween(1000.0))
+            anim.To(10.0, Motion.Tween(TimeSpan.FromMilliseconds(1000.0)))
             pump.Sweep(0.0)
             if calls != 0 || !anim.IsRunning {
                 return false
@@ -471,10 +465,10 @@ public class MotionFixtures {
                     } catch (error InvalidOperationException) {
                         rejectedReentry = true
                     }
-                    anim.To(20.0, Motion.Tween(1000.0))
+                    anim.To(20.0, Motion.Tween(TimeSpan.FromMilliseconds(1000.0)))
                 }
             }
-            anim.To(10.0, Motion.Tween(1000.0))
+            anim.To(10.0, Motion.Tween(TimeSpan.FromMilliseconds(1000.0)))
             pump.Sweep(1.0)
             if completions != 1 || !reasonsCorrect || !rejectedReentry
             || !anim.IsRunning || anim.Value != 10.0 || !pump.Active {
@@ -513,34 +507,34 @@ public class MotionFixtures {
         }
         try {
             Motion.TimeScale = 1.0
-            anim.To(1.0, Motion.Tween(1000.0))
-            anim.To(2.0, Motion.Tween(0.0))
+            anim.To(1.0, Motion.Tween(TimeSpan.FromMilliseconds(1000.0)))
+            anim.To(2.0, Motion.Tween(TimeSpan.Zero))
             pump.Sweep(0.0)
             if finished != 1 {
                 return false
             }
-            anim.To(3.0, Motion.Tween(1000.0))
+            anim.To(3.0, Motion.Tween(TimeSpan.FromMilliseconds(1000.0)))
             anim.Set(4.0)
-            anim.To(5.0, Motion.Tween(1000.0))
+            anim.To(5.0, Motion.Tween(TimeSpan.FromMilliseconds(1000.0)))
             anim.Snap(6.0)
             pump.Sweep(1.0)
             if finished != 1 || disabled != 0 || reduced != 0 {
                 return false
             }
             Motion.TimeScale = 0.0
-            anim.To(7.0, Motion.Tween(1000.0))
+            anim.To(7.0, Motion.Tween(TimeSpan.FromMilliseconds(1000.0)))
             pump.Sweep(0.0)
             if disabled != 1 {
                 return false
             }
             Motion.TimeScale = 1.0
             pump.ReducedMotion = true
-            anim.To(8.0, Motion.Tween(1000.0))
+            anim.To(8.0, Motion.Tween(TimeSpan.FromMilliseconds(1000.0)))
             pump.Sweep(0.0)
             if reduced != 1 {
                 return false
             }
-            anim.To(9.0, Motion.Tween(1000.0))
+            anim.To(9.0, Motion.Tween(TimeSpan.FromMilliseconds(1000.0)))
             cell.DisposeMounted()
             pump.Sweep(1.0)
             return anim.IsDisposed && !anim.IsRunning
@@ -564,7 +558,7 @@ public class MotionFixtures {
             completions++
         }
         try {
-            anim.To(1.0, Motion.Tween(0.0))
+            anim.To(1.0, Motion.Tween(TimeSpan.Zero))
             if completions != 0 || !anim.IsRunning {
                 return false
             }
@@ -597,14 +591,14 @@ public class MotionFixtures {
             delivered++
         }
         try {
-            first.To(1.0, Motion.Tween(0.0))
-            second.To(1.0, Motion.Tween(0.0))
+            first.To(1.0, Motion.Tween(TimeSpan.Zero))
+            second.To(1.0, Motion.Tween(TimeSpan.Zero))
             let failed = throws(() -> pump.Sweep(0.0))
             if !failed || delivered != 1 || pump.Active {
                 return false
             }
             first.Completed -= fail
-            first.To(2.0, Motion.Tween(0.0))
+            first.To(2.0, Motion.Tween(TimeSpan.Zero))
             pump.Sweep(0.0)
             return delivered == 1 && !first.IsRunning && !pump.Active
         } finally {
@@ -627,14 +621,14 @@ public class MotionFixtures {
         let second = secondCell.Animate(0.0)
         var delivered = 0
         first.Completed += (reason MotionCompletionReason) -> {
-            second.To(2.0, Motion.Tween(1000.0))
+            second.To(2.0, Motion.Tween(TimeSpan.FromMilliseconds(1000.0)))
         }
         second.Completed += (reason MotionCompletionReason) -> {
             delivered++
         }
         try {
-            first.To(1.0, Motion.Tween(0.0))
-            second.To(1.0, Motion.Tween(0.0))
+            first.To(1.0, Motion.Tween(TimeSpan.Zero))
+            second.To(1.0, Motion.Tween(TimeSpan.Zero))
             pump.Sweep(0.0)
             if delivered != 0 || !second.IsRunning || !pump.Active {
                 return false
@@ -664,7 +658,7 @@ public class MotionFixtures {
             anim.Completed += (reason MotionCompletionReason) -> {
                 completed++
             }
-            anim.To(1.0, Motion.Tween(0.0))
+            anim.To(1.0, Motion.Tween(TimeSpan.Zero))
             let failed = throws(() -> pump.Sweep(0.0))
             pump.Sweep(0.0)
             return failed && completed == 1 && !anim.IsRunning && !pump.Active
@@ -691,8 +685,8 @@ public class MotionFixtures {
             delivered++
         }
         try {
-            first.To(1.0, Motion.Tween(0.0))
-            second.To(1.0, Motion.Tween(0.0))
+            first.To(1.0, Motion.Tween(TimeSpan.Zero))
+            second.To(1.0, Motion.Tween(TimeSpan.Zero))
             pump.Sweep(0.0)
             pump.Sweep(0.0)
             return delivered == 0 && !pump.Active
@@ -718,7 +712,7 @@ public class MotionFixtures {
         }
         try {
             window.UpdateTree()
-            anim.To(1.0, Motion.Tween(0.0))
+            anim.To(1.0, Motion.Tween(TimeSpan.Zero))
             window.UpdateTree(0.0)
             return completed == 1 && window.Tree == nil && anim.IsDisposed && !anim.IsRunning
         } finally {
@@ -1060,7 +1054,7 @@ public class MotionFixtures {
                     Width: 100,
                     Height: 100,
                     FontSize: 10,
-                    TransitionMs: 1000,
+                    TransitionDuration: TimeSpan.FromMilliseconds(1000),
                     TransitionEasing: Easing.Linear,
                     TransitionProperties: []TransitionProperty{TransitionProperty.Transform},
                     Transform: Transform{TranslateX: unit},
@@ -2159,7 +2153,7 @@ internal class SnapDuringBuildFixtureCell : Cell {
     protected override func Build() Blob {
         if let value = anim {
             if Play {
-                value.Play(0.0, 1.0, Motion.Tween(1000.0))
+                value.Play(0.0, 1.0, Motion.Tween(TimeSpan.FromMilliseconds(1000.0)))
             } else {
                 value.Snap(1.0)
             }
@@ -2173,20 +2167,20 @@ internal class FuncSimulation(
     velocity Func[float64, float64]? = nil,
     done Func[float64, bool]? = nil
 ) : Simulation {
-    public override func Position(elapsed float64) float64 -> if let f = position {
-        f(elapsed)
+    public override func Position(elapsed TimeSpan) float64 -> if let f = position {
+        f(elapsed.TotalSeconds)
     } else {
-        elapsed
+        elapsed.TotalSeconds
     }
 
-    public override func Velocity(elapsed float64) float64 -> if let f = velocity {
-        f(elapsed)
+    public override func Velocity(elapsed TimeSpan) float64 -> if let f = velocity {
+        f(elapsed.TotalSeconds)
     } else {
         0.0
     }
 
-    public override func Done(elapsed float64) bool -> if let f = done {
-        f(elapsed)
+    public override func Done(elapsed TimeSpan) bool -> if let f = done {
+        f(elapsed.TotalSeconds)
     } else {
         false
     }

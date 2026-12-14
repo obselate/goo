@@ -75,10 +75,14 @@ internal open class EmbeddedSmokeHost : EmbeddedWindowHost {
   protected override func UnloadVulkanLibrary() { native!!.UnloadVulkanLibrary() }
   protected override func GetVulkanInstanceExtensions() []string -> native!!.GetVulkanInstanceExtensions()
   protected override func GetNativeHandle() nint -> native!!.WindowHandle
-  protected override func CreateVulkanSurface(instance nint, out surface uint64) bool {
+  protected override func CreateVulkanSurface(instance nint) uint64? {
+    var surface uint64 = 0uL
     let result = native!!.CreateVulkanSurface(instance, out surface)
-    if result { Creates++ }
-    return result
+    if result {
+      Creates++
+      return surface
+    }
+    return nil
   }
   protected override func DestroyVulkanSurface(instance nint, surface uint64) {
     native!!.DestroyVulkanSurface(instance, surface)
@@ -96,8 +100,8 @@ internal class EmbeddedHostSmoke {
     private func Settle(host EmbeddedSmokeHost) {
       let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10
       while Stopwatch.GetTimestamp() < deadline {
-        host.RenderFrame(0.016)
-        if Double.IsPositiveInfinity(host.NextFrameDelaySeconds) { return }
+        host.RenderFrame(TimeSpan.FromSeconds(0.016))
+        if host.NextFrameDelay == nil { return }
         Thread.Sleep(1)
       }
       throw InvalidOperationException("Embedded viewport did not become idle")
@@ -108,14 +112,14 @@ internal class EmbeddedHostSmoke {
       for target in []float64{1.0, 2.0} {
         let previous = animation.Value
         if target == 1.0 {
-          animation.To(target, Motion.Tween(1000.0))
+          animation.To(target, Motion.Tween(TimeSpan.FromMilliseconds(1000.0)))
         } else {
-          window.Post(() -> animation.To(target, Motion.Tween(1000.0)))
+          window.Post(() -> animation.To(target, Motion.Tween(TimeSpan.FromMilliseconds(1000.0))))
         }
-        host.RenderFrame(5.0)
+        host.RenderFrame(TimeSpan.FromSeconds(5.0))
         Require(animation.Value == previous,
           "Idle restart applied elapsed idle time to a retained animation")
-        host.RenderFrame(1.0 / 120.0)
+        host.RenderFrame(TimeSpan.FromSeconds(1.0 / 120.0))
         Require(animation.Value > previous && animation.Value < target,
           "Idle restart did not advance on the next display interval")
         Settle(host)
@@ -127,7 +131,7 @@ internal class EmbeddedHostSmoke {
       let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10
       var requested bool
       while Stopwatch.GetTimestamp() < deadline {
-        host.RenderFrame(0.016)
+        host.RenderFrame(TimeSpan.FromSeconds(0.016))
         if !requested {
           requested = window.RequestDiagnosticsCapture() == WindowReadbackRequestStatus.Accepted
         }
@@ -160,7 +164,7 @@ internal class EmbeddedHostSmoke {
           let heldDeadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10
           var held bool
           while Stopwatch.GetTimestamp() < heldDeadline {
-            host.RenderFrame(0.016)
+            host.RenderFrame(TimeSpan.FromSeconds(0.016))
             if WindowReadbackTestFixture.RuntimeWaitForHeldQueueCall(window, 10) {
               held = true
               break
@@ -171,7 +175,7 @@ internal class EmbeddedHostSmoke {
             root.Red = false
             root.RequestRebuild()
           })
-          host.RenderFrame(0.016)
+          host.RenderFrame(TimeSpan.FromSeconds(0.016))
           Require(root.Builds == baselineBuilds + 2 && window.RenderPending(),
             "Embedded dispatch did not retain a newer frame while presentation was pending")
           let previousFrame = window.DiagnosticFrameIdForTest()
@@ -183,7 +187,7 @@ internal class EmbeddedHostSmoke {
             }
           Require(window.CaptureTargetForTest()?.EmbeddedPresentCompletionReadyForTest == true,
             "Embedded presentation did not complete")
-          host.RenderFrame(0.016)
+          host.RenderFrame(TimeSpan.FromSeconds(0.016))
           Require(window.DiagnosticFrameIdForTest() > previousFrame,
             "Completion of an older frame discarded a newer embedded invalidation")
           Settle(host)
@@ -242,7 +246,7 @@ internal class EmbeddedHostSmoke {
               && window.CaptureTargetForTest()?.EmbeddedPresentCompletionReadyForTest == true,
             "Submission service consumed presentation completion")
           let frameBeforePump = window.DiagnosticFrameIdForTest()
-          host.RenderFrame(0.016)
+          host.RenderFrame(TimeSpan.FromSeconds(0.016))
           Require(window.CaptureTargetForTest()?.EmbeddedPresentCompletionReadyForTest != true,
             "Normal embedded pump did not consume presentation completion")
           Require(root.Builds == baselineBuilds + 1
@@ -330,7 +334,7 @@ internal class EmbeddedHostSmoke {
         let heldDeadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10
         var held bool
         while !held && Stopwatch.GetTimestamp() < heldDeadline {
-          host.RenderFrame(0.016)
+          host.RenderFrame(TimeSpan.FromSeconds(0.016))
           held = WindowReadbackTestFixture.RuntimeWaitForHeldQueueCall(window, 10)
         }
         Require(held, "Embedded frame did not reach held submission")
@@ -379,7 +383,7 @@ internal class EmbeddedHostSmoke {
         var propagated bool
         try {
           while Environment.TickCount64 < deadline {
-            host.RenderFrame(0.016)
+            host.RenderFrame(TimeSpan.FromSeconds(0.016))
             Thread.Sleep(1)
           }
         } catch (error InvalidOperationException) when (error.Message.Contains("injected embedded recovery failure", StringComparison.Ordinal)) {
@@ -407,10 +411,10 @@ internal class EmbeddedHostSmoke {
       try {
         host.Resize(32, 32, 64, 64)
         window.Attach(host)
-        host.RenderFrame(0.0)
+        host.RenderFrame(TimeSpan.Zero)
         let mounted = window.Tree
         Require(mounted != nil && root.Builds == 1, "Embedded Cell did not mount")
-        Require(Double.IsPositiveInfinity(host.NextFrameDelaySeconds),
+        Require(host.NextFrameDelay == nil,
           "Detached viewport did not remain idle")
         let initialMetrics = window.CurrentWindowMetrics()
         Require(initialMetrics.NativeWidth == 32 && initialMetrics.FramebufferWidth == 64
@@ -425,8 +429,8 @@ internal class EmbeddedHostSmoke {
         VerifyPendingInvalidation(window, host, root)
         host.SetFocused(true)
         host.Suspend()
-        host.RenderFrame(10.0)
-        Require(!window.IsFocused && Double.IsPositiveInfinity(host.NextFrameDelaySeconds),
+        host.RenderFrame(TimeSpan.FromSeconds(10.0))
+        Require(!window.IsFocused && host.NextFrameDelay == nil,
           "Suspended viewport retained focus or frame demand")
         host.DetachPresentation()
         Require(host.Destroys == 1 && !host.IsPresentationAttached,
@@ -439,7 +443,7 @@ internal class EmbeddedHostSmoke {
           root.Red = true
           root.RequestRebuild()
         })
-        host.RenderFrame(0.0)
+        host.RenderFrame(TimeSpan.Zero)
         Require(root.Builds == buildsBeforeSuspend + 1 && window.Tree == mounted,
           "Suspended dispatch did not update the retained Cell")
         host.Resize(64, 64, 64, 64)

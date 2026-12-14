@@ -176,8 +176,8 @@ unsafe class VulkanBootstrapAndScissorTests {
     @Fact
     func ScissorTableCollapsesDeepAxisAlignedRectClipsAndFailsClosedOnDeepRoundedClips() {
         let created = OffscreenRenderSession.Create()
-        Assert.Equal(OffscreenRenderStatus.Success, created.Status)
-        using let session = created.Session!!
+        Assert.NotNull(created)
+        using let session = created!!
         Assert.False(string.IsNullOrEmpty(session.RenderingDevice.Name))
 
         let runtime = VulkanSharedRuntime.TryAcquire()!!
@@ -260,8 +260,8 @@ unsafe class VulkanBootstrapAndScissorTests {
     @Fact
     func OwnerMemorySnapshotTracksDeviceAndHostBytesPerOwner() {
         let created = OffscreenRenderSession.Create()
-        Assert.Equal(OffscreenRenderStatus.Success, created.Status)
-        using let session = created.Session!!
+        Assert.NotNull(created)
+        using let session = created!!
         Assert.False(string.IsNullOrEmpty(session.RenderingDevice.Name))
 
         let runtime = VulkanSharedRuntime.TryAcquire()!!
@@ -327,8 +327,8 @@ unsafe class VulkanBootstrapAndScissorTests {
     @Fact
     func TextFrameDataRetainsSegmentsAcrossDrawReorderWithZeroStaging() {
         let created = OffscreenRenderSession.Create()
-        Assert.Equal(OffscreenRenderStatus.Success, created.Status)
-        using let session = created.Session!!
+        Assert.NotNull(created)
+        using let session = created!!
         Assert.False(string.IsNullOrEmpty(session.RenderingDevice.Name))
 
         let runtime = VulkanSharedRuntime.TryAcquire()!!
@@ -403,8 +403,8 @@ unsafe class VulkanBootstrapAndScissorTests {
     @Fact
     func OcclusionCullsMoreThanEightRootOccludersAndCutsOutShadowWithIdenticalPixels() {
         let created = OffscreenRenderSession.Create()
-        Assert.Equal(OffscreenRenderStatus.Success, created.Status)
-        using let session = created.Session!!
+        Assert.NotNull(created)
+        using let session = created!!
         Assert.False(string.IsNullOrEmpty(session.RenderingDevice.Name))
 
         let runtime = VulkanSharedRuntime.TryAcquire()!!
@@ -509,8 +509,8 @@ unsafe class VulkanBootstrapAndScissorTests {
 
         let options = OffscreenRenderOptions.FromPixels(400, 400, 1.0, Color.Hex(0xFF0000))
         let rendered = session.RenderAsync(OcclusionShadowCell{}, options).GetAwaiter().GetResult()
-        Assert.Equal(OffscreenRenderStatus.Success, rendered.Status)
-        let capture = rendered.Capture!!
+        Assert.NotNull(rendered)
+        let capture = rendered!!
         let pixels = capture.Pixels
         let stride = int32(capture.RowBytes)
 
@@ -532,8 +532,8 @@ unsafe class VulkanBootstrapAndScissorTests {
     @Fact
     func PrimitiveFrameDataRetainsChunksAcrossScrollAndSingleCardHover() {
         let created = OffscreenRenderSession.Create()
-        Assert.Equal(OffscreenRenderStatus.Success, created.Status)
-        using let session = created.Session!!
+        Assert.NotNull(created)
+        using let session = created!!
         Assert.False(string.IsNullOrEmpty(session.RenderingDevice.Name))
 
         let runtime = VulkanSharedRuntime.TryAcquire()!!
@@ -675,8 +675,8 @@ unsafe class VulkanBootstrapAndScissorTests {
     @Fact
     func PersistentColorTargetAttributesOwnerMemoryAndRecordsPresentCopy() {
         let created = OffscreenRenderSession.Create()
-        Assert.Equal(OffscreenRenderStatus.Success, created.Status)
-        using let session = created.Session!!
+        Assert.NotNull(created)
+        using let session = created!!
         Assert.False(string.IsNullOrEmpty(session.RenderingDevice.Name))
 
         let runtime = VulkanSharedRuntime.TryAcquire()!!
@@ -917,8 +917,8 @@ unsafe class VulkanBootstrapAndScissorTests {
     @Fact
     func FlushMetricsAndScissorTableRetentionAndTimelineRollback() {
         let created = OffscreenRenderSession.Create()
-        Assert.Equal(OffscreenRenderStatus.Success, created.Status)
-        using let session = created.Session!!
+        Assert.NotNull(created)
+        using let session = created!!
         let runtime = VulkanSharedRuntime.TryAcquire()!!
         try {
             // Timeline validation rollback: throwing validation callback leaves FIFO serial and mailbox idle.

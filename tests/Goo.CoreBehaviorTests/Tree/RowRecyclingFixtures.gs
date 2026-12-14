@@ -84,7 +84,7 @@ public class RowRecyclingFixtures {
 
     private func check_VirtualPlacementSurvivesDeferredStyleCommitContract() bool {
         let window = Window{
-            Root: SizedRootFixture(() -> Container{LayoutTransition: LayoutTransition(1000.0, Easing.Linear)})
+            Root: SizedRootFixture(() -> Container{LayoutTransition: LayoutTransition(TimeSpan.FromMilliseconds(1000.0), Easing.Linear)})
         }
         let previous = LayoutOrigin.Current
         let resolver = Resolver{Owner: window}
@@ -267,7 +267,7 @@ public class RowRecyclingFixtures {
                 return false
             }
             let animation = initial.Animation
-            animation.To(0.0, Motion.Tween(1000.0))
+            animation.To(0.0, Motion.Tween(TimeSpan.FromMilliseconds(1000.0)))
             window.UpdateTree(0.1)
             if !animation.IsRunning || body.Opacity >= 1.0 {
                 return false

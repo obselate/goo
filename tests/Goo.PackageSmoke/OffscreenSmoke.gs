@@ -15,7 +15,7 @@ internal class RenderCommandPage : Cell {
     internal init(appearance Context[Style]) { this.appearance = appearance }
 
     protected override func Build() Blob {
-        let style = if appearance.TryRead(out var configured) { configured } else { Style{} }
+        let style = appearance.ReadOrDefault() ?? Style{}
         return Container{
             FlexGrow: 1,
             Text{BasedOn: style, Content: "Registered font: WWW iii 0123"},
@@ -74,7 +74,7 @@ internal class OffscreenFailingPage : Cell {
 
 internal class OffscreenSessionOwner : Cell, IDisposable {
     internal var Session OffscreenRenderSession?
-    internal var Pending Task[OffscreenRenderResult]?
+    internal var Pending Task[WindowCapture?]?
     internal var Disposed bool
     protected override func Build() Blob -> Container{}
 
@@ -102,21 +102,21 @@ internal shared class OffscreenSmoke {
     private func RunAutomaticSessionSmoke() {
         let owner = Window{Root: OffscreenPage(), Size: LayoutSize(96, 96), InitiallyVisible: false, Title: "Offscreen automatic service"}.Open()
         let software = owner.RenderingDevice.Name == "Goo software rasterizer"
-        using let session = owner.CreateOffscreenSession().Session!!
+        using let session = owner.CreateOffscreenSession()!!
         let options = OffscreenRenderOptions{ Size: LayoutSize(240.0, 180.0), PixelWidth: 480, PixelHeight: 360, Background: Color.White, MaxBytes: 134217728L }
         let pending = session.RenderAsync(OffscreenPage(), options, CancellationToken.None)
         var completed = false
         var timedOut = false
-        var closing Task[OffscreenRenderResult]?
-        let timeout = owner.After(15000.0, () -> {
+        var closing Task[WindowCapture?]?
+        let timeout = owner.After(TimeSpan.FromMilliseconds(15000.0), () -> {
             timedOut = true
             owner.RequestClose()
         })
-        pending.ContinueWith((result Task[OffscreenRenderResult]) -> {
+        pending.ContinueWith(_ -> {
             owner.Post(() -> {
-                let rendered = result.GetAwaiter().GetResult()
-                Require(rendered.Status == OffscreenRenderStatus.Success && rendered.Capture != nil, "automatic session render failed")
-                let capture = rendered.Capture!!
+                guard let capture = pending.GetAwaiter().GetResult() else {
+                    throw InvalidOperationException("automatic session render failed")
+                }
                 let corner = 330 * int32(capture.RowBytes) + 450 * 4
                 Require(capture.Width == 480 && capture.Height == 360
                     && capture.Pixels[corner + 1] > uint8(140) && capture.Pixels[corner + 2] < uint8(100),
@@ -136,11 +136,10 @@ internal shared class OffscreenSmoke {
         Require(!timedOut && completed, "window-created session timed out without Service")
         let completedClose = closing
         Require(completedClose != nil && completedClose.IsCompleted
-            && completedClose.GetAwaiter().GetResult().Status
-                == (software ? OffscreenRenderStatus.Success : OffscreenRenderStatus.Cancelled),
+            && (completedClose.GetAwaiter().GetResult() != nil) == software,
             "window close produced an unexpected page result")
-        Require(session.RenderAsync(OffscreenPage(), options, CancellationToken.None).GetAwaiter().GetResult().Status
-            == OffscreenRenderStatus.Cancelled, "closed source session was disposed instead of cancelled")
+        Require(session.RenderAsync(OffscreenPage(), options, CancellationToken.None).GetAwaiter().GetResult() == nil,
+            "closed source session was disposed instead of cancelled")
         if !software { Console.WriteLine("offscreen: close cancelled and drained caller-owned session without disposing it") }
     }
 
@@ -156,9 +155,10 @@ internal shared class OffscreenSmoke {
                 let ownerWidth = owner.NativeWidth
                 let ownerHeight = owner.NativeHeight
                 let options = OffscreenRenderOptions{ Size: LayoutSize(240.0, 180.0), PixelWidth: 480, PixelHeight: 360, Background: Color.White, MaxBytes: 134217728L }
-                let creation = owner.CreateOffscreenSession()
-                Require(creation.Status == OffscreenRenderStatus.Success && creation.Session != nil, "session creation failed")
-                using let session = creation.Session!!
+                guard let createdSession = owner.CreateOffscreenSession() else {
+                    throw InvalidOperationException("session creation failed")
+                }
+                using let session = createdSession
                 var rejected = false
                 try {
                     let _ = session.RenderAsync(
@@ -170,7 +170,7 @@ internal shared class OffscreenSmoke {
                     rejected = true
                 }
                 Require(rejected, "a logical viewport outside the layout integer range was accepted")
-                for render in []Func[Task[OffscreenRenderResult]]{
+                for render in []Func[Task[WindowCapture?]]{
                     () -> session.RenderAsync(owner.Root!!, options, CancellationToken.None),
                     () -> owner.RenderOffscreenAsync(owner.Root!!, options, CancellationToken.None)
                 } {
@@ -184,20 +184,13 @@ internal shared class OffscreenSmoke {
                     Require(rejected, "an attached Cell was not rejected with its cause")
                 }
                 let failed = Pump(session, session.RenderAsync(OffscreenFailingPage(), options, CancellationToken.None))
-                Require(
-                    failed.Status == OffscreenRenderStatus.Failed && failed.Error == "Fixture page build failed",
-                    "offscreen failure lost its cause"
-                )
+                Require(failed == nil, "offscreen failure unexpectedly returned a capture")
                 let argumentFailure = Pump(session, session.RenderAsync(
                     OffscreenFailingPage{ ArgumentFailure: true }, options, CancellationToken.None))
-                Require(argumentFailure.Status == OffscreenRenderStatus.Failed
-                    && argumentFailure.Error == "Fixture page build failed", "offscreen argument failure lost its cause")
-                let first = Pump(session, session.RenderAsync(OffscreenPage(), options, CancellationToken.None))
-                Require(
-                    first.Status == OffscreenRenderStatus.Success && first.Capture != nil,
-                    "session render failed: " + first.Status.ToString()
-                )
-                let capture = first.Capture!!
+                Require(argumentFailure == nil, "offscreen argument failure unexpectedly returned a capture")
+                guard let capture = Pump(session, session.RenderAsync(OffscreenPage(), options, CancellationToken.None)) else {
+                    throw InvalidOperationException("session render failed")
+                }
                 Require(
                     capture.Width == 480 && capture.Height == 360
                         && owner.NativeWidth == ownerWidth && owner.NativeHeight == ownerHeight,
@@ -208,22 +201,23 @@ internal shared class OffscreenSmoke {
                     capture.Pixels[corner + 1] > uint8(140) && capture.Pixels[corner + 2] < uint8(100),
                     "independent page pixels are missing"
                 )
-                let edges = Pump(
+                guard let edges = Pump(
                     session,
                     session.RenderAsync(OffscreenEdgePage(), OffscreenRenderOptions{ Size: LayoutSize(100.0, 60.0), PixelWidth: 150, PixelHeight: 90, Background: Color.White, MaxBytes: 134217728L }, CancellationToken.None)
-                )
-                Require(edges.Status == OffscreenRenderStatus.Success && edges.Capture != nil, "fractional scale render failed")
-                let edgeRow = 25 * int32(edges.Capture!!.RowBytes)
+                ) else {
+                    throw InvalidOperationException("fractional scale render failed")
+                }
+                let edgeRow = 25 * int32(edges.RowBytes)
                 Require(
-                    edges.Capture!!.Pixels[edgeRow + 10 * 4] == uint8(255) && edges.Capture!!.Pixels[edgeRow + 11 * 4] == uint8(0),
+                    edges.Pixels[edgeRow + 10 * 4] == uint8(255) && edges.Pixels[edgeRow + 11 * 4] == uint8(0),
                     "a 1 px border at logical x 7 was not snapped to device pixel 11 at scale 1.5: "
-                    + edges.Capture!!.Pixels[edgeRow + 10 * 4].ToString() + "/" + edges.Capture!!.Pixels[edgeRow + 11 * 4].ToString()
+                    + edges.Pixels[edgeRow + 10 * 4].ToString() + "/" + edges.Pixels[edgeRow + 11 * 4].ToString()
                 )
                 let second = Pump(session, session.RenderAsync(OffscreenPage(), options, CancellationToken.None, capture))
                 Require(
-                    second.Status == OffscreenRenderStatus.Success && object.ReferenceEquals(
+                    second != nil && object.ReferenceEquals(
                         capture.Pixels,
-                        second.Capture?.Pixels
+                        second.Pixels
                     ),
                     "session pixels were not reused"
                 )
@@ -235,20 +229,19 @@ internal shared class OffscreenSmoke {
                         CancellationToken.None
                     )
                 )
-                Require(limited.Status == OffscreenRenderStatus.BudgetExceeded, "page allocation limit was not reported")
-                let closing = owner.CreateOffscreenSession().Session!!
+                Require(limited == nil, "page allocation limit was not enforced")
+                let closing = owner.CreateOffscreenSession()!!
                 let cancelled = closing.RenderAsync(OffscreenPage(), options, CancellationToken.None)
                 closing.Dispose()
                 Require(
-                    cancelled.GetAwaiter().GetResult().Status
-                        == (software ? OffscreenRenderStatus.Success : OffscreenRenderStatus.Cancelled),
+                    (cancelled.GetAwaiter().GetResult() != nil) == software,
                     "disposing the session produced an unexpected page result"
                 )
                 Console.WriteLine(
                     "offscreen: independent page, owner-thread service, shared runtime lease, reusable pixels, allocation limit, safe cancellation"
                 )
                 owner.OnClosing = () -> {
-                    root.Session = owner.CreateOffscreenSession().Session!!
+                    root.Session = owner.CreateOffscreenSession()!!
                     root.Pending = root.Session!!.RenderAsync(OffscreenPage(), options, CancellationToken.None)
                     Require(root.Pending!!.IsCompleted == software, "close regression requires a pending Vulkan page")
                     return true
@@ -259,8 +252,7 @@ internal shared class OffscreenSmoke {
         }
         Require(root.Disposed, "window close did not dispose its Cell")
         Require(
-            root.Pending!!.GetAwaiter().GetResult().Status
-                == (software ? OffscreenRenderStatus.Success : OffscreenRenderStatus.Cancelled),
+            (root.Pending!!.GetAwaiter().GetResult() != nil) == software,
             "window close produced an unexpected Cell-owned page result"
         )
         if !software { Console.WriteLine("offscreen: pending page disposed from Cell during window close") }

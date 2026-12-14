@@ -182,7 +182,7 @@ func RunNativeDataTransferSmoke(options NativeTransferOptions) {
     try {
         window.Open()
         var readyPrinted = false
-        window.Every(16.0, () -> {
+        window.Every(TimeSpan.FromMilliseconds(16.0), () -> {
             if readyPrinted || !window.IsVisible { return }
             readyPrinted = true
             Console.WriteLine("ready")
@@ -194,7 +194,7 @@ func RunNativeDataTransferSmoke(options NativeTransferOptions) {
         window.NativeFileDropEnabled = true
         if !outgoing && kind != "legacy" {
             let types = if files { []string{"text/uri-list"} } else { []string{"text/plain;charset=utf-8", "image/png", "application/x-goo-transfer-check", "application/x-goo-empty"} }
-            NativeTransferRequire(window.SetNativeDataDropFormats(types) == WindowOperationResult.Accepted, "Native format allow-list was not accepted")
+            NativeTransferRequire(window.SetNativeDataDropFormats(types), "Native format allow-list was not accepted")
         }
         if cancel {
             let counter = NativeTransferTicker{}
@@ -202,17 +202,17 @@ func RunNativeDataTransferSmoke(options NativeTransferOptions) {
             let other = Window{Title: "Goo transfer animation", Size: LayoutSize(240, 120), Root: counter}
             sibling = other
             other.Open()
-            other.Every(16.0, () -> counter.Advance())
+            other.Every(TimeSpan.FromMilliseconds(16.0), () -> counter.Advance())
             scene.OnStart = () -> {
                 startTicks = counter.Ticks
-                other.After(600.0, () -> window.RequestClose())
+                other.After(TimeSpan.FromMilliseconds(600.0), () -> window.RequestClose())
             }
             scene.OnEnd = () -> {
                 NativeTransferRequire(counter.Ticks - startTicks >= 5, "Stationary native tracking stopped sibling animation")
                 other.RequestClose()
             }
         }
-        window.After(45000.0, () -> { throw InvalidOperationException("Native transfer did not finish") })
+        window.After(TimeSpan.FromMilliseconds(45000.0), () -> { throw InvalidOperationException("Native transfer did not finish") })
         Application.Run(window)
         if outgoing { NativeTransferRequire(scene.EndCount == 1, "Native source did not end exactly once") }
         else {

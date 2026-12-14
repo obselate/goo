@@ -358,23 +358,23 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             return
         }
         let dt = if lastFrameTime == int64(0) {
-            float64(0.0)
+            TimeSpan.Zero
         } else {
-            SystemMath.Max(0.0, float64((frameTime - lastFrameTime)) / 1_000_000_000d)
+            TimeSpan.FromSeconds(SystemMath.Max(0.0, float64((frameTime - lastFrameTime)) / 1_000_000_000d))
         }
         lastFrameTime = frameTime
         host.RenderFrame(dt)
         accessibility.SetPresentationReady(true)
         accessibility.RefreshNativeGeometry()
-        let delay = host.NextFrameDelaySeconds
-        SetFrameDemand(delay <= float64(0.0))
-        if float64.IsPositiveInfinity(delay) {
+        guard let delay = host.NextFrameDelay else {
+            SetFrameDemand(false)
             return
         }
-        if delay <= float64(0.0) {
+        SetFrameDemand(delay <= TimeSpan.Zero)
+        if delay <= TimeSpan.Zero {
             ScheduleFrame()
         } else {
-            handler.PostDelayed(scheduleFrame, SystemMath.Max(1, int64(SystemMath.Ceiling(delay * float64(1000.0)))))
+            handler.PostDelayed(scheduleFrame, SystemMath.Max(1, int64(SystemMath.Ceiling(delay.TotalMilliseconds))))
         }
     }
 

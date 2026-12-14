@@ -472,7 +472,7 @@ public class BuiltInLayoutsFixtures {
     )
 
     private func check_OverlayAndDockLayoutTransitionProjectionContract() bool {
-        let transition = LayoutTransition(1000.0, Easing.Linear)
+        let transition = LayoutTransition(TimeSpan.FromMilliseconds(1000.0), Easing.Linear)
         let scene = (w float64, h float64) -> Container{
             Width: 300,
             Height: 300,
@@ -717,7 +717,7 @@ public class BuiltInLayoutsFixtures {
     )
 
     private func check_OverlayChildOnlySizeTransitionStaysCenteredContract() bool {
-        let transition = LayoutTransition(1000.0, Easing.Linear)
+        let transition = LayoutTransition(TimeSpan.FromMilliseconds(1000.0), Easing.Linear)
         let scene = (w float64, h float64) -> Container{
             Width: 200,
             Height: 100,

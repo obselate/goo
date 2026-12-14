@@ -78,7 +78,8 @@ public class Dock : LayoutAlgorithm, IEquatable[Dock] {
   public init(lastChildFill bool) { this.lastChildFill = lastChildFill }
 
   private func effectiveEdge(context LayoutContext, index int32, lastVisible int32) DockEdge {
-    if context.TryGetChildTrait(index, Edge, out var edge) {
+    if context.HasChildTrait(index, Edge) {
+      let edge = context.GetChildTrait(index, Edge)
       if !Enum.IsDefined(edge) { throw ArgumentOutOfRangeException("DockEdge") }
       return edge
     }

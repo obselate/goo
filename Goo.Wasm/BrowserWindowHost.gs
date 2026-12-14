@@ -93,11 +93,11 @@ public class BrowserWindowHost : EmbeddedWindowHost {
 
   private func Frame(timestamp float64) {
     if !ready || IsSuspended { return }
-    let dt = if lastTimestamp == 0.0 { 0.0 } else { Math.Max(0.0, (timestamp - lastTimestamp) / 1000.0) }
+    let dt = if lastTimestamp == 0.0 { TimeSpan.Zero } else { TimeSpan.FromMilliseconds(Math.Max(0.0, timestamp - lastTimestamp)) }
     lastTimestamp = timestamp
     inFrame = true
     try { RenderFrame(dt) } finally { inFrame = false }
-    BrowserInterop.Schedule(handle, NextFrameDelaySeconds)
+    BrowserInterop.Schedule(handle, NextFrameDelay?.TotalSeconds ?? Double.PositiveInfinity)
   }
 
   private func Metrics(width float64, height float64, scale float64) {

@@ -30,30 +30,24 @@ internal class LayoutOrigin {
 
 internal enum LayoutTransitionPhase { Immediate; Staged; StandaloneSizes; StandalonePositions }
 
-/// Describes an opt-in transition for application changes to computed bounds using DurationMs and Easing, or a custom SimulationFactory.
+/// Describes an opt-in transition for application changes to computed bounds using Duration and Easing, or a custom SimulationFactory.
 /// Environment changes apply at once and preserve the current application offset and velocity.
 public struct LayoutTransition : IEquatable[LayoutTransition] {
-  /// Gets or sets the transition duration in milliseconds when SimulationFactory is nil.
-  public prop DurationMs float64 { get; init; }
+  /// Gets or sets the transition duration when SimulationFactory is nil.
+  public prop Duration TimeSpan { get; init; }
   /// Gets or sets the easing curve when SimulationFactory is nil.
   public prop Easing Easing { get; init; }
   /// Creates an optional simulation for each changed size axis and each position axis not handled by animated size placement.
-  /// Omission uses DurationMs and Easing.
+  /// Omission uses Duration and Easing.
   /// The simulation starts at from with the supplied velocity and settles at to.
   public prop SimulationFactory ((float64, float64, float64) -> Simulation)? { get; init; }
 
   /// Initializes a default layout transition.
   public init() { }
 
-  /// Initializes a timed layout transition in milliseconds.
-  public init(durationMs float64, easing Easing = Easing.EaseOut) {
-    DurationMs = durationMs
-    Easing = easing
-  }
-
   /// Initializes a timed layout transition from a TimeSpan.
   public init(duration TimeSpan, easing Easing = Easing.EaseOut) {
-    DurationMs = duration.TotalMilliseconds
+    Duration = duration
     Easing = easing
   }
 
@@ -65,14 +59,14 @@ public struct LayoutTransition : IEquatable[LayoutTransition] {
 
   /// Reports whether this layout transition equals another.
   public func Equals(other LayoutTransition) bool ->
-    DurationMs.Equals(other.DurationMs) && Easing == other.Easing
+    Duration == other.Duration && Easing == other.Easing
       && Object.Equals(SimulationFactory, other.SimulationFactory)
 
   /// Reports whether this layout transition equals another object.
   public override func Equals(obj object?) bool -> if obj is LayoutTransition other { Equals(other) } else { false }
 
   /// Returns a hash code consistent with value equality.
-  public override func GetHashCode() int32 -> HashCode.Combine(DurationMs, int32(Easing), SimulationFactory)
+  public override func GetHashCode() int32 -> HashCode.Combine(Duration, int32(Easing), SimulationFactory)
 }
 
 /// Reports whether two layout transitions are equal.
@@ -214,7 +208,7 @@ internal sealed class LayoutTransitionState : MotionParticle {
 
   private func canAnimate() bool {
     if pump == nil || pump?.ReducedMotion == true || Motion.TimeScale <= 0.0
-      || (value.SimulationFactory == nil && value.DurationMs <= 0.0) {
+      || (value.SimulationFactory == nil && value.Duration <= TimeSpan.Zero) {
       snap()
       pump?.Deregister(this)
       return false
@@ -225,7 +219,7 @@ internal sealed class LayoutTransitionState : MotionParticle {
   private func retarget(ref simulation Simulation?, ref offset float32, ref start float64, next float32) {
     if next == offset { return }
     let now = pump?.Now ?? 0.0
-    let elapsed = Math.Max(0.0, now - start) * Motion.TimeScale
+    let elapsed = secondsToTimeSpan(Math.Max(0.0, now - start) * Motion.TimeScale)
     let velocity = simulation?.Velocity(elapsed) ?? 0.0
     simulation = createSimulation(next, velocity)
     offset = next
@@ -243,7 +237,7 @@ internal sealed class LayoutTransitionState : MotionParticle {
   private func createSimulation(offset float32, velocity float64) Simulation? {
     if offset == 0.0F && velocity == 0.0 { return nil }
     guard let create = value.SimulationFactory else {
-      return LinearTimed(value.DurationMs / 1000.0, float64(offset), 0.0, value.Easing)
+      return LinearTimed(value.Duration.TotalSeconds, float64(offset), 0.0, value.Easing)
     }
     let simulation = create(float64(offset), 0.0, velocity)
     if simulation == nil { throw InvalidOperationException("LayoutTransition simulation factory returned null") }
@@ -266,10 +260,10 @@ internal sealed class LayoutTransitionState : MotionParticle {
   }
 
   private func sample(now float64) bool {
-    let elapsedX = Math.Max(0.0, now - startX) * Motion.TimeScale
-    let elapsedY = Math.Max(0.0, now - startY) * Motion.TimeScale
-    let elapsedWidth = Math.Max(0.0, now - startWidth) * Motion.TimeScale
-    let elapsedHeight = Math.Max(0.0, now - startHeight) * Motion.TimeScale
+    let elapsedX = secondsToTimeSpan(Math.Max(0.0, now - startX) * Motion.TimeScale)
+    let elapsedY = secondsToTimeSpan(Math.Max(0.0, now - startY) * Motion.TimeScale)
+    let elapsedWidth = secondsToTimeSpan(Math.Max(0.0, now - startWidth) * Motion.TimeScale)
+    let elapsedHeight = secondsToTimeSpan(Math.Max(0.0, now - startHeight) * Motion.TimeScale)
     if let simulation = simulationX {
       if simulation.Done(elapsedX) {
         offsetX = 0.0F
@@ -455,7 +449,7 @@ public partial class Window {
 }
 
 internal func validLayoutTransition(value LayoutTransition) bool {
-  let duration = value.DurationMs
+  let duration = value.Duration.TotalMilliseconds
   let ordinal = int32(value.Easing)
   return !Double.IsNaN(duration) && !Double.IsInfinity(duration) && duration >= 0.0
     && ordinal >= 0 && ordinal <= 3
@@ -465,6 +459,6 @@ internal func sameLayoutTransition(left LayoutTransition?, right LayoutTransitio
   if left == nil { return right == nil }
   let l = left
   guard let r = right else { return false }
-  return l.DurationMs == r.DurationMs && l.Easing == r.Easing
+  return l.Duration == r.Duration && l.Easing == r.Easing
     && Object.Equals(l.SimulationFactory, r.SimulationFactory)
 }

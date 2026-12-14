@@ -8,7 +8,7 @@ internal unsafe class SystemSoundRuntime {
         private let gate object = Object()
         private var linuxContext nint
 
-        internal func Play(sound SystemSound) SystemSoundStatus {
+        internal func Play(sound SystemSound) bool {
             try {
                 if OperatingSystem.IsWindows() {
                     let alias = if sound == SystemSound.Click {
@@ -16,25 +16,21 @@ internal unsafe class SystemSoundRuntime {
                     } else {
                         "SystemExclamation"
                     }
-                    return if PlayWindows(alias, nint(0), 0x10003u) != 0 {
-                        SystemSoundStatus.Queued
-                    } else {
-                        SystemSoundStatus.NativeFailure
-                    }
+                    return PlayWindows(alias, nint(0), 0x10003u) != 0
                 }
                 if OperatingSystem.IsMacOS() {
                     if sound == SystemSound.Click {
-                        return SystemSoundStatus.Unsupported
+                        return false
                     }
                     BeepMac()
-                    return SystemSoundStatus.Queued
+                    return true
                 }
                 if OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid() {
                     lock gate {
                         if linuxContext == nint(0) {
                             var context nint
                             if CreateLinux(&context) < 0 {
-                                return SystemSoundStatus.NativeFailure
+                                return false
                             }
                             linuxContext = context
                             AppDomain.CurrentDomain.ProcessExit += Shutdown
@@ -46,7 +42,7 @@ internal unsafe class SystemSoundRuntime {
                         }
                         var proplist nint
                         if CreateProplistLinux(&proplist) < 0 {
-                            return SystemSoundStatus.NativeFailure
+                            return false
                         }
                         var result int32
                         try {
@@ -57,21 +53,15 @@ internal unsafe class SystemSoundRuntime {
                         } finally {
                             let _ = DestroyProplistLinux(proplist)
                         }
-                        return if result == 0 {
-                            SystemSoundStatus.Queued
-                        } else if result == -1 || result == -5 || result == -9 {
-                            SystemSoundStatus.Unsupported
-                        } else {
-                            SystemSoundStatus.NativeFailure
-                        }
+                        return result == 0
                     }
                 }
             } catch (error DllNotFoundException) {
-                return SystemSoundStatus.Unsupported
+                return false
             } catch (error EntryPointNotFoundException) {
-                return SystemSoundStatus.Unsupported
+                return false
             }
-            return SystemSoundStatus.Unsupported
+            return false
         }
 
         private func Shutdown(sender object?, arguments EventArgs) {

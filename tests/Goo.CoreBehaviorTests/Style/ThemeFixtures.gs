@@ -38,19 +38,20 @@ private class OvershootTestSimulation : Simulation {
         this.duration = duration
     }
 
-    public override func Position(elapsed float64) float64 {
-        if elapsed >= duration {
+    public override func Position(elapsed TimeSpan) float64 {
+        let t = elapsed.TotalSeconds
+        if t >= duration {
             return 1.0
         }
-        if elapsed < duration * 0.5 {
+        if t < duration * 0.5 {
             return 1.35
         }
         return -0.25
     }
 
-    public override func Velocity(elapsed float64) float64 -> 0.0
+    public override func Velocity(elapsed TimeSpan) float64 -> 0.0
 
-    public override func Done(elapsed float64) bool -> elapsed >= duration
+    public override func Done(elapsed TimeSpan) bool -> elapsed.TotalSeconds >= duration
 }
 
 public class ThemeFixtures {
@@ -344,16 +345,16 @@ public class ThemeFixtures {
             || pill.BackgroundColor != Color.Rgb(255, 220, 0) {
                 return false
             }
-            let hasAccent = derived.TryGetColor("accent", out var accent)
-            if !hasAccent || accent != Color.Rgb(200, 40, 90) {
+            let accent = derived.GetColor("accent")
+            if accent == nil || accent != Color.Rgb(200, 40, 90) {
                 return false
             }
-            let hasRadius = derived.TryGetMetric("radius", out var radius)
-            if !hasRadius || radius != 8.0 {
+            let radius = derived.GetMetric("radius")
+            if radius == nil || radius != 8.0 {
                 return false
             }
-            let hasSpacing = derived.TryGetMetric("spacing", out var spacing)
-            if !hasSpacing || spacing != 12.0 {
+            let spacing = derived.GetMetric("spacing")
+            if spacing == nil || spacing != 12.0 {
                 return false
             }
             var frozeTheme = false
@@ -464,7 +465,7 @@ public class ThemeFixtures {
         try {
             host.Resize(320, 240, 320, 240)
             window.Attach(host)
-            host.RenderFrame(0.0)
+            host.RenderFrame(TimeSpan.Zero)
             let buildsAfterMount = cell.BuildCount
             guard let root = window.Tree else {
                 return false
@@ -475,19 +476,19 @@ public class ThemeFixtures {
             }
 
             window.ThemeMode = ThemeMode.Dark
-            host.RenderFrame(0.0)
+            host.RenderFrame(TimeSpan.Zero)
             if window.Background != darkBg || btn.BackgroundColor != Color.Rgb(45, 50, 65) {
                 return false
             }
 
             window.ThemeMode = ThemeMode.System
-            host.RenderFrame(0.0)
+            host.RenderFrame(TimeSpan.Zero)
             if window.Background != lightBg {
                 return false
             }
 
             host.UpdatePreferences(PlatformPreferences{Theme: SystemTheme.Dark, HighContrast: true})
-            host.RenderFrame(0.0)
+            host.RenderFrame(TimeSpan.Zero)
             if window.Background != hcBg || btn.BackgroundColor != hcBtn {
                 return false
             }
@@ -504,11 +505,11 @@ public class ThemeFixtures {
     private func check_ThemeDefaultInstantCutContract() bool {
         let themeA = Theme{
             BackgroundColor: Color.Rgb(240, 240, 240),
-            Button: Style{BackgroundColor: Color.Rgb(20, 40, 200), BorderRadius: 4, TransitionMs: 250},
+            Button: Style{BackgroundColor: Color.Rgb(20, 40, 200), BorderRadius: 4, TransitionDuration: TimeSpan.FromMilliseconds(250)},
         }
         let themeB = Theme{
             BackgroundColor: Color.Rgb(20, 20, 20),
-            Button: Style{BackgroundColor: Color.Rgb(220, 60, 40), BorderRadius: 14, TransitionMs: 250},
+            Button: Style{BackgroundColor: Color.Rgb(220, 60, 40), BorderRadius: 14, TransitionDuration: TimeSpan.FromMilliseconds(250)},
         }
         let cell = ThemeFixtureCell(() -> Column{Children: []Blob{Button{Children: []Blob{Text("cut")}}},})
         let window = Window{Root: cell, Theme: themeA, Size: LayoutSize(320, 240)}
@@ -563,7 +564,7 @@ public class ThemeFixtures {
             Size: LayoutSize(320, 240),
             Root: cell,
             Theme: themeA,
-            ThemeTransition: Motion.Tween(200.0, Easing.Linear),
+            ThemeTransition: Motion.Tween(TimeSpan.FromMilliseconds(200.0), Easing.Linear),
         }
         let previousScale = Motion.TimeScale
         try {
@@ -662,7 +663,7 @@ public class ThemeFixtures {
             Size: LayoutSize(320, 240),
             Root: cell,
             Theme: themeA,
-            ThemeTransition: Motion.Tween(200.0, Easing.Linear),
+            ThemeTransition: Motion.Tween(TimeSpan.FromMilliseconds(200.0), Easing.Linear),
             ThemeTransitionOverlay: customOverlay,
         }
         try {
@@ -706,7 +707,7 @@ public class ThemeFixtures {
                 return false
             }
 
-            window.SetTheme(themeA, Motion.Tween(200.0, Easing.Linear), customOverlay)
+            window.SetTheme(themeA, Motion.Tween(TimeSpan.FromMilliseconds(200.0), Easing.Linear), customOverlay)
             window.UpdateTree(0.0)
             if window.PortalRootForTest.Children.Count != 1 {
                 return false
@@ -817,7 +818,7 @@ public class ThemeFixtures {
         try {
             host.Resize(400, 300, 400, 300)
             window.Attach(host)
-            host.RenderFrame(0.0)
+            host.RenderFrame(TimeSpan.Zero)
             guard let root = window.Tree else {
                 return false
             }
@@ -854,7 +855,7 @@ public class ThemeFixtures {
             }
 
             window.ThemeMode = ThemeMode.Dark
-            host.RenderFrame(0.0)
+            host.RenderFrame(TimeSpan.Zero)
             let scopedBtnDark = root.Children[2].Children[0]
             if window.EffectiveTheme == nil || window.EffectiveTheme!!.BackgroundColor != darkBg {
                 return false
@@ -873,7 +874,7 @@ public class ThemeFixtures {
             }
 
             host.UpdatePreferences(PlatformPreferences{Theme: SystemTheme.Dark, HighContrast: true})
-            host.RenderFrame(0.0)
+            host.RenderFrame(TimeSpan.Zero)
             if window.EffectiveTheme == nil || window.EffectiveTheme!!.BackgroundColor != hcBg {
                 return false
             }
@@ -885,7 +886,7 @@ public class ThemeFixtures {
             }
 
             window.Theme = nil
-            host.RenderFrame(0.0)
+            host.RenderFrame(TimeSpan.Zero)
             return window.EffectiveTheme == nil && lastRead == nil && styleOnlyBuilds == 1
         } finally {
             window.Close()
@@ -906,7 +907,7 @@ public class ThemeFixtures {
         }
         let rootCell = ThemeFixtureCell(
             () ->
-            Theme.Scope(scoped, () -> Button{Children: []Blob{Text("scoped")}}, Motion.Tween(200.0, Easing.Linear))
+            Theme.Scope(scoped, () -> Button{Children: []Blob{Text("scoped")}}, Motion.Tween(TimeSpan.FromMilliseconds(200.0), Easing.Linear))
         )
         let window = Window{Size: LayoutSize(200, 120), Root: rootCell}
         try {

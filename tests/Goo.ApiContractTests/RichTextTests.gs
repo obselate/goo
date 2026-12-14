@@ -29,11 +29,12 @@ public class RichTextTests {
         let data = RichTextCodec.Write(fragment)
         for type in []string{"text/html", "text/rtf"} {
             let bytes = data.Representations.Single(value -> value.ContentType == type).Bytes
-            let decoded = RichTextCodec.Read(type, bytes)
-            Assert.Equal(RichTextStatus.Success, decoded.Status)
-            Assert.Equal(text, decoded.Fragment.Text)
-            Assert.Single(decoded.Fragment.Styles)
-            let actual = decoded.Fragment.Styles[0].Style
+            let maybeDecoded = RichTextCodec.TryRead(type, bytes)
+            Assert.NotNull(maybeDecoded)
+            let decoded = maybeDecoded!!
+            Assert.Equal(text, decoded.Text)
+            Assert.Single(decoded.Styles)
+            let actual = decoded.Styles[0].Style
             Assert.Equal(style.FontFamily, actual.FontFamily)
             Assert.Equal(style.FontSize, actual.FontSize)
             Assert.Equal(style.FontWeight, actual.FontWeight)
@@ -42,25 +43,23 @@ public class RichTextTests {
             Assert.Equal(style.BackgroundColor, actual.BackgroundColor)
             Assert.Equal(style.TextDecoration, actual.TextDecoration)
         }
-        let html = RichTextCodec.Read("text/html", Encoding.UTF8.GetBytes("<p><b>A&amp;😀</b></p><p>B<br>C</p>"))
-        Assert.Equal("A&😀\nB\nC", html.Fragment.Text)
-        Assert.Equal(RichTextStatus.UnsupportedContent,
-            RichTextCodec.Read("text/html", Encoding.UTF8.GetBytes("<table><tr><td>x</td></tr></table>")).Status)
-        Assert.Equal(RichTextStatus.UnsupportedContent,
-            RichTextCodec.Read("text/rtf", Encoding.ASCII.GetBytes("{\\rtf1 {\\pict content}}")).Status)
-        let encoded = RichTextCodec.Read("text/rtf", Encoding.ASCII.GetBytes("{\\rtf1\\ansi\\ansicpg1252 caf\\'e9 \\uc2\\u233??}"))
-        Assert.Equal("café é", encoded.Fragment.Text)
-        let cyrillic = RichTextCodec.Read(
+        let html = RichTextCodec.TryRead("text/html", Encoding.UTF8.GetBytes("<p><b>A&amp;😀</b></p><p>B<br>C</p>"))
+        Assert.Equal("A&😀\nB\nC", html!!.Text)
+        Assert.Null(RichTextCodec.TryRead("text/html", Encoding.UTF8.GetBytes("<table><tr><td>x</td></tr></table>")))
+        Assert.Null(RichTextCodec.TryRead("text/rtf", Encoding.ASCII.GetBytes("{\\rtf1 {\\pict content}}")))
+        let encoded = RichTextCodec.TryRead("text/rtf", Encoding.ASCII.GetBytes("{\\rtf1\\ansi\\ansicpg1252 caf\\'e9 \\uc2\\u233??}"))
+        Assert.Equal("café é", encoded!!.Text)
+        let cyrillic = RichTextCodec.TryRead(
             "text/rtf",
             Encoding.ASCII.GetBytes("{\\rtf1\\ansi\\ansicpg1252{\\fonttbl{\\f0\\fcharset204 Arial;}}\\f0 \\'cf\\'f0\\'e8\\'e2\\'e5\\'f2}")
         )
-        Assert.Equal(RichTextStatus.Success, cyrillic.Status)
-        Assert.Equal("Привет", cyrillic.Fragment.Text)
-        let unsupportedCharset = RichTextCodec.Read(
+        Assert.NotNull(cyrillic)
+        Assert.Equal("Привет", cyrillic!!.Text)
+        let unsupportedCharset = RichTextCodec.TryRead(
             "text/rtf",
             Encoding.ASCII.GetBytes("{\\rtf1{\\fonttbl{\\f0\\fcharset2 Symbol;}}\\f0 \\'41}")
         )
-        Assert.Equal(RichTextStatus.UnsupportedContent, unsupportedCharset.Status)
+        Assert.Null(unsupportedCharset)
     }
 
     @Fact

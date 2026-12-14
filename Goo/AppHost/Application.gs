@@ -293,12 +293,7 @@ public shared class Application {
         return WindowOperationResult.Accepted
     }
 
-    /// Copies and queues a request from any thread for the process-wide activation event.
-    /// Accepted confirms queue ownership, not handler completion, document access, or focus.
-    /// Requests allow 4096 arguments and documents each, 64 KiB per UTF-8 string and 1 MiB total text.
-    /// @param value The owned request data to copy. Relative URIs and null values are invalid arguments.
-    /// @returns Accepted, NotInitialized, Closed, QueueFull at 1024 pending requests, or TooLarge.
-    public func PostActivation(value ApplicationActivation) ActivationPostStatus {
+    internal func PostActivation(value ApplicationActivation) ActivationPostStatus {
         if value == nil {
             throw ArgumentNullException("value")
         }

@@ -122,14 +122,12 @@ ef`, controller.Document.GetText())
             let after = Caret(handle, 2)
             let expected = TextShaping.MeasureLineUncached("a   ", 0, 4, "monospace", 16.0F, 400, false, 0.0F, 0)
             Assert.InRange(after.X - start.X, float64(expected) - 0.2, float64(expected) + 0.2)
-            Assert.True(
-                handle.TryGetTextPositionAt(
-                    Point{X: (before.X + after.X) / float64(2.0), Y: before.Y + float64(2.0)},
-                    out var hit,
-                    TextCoordinateSpace.Window
-                )
+            let hit = handle.GetTextPositionAt(
+                Point{X: (before.X + after.X) / float64(2.0), Y: before.Y + float64(2.0)},
+                TextCoordinateSpace.Window
             )
-            Assert.Contains(hit.Offset, []int32{1, 2})
+            Assert.NotNull(hit)
+            Assert.Contains(hit!!.Offset, []int32{1, 2})
             controller.Execute(TextCommand{Kind: TextCommandKind.MoveLeft})
             Assert.Equal(1, controller.Selection.Active.Offset)
             controller.Execute(TextCommand{Kind: TextCommandKind.MoveRight})
@@ -218,17 +216,15 @@ ef`, controller.Document.GetText())
             let narrow = Caret(handle, 3).X - Caret(handle, 0).X
             let expectedNarrow = TextShaping.MeasureLineUncached("a   ", 0, 4, "monospace", 16.0F, 400, false, 0.0F, 0)
             Assert.InRange(narrow, float64(expectedNarrow) - 0.2, float64(expectedNarrow) + 0.2)
-            Assert.True(
-                handle.TryGetTextPositionAt(
-                    Point{
-                        X: (Caret(handle, 2).X + Caret(handle, 3).X) / float64(2.0),
-                        Y: Caret(handle, 2).Y + float64(2.0)
-                    },
-                    out var hit,
-                    TextCoordinateSpace.Window
-                )
+            let hit = handle.GetTextPositionAt(
+                Point{
+                    X: (Caret(handle, 2).X + Caret(handle, 3).X) / float64(2.0),
+                    Y: Caret(handle, 2).Y + float64(2.0)
+                },
+                TextCoordinateSpace.Window
             )
-            Assert.Contains(hit.Offset, []int32{2, 3})
+            Assert.NotNull(hit)
+            Assert.Contains(hit!!.Offset, []int32{2, 3})
             controller.Execute(TextCommand{Kind: TextCommandKind.Undo})
             Assert.Equal(`a	b
   	cd
@@ -415,8 +411,9 @@ ef`, controller.Document.GetText())
         }
 
         private func Caret(handle ElementHandle, offset int32) ElementRect {
-            Assert.True(handle.TryGetTextCaretRect(Position(offset), out var rect, TextCoordinateSpace.Window))
-            return rect
+            let rect = handle.GetTextCaretRect(Position(offset), TextCoordinateSpace.Window)
+            Assert.NotNull(rect)
+            return rect!!
         }
 
         private func PointAt(handle ElementHandle, offset int32, dx float64 = 0.5) Point {

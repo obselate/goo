@@ -356,8 +356,8 @@ public class Grid : LayoutAlgorithm, IEquatable[Grid] {
       if let rs = rowSpan { if rs < 1 { throw ArgumentOutOfRangeException("rowSpan") } }
       validateAlign(horizontal, "horizontal")
       validateAlign(vertical, "vertical")
-      let hasExisting = Placement.TryGet(child, out var existing)
-      let merged = if hasExisting {
+      let merged = if Placement.Has(child) {
+        let existing = Placement.Get(child)
         GridPlacement{
           Column: column ?? existing.Column,
           Row: row ?? existing.Row,
@@ -494,7 +494,7 @@ public class Grid : LayoutAlgorithm, IEquatable[Grid] {
 
     for i in 0 ... childCount {
       if context.ChildDisplay(i) == Display.None { continue }
-      let p = context.ChildTrait(i, Placement)
+      let p = context.GetChildTrait(i, Placement)
       let cSpan = p.ColumnSpan ?? 1
       let rSpan = p.RowSpan ?? 1
       if cSpan < 1 || rSpan < 1 { throw ArgumentOutOfRangeException("GridPlacement") }

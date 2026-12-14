@@ -1539,14 +1539,15 @@ public open class Style {
       if storage.StyleInteraction != nil || value != nil { storage.EnsureStyleInteraction().DisabledStyle = value }
     }
   }
-  /// Gets or sets the transition duration in milliseconds.
-  public prop TransitionMs float64? {
-    get -> if let inter = storage.StyleInteraction && inter.HasTransitionMs { float64(inter.TransitionMs) } else { nil }
+  /// Gets or sets the transition duration.
+  public prop TransitionDuration TimeSpan? {
+    get -> if let inter = storage.StyleInteraction && inter.HasTransitionMs { TimeSpan.FromMilliseconds(float64(inter.TransitionMs)) } else { nil }
     set {
       CheckMutable()
       if let v = value {
-        if !motionFinite(v) { throw ArgumentOutOfRangeException("TransitionMs") }
-        let packed = float32(v < 0.0 ? 0.0 : v)
+        let ms = v.TotalMilliseconds
+        if !motionFinite(ms) { throw ArgumentOutOfRangeException("TransitionDuration") }
+        let packed = float32(ms < 0.0 ? 0.0 : ms)
         let inter = storage.EnsureStyleInteraction()
         inter.TransitionMs = Single.IsInfinity(packed) ? Single.MaxValue : packed
         inter.HasTransitionMs = true
@@ -1573,14 +1574,15 @@ public open class Style {
       }
     }
   }
-  /// Gets or sets the delay before a transition starts, in milliseconds.
-  public prop TransitionDelayMs float64? {
-    get -> if let inter = storage.StyleInteraction && inter.HasTransitionDelayMs { float64(inter.TransitionDelayMs) } else { nil }
+  /// Gets or sets the delay before a transition starts.
+  public prop TransitionDelay TimeSpan? {
+    get -> if let inter = storage.StyleInteraction && inter.HasTransitionDelayMs { TimeSpan.FromMilliseconds(float64(inter.TransitionDelayMs)) } else { nil }
     set {
       CheckMutable()
       if let v = value {
-        if !motionFinite(v) { throw ArgumentOutOfRangeException("TransitionDelayMs") }
-        let packed = float32(v < 0.0 ? 0.0 : v)
+        let ms = v.TotalMilliseconds
+        if !motionFinite(ms) { throw ArgumentOutOfRangeException("TransitionDelay") }
+        let packed = float32(ms < 0.0 ? 0.0 : ms)
         let inter = storage.EnsureStyleInteraction()
         inter.TransitionDelayMs = Single.IsInfinity(packed) ? Single.MaxValue : packed
         inter.HasTransitionDelayMs = true

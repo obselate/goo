@@ -404,25 +404,21 @@ public open class Theme : Style {
     return this
   }
 
-  /// Tries to read a named color value stored on this theme.
+  /// Reads a named color value stored on this theme, or nil when absent.
   /// @param key The color token key.
-  /// @param value Receives the color value, or default when absent.
-  /// @returns True when the key exists on this theme.
-  public func TryGetColor(key string, out value Color) bool {
-    if key != nil && customColors != nil {
-      return customColors!!.TryGetValue(key, out value)
+  /// @returns The color value, or nil when absent.
+  public func GetColor(key string) Color? {
+    if key != nil && customColors != nil && customColors!!.TryGetValue(key, out var value) {
+      return value
     }
-    value = Color{}
-    return false
+    return nil
   }
 
-  /// Reads a named color value stored on this theme, or nil when absent.
-  public func TryGetColor(key string) Color? ->
-    TryGetColor(key, out var value) ? value : nil
-
   /// Reads a named color value stored on this theme, or returns fallback when absent.
-  public func GetColor(key string, fallback Color = default(Color)) Color ->
-    TryGetColor(key, out var value) ? value : fallback
+  /// @param key The color token key.
+  /// @param fallback The color returned when the key is absent.
+  /// @returns The stored color or fallback.
+  public func GetColor(key string, fallback Color) Color -> GetColor(key) ?? fallback
 
   /// Stores a named numeric metric on this theme and returns this theme for fluent composition.
   /// @param key The metric token key.
@@ -436,25 +432,21 @@ public open class Theme : Style {
     return this
   }
 
-  /// Tries to read a named numeric metric stored on this theme.
+  /// Reads a named numeric metric stored on this theme, or nil when absent.
   /// @param key The metric token key.
-  /// @param value Receives the metric value, or 0 when absent.
-  /// @returns True when the key exists on this theme.
-  public func TryGetMetric(key string, out value float64) bool {
-    if key != nil && customMetrics != nil {
-      return customMetrics!!.TryGetValue(key, out value)
+  /// @returns The numeric metric value, or nil when absent.
+  public func GetMetric(key string) float64? {
+    if key != nil && customMetrics != nil && customMetrics!!.TryGetValue(key, out var value) {
+      return value
     }
-    value = 0.0
-    return false
+    return nil
   }
 
-  /// Reads a named numeric metric stored on this theme, or nil when absent.
-  public func TryGetMetric(key string) float64? ->
-    TryGetMetric(key, out var value) ? value : nil
-
   /// Reads a named numeric metric stored on this theme, or returns fallback when absent.
-  public func GetMetric(key string, fallback float64 = 0.0) float64 ->
-    TryGetMetric(key, out var value) ? value : fallback
+  /// @param key The metric token key.
+  /// @param fallback The metric value returned when the key is absent.
+  /// @returns The stored metric or fallback.
+  public func GetMetric(key string, fallback float64) float64 -> GetMetric(key) ?? fallback
 
   /// Gets or sets whether a Window using this theme requests per-pixel transparency before Open.
   public prop Transparent bool? {

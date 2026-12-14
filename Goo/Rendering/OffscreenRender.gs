@@ -4,7 +4,7 @@ import System
 import System.Threading
 
 /// Reports an independent render operation without exposing GPU resource handles.
-public enum OffscreenRenderStatus {
+internal enum OffscreenRenderStatus {
   Success; Busy; NotReady; Unsupported; BudgetExceeded; DeviceLost; Cancelled; Failed
 }
 
@@ -99,9 +99,9 @@ public func (left OffscreenRenderOptions) operator == (right OffscreenRenderOpti
 public func (left OffscreenRenderOptions) operator != (right OffscreenRenderOptions) bool -> !left.Equals(right)
 
 /// Contains Status, owned Capture pixels on Success and Error detail on failure.
-public data struct OffscreenRenderResult(Status OffscreenRenderStatus, Capture WindowCapture?, Error string = "") {
+internal data struct OffscreenRenderResult(Status OffscreenRenderStatus, Capture WindowCapture?, Error string = "") {
   /// Gets whether the render succeeded.
-  public prop IsSuccess bool { get -> Status == OffscreenRenderStatus.Success }
+  internal prop IsSuccess bool { get -> Status == OffscreenRenderStatus.Success }
 }
 
 internal func renderSoftwareOffscreen(root Cell, options OffscreenRenderOptions, cancellation CancellationToken,

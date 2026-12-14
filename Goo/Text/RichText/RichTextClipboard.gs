@@ -52,10 +52,10 @@ class RichTextClipboard : IDisposable {
     }
 
     /// Reports commands started by the editor shortcut interceptor, on the owner thread.
-    event Completed Action[RichTextResult]?
+    event Completed Action[bool]?
 
     /// Publishes the selected source text and persistent inline styles.
-    func CopyAsync(cancellation CancellationToken = default(CancellationToken)) Task[RichTextResult] -> RunAsync(
+    func CopyAsync(cancellation CancellationToken = default(CancellationToken)) Task[bool] -> RunAsync(
         TextCommandKind.Copy,
         false,
         true,
@@ -63,7 +63,7 @@ class RichTextClipboard : IDisposable {
     )
 
     /// Publishes Copy intent and deletes only after success while the captured editor state still matches.
-    func CutAsync(cancellation CancellationToken = default(CancellationToken)) Task[RichTextResult] -> RunAsync(
+    func CutAsync(cancellation CancellationToken = default(CancellationToken)) Task[bool] -> RunAsync(
         TextCommandKind.Cut,
         false,
         true,
@@ -71,7 +71,7 @@ class RichTextClipboard : IDisposable {
     )
 
     /// Pastes supported rich content, or plain text only when no rich format is present.
-    func PasteAsync(cancellation CancellationToken = default(CancellationToken)) Task[RichTextResult] -> RunAsync(
+    func PasteAsync(cancellation CancellationToken = default(CancellationToken)) Task[bool] -> RunAsync(
         TextCommandKind.Paste,
         false,
         true,
@@ -79,9 +79,8 @@ class RichTextClipboard : IDisposable {
     )
 
     /// Pastes only the plain-text representation by explicit caller choice.
-    func PastePlainTextAsync(cancellation CancellationToken = default(CancellationToken)) Task[
-        RichTextResult
-    ] -> RunAsync(TextCommandKind.Paste, true, true, cancellation)
+    func PastePlainTextAsync(cancellation CancellationToken = default(CancellationToken)) Task[bool] ->
+        RunAsync(TextCommandKind.Paste, true, true, cancellation)
 
     /// Cancels pending commands and restores the previous interceptor if this binding still owns it.
     func Dispose() {
@@ -118,12 +117,12 @@ class RichTextClipboard : IDisposable {
         return true
     }
 
-    private async func ObserveAsync(pending Task[RichTextResult]) {
-        var result RichTextResult
+    private async func ObserveAsync(pending Task[bool]) {
+        var result = false
         try {
             result = await pending.ConfigureAwait(false)
-        } catch (error Exception) {
-            result = RichTextCodec.Failure(RichTextStatus.Failed, error.Message)
+        } catch (_ Exception) {
+            result = false
         }
         try {
             await owner.InvokeAsync(() -> {
@@ -139,7 +138,7 @@ class RichTextClipboard : IDisposable {
         plain bool,
         intercept bool,
         cancellation CancellationToken
-    ) RichTextResult {
+    ) bool {
         RequireOwner()
         if intercept {
             checking = true
@@ -150,11 +149,11 @@ class RichTextClipboard : IDisposable {
                 checking = false
             }
             if !interceptAllowed {
-                return RichTextCodec.Failure(RichTextStatus.Cancelled)
+                return false
             }
         }
         if kind != TextCommandKind.Copy && readOnly {
-            return RichTextCodec.Failure(RichTextStatus.ReadOnly)
+            return false
         }
         let snapshot = controller.Document.Snapshot()
         let selection = controller.Selection
@@ -171,7 +170,7 @@ class RichTextClipboard : IDisposable {
             linked.Token.ThrowIfCancellationRequested()
             if kind == TextCommandKind.Copy || kind == TextCommandKind.Cut {
                 if range_.Length == 0 {
-                    return RichTextCodec.Failure(RichTextStatus.Empty)
+                    return false
                 }
                 let selected = Capture(snapshot, range_)
                 let publication = RichTextCodec.Write(selected)
@@ -180,24 +179,15 @@ class RichTextClipboard : IDisposable {
                     .WaitAsync(linked.Token)
                     .ConfigureAwait(false)
                 if written.Status != DataTransferStatus.Success {
-                    return RichTextCodec.Failure(Map(written.Status), written.Error)
+                    return false
                 }
                 if kind == TextCommandKind.Copy {
-                    return RichTextResult(RichTextStatus.Success, selected)
+                    return true
                 }
-                return await owner.InvokeAsync[RichTextResult](
+                return await owner.InvokeAsync[bool](
                     () -> {
-                        if !Current() {
-                            return RichTextResult(RichTextStatus.Stale, selected)
-                        }
-                        if readOnly {
-                            return RichTextResult(RichTextStatus.ReadOnly, selected)
-                        }
-                        return if Apply("", Array.Empty[TextStyleSpan]()) {
-                            RichTextResult(RichTextStatus.Success, selected)
-                        } else {
-                            RichTextResult(RichTextStatus.Cancelled, selected)
-                        }
+                        if !Current() || readOnly { return false }
+                        return Apply("", Array.Empty[TextStyleSpan]())
                     },
                     linked.Token
                 ).ConfigureAwait(false)
@@ -205,9 +195,9 @@ class RichTextClipboard : IDisposable {
             let data = await owner.Clipboard.ReadDataAsync(if plain { PlainTypes } else { RichTypes })
                 .WaitAsync(linked.Token).ConfigureAwait(false)
             if data.Status != ClipboardReadStatus.Success {
-                return RichTextCodec.Failure(Map(data.Status), data.Error)
+                return false
             }
-            var decoded = RichTextCodec.Failure(RichTextStatus.Empty)
+            var decoded RichTextFragment? = nil
             for type in (if plain { PlainTypes } else { RichTypes }) {
                 var matched = false
                 var found = default(TransferRepresentation)
@@ -221,38 +211,29 @@ class RichTextClipboard : IDisposable {
                 if !matched {
                     continue
                 }
-                decoded = RichTextCodec.Read(found.ContentType, found.Bytes)
+                decoded = RichTextCodec.TryRead(found.ContentType, found.Bytes)
                 break
             }
-            if decoded.Status is not(RichTextStatus.Success or RichTextStatus.PlainText) {
-                return decoded
+            guard let fragment = decoded && fragment.Text.Length != 0 else {
+                return false
             }
-            return await owner.InvokeAsync[RichTextResult](
+            return await owner.InvokeAsync[bool](
                 () -> {
-                    if !Current() {
-                        return decoded with{Status = RichTextStatus.Stale}
-                    }
-                    if readOnly {
-                        return decoded with{Status = RichTextStatus.ReadOnly}
-                    }
-                    return if Apply(decoded.Fragment.Text, decoded.Fragment.Styles) {
-                        decoded
-                    } else {
-                        decoded with{Status = RichTextStatus.Cancelled}
-                    }
+                    if !Current() || readOnly { return false }
+                    return Apply(fragment.Text, fragment.Styles)
                 },
                 linked.Token
             ).ConfigureAwait(false)
         } catch (OperationCanceledException) {
-            return RichTextCodec.Failure(RichTextStatus.Cancelled)
+            return false
         } catch (RichLimitException) {
-            return RichTextCodec.Failure(RichTextStatus.TooLarge)
-        } catch (error UnsupportedContentException) {
-            return RichTextCodec.Failure(RichTextStatus.UnsupportedContent, error.Message)
-        } catch (error FormatException) {
-            return RichTextCodec.Failure(RichTextStatus.Failed, error.Message)
-        } catch (error IOException) {
-            return RichTextCodec.Failure(RichTextStatus.Failed, error.Message)
+            return false
+        } catch (UnsupportedContentException) {
+            return false
+        } catch (FormatException) {
+            return false
+        } catch (IOException) {
+            return false
         }
     }
 
@@ -299,19 +280,5 @@ class RichTextClipboard : IDisposable {
             "text/plain"
         }
         private let PlainTypes[]string = []string{"text/plain;charset=utf-8", "text/plain"}
-
-        private func Map(status DataTransferStatus) RichTextStatus -> switch status {
-            case DataTransferStatus.Cancelled: RichTextStatus.Cancelled
-            case DataTransferStatus.Unsupported: RichTextStatus.Unsupported
-            case DataTransferStatus.TooLarge: RichTextStatus.TooLarge
-            default: RichTextStatus.Failed
-        }
-
-        private func Map(status ClipboardReadStatus) RichTextStatus -> switch status {
-            case ClipboardReadStatus.Empty: RichTextStatus.Empty
-            case ClipboardReadStatus.Unsupported: RichTextStatus.Unsupported
-            case ClipboardReadStatus.TooLarge: RichTextStatus.TooLarge
-            default: RichTextStatus.Failed
-        }
     }
 }

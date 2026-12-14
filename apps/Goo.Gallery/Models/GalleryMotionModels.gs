@@ -21,12 +21,13 @@ class GallerySpringSimulation : Simulation {
     }
 
     /// Gets the spring coordinate at the specified elapsed time.
-    public override func Position(elapsed float64) float64 {
+    public override func Position(elapsed TimeSpan) float64 {
         if Done(elapsed) {
             return target
         }
-        let envelope = Math.Exp(-decay * elapsed)
-        let phase = frequency * elapsed
+        let t = elapsed.TotalSeconds
+        let envelope = Math.Exp(-decay * t)
+        let phase = frequency * t
         return target +
             envelope * (
             displacement * Math.Cos(phase)
@@ -35,19 +36,20 @@ class GallerySpringSimulation : Simulation {
     }
 
     /// Gets the spring velocity at the specified elapsed time.
-    public override func Velocity(elapsed float64) float64 {
+    public override func Velocity(elapsed TimeSpan) float64 {
         if Done(elapsed) {
             return 0.0
         }
-        let envelope = Math.Exp(-decay * elapsed)
-        let phase = frequency * elapsed
+        let t = elapsed.TotalSeconds
+        let envelope = Math.Exp(-decay * t)
+        let phase = frequency * t
         let cosTerm = -decay * displacement + frequency * sineWeight
         let sinTerm = -frequency * displacement - decay * sineWeight
         return envelope * (cosTerm * Math.Cos(phase) + sinTerm * Math.Sin(phase))
     }
 
     /// Gets whether the spring simulation has settled.
-    public override func Done(elapsed float64) bool -> elapsed >= settleTime
+    public override func Done(elapsed TimeSpan) bool -> elapsed.TotalSeconds >= settleTime
 }
 
 func GalleryBouncySpringSpec(start float64, target float64, velocity float64) Simulation ->

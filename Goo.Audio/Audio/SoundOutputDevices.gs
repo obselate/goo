@@ -3,14 +3,6 @@ package Goo.Audio
 import System
 import System.Collections.Generic
 
-/// Describes output-device enumeration on the current platform.
-public enum SoundDeviceStatus {
-    Enumerated,
-    Unsupported,
-    SubsystemUnavailable,
-    NativeFailure
-}
-
 /// Identifies one connected output within an undisposed device list.
 public struct SoundOutputDevice : IEquatable[SoundOutputDevice] {
     internal let Owner SoundOutputDevices?
@@ -49,14 +41,10 @@ public class SoundOutputDevices : IDisposable {
     internal var Disposed bool
     internal let Initialized bool
 
-    internal init(status SoundDeviceStatus, devices([]SoundOutputDevice)? = nil, initialized bool = false) {
-        Status = status
+    internal init(devices([]SoundOutputDevice)? = nil, initialized bool = false) {
         Devices = Array.AsReadOnly[SoundOutputDevice](devices ?? Array.Empty[SoundOutputDevice]())
         Initialized = initialized
     }
-
-    /// Gets the enumeration outcome. Only Enumerated can carry devices.
-    public prop Status SoundDeviceStatus { get; }
 
     /// Gets the output snapshot. Device entries cannot be retained for opening after this list is disposed.
     public prop Devices IReadOnlyList[SoundOutputDevice] { get; }

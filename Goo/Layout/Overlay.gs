@@ -159,7 +159,7 @@ public class Overlay : LayoutAlgorithm, IEquatable[Overlay] {
     let hLimit = LayoutConstraint.AtMost(available.Height)
     for i in 0 ... count {
       if context.ChildDisplay(i) == Display.None { continue }
-      let placement = context.ChildTrait(i, Placement)
+      let placement = context.GetChildTrait(i, Placement)
       if placement.IgnoreSize { continue }
       let measured = context.MeasureChild(i, wLimit, hLimit)
       if measured.Width > maxW { maxW = measured.Width }
@@ -181,7 +181,7 @@ public class Overlay : LayoutAlgorithm, IEquatable[Overlay] {
         context.ArrangeChild(i, ElementRect{})
         continue
       }
-      let placement = context.ChildTrait(i, Placement)
+      let placement = context.GetChildTrait(i, Placement)
       let hAlign = placement.HorizontalAlign ?? horizontalAlign
       let vAlign = placement.VerticalAlign ?? verticalAlign
       if !Enum.IsDefined(hAlign) || !Enum.IsDefined(vAlign) {

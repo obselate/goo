@@ -2,22 +2,6 @@ package Goo.Audio
 
 import System
 
-/// Describes whether the optional audio output opened.
-public enum SoundOpenStatus {
-    Opened,
-    Unsupported,
-    SubsystemUnavailable,
-    DeviceUnavailable
-}
-
-/// Describes whether a playback entered the bounded queue.
-public enum SoundPlayStatus {
-    Queued,
-    VoiceLimit,
-    QueueBudget,
-    NativeFailure
-}
-
 /// Describes playback progress, including terminal source and native failures.
 public enum SoundPlaybackStatus {
     Playing,
@@ -26,46 +10,6 @@ public enum SoundPlaybackStatus {
     Stopped,
     SourceFailure,
     NativeFailure
-}
-
-/// Contains an open outcome and a player only when Opened.
-public data struct SoundOpenResult {
-    private let status SoundOpenStatus
-    private let player SoundPlayer?
-
-    internal init(status SoundOpenStatus, player SoundPlayer? = nil) {
-        this.status = status
-        this.player = player
-    }
-
-    /// Gets the device-open outcome.
-    public prop Status SoundOpenStatus { get -> status }
-
-    /// Reports whether the output device opened.
-    public prop IsSuccess bool { get -> status == SoundOpenStatus.Opened }
-
-    /// Gets the owner when audio opened.
-    public prop Player SoundPlayer? { get -> player }
-}
-
-/// Contains a queue outcome and playback only when Queued.
-public data struct SoundPlayResult {
-    private let status SoundPlayStatus
-    private let playback SoundPlayback?
-
-    internal init(status SoundPlayStatus, playback SoundPlayback? = nil) {
-        this.status = status
-        this.playback = playback
-    }
-
-    /// Gets the queue outcome.
-    public prop Status SoundPlayStatus { get -> status }
-
-    /// Reports whether the playback was queued.
-    public prop IsSuccess bool { get -> status == SoundPlayStatus.Queued }
-
-    /// Gets the queued playback.
-    public prop Playback SoundPlayback? { get -> playback }
 }
 
 /// Owns cues and streams on a process-shared output device. Open and dispose on the UI thread.
@@ -88,20 +32,24 @@ public class SoundPlayer : IDisposable {
             }
         }
 
-        /// Opens an optional platform audio device with an explicit failure reason.
-        public func TryOpen() SoundOpenResult -> if OperatingSystem.IsAndroid() {
+        /// Opens an optional platform audio device, returning nil when unavailable or unsupported.
+        /// @returns The opened sound player, or nil when unavailable.
+        public func TryOpen() SoundPlayer? -> if OperatingSystem.IsAndroid() {
             AndroidSoundRuntime.Open()
         } else {
             SoundRuntime.Open()
         }
 
         /// Enumerates desktop SDL outputs on the UI thread. Dispose the returned list after opening a choice.
-        /// Unsupported platforms return Unsupported with an empty list.
+        /// Unsupported or unavailable platforms return an empty list.
+        /// @returns The disposable snapshot of connected output devices.
         public func EnumerateOutputDevices() SoundOutputDevices -> SoundRuntime.EnumerateOutputs()
 
         /// Opens an output from an undisposed enumeration on the UI thread.
-        /// An unplugged device returns DeviceUnavailable. Default or disposed-list arguments throw.
-        public func TryOpen(output SoundOutputDevice) SoundOpenResult {
+        /// Returns nil if the device was unplugged or cannot open. Default or disposed-list arguments throw.
+        /// @param output A device entry from EnumerateOutputDevices.
+        /// @returns The opened sound player, or nil when unavailable.
+        public func TryOpen(output SoundOutputDevice) SoundPlayer? {
             guard let owner = output.Owner else {
                 throw ArgumentException("Expected an output device from SoundPlayer.EnumerateOutputDevices.", "output")
             }
@@ -111,7 +59,10 @@ public class SoundPlayer : IDisposable {
 
     /// Queues an immutable cue with initial gain from zero through one.
     /// Each shared output budget is 16 voices and 32 MiB. Throws for invalid arguments or a disposed owner.
-    public func TryPlay(source SoundSource, gain float32 = 1.0F) SoundPlayResult {
+    /// @param source The immutable audio cue to play.
+    /// @param gain Initial playback gain from 0 through 1.
+    /// @returns The active playback handle, or nil when budgets are exceeded or native playback fails.
+    public func TryPlay(source SoundSource, gain float32 = 1.0F) SoundPlayback? {
         if Object.ReferenceEquals(source, nil) {
             throw ArgumentNullException("source")
         }
@@ -120,7 +71,10 @@ public class SoundPlayer : IDisposable {
 
     /// Pulls interleaved frames on the audio thread using a bounded 1024-frame buffer.
     /// Each playback has its own buffer. The consumer owns decoder state and synchronization.
-    public func TryPlay(source SoundStreamSource, gain float32 = 1.0F) SoundPlayResult {
+    /// @param source The streaming audio source to play.
+    /// @param gain Initial playback gain from 0 through 1.
+    /// @returns The active playback handle, or nil when budgets are exceeded or native playback fails.
+    public func TryPlay(source SoundStreamSource, gain float32 = 1.0F) SoundPlayback? {
         if Object.ReferenceEquals(source, nil) {
             throw ArgumentNullException("source")
         }
@@ -189,7 +143,7 @@ internal interface SoundBackend {
         samples([]float32)?,
         read Func[[]float32, int32, int32]?,
         gain float32
-    ) SoundPlayResult;
+    ) SoundPlayback?;
 
     func Status(playback SoundPlayback) SoundPlaybackStatus;
 

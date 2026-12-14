@@ -154,8 +154,8 @@ func RenderShaderOffscreen(session OffscreenRenderSession, root Cell, background
   }
   Require(pending.IsCompleted, label + " timed out")
   let result = pending.GetAwaiter().GetResult()
-  Require(result.Status == OffscreenRenderStatus.Success && result.Capture != nil, label + ": " + result.Error)
-  return result.Capture!!
+  Require(result != nil, label + " failed")
+  return result!!
 }
 
 func ReadEmbeddedShaderBytes(canonicalName string) []uint8 {
@@ -169,8 +169,8 @@ func ReadEmbeddedShaderBytes(canonicalName string) []uint8 {
 
 func VerifyShaderEffectOffscreenContracts() {
   let created = OffscreenRenderSession.Create()
-  Require(created.Status == OffscreenRenderStatus.Success, "shader effect session: " + created.Error)
-  using let session = created.Session!!
+  Require(created != nil, "shader effect session failed")
+  using let session = created!!
 
   let blendBytes = ReadEmbeddedShaderBytes("Shaders/blend_result")
   let tempFile = Path.Combine(Path.GetTempPath(), "goo-shader-fromfile-${Guid.NewGuid():N}.gsp")

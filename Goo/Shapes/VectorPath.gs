@@ -391,7 +391,7 @@ internal class VectorPathData {
 
 /// Represents an immutable vector path in a top-left coordinate system.
 /// Coordinates increase rightward on x and downward on y.
-public struct VectorPath : IEquatable[VectorPath] {
+public struct VectorPath : IEquatable[VectorPath], ISpanParsable[VectorPath] {
     internal let payload VectorPathData?
 
     /// Tests whether another path has the same content.
@@ -547,34 +547,63 @@ public struct VectorPath : IEquatable[VectorPath] {
             }
         }
 
+        /// Parses SVG path data from a character span using its tight geometry bounds as the view box.
+        /// @param data The SVG path commands.
+        /// @returns The immutable vector path.
+        /// @exception SvgParseException when path data is invalid.
+        public func Parse(data ReadOnlySpan[char]) VectorPath -> Parse(data.ToString())
+
         /// Tries to parse SVG path data using its tight geometry bounds as the view box.
-        public func TryParse(data string?, out path VectorPath) bool {
-            if data == nil {
-                path = Empty
-                return false
-            }
+        /// @param data The SVG path commands.
+        /// @returns The parsed path, or nil when data is nil or invalid.
+        public func TryParse(data string?) VectorPath? {
+            if data == nil { return nil }
             try {
-                path = Parse(data)
-                return true
+                return Parse(data)
             } catch (SvgParseException) {
-                path = Empty
-                return false
+                return nil
             }
         }
 
+        /// Tries to parse SVG path data from a character span using its tight geometry bounds as the view box.
+        /// @param data The SVG path commands.
+        /// @returns The parsed path, or nil when path data is invalid.
+        public func TryParse(data ReadOnlySpan[char]) VectorPath? -> TryParse(data.ToString())
+
         /// Tries to parse SVG path data in an origin-anchored view box of the specified size.
-        public func TryParse(data string?, width float64, height float64, out path VectorPath) bool {
-            if data == nil {
-                path = Empty
-                return false
-            }
+        /// @param data The SVG path commands.
+        /// @param width The positive finite view-box width.
+        /// @param height The positive finite view-box height.
+        /// @returns The parsed path, or nil when data or view box is invalid.
+        public func TryParse(data string?, width float64, height float64) VectorPath? {
+            if data == nil { return nil }
             try {
-                path = Parse(data, width, height)
-                return true
+                return Parse(data, width, height)
             } catch (SvgParseException) {
-                path = Empty
-                return false
+                return nil
             }
+        }
+
+        func (IParsable[VectorPath]) Parse(s string, provider IFormatProvider?) VectorPath -> Parse(s)
+
+        func (ISpanParsable[VectorPath]) Parse(s ReadOnlySpan[char], provider IFormatProvider?) VectorPath -> Parse(s)
+
+        func (IParsable[VectorPath]) TryParse(s string?, provider IFormatProvider?, out result VectorPath) bool {
+            if let parsed = TryParse(s) {
+                result = parsed
+                return true
+            }
+            result = Empty
+            return false
+        }
+
+        func (ISpanParsable[VectorPath]) TryParse(s ReadOnlySpan[char], provider IFormatProvider?, out result VectorPath) bool {
+            if let parsed = TryParse(s) {
+                result = parsed
+                return true
+            }
+            result = Empty
+            return false
         }
 
         /// Creates a unit circle path in a [0, 1] x [0, 1] view box.

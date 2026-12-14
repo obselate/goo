@@ -35,8 +35,8 @@ class TransformedSvgCell : Cell {
     }
 
     protected override func Mounted() {
-        opacity.To(1.0, Motion.Tween(300.0, Easing.EaseOut))
-        translation.To(Point{}, Motion.Tween(300.0, Easing.EaseOut))
+        opacity.To(1.0, Motion.Tween(TimeSpan.FromMilliseconds(300.0), Easing.EaseOut))
+        translation.To(Point{}, Motion.Tween(TimeSpan.FromMilliseconds(300.0), Easing.EaseOut))
     }
 
     private func Icon() Blob -> Svg{Source: shifted, FlexShrink: 0}

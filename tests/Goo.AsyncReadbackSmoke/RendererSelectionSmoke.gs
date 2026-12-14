@@ -253,7 +253,7 @@ func RunRendererFailoverSmoke(mode string, hold bool) {
     var generation uint64
     var captureLosses int32
     var deadCapture WindowReadbackRequestStatus
-    var captureTask Task[OffscreenRenderResult]?
+    var captureTask Task[WindowCapture?]?
     var offscreen bool
     var propagated bool
     var proof = ""
@@ -306,17 +306,15 @@ func RunRendererFailoverSmoke(mode string, hold bool) {
             Require(pending.IsCompleted,
                 "The interrupted capture did not complete on device loss")
             let failedCapture = pending.GetAwaiter().GetResult()
-            Require(failedCapture.Status == OffscreenRenderStatus.DeviceLost
-                && failedCapture.Error.Contains("device lost", StringComparison.Ordinal),
-                failedCapture.Error)
+            Require(failedCapture == nil,
+                "The interrupted capture returned pixels after device loss")
             captureLosses++
             deadCapture = first.requestCaptureInternal(nil)
             Require(deadCapture == WindowReadbackRequestStatus.Accepted && first.pollCaptureInternal() != nil,
                 "The interrupted capture could not start its CPU successor")
         }
         if mode == "offscreen" {
-            let result = OffscreenRenderSession.Create()
-            using let session = result.Session ?? throw InvalidOperationException(result.Error)
+            using let session = OffscreenRenderSession.Create() ?? throw InvalidOperationException("Offscreen session failed")
             CheckSoftwareOffscreen(session.RenderAsync(SoftwareOffscreenSmokeCell{}, OffscreenRenderOptions(LayoutSize(64, 64))), 64u)
             offscreen = true
         }
@@ -329,10 +327,10 @@ func RunRendererFailoverSmoke(mode string, hold bool) {
             proof = " software=presented capture=" + RendererSelectionPixel(next, false)
             if hold {
                 Console.WriteLine("renderer-failover-proof: hwnd=${next.NativeHandle.Handle}")
-                next.After(3000.0, next.RequestClose)
+                next.After(TimeSpan.FromMilliseconds(3000.0), next.RequestClose)
             } else { next.RequestClose() }
         }
-        next.After(8000.0, () -> { throw InvalidOperationException("Software replacement did not present") })
+        next.After(TimeSpan.FromMilliseconds(8000.0), () -> { throw InvalidOperationException("Software replacement did not present") })
         first.Close()
         peer.RequestClose()
     }
@@ -359,7 +357,7 @@ func RunRendererFailoverSmoke(mode string, hold bool) {
             if capture {
                 let pending = first.CaptureAsync()
                 captureTask = pending
-                Require(!pending.IsCompleted || pending.GetAwaiter().GetResult().Status == OffscreenRenderStatus.Success,
+                Require(!pending.IsCompleted || pending.GetAwaiter().GetResult() != nil,
                     "Capture before device loss was not accepted")
             }
             first.Background = losses % 2 == 1 ? Color.Black : Color.White
@@ -377,9 +375,8 @@ func RunRendererFailoverSmoke(mode string, hold bool) {
                 if let pending = captureTask {
                     if pending.IsCompleted {
                         let result = pending.GetAwaiter().GetResult()
-                        Require(result.Status == OffscreenRenderStatus.DeviceLost
-                            && result.Error.Contains("device lost", StringComparison.Ordinal),
-                            "Capture returned without reporting device loss: ${result.Status} ${result.Error}")
+                        Require(result == nil,
+                            "Capture returned pixels after device loss")
                         captureLosses++
                         captureTask = nil
                     }
@@ -396,8 +393,8 @@ func RunRendererFailoverSmoke(mode string, hold bool) {
                 peer.Background = Color.Black
             }
         }
-        if !localStartup { first.After(0.0, lose) }
-        first.After(12000.0, () -> { throw InvalidOperationException("Failover did not progress: $mode losses=$losses recoveries=$recoveries events=$events") })
+        if !localStartup { first.After(TimeSpan.Zero, lose) }
+        first.After(TimeSpan.FromMilliseconds(12000.0), () -> { throw InvalidOperationException("Failover did not progress: $mode losses=$losses recoveries=$recoveries events=$events") })
         try { Application.Run(first) }
         catch (error InvalidOperationException) when (pinned && error.Message.Contains(expectedReason, StringComparison.Ordinal)) {
             propagated = true

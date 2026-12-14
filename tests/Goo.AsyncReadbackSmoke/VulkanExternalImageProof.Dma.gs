@@ -125,7 +125,7 @@ internal unsafe partial class VulkanExternalImageProof {
                 Require(result.Status == GpuSurfaceFrameStatus.Released, "minimal DMA-BUF frame was not released")
             }) == GpuSurfaceStatus.Success, "minimal DMA-BUF publish failed")
             let cell = VulkanExternalProofCell{ Session: session }
-            using let offscreen = window.CreateOffscreenSession().Session!!
+            using let offscreen = window.CreateOffscreenSession()!!
             WaitReady(window, session)
             let pending = offscreen.RenderAsync(cell,
                 OffscreenRenderOptions{ Size: LayoutSize(64, 64), PixelWidth: 64, PixelHeight: 64, Background: Color.Black, MaxBytes: 134217728L },
@@ -135,8 +135,8 @@ internal unsafe partial class VulkanExternalImageProof {
                 return pending.IsCompleted
             })
             let rendered = pending.GetAwaiter().GetResult()
-            Require(rendered.Status == OffscreenRenderStatus.Success && rendered.Capture != nil, "minimal DMA-BUF offscreen render failed")
-            let capture = rendered.Capture!!
+            Require(rendered != nil, "minimal DMA-BUF offscreen render failed")
+            let capture = rendered!!
             VerifyPixel(capture, 1u, 1u, 0, 0, 255)
             VerifyPixel(capture, 7u, 1u, 255, 0, 0)
             VerifyPixel(capture, 1u, 7u, 255, 255, 0)

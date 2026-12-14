@@ -60,7 +60,7 @@ class GalleryTheme {
             FontSize: 12,
             Color: InkMuted,
             FlexShrink: 0.0,
-            TransitionMs: 100.0,
+            TransitionDuration: TimeSpan.FromMilliseconds(100.0),
         }
 
         func Icon(content string, size float64, color Color) Text -> Text{
@@ -95,7 +95,7 @@ class GalleryTheme {
             BorderWidth: 1,
             BorderColor: Border,
             BorderRadius: 8,
-            TransitionMs: 100.0,
+            TransitionDuration: TimeSpan.FromMilliseconds(100.0),
             HoverStyle: Style{BackgroundColor: Border, BorderColor: BorderStrong},
             FocusStyle: Style{OutlineWidth: 1, OutlineColor: BorderStrong},
             OnClick: onClick,

@@ -52,26 +52,25 @@ class TextEngineLayoutTests {
             ElementHandles.Bind(n1, h1, nil)
             Assert.Same(l1, n1.TextLayout)
 
-            // Lazy geometry must still answer TryGetTextCaretRect, TryGetTextPositionAt, TryCopyTextRangeRects accurately
-            Assert.True(
-                h1.TryGetTextCaretRect(
-                    TextPosition(0, TextAffinity.Downstream),
-                    out var startRect,
-                    TextCoordinateSpace.Element
-                )
+            // Lazy geometry must still answer GetTextCaretRect, GetTextPositionAt, GetTextRangeRects accurately
+            let startRectOpt = h1.GetTextCaretRect(
+                TextPosition(0, TextAffinity.Downstream),
+                TextCoordinateSpace.Element
             )
-            Assert.True(
-                h1.TryGetTextCaretRect(
-                    TextPosition(10, TextAffinity.Downstream),
-                    out var midRect,
-                    TextCoordinateSpace.Element
-                )
+            Assert.NotNull(startRectOpt)
+            let startRect = startRectOpt!!
+            let midRectOpt = h1.GetTextCaretRect(
+                TextPosition(10, TextAffinity.Downstream),
+                TextCoordinateSpace.Element
             )
+            Assert.NotNull(midRectOpt)
+            let midRect = midRectOpt!!
             Assert.True(midRect.X > startRect.X)
 
             let hitPoint = Point{X: midRect.X + 0.5, Y: midRect.Y + midRect.Height * 0.5}
-            Assert.True(h1.TryGetTextPositionAt(hitPoint, out var hitPos, TextCoordinateSpace.Element))
-            Assert.InRange(hitPos.Offset, 9, 11)
+            let hitPos = h1.GetTextPositionAt(hitPoint, TextCoordinateSpace.Element)
+            Assert.NotNull(hitPos)
+            Assert.InRange(hitPos!!.Offset, 9, 11)
 
             let rects = [16]ElementRect
             Assert.True(
@@ -226,17 +225,17 @@ class TextEngineLayoutTests {
             Assert.True(runs[3].X >= runs[1].X + 40.0F)
             Assert.True(runs[2].X >= runs[3].X)
 
-            Assert.True(
-                h1.TryGetTextCaretRect(
-                    TextPosition(10, TextAffinity.Downstream),
-                    out var arabicCaret,
-                    TextCoordinateSpace.Element
-                )
+            let arabicCaretOpt = h1.GetTextCaretRect(
+                TextPosition(10, TextAffinity.Downstream),
+                TextCoordinateSpace.Element
             )
+            Assert.NotNull(arabicCaretOpt)
+            let arabicCaret = arabicCaretOpt!!
             Assert.True(arabicCaret.X > 0.0)
             let hitPt = Point{X: arabicCaret.X - 1.0, Y: arabicCaret.Y + arabicCaret.Height * 0.5}
-            Assert.True(h1.TryGetTextPositionAt(hitPt, out var hitPos, TextCoordinateSpace.Element))
-            Assert.InRange(hitPos.Offset, 0, content.Length)
+            let hitPos = h1.GetTextPositionAt(hitPt, TextCoordinateSpace.Element)
+            Assert.NotNull(hitPos)
+            Assert.InRange(hitPos!!.Offset, 0, content.Length)
 
             let rects = [8]ElementRect
             Assert.True(

@@ -43,13 +43,8 @@ func Require(value bool, message string) {
 }
 
 func Play(player SoundPlayer, source SoundSource) SoundPlayback {
-    let result = player.TryPlay(source)
-    Require(
-        result.Status == SoundPlayStatus.Queued,
-        "Cue did not queue: " + result.Status.ToString() + " " + AudioSmokeError()
-    )
-    guard let playback = result.Playback else {
-        throw InvalidOperationException("Queued result has no playback")
+    guard let playback = player.TryPlay(source) else {
+        throw InvalidOperationException("Cue did not queue: " + AudioSmokeError())
     }
     return playback
 }
@@ -146,22 +141,16 @@ while argIndex < cliArgs.Length {
 
 let opened = SoundPlayer.TryOpen()
 if audioUnavailable {
-    Require(
-        opened.Status == SoundOpenStatus.SubsystemUnavailable && opened.Player == nil,
-        "Unavailable driver did not report subsystem failure"
-    )
-    Console.WriteLine("audio-unavailable: status=SubsystemUnavailable player=nil")
+    Require(opened == nil, "Unavailable driver did not return nil")
+    Console.WriteLine("audio-unavailable: player=nil")
     return
 }
-Require(opened.Status == SoundOpenStatus.Opened, "First audio owner did not open")
-guard let first = opened.Player else {
-    throw InvalidOperationException("Opened result has no player")
+guard let first = opened else {
+    throw InvalidOperationException("First audio owner did not open")
 }
 using let firstOwner = first
-let next = SoundPlayer.TryOpen()
-Require(next.Status == SoundOpenStatus.Opened, "Second audio owner did not open")
-guard let second = next.Player else {
-    throw InvalidOperationException("Second opened result has no player")
+guard let second = SoundPlayer.TryOpen() else {
+    throw InvalidOperationException("Second audio owner did not open")
 }
 using let secondOwner = second
 
@@ -250,7 +239,7 @@ for i in 0 ... 15 {
     remaining.Add(Play(second, cue))
 }
 let limited = second.TryPlay(cue)
-Require(limited.Status == SoundPlayStatus.VoiceLimit && limited.Playback == nil, "Voice budget was not reported")
+Require(limited == nil, "Voice budget was not enforced")
 second.StopAll()
 Require(secondCue.Status == SoundPlaybackStatus.Stopped, "StopAll did not stop the overlapping cue")
 for voice in remaining {
@@ -260,7 +249,7 @@ let large = SoundSource(192000, 2, [4000000]float32)
 Play(second, large).Pause()
 Play(second, large).Pause()
 let budget = second.TryPlay(large)
-Require(budget.Status == SoundPlayStatus.QueueBudget && budget.Playback == nil, "Queue budget was not reported")
+Require(budget == nil, "Queue budget was not enforced")
 second.StopAll()
 Finish(Play(second, SoundSource(8000, 1, [160]float32)), SoundPlaybackStatus.Completed)
 let paused = Play(second, SoundSource(8000, 1, [160]float32))
@@ -273,10 +262,8 @@ Finish(paused, SoundPlaybackStatus.Completed)
 let reader = Reader()
 let mainThread = Environment.CurrentManagedThreadId
 let source = SoundStreamSource(8000, 2, reader.Read)
-let streamed = second.TryPlay(source)
-Require(streamed.Status == SoundPlayStatus.Queued, "Streaming source did not queue")
-guard let stream = streamed.Playback else {
-    throw InvalidOperationException("Stream result has no playback")
+guard let stream = second.TryPlay(source) else {
+    throw InvalidOperationException("Streaming source did not queue")
 }
 Finish(stream, SoundPlaybackStatus.Completed)
 Require(
@@ -290,21 +277,21 @@ let broken = SoundStreamSource(
         throw InvalidOperationException("Consumer decoder failure")
     }
 )
-guard let failed = second.TryPlay(broken).Playback else {
+guard let failed = second.TryPlay(broken) else {
     throw InvalidOperationException("Failed source did not queue")
 }
 Finish(failed, SoundPlaybackStatus.SourceFailure)
 second.Dispose()
 stream.Stop()
 using let outputs = SoundPlayer.EnumerateOutputDevices()
-Require(outputs.Status == SoundDeviceStatus.Enumerated && outputs.Devices.Count > 0, "Output enumeration failed")
+Require(outputs.Devices.Count > 0, "Output enumeration failed")
 let output = outputs.Devices[0]
 Require(output.Name.Length > 0, "Output has no name")
-guard let selected = SoundPlayer.TryOpen(output).Player else {
+guard let selected = SoundPlayer.TryOpen(output) else {
     throw InvalidOperationException("Selected output did not open")
 }
 using let selectedOwner = selected
-guard let sameOutput = SoundPlayer.TryOpen(output).Player else {
+guard let sameOutput = SoundPlayer.TryOpen(output) else {
     throw InvalidOperationException("Selected output did not share")
 }
 Require(Object.ReferenceEquals(selected.Backend, sameOutput.Backend), "Selected output owners did not share a device")
@@ -319,13 +306,13 @@ try {
 }
 Require(rejected, "A disposed output list still accepted opens")
 selected.Dispose()
-let reopened = SoundPlayer.TryOpen()
-Require(reopened.Status == SoundOpenStatus.Opened, "Device did not reopen after last owner disposed")
-reopened.Player?.Dispose()
+guard let reopened = SoundPlayer.TryOpen() else {
+    throw InvalidOperationException("Device did not reopen after last owner disposed")
+}
+reopened.Dispose()
 if runSystemSound {
     for sound in []SystemSound{SystemSound.Click, SystemSound.Alert} {
-        let status = SystemSounds.TryPlay(sound)
-        Require(status == SystemSoundStatus.Queued, "System sound status: " + status.ToString())
+        Require(SystemSounds.TryPlay(sound), "System sound failed to queue")
     }
     var invalidSoundRejected = false
     try {
@@ -334,7 +321,7 @@ if runSystemSound {
         invalidSoundRejected = true
     }
     Require(invalidSoundRejected, "Invalid system sound was accepted")
-    Console.WriteLine("system-sounds: platform status=Queued invalid-value rejected")
+    Console.WriteLine("system-sounds: platform queued invalid-value rejected")
 }
 Console.WriteLine(
     "audio: statuses clamping wav gain pause overlap budgets stream-end source-failure reopen output-selection verified"

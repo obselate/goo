@@ -116,10 +116,10 @@ public class ElementHandle {
     return owner.CancelElementGestures(n)
   }
 
-  /// Begins a nested focus scope on this mounted, visible, enabled, focusable element.
+  /// Opens a nested focus scope on this mounted, visible, enabled, focusable element.
   /// @param options Modal blocking, initial focus, and restoration policy.
   /// @returns A scope to dispose when the overlay closes; removal also closes it automatically.
-  public func BeginFocusScope(options FocusScopeOptions? = nil) FocusScope {
+  public func FocusScope(options FocusScopeOptions? = nil) FocusScope {
     guard let n = mountedNode(), let owner = window else {
       throw InvalidOperationException("A focus scope requires a mounted element")
     }
@@ -254,25 +254,25 @@ public class ElementHandle {
     return owner.SetTextInputArea(n, area)
   }
 
-  /// Gets the retained text position nearest to a point.
-  public func TryGetTextPositionAt(point Point, out position TextPosition,
-    space TextCoordinateSpace = TextCoordinateSpace.Window) bool {
-    position = TextPosition{}
-    guard let n = mountedNode(true) else { return false }
-    return TextGeometryQueries.PositionAt(n, point, space, out position)
+  /// Gets the retained text position nearest to a point, or nil when unavailable.
+  /// @param point The point to hit-test.
+  /// @param space The coordinate space of point.
+  /// @returns The nearest text position, or nil when unavailable.
+  public func GetTextPositionAt(point Point, space TextCoordinateSpace = TextCoordinateSpace.Window) TextPosition? {
+    guard let n = mountedNode(true) else { return nil }
+    return TextGeometryQueries.PositionAt(n, point, space, out var position) ? position : nil
   }
 
-  /// Gets the retained caret rectangle for a source UTF-16 text position.
-  public func TryGetTextCaretRect(position TextPosition, out rect ElementRect,
-    space TextCoordinateSpace = TextCoordinateSpace.Window) bool {
-    rect = ElementRect{}
-    guard let n = mountedNode(true) else { return false }
-    return TextGeometryQueries.CaretRect(n, position, space, out rect)
+  /// Gets the retained caret rectangle for a source UTF-16 text position, or nil when unavailable.
+  /// @param position The UTF-16 text position.
+  /// @param space The coordinate space for the returned rectangle.
+  /// @returns The caret rectangle, or nil when unavailable.
+  public func GetTextCaretRect(position TextPosition, space TextCoordinateSpace = TextCoordinateSpace.Window) ElementRect? {
+    guard let n = mountedNode(true) else { return nil }
+    return TextGeometryQueries.CaretRect(n, position, space, out var rect) ? rect : nil
   }
 
-  /// Copies retained rectangles for a source UTF-16 range into destination.
-  /// Returns false (while setting required) when destination is too small or the query cannot run.
-  public func TryCopyTextRangeRects(textRange TextRange, destination Span[ElementRect],
+  internal func TryCopyTextRangeRects(textRange TextRange, destination Span[ElementRect],
     out required int32, space TextCoordinateSpace = TextCoordinateSpace.Window) bool {
     required = 0
     guard let n = mountedNode(true) else { return false }
@@ -280,9 +280,12 @@ public class ElementHandle {
     return destination.Length >= required
   }
 
-  /// Returns the retained rectangles for a source UTF-16 range, or an empty array when unavailable.
+  /// Returns the retained rectangles for a source UTF-16 range, or an empty list when unavailable.
+  /// @param textRange The UTF-16 source range.
+  /// @param space The coordinate space for the returned rectangles.
+  /// @returns The rectangles covering the range.
   public func GetTextRangeRects(textRange TextRange,
-    space TextCoordinateSpace = TextCoordinateSpace.Window) []ElementRect {
+    space TextCoordinateSpace = TextCoordinateSpace.Window) IReadOnlyList[ElementRect] {
     guard let n = mountedNode(true) else { return Array.Empty[ElementRect]() }
     if !TextGeometryQueries.CopyRangeRects(n, textRange, space, Span[ElementRect].Empty, out var required) || required <= 0 {
       return Array.Empty[ElementRect]()

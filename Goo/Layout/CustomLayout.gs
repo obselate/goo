@@ -132,19 +132,18 @@ public class LayoutContext {
   /// @param index The zero-based child index, excluding Portals.
   /// @returns The child's Display value.
   public func ChildDisplay(index int32) Display -> state.ChildDisplay(index)
-  /// Tries to read a typed layout trait attached to a retained child.
+  /// Reports whether a retained child explicitly declared a typed layout trait.
   /// @typeparam T The trait value type.
   /// @param index The zero-based child index, excluding Portals.
   /// @param key The trait key.
-  /// @param value Receives the attached value, or the key default when absent.
   /// @returns True when the child declared the trait.
-  public func TryGetChildTrait[T any](index int32, key LayoutKey[T], out value T) bool -> state.TryGetChildTrait(index, key, out value)
+  public func HasChildTrait[T any](index int32, key LayoutKey[T]) bool -> state.TryGetChildTrait(index, key, out _)
   /// Reads a typed layout trait attached to a retained child, or returns the key's default value when absent.
   /// @typeparam T The trait value type.
   /// @param index The zero-based child index, excluding Portals.
   /// @param key The trait key.
   /// @returns The attached trait value or the key default.
-  public func ChildTrait[T any](index int32, key LayoutKey[T]) T -> state.ChildTrait(index, key)
+  public func GetChildTrait[T any](index int32, key LayoutKey[T]) T -> state.ChildTrait(index, key)
   /// Measures a retained child subtree without rebuilding it. Root margins are included in the returned size.
   /// @param index The zero-based child index, excluding Portals.
   /// @param available Maximum width and height; positive infinity means unconstrained.

@@ -213,7 +213,7 @@ public class PaintBindingFixtures {
                 return false
             }
             window.UpdateTree()
-            cell.Number.To(0.8, Motion.Tween(1000.0))
+            cell.Number.To(0.8, Motion.Tween(TimeSpan.FromMilliseconds(1000.0)))
             window.PaintMotionPump.ReducedMotion = true
             window.UpdateTree()
             if cell.Number.IsRunning || Math.Abs(n.Opacity - 0.8F) > 0.00001F {
@@ -311,7 +311,7 @@ public class PaintBindingFixtures {
             cell.Number.Play(
                 0.75,
                 0.25,
-                Motion.Delay(500.0, (from float64, to float64, velocity float64) -> PaintSlotSpring(from, to, velocity))
+                Motion.Delay(TimeSpan.FromMilliseconds(500.0), (from float64, to float64, velocity float64) -> PaintSlotSpring(from, to, velocity))
             )
             window.UpdateTree(0.25)
             if cell.Number.Value != 0.75 || cell.Handle.AttachedNode()!!.Opacity != 0.75F {
@@ -378,7 +378,7 @@ public class PaintBindingFixtures {
                     completions++
                 }
             }
-            cell.Values[0].To(1.0, Motion.Tween(500.0))
+            cell.Values[0].To(1.0, Motion.Tween(TimeSpan.FromMilliseconds(500.0)))
             window.UpdateTree(0.25)
             if completions != 0 {
                 return false
@@ -461,7 +461,7 @@ public class PaintBindingFixtures {
                     completions++
                 }
             }
-            cell.Values[0].To(1.0, Motion.Tween(500.0))
+            cell.Values[0].To(1.0, Motion.Tween(TimeSpan.FromMilliseconds(500.0)))
             window.UpdateTree(0.25)
             if completions != 0 || !window.PaintMotionPump.Active {
                 return false
@@ -509,7 +509,7 @@ internal class PaintSlotCell : Cell {
     }
 
     internal func Start() {
-        let tween = Motion.Tween(1875.0)
+        let tween = Motion.Tween(TimeSpan.FromMilliseconds(1875.0))
         switch Field {
             case 0 {
                 Number.To(0.25, tween)
@@ -563,7 +563,7 @@ internal class PaintSlotCell : Cell {
                         1.0
                     },
                 },
-                TransitionMs: Duration,
+                TransitionDuration: TimeSpan.FromMilliseconds(Duration),
                 TransitionEasing: Easing.Linear,
                 Animated: AnimatedStyle{
                     Opacity: if bound && Field == 0 {
@@ -630,19 +630,21 @@ internal class PaintSlotSpring : Simulation {
         this.velocity = velocity
     }
 
-    public override func Position(elapsed float64) float64 -> if Done(elapsed) {
+    public override func Position(elapsed TimeSpan) float64 -> if Done(elapsed) {
         to
     } else {
-        to + ((from - to) * (1.0 + 12.0 * elapsed) + velocity * elapsed) * Math.Exp(-12.0 * elapsed)
+        let t = elapsed.TotalSeconds
+        to + ((from - to) * (1.0 + 12.0 * t) + velocity * t) * Math.Exp(-12.0 * t)
     }
 
-    public override func Velocity(elapsed float64) float64 -> if Done(elapsed) {
+    public override func Velocity(elapsed TimeSpan) float64 -> if Done(elapsed) {
         0.0
     } else {
-        (velocity - 12.0 * ((from - to) * 12.0 + velocity) * elapsed) * Math.Exp(-12.0 * elapsed)
+        let t = elapsed.TotalSeconds
+        (velocity - 12.0 * ((from - to) * 12.0 + velocity) * t) * Math.Exp(-12.0 * t)
     }
 
-    public override func Done(elapsed float64) bool -> elapsed >= 1.875
+    public override func Done(elapsed TimeSpan) bool -> elapsed.TotalSeconds >= 1.875
 }
 
 internal class PaintVisibilityCell : Cell {
@@ -719,15 +721,15 @@ internal class PaintVisibilityLoop(infinite bool, offset float64) : Simulation {
     public override prop IsInfinite bool {
         get -> infinite
     }
-    public override func Position(elapsed float64) float64 {
+    public override func Position(elapsed TimeSpan) float64 {
         Samples++
-        return 0.5 + Math.Sin((elapsed - offset) * Math.PI * 2.0) * 0.5
+        return 0.5 + Math.Sin((elapsed.TotalSeconds - offset) * Math.PI * 2.0) * 0.5
     }
 
-    public override func Velocity(elapsed float64) float64 ->
-    Math.PI * Math.Cos((elapsed - offset) * Math.PI * 2.0)
+    public override func Velocity(elapsed TimeSpan) float64 ->
+    Math.PI * Math.Cos((elapsed.TotalSeconds - offset) * Math.PI * 2.0)
 
-    public override func Done(elapsed float64) bool -> false
+    public override func Done(elapsed TimeSpan) bool -> false
 }
 
 internal class BorderRadiusPaintSlotCell : Cell {

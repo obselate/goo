@@ -39,7 +39,7 @@ public class WindowOcclusionFixtures {
                     bridge.ReportOcclusionForTest(WindowOcclusion.Unknown)
                 }
             )
-            host.RenderFrame(0.0)
+            host.RenderFrame(TimeSpan.Zero)
             if !correctThread || states.Count != 4 || states[0] != WindowOcclusion.Unoccluded
             || states[1] != WindowOcclusion.Occluded || states[2] != WindowOcclusion.Unoccluded
             || states[3] != WindowOcclusion.Unknown || window.IsVisible != visible {

@@ -1,6 +1,7 @@
 package GooGallery
 
 import Goo
+import System
 import System.Collections.Generic
 
 internal class GalleryNavigationView {
@@ -28,7 +29,7 @@ internal class GalleryNavigationView {
             BorderRadius: 6,
             Cursor: Cursor.Pointer,
             Focusable: true,
-            TransitionMs: 100.0,
+            TransitionDuration: TimeSpan.FromMilliseconds(100.0),
             HoverStyle: Style{BackgroundColor: GalleryTheme.SurfaceRaised, BorderColor: GalleryTheme.Border,},
             OnClick: func () {
                 onSelect(targetIndex)
@@ -70,7 +71,7 @@ internal class GalleryNavigationView {
             Focusable: true,
             AlignItems: AlignItems.Center,
             JustifyContent: JustifyContent.Center,
-            TransitionMs: 80.0,
+            TransitionDuration: TimeSpan.FromMilliseconds(80.0),
             HoverStyle: Style{
                 BackgroundColor: if danger {
                     Color.Rgb(127, 29, 29)
@@ -128,7 +129,7 @@ internal class GalleryNavigationView {
                 BorderRadius: 4,
                 Cursor: Cursor.Pointer,
                 Focusable: true,
-                TransitionMs: 100.0,
+                TransitionDuration: TimeSpan.FromMilliseconds(100.0),
                 HoverStyle: Style{BackgroundColor: GalleryTheme.SurfaceRaised,},
                 OnClick: func () {
                     onSelect(index)

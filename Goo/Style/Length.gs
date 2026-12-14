@@ -34,7 +34,7 @@ public enum LengthUnit {
 }
 
 /// Specifies a compact 8-byte layout length in pixels, relative units, or an intrinsic size.
-public struct Length : IEquatable[Length] {
+public struct Length : IEquatable[Length], ISpanParsable[Length] {
   private var unit LengthUnit
   internal var Value float32
 
@@ -165,7 +165,112 @@ public struct Length : IEquatable[Length] {
       }
       return Length{Unit: LengthUnit.FitContent, Value: limit.Value}
     }
+
+    /// Parses a CSS-style layout length string.
+    /// @param value The length string to parse.
+    /// @returns The parsed length.
+    public func Parse(value string) Length {
+      if value == nil { throw ArgumentNullException("value") }
+      return Parse(value.AsSpan())
+    }
+
+    /// Parses a CSS-style layout length span.
+    /// @param value The length span to parse.
+    /// @returns The parsed length.
+    public func Parse(value ReadOnlySpan[char]) Length {
+      guard let parsed = TryParse(value) else {
+        throw FormatException("Invalid length: " + value.ToString())
+      }
+      return parsed
+    }
+
+    /// Attempts to parse a CSS-style layout length string.
+    /// @param value The length string to parse.
+    /// @returns The parsed length, or nil when parsing fails.
+    public func TryParse(value string?) Length? {
+      if value == nil || value.Length == 0 { return nil }
+      return TryParse(value.AsSpan())
+    }
+
+    /// Attempts to parse a CSS-style layout length span.
+    /// @param value The length span to parse.
+    /// @returns The parsed length, or nil when parsing fails.
+    public func TryParse(value ReadOnlySpan[char]) Length? {
+      let span = value.Trim()
+      if span.Length == 0 { return nil }
+      if span.Equals("unset".AsSpan(), StringComparison.OrdinalIgnoreCase) { return default(Length) }
+      if span.Equals("auto".AsSpan(), StringComparison.OrdinalIgnoreCase) { return Auto }
+      if span.Equals("min-content".AsSpan(), StringComparison.OrdinalIgnoreCase) { return MinContent }
+      if span.Equals("max-content".AsSpan(), StringComparison.OrdinalIgnoreCase) { return MaxContent }
+      if span.Length > 13 && span.StartsWith("fit-content(".AsSpan(), StringComparison.OrdinalIgnoreCase) && span[span.Length - 1] == ')' {
+        var inner = span.Slice(12, span.Length - 13).Trim()
+        if inner.EndsWith("px".AsSpan(), StringComparison.OrdinalIgnoreCase) {
+          inner = inner.Slice(0, inner.Length - 2)
+        }
+        guard let limit = parseLengthScalar(inner) else { return nil }
+        return Length{Unit: LengthUnit.FitContent, Value: limit}
+      }
+      var unit = LengthUnit.Px
+      var number = span
+      if span.EndsWith("vmin".AsSpan(), StringComparison.OrdinalIgnoreCase) {
+        unit = LengthUnit.Vmin
+        number = span.Slice(0, span.Length - 4)
+      } else if span.EndsWith("vmax".AsSpan(), StringComparison.OrdinalIgnoreCase) {
+        unit = LengthUnit.Vmax
+        number = span.Slice(0, span.Length - 4)
+      } else if span.EndsWith("rem".AsSpan(), StringComparison.OrdinalIgnoreCase) {
+        unit = LengthUnit.Rem
+        number = span.Slice(0, span.Length - 3)
+      } else if span.EndsWith("px".AsSpan(), StringComparison.OrdinalIgnoreCase) {
+        unit = LengthUnit.Px
+        number = span.Slice(0, span.Length - 2)
+      } else if span.EndsWith("em".AsSpan(), StringComparison.OrdinalIgnoreCase) {
+        unit = LengthUnit.Em
+        number = span.Slice(0, span.Length - 2)
+      } else if span.EndsWith("vw".AsSpan(), StringComparison.OrdinalIgnoreCase) {
+        unit = LengthUnit.Vw
+        number = span.Slice(0, span.Length - 2)
+      } else if span.EndsWith("vh".AsSpan(), StringComparison.OrdinalIgnoreCase) {
+        unit = LengthUnit.Vh
+        number = span.Slice(0, span.Length - 2)
+      } else if span.EndsWith("%".AsSpan(), StringComparison.Ordinal) {
+        unit = LengthUnit.Percent
+        number = span.Slice(0, span.Length - 1)
+      }
+      guard let scalar = parseLengthScalar(number) else { return nil }
+      return Length{Unit: unit, Value: scalar}
+    }
+
+    func (IParsable[Length]) Parse(s string, provider IFormatProvider?) Length -> Parse(s)
+
+    func (ISpanParsable[Length]) Parse(s ReadOnlySpan[char], provider IFormatProvider?) Length -> Parse(s)
+
+    func (IParsable[Length]) TryParse(s string?, provider IFormatProvider?, out result Length) bool {
+      if let parsed = TryParse(s) {
+        result = parsed
+        return true
+      }
+      result = default(Length)
+      return false
+    }
+
+    func (ISpanParsable[Length]) TryParse(s ReadOnlySpan[char], provider IFormatProvider?, out result Length) bool {
+      if let parsed = TryParse(s) {
+        result = parsed
+        return true
+      }
+      result = default(Length)
+      return false
+    }
   }
+}
+
+private func parseLengthScalar(span ReadOnlySpan[char]) float32? {
+  if span.Length == 0 { return nil }
+  let style = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent
+  if !Double.TryParse(span, style, CultureInfo.InvariantCulture, out var raw) { return nil }
+  let value = float32(raw)
+  return Single.IsFinite(value) ? value : nil
 }
 
 private func normZero(value float32) float32 -> value == 0.0F ? 0.0F : value

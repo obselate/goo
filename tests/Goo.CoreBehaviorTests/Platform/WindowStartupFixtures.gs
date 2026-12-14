@@ -187,7 +187,7 @@ public class WindowStartupFixtures {
             let host = EmbeddedSmokeHost()
             host.Resize(100, 100, 100, 100)
             let window = Window{Root: owner, CloseDrainMs: 10000.0}.Attach(host)
-            host.RenderFrame(0.0)
+            host.RenderFrame(TimeSpan.Zero)
             owner.RunOwnedAction(() -> owner.RunDisposing(host, window))
             owner.Pending.SetResult(true)
             let clock = Stopwatch.StartNew()
@@ -213,7 +213,7 @@ public class WindowStartupFixtures {
             let host = EmbeddedSmokeHost()
             host.Resize(100, 100, 100, 100)
             let window = Window{Root: owner}.Attach(host)
-            host.RenderFrame(0.0)
+            host.RenderFrame(TimeSpan.Zero)
             owner.RunOwnedAction(owner.RunHandler)
             go {
                 if owner.Closing.Wait(5000) {
@@ -821,12 +821,12 @@ public class WindowStartupFixtures {
             let window = Window{Root: root}
             host.Resize(400, 200, 400, 200)
             window.Attach(host)
-            host.RenderFrame(0.0)
+            host.RenderFrame(TimeSpan.Zero)
             for step in[]int32{0, 1, 2} {
                 let width = 400 + step * 40
                 let scale = step == 2 ? 2 : 1
                 host.Resize(width, 200, width * scale, 200 * scale)
-                host.RenderFrame(0.016)
+                host.RenderFrame(TimeSpan.FromSeconds(0.016))
                 let actual = root.Target.BorderBox
                 let expected = root.Control.BorderBox
                 if actual.X != expected.X || actual.Width != expected.Width
@@ -840,7 +840,7 @@ public class WindowStartupFixtures {
         let window = Window{Root: root}
         host.Resize(640, 200, 1280, 400)
         window.Attach(host)
-        host.RenderFrame(0.0)
+        host.RenderFrame(TimeSpan.Zero)
         let initial = root.TextHandle.BorderBox
         let density = window.CurrentWindowMetrics().DisplayScaleX
         var notifications = 0
@@ -851,12 +851,12 @@ public class WindowStartupFixtures {
         host.UpdatePreferences(muted)
         host.UpdatePreferences(muted)
         if notifications != 1 || window.Preferences.EventSoundsEnabled != false
-        || !Double.IsPositiveInfinity(host.NextFrameDelaySeconds) {
+        || host.NextFrameDelay != nil {
             return false
         }
         host.UpdatePreferences(PlatformPreferences{EventSoundsEnabled: true})
         if notifications != 2 || window.Preferences.EventSoundsEnabled != true
-        || !Double.IsPositiveInfinity(host.NextFrameDelaySeconds) {
+        || host.NextFrameDelay != nil {
             return false
         }
         host.UpdatePreferences(PlatformPreferences{})
@@ -873,13 +873,13 @@ public class WindowStartupFixtures {
         )
         if notifications != 4 || window.Preferences.Theme != SystemTheme.Dark
         || window.Preferences.HighContrast != true
-        || !Double.IsPositiveInfinity(host.NextFrameDelaySeconds) {
+        || host.NextFrameDelay != nil {
             return false
         }
         let preferences = PlatformPreferences{TextScaleFactor: 2.0F, ReducedMotion: true}
         host.UpdatePreferences(preferences)
         host.UpdatePreferences(preferences)
-        host.RenderFrame(0.0)
+        host.RenderFrame(TimeSpan.Zero)
         let scaled = root.TextHandle.BorderBox
         if initial.Width <= 0.0 || initial.Height <= 0.0
         || scaled.Width <= initial.Width * 1.7 || scaled.Height <= initial.Height * 1.7 {
@@ -890,7 +890,7 @@ public class WindowStartupFixtures {
             return false
         }
         host.UpdatePreferences(PlatformPreferences{})
-        host.RenderFrame(0.0)
+        host.RenderFrame(TimeSpan.Zero)
         if Math.Abs(root.TextHandle.BorderBox.Width - initial.Width) >= 0.1 {
             return false
         }
@@ -898,7 +898,7 @@ public class WindowStartupFixtures {
         host.UpdatePreferences(accented)
         host.UpdatePreferences(accented)
         if notifications != 7 || window.Preferences.AccentColor != accented.AccentColor
-        || !Double.IsPositiveInfinity(host.NextFrameDelaySeconds) {
+        || host.NextFrameDelay != nil {
             return false
         }
         host.UpdatePreferences(PlatformPreferences{})
@@ -914,7 +914,7 @@ public class WindowStartupFixtures {
         host.UpdatePreferences(PlatformPreferences{PreferredLocales: List[string](localized.PreferredLocales!!)})
         if notifications != 9 || window.Preferences.PreferredLocales!![0] != "fr-CA"
         || window.Preferences.PreferredLocales!![1] != "en"
-        || !Double.IsPositiveInfinity(host.NextFrameDelaySeconds) {
+        || host.NextFrameDelay != nil {
             return false
         }
         source[0] = "en"
@@ -927,11 +927,11 @@ public class WindowStartupFixtures {
         if notifications != 11 || window.Preferences.PreferredLocales != nil {
             return false
         }
-        return window.Show() == WindowOperationResult.Unsupported
-        && window.Hide() == WindowOperationResult.Unsupported
-        && window.CapturePlacement().Status == WindowOperationResult.Unsupported
+        return !window.Show()
+        && !window.Hide()
+        && window.CapturePlacement() == nil
         && window.ApplyPlacement(WindowPlacement{Fields: WindowPlacementFields.State, State: WindowState.Normal,})
-            .Status == WindowOperationResult.Unsupported
+            == WindowPlacementFields.None
     }
 
     @Fact

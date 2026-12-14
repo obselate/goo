@@ -10,28 +10,22 @@ public partial class Window {
     /// Saved Minimized becomes Normal. Native capture already retains the last non-minimized state.
     /// Wayland does not apply position. Fullscreen, focus and final geometry remain OS decisions.
     /// @param saved App-owned saved geometry, state and display hints.
-    /// @returns Accepted with the applied mask, Closed, Unsupported, or Failed for invalid data or host failure.
+    /// @returns True when at least one placement field was accepted by the host.
     /// @exception InvalidOperationException when called off the window's bound owner thread.
-    public func RestorePlacement(saved WindowPlacement) WindowPlacementResult {
+    public func RestorePlacement(saved WindowPlacement) bool {
         requireUiThread("Window.RestorePlacement")
-        if !saved.IsValid() {
-            return WindowPlacementResult(WindowOperationResult.Failed, error: "Placement data is invalid")
-        }
-        if !IsOpen { return WindowPlacementResult(WindowOperationResult.Closed) }
+        if !saved.IsValid() || !IsOpen { return false }
         let displays = GetDisplays()
-        if displays.Count == 0 { return WindowPlacementResult(WindowOperationResult.Unsupported) }
+        if displays.Count == 0 { return false }
         let display = matchPlacementDisplay(displays, saved)
         let area = display.UsableBounds ?? display.Bounds
-        if area.Width <= 0.0 || area.Height <= 0.0 {
-            return WindowPlacementResult(WindowOperationResult.Failed, error: "The current display has no usable bounds")
-        }
+        if area.Width <= 0.0 || area.Height <= 0.0 { return false }
         let size = (saved.Fields & WindowPlacementFields.NormalSize) != WindowPlacementFields.None
         let position = (saved.Fields & WindowPlacementFields.Position) != WindowPlacementFields.None
         var bounds = saved.NormalBounds
         if position && !size {
-            let captured = CapturePlacement()
-            if captured.Status != WindowOperationResult.Accepted { return captured }
-            let normal = captured.Placement!!.NormalBounds
+            guard let captured = CapturePlacement() else { return false }
+            let normal = captured.NormalBounds
             bounds = ElementRect{ X: bounds.X, Y: bounds.Y, Width: normal.Width, Height: normal.Height }
         }
         var w = bounds.Width
@@ -56,7 +50,7 @@ public partial class Window {
             NormalBounds: ElementRect{ X: px, Y: py, Width: w, Height: h },
             State: if saved.State == WindowState.Minimized { WindowState.Normal } else { saved.State },
             DisplayName: display.Name, DisplayBounds: display.Bounds, DisplayScale: display.ContentScale,
-        })
+        }) != WindowPlacementFields.None
     }
 
     private func clampPlacementSize(value float64, minimum float64, maximum float64, available float64, scale float64) float64 {
@@ -91,43 +85,37 @@ public partial class Window {
     }
     /// Captures normal client bounds and restorable state from the open native window.
     /// Maximized, fullscreen and minimized sizes do not replace normal bounds.
-    /// Display hints are not permanent monitor IDs. Android and embedded hosts return Unsupported.
-    /// @returns Accepted with owned placement, Closed without an open window, or an explicit host failure.
+    /// Display hints are not permanent monitor IDs. Android and embedded hosts return nil.
+    /// @returns Captured placement, or nil when closed, unsupported, or unavailable.
     /// @exception InvalidOperationException when called off the bound owner thread.
-    public func CapturePlacement() WindowPlacementResult {
+    public func CapturePlacement() WindowPlacement? {
         requireUiThread("Window.CapturePlacement")
-        if embeddedHost != nil || OperatingSystem.IsAndroid() {
-            return WindowPlacementResult(WindowOperationResult.Unsupported)
-        }
-        guard let native = host else { return WindowPlacementResult(WindowOperationResult.Closed) }
-        if !IsOpen || native.IsClosing { return WindowPlacementResult(WindowOperationResult.Closed) }
-        return native.CapturePlacement()
+        if embeddedHost != nil || OperatingSystem.IsAndroid() { return nil }
+        guard let native = host else { return nil }
+        if !IsOpen || native.IsClosing { return nil }
+        let result = native.CapturePlacement()
+        return result.IsSuccess ? result.Placement : nil
     }
 
     /// Applies supported fields on the owner thread, or stages normal size, position and state before Open.
     /// Geometry rounds to SDL integer screen units. Wayland never applies global position.
-    /// Fullscreen display selection requires an open window. Unsupported fields remain absent from AppliedFields.
-    /// Accepted means the request was accepted, not that the compositor granted its final geometry or state.
+    /// Fullscreen display selection requires an open window. Unsupported fields remain absent from the returned mask.
     /// Applying normal geometry can wait for a finite native window transition.
-    /// Capture again after native configure to observe the result. Android and embedded hosts return Unsupported.
+    /// Capture again after native configure to observe the result. Android and embedded hosts return None.
     /// @param value Saved normal geometry, state and display matching hints.
-    /// @returns Applied fields with Accepted, Unsupported, Closed, or Failed for invalid data or native failure.
-    /// @exception ArgumentNullException when value is nil.
+    /// @returns The bitmask of fields accepted for application, or None when invalid, closed, unsupported, or failed.
     /// @exception InvalidOperationException when called off the bound owner thread.
-    public func ApplyPlacement(value WindowPlacement) WindowPlacementResult {
+    public func ApplyPlacement(value WindowPlacement) WindowPlacementFields {
         requireUiThread("Window.ApplyPlacement")
-        if !value.IsValid() {
-            return WindowPlacementResult(WindowOperationResult.Failed, error: "Placement data is invalid")
-        }
-        if embeddedHost != nil || OperatingSystem.IsAndroid() {
-            return WindowPlacementResult(WindowOperationResult.Unsupported)
-        }
+        if !value.IsValid() { return WindowPlacementFields.None }
+        if embeddedHost != nil || OperatingSystem.IsAndroid() { return WindowPlacementFields.None }
         if let native = host {
-            if !IsOpen || native.IsClosing { return WindowPlacementResult(WindowOperationResult.Closed) }
-            return native.ApplyPlacement(value)
+            if !IsOpen || native.IsClosing { return WindowPlacementFields.None }
+            let result = native.ApplyPlacement(value)
+            return result.IsSuccess ? result.AppliedFields : WindowPlacementFields.None
         }
         if !OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS() && !OperatingSystem.IsLinux() {
-            return WindowPlacementResult(WindowOperationResult.Unsupported)
+            return WindowPlacementFields.None
         }
         var applied = WindowPlacementFields.None
         if (value.Fields & WindowPlacementFields.NormalSize) != WindowPlacementFields.None {
@@ -149,7 +137,6 @@ public partial class Window {
             state = value.State
             applied |= WindowPlacementFields.State
         }
-        return WindowPlacementResult(if applied == WindowPlacementFields.None { WindowOperationResult.Unsupported }
-            else { WindowOperationResult.Accepted }, appliedFields: applied)
+        return applied
     }
 }

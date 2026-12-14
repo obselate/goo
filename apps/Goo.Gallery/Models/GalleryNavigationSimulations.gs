@@ -19,31 +19,33 @@ class GalleryGooSpringSimulation : Simulation {
     }
 
     /// Gets the spring coordinate at the specified elapsed time.
-    public override func Position(elapsed float64) float64 {
+    public override func Position(elapsed TimeSpan) float64 {
         if Done(elapsed) {
             return target
         }
-        let envelope = Math.Exp(-decay * elapsed)
+        let t = elapsed.TotalSeconds
+        let envelope = Math.Exp(-decay * t)
         return target +
             envelope * (
-            displacement * Math.Cos(frequency * elapsed)
-            + sineWeight * Math.Sin(frequency * elapsed)
+            displacement * Math.Cos(frequency * t)
+            + sineWeight * Math.Sin(frequency * t)
         )
     }
 
     /// Gets the spring velocity at the specified elapsed time.
-    public override func Velocity(elapsed float64) float64 {
+    public override func Velocity(elapsed TimeSpan) float64 {
         if Done(elapsed) {
             return 0.0
         }
-        let phase = frequency * elapsed
+        let t = elapsed.TotalSeconds
+        let phase = frequency * t
         let cosineWeight = -decay * displacement + frequency * sineWeight
         let nextSineWeight = -frequency * displacement - decay * sineWeight
-        return Math.Exp(-decay * elapsed) * (cosineWeight * Math.Cos(phase) + nextSineWeight * Math.Sin(phase))
+        return Math.Exp(-decay * t) * (cosineWeight * Math.Cos(phase) + nextSineWeight * Math.Sin(phase))
     }
 
     /// Gets whether the spring has settled.
-    public override func Done(elapsed float64) bool -> elapsed >= 1.15
+    public override func Done(elapsed TimeSpan) bool -> elapsed.TotalSeconds >= 1.15
 }
 
 func GalleryGooSpringSpec(start float64, target float64, velocity float64) Simulation ->
@@ -61,23 +63,23 @@ class GalleryGooFollowSimulation : Simulation {
     }
 
     /// Gets the damped pointer-follow coordinate.
-    public override func Position(elapsed float64) float64 {
+    public override func Position(elapsed TimeSpan) float64 {
         if Done(elapsed) {
             return target
         }
-        return target + displacement * Math.Exp(-decay * elapsed)
+        return target + displacement * Math.Exp(-decay * elapsed.TotalSeconds)
     }
 
     /// Gets the damped pointer-follow velocity.
-    public override func Velocity(elapsed float64) float64 {
+    public override func Velocity(elapsed TimeSpan) float64 {
         if Done(elapsed) {
             return 0.0
         }
-        return -decay * displacement * Math.Exp(-decay * elapsed)
+        return -decay * displacement * Math.Exp(-decay * elapsed.TotalSeconds)
     }
 
     /// Gets whether the pointer-follow motion has settled.
-    public override func Done(elapsed float64) bool -> elapsed >= 0.32
+    public override func Done(elapsed TimeSpan) bool -> elapsed.TotalSeconds >= 0.32
 }
 
 func GalleryGooFollowSpec(start float64, target float64, velocity float64) Simulation ->

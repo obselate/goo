@@ -7,8 +7,7 @@ import System.Text
 /// Identifies a process launch, forwarded request, URI, documents, or notification response.
 public enum ApplicationActivationKind { Launch; Arguments; OpenUri; OpenDocuments; Notification }
 
-/// Reports whether a process activation entered the owner-thread delivery queue.
-public enum ActivationPostStatus { Accepted; NotInitialized; Closed; QueueFull; TooLarge }
+internal enum ActivationPostStatus { Accepted; NotInitialized; Closed; QueueFull; TooLarge }
 
 /// Owns the data delivered by the process-wide application activation event.
 /// URI values do not grant access to documents and notification payloads are untrusted app data.

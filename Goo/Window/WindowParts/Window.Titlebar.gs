@@ -34,18 +34,20 @@ public partial class Window {
   /// Starts a system move of the window. Call from a pointer, touch or key press handler.
   /// With the primary button held, the window follows the pointer.
   /// From a key press, Windows starts its keyboard move and Wayland sends xdg_toplevel.move with the key serial.
-  /// Accepted means the request was sent. A Wayland compositor can still ignore it.
-  /// Returns Unsupported unless the window is in the normal state on Windows or Wayland.
-  public func BeginMove() WindowOperationResult -> beginInteraction("Window.BeginMove", WindowHitResult.Draggable)
+  /// Returning true means the request was sent. A Wayland compositor can still ignore it.
+  /// Returns false unless the window is in the normal state on Windows or Wayland.
+  /// @returns True when the host accepted the move request.
+  public func BeginMove() bool -> beginInteraction("Window.BeginMove", WindowHitResult.Draggable) == WindowOperationResult.Accepted
 
   /// Starts a system resize from an edge or corner. Call from a pointer, touch or key press handler.
   /// With the primary button held, the edge follows the pointer.
   /// From a key press, Windows starts its keyboard sizing and Wayland sends xdg_toplevel.resize with the key serial.
-  /// Accepted means the request was sent. A Wayland compositor can still ignore it.
-  /// Returns Unsupported unless the window is resizable and in the normal state on Windows or Wayland.
-  /// On Wayland, returns Unsupported if the compositor constrains any requested edge.
+  /// Returning true means the request was sent. A Wayland compositor can still ignore it.
+  /// Returns false unless the window is resizable and in the normal state on Windows or Wayland.
+  /// On Wayland, returns false if the compositor constrains any requested edge.
   /// @param edge edge or corner to move
-  public func BeginResize(edge WindowEdge) WindowOperationResult {
+  /// @returns True when the host accepted the resize request.
+  public func BeginResize(edge WindowEdge) bool {
     let target = switch edge {
       case WindowEdge.TopLeft: WindowHitResult.TopLeft
       case WindowEdge.Top: WindowHitResult.Top
@@ -57,18 +59,19 @@ public partial class Window {
       case WindowEdge.Left: WindowHitResult.Left
       case _: throw ArgumentOutOfRangeException("edge")
     }
-    return resizable ? beginInteraction("Window.BeginResize", target) : WindowOperationResult.Unsupported
+    return resizable && beginInteraction("Window.BeginResize", target) == WindowOperationResult.Accepted
   }
 
   /// Shows the platform window menu at a point in layout units. Wayland compositors define its items.
-  /// Returns Unsupported for undecorated Windows windows, which have no system menu.
+  /// Returns false for undecorated Windows windows, which have no system menu.
   /// @param point menu position in layout units
-  public func ShowSystemMenu(point Point) WindowOperationResult {
+  /// @returns True when the host accepted the system menu request.
+  public func ShowSystemMenu(point Point) bool {
     requireUiThread("Window.ShowSystemMenu")
-    guard let native = host as SdlHost? else { return IsOpen ? WindowOperationResult.Unsupported : WindowOperationResult.Closed }
-    if native.IsClosing { return WindowOperationResult.Closed }
-    if OperatingSystem.IsWindows() && !decorated { return WindowOperationResult.Unsupported }
-    return native.ShowSystemMenu(int32(Math.Round(point.X * NativeScale)), int32(Math.Round(point.Y * NativeScale)))
+    guard let native = host as SdlHost? else { return false }
+    if native.IsClosing { return false }
+    if OperatingSystem.IsWindows() && !decorated { return false }
+    return native.ShowSystemMenu(int32(Math.Round(point.X * NativeScale)), int32(Math.Round(point.Y * NativeScale))) == WindowOperationResult.Accepted
   }
 
   private func beginInteraction(name string, edge WindowHitResult) WindowOperationResult {

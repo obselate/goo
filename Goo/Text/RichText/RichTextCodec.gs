@@ -7,61 +7,53 @@ import System.Collections.Generic
 shared class RichTextCodec {
     internal data struct Run(Start int32, Length int32, Style TextStyleProperties) : IEquatable[Run] { }
 
-    /// Decodes a complete representation before returning an owned fragment.
-    func Read(contentType string, bytes ReadOnlyMemory[uint8]) RichTextResult {
+    /// Attempts to decode a complete representation into an owned rich text fragment.
+    /// @param contentType The MIME content type (text/html, text/rtf, application/rtf, or text/plain).
+    /// @param bytes The complete encoded representation bytes.
+    /// @returns The decoded fragment, or nil when oversized, unsupported, or malformed.
+    func TryRead(contentType string, bytes ReadOnlyMemory[uint8]) RichTextFragment? {
         ArgumentNullException.ThrowIfNull(contentType, paramName: "contentType")
         if bytes.Length > RichInput.MaxBytes {
-            return Failure(RichTextStatus.TooLarge)
+            return nil
         }
         try {
             let type = MimeContentType.Parse(contentType)
-            var fragment RichTextFragment
-            var status = RichTextStatus.Success
             switch type.MediaType.ToLowerInvariant() {
                 case "text/html" {
                     if type.CharSet is {Length: > 0} charset && !charset.Equals(
                         "utf-8",
                         StringComparison.OrdinalIgnoreCase
                     ) {
-                        return Failure(RichTextStatus.Unsupported)
+                        return nil
                     }
-                    fragment = HtmlCodec.Read(RichInput.Utf8.GetString(bytes.Span))
+                    return HtmlCodec.Read(RichInput.Utf8.GetString(bytes.Span))
                 }
                 case "text/rtf", "application/rtf" {
-                    fragment = RtfCodec.Read(bytes.Span)
+                    return RtfCodec.Read(bytes.Span)
                 }
                 case "text/plain" {
                     if type.CharSet is {Length: > 0} plainCharset && !plainCharset.Equals(
                         "utf-8",
                         StringComparison.OrdinalIgnoreCase
                     ) {
-                        return Failure(RichTextStatus.Unsupported)
+                        return nil
                     }
-                    fragment = RichTextFragment(RichInput.Utf8.GetString(bytes.Span), Array.Empty[TextStyleSpan]())
-                    status = RichTextStatus.PlainText
+                    return RichTextFragment(RichInput.Utf8.GetString(bytes.Span), Array.Empty[TextStyleSpan]())
                 }
                 default {
-                    return Failure(RichTextStatus.Unsupported)
+                    return nil
                 }
             }
-            return RichTextResult(
-                if fragment.Text.Length == 0 {
-                    RichTextStatus.Empty
-                } else {
-                    status
-                },
-                fragment
-            )
         } catch (RichLimitException) {
-            return Failure(RichTextStatus.TooLarge)
-        } catch (error UnsupportedContentException) {
-            return Failure(RichTextStatus.UnsupportedContent, error.Message)
-        } catch (error FormatException) {
-            return Failure(RichTextStatus.Failed, error.Message)
+            return nil
+        } catch (UnsupportedContentException) {
+            return nil
+        } catch (FormatException) {
+            return nil
         } catch (ArgumentOutOfRangeException) {
-            return Failure(RichTextStatus.TooLarge)
-        } catch (error ArgumentException) {
-            return Failure(RichTextStatus.Failed, error.Message)
+            return nil
+        } catch (ArgumentException) {
+            return nil
         }
     }
 
@@ -121,15 +113,5 @@ shared class RichTextCodec {
             start = end
         }
         return runs
-    }
-
-    internal func Failure(status RichTextStatus, error string = "") RichTextResult {
-        var trimmed = error
-        if error.Length > 1024 {
-            var cut = 1024
-            if Char.IsHighSurrogate(error[cut - 1]) { cut-- }
-            trimmed = error[.. cut]
-        }
-        return RichTextResult(status, RichTextFragment.Empty, trimmed)
     }
 }
