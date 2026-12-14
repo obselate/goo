@@ -79,20 +79,37 @@ internal class AndroidVulkanHost(view GooView) : EmbeddedWindowHost {
         return picker.ShowAsync(kind, options, cancellationToken)
     }
 
-    protected override func ReadClipboardText() ClipboardTextResult -> view.Clipboard.ReadText()
-
-    protected override func WriteClipboardText(value string) ClipboardWriteResult {
-        view.SetClipboardText(value)
-        return ClipboardWriteResult(DataTransferStatus.Success)
+    protected override func ReadClipboardTextAsync(cancellationToken CancellationToken) Task[string?] {
+        if cancellationToken.IsCancellationRequested { return Task.FromCanceled[string?](cancellationToken) }
+        let result = view.Clipboard.ReadText()
+        return Task.FromResult[string?](if result.Status == ClipboardReadStatus.Success { result.Text } else { nil })
     }
 
-    protected override func QueryClipboardFormats() ClipboardFormats -> view.Clipboard.Query()
+    protected override func WriteClipboardTextAsync(value string, cancellationToken CancellationToken) Task[bool] {
+        if cancellationToken.IsCancellationRequested { return Task.FromCanceled[bool](cancellationToken) }
+        view.SetClipboardText(value)
+        return Task.FromResult(true)
+    }
 
-    protected override func ReadClipboardDataAsync(contentTypes IReadOnlyList[string]) Task[ClipboardDataResult] ->
-        view.Clipboard.Read(contentTypes)
+    protected override func GetClipboardFormatsAsync(cancellationToken CancellationToken) Task[IReadOnlyList[string]] {
+        if cancellationToken.IsCancellationRequested { return Task.FromCanceled[IReadOnlyList[string]](cancellationToken) }
+        let result = view.Clipboard.Query()
+        return Task.FromResult[IReadOnlyList[string]](if result.Status == ClipboardReadStatus.Success { result.Formats } else { Array.Empty[string]() })
+    }
 
-    protected override func WriteClipboardAsync(data TransferData, intent ClipboardIntent) Task[ClipboardWriteResult] ->
-        view.Clipboard.Write(data, intent)
+    protected override async func ReadClipboardAsync(contentTypes IReadOnlyList[string],
+        cancellationToken CancellationToken) Task[TransferData?] {
+        cancellationToken.ThrowIfCancellationRequested()
+        let result = await view.Clipboard.Read(contentTypes).WaitAsync(cancellationToken).ConfigureAwait(false)
+        return if result.Status == ClipboardReadStatus.Success { result.Data } else { nil }
+    }
+
+    protected override async func WriteClipboardAsync(data TransferData, intent ClipboardIntent,
+        cancellationToken CancellationToken) Task[bool] {
+        cancellationToken.ThrowIfCancellationRequested()
+        let result = await view.Clipboard.Write(data, intent).WaitAsync(cancellationToken).ConfigureAwait(false)
+        return result.Status == DataTransferStatus.Success
+    }
 
     protected override func RequestFrame() -> view.RequestFrame()
 
@@ -115,7 +132,7 @@ internal class AndroidVulkanHost(view GooView) : EmbeddedWindowHost {
         library = 0
     }
 
-    protected override func CreateVulkanSurface(instance nint) uint64? {
+    protected override func CreateVulkanSurface(instance nint) int64? {
         unsafe {
             if nativeWindow == 0 {
                 return nil
@@ -162,12 +179,12 @@ internal class AndroidVulkanHost(view GooView) : EmbeddedWindowHost {
                 var info = AndroidSurfaceCreateInfo{Type: 1000008000, Window: nativeWindow}
                 var created uint64 = uint64(0)
                 let result = create(instance, &info, 0, &created)
-                return result == 0 ? created : nil
+                return result == 0 ? unchecked(int64(created)) : nil
             }
         }
     }
 
-    protected override func DestroyVulkanSurface(instance nint, surface uint64) {
+    protected override func DestroyVulkanSurface(instance nint, surface int64) {
         unsafe {
             let get = GetVulkanGetInstanceProcAddr() as (unmanaged[Cdecl](nint, *uint8) -> nint)?
             if get == nil {
@@ -198,7 +215,7 @@ internal class AndroidVulkanHost(view GooView) : EmbeddedWindowHost {
             fixed pointer *uint8 = name {
                 let destroy = get(instance, pointer) as (unmanaged[Cdecl](nint, uint64, nint) -> void)?
                 if destroy != nil {
-                    destroy(instance, surface, 0)
+                    destroy(instance, unchecked(uint64(surface)), 0)
                 }
             }
         }

@@ -417,8 +417,8 @@ internal class Program {
             try {
                 RunWindowScript(window, async () -> {
                     await PumpUntilAsync(window, () -> window.IsFocused)
-                    let written = window.Clipboard.WriteText(text)
-                    if written.Status != DataTransferStatus.Success { throw InvalidOperationException(written.Error) }
+                    let written = await window.Clipboard.WriteTextAsync(text)
+                    if !written { throw InvalidOperationException("Clipboard write failed") }
                     File.WriteAllText(Path.Combine(root, "ready"), "ready")
                     await PumpUntilAsync(window, () -> File.Exists(Path.Combine(root, "stop")))
                 })

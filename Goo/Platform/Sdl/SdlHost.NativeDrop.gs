@@ -23,7 +23,8 @@ internal partial class NativeDropState {
   private let getScale(() -> float32)?
   shared {
     private let utf8 UTF8Encoding = UTF8Encoding(false, true)
-    private let preview DragData = DragData(NativeFileDrop([]string{}, true), DragEffect.Copy)
+    private let fileOfferedFormats IReadOnlyList[string] = Array.AsReadOnly[string]([]string{"text/uri-list"})
+    private let preview DragData = DragData(TransferData.Empty, DragEffect.Copy){ NativeData = TransferData.Empty, OfferedFormats = fileOfferedFormats }
     internal func Dispatch(host SdlHost, kind SDLEventType, data nint, x float32, y float32, modifiers KeyModifiers) {
       if let state = host.NativeDrop {
         if state.FileEnabled && !state.boundData { state.Receive(kind, data, x, y, modifiers) }
@@ -69,9 +70,13 @@ internal partial class NativeDropState {
     guard let active = offer else { return }
     if kind == SDLEventType.DropComplete {
       offer = nil
-      if active.Started && !active.Rejected && active.Paths.Count > 0 {
-        router.Complete(DragData(NativeFileDrop(active.Paths.ToArray(), false), DragEffect.Copy), active.X, active.Y, active.Modifiers)
-      } else { router.Cancel() }
+      try {
+        if active.Started && !active.Rejected && active.Paths.Count > 0 {
+          let transfer = TransferData.FromFiles(active.Paths)
+          let payload = DragData(transfer, DragEffect.Copy){ NativeData = transfer, OfferedFormats = fileOfferedFormats }
+          router.Complete(payload, active.X, active.Y, active.Modifiers)
+        } else { router.Cancel() }
+      } finally { FlushPendingConfiguration() }
       return
     }
     if active.Rejected { return }
@@ -111,6 +116,7 @@ internal partial class NativeDropState {
     active.Paths.Clear()
     LastError = error
     router.Cancel()
+    FlushPendingConfiguration()
   }
   private func ReadPath(data nint) string {
     if data == nint(0) { throw System.IO.InvalidDataException("Missing native path") }

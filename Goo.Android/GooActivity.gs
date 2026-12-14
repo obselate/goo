@@ -84,7 +84,7 @@ abstract class GooActivity : Activity {
             view,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent)
         )
-        insets = InsetsListener()
+        insets = InsetsListener(view!!)
         content!!.SetOnApplyWindowInsetsListener(insets)
         SetContentView(content)
         content!!.RequestApplyInsets()
@@ -239,13 +239,14 @@ abstract class GooActivity : Activity {
         base.OnDestroy()
     }
 
-    private class InsetsListener : Java.Lang.Object, View.IOnApplyWindowInsetsListener {
+    private class InsetsListener(view GooView) : Java.Lang.Object, View.IOnApplyWindowInsetsListener {
         func OnApplyWindowInsets(target View?, value WindowInsets?) WindowInsets {
             ArgumentNullException.ThrowIfNull(value, paramName: "value")
             let safe = value!!.GetInsets(
-                WindowInsets.Type.SystemBars() | WindowInsets.Type.DisplayCutout() | WindowInsets.Type.Ime()
+                WindowInsets.Type.SystemBars() | WindowInsets.Type.DisplayCutout()
             )
-            target?.SetPadding(safe.Left, safe.Top, safe.Right, safe.Bottom)
+            let ime = value!!.GetInsets(WindowInsets.Type.Ime())
+            view.ApplyWindowInsets(safe, ime)
             return value!!
         }
     }

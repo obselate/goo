@@ -19,7 +19,7 @@ public partial class Window {
   }
 
   /// Gets or sets the adapter that receives this window's retained semantic tree.
-  public prop AccessibilityAdapter AccessibilityAdapter? {
+  internal prop AccessibilityAdapter AccessibilityAdapter? {
     get {
       requireUiThread("Window.AccessibilityAdapter")
       return accessibility?.Adapter
@@ -51,7 +51,7 @@ public partial class Window {
   /// @param x The finite horizontal window logical coordinate.
   /// @param y The finite vertical window logical coordinate.
   /// @returns The topmost semantic identity, or nil outside visible semantic content.
-  public func AccessibilityHitTest(x float64, y float64) AccessibilityId? {
+  internal func AccessibilityHitTest(x float64, y float64) AccessibilityId? {
     requireUiThread("Window.AccessibilityHitTest")
     if !Double.IsFinite(x) || Math.Abs(x) > float64(Single.MaxValue) {
       throw ArgumentOutOfRangeException("x")
@@ -71,7 +71,7 @@ public partial class Window {
   /// @param id The retained semantic node identity.
   /// @param request The requested supported operation.
   /// @returns False when the node is unavailable or the action is unsupported.
-  public func PerformAccessibilityAction(id AccessibilityId, request AccessibilityActionRequest) bool {
+  internal func PerformAccessibilityAction(id AccessibilityId, request AccessibilityActionRequest) bool {
     requireUiThread("Window.PerformAccessibilityAction")
     if nativeHidePending || IsInputBlocked { return false }
     FlushDeferredVirtualization()

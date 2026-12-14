@@ -161,22 +161,13 @@ internal partial class PointerInput {
 
   private func promoteNativeDrag(root Node, x float32, y float32) bool {
     guard let session = dragSession, let host = dragHost else { return false }
-    let generalized = session.Data.NativeData != nil
-    if !generalized && session.Data.NativeFiles == nil { return false }
+    guard let data = session.Data.NativeData else { return false }
     if session.NativeActive || !session.IsPointer || session.Device != PointerDevice.Mouse
       || (x >= 0.0F && y >= 0.0F && x < float32(host.LogicalWidth) / UiScale
         && y < float32(host.LogicalHeight) / UiScale) { return false }
-    var data = session.Data.NativeData
-    if data == nil {
-      let files = session.Data.NativeFiles!!
-      let uris = [files.Paths.Count]Uri
-      for i in 0 ... uris.Length { uris[i] = Uri(files.Paths[i]) }
-      try { data = TransferData(Array.Empty[TransferRepresentation](), uris) }
-      catch (_ ArgumentOutOfRangeException) { return false }
-    }
     session.NativeActive = true
     let rootMount = NodeMount(root)
-    let started = (host as NativeDragHost?)?.BeginNativeDrag(data, if generalized { session.Data.AllowedEffects } else { DragEffect.Copy },
+    let started = (host as NativeDragHost?)?.BeginNativeDrag(data, session.Data.AllowedEffects,
       (result NativeTransferResult) -> {
         if dragSession != session || !session.NativeActive { return }
         session.NativeCompletion = result
@@ -189,7 +180,6 @@ internal partial class PointerInput {
       }) ?? NativeTransferResult(DataTransferStatus.Unsupported, error: "This host does not support native drags")
     if started.Status != DataTransferStatus.Success {
       session.NativeActive = false
-      if !generalized { return false }
       session.NativeCompletion = started
       terminateDrag(root, DragEndKind.Canceled, DragEffect.None, false, nil)
       return true
@@ -430,8 +420,6 @@ internal partial class PointerInput {
                   try {
                     CallbackDispatch.Invoke(callback, DragEndEvent{
                       Kind: kind, Effect: effect,
-                      Status: session.NativeCompletion?.Status ?? (kind == DragEndKind.Dropped ? DataTransferStatus.Success : DataTransferStatus.Cancelled),
-                      Error: session.NativeCompletion?.Error ?? "",
                       SourceRemovalRequired: effect == DragEffect.Move && (session.NativeCompletion?.SourceRemovalRequired ?? true)
                     }, owner)
                   } catch (error Exception) {

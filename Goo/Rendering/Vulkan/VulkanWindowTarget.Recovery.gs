@@ -1,5 +1,7 @@
 package Goo
 
+import Goo.Embedding
+
 internal unsafe partial class VulkanWindowTarget {
   private var forceFullRedraw bool
   private var recoveryPending bool

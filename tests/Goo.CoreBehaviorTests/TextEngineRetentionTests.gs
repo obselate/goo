@@ -939,7 +939,7 @@ class TextEngineRetentionTests {
         eviction.Register()
         let cell = FontScrollTestCell(families)
         let window = Window{Root: cell, Size: LayoutSize(384, 72)}
-        window.SmoothScrolling = false
+        window.Input.SmoothScrolling = false
         let retained = List[ShapedText]()
         try {
             for weight in 400 ... 408 {

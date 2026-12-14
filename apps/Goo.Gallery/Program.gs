@@ -1,6 +1,7 @@
 package GooGallery
 
 import Goo
+import Goo.Embedding
 import System
 import System.Diagnostics
 import System.IO
@@ -169,7 +170,7 @@ func RunSmoke() {
         Root: root,
     }
     root.AttachWindow(window)
-    window.AccessibilityAdapter = accessibility
+    AccessibilityHost.SetAdapter(window, accessibility)
     window.Open()
     RunGalleryScript(window, async () -> {
         await NextFramesAsync(window, 8)

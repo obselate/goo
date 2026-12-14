@@ -25,7 +25,7 @@ internal class NativeAccessibilityNodeCache {
   internal let Runs List[NativeAccessibilityTextRun] = List[NativeAccessibilityTextRun]()
 }
 
-public partial class NativeAccessibilityAdapter {
+internal partial class NativeAccessibilityAdapter {
   private var scaleX float64 = 1.0
   private var scaleY float64 = 1.0
 

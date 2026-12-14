@@ -75,17 +75,17 @@ internal open class EmbeddedSmokeHost : EmbeddedWindowHost {
   protected override func UnloadVulkanLibrary() { native!!.UnloadVulkanLibrary() }
   protected override func GetVulkanInstanceExtensions() []string -> native!!.GetVulkanInstanceExtensions()
   protected override func GetNativeHandle() nint -> native!!.WindowHandle
-  protected override func CreateVulkanSurface(instance nint) uint64? {
+  protected override func CreateVulkanSurface(instance nint) int64? {
     var surface uint64 = 0uL
     let result = native!!.CreateVulkanSurface(instance, out surface)
     if result {
       Creates++
-      return surface
+      return unchecked(int64(surface))
     }
     return nil
   }
-  protected override func DestroyVulkanSurface(instance nint, surface uint64) {
-    native!!.DestroyVulkanSurface(instance, surface)
+  protected override func DestroyVulkanSurface(instance nint, surface int64) {
+    native!!.DestroyVulkanSurface(instance, unchecked(uint64(surface)))
     Destroys++
   }
   protected override func PreferRequestedFramebufferExtent() bool -> true

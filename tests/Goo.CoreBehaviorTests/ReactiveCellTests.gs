@@ -1,6 +1,7 @@
 package Goo.CoreBehaviorTests
 
 import Goo
+import Goo.Embedding
 import System
 import System.Collections.ObjectModel
 import INotifyPropertyChanged = System.ComponentModel.INotifyPropertyChanged
@@ -73,13 +74,13 @@ class ReactiveCellTests {
             let builds = cell.Builds
             Assert.Equal("ok:1:0", window.Tree!!.Content)
 
-            window.PlatformInput.PointerMove(0, PointerDevice.Mouse, 10, 10, KeyModifiers.None, 0)
+            PlatformInput.For(window).PointerMove(0, PointerDevice.Mouse, 10, 10, KeyModifiers.None, 0)
             window.UpdateTree()
             Assert.Equal(1, cell.PointerMoves)
             Assert.Equal(builds + 1, cell.Builds)
 
             cell.SkipNextPointerMove = true
-            window.PlatformInput.PointerMove(0, PointerDevice.Mouse, 12, 10, KeyModifiers.None, 0)
+            PlatformInput.For(window).PointerMove(0, PointerDevice.Mouse, 12, 10, KeyModifiers.None, 0)
             window.UpdateTree()
             Assert.Equal(2, cell.PointerMoves)
             Assert.Equal(builds + 1, cell.Builds)

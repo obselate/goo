@@ -32,15 +32,15 @@ public data struct Color(R uint8, G uint8, B uint8, A uint8 = uint8(255)) : ISpa
 
   /// Packs this color as 0xRRGGBBAA.
   /// @returns The packed 32-bit RGBA value.
-  public func ToRgba32() uint32 ->
-    (uint32(R) << 24) | (uint32(G) << 16) | (uint32(B) << 8) | uint32(A)
+  public func ToRgba32() int32 -> unchecked(int32(ToPackedRgba()))
 
   /// Packs this color as 0xAARRGGBB.
   /// @returns The packed 32-bit ARGB value.
-  public func ToArgb32() uint32 ->
-    (uint32(A) << 24) | (uint32(R) << 16) | (uint32(G) << 8) | uint32(B)
+  public func ToArgb32() int32 ->
+    unchecked(int32((uint32(A) << 24) | (uint32(R) << 16) | (uint32(G) << 8) | uint32(B)))
 
-  internal func ToPackedRgba() uint32 -> ToRgba32()
+  internal func ToPackedRgba() uint32 ->
+    (uint32(R) << 24) | (uint32(G) << 16) | (uint32(B) << 8) | uint32(A)
 
   /// Formats this color as #RRGGBB when opaque, or #RRGGBBAA when translucent.
   /// @returns The hexadecimal string representation.

@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 import System.Runtime.InteropServices
 
@@ -51,7 +52,7 @@ internal unsafe sealed partial class VulkanExternalProducer {
     }
 
     private func DescribePlanes() ReadOnlyMemory[GpuTexturePlane] -> if dma {
-        ReadOnlyMemory[GpuTexturePlane]([1]GpuTexturePlane{ GpuTexturePlane{ Offset: plane.offset, RowPitch: plane.rowPitch } })
+        ReadOnlyMemory[GpuTexturePlane]([1]GpuTexturePlane{ GpuTexturePlane{ Offset: int64(plane.offset), RowPitch: int64(plane.rowPitch) } })
     } else { default(ReadOnlyMemory[GpuTexturePlane]) }
 
     private func PrepareSyncFd() {

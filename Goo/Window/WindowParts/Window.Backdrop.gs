@@ -103,7 +103,45 @@ public partial class Window {
   /// Gets the macOS window controls' bounds in top-left window logical pixels, including titlebar height.
   /// Returns nil without overlapping native controls, including fullscreen and other platforms.
   public prop TitlebarControlsRect ElementRect? {
-    get -> (host as SdlHost?)?.TitlebarControlsRect
+    get -> TrackWindowValue(&trackedTitlebarControlsRect, (host as SdlHost?)?.TitlebarControlsRect)
+  }
+
+  /// Gets the reactive safe-area insets (system bars, notches, cutouts) in layout pixels.
+  /// Reading this property in Build subscribes the owning Cell to changes.
+  public prop SafeAreaInsets Edges {
+    get -> TrackWindowValue(&trackedSafeAreaInsets, currentSafeAreaInsets())
+  }
+
+  /// Gets the reactive software-keyboard (IME) insets in layout pixels.
+  /// Reading this property in Build subscribes the owning Cell to changes.
+  public prop KeyboardInsets Edges {
+    get -> TrackWindowValue(&trackedKeyboardInsets, currentKeyboardInsets())
+  }
+
+  private func currentSafeAreaInsets() Edges {
+    if let embedded = embeddedHost { return scaleHostEdges(embedded.SafeAreaInsets, EffectiveUiScale) }
+    if let sdl = host as SdlHost? { return scaleHostEdges(sdl.SafeAreaInsets, NativeScale) }
+    return Edges(0)
+  }
+
+  private func currentKeyboardInsets() Edges {
+    if let embedded = embeddedHost { return scaleHostEdges(embedded.KeyboardInsets, EffectiveUiScale) }
+    return Edges(0)
+  }
+
+  private func scaleHostEdges(raw Edges, scale float64) Edges {
+    let divisor = if Double.IsFinite(scale) && scale > 0.0 { scale } else { 1.0 }
+    let top = if raw.HasTop && raw.Top.Unit == LengthUnit.Px { Length.Px(float64(raw.Top.Value) / divisor) } else if raw.HasTop { raw.Top } else { Length.Px(0) }
+    let right = if raw.HasRight && raw.Right.Unit == LengthUnit.Px { Length.Px(float64(raw.Right.Value) / divisor) } else if raw.HasRight { raw.Right } else { Length.Px(0) }
+    let bottom = if raw.HasBottom && raw.Bottom.Unit == LengthUnit.Px { Length.Px(float64(raw.Bottom.Value) / divisor) } else if raw.HasBottom { raw.Bottom } else { Length.Px(0) }
+    let left = if raw.HasLeft && raw.Left.Unit == LengthUnit.Px { Length.Px(float64(raw.Left.Value) / divisor) } else if raw.HasLeft { raw.Left } else { Length.Px(0) }
+    return Edges(top, right, bottom, left)
+  }
+
+  internal func SyncEmbeddedInsets() {
+    trackedSafeAreaInsets?.Sync(currentSafeAreaInsets())
+    trackedKeyboardInsets?.Sync(currentKeyboardInsets())
+    requestRender()
   }
 
   /// Gets or sets the window surface compositing mode. Transparent and Blurred request per-pixel alpha at Open.

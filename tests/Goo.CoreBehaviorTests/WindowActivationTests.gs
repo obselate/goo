@@ -1,4 +1,5 @@
 import Goo
+import Goo.Embedding
 import System
 import System.Diagnostics
 import System.Threading
@@ -52,7 +53,7 @@ class WindowActivationTests {
                 }
                 WindowReadbackTestFixture.ForceRender(window, 0.0)
                 Assert.True(root.Entry.Focus())
-                let editor = window.Focus.Editor!!
+                let editor = PlatformInput.For(window).Editor!!
                 var notifications = 0
                 window.FocusChanged += (_ bool) -> {
                     notifications++
@@ -63,7 +64,7 @@ class WindowActivationTests {
                     Assert.True(window.RequestActivation())
                     Assert.Equal(focused, window.IsFocused)
                     Assert.Equal(events, notifications)
-                    let current = window.Focus.Editor!!
+                    let current = PlatformInput.For(window).Editor!!
                     Assert.Equal(editor.FocusId, current.FocusId)
                     Assert.Equal(editor.Text, current.Text)
                     Assert.Equal(editor.SelectionStart, current.SelectionStart)

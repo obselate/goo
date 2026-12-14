@@ -49,7 +49,6 @@ public partial class Window {
       if Owner != nil || Modal { throw NotSupportedException("Embedded hosts own their native window relationships") }
     }
     if accessibility?.Adapter is NativeAccessibilityAdapter { throw NotSupportedException("Embedded hosts provide their own native accessibility adapter") }
-    if NativeFileDropEnabled { throw NotSupportedException("Embedded hosts own their native file-drop ingress") }
     ownerThreadId = WindowOwnerThread.Acquire()
     ownerThreadRegistered = true
     uiThreadBound = true

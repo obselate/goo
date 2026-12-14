@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 import System.Collections.Generic
 import System.Threading
@@ -74,7 +75,7 @@ internal unsafe partial class VulkanImageResources {
             let entry = entries[slots[position]]
             guard let frame = entry.External else { continue }
             if frame.AcquireCommand == command && !frame.Acquired && frame.ReadySemaphore != VkSemaphore.Null {
-                mailbox.AddExternalWait(frame.ReadySemaphore, frame.Sync.Value, frame)
+                mailbox.AddExternalWait(frame.ReadySemaphore, unchecked(uint64(frame.Sync.Value)), frame)
             }
         }
     }

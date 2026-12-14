@@ -34,7 +34,7 @@
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanDeviceBootstrap::LoadGlobal(native int, [Goo]Goo.VkInstance, string, void*)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanDeviceBootstrap::TryLoadDevice([Goo]Goo.VkInstanceDispatch, [Goo]Goo.VkDevice, string, void*)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanDeviceBootstrap::WriteAsciiName(string, int8*, int32)][offset][found Native Int] Expected ByRef on the stack.
-[IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanExternalImage::Create([Goo]Goo.GpuVulkanTextureDescription, uint32, int32, int32, uint32, bool)][offset][found Native Int] Expected ByRef on the stack.
+[IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanExternalImage::Create([Goo]Goo.Embedding.GpuVulkanTextureDescription, uint32, int32, int32, uint32, bool)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanExternalImage::DriverImports([Goo]Goo.VulkanSharedLease, uint32, int32, int32, int32, uint32, uint64, [Goo]Goo.VkExtent3D&, bool&)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanMemoryAllocator::MemoryHeap([Goo]Goo.VkPhysicalDeviceMemoryProperties, uint32)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanMemoryAllocator::MemoryType([Goo]Goo.VkPhysicalDeviceMemoryProperties, uint32)][offset][found Native Int] Expected ByRef on the stack.
@@ -58,12 +58,12 @@
 [IL]: Error [StackUnexpected]: [Goo.PackageSmoke.dll : GooPackageSmoke.<Program>::RunApplicationQuitSmoke()][offset][found address of '[Goo.PackageSmoke]GooPackageSmoke.QuitSmokeSdlEvent'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.ClipboardTransfer::Query()][offset][found address of UIntPtr][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.ClipboardTransfer::ReadData(string, int32)][offset][found address of UIntPtr][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.Embedding.GpuSurfaceSession::ImportMetalReady([Goo]Goo.Embedding.GpuSurfaceFrameLease)][offset][found address of '[Goo]Goo.VkImportMetalSharedEventInfoEXT'][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.Embedding.GpuSurfaceSession::ImportMetalReady([Goo]Goo.Embedding.GpuSurfaceFrameLease)][offset][found address of '[Goo]Goo.VkSemaphoreTypeCreateInfo'][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.Embedding.GpuSurfaceSession::ImportReady([Goo]Goo.Embedding.GpuSurfaceFrameLease)][offset][found address of '[Goo]Goo.VkSemaphoreTypeCreateInfo'][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.Embedding.GpuSurfaceSession::ReadDeviceIdentity()][offset][found address of '[Goo]Goo.VkPhysicalDeviceIDProperties'][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.Embedding.GpuSurfaceSession::RecordOwnership([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkDeviceDispatch, [Goo]Goo.Embedding.GpuSurfaceFrameLease, uint32, bool)][offset][found address of '[Goo]Goo.VkImageMemoryBarrier2'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.ExternalNativeHandle::PollReady([S.P.CoreLib]System.Runtime.InteropServices.SafeHandle)][offset][found address of '[Goo]Goo.ExternalPollFd'][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.GpuSurfaceSession::ImportMetalReady([Goo]Goo.GpuSurfaceFrameLease)][offset][found address of '[Goo]Goo.VkImportMetalSharedEventInfoEXT'][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.GpuSurfaceSession::ImportMetalReady([Goo]Goo.GpuSurfaceFrameLease)][offset][found address of '[Goo]Goo.VkSemaphoreTypeCreateInfo'][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.GpuSurfaceSession::ImportReady([Goo]Goo.GpuSurfaceFrameLease)][offset][found address of '[Goo]Goo.VkSemaphoreTypeCreateInfo'][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.GpuSurfaceSession::ReadDeviceIdentity()][offset][found address of '[Goo]Goo.VkPhysicalDeviceIDProperties'][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.GpuSurfaceSession::RecordOwnership([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkDeviceDispatch, [Goo]Goo.GpuSurfaceFrameLease, uint32, bool)][offset][found address of '[Goo]Goo.VkImageMemoryBarrier2'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.NativeImage::Decode([S.P.CoreLib]System.ReadOnlySpan`1<uint8>)][offset][found Native Int][expected address of Byte] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.RasterImageDecoder::DecodePngCore([S.P.CoreLib]System.ReadOnlySpan`1<uint8>, [Goo]Goo.RasterDecodeBounds, bool, bool, bool, [S.P.CoreLib]System.Threading.CancellationToken, int32&, int32&, int32&, uint8[]&, bool&, [Goo]Goo.NativeImage&, uint8[]&)][offset][found Native Int][expected address of Byte] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.SDL::VulkanCreateSurface([Goo]Goo.SDLWindowPtr, [Goo]Goo.VkInstance, [Goo]Goo.VkAllocationCallbacks*, [Goo]Goo.VkSurfaceKHR*)][offset][found address of UInt64][expected Native Int] Unexpected type on the stack.
@@ -363,7 +363,7 @@
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanDeviceBootstrap::ResolveDeviceProc([Goo]Goo.VkInstanceDispatch, [Goo]Goo.VkDevice, string)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanDeviceBootstrap::ResolveGlobalProc(native int, [Goo]Goo.VkInstance, string)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanDiagnosticTimestampState::ResolveTimestampSlot(int32, [Goo]Goo.VulkanDiagnosticTimestampContext)][offset] Instruction cannot be verified.
-[IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanExternalImage::Create([Goo]Goo.GpuVulkanTextureDescription, uint32, int32, int32, uint32, bool)][offset] Instruction cannot be verified.
+[IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanExternalImage::Create([Goo]Goo.Embedding.GpuVulkanTextureDescription, uint32, int32, int32, uint32, bool)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanExternalImage::DriverImports([Goo]Goo.VulkanSharedLease, uint32, int32, int32, int32, uint32, uint64, [Goo]Goo.VkExtent3D&, bool&)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanMemoryAllocator::ProfileAccounts([Goo]Goo.FrameRecorder, int64)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanOffscreenLayerPool::CreateDescriptorResources(int32, int32)][offset] Instruction cannot be verified.
@@ -399,16 +399,16 @@
 [IL]: Error []: [Goo.dll : Goo.ClipboardTransfer::WindowsQueryFormats(native int)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.ClipboardTransfer::WindowsReadStream(native int, int32)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.ClipboardTransfer::WindowsReleaseObject(native int)] ImportCalli not implemented
-[IL]: Error []: [Goo.dll : Goo.GpuSurfaceSession::CreateReleaseCommandPool()] ImportCalli not implemented
-[IL]: Error []: [Goo.dll : Goo.GpuSurfaceSession::DestroyReleaseCommands()] ImportCalli not implemented
-[IL]: Error []: [Goo.dll : Goo.GpuSurfaceSession::EnsureReleaseCommand(int32)] ImportCalli not implemented
-[IL]: Error []: [Goo.dll : Goo.GpuSurfaceSession::FinishFrame(int32, [Goo]Goo.GpuSurfaceFrameLease, [Goo]Goo.GpuSurfaceFrameStatus)] ImportCalli not implemented
-[IL]: Error []: [Goo.dll : Goo.GpuSurfaceSession::ImportMetalReady([Goo]Goo.GpuSurfaceFrameLease)] ImportCalli not implemented
-[IL]: Error []: [Goo.dll : Goo.GpuSurfaceSession::ImportReady([Goo]Goo.GpuSurfaceFrameLease)] ImportCalli not implemented
-[IL]: Error []: [Goo.dll : Goo.GpuSurfaceSession::PollReady([Goo]Goo.GpuSurfaceFrameLease)] ImportCalli not implemented
-[IL]: Error []: [Goo.dll : Goo.GpuSurfaceSession::ReadDeviceIdentity()] ImportCalli not implemented
-[IL]: Error []: [Goo.dll : Goo.GpuSurfaceSession::RecordOwnership([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkDeviceDispatch, [Goo]Goo.GpuSurfaceFrameLease, uint32, bool)] ImportCalli not implemented
-[IL]: Error []: [Goo.dll : Goo.GpuSurfaceSession::RecordRelease(int32, [Goo]Goo.GpuSurfaceFrameLease)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.Embedding.GpuSurfaceSession::CreateReleaseCommandPool()] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.Embedding.GpuSurfaceSession::DestroyReleaseCommands()] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.Embedding.GpuSurfaceSession::EnsureReleaseCommand(int32)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.Embedding.GpuSurfaceSession::FinishFrame(int32, [Goo]Goo.Embedding.GpuSurfaceFrameLease, [Goo]Goo.Embedding.GpuSurfaceFrameStatus)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.Embedding.GpuSurfaceSession::ImportMetalReady([Goo]Goo.Embedding.GpuSurfaceFrameLease)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.Embedding.GpuSurfaceSession::ImportReady([Goo]Goo.Embedding.GpuSurfaceFrameLease)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.Embedding.GpuSurfaceSession::PollReady([Goo]Goo.Embedding.GpuSurfaceFrameLease)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.Embedding.GpuSurfaceSession::ReadDeviceIdentity()] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.Embedding.GpuSurfaceSession::RecordOwnership([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkDeviceDispatch, [Goo]Goo.Embedding.GpuSurfaceFrameLease, uint32, bool)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.Embedding.GpuSurfaceSession::RecordRelease(int32, [Goo]Goo.Embedding.GpuSurfaceFrameLease)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.SdlHost::CreateVulkanSurface(native int, uint64&)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.SdlHost::DestroyVulkanSurface(native int, uint64)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.SdlHost::DirectVulkanProc(native int, string)] ImportCalli not implemented
@@ -450,7 +450,7 @@
 [IL]: Error []: [Goo.dll : Goo.VulkanExternalImage::CreateMetal(native int, bool)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanExternalImage::CreateView()] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanExternalImage::Dispose()] ImportCalli not implemented
-[IL]: Error []: [Goo.dll : Goo.VulkanExternalImage::EnsureAlphaView([Goo]Goo.GpuSurfaceAlphaMode)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.VulkanExternalImage::EnsureAlphaView([Goo]Goo.Embedding.GpuSurfaceAlphaMode)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanExternalImage::ImportAndroid([Goo]Goo.VulkanSharedLease, native int)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanExternalImage::ImportMetal([Goo]Goo.VulkanSharedLease, native int, bool)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanExternalImage::ReadModifiers([Goo]Goo.VulkanSharedLease, int32)] ImportCalli not implemented

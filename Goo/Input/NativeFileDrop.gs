@@ -6,7 +6,7 @@ import System.Runtime.ExceptionServices
 
 /// Reports the native transfer operations supported by an open desktop window.
 @Flags
-public enum NativeTransferCapabilities {
+internal enum NativeTransferCapabilities {
   /// No native transfer operation is available.
   None = 0;
   /// The host can deliver owned external file lists to DropTarget.
@@ -22,46 +22,35 @@ public enum NativeTransferCapabilities {
 }
 
 /// Contains an owned external file list, or an empty preview before the host delivers paths.
-public struct NativeFileDrop : IEquatable[NativeFileDrop] {
+internal struct NativeFileDrop : IEquatable[NativeFileDrop] {
   private let paths IReadOnlyList[string]?
   private let isPreview bool
-  /// Gets absolute file paths without reading file contents; the list survives the drag and window lifetime.
-  public prop Paths IReadOnlyList[string] { get -> paths ?? Array.Empty[string]() }
-  /// Gets whether paths are still unavailable; preview acceptance must not depend on individual files.
-  public prop IsPreview bool { get -> isPreview }
+  internal prop Paths IReadOnlyList[string] { get -> paths ?? Array.Empty[string]() }
+  internal prop IsPreview bool { get -> isPreview }
   internal init(paths []string, preview bool) {
     this.paths = Array.AsReadOnly[string](paths)
     isPreview = preview
   }
 
-  /// Reports whether this drop equals another.
   public func Equals(other NativeFileDrop) bool ->
     Object.Equals(paths, other.paths) && isPreview == other.isPreview
 
-  /// Reports whether this drop equals another object.
   public override func Equals(obj object?) bool -> if obj is NativeFileDrop other { Equals(other) } else { false }
 
-  /// Returns a hash code consistent with value equality.
   public override func GetHashCode() int32 -> HashCode.Combine(paths, isPreview)
 }
 
-/// Reports whether two native file drops are equal.
-public func (left NativeFileDrop) operator == (right NativeFileDrop) bool -> left.Equals(right)
+internal func (left NativeFileDrop) operator == (right NativeFileDrop) bool -> left.Equals(right)
 
-/// Reports whether two native file drops differ.
-public func (left NativeFileDrop) operator != (right NativeFileDrop) bool -> !left.Equals(right)
+internal func (left NativeFileDrop) operator != (right NativeFileDrop) bool -> !left.Equals(right)
 
-/// Contains the allowed MIME formats and owned data for one native offer.
-public struct NativeDataDrop : IEquatable[NativeDataDrop] {
+internal struct NativeDataDrop : IEquatable[NativeDataDrop] {
   private let formats IReadOnlyList[string]?
   private let data TransferData?
   private let isPreview bool
-  /// Gets the offered formats that match the window's exact allow-list.
-  public prop Formats IReadOnlyList[string] { get -> formats ?? Array.Empty[string]() }
-  /// Gets captured bytes and URI references, or empty data during preview.
-  public prop Data TransferData { get -> data ?? TransferData.Empty }
-  /// Gets whether final data is still unavailable.
-  public prop IsPreview bool { get -> isPreview }
+  internal prop Formats IReadOnlyList[string] { get -> formats ?? Array.Empty[string]() }
+  internal prop Data TransferData { get -> data ?? TransferData.Empty }
+  internal prop IsPreview bool { get -> isPreview }
 
   internal init(formats []string, data TransferData, preview bool) {
     this.formats = Array.AsReadOnly[string](formats)
@@ -69,25 +58,21 @@ public struct NativeDataDrop : IEquatable[NativeDataDrop] {
     isPreview = preview
   }
 
-  /// Reports whether this drop equals another.
   public func Equals(other NativeDataDrop) bool ->
     Object.Equals(formats, other.formats) && Object.Equals(data, other.data) && isPreview == other.isPreview
 
-  /// Reports whether this drop equals another object.
   public override func Equals(obj object?) bool -> if obj is NativeDataDrop other { Equals(other) } else { false }
 
-  /// Returns a hash code consistent with value equality.
   public override func GetHashCode() int32 -> HashCode.Combine(formats, data, isPreview)
 }
 
-/// Reports whether two native data drops are equal.
-public func (left NativeDataDrop) operator == (right NativeDataDrop) bool -> left.Equals(right)
+internal func (left NativeDataDrop) operator == (right NativeDataDrop) bool -> left.Equals(right)
 
-/// Reports whether two native data drops differ.
-public func (left NativeDataDrop) operator != (right NativeDataDrop) bool -> !left.Equals(right)
+internal func (left NativeDataDrop) operator != (right NativeDataDrop) bool -> !left.Equals(right)
 
 internal class NativeDropSession {
   internal var Data DragData
+  internal var IsPreview bool = true
   private var targetMount NodeMount
   internal prop Target Node? {
     get -> targetMount.Current
@@ -135,6 +120,7 @@ internal class NativeDropRouter {
   internal func Complete(data DragData, x float32, y float32, modifiers KeyModifiers, accepted Action[DragEffect]? = nil) DragEffect {
     guard let session = current else { return DragEffect.None }
     session.Data = data
+    session.IsPreview = false
     Update(session, x, y, modifiers, false)
     if current != session { return DragEffect.None }
     guard let root = getRoot(), let target = session.Target else { Cancel()
@@ -191,6 +177,9 @@ internal class NativeDropRouter {
             guard let target = mount.Current else { continue }
             if !DragTargetRouting.Available(root, target) { continue }
             if let descriptor = DragDropMetadata.Target(target) {
+              if session.Data.OfferedFormats.Count > 0 && !descriptor.AcceptsNativeOffer(session.Data.OfferedFormats) {
+                continue
+              }
               if let event = Event(session, target, DragEventKind.Move, DragEffect.None) {
                 let owner = CellOwnership.Within(root, target)
                 var accepted DragEffect
@@ -238,7 +227,7 @@ internal class NativeDropRouter {
 
   private func Event(session NativeDropSession, target Node, kind DragEventKind, effect DragEffect) DragEvent? ->
     DragTargetRouting.CreateEvent(session.Data, target, kind, session.X, session.Y,
-      session.Modifiers, session.Data.AllowedEffects, effect, -1L, PointerDevice.Mouse)
+      session.Modifiers, session.Data.AllowedEffects, effect, -1L, PointerDevice.Mouse, true, session.IsPreview)
 
   private func Notify(root Node, session NativeDropSession, target Node, kind DragEventKind, effect DragEffect) {
     guard let descriptor = DragDropMetadata.Target(target), let event = Event(session, target, kind, effect) else { return }

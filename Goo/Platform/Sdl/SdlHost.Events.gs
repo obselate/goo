@@ -365,6 +365,8 @@ internal unsafe partial class SdlHost {
       }
       liveExposedHandled = false
       RaiseExposed()
+    } else if eventType == SDLEventType.WindowSafeAreaChanged {
+      RefreshSafeArea()
     }
   }
 

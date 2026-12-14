@@ -166,7 +166,7 @@ public class DevToolsInputFixtures {
         let root = DevToolsInputCell{}
         let window = Window{Root: root, Size: LayoutSize(320, 220)}
         root.Backspace = () -> {
-            window.Focus.Execute(TextCommand{Kind: TextCommandKind.DeleteBackward})
+            window.Input.Execute(TextCommand{Kind: TextCommandKind.DeleteBackward})
         }
         window.Open()
         let session = window.AttachDiagnostics()
@@ -391,7 +391,7 @@ public class DevToolsInputFixtures {
         let root = DevToolsInputCell{}
         let window = Window{Root: root, Size: LayoutSize(320, 220)}
         root.Backspace = () -> {
-            window.Focus.Execute(TextCommand{Kind: TextCommandKind.DeleteBackward})
+            window.Input.Execute(TextCommand{Kind: TextCommandKind.DeleteBackward})
         }
         window.Open()
         let session = window.AttachDiagnostics(true)

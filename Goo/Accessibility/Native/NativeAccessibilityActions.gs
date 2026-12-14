@@ -21,7 +21,7 @@ internal class NativeAccessibilityRequest {
   internal var FocusIndex uint64
 }
 
-public partial class NativeAccessibilityAdapter {
+internal partial class NativeAccessibilityAdapter {
   private func DispatchAction(expected int64, nativeRequest NativeAccessibilityRequest) {
     if binding != expected || native == nint(0) { return }
     guard let window = owner else { return }

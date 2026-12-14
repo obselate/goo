@@ -99,7 +99,6 @@ public class LayoutFixtures {
         let content = ElementHandle()
         let window = Window{
             Size: LayoutSize(200, 100),
-            SmoothScrolling: false,
             Root: SizedRootFixture(
                 () -> Container{
                     Handle: handle,
@@ -111,6 +110,7 @@ public class LayoutFixtures {
                 }
             )
         }
+        window.Input.SmoothScrolling = false
         try {
             window.UpdateTree()
             let root = window.Tree!!

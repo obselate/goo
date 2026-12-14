@@ -51,6 +51,12 @@ internal unsafe partial class SdlHost {
     TitlebarControlsChanged?.Invoke()
   }
 
+  internal func SetTitlebarControlsRectForTest(rect ElementRect?) {
+    if TitlebarControlsRect == rect { return }
+    TitlebarControlsRect = rect
+    TitlebarControlsChanged?.Invoke()
+  }
+
   internal func WaitMacFullscreenTransition() {
     if !OperatingSystem.IsMacOS() { return }
     let cocoa = macWindow != nint(0) ? macWindow

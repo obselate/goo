@@ -1,6 +1,7 @@
 package GooAsyncReadbackSmoke
 
 import Goo
+import Goo.Embedding
 import System
 import System.Diagnostics
 import System.IO
@@ -339,7 +340,7 @@ func RunImageReleaseCheck() {
 
 func VerifySoftwareImageStaging(window Window, root ImageStagingCell, provider ImageStagingProvider,
   cache SoftwareImageScene) {
-    Require(window.CreateGpuSurfaceSession().Status == GpuSurfaceStatus.Unsupported,
+    Require(GpuSurfaceSession.OpenResult(window).Status == GpuSurfaceStatus.Unsupported,
       "Software accepted an external GPU image session")
     ImageStagingVerify(window, uint8(224), uint8(48), uint8(32))
     let tiny = cache.ResidentBytes

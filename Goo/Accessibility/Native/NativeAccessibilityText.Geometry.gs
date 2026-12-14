@@ -5,7 +5,7 @@ import Goo
 import System
 import System.Collections.Generic
 
-public partial class NativeAccessibilityAdapter {
+internal partial class NativeAccessibilityAdapter {
   private func TextPartitionLayout(source Node?) object? {
     guard let n = source else { return nil }
     return switch n.Kind {

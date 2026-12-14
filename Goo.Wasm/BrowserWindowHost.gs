@@ -126,7 +126,7 @@ public class BrowserWindowHost : EmbeddedWindowHost {
       return
     }
     guard let window = Window else { return }
-    let input = window.PlatformInput
+    let input = Input
     let modifiers = KeyModifiers(uint8((meta >> 9) & 15))
     if op <= 3 {
       let device = PointerDevice((meta >> 4) & 3)
@@ -207,7 +207,7 @@ public class BrowserWindowHost : EmbeddedWindowHost {
       return
     }
     guard let window = Window else { return }
-    let input = window.PlatformInput
+    let input = Input
     if kind == 0 {
       input.QueueTextInput(value)
     } else if kind == 1 {
@@ -320,24 +320,27 @@ public class BrowserWindowHost : EmbeddedWindowHost {
     return true
   }
 
-  protected override func ReadClipboardText() ClipboardTextResult ->
-    if clipboardText.Length == 0 { ClipboardTextResult(ClipboardReadStatus.Empty) }
-    else { ClipboardTextResult(ClipboardReadStatus.Success, clipboardText) }
-
-  protected override func WriteClipboardText(value string) ClipboardWriteResult {
-    if !ClipboardTransfer.TextFits(value) {
-      return ClipboardWriteResult(DataTransferStatus.TooLarge, "Clipboard text exceeds 16 MiB")
-    }
-    clipboardText = value
-    if handle != 0 { BrowserInterop.SetClipboardCache(handle, value, true) }
-    return ClipboardWriteResult(DataTransferStatus.Success)
+  protected override func ReadClipboardTextAsync(cancellationToken CancellationToken) Task[string?] {
+    if cancellationToken.IsCancellationRequested { return Task.FromCanceled[string?](cancellationToken) }
+    return Task.FromResult[string?](if clipboardText.Length == 0 { nil } else { clipboardText })
   }
 
-  protected override func QueryClipboardFormats() ClipboardFormats ->
-    if clipboardText.Length == 0 { ClipboardFormats(ClipboardReadStatus.Empty, []string{}) }
-    else { ClipboardFormats(ClipboardReadStatus.Success, []string{"text/plain"}) }
+  protected override func WriteClipboardTextAsync(value string, cancellationToken CancellationToken) Task[bool] {
+    if cancellationToken.IsCancellationRequested { return Task.FromCanceled[bool](cancellationToken) }
+    if !ClipboardTransfer.TextFits(value) { return Task.FromResult(false) }
+    clipboardText = value
+    if handle != 0 { BrowserInterop.SetClipboardCache(handle, value, true) }
+    return Task.FromResult(true)
+  }
 
-  protected override async func ReadClipboardDataAsync(contentTypes IReadOnlyList[string]) Task[ClipboardDataResult] {
+  protected override func GetClipboardFormatsAsync(cancellationToken CancellationToken) Task[IReadOnlyList[string]] {
+    if cancellationToken.IsCancellationRequested { return Task.FromCanceled[IReadOnlyList[string]](cancellationToken) }
+    return Task.FromResult[IReadOnlyList[string]](if clipboardText.Length == 0 { Array.Empty[string]() } else { []string{"text/plain"} })
+  }
+
+  protected override async func ReadClipboardAsync(contentTypes IReadOnlyList[string],
+    cancellationToken CancellationToken) Task[TransferData?] {
+    cancellationToken.ThrowIfCancellationRequested()
     var wantsText = false
     for contentType in contentTypes {
       if String.Equals(contentType, "text/plain", StringComparison.OrdinalIgnoreCase) {
@@ -345,44 +348,39 @@ public class BrowserWindowHost : EmbeddedWindowHost {
         break
       }
     }
-    if !wantsText { return ClipboardDataResult(ClipboardReadStatus.Empty) }
+    if !wantsText { return nil }
     var text = clipboardText
     if handle != 0 {
       try {
-        if let systemText = await BrowserInterop.ReadSystemClipboard(handle) {
+        if let systemText = await BrowserInterop.ReadSystemClipboard(handle).WaitAsync(cancellationToken) {
           text = systemText
           clipboardText = systemText
         }
-      } catch (_ Exception) { }
+      } catch (_ OperationCanceledException) { rethrow }
+      catch (_ Exception) { }
     }
-    if text.Length == 0 { return ClipboardDataResult(ClipboardReadStatus.Empty) }
-    if !ClipboardTransfer.TextFits(text) {
-      return ClipboardDataResult(ClipboardReadStatus.TooLarge, error: "Clipboard text exceeds 16 MiB")
-    }
+    if text.Length == 0 || !ClipboardTransfer.TextFits(text) { return nil }
     let rep = TransferRepresentation("text/plain", Encoding.UTF8.GetBytes(text))
-    return ClipboardDataResult(ClipboardReadStatus.Success,
-      TransferData([]TransferRepresentation{rep}, Array.Empty[Uri]()))
+    return TransferData([]TransferRepresentation{rep}, Array.Empty[Uri]())
   }
 
-  protected override async func WriteClipboardAsync(data TransferData, intent ClipboardIntent) Task[ClipboardWriteResult] {
-    if data.Uris.Count > 0 {
-      return ClipboardWriteResult(DataTransferStatus.Unsupported, "Browser clipboard does not publish file URIs")
-    }
+  protected override async func WriteClipboardAsync(data TransferData, intent ClipboardIntent,
+    cancellationToken CancellationToken) Task[bool] {
+    cancellationToken.ThrowIfCancellationRequested()
+    if data.Uris.Count > 0 { return false }
     for rep in data.Representations {
       if String.Equals(rep.ContentType, "text/plain", StringComparison.OrdinalIgnoreCase) {
         let text = Encoding.UTF8.GetString(rep.Bytes.Span)
-        if !ClipboardTransfer.TextFits(text) {
-          return ClipboardWriteResult(DataTransferStatus.TooLarge, "Clipboard text exceeds 16 MiB")
-        }
+        if !ClipboardTransfer.TextFits(text) { return false }
         clipboardText = text
         if handle != 0 {
           BrowserInterop.SetClipboardCache(handle, text, false)
-          let _ = await BrowserInterop.WriteSystemClipboard(text)
+          let _ = await BrowserInterop.WriteSystemClipboard(text).WaitAsync(cancellationToken)
         }
-        return ClipboardWriteResult(DataTransferStatus.Success)
+        return true
       }
     }
-    return ClipboardWriteResult(DataTransferStatus.Unsupported, "Browser clipboard supports text/plain")
+    return false
   }
 
   internal override func CreateRenderTarget(bridge EmbeddedWindowBridge) WindowRenderTarget {

@@ -1,4 +1,5 @@
 import Goo
+import Goo.Embedding
 import System
 import Xunit
 
@@ -394,9 +395,9 @@ class VulkanSceneCompilerAbiTests {
             Assert.False(child.PaintContained)
             Assert.False(outer.PaintContained)
 
-            window.PlatformInput.PointerMove(0, PointerDevice.Mouse, 60.0, 20.0, KeyModifiers.None, 0.0F)
-            window.PlatformInput.PointerPress(0, PointerDevice.Mouse, 60.0, 20.0, PointerButton.Primary, KeyModifiers.None, 1.0F)
-            window.PlatformInput.PointerRelease(0, PointerDevice.Mouse, 60.0, 20.0, PointerButton.Primary, KeyModifiers.None, 0.0F)
+            PlatformInput.For(window).PointerMove(0, PointerDevice.Mouse, 60.0, 20.0, KeyModifiers.None, 0.0F)
+            PlatformInput.For(window).PointerPress(0, PointerDevice.Mouse, 60.0, 20.0, PointerButton.Primary, KeyModifiers.None, 1.0F)
+            PlatformInput.For(window).PointerRelease(0, PointerDevice.Mouse, 60.0, 20.0, PointerButton.Primary, KeyModifiers.None, 0.0F)
             window.UpdateTree()
             Assert.Equal(1, cell.ChildClicks)
 

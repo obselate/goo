@@ -1,12 +1,13 @@
-package Goo
+package Goo.Embedding
 
+import Goo
 import System
 import System.Collections.Generic
 import System.Runtime.InteropServices
 import System.Threading
 
 /// Owns one imported zero-copy GPU texture allocation. Dispose retires it after its last frame lease.
-public class GpuSurfaceTexture : IDisposable {
+public sealed class GpuSurfaceTexture : IDisposable {
   internal let Native VulkanExternalImage
   internal var Session GpuSurfaceSession?
 
@@ -80,7 +81,7 @@ internal sealed class GpuSurfaceFrameLease {
 
 /// Imports and publishes zero-copy GPU textures for one device generation.
 /// Open, import, Clear, and Dispose require the owning window UI thread.
-public partial class GpuSurfaceSession : IDisposable {
+public sealed partial class GpuSurfaceSession : IDisposable {
   internal const FrameCapacity int32 = 64
   internal let SessionId uint64 = DecodedImage.AllocateRuntimeId()
   internal let Gate object = Object()
@@ -105,15 +106,27 @@ public partial class GpuSurfaceSession : IDisposable {
   private let deviceUuid []uint8 = [16]uint8
   private let driverUuid []uint8 = [16]uint8
   private var adapterLuid []uint8 = Array.Empty[uint8]()
-  private var adapterNodeMask uint32
+  private var adapterNodeMask int32
 
   /// Raised once on the owner thread when the session closes or its device is lost.
-  public event Invalidated Action[GpuSurfaceStatus]
+  public event Invalidated Action
   /// Raised on the owner thread after a rendered frame first samples a published frame.
   /// A producer that publishes one frame for each event follows the window frame rate.
   /// It stops while no GpuSurface draws the session.
   public event FrameSampled Action
   private var frameChanged Action?
+
+  shared {
+    /// Opens a zero-copy GPU surface session for the window's active graphics device generation.
+    /// @param window An open Vulkan-backed Goo window on its UI thread.
+    /// @returns A caller-owned session, or nil when closed or unsupported.
+    public func Open(window Window) GpuSurfaceSession? -> OpenResult(window).Session
+
+    internal func OpenResult(window Window) GpuSurfaceSessionResult {
+      if window == nil { throw ArgumentNullException("window") }
+      return window.OpenGpuSurfaceSessionResult()
+    }
+  }
 
   internal func SubscribeFrameChanged(handler Action) {
     lock Gate { frameChanged = cast[Action?](Delegate.Combine(frameChanged, handler)) }
@@ -132,11 +145,13 @@ public partial class GpuSurfaceSession : IDisposable {
   /// Gets the 8-byte Windows adapter LUID, or empty when unavailable.
   public prop AdapterLuid ReadOnlyMemory[uint8] { get -> ReadOnlyMemory[uint8](adapterLuid) }
   /// Gets the Windows physical device node mask, or 0 when unavailable.
-  public prop AdapterNodeMask uint32 { get -> adapterNodeMask }
+  public prop AdapterNodeMask int32 { get -> adapterNodeMask }
   /// Gets the nonzero session publication version.
   public prop ContentVersion int64 { get { lock Gate { return version } } }
   /// Gets whether a ready frame is currently available for GpuSurface display.
   public prop HasReadyFrame bool { get { lock Gate { return !closed && current != nil && !current!!.Terminal } } }
+  /// Reports whether the graphics device backing this session has been lost.
+  public prop IsDeviceLost bool { get { lock Gate { return closeStatus == GpuSurfaceStatus.DeviceLost || Runtime.Runtime.DeviceLost } } }
   internal prop IsClosed bool { get -> closed }
   internal prop NativeDisposed bool { get -> disposed }
 
@@ -175,14 +190,17 @@ public partial class GpuSurfaceSession : IDisposable {
 
   /// Imports a Vulkan external memory ring slot. The caller keeps the original memory handle and allocation.
   /// @param description Exact exported allocation metadata.
-  /// @returns Success with a caller-owned imported texture, or an explicit import status.
-  public func ImportVulkan(description GpuVulkanTextureDescription) GpuSurfaceImportResult {
+  /// @returns A caller-owned imported texture, or nil when unsupported, closed, busy, or failed.
+  public func ImportVulkan(description GpuVulkanTextureDescription) GpuSurfaceTexture? ->
+    ImportVulkanResult(description).Texture
+
+  internal func ImportVulkanResult(description GpuVulkanTextureDescription) GpuSurfaceImportResult {
     RequireOwner()
     if Object.ReferenceEquals(description, nil) { throw ArgumentNullException("description") }
     let opaque = description.HandleKind == GpuTextureHandleKind.OpaqueFd
       || description.HandleKind == GpuTextureHandleKind.OpaqueWin32
     if description.Width <= 0 || description.Height <= 0 || Object.ReferenceEquals(description.Memory, nil)
-      || (opaque && (description.AllocationSize == 0uL || description.DeviceUuid.Length != 16 || description.DriverUuid.Length != 16))
+      || (opaque && (description.AllocationSize == 0L || description.DeviceUuid.Length != 16 || description.DriverUuid.Length != 16))
       || (!opaque && ((!description.DeviceUuid.IsEmpty && description.DeviceUuid.Length != 16)
         || (!description.DriverUuid.IsEmpty && description.DriverUuid.Length != 16))) {
       throw ArgumentException("Invalid external allocation description", "description")
@@ -226,9 +244,9 @@ public partial class GpuSurfaceSession : IDisposable {
   public func QueryFormat(handleKind GpuTextureHandleKind, format int32) GpuSurfaceFormatSupport {
     RequireOwner()
     lock Gate {
-      if closed { return GpuSurfaceFormatSupport(closeStatus, Array.Empty[uint64]()) }
+      if closed { return GpuSurfaceFormatSupport(closeStatus, Array.Empty[int64]()) }
       if Runtime.Runtime.DeviceLost {
-        return GpuSurfaceFormatSupport(GpuSurfaceStatus.DeviceLost, Array.Empty[uint64]())
+        return GpuSurfaceFormatSupport(GpuSurfaceStatus.DeviceLost, Array.Empty[int64]())
       }
       return VulkanExternalImage.QueryFormat(Runtime, handleKind, format)
     }
@@ -236,8 +254,11 @@ public partial class GpuSurfaceSession : IDisposable {
 
   /// Imports a retained Android hardware buffer when the platform route is available.
   /// @param buffer A borrowed AHardwareBuffer pointer.
-  /// @returns Unsupported on platforms without the Android import route.
-  public func ImportAndroidHardwareBuffer(buffer nint) GpuSurfaceImportResult {
+  /// @returns A caller-owned texture, or nil when unsupported or unavailable.
+  public func ImportAndroidHardwareBuffer(buffer nint) GpuSurfaceTexture? ->
+    ImportAndroidHardwareBufferResult(buffer).Texture
+
+  internal func ImportAndroidHardwareBufferResult(buffer nint) GpuSurfaceImportResult {
     RequireOwner()
     if !OperatingSystem.IsAndroid() { return GpuSurfaceImportResult(GpuSurfaceStatus.Unsupported) }
     if buffer == nint(0) { throw ArgumentNullException("buffer") }
@@ -250,8 +271,11 @@ public partial class GpuSurfaceSession : IDisposable {
 
   /// Imports a retained Metal texture when the platform route is available.
   /// @param texture A borrowed MTLTexture pointer.
-  /// @returns Success with a caller-owned texture, or an explicit platform or format status.
-  public func ImportMetalTexture(texture nint) GpuSurfaceImportResult {
+  /// @returns A caller-owned texture, or nil when unsupported or unavailable.
+  public func ImportMetalTexture(texture nint) GpuSurfaceTexture? ->
+    ImportMetalTextureResult(texture).Texture
+
+  internal func ImportMetalTextureResult(texture nint) GpuSurfaceImportResult {
     RequireOwner()
     if !OperatingSystem.IsMacOS() { return GpuSurfaceImportResult(GpuSurfaceStatus.Unsupported) }
     if texture == nint(0) { throw ArgumentNullException("texture") }
@@ -265,8 +289,11 @@ public partial class GpuSurfaceSession : IDisposable {
   /// Imports a retained IOSurface plane when the platform route is available.
   /// @param surface A borrowed IOSurface pointer.
   /// @param plane The surface plane index. Default 0.
-  /// @returns Success with a caller-owned RGBA plane, or an explicit platform or format status.
-  public func ImportMetalIoSurface(surface nint, plane int32 = 0) GpuSurfaceImportResult {
+  /// @returns A caller-owned RGBA plane, or nil when unsupported or unavailable.
+  public func ImportMetalIoSurface(surface nint, plane int32 = 0) GpuSurfaceTexture? ->
+    ImportMetalIoSurfaceResult(surface, plane).Texture
+
+  internal func ImportMetalIoSurfaceResult(surface nint, plane int32 = 0) GpuSurfaceImportResult {
     RequireOwner()
     if !OperatingSystem.IsMacOS() { return GpuSurfaceImportResult(GpuSurfaceStatus.Unsupported) }
     if surface == nint(0) { throw ArgumentNullException("surface") }
@@ -283,18 +310,22 @@ public partial class GpuSurfaceSession : IDisposable {
   /// @param texture An unused texture imported by this session.
   /// @param ready Producer completion and released layout ownership.
   /// @param released Receives exactly one terminal result after a successful publication.
-  /// @returns The publication status. A failure does not take a frame lease.
+  /// @returns True when accepted; false preserves caller ownership.
   public func Publish(texture GpuSurfaceTexture, ready GpuSurfaceSync,
-    released Action[GpuSurfaceFrameRelease]) GpuSurfaceStatus ->
-    Publish(texture, GpuSurfaceFrame{}, ready, released)
+    released Action[GpuSurfaceFrameRelease]) bool ->
+    PublishResult(texture, GpuSurfaceFrame{}, ready, released) == GpuSurfaceStatus.Success
 
-  /// Publishes one texture frame without waiting for producer GPU work. Busy preserves caller ownership.
+  /// Publishes one texture frame without waiting for producer GPU work. False preserves caller ownership.
   /// @param texture An unused texture imported by this session.
   /// @param frame Visible sRGB crop, orientation, and alpha mode.
   /// @param ready Producer completion and released layout ownership.
   /// @param released Receives exactly one terminal result after a successful publication.
-  /// @returns The publication status. A failure does not take a frame lease.
+  /// @returns True when accepted; false preserves caller ownership.
   public func Publish(texture GpuSurfaceTexture, frame GpuSurfaceFrame, ready GpuSurfaceSync,
+    released Action[GpuSurfaceFrameRelease]) bool ->
+    PublishResult(texture, frame, ready, released) == GpuSurfaceStatus.Success
+
+  internal func PublishResult(texture GpuSurfaceTexture, frame GpuSurfaceFrame, ready GpuSurfaceSync,
     released Action[GpuSurfaceFrameRelease]) GpuSurfaceStatus {
     if Object.ReferenceEquals(texture, nil) { throw ArgumentNullException("texture") }
     if Object.ReferenceEquals(ready, nil) { throw ArgumentNullException("ready") }
@@ -513,7 +544,7 @@ public partial class GpuSurfaceSession : IDisposable {
       timer.Change(0, 4)
     }
     Wake()
-    Invalidated?.Invoke(GpuSurfaceStatus.Closed)
+    Invalidated?.Invoke()
   }
 
   internal func Close(status GpuSurfaceStatus) Exception? {
@@ -535,7 +566,7 @@ public partial class GpuSurfaceSession : IDisposable {
       }
     }
     if notify {
-      try { Invalidated?.Invoke(status) } catch (error Exception) { callbackError ??= error }
+      try { Invalidated?.Invoke() } catch (error Exception) { callbackError ??= error }
     }
     let error = callbackError
     callbackError = nil

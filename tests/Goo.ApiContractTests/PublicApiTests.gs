@@ -85,7 +85,6 @@ open class PublicApiTests {
                 }
             }
             for method in type.GetMethods(flags).Where((m MethodInfo) -> (m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly) && m.Name != "Deconstruct") {
-                if type.FullName == "Goo.NativeFileDrag" && method.Name == "TryCreate" { continue }
                 for p in method.GetParameters() {
                     if p.ParameterType.IsByRef {
                         violations.Add("${type.FullName}.${method.Name}(${p.Name})")
@@ -149,8 +148,6 @@ open class PublicApiTests {
             typeof(TextInputOptions),
             typeof(BoxShadow),
             typeof(TextShadow),
-            typeof(NativeFileDrop),
-            typeof(NativeDataDrop),
         } {
             Assert.Null(forbidden.GetMethod("Deconstruct", BindingFlags.Public | BindingFlags.Instance))
         }
@@ -172,6 +169,69 @@ open class PublicApiTests {
                 }
             }
         }
+    }
+
+    @Fact
+    func PublicSurfaceContainsOnlyApprovedStatusTypes() {
+        let allowed = HashSet[string]([]string{"Goo.TrayStatus", "Goo.Audio.SoundPlaybackStatus"}, StringComparer.Ordinal)
+        let unexpected = ApiTypes()
+            .Where((type Type) -> type.Name.EndsWith("Result", StringComparison.Ordinal)
+                || type.Name.EndsWith("Status", StringComparison.Ordinal))
+            .Select((type Type) -> type.FullName!!)
+            .Where((name string) -> !allowed.Contains(name))
+            .Order(StringComparer.Ordinal)
+            .ToArray()
+        Assert.Empty(unexpected)
+    }
+
+    @Fact
+    func PublicSurfaceUsesClsSignedIntegers() {
+        let isUnsigned = (t Type) -> Flatten(t).Any((item Type) -> item == typeof(uint16) || item == typeof(uint32) || item == typeof(uint64))
+        let violations = List[string]()
+        for type in ApiTypes() {
+            if type.IsEnum { continue }
+            let flags = !type.IsSealed && !type.IsValueType ? PublicDeclared | ProtectedDeclared : PublicDeclared
+            for prop in type.GetProperties(flags).Where((p PropertyInfo) -> p.GetAccessors(true).Any((m MethodInfo) -> m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly)) {
+                if isUnsigned(prop.PropertyType) {
+                    violations.Add("${type.FullName}.${prop.Name}")
+                }
+            }
+            for field in type.GetFields(flags).Where((f FieldInfo) -> f.IsPublic || f.IsFamily || f.IsFamilyOrAssembly) {
+                if isUnsigned(field.FieldType) {
+                    violations.Add("${type.FullName}.${field.Name}")
+                }
+            }
+            for ev in type.GetEvents(flags).Where((e EventInfo) -> e.AddMethod?.IsPublic == true || e.AddMethod?.IsFamily == true || e.AddMethod?.IsFamilyOrAssembly == true) {
+                if isUnsigned(ev.EventHandlerType!!) {
+                    violations.Add("${type.FullName}.${ev.Name}")
+                }
+            }
+            for ctor in type.GetConstructors(flags).Where((m ConstructorInfo) -> m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly) {
+                for p in ctor.GetParameters() {
+                    if isUnsigned(p.ParameterType) {
+                        violations.Add("${type.FullName}.ctor(${p.Name})")
+                    }
+                }
+            }
+            let allMethods = type.GetMethods(flags)
+                .Where((m MethodInfo) -> (m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly) && !m.IsSpecialName)
+                .ToArray()
+            for method in allMethods {
+                if isUnsigned(method.ReturnType) {
+                    violations.Add("${type.FullName}.${method.Name} return")
+                }
+                let parameters = method.GetParameters()
+                let hasUnsignedParam = parameters.Any((p ParameterInfo) -> isUnsigned(p.ParameterType))
+                if !hasUnsignedParam { continue }
+                let hasSignedOverload = allMethods.Any((other MethodInfo) ->
+                    other != method && other.Name == method.Name && other.GetParameters().Length == parameters.Length
+                        && other.GetParameters().All((p ParameterInfo) -> !isUnsigned(p.ParameterType)))
+                if !hasSignedOverload {
+                    violations.Add("${type.FullName}.${method.Name}")
+                }
+            }
+        }
+        Assert.Empty(violations)
     }
 
     @Fact

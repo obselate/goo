@@ -201,7 +201,7 @@ internal unsafe partial class ClipboardTransfer {
                     items.Add(TransferRepresentation(contentType, bytes))
                 }
                 if Interlocked.Read(in clipboardGeneration) != generation { throw IOException("Clipboard ownership changed during the multi-format read") }
-                let data = TransferData(items, uris)
+                let data = TransferData(items, uris){ Intent = intent }
                 return ClipboardDataResult(if items.Count == 0 && uris.Count == 0 { ClipboardReadStatus.Empty } else { ClipboardReadStatus.Success }, data, intent)
             } catch (error ClipboardLimitException) { return ClipboardDataResult(ClipboardReadStatus.TooLarge, error: error.Message) }
             catch (error NativePathLimitException) { return ClipboardDataResult(ClipboardReadStatus.TooLarge, error: error.Message) }

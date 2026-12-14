@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System.Collections.Generic
 
 /// Owns retained typed context values and their window lifecycle.
@@ -13,7 +14,10 @@ public partial class Window {
     private var trackedScale WindowDependency[float64]?
     private var trackedPixelScale WindowDependency[float64]?
     private var trackedPreferences WindowDependency[PlatformPreferences]?
-    private var trackedModifiers WindowDependency[KeyModifiers]?
+    private var trackedSafeAreaInsets WindowDependency[Edges]?
+    private var trackedKeyboardInsets WindowDependency[Edges]?
+    private var trackedTitlebarControlsRect WindowDependency[ElementRect?]?
+    internal var trackedModifiers WindowDependency[KeyModifiers]?
     internal var trackedEditsText WindowDependency[bool]?
     internal var trackedEditor WindowDependency[FocusedEditorSnapshot?]?
     internal var trackedSelection WindowDependency[TextSelection?]?
@@ -36,6 +40,9 @@ public partial class Window {
         trackedScale?.Sync(EffectiveUiScale)
         trackedPixelScale?.Sync(float64(dpi.X) * NativeScale)
         trackedPreferences?.Sync(preferences)
+        trackedSafeAreaInsets?.Sync(currentSafeAreaInsets())
+        trackedKeyboardInsets?.Sync(currentKeyboardInsets())
+        trackedTitlebarControlsRect?.Sync((host as SdlHost?)?.TitlebarControlsRect)
         trackedModifiers?.Sync(modifiers)
         SyncWindowFocus()
     }
@@ -46,7 +53,7 @@ public partial class Window {
     }
 
     internal func SyncWindowFocus(editor FocusedEditorSnapshot?, selection TextSelection?) {
-        trackedEditsText?.Sync(WindowFocus.TargetEditsText(input.FocusedNode()))
+        trackedEditsText?.Sync(WindowInput.TargetEditsText(input.FocusedNode()))
         trackedEditor?.Sync(editor)
         trackedSelection?.Sync(selection)
         if let selected = trackedSelectedText { selected.Sync(input.SelectedText()) }

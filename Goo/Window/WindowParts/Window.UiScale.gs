@@ -58,6 +58,8 @@ public partial class Window {
       host?.SetMaximumSize(scaledSize(maxWidth), scaledSize(maxHeight))
       pushSize()
     }
+    trackedSafeAreaInsets?.Sync(currentSafeAreaInsets())
+    trackedKeyboardInsets?.Sync(currentKeyboardInsets())
     if let children = family?.Children {
       for child in children {
         if !child.uiScaleSet { child.invalidateUiScale() }

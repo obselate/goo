@@ -590,29 +590,6 @@ public partial class Window {
       notifications.RemoveInputActivity(value)
     }
   }
-  /// Occurs for each physical key press before focused-element routing.
-  public event KeyPressed Action[Key, KeyModifiers]{
-    add{
-      requireUiThread("Window.KeyPressed")
-      notifications.AddKeyPressed(value)
-    }
-    remove{
-      requireUiThread("Window.KeyPressed")
-      notifications.RemoveKeyPressed(value)
-    }
-  }
-  /// Occurs before KeyPressed and focused-element routing, including in modal scopes.
-  /// Return true to consume the key and stop later preview handlers.
-  public event PreviewKeyPressed Func[Key, KeyModifiers, bool]{
-    add{
-      requireUiThread("Window.PreviewKeyPressed")
-      notifications.AddPreviewKeyPressed(value)
-    }
-    remove{
-      requireUiThread("Window.PreviewKeyPressed")
-      notifications.RemovePreviewKeyPressed(value)
-    }
-  }
   /// Gets or sets the close-request handler. Return false to veto closure.
   /// OS termination bypasses this handler.
   /// Accepted requests do not invoke the handler again while teardown finishes.

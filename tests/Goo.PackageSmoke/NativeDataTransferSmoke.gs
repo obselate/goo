@@ -74,7 +74,12 @@ class NativeTransferScene : Cell {
     protected override func Build() Blob -> Container{
         Width: Length.Percent(100), Height: Length.Percent(100), BackgroundColor: Color.Rgb(32, 56, 72),
         DragSource: if outgoing { DragSource(_ -> Begin(), e -> End(e)) } else { nil },
-        DropTarget: if outgoing { nil } else { DropTarget(e -> Query(e), e -> Changed(e)) },
+        DropTarget: if outgoing { nil } else {
+            DropTarget(e -> Query(e), e -> Changed(e)){
+                AcceptFiles = files,
+                Formats = if files { []string{"text/uri-list"} } else { []string{"text/plain;charset=utf-8", "image/png", "application/x-goo-transfer-check", "application/x-goo-empty"} },
+            }
+        },
         Text{Content: if outgoing { "Drag from Goo" } else { "Drop into Goo" }, FontSize: 24, Color: Color.White},
     }
 
@@ -86,14 +91,14 @@ class NativeTransferScene : Cell {
 
     private func End(e DragEndEvent) {
         EndCount++
-        Console.WriteLine("source-end " + int32(e.Status).ToString() + " " + int32(e.Effect).ToString() + " " + if e.SourceRemovalRequired { "1" } else { "0" })
+        Console.WriteLine("source-end " + int32(e.Kind).ToString() + " " + int32(e.Effect).ToString() + " " + if e.SourceRemovalRequired { "1" } else { "0" })
         if cancel || reject {
             NativeTransferRequire(
-                e.Status == DataTransferStatus.Cancelled && e.Effect == DragEffect.None && !e.SourceRemovalRequired,
+                e.Kind == DragEndKind.Canceled && e.Effect == DragEffect.None && !e.SourceRemovalRequired,
                 "Canceled native source result changed"
             )
         } else {
-            NativeTransferRequire(e.Status == DataTransferStatus.Success && e.Effect == effect, "Native source effect changed: " + e.Error)
+            NativeTransferRequire(e.Kind == DragEndKind.Dropped && e.Effect == effect, "Native source effect changed")
             NativeTransferRequire(e.SourceRemovalRequired == (!files && effect == DragEffect.Move), "Native source removal intent changed")
         }
         OnEnd?.Invoke()
@@ -101,32 +106,22 @@ class NativeTransferScene : Cell {
     }
 
     private func Query(e DragEvent) DragEffect {
-        if let drop = e.Data.Value as NativeDataDrop? {
-            return if !reject || drop.IsPreview { effect } else { DragEffect.None }
+        if e.Data.Value is TransferData {
+            return if !reject || e.IsPreview { effect } else { DragEffect.None }
         }
-        if e.Data.Value is NativeFileDrop { return DragEffect.Copy }
         return DragEffect.None
     }
 
     private func Changed(e DragEvent) {
-        if let drop = e.Data.Value as NativeDataDrop? {
-            if drop.IsPreview {
-                NativeTransferRequire(drop.Data.Representations.Count == 0 && drop.Data.Uris.Count == 0, "Preview exposed final bytes")
-                Previews++
-                return
-            }
-            if e.Kind != DragEventKind.Drop { return }
-            Captured = drop.Data
-            Check(drop.Data)
-        } else if let drop = e.Data.Value as NativeFileDrop? {
-            if drop.IsPreview {
-                Previews++
-                return
-            }
-            if e.Kind != DragEventKind.Drop { return }
-            NativeTransferRequire(drop.Paths.Count == 2, "Legacy native file count changed")
-            for i in 0 ... drop.Paths.Count { ReceiveFile(drop.Paths[i], i) }
-        } else { return }
+        guard let data = e.Data.Value as TransferData? else { return }
+        if e.IsPreview {
+            NativeTransferRequire(data.Representations.Count == 0 && data.Uris.Count == 0, "Preview exposed final bytes")
+            Previews++
+            return
+        }
+        if e.Kind != DragEventKind.Drop { return }
+        Captured = data
+        Check(data)
         DropCount++
         Console.WriteLine("drop-complete " + int32(effect).ToString())
         Owner?.RequestClose()
@@ -187,15 +182,6 @@ func RunNativeDataTransferSmoke(options NativeTransferOptions) {
             readyPrinted = true
             Console.WriteLine("ready")
         })
-        let all = NativeTransferCapabilities.FileDrop | NativeTransferCapabilities.DropPreview
-            | NativeTransferCapabilities.OutboundData | NativeTransferCapabilities.EffectNegotiation
-            | NativeTransferCapabilities.DataDrop
-        NativeTransferRequire((window.NativeTransferCapabilities & all) == all, "Native transfer capabilities are incomplete")
-        window.NativeFileDropEnabled = true
-        if !outgoing && kind != "legacy" {
-            let types = if files { []string{"text/uri-list"} } else { []string{"text/plain;charset=utf-8", "image/png", "application/x-goo-transfer-check", "application/x-goo-empty"} }
-            NativeTransferRequire(window.SetNativeDataDropFormats(types), "Native format allow-list was not accepted")
-        }
         if cancel {
             let counter = NativeTransferTicker{}
             ticker = counter

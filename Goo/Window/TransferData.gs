@@ -13,7 +13,7 @@ public enum ClipboardIntent {
 }
 
 /// Reports a native data publication outcome without throwing for platform failures.
-public enum DataTransferStatus {
+internal enum DataTransferStatus {
     /// Every requested representation was published.
     Success;
     /// The transfer was cancelled before completion.
@@ -167,13 +167,24 @@ internal data struct MimeContentType(MediaType string, CharSet string?) {
 }
 
 /// Owns MIME alternatives and an ordered document URI selection without reading document contents.
-public class TransferData {
+public sealed class TransferData {
     private let representations IReadOnlyList[TransferRepresentation]
     private let uris IReadOnlyList[Uri]
+    private var intent ClipboardIntent
     /// Gets immutable MIME alternatives for the same logical selection.
     public prop Representations IReadOnlyList[TransferRepresentation] { get -> representations }
     /// Gets document references, which do not imply local paths or persistent access grants.
     public prop Uris IReadOnlyList[Uri] { get -> uris }
+    /// Gets or initializes the native file-transfer hint, defaulting to Copy.
+    public prop Intent ClipboardIntent {
+        get -> intent
+        init {
+            if value != ClipboardIntent.Copy && value != ClipboardIntent.Cut {
+                throw ArgumentOutOfRangeException("value")
+            }
+            intent = value
+        }
+    }
 
     /// Captures at most 128 representations, 64 MiB total bytes and 4096 bounded absolute URIs.
     /// @param representations Owned MIME alternatives with unique exact type names.
@@ -215,26 +226,60 @@ public class TransferData {
 
     shared {
         internal let Empty TransferData = TransferData(Array.Empty[TransferRepresentation](), Array.Empty[Uri]())
+
+        /// Creates transfer data for an ordered selection of absolute local file paths without reading file contents.
+        /// @param paths Absolute local file paths in selection order.
+        /// @returns Owned transfer data with file URIs ready for clipboard or drag-and-drop publication.
+        public func FromFiles(paths IReadOnlyList[string]) TransferData {
+            if paths == nil { throw ArgumentNullException("paths") }
+            if paths.Count == 0 { throw ArgumentException("A file transfer requires at least one path", "paths") }
+            if paths.Count > NativeFilePaths.MaxCount { throw ArgumentOutOfRangeException("paths", "File list exceeds 4096 paths") }
+            let validated = List[string](paths.Count)
+            var units int32 = 0
+            var encodedUnits int32 = 0
+            for i in 0 ... paths.Count {
+                let path = paths[i]
+                if path == nil { throw ArgumentException("File paths cannot be null", "paths") }
+                try {
+                    NativeFilePaths.Add(validated, path, ref units)
+                } catch (error NativePathLimitException) {
+                    throw ArgumentOutOfRangeException("paths", error.Message)
+                } catch (error System.IO.InvalidDataException) {
+                    throw ArgumentException(error.Message, "paths")
+                }
+                encodedUnits += 9
+                var start = 0
+                while true {
+                    let slash = path.IndexOf('/', start)
+                    let segment = if slash < 0 { path.Substring(start) } else { path.Substring(start, slash - start) }
+                    encodedUnits += Uri.EscapeDataString(segment).Length
+                    if slash < 0 { break }
+                    encodedUnits++
+                    start = slash + 1
+                }
+                if encodedUnits > NativeFilePaths.MaxTotalUnits {
+                    throw ArgumentOutOfRangeException("paths", "Native URI list exceeds 1 MiB")
+                }
+            }
+            let uris = [validated.Count]Uri
+            for i in 0 ... uris.Length { uris[i] = Uri(validated[i]) }
+            return TransferData(Array.Empty[TransferRepresentation](), uris)
+        }
     }
 }
 
 /// Contains an owned multi-format clipboard snapshot and its file-transfer intent.
-public data struct ClipboardDataResult {
+internal data struct ClipboardDataResult {
     private let status ClipboardReadStatus
     private let data TransferData?
     private let intent ClipboardIntent
     private let error string?
 
-    /// Gets the snapshot outcome, independently of individual representation lengths.
-    public prop Status ClipboardReadStatus { get -> status }
-    /// Gets whether the clipboard read succeeded.
-    public prop IsSuccess bool { get -> status == ClipboardReadStatus.Success }
-    /// Gets owned MIME bytes and URI references, or an empty payload on failure.
-    public prop Data TransferData { get -> data ?? TransferData.Empty }
-    /// Gets the native file-transfer hint, defaulting to Copy when no marker exists.
-    public prop Intent ClipboardIntent { get -> intent }
-    /// Gets a bounded explanation of native failure or excessive data.
-    public prop Error string { get -> error ?? "" }
+    internal prop Status ClipboardReadStatus { get -> status }
+    internal prop IsSuccess bool { get -> status == ClipboardReadStatus.Success }
+    internal prop Data TransferData { get -> data ?? TransferData.Empty }
+    internal prop Intent ClipboardIntent { get -> intent }
+    internal prop Error string { get -> error ?? "" }
 
     internal init(status ClipboardReadStatus, data TransferData? = nil, intent ClipboardIntent = ClipboardIntent.Copy, error string = "") {
         this.status = status
@@ -245,21 +290,15 @@ public data struct ClipboardDataResult {
 }
 
 /// Reports whether all requested clipboard representations were published.
-public data struct ClipboardWriteResult {
+internal data struct ClipboardWriteResult {
     private let status DataTransferStatus
     private let error string?
 
-    /// Gets the publication outcome, not confirmation that another application pasted it.
-    public prop Status DataTransferStatus { get -> status }
-    /// Gets whether publication succeeded.
-    public prop IsSuccess bool { get -> status == DataTransferStatus.Success }
-    /// Gets a bounded native failure explanation, or an empty string.
-    public prop Error string { get -> error ?? "" }
+    internal prop Status DataTransferStatus { get -> status }
+    internal prop IsSuccess bool { get -> status == DataTransferStatus.Success }
+    internal prop Error string { get -> error ?? "" }
 
-    /// Creates a host clipboard publication result.
-    /// @param status The native publication outcome.
-    /// @param error Native failure detail, bounded to 1024 characters.
-    public init(status DataTransferStatus, error string = "") {
+    internal init(status DataTransferStatus, error string = "") {
         this.status = status
         this.error = if error.Length > 1024 { error.Substring(0, 1024) } else { error }
     }

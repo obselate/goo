@@ -276,7 +276,7 @@ func PumpOffscreenRotatedClip(window Window, root Cell, width uint32, height uin
     Background: Color.Rgb(12, 20, 32),
     MaxBytes: 16777216L,
   }
-  let pending = window.RenderOffscreenAsync(root, options, CancellationToken.None)
+  let pending = OffscreenRenderSession.RenderAsync(window, root, options, CancellationToken.None)
   let deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10L
   while !pending.IsCompleted && Stopwatch.GetTimestamp() < deadline {
     WindowReadbackTestFixture.Pump(window, 0.0)

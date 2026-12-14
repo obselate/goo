@@ -178,7 +178,7 @@ class RichTextClipboard : IDisposable {
                     .Clipboard.WriteAsync(publication, ClipboardIntent.Copy)
                     .WaitAsync(linked.Token)
                     .ConfigureAwait(false)
-                if written.Status != DataTransferStatus.Success {
+                if !written {
                     return false
                 }
                 if kind == TextCommandKind.Copy {
@@ -192,16 +192,16 @@ class RichTextClipboard : IDisposable {
                     linked.Token
                 ).ConfigureAwait(false)
             }
-            let data = await owner.Clipboard.ReadDataAsync(if plain { PlainTypes } else { RichTypes })
+            let data = await owner.Clipboard.ReadAsync(if plain { PlainTypes } else { RichTypes })
                 .WaitAsync(linked.Token).ConfigureAwait(false)
-            if data.Status != ClipboardReadStatus.Success {
+            if data == nil {
                 return false
             }
             var decoded RichTextFragment? = nil
             for type in (if plain { PlainTypes } else { RichTypes }) {
                 var matched = false
                 var found = default(TransferRepresentation)
-                for item in data.Data.Representations {
+                for item in data.Representations {
                     if item.ContentType.Equals(type, StringComparison.OrdinalIgnoreCase) {
                         found = item
                         matched = true

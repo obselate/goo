@@ -1,9 +1,10 @@
-package Goo
+package Goo.Embedding
 
+import Goo
 import System
 import System.Threading
 
-public unsafe partial class GpuSurfaceSession {
+public unsafe sealed partial class GpuSurfaceSession {
   private var commandPool VkCommandPool
   private let releaseCommands []VkCommandBuffer = [FrameCapacity]VkCommandBuffer
   private let releaseMailboxes []VulkanQueueMailbox? = [FrameCapacity]VulkanQueueMailbox?
@@ -21,7 +22,7 @@ public unsafe partial class GpuSurfaceSession {
       let luid = [8]uint8
       for index in 0 ... 8 { luid[index] = identity.deviceLUID[index] }
       adapterLuid = luid
-      adapterNodeMask = identity.deviceNodeMask
+      adapterNodeMask = unchecked(int32(identity.deviceNodeMask))
     }
   }
 
@@ -30,8 +31,9 @@ public unsafe partial class GpuSurfaceSession {
     if sync.ImageLayout != VkConstants.VK_IMAGE_LAYOUT_GENERAL && sync.ImageLayout != VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL {
       return GpuSurfaceStatus.UnsupportedSynchronization
     }
-    if sync.QueueFamily != VkExternalConstants.QueueFamilyExternal
-      && (sync.QueueFamily != VkExternalConstants.QueueFamilyForeign || !Runtime.Runtime.Dispatch.ForeignQueueFamily) {
+    let queueFamily = unchecked(uint32(sync.QueueFamily))
+    if queueFamily != VkExternalConstants.QueueFamilyExternal
+      && (queueFamily != VkExternalConstants.QueueFamilyForeign || !Runtime.Runtime.Dispatch.ForeignQueueFamily) {
       return GpuSurfaceStatus.UnsupportedSynchronization
     }
     if sync.Kind == GpuSurfaceSyncKind.AlreadyComplete {
@@ -40,7 +42,7 @@ public unsafe partial class GpuSurfaceSession {
     }
     if sync.Kind == GpuSurfaceSyncKind.MetalSharedEvent { return ImportMetalReady(frame) }
     let syncFd = sync.Kind == GpuSurfaceSyncKind.SyncFd
-    if (!syncFd && !sync.Timeline) || (syncFd && (sync.Timeline || sync.Value != 0uL)) {
+    if (!syncFd && !sync.Timeline) || (syncFd && (sync.Timeline || sync.Value != 0L)) {
       return GpuSurfaceStatus.UnsupportedSynchronization
     }
     let handleType = switch sync.Kind {
@@ -121,11 +123,12 @@ public unsafe partial class GpuSurfaceSession {
     var value uint64
     let counter = Runtime.Runtime.Dispatch.vkGetSemaphoreCounterValue
     let result = counter(Runtime.Runtime.Device, frame.ReadySemaphore, &value)
-    if result == VkConstants.VK_SUCCESS && value >= frame.Sync.Value {
+    let targetValue = unchecked(uint64(frame.Sync.Value))
+    if result == VkConstants.VK_SUCCESS && value >= targetValue {
       frame.ReadyHandle?.Dispose()
       frame.ReadyHandle = nil
     }
-    return if result != VkConstants.VK_SUCCESS { result } else if value >= frame.Sync.Value {
+    return if result != VkConstants.VK_SUCCESS { result } else if value >= targetValue {
       VkConstants.VK_SUCCESS
     } else { VkConstants.VK_NOT_READY }
   }
@@ -196,7 +199,7 @@ public unsafe partial class GpuSurfaceSession {
       frame GpuSurfaceFrameLease, family uint32, acquire bool) {
       let externalFamily = if frame.Texture.Native.IsAndroidHardwareBuffer {
         VkExternalConstants.QueueFamilyForeign
-      } else { frame.Sync.QueueFamily }
+      } else { unchecked(uint32(frame.Sync.QueueFamily)) }
       var barrier = VkImageMemoryBarrier2{
         sType: VkConstants.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
         srcStageMask: if acquire { 0uL } else { VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT },
@@ -259,7 +262,7 @@ public unsafe partial class GpuSurfaceSession {
     frame.Texture.Native.Busy = false
     if frame.Texture.Native.Closed { frame.Texture.Native.Dispose() }
     try {
-      frame.Released(GpuSurfaceFrameRelease(status, dependency, if dependency != nil { frame.Sync.Value } else { 0uL }))
+      frame.Released(GpuSurfaceFrameRelease(status, dependency, if dependency != nil { frame.Sync.Value } else { 0L }))
     } catch (error Exception) { callbackError ??= error }
   }
 

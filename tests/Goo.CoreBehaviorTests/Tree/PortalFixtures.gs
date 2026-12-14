@@ -287,7 +287,7 @@ public class PortalFixtures {
         || Math.Abs(popup.Height * physicalScale - 63.0) > 0.0001 {
             return false
         }
-        window.PlatformInput.PointerPress(
+        PlatformInput.For(window).PointerPress(
             0,
             PointerDevice.Mouse,
             200.0F,
@@ -296,7 +296,7 @@ public class PortalFixtures {
             KeyModifiers{},
             1.0F
         )
-        window.PlatformInput.PointerRelease(
+        PlatformInput.For(window).PointerRelease(
             0,
             PointerDevice.Mouse,
             200.0F,
@@ -311,7 +311,7 @@ public class PortalFixtures {
         let normal = PortalInputCell{}
         let hitWindow = Window{Root: normal, Size: LayoutSize(float64(250) / 1.25, float64(125) / 1.25), UiScale: 1.25F}
         hitWindow.UpdateTree()
-        hitWindow.PlatformInput.PointerPress(
+        PlatformInput.For(hitWindow).PointerPress(
             0,
             PointerDevice.Mouse,
             100.0F,
@@ -320,7 +320,7 @@ public class PortalFixtures {
             KeyModifiers{},
             1.0F
         )
-        hitWindow.PlatformInput.PointerRelease(
+        PlatformInput.For(hitWindow).PointerRelease(
             0,
             PointerDevice.Mouse,
             100.0F,

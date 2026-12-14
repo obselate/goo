@@ -47,6 +47,27 @@ public class OffscreenRenderSession : IDisposable {
     /// @returns A caller-owned offscreen render session, or nil on failure.
     public func Create() OffscreenRenderSession? -> CreateResult().Session
 
+    /// Opens an offscreen render session sharing an open window's graphics device, or returns nil when closed or unsupported.
+    /// @param window An open Goo window on its UI thread.
+    /// @returns A caller-owned offscreen render session, or nil when unavailable.
+    public func Open(window Window) OffscreenRenderSession? {
+      if window == nil { throw ArgumentNullException("window") }
+      return window.CreateOffscreenSession()
+    }
+
+    /// Renders a fresh, unattached cell using an open window's renderer without resizing or presenting that window.
+    /// @param window An open Goo window on its UI thread.
+    /// @param root The independent page content.
+    /// @param options The logical viewport, pixel size, background and memory limit.
+    /// @param cancellation Cancels the operation after in-flight GPU work is safe to release.
+    /// @param reusable Previous pixels to reuse when the output size matches.
+    /// @returns Owned pixels on success, or nil on cancellation, budget limit, device loss, or render failure.
+    public func RenderAsync(window Window, root Cell, options OffscreenRenderOptions,
+      cancellation CancellationToken = default(CancellationToken), reusable WindowCapture? = nil) Task[WindowCapture?] {
+      if window == nil { throw ArgumentNullException("window") }
+      return window.RenderOffscreenAsync(root, options, cancellation, reusable)
+    }
+
     internal func CreateResult() OffscreenRenderSessionResult {
       try {
         let preference = RendererSelection.Resolve()

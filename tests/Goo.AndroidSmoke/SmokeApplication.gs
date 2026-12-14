@@ -9,16 +9,11 @@ import System.Globalization
 public class SmokeApplication {
   shared {
     /// Creates one retained smoke scene with shared assets and controls.
-    public func CreateWindow() Window {
-      let scene = SmokeCell{}
-      let window = Window{
-        Title: "Goo Vulkan Android smoke",
-        Size: LayoutSize(420, 760),
-        Background: Color.Rgb(17, 24, 39),
-        Root: scene,
-      }
-      scene.Input = window.Focus
-      return window
+    public func CreateWindow() Window -> Window{
+      Title: "Goo Vulkan Android smoke",
+      Size: LayoutSize(420, 760),
+      Background: Color.Rgb(17, 24, 39),
+      Root: SmokeCell{},
     }
 
     /// Creates a distinct root for native popup presentation checks.
@@ -67,7 +62,6 @@ class AccessibilitySmokeCell : Cell {
 }
 
 class SmokeCell : Cell, IDisposable {
-  internal prop Input WindowFocus? { get; set; }
   private let font FontSource
   private let entryOptions TextInputOptions = TextInputOptions{
     Purpose: InputPurpose.Email, EnterAction: EnterAction.Next,
@@ -93,10 +87,19 @@ class SmokeCell : Cell, IDisposable {
     font.Register()
   }
 
-  protected override func Build() Blob -> Container() {.Width: Length.Percent(100),.Height: Length.Percent(100),.Overflow: Overflow.Scroll,.Padding: 20,.Gap: 14,
+  protected override func Build() Blob {
+    let safe = Host?.SafeAreaInsets ?? Edges(0)
+    let ime = Host?.KeyboardInsets ?? Edges(0)
+    let padding = Edges(
+      Length.Px(20.0 + Math.Max(safe.Top.Magnitude, ime.Top.Magnitude)),
+      Length.Px(20.0 + Math.Max(safe.Right.Magnitude, ime.Right.Magnitude)),
+      Length.Px(20.0 + Math.Max(safe.Bottom.Magnitude, ime.Bottom.Magnitude)),
+      Length.Px(20.0 + Math.Max(safe.Left.Magnitude, ime.Left.Magnitude))
+    )
+    return Container() {.Width: Length.Percent(100),.Height: Length.Percent(100),.Overflow: Overflow.Scroll,.Padding: padding,.Gap: 14,
     .OnKeyDown: (ev KeyEvent) -> {
       if !ev.Is(Key.Backspace, KeyModifiers.None, true) { return false }
-      Input?.Execute(TextCommand{ Kind: TextCommandKind.DeleteBackward })
+      Host?.Input.Execute(TextCommand{ Kind: TextCommandKind.DeleteBackward })
       return true
     },
     Text{ Content: "Goo Vulkan", FontFamily: "Smoke Vend Sans", FontSize: 30, Color: Color.White,
@@ -172,6 +175,7 @@ class SmokeCell : Cell, IDisposable {
         }),.BorderRadius: 16,
       Text{ Content: "Scroll to this shared Cell", Padding: 20, Color: Color.White},
     },
+  }
   }
 
   /// Releases the scene's font, image, and document controller.

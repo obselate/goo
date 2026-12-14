@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 import System.Collections.Generic
 import System.ComponentModel
@@ -41,6 +42,11 @@ public shared class Application {
     internal prop HasOpenedWindow bool {
         get;
         set;
+    }
+
+    /// Reports whether native platform accessibility is available in the current environment.
+    public prop IsAccessibilityAvailable bool {
+        get -> NativeAccessibilityAdapter.IsAvailable || OperatingSystem.IsAndroid()
     }
 
     /// Gets or sets the preference for windows and offscreen sessions Goo creates. The default is Automatic.

@@ -706,8 +706,8 @@ func Main() {
       throw InvalidOperationException("The system unexpectedly has a usable Vulkan device.")
     }
     case "accessibility-available": {
-      if !NativeAccessibilityAdapter.IsAvailable {
-        throw InvalidOperationException("NativeAccessibilityAdapter.IsAvailable returned false.")
+      if !Application.IsAccessibilityAvailable {
+        throw InvalidOperationException("Application.IsAccessibilityAvailable returned false.")
       }
       Console.WriteLine("accessibility-available: passed")
     }

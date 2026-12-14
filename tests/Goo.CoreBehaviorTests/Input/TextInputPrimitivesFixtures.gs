@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 import System.Collections.Generic
 import Xunit
@@ -639,11 +640,11 @@ public class TextInputPrimitivesFixtures {
                 return false
             }
             window.UpdateTree()
-            let input = window.PlatformInput
+            let input = PlatformInput.For(window)
             input.Refresh()
             var changes int32
             var published = ""
-            window.Focus.EditorChanged += (snapshot FocusedEditorSnapshot?) -> {
+            PlatformInput.For(window).EditorChanged += (snapshot FocusedEditorSnapshot?) -> {
                 changes++
                 published = snapshot?.Text ?? ""
             }
@@ -654,7 +655,7 @@ public class TextInputPrimitivesFixtures {
             } catch (error Exception) {
                 threw = error.Message == "observer"
             }
-            if !threw || cell.Value != "x" || window.Focus.Editor?.Text != "x"
+            if !threw || cell.Value != "x" || PlatformInput.For(window).Editor?.Text != "x"
             || changes != 1 || published != "x" || !window.RenderPending() {
                 return false
             }
@@ -667,7 +668,7 @@ public class TextInputPrimitivesFixtures {
                 return false
             }
             window.UpdateTree()
-            return cell.Value == "xy" && window.Focus.Editor?.Text == "xy"
+            return cell.Value == "xy" && PlatformInput.For(window).Editor?.Text == "xy"
             && window.Tree?.Children[1].Content == "mirror:xy" && published == "xy"
         } finally {
             window.Close()

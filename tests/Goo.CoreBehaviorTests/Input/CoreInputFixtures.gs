@@ -63,7 +63,7 @@ public class InputFixtures {
             }
             return true
         }
-        driver.Window.PreviewKeyPressed += preview
+        driver.Window.Input.PreviewKeyPressed += preview
         let builds = cell.Builds
         for i in 0 ... 10 {
             driver.Input.QueuePointerPress(75.0F, 25.0F)
@@ -107,7 +107,7 @@ public class InputFixtures {
             return false
         }
         driver.Window.InputActivity -= handler
-        driver.Window.PreviewKeyPressed -= preview
+        driver.Window.Input.PreviewKeyPressed -= preview
         driver.Input.QueuePointerPress(75.0F, 25.0F)
         driver.Input.QueuePointerRelease(75.0F, 25.0F)
         driver.Input.QueuePointerWheel(75.0F, 25.0F, 0.0F, -1.0F)
@@ -2202,7 +2202,7 @@ public class InputFixtures {
         try {
             let cell = InputEntryCell{value: "abc", writeBack: true}
             let driver = entryDriver(cell)
-            let input = driver.Window.Focus
+            let input = driver.Window.Input
             if !input.SetSelection(3, 1) {
                 return false
             }
@@ -2305,7 +2305,7 @@ public class InputFixtures {
             cell.value = "external"
             cell.RequestRebuild()
             driver.Update()
-            let input = driver.Window.Focus
+            let input = driver.Window.Input
             if input.Execute(TextCommand{Kind: TextCommandKind.Undo})
             || input.Execute(TextCommand{Kind: TextCommandKind.Redo})
             || entry(driver).Buffer != "external" || cell.changed != "ab" {
@@ -2544,8 +2544,8 @@ public class InputFixtures {
             laterCalls++
             return false
         }
-        preview.Window.PreviewKeyPressed += handler
-        preview.Window.PreviewKeyPressed += later
+        preview.Window.Input.PreviewKeyPressed += handler
+        preview.Window.Input.PreviewKeyPressed += later
         preview.Key(Key.Backspace, false, false)
         if previewCalls != 1 || laterCalls != 0 || entry(preview).Buffer != "aa" {
             return false
@@ -2555,8 +2555,8 @@ public class InputFixtures {
         if previewCalls != 2 || laterCalls != 1 || entry(preview).Buffer != "a" {
             return false
         }
-        preview.Window.PreviewKeyPressed -= handler
-        preview.Window.PreviewKeyPressed -= later
+        preview.Window.Input.PreviewKeyPressed -= handler
+        preview.Window.Input.PreviewKeyPressed -= later
         preview.Key(Key.Backspace, false, false)
         if previewCalls != 2 || laterCalls != 1 || entry(preview).Buffer != "" {
             return false
@@ -2583,15 +2583,15 @@ public class InputFixtures {
         let second Action[Key, KeyModifiers] = (key Key, modifiers KeyModifiers) -> {
             secondCalls++
         }
-        callback.Window.KeyPressed += first
-        callback.Window.KeyPressed += second
+        callback.Window.Input.KeyPressed += first
+        callback.Window.Input.KeyPressed += second
         callback.Input.QueueKeyPress(Key.Backspace, KeyModifiers{})
         callback.Drain()
         callback.Step(0.4)
         if calls != 1 || secondCalls != 1 || entry(callback).Buffer.Length != 0 {
             return false
         }
-        callback.Window.KeyPressed -= second
+        callback.Window.Input.KeyPressed -= second
         callback.Input.QueueKeyPress(Key.A, KeyModifiers{})
         callback.Drain()
         if calls != 2 || secondCalls != 1 {

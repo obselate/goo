@@ -18,9 +18,73 @@ public open class EmbeddedWindowHost : IDisposable {
   private var framebufferHeight int32
   private var suspended bool
   private var preferences PlatformPreferences
+  private var safeAreaInsets Edges = Edges(0)
+  private var keyboardInsets Edges = Edges(0)
+  private var pendingAccessibilityAdapter AccessibilityAdapter?
+  private var hasPendingAccessibilityAdapter bool
 
   /// Gets the most recent preference snapshot supplied by this host.
   public prop Preferences PlatformPreferences { get -> preferences }
+
+  /// Gets the safe-area insets (system bars, cutouts) in host logical units.
+  public prop SafeAreaInsets Edges { get -> safeAreaInsets }
+
+  /// Gets the software-keyboard (IME) insets in host logical units.
+  public prop KeyboardInsets Edges { get -> keyboardInsets }
+
+  /// Updates safe-area insets on the owner thread, before or after attaching a window.
+  public func UpdateSafeAreaInsets(value Edges) {
+    RequireOwnerThread()
+    let normalized = NormalizeInsets(value)
+    if safeAreaInsets == normalized { return }
+    safeAreaInsets = normalized
+    Window?.SyncEmbeddedInsets()
+    RequestFrame()
+  }
+
+  /// Updates software-keyboard insets on the owner thread, before or after attaching a window.
+  public func UpdateKeyboardInsets(value Edges) {
+    RequireOwnerThread()
+    let normalized = NormalizeInsets(value)
+    if keyboardInsets == normalized { return }
+    keyboardInsets = normalized
+    Window?.SyncEmbeddedInsets()
+    RequestFrame()
+  }
+
+  /// Gets the host input bridge for the attached window.
+  public prop Input PlatformInput { get -> RequireWindow().PlatformInputHost }
+
+  /// Gets or sets the accessibility adapter for the attached window.
+  /// May be assigned before or after Window.Attach.
+  public prop AccessibilityAdapter AccessibilityAdapter? {
+    get {
+      RequireOwnerThread()
+      if let window = Window { return window.AccessibilityAdapter }
+      return pendingAccessibilityAdapter
+    }
+    set(value) {
+      RequireOwnerThread()
+      if let window = Window {
+        window.AccessibilityAdapter = value
+      } else {
+        pendingAccessibilityAdapter = value
+        hasPendingAccessibilityAdapter = true
+      }
+    }
+  }
+
+  /// Finds the published semantic node at a point in window logical coordinates.
+  public func AccessibilityHitTest(x float64, y float64) AccessibilityId? {
+    RequireOwnerThread()
+    return RequireWindow().AccessibilityHitTest(x, y)
+  }
+
+  /// Routes one platform-neutral accessibility action to a mounted semantic node.
+  public func PerformAccessibilityAction(id AccessibilityId, request AccessibilityActionRequest) bool {
+    RequireOwnerThread()
+    return RequireWindow().PerformAccessibilityAction(id, request)
+  }
 
   /// Updates platform preferences on the owner thread, before or after attaching a window.
   public func UpdatePreferences(value PlatformPreferences) {
@@ -147,9 +211,9 @@ public open class EmbeddedWindowHost : IDisposable {
   /// Returns the Vulkan instance extensions needed by this native surface.
   protected open func GetVulkanInstanceExtensions() []string -> Array.Empty[string]()
   /// Creates a Vulkan surface owned by Goo for the supplied instance, or nil when unavailable.
-  protected open func CreateVulkanSurface(instance nint) uint64? -> nil
+  protected open func CreateVulkanSurface(instance nint) int64? -> nil
   /// Destroys a Vulkan surface previously created for the supplied instance.
-  protected open func DestroyVulkanSurface(instance nint, surface uint64) { }
+  protected open func DestroyVulkanSurface(instance nint, surface int64) { }
   /// Returns the native viewport handle used for diagnostics.
   protected open func GetNativeHandle() nint -> nint(0)
   /// Uses the requested framebuffer extent when the native WSI permits scaling.
@@ -163,10 +227,12 @@ public open class EmbeddedWindowHost : IDisposable {
   protected open func StopTextInput() { }
   /// Updates the text caret area in logical viewport units.
   protected open func SetImeArea(x int32, y int32, width int32, height int32, cursor int32) bool -> false
-  /// Reads bounded plain text with an explicit native outcome.
-  protected open func ReadClipboardText() ClipboardTextResult -> ClipboardTextResult(ClipboardReadStatus.Unsupported)
-  /// Publishes plain text with an explicit native outcome.
-  protected open func WriteClipboardText(value string) ClipboardWriteResult -> ClipboardWriteResult(DataTransferStatus.Unsupported)
+  /// Reads bounded plain text asynchronously, or returns nil when empty or unavailable.
+  protected open func ReadClipboardTextAsync(cancellationToken CancellationToken) Task[string?] ->
+    Task.FromResult[string?](nil)
+  /// Publishes plain text asynchronously. Returns true on success.
+  protected open func WriteClipboardTextAsync(value string, cancellationToken CancellationToken) Task[bool] ->
+    Task.FromResult(false)
   /// Updates the pointer cursor when the platform supports one.
   protected open func SetCursor(value Cursor) { }
 
@@ -182,17 +248,19 @@ public open class EmbeddedWindowHost : IDisposable {
     cancellationToken CancellationToken) Task[IReadOnlyList[PickedFile]] ->
     Task.FromResult[IReadOnlyList[PickedFile]](Array.Empty[PickedFile]())
 
-  /// Queries available native clipboard content types.
-  protected open func QueryClipboardFormats() ClipboardFormats ->
-    ClipboardFormats(ClipboardReadStatus.Unsupported, []string{}, "The embedded host does not provide clipboard data")
+  /// Queries available native clipboard content types asynchronously.
+  protected open func GetClipboardFormatsAsync(cancellationToken CancellationToken) Task[IReadOnlyList[string]] ->
+    Task.FromResult[IReadOnlyList[string]](Array.Empty[string]())
 
-  /// Reads native clipboard data matching one of the requested content types.
-  protected open func ReadClipboardDataAsync(contentTypes IReadOnlyList[string]) Task[ClipboardDataResult] ->
-    Task.FromResult(ClipboardDataResult(ClipboardReadStatus.Unsupported, error: "The embedded host does not provide clipboard data"))
+  /// Reads native clipboard data matching one of the requested content types asynchronously.
+  protected open func ReadClipboardAsync(contentTypes IReadOnlyList[string],
+    cancellationToken CancellationToken) Task[TransferData?] ->
+    Task.FromResult[TransferData?](nil)
 
-  /// Publishes rich clipboard data for the specified intent.
-  protected open func WriteClipboardAsync(data TransferData, intent ClipboardIntent) Task[ClipboardWriteResult] ->
-    Task.FromResult(ClipboardWriteResult(DataTransferStatus.Unsupported, "The embedded host does not publish clipboard data"))
+  /// Publishes rich clipboard data for the specified intent asynchronously.
+  protected open func WriteClipboardAsync(data TransferData, intent ClipboardIntent,
+    cancellationToken CancellationToken) Task[bool] ->
+    Task.FromResult(false)
 
   internal prop LogicalWidth int32{ get -> logicalWidth }
   internal prop LogicalHeight int32{ get -> logicalHeight }
@@ -203,6 +271,11 @@ public open class EmbeddedWindowHost : IDisposable {
     if Bridge != nil { throw InvalidOperationException("Host already has an attached window") }
     let bridge = EmbeddedWindowBridge(this, window)
     Bridge = bridge
+    if hasPendingAccessibilityAdapter {
+      window.AccessibilityAdapter = pendingAccessibilityAdapter
+      pendingAccessibilityAdapter = nil
+      hasPendingAccessibilityAdapter = false
+    }
     return bridge
   }
   internal func Unbind() { Bridge = nil }
@@ -224,13 +297,13 @@ public open class EmbeddedWindowHost : IDisposable {
   internal func InstanceExtensions() []string -> GetVulkanInstanceExtensions()
   internal func CreateSurface(instance nint, out surface uint64) bool {
     if let created = CreateVulkanSurface(instance) {
-      surface = created
+      surface = unchecked(uint64(created))
       return true
     }
     surface = 0uL
     return false
   }
-  internal func DestroySurface(instance nint, surface uint64) { DestroyVulkanSurface(instance, surface) }
+  internal func DestroySurface(instance nint, surface uint64) { DestroyVulkanSurface(instance, unchecked(int64(surface))) }
   internal func NativeHandle() nint -> GetNativeHandle()
   internal func UsesRequestedFramebufferExtent() bool -> PreferRequestedFramebufferExtent()
   internal func AllowsInheritedCompositeAlpha() bool -> AllowInheritedCompositeAlpha()
@@ -240,18 +313,37 @@ public open class EmbeddedWindowHost : IDisposable {
   SetImeArea(x, y, width, height, cursor)
   internal open func ClipboardText() ClipboardTextResult {
     try {
-      let result = ReadClipboardText()
-      if !ClipboardTransfer.TextFits(result.Text) {
+      let pending = ReadClipboardTextAsync(CancellationToken.None)
+      if pending.IsFaulted {
+        return ClipboardTextResult(ClipboardReadStatus.Failed, error: pending.Exception?.GetBaseException().Message ?? "")
+      }
+      if !pending.IsCompletedSuccessfully {
+        return ClipboardTextResult(ClipboardReadStatus.Unsupported)
+      }
+      guard let text = pending.Result else {
+        return ClipboardTextResult(ClipboardReadStatus.Empty)
+      }
+      if text.Length == 0 {
+        return ClipboardTextResult(ClipboardReadStatus.Empty)
+      }
+      if !ClipboardTransfer.TextFits(text) {
         return ClipboardTextResult(ClipboardReadStatus.TooLarge, error: "Clipboard text exceeds 16 MiB")
       }
-      return result
+      return ClipboardTextResult(ClipboardReadStatus.Success, text)
     } catch (error Exception) {
       return ClipboardTextResult(ClipboardReadStatus.Failed, error: error.Message)
     }
   }
   internal open func CopyText(value string) ClipboardWriteResult {
     try {
-      return WriteClipboardText(value)
+      let pending = WriteClipboardTextAsync(value, CancellationToken.None)
+      if pending.IsFaulted {
+        return ClipboardWriteResult(DataTransferStatus.Failed, error: pending.Exception?.GetBaseException().Message ?? "")
+      }
+      if !pending.IsCompletedSuccessfully {
+        return ClipboardWriteResult(DataTransferStatus.Unsupported)
+      }
+      return ClipboardWriteResult(if pending.Result { DataTransferStatus.Success } else { DataTransferStatus.Failed })
     } catch (error Exception) {
       return ClipboardWriteResult(DataTransferStatus.Failed, error.Message)
     }
@@ -260,11 +352,76 @@ public open class EmbeddedWindowHost : IDisposable {
   internal func HostShowFileDialogAsync(kind FileDialogKind, options FileDialogOptions,
     cancellationToken CancellationToken) Task[IReadOnlyList[PickedFile]] ->
     ShowFileDialogAsync(kind, options, cancellationToken)
-  internal func HostQueryClipboardFormats() ClipboardFormats -> QueryClipboardFormats()
-  internal func HostReadClipboardDataAsync(contentTypes IReadOnlyList[string]) Task[ClipboardDataResult] ->
-    ReadClipboardDataAsync(contentTypes)
-  internal func HostWriteClipboardAsync(data TransferData, intent ClipboardIntent) Task[ClipboardWriteResult] ->
-    WriteClipboardAsync(data, intent)
+  internal async func HostReadClipboardTextAsync(cancellationToken CancellationToken) Task[string?] {
+    try {
+      let text = await ReadClipboardTextAsync(cancellationToken).ConfigureAwait(false)
+      guard let value = text else { return nil }
+      if value.Length == 0 || !ClipboardTransfer.TextFits(value) { return nil }
+      return value
+    } catch (cancelled OperationCanceledException) {
+      System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(cancelled).Throw()
+      return nil
+    } catch (_ Exception) {
+      return nil
+    }
+  }
+  internal async func HostWriteClipboardTextAsync(value string, cancellationToken CancellationToken) Task[bool] {
+    if !ClipboardTransfer.TextFits(value) { return false }
+    try {
+      return await WriteClipboardTextAsync(value, cancellationToken).ConfigureAwait(false)
+    } catch (cancelled OperationCanceledException) {
+      System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(cancelled).Throw()
+      return false
+    } catch (_ Exception) {
+      return false
+    }
+  }
+  internal async func HostGetClipboardFormatsAsync(cancellationToken CancellationToken) Task[IReadOnlyList[string]] {
+    try {
+      return await GetClipboardFormatsAsync(cancellationToken).ConfigureAwait(false)
+    } catch (cancelled OperationCanceledException) {
+      System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(cancelled).Throw()
+      return Array.Empty[string]()
+    } catch (_ Exception) {
+      return Array.Empty[string]()
+    }
+  }
+  internal async func HostReadClipboardAsync(contentTypes IReadOnlyList[string], cancellationToken CancellationToken) Task[TransferData?] {
+    try {
+      return await ReadClipboardAsync(contentTypes, cancellationToken).ConfigureAwait(false)
+    } catch (cancelled OperationCanceledException) {
+      System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(cancelled).Throw()
+      return nil
+    } catch (_ Exception) {
+      return nil
+    }
+  }
+  internal async func HostWriteClipboardAsync(data TransferData, intent ClipboardIntent, cancellationToken CancellationToken) Task[bool] {
+    try {
+      return await WriteClipboardAsync(data, intent, cancellationToken).ConfigureAwait(false)
+    } catch (cancelled OperationCanceledException) {
+      System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(cancelled).Throw()
+      return false
+    } catch (_ Exception) {
+      return false
+    }
+  }
   internal func ChangeCursor(value Cursor) { SetCursor(value) }
   internal open func ChangeTitle(value string) { }
+
+  shared {
+    private func NormalizeInsets(value Edges) Edges {
+      let top = if value.HasTop { value.Top } else { Length.Px(0) }
+      let right = if value.HasRight { value.Right } else { Length.Px(0) }
+      let bottom = if value.HasBottom { value.Bottom } else { Length.Px(0) }
+      let left = if value.HasLeft { value.Left } else { Length.Px(0) }
+      if (top.Unit == LengthUnit.Px && top.Value < 0.0F)
+        || (right.Unit == LengthUnit.Px && right.Value < 0.0F)
+        || (bottom.Unit == LengthUnit.Px && bottom.Value < 0.0F)
+        || (left.Unit == LengthUnit.Px && left.Value < 0.0F) {
+        throw ArgumentOutOfRangeException("value", "Window insets cannot be negative")
+      }
+      return Edges(top, right, bottom, left)
+    }
+  }
 }

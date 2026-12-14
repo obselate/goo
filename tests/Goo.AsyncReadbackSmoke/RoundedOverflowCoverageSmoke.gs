@@ -1,6 +1,7 @@
 package GooAsyncReadbackSmoke
 
 import Goo
+import Goo.Embedding
 import System
 import System.IO
 import System.Numerics
@@ -229,8 +230,9 @@ func RunFocusOutlineClipScale(scale float32) {
   try {
     opened.Open()
     WindowReadbackTestFixture.ForceRender(opened, 0.0, 10.0)
-    opened.PlatformInput.KeyPress(Key.Tab, KeyModifiers{})
-    opened.PlatformInput.KeyRelease(Key.Tab)
+    let platform = PlatformInput.For(opened)
+    platform.KeyPress(Key.Tab, KeyModifiers{})
+    platform.KeyRelease(Key.Tab)
     WindowReadbackTestFixture.ForceRender(opened, 0.0166666666666667, 10.0)
     let metrics = WindowReadbackTestFixture.Metrics(opened)
     ReadbackRequestReadbackUntilAccepted(opened,

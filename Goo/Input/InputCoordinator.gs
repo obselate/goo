@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 import System.Collections.Generic
 import System.Runtime.ExceptionServices
@@ -132,6 +133,8 @@ internal partial class InputCoordinator {
   }
 
   internal func CurrentCursor() Cursor -> pointer.CurrentCursor()
+  internal func CurrentPointerPosition() Point? -> pointer.CurrentPointerPosition()
+  internal func CurrentPointerButtons() PointerButtons -> pointer.CurrentPointerButtons()
   internal func ConsumeScrollRectsDirty() bool -> pointer.ConsumeScrollRectsDirty()
 
   internal func FocusLost(root Node?, resolver Resolver) {

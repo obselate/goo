@@ -18,10 +18,10 @@ public class ElementHandleFixtures {
         let window = Window{Root: cell, Size: LayoutSize(100, 40)}
         try {
             window.UpdateTree()
-            if window.Focus.Selection?.Anchor.Offset != 1 || window.Focus.Selection?.Active.Offset != 3 {
+            if window.Input.Selection?.Anchor.Offset != 1 || window.Input.Selection?.Active.Offset != 3 {
                 return false
             }
-            if !handle.SelectText(4, 4) || window.Focus.Selection?.Active.Offset != 4 {
+            if !handle.SelectText(4, 4) || window.Input.Selection?.Active.Offset != 4 {
                 return false
             }
             cell.Content = Container{}
@@ -30,7 +30,7 @@ public class ElementHandleFixtures {
             cell.Content = TextEntry{Handle: handle, Value: "next"}
             cell.RequestRebuild()
             window.UpdateTree()
-            if window.Focus.Selection != nil {
+            if window.Input.Selection != nil {
                 return false
             }
             cell.Content = Container{Handle: handle}
@@ -128,7 +128,7 @@ public class ElementHandleFixtures {
             if !cell.Handle.ScrollToItem("row-10") || !cell.Handle.IsScrollSettling {
                 return false
             }
-            window.PlatformInput.PointerWheel(5, 5, 0, -1, KeyModifiers{})
+            PlatformInput.For(window).PointerWheel(5, 5, 0, -1, KeyModifiers{})
             if cell.Handle.IsScrollSettling {
                 return false
             }
@@ -216,7 +216,7 @@ public class ElementHandleFixtures {
             if active != rowSemantic.Id {
                 throw InvalidOperationException("Active descendant identity changed")
             }
-            window.PlatformInput.PointerPress(
+            PlatformInput.For(window).PointerPress(
                 0L,
                 PointerDevice.Mouse,
                 5.0F,
@@ -225,7 +225,7 @@ public class ElementHandleFixtures {
                 KeyModifiers{},
                 1.0F
             )
-            window.PlatformInput.PointerRelease(
+            PlatformInput.For(window).PointerRelease(
                 0L,
                 PointerDevice.Mouse,
                 5.0F,
@@ -238,8 +238,8 @@ public class ElementHandleFixtures {
             || first.OutlineWidth.Value != 0.0F {
                 throw InvalidOperationException("Pointer focus projection")
             }
-            window.PlatformInput.KeyPress(Key.Down, KeyModifiers{})
-            window.PlatformInput.KeyRelease(Key.Down)
+            PlatformInput.For(window).KeyPress(Key.Down, KeyModifiers{})
+            PlatformInput.For(window).KeyRelease(Key.Down)
             window.UpdateTree()
             if !owner.Focused || !cell.Handle.IsFocusVisible || !cell.Handles[0].IsFocusVisible
             || first.Focused || first.Focusable || first.OutlineWidth.Value != 2.0F
@@ -353,8 +353,8 @@ public class ElementHandleFixtures {
         let window = Window{Root: cell, Size: LayoutSize(100, 60),}
         try {
             window.UpdateTree()
-            window.PlatformInput.KeyPress(Key.Tab, KeyModifiers{})
-            window.PlatformInput.KeyRelease(Key.Tab)
+            PlatformInput.For(window).KeyPress(Key.Tab, KeyModifiers{})
+            PlatformInput.For(window).KeyRelease(Key.Tab)
             if !cell.Handle.Focus() || !cell.Handles[0].IsFocusVisible {
                 return false
             }
@@ -437,7 +437,7 @@ public class ElementHandleFixtures {
             if cell.Builds.Count != 0 {
                 return false
             }
-            window.PlatformInput.PointerWheel(5.0F, 5.0F, 0.0F, -3.0F, KeyModifiers{})
+            PlatformInput.For(window).PointerWheel(5.0F, 5.0F, 0.0F, -3.0F, KeyModifiers{})
             if cell.Builds.Count != 0 {
                 return false
             }
@@ -451,7 +451,7 @@ public class ElementHandleFixtures {
             if cell.Builds.Count != 0 {
                 return false
             }
-            window.PlatformInput.PointerPress(
+            PlatformInput.For(window).PointerPress(
                 0L,
                 PointerDevice.Mouse,
                 5.0F,
@@ -1176,7 +1176,7 @@ public class ElementHandleFixtures {
         cell.Measure = true
         cell.Jump = Point{X: 0, Y: 19960}
         let window = Window{Root: cell, Size: LayoutSize(100, 60),}
-        window.SmoothScrolling = false
+        window.Input.SmoothScrolling = false
         window.UpdateTree()
         // Content coordinates start at the content box, so padding is not part of the scroll range.
         if cell.Handle.ScrollRange.Y != 19960.0 || cell.Handle.ScrollOffset.Y != 19960.0
@@ -1394,11 +1394,11 @@ internal class ElementHandleEmbeddedHost : EmbeddedWindowHost {
 
     protected override func GetVulkanInstanceExtensions()[]string -> throw NotSupportedException()
 
-    protected override func CreateVulkanSurface(instance nint) uint64? {
+    protected override func CreateVulkanSurface(instance nint) int64? {
         throw NotSupportedException()
     }
 
-    protected override func DestroyVulkanSurface(instance nint, surface uint64) {
+    protected override func DestroyVulkanSurface(instance nint, surface int64) {
         throw NotSupportedException()
     }
 }

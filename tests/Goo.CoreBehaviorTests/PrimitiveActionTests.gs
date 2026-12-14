@@ -1,6 +1,7 @@
 package Goo.CoreBehaviorTests
 
 import Goo
+import Goo.Embedding
 import System
 import System.Collections.Generic
 import Xunit
@@ -32,11 +33,11 @@ class PrimitiveActionTests {
         try {
             window.UpdateTree()
             Assert.True(editor.Focus())
-            let input = window.PlatformInput
-            Assert.True(window.Focus.Execute(TextCommand{Kind: TextCommandKind.SelectWord, Position: Position(2)}))
+            let input = PlatformInput.For(window)
+            Assert.True(window.Input.Execute(TextCommand{Kind: TextCommandKind.SelectWord, Position: Position(2)}))
             Assert.Equal("foo_bar", controller.Copy())
             controller.OnCommand = (cmd TextCommand) -> cmd.Kind == TextCommandKind.SelectWord
-            Assert.False(window.Focus.Execute(TextCommand{Kind: TextCommandKind.SelectWord, Position: Position(10)}))
+            Assert.False(window.Input.Execute(TextCommand{Kind: TextCommandKind.SelectWord, Position: Position(10)}))
             Assert.Equal("foo_bar", controller.Copy())
             controller.OnCommand = nil
             Click(window, editor, 7, 2, 0.0, dx: -1)
@@ -59,21 +60,21 @@ class PrimitiveActionTests {
             Release(window, PointAt(editor, 3), 6.4)
             Assert.True(entry.Focus())
             Click(window, entry, 7, 2, 7.0, dx: -1)
-            Assert.Equal(0, window.Focus.Editor!!.SelectionStart)
-            Assert.Equal(7, window.Focus.Editor!!.SelectionEnd)
+            Assert.Equal(0, PlatformInput.For(window).Editor!!.SelectionStart)
+            Assert.Equal(7, PlatformInput.For(window).Editor!!.SelectionEnd)
             Click(window, entry, 2, 2, 8.0, releaseLast: false)
             Move(window, PointAt(entry, 2, 0.1), 8.15)
-            Assert.Equal(0, window.Focus.Editor!!.SelectionStart)
-            Assert.Equal(7, window.Focus.Editor!!.SelectionEnd)
+            Assert.Equal(0, PlatformInput.For(window).Editor!!.SelectionStart)
+            Assert.Equal(7, PlatformInput.For(window).Editor!!.SelectionEnd)
             Move(window, PointAt(entry, 10), 8.2)
-            Assert.Equal(11, window.Focus.Editor!!.SelectionEnd)
+            Assert.Equal(11, PlatformInput.For(window).Editor!!.SelectionEnd)
             Release(window, PointAt(entry, 10), 8.3)
             Click(window, entry, 2, 3, 9.0)
-            Assert.Equal(0, window.Focus.Editor!!.SelectionStart)
-            Assert.Equal(11, window.Focus.Editor!!.SelectionEnd)
-            Assert.True(window.Focus.Execute(TextCommand{Kind: TextCommandKind.SelectWord, Position: Position(10)}))
-            Assert.Equal(9, window.Focus.Editor!!.SelectionStart)
-            Assert.Equal(11, window.Focus.Editor!!.SelectionEnd)
+            Assert.Equal(0, PlatformInput.For(window).Editor!!.SelectionStart)
+            Assert.Equal(11, PlatformInput.For(window).Editor!!.SelectionEnd)
+            Assert.True(window.Input.Execute(TextCommand{Kind: TextCommandKind.SelectWord, Position: Position(10)}))
+            Assert.Equal(9, PlatformInput.For(window).Editor!!.SelectionStart)
+            Assert.Equal(11, PlatformInput.For(window).Editor!!.SelectionEnd)
         } finally {
             window.Close()
         }
@@ -110,8 +111,8 @@ ef`))
             window.UpdateTree()
             Assert.True(handle.Focus())
             controller.Selection = TextSelection{Anchor: Position(1), Active: Position(1)}
-            window.PlatformInput.KeyPress(Key.Tab, default(KeyModifiers))
-            window.PlatformInput.KeyRelease(Key.Tab)
+            PlatformInput.For(window).KeyPress(Key.Tab, default(KeyModifiers))
+            PlatformInput.For(window).KeyRelease(Key.Tab)
             Assert.Equal(`a	b
 cd
 ef`, controller.Document.GetText())
@@ -137,13 +138,13 @@ ef`, controller.Document.GetText())
 cd
 ef`, controller.Document.GetText())
             controller.Selection = TextSelection{Anchor: Position(6), Active: Position(0)}
-            window.PlatformInput.KeyPress(Key.Tab, default(KeyModifiers))
-            window.PlatformInput.KeyRelease(Key.Tab)
+            PlatformInput.For(window).KeyPress(Key.Tab, default(KeyModifiers))
+            PlatformInput.For(window).KeyRelease(Key.Tab)
             Assert.Equal(`	ab
 	cd
 ef`, controller.Document.GetText())
-            window.PlatformInput.KeyPress(Key.Tab, KeyModifiers.Shift)
-            window.PlatformInput.KeyRelease(Key.Tab)
+            PlatformInput.For(window).KeyPress(Key.Tab, KeyModifiers.Shift)
+            PlatformInput.For(window).KeyRelease(Key.Tab)
             Assert.Equal(`ab
 cd
 ef`, controller.Document.GetText())
@@ -191,8 +192,8 @@ ef`)){UseTabs = false, IndentWidth = 2, TabWidth = 8}
             window.UpdateTree()
             Assert.True(handle.Focus())
             controller.Selection = TextSelection{Anchor: Position(1), Active: Position(1)}
-            window.PlatformInput.KeyPress(Key.Tab, default(KeyModifiers))
-            window.PlatformInput.KeyRelease(Key.Tab)
+            PlatformInput.For(window).KeyPress(Key.Tab, default(KeyModifiers))
+            PlatformInput.For(window).KeyRelease(Key.Tab)
             Assert.Equal(`a 	b
   	cd
 ef`, controller.Document.GetText())
@@ -282,15 +283,15 @@ ef`, controller.Document.GetText())
             () -> Container{
                 OnKeyDown: (e KeyEvent) -> {
                     if e.Is(Key.G) {
-                        window!!.PlatformInput.BeginDrag(source)
+                        PlatformInput.For(window!!).BeginDrag(source)
                         return true
                     }
                     if e.Is(Key.T) {
-                        window!!.PlatformInput.UpdateDrag(target)
+                        PlatformInput.For(window!!).UpdateDrag(target)
                         return true
                     }
                     if e.Is(Key.Enter) {
-                        window!!.PlatformInput.DropDrag()
+                        PlatformInput.For(window!!).DropDrag()
                         return true
                     }
                     return false
@@ -325,8 +326,8 @@ ef`, controller.Document.GetText())
                                 }
                                 if reenterQuery {
                                     reenterQuery = false
-                                    nestedUpdate = window!!.PlatformInput.UpdateDrag(target)
-                                    nestedQueryDrop = window!!.PlatformInput.DropDrag()
+                                    nestedUpdate = PlatformInput.For(window!!).UpdateDrag(target)
+                                    nestedQueryDrop = PlatformInput.For(window!!).DropDrag()
                                 }
                                 return if reject {
                                     DragEffect.None
@@ -347,8 +348,8 @@ ef`, controller.Document.GetText())
                                 }
                                 if e.Kind == DragEventKind.Drop && reenterDrop {
                                     reenterDrop = false
-                                    nestedDrop = window!!.PlatformInput.DropDrag()
-                                    nestedCancel = window!!.PlatformInput.CancelDrag()
+                                    nestedDrop = PlatformInput.For(window!!).DropDrag()
+                                    nestedCancel = PlatformInput.For(window!!).CancelDrag()
                                 }
                             }
                         )
@@ -360,7 +361,7 @@ ef`, controller.Document.GetText())
         try {
             window.UpdateTree()
             Assert.True(source.Focus())
-            let input = window.PlatformInput
+            let input = PlatformInput.For(window)
             input.KeyPress(Key.G, default(KeyModifiers))
             input.KeyRelease(Key.G)
             input.KeyPress(Key.T, default(KeyModifiers))

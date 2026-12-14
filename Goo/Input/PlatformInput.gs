@@ -2,19 +2,135 @@ package Goo.Embedding
 
 import Goo
 import System
+import System.Collections.Generic
 import System.Diagnostics
 
+/// Captures FocusId, effective UTF-16 Text, SelectionStart, SelectionEnd, CompositionStart,
+/// CompositionEnd, IsPassword, IsMultiline, IsReadOnly, logical CaretArea, and optional InputOptions for one editor.
+/// Password text is available only to the trusted host, which must apply platform privacy rules.
+public struct FocusedEditorSnapshot : IEquatable[FocusedEditorSnapshot] {
+  private var text string?
+  /// Gets or initializes the focused editor identity.
+  public prop FocusId int64 { get; init; }
+  /// Gets or initializes the effective UTF-16 text.
+  public prop Text string { get -> text ?? ""; init -> text = value }
+  /// Gets or initializes the UTF-16 selection start.
+  public prop SelectionStart int32 { get; init; }
+  /// Gets or initializes the UTF-16 selection end.
+  public prop SelectionEnd int32 { get; init; }
+  /// Gets or initializes the UTF-16 composition start.
+  public prop CompositionStart int32 { get; init; }
+  /// Gets or initializes the UTF-16 composition end.
+  public prop CompositionEnd int32 { get; init; }
+  /// Gets or initializes whether the editor masks input as a password.
+  public prop IsPassword bool { get; init; }
+  /// Gets or initializes whether the editor accepts multiple lines.
+  public prop IsMultiline bool { get; init; }
+  /// Gets or initializes whether the editor is read-only.
+  public prop IsReadOnly bool { get; init; }
+  /// Gets or initializes the logical caret area.
+  public prop CaretArea ElementRect { get; init; }
+  /// Gets or initializes optional platform text input options.
+  public prop InputOptions TextInputOptions? { get; init; }
+
+  /// Initializes a focused editor snapshot.
+  public init(focusId int64, text string, selectionStart int32, selectionEnd int32,
+    compositionStart int32, compositionEnd int32, isPassword bool, isMultiline bool,
+    isReadOnly bool, caretArea ElementRect, inputOptions TextInputOptions? = nil) {
+    FocusId = focusId
+    this.text = text
+    SelectionStart = selectionStart
+    SelectionEnd = selectionEnd
+    CompositionStart = compositionStart
+    CompositionEnd = compositionEnd
+    IsPassword = isPassword
+    IsMultiline = isMultiline
+    IsReadOnly = isReadOnly
+    CaretArea = caretArea
+    InputOptions = inputOptions
+  }
+
+  /// Reports whether this snapshot equals another.
+  public func Equals(other FocusedEditorSnapshot) bool ->
+    FocusId == other.FocusId && String.Equals(Text, other.Text, StringComparison.Ordinal)
+      && SelectionStart == other.SelectionStart && SelectionEnd == other.SelectionEnd
+      && CompositionStart == other.CompositionStart && CompositionEnd == other.CompositionEnd
+      && IsPassword == other.IsPassword && IsMultiline == other.IsMultiline
+      && IsReadOnly == other.IsReadOnly && CaretArea == other.CaretArea
+      && EqualityComparer[TextInputOptions?].Default.Equals(InputOptions, other.InputOptions)
+
+  /// Reports whether this snapshot equals another object.
+  public override func Equals(obj object?) bool -> if obj is FocusedEditorSnapshot other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 {
+    let hash = HashCode()
+    hash.Add(FocusId)
+    hash.Add(Text, StringComparer.Ordinal)
+    hash.Add(SelectionStart)
+    hash.Add(SelectionEnd)
+    hash.Add(CompositionStart)
+    hash.Add(CompositionEnd)
+    hash.Add(IsPassword)
+    hash.Add(IsMultiline)
+    hash.Add(IsReadOnly)
+    hash.Add(CaretArea)
+    hash.Add(InputOptions)
+    return hash.ToHashCode()
+  }
+}
+
+/// Reports whether two focused editor snapshots are equal.
+public func (left FocusedEditorSnapshot) operator == (right FocusedEditorSnapshot) bool -> left.Equals(right)
+
+/// Reports whether two focused editor snapshots differ.
+public func (left FocusedEditorSnapshot) operator != (right FocusedEditorSnapshot) bool -> !left.Equals(right)
+
 /// Routes platform events and composition through the window's existing input system.
-/// Call on the window owner thread. Use Window.Post to dispatch from another thread.
-public class PlatformInput {
+/// Call on the window owner thread. Use Application.Post to dispatch from another thread.
+public sealed class PlatformInput {
   private let owner Window
   private let input InputCoordinator
   private let resolver Resolver
+  private var published FocusedEditorSnapshot?
+  private var publishedSelection TextSelection?
+  private var editorChanged Action[FocusedEditorSnapshot?]?
 
   internal init(owner Window, input InputCoordinator, resolver Resolver) {
     this.owner = owner
     this.input = input
     this.resolver = resolver
+  }
+
+  shared {
+    /// Returns the owner-thread host input bridge for the specified window.
+    /// @param window The target Goo window.
+    /// @returns The window's host input bridge.
+    public func For(window Window) PlatformInput {
+      if window == nil { throw ArgumentNullException("window") }
+      return window.PlatformInputHost
+    }
+  }
+
+  /// Gets a current immutable editor snapshot, or nil when no text editor has focus.
+  /// Password text is available only to the trusted host, which must apply platform privacy rules.
+  public prop Editor FocusedEditorSnapshot? {
+    get {
+      requireThread()
+      return owner.TrackWindowValue(&owner.trackedEditor, input.EditorSnapshot())
+    }
+  }
+
+  /// Reports settled focus, text, selection, composition, and caret-area changes.
+  public event EditorChanged Action[FocusedEditorSnapshot?] {
+    add {
+      requireThread()
+      editorChanged = Delegate.Combine(editorChanged, value) as Action[FocusedEditorSnapshot?]?
+    }
+    remove {
+      requireThread()
+      editorChanged = Delegate.Remove(editorChanged, value) as Action[FocusedEditorSnapshot?]?
+    }
   }
 
   /// Moves a platform pointer in native logical window coordinates.
@@ -208,7 +324,24 @@ public class PlatformInput {
     finally { finish() }
   }
 
-  internal func Refresh() { owner.Focus.Refresh() }
+  internal func Refresh() {
+    if input.IsDispatching { return }
+    let current = input.EditorSnapshot()
+    let selection = input.EditorSelection()
+    owner.SyncWindowFocus(current, selection)
+    var selectionChanged = (publishedSelection == nil) != (selection == nil)
+    if let prior = publishedSelection, let next = selection {
+      selectionChanged = prior.Anchor.Offset != next.Anchor.Offset || prior.Active.Offset != next.Active.Offset
+        || prior.Anchor.Affinity != next.Anchor.Affinity || prior.Active.Affinity != next.Active.Affinity
+    }
+    if published == nil && current == nil { return }
+    if let prior = published, let next = current {
+      if prior.Equals(next) && !selectionChanged && prior.InputOptions == next.InputOptions { return }
+    }
+    published = current
+    publishedSelection = selection
+    editorChanged?.Invoke(current)
+  }
 
   internal func StepAt(dt float64, nowTicks int64) -> input.Step(owner.Tree, resolver, dt, nowTicks)
 

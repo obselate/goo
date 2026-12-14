@@ -1,6 +1,7 @@
 package Goo.CoreBehaviorTests
 
 import Goo
+import Goo.Embedding
 import Goo.RichText
 import System
 import System.Collections.Generic
@@ -88,12 +89,12 @@ class ContentContractTests {
             Assert.True(handle.Focus())
             for key in[]Key{Key.Escape, Key.Z, Key.Enter, Key.Delete} {
                 let modifiers = key == Key.Z ? KeyModifiers.Primary : KeyModifiers.None
-                window.PlatformInput.KeyPress(key, modifiers)
-                window.PlatformInput.KeyRelease(key, modifiers)
+                PlatformInput.For(window).KeyPress(key, modifiers)
+                PlatformInput.For(window).KeyRelease(key, modifiers)
             }
             Assert.Equal(4, bindings)
-            window.PlatformInput.KeyPress(Key.Backspace, KeyModifiers.None)
-            window.PlatformInput.KeyRelease(Key.Backspace, KeyModifiers.None)
+            PlatformInput.For(window).KeyPress(Key.Backspace, KeyModifiers.None)
+            PlatformInput.For(window).KeyRelease(Key.Backspace, KeyModifiers.None)
             Assert.Equal(5, callbacks)
         } finally {
             window.Close()
@@ -118,7 +119,7 @@ class ContentContractTests {
             window.UpdateTree()
             Assert.True(first.Focus())
             Assert.True(
-                window.Focus.SetSelection(
+                window.Input.SetSelection(
                     TextSelection{
                         Anchor: TextPosition(0, TextAffinity.Downstream),
                         Active: TextPosition(5, TextAffinity.Downstream)
@@ -146,7 +147,7 @@ class ContentContractTests {
             window.UpdateTree()
             Assert.True(handle.Focus())
             Assert.True(
-                window.Focus.SetSelection(
+                window.Input.SetSelection(
                     TextSelection{
                         Anchor: TextPosition(0, TextAffinity.Downstream),
                         Active: TextPosition(5, TextAffinity.Downstream)
@@ -156,15 +157,15 @@ class ContentContractTests {
             content += "!"
             cell.RequestRebuild()
             window.UpdateTree()
-            Assert.Equal(5, window.Focus.Selection?.Active.Offset)
+            Assert.Equal(5, window.Input.Selection?.Active.Offset)
             for replacement in[]string{"other text!", "other"} {
                 content = replacement
                 cell.RequestRebuild()
                 window.UpdateTree()
-                Assert.Equal(0, window.Focus.Selection?.Anchor.Offset)
-                Assert.Equal(0, window.Focus.Selection?.Active.Offset)
+                Assert.Equal(0, window.Input.Selection?.Anchor.Offset)
+                Assert.Equal(0, window.Input.Selection?.Active.Offset)
                 Assert.True(
-                    window.Focus.SetSelection(
+                    window.Input.SetSelection(
                         TextSelection{
                             Anchor: TextPosition(0, TextAffinity.Downstream),
                             Active: TextPosition(3, TextAffinity.Downstream)
@@ -388,7 +389,7 @@ class ContentContractTests {
             let b1Box = bullet1.BorderBox
             let codeBox = code.BorderBox
             let c11Box = c11.BorderBox
-            let input = window.PlatformInput
+            let input = PlatformInput.For(window)
             let none = KeyModifiers.None
             let shift = KeyModifiers.Shift
 
@@ -422,9 +423,9 @@ class ContentContractTests {
             )
 
             let expectedAll = "Heading text\nFirst bullet\nSecond bullet\nColA\tColB\nVal1\tVal2\nlet x = 1"
-            Assert.Equal(expectedAll, window.Focus.SelectedText)
-            Assert.Null(window.Focus.Editor)
-            Assert.NotNull(window.Focus.Selection)
+            Assert.Equal(expectedAll, window.Input.SelectedText)
+            Assert.Null(PlatformInput.For(window).Editor)
+            Assert.NotNull(window.Input.Selection)
             input.KeyPress(Key.C, KeyModifiers.Primary)
             input.KeyRelease(Key.C, KeyModifiers.Primary)
             Assert.Equal(expectedAll, host.Text)
@@ -457,7 +458,7 @@ class ContentContractTests {
                 none,
                 0.0F
             )
-            Assert.Equal("First bullet\nSecond bullet\nColA\tColB\nVal1\tVal2", window.Focus.SelectedText)
+            Assert.Equal("First bullet\nSecond bullet\nColA\tColB\nVal1\tVal2", window.Input.SelectedText)
 
             // Drag starting in the bullet marker column (left of First bullet) down to end of Second bullet.
             let b2Box = bullet2.BorderBox
@@ -488,7 +489,7 @@ class ContentContractTests {
                 none,
                 0.0F
             )
-            Assert.Equal("First bullet\nSecond bullet", window.Focus.SelectedText)
+            Assert.Equal("First bullet\nSecond bullet", window.Input.SelectedText)
 
             // Shift+Click from start of ColA to end of Val2 extends across the table.
             let c00Box = c00.BorderBox
@@ -537,16 +538,16 @@ class ContentContractTests {
                 shift,
                 0.0F
             )
-            Assert.Equal("ColA\tColB\nVal1\tVal2", window.Focus.SelectedText)
+            Assert.Equal("ColA\tColB\nVal1\tVal2", window.Input.SelectedText)
 
             // Primary+A selects all selectable text in scope.
             input.KeyPress(Key.A, KeyModifiers.Primary)
             input.KeyRelease(Key.A, KeyModifiers.Primary)
-            Assert.Equal(expectedAll, window.Focus.SelectedText)
+            Assert.Equal(expectedAll, window.Input.SelectedText)
 
             // Focusing a non-selectable control clears every selected node.
             Assert.True(button.Focus())
-            Assert.Equal("", window.Focus.SelectedText)
+            Assert.Equal("", window.Input.SelectedText)
             for h in[]ElementHandle{heading, bullet1, bullet2, c00, c01, c10, c11, code} {
                 let n = h.AttachedNode() ?? throw InvalidOperationException("Text is not attached")
                 Assert.Equal(0, n.Anchor)
@@ -578,27 +579,27 @@ class ContentContractTests {
         }
         try {
             window.UpdateTree()
-            Assert.Equal("", window.Focus.SelectedText)
+            Assert.Equal("", window.Input.SelectedText)
 
             Assert.True(entry.Focus())
-            Assert.True(window.Focus.SetSelection(0, 5))
-            Assert.Equal("hello", window.Focus.SelectedText)
+            Assert.True(window.Input.SetSelection(0, 5))
+            Assert.Equal("hello", window.Input.SelectedText)
 
             Assert.True(password.Focus())
-            Assert.True(window.Focus.SetSelection(0, 6))
-            Assert.Equal("", window.Focus.SelectedText)
+            Assert.True(window.Input.SetSelection(0, 6))
+            Assert.Equal("", window.Input.SelectedText)
 
             Assert.True(editor.Focus())
-            Assert.True(window.Focus.SetSelection(0, 6))
-            Assert.Equal("editor", window.Focus.SelectedText)
+            Assert.True(window.Input.SetSelection(0, 6))
+            Assert.Equal("editor", window.Input.SelectedText)
 
             Assert.True(text.Focus())
-            Assert.True(window.Focus.SetSelection(6, 16))
-            Assert.Equal("selectable", window.Focus.SelectedText)
-            Assert.Null(window.Focus.Editor)
+            Assert.True(window.Input.SetSelection(6, 16))
+            Assert.Equal("selectable", window.Input.SelectedText)
+            Assert.Null(PlatformInput.For(window).Editor)
 
-            window.Focus.Clear()
-            Assert.Equal("", window.Focus.SelectedText)
+            window.Input.ClearFocus()
+            Assert.Equal("", window.Input.SelectedText)
         } finally {
             window.Close()
         }
@@ -643,7 +644,7 @@ class ContentContractTests {
         }
         try {
             window.UpdateTree()
-            let input = window.PlatformInput
+            let input = PlatformInput.For(window)
             let none = KeyModifiers.None
 
             // Dragging inside the paragraph directly below the clipped scrollable code block
@@ -676,7 +677,7 @@ class ContentContractTests {
                 none,
                 0.0F
             )
-            Assert.Equal("Paragraph below code", window.Focus.SelectedText)
+            Assert.Equal("Paragraph below code", window.Input.SelectedText)
 
             // Drag-selecting text inside a clickable container suppresses OnClick on release.
             let reasonBox = reasonText.BorderBox
@@ -714,7 +715,7 @@ class ContentContractTests {
                 none,
                 0.0F
             )
-            Assert.Equal("Reasoning body text", window.Focus.SelectedText)
+            Assert.Equal("Reasoning body text", window.Input.SelectedText)
             Assert.Equal(0, reasonClicks)
 
             // A plain click without dragging still fires OnClick.

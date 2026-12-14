@@ -1,6 +1,7 @@
 package GooAndroidSmoke
 
 import Goo
+import Goo.Embedding
 import System
 import System.Runtime.InteropServices
 import System.Threading
@@ -56,12 +57,8 @@ public class AndroidExternalImageSmoke {
         /// Imports a synthetic AHardwareBuffer on Android when the device supports it and verifies sampled readback.
         public async func VerifyAsync(window Window) Task {
             if !OperatingSystem.IsAndroid() { return }
-            let opened = window.CreateGpuSurfaceSession()
-            if opened.Status == GpuSurfaceStatus.Unsupported { return }
-            if opened.Status != GpuSurfaceStatus.Success {
-                throw InvalidOperationException("Android CreateGpuSurfaceSession failed: " + opened.Status.ToString())
-            }
-            using let session = opened.Session!!
+            guard let opened = GpuSurfaceSession.Open(window) else { return }
+            using let session = opened
             var desc = AndroidHardwareBufferSmokeDesc{
                 width: 8u,
                 height: 4u,
@@ -74,12 +71,8 @@ public class AndroidExternalImageSmoke {
                 throw InvalidOperationException("AHardwareBuffer_allocate failed")
             }
             try {
-                let imported = session.ImportAndroidHardwareBuffer(buffer)
-                if imported.Status == GpuSurfaceStatus.Unsupported { return }
-                if imported.Status != GpuSurfaceStatus.Success {
-                    throw InvalidOperationException("ImportAndroidHardwareBuffer failed: " + imported.Detail)
-                }
-                using let texture = imported.Texture!!
+                guard let imported = session.ImportAndroidHardwareBuffer(buffer) else { return }
+                using let texture = imported
                 var locked nint
                 if LockBuffer(buffer, 3uL << 4, -1, nint(0), out locked) != 0 || locked == nint(0) {
                     throw InvalidOperationException("AHardwareBuffer_lock failed")
@@ -109,21 +102,21 @@ public class AndroidExternalImageSmoke {
                     GpuSurfaceSync{
                         Kind: GpuSurfaceSyncKind.AlreadyComplete,
                         ImageLayout: 1,
-                        QueueFamily: 0xFFFFFFFDu,
+                        QueueFamily: -3,
                     },
                     (result GpuSurfaceFrameRelease) -> {
-                        if result.Status == GpuSurfaceFrameStatus.Released { released++ }
+                        if result.WasSampled { released++ }
                     }
                 )
-                if pub != GpuSurfaceStatus.Success {
-                    throw InvalidOperationException("Android GPU surface publish failed: " + pub.ToString())
+                if !pub {
+                    throw InvalidOperationException("Android GPU surface publish failed")
                 }
                 let deadline = Environment.TickCount64 + 5000L
                 while !session.HasReadyFrame && Environment.TickCount64 < deadline {
                     await NextTickAsync(window, 8.0)
                 }
                 if !session.HasReadyFrame { throw InvalidOperationException("Android GPU surface did not become ready") }
-                guard let createdOffscreen = window.CreateOffscreenSession() else {
+                guard let createdOffscreen = OffscreenRenderSession.Open(window) else {
                     throw InvalidOperationException("Android offscreen session unavailable")
                 }
                 using let offscreen = createdOffscreen

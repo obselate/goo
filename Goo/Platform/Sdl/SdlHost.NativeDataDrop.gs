@@ -40,6 +40,60 @@ internal partial class NativeDropState {
   private var boundData bool
   private var handle GCHandle
   private var mimeOffer NativeMimeOffer?
+  private var pendingConfigDirty bool
+  private var pendingFileEnabled bool
+  private var pendingFormats []string = []string{}
+
+  internal prop HasActiveOffer bool { get -> offer != nil || mimeOffer != nil || CallbackDepth > 0 }
+  internal prop PendingConfigDirty bool { get -> pendingConfigDirty }
+
+  internal func RequestConfiguration(fileEnabled bool, formats []string) bool {
+    if HasActiveOffer {
+      pendingFileEnabled = fileEnabled
+      pendingFormats = formats
+      pendingConfigDirty = true
+      return true
+    }
+    return ApplyConfigurationNow(fileEnabled, formats)
+  }
+
+  private func ApplyConfigurationNow(fileEnabled bool, formats []string) bool {
+    pendingConfigDirty = false
+    if FileEnabled == fileEnabled && sameStringArray(Formats, formats) { return true }
+    let previousFile = FileEnabled
+    let previousFormats = Formats
+    FileEnabled = fileEnabled
+    Formats = formats
+    if !fileEnabled && formats.Length == 0 {
+      Unbind()
+      return true
+    }
+    if !ConfigureDataDrop() {
+      FileEnabled = previousFile
+      Formats = previousFormats
+      return false
+    }
+    return true
+  }
+
+  internal func FlushPendingConfiguration() {
+    if !pendingConfigDirty || offer != nil || mimeOffer != nil { return }
+    if CallbackDepth > 0 {
+      native?.TransferPost?.Invoke(() -> FlushPendingConfiguration())
+      return
+    }
+    let nextFile = pendingFileEnabled
+    let nextFormats = pendingFormats
+    let _ = ApplyConfigurationNow(nextFile, nextFormats)
+  }
+
+  private func sameStringArray(left []string, right []string) bool {
+    if left.Length != right.Length { return false }
+    for i in 0 ... left.Length {
+      if !String.Equals(left[i], right[i], StringComparison.Ordinal) { return false }
+    }
+    return true
+  }
 
   shared {
     @ThreadStatic
@@ -123,6 +177,7 @@ internal partial class NativeDropState {
     if let active = mimeOffer { active.Cancellation.Cancel()
       active.Cancellation.Dispose() }
     mimeOffer = nil
+    FlushPendingConfiguration()
   }
 
   internal func SetTransferResult(status DataTransferStatus, error string = "") {
@@ -192,7 +247,8 @@ internal partial class NativeDropState {
       active.Y = y / scale
       active.Modifiers = host.NativeDropModifiers()
       SetTransferResult(DataTransferStatus.Success)
-      let data = if generic { DragData(NativeDataDrop(active.Formats, emptyData, true), active.Allowed) } else { preview }
+      let offered IReadOnlyList[string] = Array.AsReadOnly[string](active.Formats)
+      let data = DragData(emptyData, active.Allowed){ NativeData = emptyData, OfferedFormats = offered }
       router.Begin(data, active.X, active.Y, active.Modifiers)
     }
     guard let active = mimeOffer else { return DragEffect.None }
@@ -299,11 +355,12 @@ internal partial class NativeDropState {
     let accepted Action[DragEffect] = (selected DragEffect) -> { native?.FinishDataDrop(active.Token, selected) }
     try {
       if status == DataTransferStatus.Success {
-        if active.Generic { effect = router.Complete(DragData(NativeDataDrop(active.Formats, data, false), active.Allowed), active.X, active.Y, active.Modifiers, accepted) }
-        else {
-          let paths = [data.Uris.Count]string
-          for i in 0 ... paths.Length { paths[i] = data.Uris[i].LocalPath }
-          if paths.Length > 0 { effect = router.Complete(DragData(NativeFileDrop(paths, false), DragEffect.Copy), active.X, active.Y, active.Modifiers, accepted) }
+        if active.Generic || data.Uris.Count > 0 {
+          let offered IReadOnlyList[string] = Array.AsReadOnly[string](active.Formats)
+          let payload = DragData(data, if active.Generic { active.Allowed } else { DragEffect.Copy }){
+            NativeData = data, OfferedFormats = offered
+          }
+          effect = router.Complete(payload, active.X, active.Y, active.Modifiers, accepted)
         }
         if effect == DragEffect.None { outcome = DataTransferStatus.Cancelled }
       }

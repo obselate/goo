@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 import System.Threading.Tasks
 import Xunit
@@ -81,13 +82,13 @@ public class ContextFixtures {
             if !ChangeWindowValues(
                 window,
                 () -> {
-                    window.Focus.SetSelection(1, 3)
+                    window.Input.SetSelection(1, 3)
                 },
                 []int32{9, 10}
             ) {
                 return false
             }
-            if !ChangeWindowValues(window, () -> window.Focus.Clear(), []int32{8, 9, 10}) {
+            if !ChangeWindowValues(window, () -> window.Input.ClearFocus(), []int32{8, 9, 10}) {
                 return false
             }
             return true
@@ -562,7 +563,7 @@ public class ContextFixtures {
             let cell = ContextVirtualRoot(key, other, portal)
             cell.State.StateOnlyRead = portal
             let window = Window{Root: cell, Size: LayoutSize(100, 60),}
-            window.SmoothScrolling = false
+            window.Input.SmoothScrolling = false
             key.Set(window, 10)
             other.Set(window, 50)
             try {
@@ -1069,10 +1070,10 @@ internal class WindowReadFixtureCell : Cell {
             case 4: Host.NativeHeight.ToString()
             case 5: Host.UiScale.ToString()
             case 6: Host.Preferences.ToString()
-            case 7: Host.Modifiers.ToString()
-            case 8: Host.Focus.EditsText.ToString()
-            case 9: Host.Focus.Editor?.ToString() ?? "none"
-            case 10: Host.Focus.Selection?.ToString() ?? "none"
+            case 7: Host.Input.Modifiers.ToString()
+            case 8: Host.Input.EditsText.ToString()
+            case 9: PlatformInput.For(Host).Editor?.ToString() ?? "none"
+            case 10: Host.Input.Selection?.ToString() ?? "none"
             default: Host.PixelScale.ToString()
         }
         return Text{Content: value ?? "", Height: 20}

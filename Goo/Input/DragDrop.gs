@@ -2,6 +2,7 @@ package Goo
 
 import Goo.Embedding
 import System
+import System.Collections.Generic
 
 /// Selects the effects allowed or accepted by a drag operation.
 @Flags
@@ -17,26 +18,25 @@ public enum DragEventKind { Enter; Move; Leave; Drop }
 /// Identifies how a drag operation ended.
 public enum DragEndKind { Dropped; Canceled }
 
-/// Holds the consumer-owned value, allowed effects and optional native representations.
-public class DragData {
+/// Holds the consumer-owned value, allowed effects, optional native representations, and offered OS formats.
+public sealed class DragData {
   private let value object
   private let allowedEffects DragEffect
-  private let nativeFiles NativeFileDrag?
   private var nativeData TransferData?
-  /// Gets the consumer-owned payload.
+  private var offeredFormats IReadOnlyList[string]?
+  /// Gets the consumer-owned payload. For inbound OS drops, this is TransferData (empty during preview).
   public prop Value object{ get -> value }
   /// Gets the effects that a target may select.
   public prop AllowedEffects DragEffect{ get -> allowedEffects }
-  /// Gets the optional native file representation offered after a pointer leaves the window.
-  public prop NativeFiles NativeFileDrag?{ get -> nativeFiles }
-  /// Gets the owned MIME and URI representations offered to native targets.
-  /// Cannot be combined with NativeFiles.
+  /// Gets the owned MIME and URI representations offered to or received from native targets.
   public prop NativeData TransferData? {
     get -> nativeData
-    init {
-      if value != nil && nativeFiles != nil { throw ArgumentException("Use NativeData or NativeFiles, not both", "value") }
-      nativeData = value
-    }
+    init -> nativeData = value
+  }
+  /// Gets the MIME format names offered by an external OS drag, or empty for in-app drags.
+  public prop OfferedFormats IReadOnlyList[string] {
+    get -> offeredFormats ?? Array.Empty[string]()
+    internal init -> offeredFormats = value
   }
 
   /// Creates drag data for a non-null payload and one or more allowed effects.
@@ -46,21 +46,6 @@ public class DragData {
     if Object.ReferenceEquals(value, nil) { throw ArgumentNullException("value") }
     this.value = value
     this.allowedEffects = requireAllowedDragEffects(allowedEffects)
-    nativeFiles = nil
-  }
-
-  /// Creates drag data with an optional native file representation.
-  /// @param value consumer-owned payload retained for the drag lifetime
-  /// @param allowedEffects effects that a target may select
-  /// @param nativeFiles optional absolute local file paths for a native Copy offer when the pointer leaves the window. NativeTransferCapabilities reports host support.
-  public init(value object, allowedEffects DragEffect, nativeFiles NativeFileDrag?) {
-    if Object.ReferenceEquals(value, nil) { throw ArgumentNullException("value") }
-    this.value = value
-    this.allowedEffects = requireAllowedDragEffects(allowedEffects)
-    if nativeFiles != nil && (this.allowedEffects & DragEffect.Copy) == DragEffect.None {
-      throw ArgumentException("Native file offers require Copy", "allowedEffects")
-    }
-    this.nativeFiles = nativeFiles
   }
 }
 
@@ -102,6 +87,8 @@ public struct DragEvent {
   public prop AllowedEffects DragEffect { get; internal init; }
   /// Gets the effect selected by this target, or None while querying.
   public prop Effect DragEffect { get; internal init; }
+  /// Reports whether this callback is a preview before final native OS drop payload bytes or file URIs are materialized.
+  public prop IsPreview bool { get; internal init; }
 }
 
 /// Describes the terminal source callback for an in-app or native drag.
@@ -110,17 +97,13 @@ public struct DragEndEvent {
   public prop Kind DragEndKind { get; internal init; }
   /// Gets the completed effect, or None when canceled.
   public prop Effect DragEffect { get; internal init; }
-  /// Gets Success for an accepted drop, Cancelled for cancellation, or the native failure.
-  public prop Status DataTransferStatus { get; internal init; }
-  /// Gets the bounded native failure message, or an empty string.
-  public prop Error string { get; internal init; }
   /// Gets whether an accepted Move requires application-owned source cleanup.
   /// Goo never deletes source data or files.
   public prop SourceRemovalRequired bool { get; internal init; }
 }
 
 /// Defines data creation and terminal notification for a drag source.
-public class DragSource {
+public sealed class DragSource {
   private let create((DragStartEvent) -> DragData?)
   private let end Action[DragEndEvent]?
   /// Gets the callback invoked at the pointer threshold or by PlatformInput.BeginDrag.
@@ -138,17 +121,29 @@ public class DragSource {
   }
 }
 
-/// Defines negotiation and lifecycle callbacks for an in-app drop target.
-public class DropTarget {
+/// Defines negotiation, lifecycle callbacks, and optional native OS drop formats for a drop target.
+public sealed class DropTarget {
   private let query((DragEvent) -> DragEffect)
   private let changed Action[DragEvent]?
   private let stopAncestorRouting bool
+  private var acceptFiles bool
+  private var formats IReadOnlyList[string] = Array.Empty[string]()
   /// Gets the callback that selects one allowed effect or rejects the drag.
   public prop Query((DragEvent) -> DragEffect) { get -> query }
   /// Gets the optional enter, move, leave, and drop callback.
   public prop Changed Action[DragEvent]? { get -> changed }
   /// Gets whether this target blocks ancestor fallback when its query rejects a drag.
   public prop StopAncestorRouting bool { get -> stopAncestorRouting }
+  /// Gets or initializes whether this target automatically registers for external OS file drops.
+  public prop AcceptFiles bool {
+    get -> acceptFiles
+    init -> acceptFiles = value
+  }
+  /// Gets or initializes exact external OS MIME formats automatically registered while this target is mounted.
+  public prop Formats IReadOnlyList[string] {
+    get -> formats
+    init -> formats = validateDropFormats(value)
+  }
 
   /// Creates a target descriptor.
   /// @param query callback that selects one allowed effect or None
@@ -170,6 +165,33 @@ public class DropTarget {
     this.query = query
     this.changed = changed
     this.stopAncestorRouting = stopAncestorRouting
+  }
+
+  internal func AcceptsNativeOffer(offeredFormats IReadOnlyList[string]) bool {
+    if !acceptFiles && formats.Count == 0 { return false }
+    for offered in offeredFormats {
+      if acceptFiles && offered == "text/uri-list" { return true }
+      for declared in formats {
+        if declared == offered { return true }
+      }
+    }
+    return false
+  }
+
+  shared {
+    private func validateDropFormats(value IReadOnlyList[string]?) IReadOnlyList[string] {
+      if value == nil || value.Count == 0 { return Array.Empty[string]() }
+      if value.Count > 128 { throw ArgumentOutOfRangeException("value", "DropTarget formats cannot exceed 128 entries") }
+      let copied = [value.Count]string
+      let seen = HashSet[string](StringComparer.Ordinal)
+      for i in 0 ... copied.Length {
+        let format = value[i]
+        TransferRepresentation.ValidateType(format)
+        if !seen.Add(format) { throw ArgumentException("DropTarget MIME formats must be unique", "value") }
+        copied[i] = format
+      }
+      return Array.AsReadOnly[string](copied)
+    }
   }
 }
 

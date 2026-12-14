@@ -8,14 +8,16 @@ import Android.Views.Autofill
 import Android.Views.InputMethods
 import Goo
 import Goo.Android
+import Goo.Embedding
 import JavaString = Java.Lang.String
 import System
 import System.Linq
 
 internal shared class AndroidInputSmoke {
     internal func TryRun(view GooView) bool {
-        let input = view.Window.Focus
-        if !Focus(input, (editor FocusedEditorSnapshot) -> !editor.IsPassword && !editor.IsMultiline) {
+        let input = view.Window.Input
+        let platform = PlatformInput.For(view.Window)
+        if !Focus(input, platform, (editor FocusedEditorSnapshot) -> !editor.IsPassword && !editor.IsMultiline) {
             return false
         }
         using let entryInfo = EditorInfo()
@@ -34,9 +36,9 @@ internal shared class AndroidInputSmoke {
             using let fill = AutofillValue.ForText("filled@example.com")
             view.Autofill(fill)
         }
-        AssertEditor(input, "filled@example.com", 18, 18, -1, -1)
+        AssertEditor(platform, "filled@example.com", 18, 18, -1, -1)
         Log.Info("GooInputSmoke", "PASS edit_metadata autofill_hints autofill_value")
-        SetText(input, entry, "")
+        SetText(platform, entry, "")
         {
             using let key = Android.Views.KeyEvent(
                 0,
@@ -48,35 +50,35 @@ internal shared class AndroidInputSmoke {
             )
             Require(key.UnicodeChar == int32('1'), "Virtual numpad key has no printable character.")
             Require(view.OnKeyDown(key.KeyCode, key), "Unmapped printable key was not handled.")
-            AssertEditor(input, "1", 1, 1, -1, -1)
+            AssertEditor(platform, "1", 1, 1, -1, -1)
         }
-        SetText(input, entry, "abcd")
+        SetText(platform, entry, "abcd")
         Require(entry.SetSelection(1, 2), "Entry selection failed.")
         {
             using let replacement = JavaString("x\ny")
             Require(entry.CommitText(replacement, 1), "Sanitized entry commit failed.")
         }
-        AssertEditor(input, "ax ycd", 4, 4, -1, -1)
-        SetText(input, entry, "abcd")
+        AssertEditor(platform, "ax ycd", 4, 4, -1, -1)
+        SetText(platform, entry, "abcd")
         Require(entry.SetSelection(1, 2), "Entry composing selection failed.")
         {
             using let replacement = JavaString("x\ny")
             Require(entry.SetComposingText(replacement, 1), "Sanitized preedit failed.")
         }
-        AssertEditor(input, "ax ycd", 4, 4, 1, 4)
+        AssertEditor(platform, "ax ycd", 4, 4, 1, 4)
         Require(entry.FinishComposingText(), "Preedit finish failed.")
-        SetText(input, entry, "abcdef")
+        SetText(platform, entry, "abcdef")
         Require(entry.SetSelection(5, 5), "Composing-region cursor setup failed.")
         Require(entry.SetComposingRegion(4, 1), "Reversed composing region failed.")
-        AssertEditor(input, "abcdef", 5, 5, 1, 4)
+        AssertEditor(platform, "abcdef", 5, 5, 1, 4)
         Require(entry.SetComposingRegion(-20, int32.MaxValue), "Clamped composing region failed.")
-        AssertEditor(input, "abcdef", 5, 5, 0, 6)
+        AssertEditor(platform, "abcdef", 5, 5, 0, 6)
         Require(entry.FinishComposingText(), "Region finish failed.")
-        VerifyComposingDeletion(input, entry)
-        SetText(input, entry, "a😀b")
+        VerifyComposingDeletion(platform, entry)
+        SetText(platform, entry, "a😀b")
         Require(entry.SetSelection(3, 3), "Code point selection failed.")
         Require(entry.DeleteSurroundingTextInCodePoints(1, 0), "Code point deletion failed.")
-        AssertEditor(input, "ab", 1, 1, -1, -1)
+        AssertEditor(platform, "ab", 1, 1, -1, -1)
         Require(
             entry.GetTextBeforeCursorFormatted(50, GetTextFlags(0))?.ToString() == "a",
             "Before-cursor context is stale."
@@ -107,8 +109,8 @@ internal shared class AndroidInputSmoke {
         }
         entry.EndBatchEdit()
         entry.EndBatchEdit()
-        AssertEditor(input, "aXYb", 3, 3, -1, -1)
-        Require(Focus(input, (editor FocusedEditorSnapshot) -> editor.IsPassword), "Password editor did not focus.")
+        AssertEditor(platform, "aXYb", 3, 3, -1, -1)
+        Require(Focus(input, platform, (editor FocusedEditorSnapshot) -> editor.IsPassword), "Password editor did not focus.")
         using let passwordInfo = EditorInfo()
         using let password = view.OnCreateInputConnection(passwordInfo) ??
             throw InvalidOperationException("Password input connection is missing.")
@@ -124,7 +126,7 @@ internal shared class AndroidInputSmoke {
             using let stale = JavaString("stale")
             Require(!entry.CommitText(stale, 1), "Stale connection edited a different focused field.")
         }
-        Require(password.SetSelection(0, input.Editor!!.Text.Length), "Password selection failed.")
+        Require(password.SetSelection(0, platform.Editor!!.Text.Length), "Password selection failed.")
         Require(
             password.GetTextBeforeCursorFormatted(100, GetTextFlags(0))?.ToString() == "" &&
                 password
@@ -140,7 +142,7 @@ internal shared class AndroidInputSmoke {
             password.GetCursorCapsMode(CapitalizationMode.Characters) == 0,
             "Password capitalization context was exposed."
         )
-        Require(Focus(input, (editor FocusedEditorSnapshot) -> editor.IsMultiline), "Multiline editor did not focus.")
+        Require(Focus(input, platform, (editor FocusedEditorSnapshot) -> editor.IsMultiline), "Multiline editor did not focus.")
         using let multilineInfo = EditorInfo()
         using let multiline = view.OnCreateInputConnection(multilineInfo) ??
             throw InvalidOperationException("Multiline input connection is missing.")
@@ -148,18 +150,18 @@ internal shared class AndroidInputSmoke {
             (multilineInfo.InputType & InputTypes.TextFlagMultiLine) != 0,
             "Multiline EditorInfo is missing multiline input."
         )
-        VerifyComposingDeletion(input, multiline)
-        SetText(input, multiline, "a\nb")
+        VerifyComposingDeletion(platform, multiline)
+        SetText(platform, multiline, "a\nb")
         Require(multiline.SetSelection(2, 2), "Multiline composing selection failed.")
         {
             using let composition = JavaString("X\nY")
             Require(multiline.SetComposingText(composition, 1), "Multiline preedit failed.")
         }
-        AssertEditor(input, `a
+        AssertEditor(platform, `a
 X
 Yb`, 5, 5, 2, 5)
         Require(multiline.FinishComposingText(), "Multiline preedit finish failed.")
-        AssertEditor(input, `a
+        AssertEditor(platform, `a
 X
 Yb`, 5, 5, -1, -1)
         VerifyIncompleteKeySequence(view)
@@ -167,31 +169,32 @@ Yb`, 5, 5, -1, -1)
     }
 
     private func VerifyIncompleteKeySequence(view GooView) {
-        let input = view.Window.Focus
+        let input = view.Window.Input
+        let platform = PlatformInput.For(view.Window)
         Require(
-            Focus(input, (editor FocusedEditorSnapshot) -> !editor.IsPassword && !editor.IsMultiline),
+            Focus(input, platform, (editor FocusedEditorSnapshot) -> !editor.IsPassword && !editor.IsMultiline),
             "Key-repeat editor did not focus."
         )
         using let info = EditorInfo()
         using let connection = view.OnCreateInputConnection(info) ??
             throw InvalidOperationException("Key-repeat input connection is missing.")
-        SetText(input, connection, "abcdef")
+        SetText(platform, connection, "abcdef")
         let downTime = SystemClock.UptimeMillis()
         SendBackspaceDown(view, downTime, 0)
-        AssertEditor(input, "abcde", 5, 5, -1, -1)
+        AssertEditor(platform, "abcde", 5, 5, -1, -1)
         Require(
             view.PostDelayed(
                 () -> {
-                    AssertEditor(input, "abcde", 5, 5, -1, -1)
+                    AssertEditor(platform, "abcde", 5, 5, -1, -1)
                     SendBackspaceDown(view, downTime, 1)
-                    AssertEditor(input, "abcd", 4, 4, -1, -1)
+                    AssertEditor(platform, "abcd", 4, 4, -1, -1)
                     SendBackspaceDown(view, downTime, 2)
-                    AssertEditor(input, "abc", 3, 3, -1, -1)
+                    AssertEditor(platform, "abc", 3, 3, -1, -1)
                     Require(
                         view.PostDelayed(
                             () -> {
-                                AssertEditor(input, "abc", 3, 3, -1, -1)
-                                input.Clear()
+                                AssertEditor(platform, "abc", 3, 3, -1, -1)
+                                input.ClearFocus()
                                 Log.Info(
                                     "GooInputSmoke",
                                     "PASS physical_printable sanitized_cursor region_bounds composition_deletion code_points context batches password stale_focus multiline incomplete_key_sequence native_key_repeat"
@@ -219,43 +222,43 @@ Yb`, 5, 5, -1, -1)
         Require(view.OnKeyDown(key.KeyCode, key), "Backspace down was not handled.")
     }
 
-    private func VerifyComposingDeletion(input WindowFocus, connection IInputConnection) {
-        SetText(input, connection, "abcdef")
+    private func VerifyComposingDeletion(platform PlatformInput, connection IInputConnection) {
+        SetText(platform, connection, "abcdef")
         Require(connection.SetSelection(2, 4), "Composition deletion selection failed.")
         {
             using let composition = JavaString("XY")
             Require(connection.SetComposingText(composition, 1), "Composition deletion preedit failed.")
         }
         Require(connection.DeleteSurroundingText(0, 0), "No-op surrounding deletion failed.")
-        AssertEditor(input, "abXYef", 4, 4, 2, 4)
+        AssertEditor(platform, "abXYef", 4, 4, 2, 4)
         Require(connection.DeleteSurroundingText(1, 1), "Surrounding deletion failed.")
-        AssertEditor(input, "aXYf", 3, 3, 1, 3)
+        AssertEditor(platform, "aXYf", 3, 3, 1, 3)
         Require(connection.FinishComposingText(), "Deleted preedit finish failed.")
-        AssertEditor(input, "aXYf", 3, 3, -1, -1)
-        SetText(input, connection, "a😀bc😀d")
+        AssertEditor(platform, "aXYf", 3, 3, -1, -1)
+        SetText(platform, connection, "a😀bc😀d")
         Require(connection.SetSelection(3, 5), "Code point composition selection failed.")
         {
             using let composition = JavaString("XY")
             Require(connection.SetComposingText(composition, 1), "Code point preedit failed.")
         }
         Require(connection.DeleteSurroundingTextInCodePoints(1, 1), "Code point composing deletion failed.")
-        AssertEditor(input, "aXYd", 3, 3, 1, 3)
+        AssertEditor(platform, "aXYd", 3, 3, 1, 3)
         Require(connection.FinishComposingText(), "Code point preedit finish failed.")
     }
 
-    private func SetText(input WindowFocus, connection IInputConnection, text string) {
+    private func SetText(platform PlatformInput, connection IInputConnection, text string) {
         Require(connection.FinishComposingText(), "Reset preedit failed.")
-        Require(connection.SetSelection(0, input.Editor!!.Text.Length), "Reset selection failed.")
+        Require(connection.SetSelection(0, platform.Editor!!.Text.Length), "Reset selection failed.")
         using let value = JavaString(text)
         Require(connection.CommitText(value, 1), "Reset text failed.")
     }
 
-    private func Focus(input WindowFocus, accepts(FocusedEditorSnapshot) -> bool) bool {
+    private func Focus(input WindowInput, platform PlatformInput, accepts(FocusedEditorSnapshot) -> bool) bool {
         for var attempt = 0; attempt < 10; attempt++ {
-            if input.Editor is {} editor && accepts(editor) {
+            if platform.Editor is {} editor && accepts(editor) {
                 return true
             }
-            if !input.Move(true) {
+            if !input.MoveFocus(true) {
                 return false
             }
         }
@@ -263,14 +266,14 @@ Yb`, 5, 5, -1, -1)
     }
 
     private func AssertEditor(
-        input WindowFocus,
+        platform PlatformInput,
         text string,
         start int32,
         end int32,
         composingStart int32,
         composingEnd int32
     ) {
-        let editor = input.Editor ?? throw InvalidOperationException("Editor focus was lost.")
+        let editor = platform.Editor ?? throw InvalidOperationException("Editor focus was lost.")
         Require(
             editor.Text == text &&
                 editor.SelectionStart == start &&

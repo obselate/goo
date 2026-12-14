@@ -1,29 +1,20 @@
-package Goo
+package Goo.Embedding
 
+import Goo
 import System
 import System.Runtime.InteropServices
 
-/// Reports GPU surface session, import, and publication outcomes.
-public enum GpuSurfaceStatus {
-  /// The operation succeeded.
+/// Reports internal GPU surface session, import, and publication outcomes.
+internal enum GpuSurfaceStatus {
   Success;
-  /// Zero-copy GPU surface import is unsupported on this platform or device.
   Unsupported;
-  /// The texture format, tiling, dimensions, or alpha mode is unsupported.
   UnsupportedFormat;
-  /// The requested synchronization primitive, layout, or queue family is unsupported.
   UnsupportedSynchronization;
-  /// The handle belongs to a different GPU device or driver.
   WrongDevice;
-  /// The texture belongs to a previous device generation.
   StaleGeneration;
-  /// The texture slot or frame ring is currently busy.
   Busy;
-  /// The graphics device was lost.
   DeviceLost;
-  /// The window or session is closed.
   Closed;
-  /// The native import or synchronization call failed.
   Failed;
 }
 
@@ -65,32 +56,35 @@ public enum GpuSurfaceAlphaMode {
   Opaque;
 }
 
-/// Identifies how GpuSurface filters frame pixels when a frame is scaled.
-public enum GpuSurfaceSampling {
-  /// Blends the four nearest frame pixels.
-  Linear;
-  /// Uses the nearest frame pixel. Keeps hard pixel edges.
-  Nearest;
-}
-
-/// Reports the terminal outcome of a published GPU frame lease.
-public enum GpuSurfaceFrameStatus {
-  /// The frame was sampled and released after GPU completion.
+/// Reports the internal terminal outcome of a published GPU frame lease.
+internal enum GpuSurfaceFrameStatus {
   Released;
-  /// A newer pending frame replaced this frame before sampling.
   Dropped;
-  /// The graphics device was lost before completion.
   DeviceLost;
-  /// The session or window closed before sampling.
   Closed;
 }
 
 /// Describes one explicit memory plane for DMA-BUF texture import.
 public struct GpuTexturePlane : IEquatable[GpuTexturePlane] {
+  private var offset int64
+  private var rowPitch int64
+
   /// Gets the byte offset of this plane.
-  public prop Offset uint64 { get; init; }
+  public prop Offset int64 {
+    get -> offset
+    init {
+      if value < 0L { throw ArgumentOutOfRangeException("Offset") }
+      offset = value
+    }
+  }
   /// Gets the row stride in bytes.
-  public prop RowPitch uint64 { get; init; }
+  public prop RowPitch int64 {
+    get -> rowPitch
+    init {
+      if value < 0L { throw ArgumentOutOfRangeException("RowPitch") }
+      rowPitch = value
+    }
+  }
 
   /// Reports whether this plane equals another.
   public func Equals(other GpuTexturePlane) bool -> Offset == other.Offset && RowPitch == other.RowPitch
@@ -109,7 +103,11 @@ public func (left GpuTexturePlane) operator == (right GpuTexturePlane) bool -> l
 public func (left GpuTexturePlane) operator != (right GpuTexturePlane) bool -> !left.Equals(right)
 
 /// Describes a borrowed exportable 2D Vulkan allocation. Goo duplicates Memory before import.
-public class GpuVulkanTextureDescription {
+public sealed class GpuVulkanTextureDescription {
+  private var allocationSize int64
+  private var memoryOffset int64
+  private var memoryTypeIndex int32
+
   /// Creates allocation metadata. Set required image and allocation fields before import.
   public init() { }
 
@@ -133,20 +131,38 @@ public class GpuVulkanTextureDescription {
   /// Gets the numeric VkImageTiling.
   public prop Tiling int32 { get; init; }
   /// Gets the exported allocation size in bytes.
-  public prop AllocationSize uint64 { get; init; }
+  public prop AllocationSize int64 {
+    get -> allocationSize
+    init {
+      if value < 0L { throw ArgumentOutOfRangeException("AllocationSize") }
+      allocationSize = value
+    }
+  }
   /// Gets the image binding offset in bytes.
-  public prop MemoryOffset uint64 { get; init; }
+  public prop MemoryOffset int64 {
+    get -> memoryOffset
+    init {
+      if value < 0L { throw ArgumentOutOfRangeException("MemoryOffset") }
+      memoryOffset = value
+    }
+  }
   /// Gets the producer allocation memory type index.
-  public prop MemoryTypeIndex uint32 { get; init; }
+  public prop MemoryTypeIndex int32 {
+    get -> memoryTypeIndex
+    init {
+      if value < 0 { throw ArgumentOutOfRangeException("MemoryTypeIndex") }
+      memoryTypeIndex = value
+    }
+  }
   /// Gets the matching numeric VkImageCreateFlags: 0,
   /// or VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT for an SRGB image that is not a DMA-BUF.
-  public prop ImageCreateFlags uint32 { get; init; }
+  public prop ImageCreateFlags int32 { get; init; }
   /// Gets the exact numeric VkImageUsageFlags, including sampled usage.
-  public prop ImageUsage uint32 { get; init; }
+  public prop ImageUsage int32 { get; init; }
   /// Gets whether the producer used a dedicated image allocation.
   public prop DedicatedAllocation bool { get; init; }
   /// Gets the explicit DRM format modifier for DMA-BUF import.
-  public prop DrmModifier uint64 { get; init; }
+  public prop DrmModifier int64 { get; init; }
   /// Gets the explicit DRM plane layouts.
   public prop Planes ReadOnlyMemory[GpuTexturePlane] { get; init; }
 }
@@ -194,11 +210,11 @@ public struct GpuSurfaceSync : IEquatable[GpuSurfaceSync] {
   /// Gets whether the payload is a timeline semaphore.
   public prop Timeline bool { get; init; }
   /// Gets the required timeline value.
-  public prop Value uint64 { get; init; }
+  public prop Value int64 { get; init; }
   /// Gets the producer's released numeric VkImageLayout.
   public prop ImageLayout int32 { get; init; }
   /// Gets the released external or foreign queue family index.
-  public prop QueueFamily uint32 { get; init; }
+  public prop QueueFamily int32 { get; init; }
 
   /// Reports whether this sync metadata equals another.
   public func Equals(other GpuSurfaceSync) bool ->
@@ -214,9 +230,9 @@ public struct GpuSurfaceSync : IEquatable[GpuSurfaceSync] {
   shared {
     /// Creates synchronization metadata for a frame whose producer GPU work is already complete.
     /// @param imageLayout The producer's released numeric VkImageLayout (for example GENERAL or SHADER_READ_ONLY_OPTIMAL).
-    /// @param queueFamily The released external or foreign queue family index. Default VK_QUEUE_FAMILY_EXTERNAL.
+    /// @param queueFamily The released external or foreign queue family index. Default -2 (VK_QUEUE_FAMILY_EXTERNAL).
     /// @returns Ready synchronization metadata.
-    public func AlreadyComplete(imageLayout int32, queueFamily uint32 = 0xFFFFFFFEu) GpuSurfaceSync ->
+    public func AlreadyComplete(imageLayout int32, queueFamily int32 = -2) GpuSurfaceSync ->
       GpuSurfaceSync{
         Kind: GpuSurfaceSyncKind.AlreadyComplete,
         ImageLayout: imageLayout,
@@ -233,14 +249,15 @@ public func (left GpuSurfaceSync) operator != (right GpuSurfaceSync) bool -> !le
 
 /// Reports the end of a published GPU frame lease. Wait the returned dependency before reuse.
 public struct GpuSurfaceFrameRelease : IEquatable[GpuSurfaceFrameRelease] {
-  /// Gets the terminal frame status.
-  public prop Status GpuSurfaceFrameStatus { get; }
+  internal prop Status GpuSurfaceFrameStatus { get; }
+  /// Reports whether the frame was sampled by Goo before release.
+  public prop WasSampled bool { get -> Status == GpuSurfaceFrameStatus.Released }
   /// Gets an owned completion or unused acquire handle. Dispose the handle after use.
   public prop ReleaseSync SafeHandle? { get; }
   /// Gets the synchronization value for the returned handle, when present.
-  public prop Value uint64 { get; }
+  public prop Value int64 { get; }
 
-  internal init(status GpuSurfaceFrameStatus, releaseSync SafeHandle? = nil, value uint64 = 0uL) {
+  internal init(status GpuSurfaceFrameStatus, releaseSync SafeHandle? = nil, value int64 = 0L) {
     Status = status
     ReleaseSync = releaseSync
     Value = value
@@ -263,14 +280,11 @@ public func (left GpuSurfaceFrameRelease) operator == (right GpuSurfaceFrameRele
 /// Reports whether two GPU surface frame releases differ.
 public func (left GpuSurfaceFrameRelease) operator != (right GpuSurfaceFrameRelease) bool -> !left.Equals(right)
 
-/// Reports a zero-copy GPU texture import outcome.
-public data struct GpuSurfaceImportResult {
-  /// Gets the import status.
-  public prop Status GpuSurfaceStatus { get; }
-  /// Gets the caller-owned imported texture on Success, otherwise nil.
-  public prop Texture GpuSurfaceTexture? { get; }
-  /// Gets a bounded failure explanation.
-  public prop Detail string { get; }
+/// Reports a zero-copy GPU texture import outcome internally.
+internal data struct GpuSurfaceImportResult {
+  internal prop Status GpuSurfaceStatus { get; }
+  internal prop Texture GpuSurfaceTexture? { get; }
+  internal prop Detail string { get; }
 
   internal init(status GpuSurfaceStatus, texture GpuSurfaceTexture? = nil, detail string = "") {
     Status = status
@@ -281,14 +295,15 @@ public data struct GpuSurfaceImportResult {
 
 /// Reports whether a session can import one texture format through one memory handle kind.
 public struct GpuSurfaceFormatSupport : IEquatable[GpuSurfaceFormatSupport] {
-  /// Gets Success when the driver can import the format, otherwise an explicit status.
-  public prop Status GpuSurfaceStatus { get; }
+  internal prop Status GpuSurfaceStatus { get; }
+  /// Reports whether the driver can import the requested format and handle kind.
+  public prop IsSupported bool { get -> Status == GpuSurfaceStatus.Success }
   /// Gets the DRM format modifiers that DmaBuf imports accept. Empty for other handle kinds.
-  public prop DrmModifiers ReadOnlyMemory[uint64] { get; }
+  public prop DrmModifiers ReadOnlyMemory[int64] { get; }
 
-  internal init(status GpuSurfaceStatus, drmModifiers []uint64) {
+  internal init(status GpuSurfaceStatus, drmModifiers []int64) {
     Status = status
-    DrmModifiers = ReadOnlyMemory[uint64](drmModifiers)
+    DrmModifiers = ReadOnlyMemory[int64](drmModifiers)
   }
 
   /// Reports whether this format support equals another.
@@ -308,14 +323,11 @@ public func (left GpuSurfaceFormatSupport) operator == (right GpuSurfaceFormatSu
 /// Reports whether two GPU format support values differ.
 public func (left GpuSurfaceFormatSupport) operator != (right GpuSurfaceFormatSupport) bool -> !left.Equals(right)
 
-/// Reports creating a GpuSurfaceSession on a Window.
-public data struct GpuSurfaceSessionResult {
-  /// Gets the session creation status.
-  public prop Status GpuSurfaceStatus { get; }
-  /// Gets the caller-owned session on Success, otherwise nil.
-  public prop Session GpuSurfaceSession? { get; }
-  /// Gets a bounded failure explanation.
-  public prop Detail string { get; }
+/// Reports creating a GpuSurfaceSession on a Window internally.
+internal data struct GpuSurfaceSessionResult {
+  internal prop Status GpuSurfaceStatus { get; }
+  internal prop Session GpuSurfaceSession? { get; }
+  internal prop Detail string { get; }
 
   internal init(status GpuSurfaceStatus, session GpuSurfaceSession? = nil, detail string = "") {
     Status = status

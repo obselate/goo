@@ -404,7 +404,7 @@ public class GestureFixtures {
             try {
                 TouchDown(window, 1, 30.0F, 100.0F)
                 TouchMove(window, 1, 30.0F, 70.0F)
-                window.PlatformInput.PointerCancel(1, PointerDevice.Touch)
+                PlatformInput.For(window).PointerCancel(1, PointerDevice.Touch)
                 TouchUp(window, 1, 30.0F, 70.0F)
                 Assert.Equal(
                     []GesturePhase{GesturePhase.Started, GesturePhase.Canceled},
@@ -430,7 +430,7 @@ public class GestureFixtures {
             let window = MountTouch(surface)
             try {
                 TouchDown(window, 1, 30.0F, 50.0F)
-                window.PlatformInput.StepAt(1.0, Stopwatch.GetTimestamp() + Stopwatch.Frequency)
+                PlatformInput.For(window).StepAt(1.0, Stopwatch.GetTimestamp() + Stopwatch.Frequency)
                 TouchMove(window, 1, 70.0F, 90.0F)
                 TouchUp(window, 1, 70.0F, 90.0F)
                 Assert.Equal(
@@ -468,7 +468,7 @@ public class GestureFixtures {
                 Assert.Equal(0, clicks)
                 TouchDown(window, 12, 30.0F, 50.0F)
                 TouchUp(window, 12, 30.0F, 50.0F)
-                window.PlatformInput.StepAt(1.0, Stopwatch.GetTimestamp() + Stopwatch.Frequency)
+                PlatformInput.For(window).StepAt(1.0, Stopwatch.GetTimestamp() + Stopwatch.Frequency)
                 Assert.Equal(1, taps)
                 Assert.Equal(1, clicks)
             } finally {
@@ -483,7 +483,7 @@ public class GestureFixtures {
         return window
     }
 
-    private func TouchDown(window Window, id int64, x float64, y float64) -> window.PlatformInput.PointerPress(
+    private func TouchDown(window Window, id int64, x float64, y float64) -> PlatformInput.For(window).PointerPress(
         id,
         PointerDevice.Touch,
         x,
@@ -493,7 +493,7 @@ public class GestureFixtures {
         1.0F
     )
 
-    private func TouchMove(window Window, id int64, x float64, y float64) -> window.PlatformInput.PointerMove(
+    private func TouchMove(window Window, id int64, x float64, y float64) -> PlatformInput.For(window).PointerMove(
         id,
         PointerDevice.Touch,
         x,
@@ -502,7 +502,7 @@ public class GestureFixtures {
         1.0F
     )
 
-    private func TouchUp(window Window, id int64, x float64, y float64) -> window.PlatformInput.PointerRelease(
+    private func TouchUp(window Window, id int64, x float64, y float64) -> PlatformInput.For(window).PointerRelease(
         id,
         PointerDevice.Touch,
         x,

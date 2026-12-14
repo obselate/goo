@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 import System.Runtime.InteropServices
 
@@ -274,10 +275,10 @@ internal unsafe sealed partial class VulkanExternalProducer : IDisposable {
         DeviceUuid: session.DeviceUuid, DriverUuid: session.DriverUuid,
         Width: 8, Height: 4, Format: if format != 0 { format } else if srgb { VkConstants.VK_FORMAT_R8G8B8A8_SRGB }
             else { VkConstants.VK_FORMAT_R8G8B8A8_UNORM },
-        Tiling: if dma { 1000158000 } else { VkConstants.VK_IMAGE_TILING_OPTIMAL }, AllocationSize: allocationSize,
-        MemoryTypeIndex: memoryType, ImageCreateFlags: if srgb && !dma { 8u } else { 0u }, DedicatedAllocation: true,
-        ImageUsage: uint32(VkConstants.VK_IMAGE_USAGE_SAMPLED_BIT) | uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_DST_BIT),
-        DrmModifier: 0uL, Planes: DescribePlanes(),
+        Tiling: if dma { 1000158000 } else { VkConstants.VK_IMAGE_TILING_OPTIMAL }, AllocationSize: int64(allocationSize),
+        MemoryTypeIndex: int32(memoryType), ImageCreateFlags: if srgb && !dma { 8 } else { 0 }, DedicatedAllocation: true,
+        ImageUsage: int32(VkConstants.VK_IMAGE_USAGE_SAMPLED_BIT) | int32(VkConstants.VK_IMAGE_USAGE_TRANSFER_DST_BIT),
+        DrmModifier: 0L, Planes: DescribePlanes(),
     }
 
     internal prop OriginalHandleOpen bool { get -> handle?.IsClosed == false }
@@ -336,8 +337,8 @@ internal unsafe sealed partial class VulkanExternalProducer : IDisposable {
     internal func Ready() GpuSurfaceSync -> GpuSurfaceSync{
         Kind: if syncFd { GpuSurfaceSyncKind.SyncFd } else if semaphoreHandle != nil {
             GpuSurfaceSyncKind.OpaqueFdSemaphore } else { GpuSurfaceSyncKind.AlreadyComplete },
-        Handle: semaphoreHandle, Timeline: !syncFd && semaphoreHandle != nil, Value: if syncFd { 0uL } else { 1uL },
-        ImageLayout: VkConstants.VK_IMAGE_LAYOUT_GENERAL, QueueFamily: 0xFFFFFFFEu,
+        Handle: semaphoreHandle, Timeline: !syncFd && semaphoreHandle != nil, Value: if syncFd { 0L } else { 1L },
+        ImageLayout: VkConstants.VK_IMAGE_LAYOUT_GENERAL, QueueFamily: -2,
     }
 
     private func Submit() {

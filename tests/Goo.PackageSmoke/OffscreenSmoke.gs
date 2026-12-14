@@ -102,7 +102,7 @@ internal shared class OffscreenSmoke {
     private func RunAutomaticSessionSmoke() {
         let owner = Window{Root: OffscreenPage(), Size: LayoutSize(96, 96), InitiallyVisible: false, Title: "Offscreen automatic service"}.Open()
         let software = owner.RenderingDevice.Name == "Goo software rasterizer"
-        using let session = owner.CreateOffscreenSession()!!
+        using let session = OffscreenRenderSession.Open(owner)!!
         let options = OffscreenRenderOptions{ Size: LayoutSize(240.0, 180.0), PixelWidth: 480, PixelHeight: 360, Background: Color.White, MaxBytes: 134217728L }
         let pending = session.RenderAsync(OffscreenPage(), options, CancellationToken.None)
         var completed = false
@@ -155,7 +155,7 @@ internal shared class OffscreenSmoke {
                 let ownerWidth = owner.NativeWidth
                 let ownerHeight = owner.NativeHeight
                 let options = OffscreenRenderOptions{ Size: LayoutSize(240.0, 180.0), PixelWidth: 480, PixelHeight: 360, Background: Color.White, MaxBytes: 134217728L }
-                guard let createdSession = owner.CreateOffscreenSession() else {
+                guard let createdSession = OffscreenRenderSession.Open(owner) else {
                     throw InvalidOperationException("session creation failed")
                 }
                 using let session = createdSession
@@ -172,7 +172,7 @@ internal shared class OffscreenSmoke {
                 Require(rejected, "a logical viewport outside the layout integer range was accepted")
                 for render in []Func[Task[WindowCapture?]]{
                     () -> session.RenderAsync(owner.Root!!, options, CancellationToken.None),
-                    () -> owner.RenderOffscreenAsync(owner.Root!!, options, CancellationToken.None)
+                    () -> OffscreenRenderSession.RenderAsync(owner, owner.Root!!, options, CancellationToken.None)
                 } {
                     rejected = false
                     try {
@@ -230,7 +230,7 @@ internal shared class OffscreenSmoke {
                     )
                 )
                 Require(limited == nil, "page allocation limit was not enforced")
-                let closing = owner.CreateOffscreenSession()!!
+                let closing = OffscreenRenderSession.Open(owner)!!
                 let cancelled = closing.RenderAsync(OffscreenPage(), options, CancellationToken.None)
                 closing.Dispose()
                 Require(
@@ -241,7 +241,7 @@ internal shared class OffscreenSmoke {
                     "offscreen: independent page, owner-thread service, shared runtime lease, reusable pixels, allocation limit, safe cancellation"
                 )
                 owner.OnClosing = () -> {
-                    root.Session = owner.CreateOffscreenSession()!!
+                    root.Session = OffscreenRenderSession.Open(owner)!!
                     root.Pending = root.Session!!.RenderAsync(OffscreenPage(), options, CancellationToken.None)
                     Require(root.Pending!!.IsCompleted == software, "close regression requires a pending Vulkan page")
                     return true

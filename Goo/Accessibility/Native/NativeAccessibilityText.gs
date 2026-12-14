@@ -23,7 +23,7 @@ internal class NativeAccessibilityTextRun {
   internal var Dirty bool = true
 }
 
-public partial class NativeAccessibilityAdapter {
+internal partial class NativeAccessibilityAdapter {
   private func UpdateText(node AccessibilityNode, retained NativeAccessibilityNodeCache, source Node?) bool {
     let editable = node.SelectionStart != nil || node.TextSnapshot != nil
     let textual = editable || node.Role == AccessibilityRole.Text

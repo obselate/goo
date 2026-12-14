@@ -54,6 +54,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
   private var nextTouchPointerId int64 = Int64.MinValue
   private let occlusionSupported bool
   private var hasWaylandSurface bool
+  private var safeAreaInsets Edges = Edges(0)
 
   internal init(title string, width int32, height int32, x int32, y int32,
     positionSet bool, state WindowState, decorated bool, resizable bool,
@@ -188,6 +189,8 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     }
   }
   public prop OutsideResizeBorder bool{ get; private set }
+  internal prop SafeAreaInsets Edges { get -> safeAreaInsets; private set -> safeAreaInsets = value }
+  internal event SafeAreaChanged Action
 
   shared {
     internal func BuildWindowFlags(transparent bool) SDLWindowFlags {
@@ -735,6 +738,27 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     RefreshLogical()
     RefreshFramebuffer()
     RefreshTitlebarControls()
+    RefreshSafeArea()
+  }
+
+  internal func RefreshSafeArea() {
+    var next = Edges(0)
+    if !window.IsNull && LogicalWidth > 0 && LogicalHeight > 0 {
+      var rect = SDLRect{}
+      var ok = false
+      try { ok = SDL.GetWindowSafeArea(window, ref rect) }
+      catch (_ EntryPointNotFoundException) { ok = false }
+      if ok {
+        let top = Math.Max(0, rect.Y)
+        let left = Math.Max(0, rect.X)
+        let right = Math.Max(0, LogicalWidth - (rect.X + rect.W))
+        let bottom = Math.Max(0, LogicalHeight - (rect.Y + rect.H))
+        next = Edges(Length.Px(float64(top)), Length.Px(float64(right)), Length.Px(float64(bottom)), Length.Px(float64(left)))
+      }
+    }
+    if SafeAreaInsets == next { return }
+    SafeAreaInsets = next
+    SafeAreaChanged?.Invoke()
   }
 
   public func RefreshMetricsIfChanged() {

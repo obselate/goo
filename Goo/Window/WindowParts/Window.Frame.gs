@@ -210,6 +210,7 @@ public partial class Window {
     guard let cell = Root else {
       Portals.Sync(nil, portalRoot)
       input.AfterTreeUpdated(nil, resolver, true)
+      SyncNativeDropTargets()
       family?.NativeDrop?.Validate()
       stopImageCompletions()
       if let semantics = accessibility {
@@ -414,6 +415,9 @@ public partial class Window {
         || layoutChanged{
           let inputTreeProfile = profiling ? profiler.Start() : FrameProfilePoint{}
           input.AfterTreeUpdated(n, resolver, true)
+          if hasEffect(effects, ReconcileEffects.Structure) || hasEffect(effects, ReconcileEffects.Input) {
+            SyncNativeDropTargets()
+          }
           if profiling {
             profiler.Record(FrameProfileStage.InputTree, inputTreeProfile)
           }
@@ -458,6 +462,9 @@ public partial class Window {
               accessibilityLayout = true
               let inputTreeProfile = profiling ? profiler.Start() : FrameProfilePoint{}
               input.AfterTreeUpdated(n, resolver, true)
+              if hasEffect(virtualEffects, ReconcileEffects.Structure) || hasEffect(virtualEffects, ReconcileEffects.Input) {
+                SyncNativeDropTargets()
+              }
               if profiling { profiler.Record(FrameProfileStage.InputTree, inputTreeProfile) }
               effects = combineEffects(effects, resolver.FlushEffects())
               if layout.NeedsLayout(n, portalRoot, viewW, viewH) {

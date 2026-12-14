@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 import System.Diagnostics
 import System.Text
@@ -218,7 +219,7 @@ public class ScrollbarFixtures {
         try {
             window.UpdateTree()
             let row = NodeMount(window.Tree!!.Children[0])
-            window.PlatformInput.PointerMove(1, PointerDevice.Mouse, 10, 5, KeyModifiers{}, 0)
+            PlatformInput.For(window).PointerMove(1, PointerDevice.Mouse, 10, 5, KeyModifiers{}, 0)
             window.UpdateTree()
             let before = parent.Builds
             if parent.Enters != 1 || parent.Leaves != 0 || !parent.Handle.JumpTo(0, 40) {
@@ -340,7 +341,7 @@ public class ScrollbarFixtures {
             return false
         }
 
-        window.SmoothScrolling = false
+        window.Input.SmoothScrolling = false
         window.UpdateTree(0.016)
         if root.ScrollY != root.ScrollTargetY {
             return false
@@ -354,7 +355,7 @@ public class ScrollbarFixtures {
         }
 
         ScrollState.To(root, 0.0F, 0.0F, true)
-        window.SmoothScrolling = true
+        window.Input.SmoothScrolling = true
         window.InputForTest.QueuePointerWheel(50.0F, 50.0F, 0.0F, -1.0F)
         window.DrainQueuedInputForTest()
         window.UpdateTree(0.016)
@@ -652,14 +653,14 @@ public class ScrollbarFixtures {
             first.UpdateTree()
             other.UpdateTree()
             let root = first.Tree!!
-            first.PlatformInput.PointerMove(1L, PointerDevice.Mouse, 10.0F, 10.0F, KeyModifiers{}, 0.0F)
+            PlatformInput.For(first).PointerMove(1L, PointerDevice.Mouse, 10.0F, 10.0F, KeyModifiers{}, 0.0F)
             otherRoot.RequestRebuild()
             other.UpdateTree()
             first.UpdateTree()
             if !root.Hovered || root.ScrollbarY?.Thickness != 10.0 {
                 return false
             }
-            first.PlatformInput.PointerMove(1L, PointerDevice.Mouse, -10.0F, -10.0F, KeyModifiers{}, 0.0F)
+            PlatformInput.For(first).PointerMove(1L, PointerDevice.Mouse, -10.0F, -10.0F, KeyModifiers{}, 0.0F)
             first.UpdateTree()
             return !root.Hovered && root.ScrollbarY == nil
         } finally {
@@ -683,17 +684,17 @@ public class ScrollbarFixtures {
             if ScrollActivityStates.TryGet(root)?.Vertical.Hovered == true {
                 return false
             }
-            window.PlatformInput.PointerMove(1L, PointerDevice.Mouse, 96.0F, 90.0F, KeyModifiers{}, 0.0F)
+            PlatformInput.For(window).PointerMove(1L, PointerDevice.Mouse, 96.0F, 90.0F, KeyModifiers{}, 0.0F)
             window.UpdateTree()
             if ScrollActivityStates.TryGet(root)?.Vertical.Hovered != true {
                 return false
             }
-            window.PlatformInput.PointerMove(1L, PointerDevice.Mouse, 96.0F, 10.0F, KeyModifiers{}, 0.0F)
+            PlatformInput.For(window).PointerMove(1L, PointerDevice.Mouse, 96.0F, 10.0F, KeyModifiers{}, 0.0F)
             window.UpdateTree()
             if ScrollActivityStates.TryGet(root)?.Vertical.Hovered != true {
                 return false
             }
-            window.PlatformInput.PointerMove(1L, PointerDevice.Mouse, 40.0F, 10.0F, KeyModifiers{}, 0.0F)
+            PlatformInput.For(window).PointerMove(1L, PointerDevice.Mouse, 40.0F, 10.0F, KeyModifiers{}, 0.0F)
             window.UpdateTree()
             return ScrollActivityStates.TryGet(root)?.Vertical.Hovered != true
         } finally {

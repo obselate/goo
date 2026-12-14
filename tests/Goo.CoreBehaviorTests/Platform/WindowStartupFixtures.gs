@@ -1278,7 +1278,7 @@ internal class WindowDragCloseCell : Cell {
             e -> {
                 EndCount++
                 EndedMounted = Handle.IsMounted && !Lifetime.IsCancellationRequested
-                EndedCancelled = e.Kind == DragEndKind.Canceled && e.Status == DataTransferStatus.Cancelled
+                EndedCancelled = e.Kind == DragEndKind.Canceled
             }
         )
     }

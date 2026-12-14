@@ -236,10 +236,10 @@ public partial class Window {
       syncMenuBarOnOpen()
       attachPresentationNotifications(target)
       family?.NativeDrop?.Bind(native)
-      if accessibility == nil && embeddedHost == nil && NativeAccessibilityAdapter.IsAvailable {
+      if accessibility?.Adapter == nil && embeddedHost == nil && NativeAccessibilityAdapter.IsAvailable {
         let adapter = NativeAccessibilityAdapter()
         adapter.SetOwner(this)
-        let manager = AccessibilityManager(this)
+        let manager = accessibility ?? AccessibilityManager(this)
         manager.SetAdapter(adapter)
         accessibility = manager
       }
@@ -247,6 +247,7 @@ public partial class Window {
       registerOwnership()
       applyPreferences(native.Preferences)
       measureInitialContent()
+      SyncNativeDropTargets()
       if initiallyVisible {
         if !Show() {
           throw InvalidOperationException("Native window show failed")
@@ -294,10 +295,19 @@ public partial class Window {
     configureOwnership(native)
     native.SetFrameTheme(resolvedFrameTheme())
     native.SetContentUnderTitlebar(contentUnderTitlebar)
-    native.TitlebarControlsChanged += RebuildAllCells
+    native.TitlebarControlsChanged += () -> {
+      trackedTitlebarControlsRect?.Sync(native.TitlebarControlsRect)
+      requestRender()
+    }
+    native.SafeAreaChanged += () -> {
+      trackedSafeAreaInsets?.Sync(currentSafeAreaInsets())
+      requestRender()
+    }
   }
 
   internal func ExposeSoftwareWindowForTest() { (host as SdlHost?)?.QueuePresentationExpose() }
+
+  internal func SetTitlebarControlsRectForTest(rect ElementRect?) { (host as SdlHost?)?.SetTitlebarControlsRectForTest(rect) }
 
   internal prop SoftwareFrameDamageForTest DamageResult {
     get -> (windowTarget as SoftwareWindowTarget?)?.LastFrameDamageResult ?? DamageResult.Unchanged

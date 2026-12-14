@@ -56,7 +56,7 @@ internal partial class DevToolsSession {
     try {
       owner.UpdateTree(0.0)
       let modifiers = inputModifiers(payload)
-      let input = owner.PlatformInput
+      let input = owner.PlatformInputHost
       if eventName == "reset" {
         owner.ResetInputForDiagnostics()
         inputUsed = false

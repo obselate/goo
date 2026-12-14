@@ -31,8 +31,9 @@ public partial class Window {
     }
     let px = float32(x)
     let py = float32(y)
+    let controlsRect = (host as SdlHost?)?.TitlebarControlsRect
     if fullSizeContent {
-      if let controls = TitlebarControlsRect {
+      if let controls = controlsRect {
         if px >= controls.X && px < controls.X + controls.Width && py < controls.Height {
           return WindowHitResult.Normal
         }
@@ -94,7 +95,7 @@ public partial class Window {
     if info.HasContent {
       return WindowHitResult.Normal
     }
-    let titlebarHeight = TitlebarControlsRect?.Height ?? 0.0
+    let titlebarHeight = controlsRect?.Height ?? 0.0
     return info.DragsWindow || (fullSizeContent && py < titlebarHeight)
       ? WindowHitResult.Draggable : WindowHitResult.Normal
   }

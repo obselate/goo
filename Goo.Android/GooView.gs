@@ -54,6 +54,15 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
     private var pendingEditor FocusedEditorSnapshot?
     private var editorPending bool
     private var wakePosted int32
+    private var safeInsetTop int32
+    private var safeInsetRight int32
+    private var safeInsetBottom int32
+    private var safeInsetLeft int32
+    private var imeInsetTop int32
+    private var imeInsetRight int32
+    private var imeInsetBottom int32
+    private var imeInsetLeft int32
+    private var hasWindowInsets bool
 
     init(context Context, window Goo.Window) : base(context) {
         ArgumentNullException.ThrowIfNull(window, paramName: "window")
@@ -101,7 +110,7 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             false,
             preferenceObserver
         )
-        window.Focus.EditorChanged += OnEditorChanged
+        Input.EditorChanged += OnEditorChanged
     }
 
     /// Gets the Goo window hosted by this Android surface view.
@@ -131,8 +140,38 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
     }
 
     internal prop Density float32 -> SystemMath.Max(Resources?.DisplayMetrics?.Density ?? 1f, 0.1f)
-    internal prop Input PlatformInput -> Window.PlatformInput
+    internal prop Input PlatformInput -> host.Input
     internal prop NativeContextMenu NativeContextMenu?
+
+    internal func ApplyWindowInsets(safe Android.Graphics.Insets, ime Android.Graphics.Insets) {
+        safeInsetTop = SystemMath.Max(0, safe.Top)
+        safeInsetRight = SystemMath.Max(0, safe.Right)
+        safeInsetBottom = SystemMath.Max(0, safe.Bottom)
+        safeInsetLeft = SystemMath.Max(0, safe.Left)
+        imeInsetTop = SystemMath.Max(0, ime.Top)
+        imeInsetRight = SystemMath.Max(0, ime.Right)
+        imeInsetBottom = SystemMath.Max(0, ime.Bottom)
+        imeInsetLeft = SystemMath.Max(0, ime.Left)
+        hasWindowInsets = true
+        PushWindowInsets()
+    }
+
+    private func PushWindowInsets() {
+        if disposed || !hasWindowInsets { return }
+        let density = float64(Density)
+        host.UpdateSafeAreaInsets(Edges(
+            Length.Px(float64(safeInsetTop) / density),
+            Length.Px(float64(safeInsetRight) / density),
+            Length.Px(float64(safeInsetBottom) / density),
+            Length.Px(float64(safeInsetLeft) / density)
+        ))
+        host.UpdateKeyboardInsets(Edges(
+            Length.Px(float64(imeInsetTop) / density),
+            Length.Px(float64(imeInsetRight) / density),
+            Length.Px(float64(imeInsetBottom) / density),
+            Length.Px(float64(imeInsetLeft) / density)
+        ))
+    }
 
     internal func PostPopupClose(close() -> void) -> handler.Post(close)
     override prop AccessibilityNodeProvider AccessibilityNodeProvider? -> accessibility
@@ -152,6 +191,7 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
     protected override func OnConfigurationChanged(newConfig Configuration?) {
         base.OnConfigurationChanged(newConfig)
         RefreshPreferences()
+        PushWindowInsets()
         accessibility.ConfigurationChanged()
     }
 
@@ -452,7 +492,7 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         }
         if e.ActionMasked == MotionEventActions.Up {
             PerformClick()
-            if Window.Focus.Editor is {IsReadOnly: false} {
+            if Input.Editor is {IsReadOnly: false} {
                 inputMethod.ShowSoftInput(this, ShowFlags.Implicit)
             }
         }
@@ -530,13 +570,13 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         return true
     }
 
-    override func OnCheckIsTextEditor() bool -> Window.Focus.Editor is {IsReadOnly: false}
+    override func OnCheckIsTextEditor() bool -> Input.Editor is {IsReadOnly: false}
 
     override func OnCreateInputConnection(outAttrs EditorInfo?) IInputConnection? {
         if disposed || outAttrs == nil {
             return nil
         }
-        guard let editor = Window.Focus.Editor else {
+        guard let editor = Input.Editor else {
             return nil
         }
         if editor.IsReadOnly {
@@ -620,7 +660,7 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             int32((float32((y + height)) * Density))
         )
         RequestRectangleOnScreen(area)
-        let editor FocusedEditorSnapshot? = Window.Focus.Editor
+        let editor FocusedEditorSnapshot? = Input.Editor
         if editor == nil {
             return false
         }
@@ -742,7 +782,7 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         }
     }
 
-    override prop AutofillType AutofillType -> if Window.Focus.Editor is {IsReadOnly: false} {
+    override prop AutofillType AutofillType -> if Input.Editor is {IsReadOnly: false} {
         AutofillType.Text
     } else {
         AutofillType.None
@@ -750,7 +790,7 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
 
     override prop AutofillValue AutofillValue? {
         get {
-            return if let editor = Window.Focus.Editor {
+            return if let editor = Input.Editor {
                 AutofillValue.ForText(editor.Text)
             } else {
                 default(AutofillValue?)
@@ -759,10 +799,10 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
     }
 
     override func Autofill(value AutofillValue?) {
-        if !(value != nil && value.IsText == true) || Window.Focus.Editor is not{IsReadOnly: false} {
+        if !(value != nil && value.IsText == true) || Input.Editor is not{IsReadOnly: false} {
             return
         }
-        Window.Focus.Execute(TextCommand(TextCommandKind.SelectAll, "", false))
+        Window.Input.Execute(TextCommand(TextCommandKind.SelectAll, "", false))
         Input.CommitText(value.TextValue?.ToString() ?? "")
     }
 
@@ -800,7 +840,7 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             Window.DismissChildPopups(PopupDismissReason.OwnerClosed)
             CancelFrames()
             Clipboard.Dispose()
-            Window.Focus.EditorChanged -= OnEditorChanged
+            Input.EditorChanged -= OnEditorChanged
             Context!!.ContentResolver!!.UnregisterContentObserver(preferenceObserver)
             preferenceObserver.Dispose()
             IDisposable(accessibility).Dispose()

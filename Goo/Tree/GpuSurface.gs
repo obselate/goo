@@ -1,6 +1,15 @@
 package Goo
 
+import Goo.Embedding
 import System
+
+/// Identifies how GpuSurface filters frame pixels when a frame is scaled.
+public enum GpuSurfaceSampling {
+  /// Blends the four nearest frame pixels.
+  Linear;
+  /// Uses the nearest frame pixel. Keeps hard pixel edges.
+  Nearest;
+}
 
 /// Displays zero-copy imported GPU textures published through a GpuSurfaceSession.
 public class GpuSurface : Element {

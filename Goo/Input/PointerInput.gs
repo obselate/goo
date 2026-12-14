@@ -101,6 +101,19 @@ internal partial class PointerInput {
   internal func SetDiagnosticsHook(value((Node?, PointerEventKind, float32, float32, PointerButton) -> bool)?) ->
     diagnosticsHook = value
 
+  internal func CurrentPointerPosition() Point? ->
+    if cursorValid { Point{ X: float64(cursor.X), Y: float64(cursor.Y) } } else { nil }
+
+  internal func CurrentPointerButtons() PointerButtons {
+    var buttons = mouse.HeldButtons
+    if let values = contacts {
+      for i in 0 ... values.Count {
+        buttons = PointerButtons(int32(buttons) | int32(values[i].HeldButtons))
+      }
+    }
+    return buttons
+  }
+
   private func findContact(pointerId int64, device PointerDevice, create bool) PointerContact? {
     if device == PointerDevice.Mouse { return mouse }
     if let values = contacts {

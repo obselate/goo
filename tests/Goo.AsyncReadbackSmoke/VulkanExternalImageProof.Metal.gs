@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 import System.Runtime.InteropServices
 
@@ -17,8 +18,8 @@ internal sealed class VulkanMetalProducer : IDisposable {
     internal prop Surface nint { get -> GetSurface(state) }
     internal prop ReleaseCount int32 { get -> GetReleaseCount(state) }
     internal func Ready() GpuSurfaceSync -> GpuSurfaceSync{
-        Kind: GpuSurfaceSyncKind.MetalSharedEvent, Handle: ready, Timeline: true, Value: 1uL,
-        ImageLayout: VkConstants.VK_IMAGE_LAYOUT_GENERAL, QueueFamily: 0xFFFFFFFEu }
+        Kind: GpuSurfaceSyncKind.MetalSharedEvent, Handle: ready, Timeline: true, Value: 1L,
+        ImageLayout: VkConstants.VK_IMAGE_LAYOUT_GENERAL, QueueFamily: -2 }
     internal func Complete() {
         if CompleteNative(state) != 1 { throw InvalidOperationException("Metal producer command did not complete") }
     }
@@ -74,7 +75,7 @@ internal unsafe partial class VulkanExternalImageProof {
                 window.Open()
                 WindowReadbackTestFixture.ForceRender(window, 0.0)
                 WindowReadbackTestFixture.WaitForPipelinePreparation(window)
-                let opened = window.CreateGpuSurfaceSession()
+                let opened = GpuSurfaceSession.OpenResult(window)
                 Require(opened.Status == GpuSurfaceStatus.Success, "bundled MoltenVK did not expose Metal import: " + opened.Detail)
                 using let session = opened.Session!!
                 let device = session.Runtime.Runtime.Dispatch.MetalDevice
@@ -96,20 +97,20 @@ internal unsafe partial class VulkanExternalImageProof {
             session GpuSurfaceSession, device nint, frame GpuSurfaceFrame) {
             using let producerA = VulkanMetalProducer(device)
             using let producerB = VulkanMetalProducer(device)
-            let importedA = session.ImportMetalTexture(producerA.Texture)
-            let importedB = session.ImportMetalTexture(producerB.Texture)
+            let importedA = session.ImportMetalTextureResult(producerA.Texture)
+            let importedB = session.ImportMetalTextureResult(producerB.Texture)
             Require(importedA.Status == GpuSurfaceStatus.Success && importedB.Status == GpuSurfaceStatus.Success,
                 "Metal texture import failed: " + importedA.Detail + importedB.Detail)
             using let textureA = importedA.Texture!!
             using let textureB = importedB.Texture!!
             var dropped int32 = 0
             var released int32 = 0
-            Require(session.Publish(textureA, frame, producerA.Ready(), (result GpuSurfaceFrameRelease) -> {
+            Require(session.PublishResult(textureA, frame, producerA.Ready(), (result GpuSurfaceFrameRelease) -> {
                 dropped++
                 Require(result.Status == GpuSurfaceFrameStatus.Dropped, "replaced Metal frame was not dropped")
                 producerA.ReleaseFrame()
             }) == GpuSurfaceStatus.Success, "Metal frame A was not published")
-            Require(session.Publish(textureB, frame, producerB.Ready(), (result GpuSurfaceFrameRelease) -> {
+            Require(session.PublishResult(textureB, frame, producerB.Ready(), (result GpuSurfaceFrameRelease) -> {
                 released++
                 Require(result.Status == GpuSurfaceFrameStatus.Released, "sampled Metal frame was not released")
                 producerB.ReleaseFrame()
@@ -141,11 +142,11 @@ internal unsafe partial class VulkanExternalImageProof {
         private func VerifyMetalSurface(window Window, root VulkanExternalProofCell,
             session GpuSurfaceSession, device nint, frame GpuSurfaceFrame) {
             using let producer = VulkanMetalProducer(device)
-            let imported = session.ImportMetalIoSurface(producer.Surface, 0)
+            let imported = session.ImportMetalIoSurfaceResult(producer.Surface, 0)
             Require(imported.Status == GpuSurfaceStatus.Success, "IOSurface import failed: " + imported.Detail)
             using let texture = imported.Texture!!
             var released int32 = 0
-            Require(session.Publish(texture, frame, producer.Ready(), (result GpuSurfaceFrameRelease) -> {
+            Require(session.PublishResult(texture, frame, producer.Ready(), (result GpuSurfaceFrameRelease) -> {
                 released++
                 Require(result.Status == GpuSurfaceFrameStatus.Released, "IOSurface frame was not released")
                 producer.ReleaseFrame()
@@ -167,12 +168,12 @@ internal unsafe partial class VulkanExternalImageProof {
         private func VerifyMetalClose(window Window, session GpuSurfaceSession,
             device nint, frame GpuSurfaceFrame) {
             using let producer = VulkanMetalProducer(device)
-            let imported = session.ImportMetalTexture(producer.Texture)
+            let imported = session.ImportMetalTextureResult(producer.Texture)
             Require(imported.Status == GpuSurfaceStatus.Success, "pending Metal texture import failed")
             using let texture = imported.Texture!!
             var result GpuSurfaceFrameRelease?
             var callbacks int32 = 0
-            Require(session.Publish(texture, frame, producer.Ready(), (value GpuSurfaceFrameRelease) -> {
+            Require(session.PublishResult(texture, frame, producer.Ready(), (value GpuSurfaceFrameRelease) -> {
                 callbacks++
                 result = value
             }) == GpuSurfaceStatus.Success, "pending Metal frame was not published")
@@ -183,10 +184,10 @@ internal unsafe partial class VulkanExternalImageProof {
                 "close did not return the pending Metal frame once")
             let closed = result!!
             using let dependency = closed.ReleaseSync!!
-            Require(MetalObjectHandle.Integer(dependency.DangerousGetHandle(), "signaledValue") < closed.Value,
+            Require(MetalObjectHandle.Integer(dependency.DangerousGetHandle(), "signaledValue") < unchecked(uint64(closed.Value)),
                 "close did not preserve the pending shared event")
             producer.Complete()
-            Require(MetalObjectHandle.Integer(dependency.DangerousGetHandle(), "signaledValue") >= closed.Value,
+            Require(MetalObjectHandle.Integer(dependency.DangerousGetHandle(), "signaledValue") >= unchecked(uint64(closed.Value)),
                 "returned shared event did not complete")
             producer.ReleaseFrame()
             Require(callbacks == 1 && producer.ReleaseCount == 1, "close recycled a Metal frame more than once")

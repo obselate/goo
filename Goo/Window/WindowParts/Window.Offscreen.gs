@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 import System.Collections.Generic
 import System.Diagnostics
@@ -13,11 +14,20 @@ public partial class Window {
   private var offscreenSessions List[OffscreenRenderSession]?
   private var offscreenServiceTicks float64
 
+  internal func OpenGpuSurfaceSessionResult() GpuSurfaceSessionResult {
+    requireUiThread("GpuSurfaceSession.Open")
+    if !IsOpen { return GpuSurfaceSessionResult(GpuSurfaceStatus.Closed) }
+    guard let target = windowTarget as VulkanWindowTarget? else {
+      return GpuSurfaceSessionResult(GpuSurfaceStatus.Unsupported)
+    }
+    return target.OpenGpuSurfaceSession(this)
+  }
+
   /// Creates a renderer lease from an open window, or returns nil before Open, after close, or when unsupported.
   /// The lease does not require the window's presentation surface to remain attached.
   /// Pages complete in the window loop without calling Service while the window is open.
   /// @returns A caller-owned offscreen render session, or nil when unavailable.
-  public func CreateOffscreenSession() OffscreenRenderSession? -> CreateOffscreenSessionResult().Session
+  internal func CreateOffscreenSession() OffscreenRenderSession? -> CreateOffscreenSessionResult().Session
 
   internal func CreateOffscreenSessionResult() OffscreenRenderSessionResult {
     requireUiThread("Window.CreateOffscreenSession")
@@ -100,7 +110,7 @@ public partial class Window {
   /// @param reusable Previous pixels to reuse when the output size matches. Do not access them until completion.
   /// @returns Owned pixels on success, or nil on cancellation, budget limit, device loss, or render failure.
   /// @exception InvalidOperationException when root is attached to a window.
-  public func RenderOffscreenAsync(root Cell, options OffscreenRenderOptions,
+  internal func RenderOffscreenAsync(root Cell, options OffscreenRenderOptions,
     cancellation CancellationToken = default(CancellationToken), reusable WindowCapture? = nil) Task[WindowCapture?] ->
     OffscreenRenderSession.UnwrapCapture(RenderOffscreenResultAsync(root, options, cancellation, reusable))
 

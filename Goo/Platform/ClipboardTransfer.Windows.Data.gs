@@ -339,7 +339,7 @@ internal unsafe partial class ClipboardTransfer {
                     total += bytes.Length
                     items.Add(TransferRepresentation(contentType, bytes))
                 }
-                return ClipboardDataResult(if items.Count == 0 && uris.Count == 0 { ClipboardReadStatus.Empty } else { ClipboardReadStatus.Success }, TransferData(items, uris), intent)
+                return ClipboardDataResult(if items.Count == 0 && uris.Count == 0 { ClipboardReadStatus.Empty } else { ClipboardReadStatus.Success }, TransferData(items, uris){ Intent = intent }, intent)
             } catch (error ClipboardLimitException) { return ClipboardDataResult(ClipboardReadStatus.TooLarge, error: error.Message) }
             catch (error NativePathLimitException) { return ClipboardDataResult(ClipboardReadStatus.TooLarge, error: error.Message) }
             catch (error WindowsTransferException) { return ClipboardDataResult(if error.Status == DataTransferStatus.Unsupported { ClipboardReadStatus.Unsupported } else { ClipboardReadStatus.Failed }, error: error.Message) }

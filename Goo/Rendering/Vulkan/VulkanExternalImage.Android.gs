@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 
 internal unsafe sealed partial class VulkanExternalImage {

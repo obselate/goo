@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 import System.Collections.Generic
 import Xunit
@@ -484,14 +485,14 @@ public class TreeFixtures {
         let window = Window{Root: cell, Size: LayoutSize(200, 100)}
         try {
             window.UpdateTree()
-            window.PlatformInput.PointerMove(0, PointerDevice.Mouse, 10, 30, KeyModifiers.None, 0)
+            PlatformInput.For(window).PointerMove(0, PointerDevice.Mouse, 10, 30, KeyModifiers.None, 0)
             window.UpdateTree()
             let content = window.Tree!!.Children[1]
             if content.Children[0].Content != "1:0" {
                 return false
             }
             SizedFixtureProbe.Mode = 1
-            window.PlatformInput.PointerMove(0, PointerDevice.Mouse, 11, 30, KeyModifiers.None, 0)
+            PlatformInput.For(window).PointerMove(0, PointerDevice.Mouse, 11, 30, KeyModifiers.None, 0)
             window.UpdateTree()
             return content.Children[0].Content == "1:1" && !cell.IsDirty()
         } finally {

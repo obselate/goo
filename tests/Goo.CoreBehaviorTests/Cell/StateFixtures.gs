@@ -260,7 +260,8 @@ public class StateFixtures {
 
     private func check_VirtualRetainedStateContract() bool {
         let cell = StateVirtualFixtureCell()
-        let window = Window{Root: cell, Size: LayoutSize(200, 100), SmoothScrolling: false}
+        let window = Window{Root: cell, Size: LayoutSize(200, 100)}
+        window.Input.SmoothScrolling = false
         try {
             window.UpdateTree()
             window.UpdateTree()

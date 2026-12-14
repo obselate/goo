@@ -331,7 +331,7 @@ internal class KeyboardInput {
     down bool, root Node?, resolver Resolver, text TextInput, pointer PointerInput) KeyboardDispatchResult{
       var result KeyboardDispatchResult
       guard let start = target else { return result }
-      let targetEditsText = WindowFocus.TargetEditsText(focus.FocusedNode())
+      let targetEditsText = WindowInput.TargetEditsText(focus.FocusedNode())
       let startMount = NodeMount(start)
       if !canReceiveInput(start) {
         return result

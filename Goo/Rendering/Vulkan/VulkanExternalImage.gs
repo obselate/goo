@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 import System.Runtime.InteropServices
 
@@ -40,7 +41,7 @@ internal unsafe sealed partial class VulkanExternalImage : IDisposable {
                 else { 0u }
             let expectedTiling = if dma { VkExternalConstants.DrmFormatModifierTiling } else { VkConstants.VK_IMAGE_TILING_OPTIMAL }
             let effectiveTiling = if dma && description.Tiling == 0 { VkExternalConstants.DrmFormatModifierTiling } else { description.Tiling }
-            if effectiveTiling != expectedTiling || description.ImageCreateFlags != expectedFlags {
+            if effectiveTiling != expectedTiling || unchecked(uint32(description.ImageCreateFlags)) != expectedFlags {
                 return GpuSurfaceImportResult(GpuSurfaceStatus.UnsupportedFormat, detail: if expectedFlags != 0u {
                     "sRGB images need optimal tiling and only VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT"
                 } else { "Image tiling or create flags are unsupported" })
@@ -48,14 +49,15 @@ internal unsafe sealed partial class VulkanExternalImage : IDisposable {
             if dma && !SupportsModifier(runtime, viewFormat, description) {
                 return GpuSurfaceImportResult(GpuSurfaceStatus.UnsupportedFormat, detail: "DRM modifier cannot sample this image")
             }
-            let effectiveUsage = if !opaque && description.ImageUsage == 0u {
+            let rawUsage = unchecked(uint32(description.ImageUsage))
+            let effectiveUsage = if !opaque && rawUsage == 0u {
                 uint32(VkConstants.VK_IMAGE_USAGE_SAMPLED_BIT)
-            } else { description.ImageUsage }
+            } else { rawUsage }
             if (effectiveUsage & uint32(VkConstants.VK_IMAGE_USAGE_SAMPLED_BIT)) == 0u {
                 throw ArgumentException("External image usage must include sampled usage", "description")
             }
             if !DriverImports(runtime, handleType, imageFormat, viewFormat, effectiveTiling, effectiveUsage,
-                description.DrmModifier, out var maxExtent, out var dedicatedOnly) {
+                unchecked(uint64(description.DrmModifier)), out var maxExtent, out var dedicatedOnly) {
                 return GpuSurfaceImportResult(GpuSurfaceStatus.Unsupported, detail: "Driver cannot import this external image")
             }
             if uint32(description.Width) > maxExtent.width || uint32(description.Height) > maxExtent.height {
@@ -81,7 +83,7 @@ internal unsafe sealed partial class VulkanExternalImage : IDisposable {
 
         internal func QueryFormat(runtime VulkanSharedLease, kind GpuTextureHandleKind,
             format int32) GpuSurfaceFormatSupport {
-            let accepted = System.Collections.Generic.List[uint64]()
+            let accepted = System.Collections.Generic.List[int64]()
             let handleType = HandleType(runtime, kind)
             let viewFormat = SampledFormat(format)
             let usage = uint32(VkConstants.VK_IMAGE_USAGE_SAMPLED_BIT)
@@ -97,7 +99,7 @@ internal unsafe sealed partial class VulkanExternalImage : IDisposable {
                 for modifier in ReadModifiers(runtime, viewFormat) {
                     if Sampleable(modifier) && DriverImports(runtime, handleType, viewFormat, viewFormat,
                         VkExternalConstants.DrmFormatModifierTiling, usage, modifier.drmFormatModifier,
-                        out var extent, out var dedicated) { accepted.Add(modifier.drmFormatModifier) }
+                        out var extent, out var dedicated) { accepted.Add(unchecked(int64(modifier.drmFormatModifier))) }
                 }
                 if accepted.Count == 0 { status = GpuSurfaceStatus.UnsupportedFormat }
             }
@@ -188,8 +190,9 @@ internal unsafe sealed partial class VulkanExternalImage : IDisposable {
             if description.Planes.Length < 1 || description.Planes.Length > 4 {
                 throw ArgumentException("DMA-BUF requires one to four explicit memory planes", "description")
             }
+            let expectedModifier = unchecked(uint64(description.DrmModifier))
             for modifier in ReadModifiers(runtime, format) {
-                if modifier.drmFormatModifier != description.DrmModifier { continue }
+                if modifier.drmFormatModifier != expectedModifier { continue }
                 if modifier.drmFormatModifierPlaneCount != uint32(description.Planes.Length) {
                     throw ArgumentException("DMA-BUF memory plane count does not match the modifier", "description")
                 }
@@ -215,12 +218,12 @@ internal unsafe sealed partial class VulkanExternalImage : IDisposable {
         if imageFormat != Format { externalInfo.pNext = *void(&formatList) }
         let planes *VkSubresourceLayout = stackalloc[4]VkSubresourceLayout
         var modifierInfo = VkImageDrmFormatModifierExplicitCreateInfoEXT{
-            sType: VkExternalConstants.ImageDrmFormatModifierExplicitCreateInfo, pNext: *void(&externalInfo), drmFormatModifier: description.DrmModifier,
+            sType: VkExternalConstants.ImageDrmFormatModifierExplicitCreateInfo, pNext: *void(&externalInfo), drmFormatModifier: unchecked(uint64(description.DrmModifier)),
             drmFormatModifierPlaneCount: uint32(description.Planes.Length), pPlaneLayouts: planes }
         if handleType == VkExternalConstants.DmaBuf {
             for index in 0 ... description.Planes.Length {
                 let plane = description.Planes.Span[index]
-                planes[index] = VkSubresourceLayout{ offset: plane.Offset, rowPitch: plane.RowPitch }
+                planes[index] = VkSubresourceLayout{ offset: uint64(plane.Offset), rowPitch: uint64(plane.RowPitch) }
             }
         }
         var imageInfo = VkImageCreateInfo{
@@ -244,7 +247,10 @@ internal unsafe sealed partial class VulkanExternalImage : IDisposable {
         let getRequirements = dispatch.vkGetImageMemoryRequirements2
         getRequirements(device, &requirementsInfo, &requirements)
         let needed = requirements.memoryRequirements
-        if description.MemoryOffset % needed.alignment != 0uL {
+        let memoryOffset = uint64(description.MemoryOffset)
+        let allocationSize = uint64(description.AllocationSize)
+        let memoryTypeIndex = uint32(description.MemoryTypeIndex)
+        if memoryOffset % needed.alignment != 0uL {
             throw InvalidOperationException("External allocation metadata does not match the image")
         }
         guard let duplicate = ExternalNativeHandle.Duplicate(description.Memory, OperatingSystem.IsWindows()) else {
@@ -258,9 +264,9 @@ internal unsafe sealed partial class VulkanExternalImage : IDisposable {
             Check(getProperties(device, handleType, int32(handle.DangerousGetHandle()), &properties),
                 "DMA-BUF memory properties failed")
             handleMemoryTypeBits = properties.memoryTypeBits
-            if description.AllocationSize == 0uL {
+            if allocationSize == 0uL {
                 let fdBytes = ExternalNativeHandle.ByteSize(handle)
-                if fdBytes > 0L && uint64(fdBytes) < description.MemoryOffset + needed.size {
+                if fdBytes > 0L && uint64(fdBytes) < memoryOffset + needed.size {
                     throw InvalidOperationException("DMA-BUF allocation is smaller than image memory requirements")
                 }
             }
@@ -275,28 +281,28 @@ internal unsafe sealed partial class VulkanExternalImage : IDisposable {
         if available == 0u {
             throw InvalidOperationException("External allocation metadata does not match the image")
         }
-        let autoResolve = !opaque && description.AllocationSize == 0uL
+        let autoResolve = !opaque && allocationSize == 0uL
         let useDedicated = description.DedicatedAllocation || dedicatedOnly || dedicated.requiresDedicatedAllocation != 0u
-            || (autoResolve && description.MemoryOffset == 0uL)
-        if useDedicated && description.MemoryOffset != 0uL { throw InvalidOperationException("Dedicated imports require a zero memory offset") }
+            || (autoResolve && memoryOffset == 0uL)
+        if useDedicated && memoryOffset != 0uL { throw InvalidOperationException("Dedicated imports require a zero memory offset") }
         var resolvedSize uint64
-        if description.AllocationSize != 0uL {
-            if description.MemoryOffset > description.AllocationSize || needed.size > description.AllocationSize - description.MemoryOffset {
+        if allocationSize != 0uL {
+            if memoryOffset > allocationSize || needed.size > allocationSize - memoryOffset {
                 throw InvalidOperationException("External allocation metadata does not match the image")
             }
-            resolvedSize = description.AllocationSize
+            resolvedSize = allocationSize
         } else {
-            if needed.size > uint64.MaxValue - description.MemoryOffset {
+            if needed.size > uint64.MaxValue - memoryOffset {
                 throw InvalidOperationException("External allocation metadata does not match the image")
             }
-            resolvedSize = description.MemoryOffset + needed.size
+            resolvedSize = memoryOffset + needed.size
         }
         var resolvedMemoryType uint32
-        if !autoResolve || description.MemoryTypeIndex != 0u {
-            if description.MemoryTypeIndex >= 32u || (available & (1u << int32(description.MemoryTypeIndex))) == 0u {
+        if !autoResolve || memoryTypeIndex != 0u {
+            if memoryTypeIndex >= 32u || (available & (1u << int32(memoryTypeIndex))) == 0u {
                 throw InvalidOperationException("External allocation memory type does not match the handle")
             }
-            resolvedMemoryType = description.MemoryTypeIndex
+            resolvedMemoryType = memoryTypeIndex
         } else {
             resolvedMemoryType = Runtime.Runtime.MemoryAllocator.SelectMemoryType(
                 available,
@@ -322,7 +328,7 @@ internal unsafe sealed partial class VulkanExternalImage : IDisposable {
         Check(memoryResult, "External memory import failed")
         if !OperatingSystem.IsWindows() { handle.SetHandleAsInvalid() }
         var bindInfo = VkBindImageMemoryInfo{ sType: VkConstants.VK_STRUCTURE_TYPE_BIND_IMAGE_MEMORY_INFO,
-            image: Image, memory: memory, memoryOffset: description.MemoryOffset }
+            image: Image, memory: memory, memoryOffset: memoryOffset }
         let bind = dispatch.vkBindImageMemory2
         Check(bind(device, 1u, &bindInfo), "External memory binding failed")
         CreateView()

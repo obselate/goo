@@ -33,8 +33,8 @@ func RunSoftwareOffscreenSmoke() {
 
     let window = Window{Title: "Software offscreen render", Size: size, Root: EmptySmokeCell{}}.Open()
     try {
-        CheckSoftwareOffscreen(window.RenderOffscreenAsync(SoftwareOffscreenSmokeCell{}, normal), 64u)
-        using let linked = window.CreateOffscreenSession() ?? throw InvalidOperationException("Window offscreen session failed")
+        CheckSoftwareOffscreen(OffscreenRenderSession.RenderAsync(window, SoftwareOffscreenSmokeCell{}, normal), 64u)
+        using let linked = OffscreenRenderSession.Open(window) ?? throw InvalidOperationException("Window offscreen session failed")
         CheckSoftwareOffscreen(linked.RenderAsync(SoftwareOffscreenSmokeCell{}, scaled), 128u)
     } finally { window.Close() }
     Console.WriteLine("software-offscreen: session=ok window=ok")

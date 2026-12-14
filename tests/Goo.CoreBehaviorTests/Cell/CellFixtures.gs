@@ -725,7 +725,7 @@ public class CellFixtures {
             guard let node = window.Tree else {
                 return false
             }
-            let input = window.PlatformInput
+            let input = PlatformInput.For(window)
             input.PointerMove(1, PointerDevice.Mouse, 10.0F, 10.0F, KeyModifiers{}, 0.0F)
             input.PointerPress(1, PointerDevice.Mouse, 10.0F, 10.0F, PointerButton.Primary, KeyModifiers{}, 1.0F)
             input.PointerRelease(1, PointerDevice.Mouse, 10.0F, 10.0F, PointerButton.Primary, KeyModifiers{}, 0.0F)

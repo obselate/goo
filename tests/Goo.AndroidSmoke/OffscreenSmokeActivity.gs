@@ -43,7 +43,7 @@ class OffscreenSmokeActivity : GooActivity {
             return
         }
         started = true
-        guard let created = GooView.Window.CreateOffscreenSession() else {
+        guard let created = OffscreenRenderSession.Open(GooView.Window) else {
             throw InvalidOperationException("session creation failed")
         }
         Source = this

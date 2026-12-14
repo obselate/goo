@@ -42,8 +42,8 @@ public sealed class WindowsClipboardTests {
             }
             let uri = Uri(Environment.ProcessPath!!)
             let data = TransferData(representations, []Uri{uri})
-            var written = Invoke[ClipboardWriteResult]("WriteTransfer", data, ClipboardIntent.Cut)
-            Assert.True(written.Status == DataTransferStatus.Success, written.Error)
+            var written = InvokeRaw("WriteTransfer", data, ClipboardIntent.Cut)
+            Assert.True(StatusName(written) == "Success", ErrorText(written))
             let nativeHtml = ReadNativeFormat("HTML Format")
             let header = Encoding.ASCII.GetString(nativeHtml)
             let start = int32.Parse(header.Substring(
@@ -53,29 +53,31 @@ public sealed class WindowsClipboardTests {
             Assert.Equal(rtf,
                 Encoding.ASCII.GetString(ReadNativeFormat("Rich Text Format")).TrimEnd('\0'))
             Assert.True(ReadNativeFormat("PNG").AsSpan(0, png.Length).SequenceEqual(png))
-            let formats = Invoke[ClipboardFormats]("Query")
-            Assert.Equal(ClipboardReadStatus.Success, formats.Status)
-            Assert.True(formats.HasImage && formats.HasFiles)
-            Assert.Contains("text/html", formats.Formats)
-            Assert.Contains("text/rtf", formats.Formats)
-            Assert.Contains("application/x-goo-test", formats.Formats)
+            let formats = InvokeRaw("Query")
+            Assert.Equal("Success", StatusName(formats))
+            Assert.True(GetProp[bool](formats, "HasImage") && GetProp[bool](formats, "HasFiles"))
+            let formatNames = GetProp[System.Collections.Generic.IReadOnlyList[string]](formats, "Formats")
+            Assert.Contains("text/html", formatNames)
+            Assert.Contains("text/rtf", formatNames)
+            Assert.Contains("application/x-goo-test", formatNames)
             let types = []string{"text/plain;charset=utf-8", "text/html", "text/rtf", "image/png",
                 "application/x-goo-test", "application/x-goo-empty", "text/uri-list"}
-            let read = Invoke[ClipboardDataResult]("ReadTransfer", cast[object](types))
-            Assert.True(read.Status == ClipboardReadStatus.Success, read.Error)
-            Assert.Equal(ClipboardIntent.Cut, read.Intent)
-            Assert.Equal(uri, Assert.Single(read.Data.Uris))
-            Assert.Equal(representations.Length, read.Data.Representations.Count)
+            let read = InvokeRaw("ReadTransfer", cast[object](types))
+            Assert.True(StatusName(read) == "Success", ErrorText(read))
+            Assert.Equal(ClipboardIntent.Cut, GetProp[ClipboardIntent](read, "Intent"))
+            let readData = GetProp[TransferData](read, "Data")
+            Assert.Equal(uri, Assert.Single(readData.Uris))
+            Assert.Equal(representations.Length, readData.Representations.Count)
             for i in 0 ... representations.Length {
-                Assert.Equal[uint8](representations[i].Bytes.ToArray(), read.Data.Representations[i].Bytes.ToArray())
+                Assert.Equal[uint8](representations[i].Bytes.ToArray(), readData.Representations[i].Bytes.ToArray())
             }
-            let rtfAlias = Invoke[ClipboardDataResult]("ReadTransfer", cast[object]([]string{"application/rtf"}))
-            Assert.True(rtfAlias.Status == ClipboardReadStatus.Success, rtfAlias.Error)
+            let rtfAlias = InvokeRaw("ReadTransfer", cast[object]([]string{"application/rtf"}))
+            Assert.True(StatusName(rtfAlias) == "Success", ErrorText(rtfAlias))
             Assert.Equal[uint8](representations[2].Bytes.ToArray(),
-                Assert.Single(rtfAlias.Data.Representations).Bytes.ToArray())
-            let bitmap = Invoke[ClipboardDataResult]("ReadTransfer", cast[object]([]string{"image/bmp"}))
-            Assert.True(bitmap.Status == ClipboardReadStatus.Success, bitmap.Error)
-            let bitmapBytes = Assert.Single(bitmap.Data.Representations).Bytes.Span
+                Assert.Single(GetProp[TransferData](rtfAlias, "Data").Representations).Bytes.ToArray())
+            let bitmap = InvokeRaw("ReadTransfer", cast[object]([]string{"image/bmp"}))
+            Assert.True(StatusName(bitmap) == "Success", ErrorText(bitmap))
+            let bitmapBytes = Assert.Single(GetProp[TransferData](bitmap, "Data").Representations).Bytes.Span
             Assert.True(bitmapBytes.Length >= 2 && bitmapBytes[0] == 66 && bitmapBytes[1] == 77)
             Assert.Equal(2, BitConverter.ToInt32(bitmapBytes.Slice(18, 4)))
             Assert.Equal(-2, BitConverter.ToInt32(bitmapBytes.Slice(22, 4)))
@@ -91,23 +93,23 @@ public sealed class WindowsClipboardTests {
                     TransferRepresentation("text/plain", Encoding.UTF8.GetBytes("one" + char(0) + "two"))},
                     Array.Empty[Uri]())
             } {
-                let rejected = Invoke[ClipboardWriteResult]("WriteTransfer", unsupported, ClipboardIntent.Copy)
-                Assert.True(rejected.Status == DataTransferStatus.Unsupported, rejected.Error)
+                let rejected = InvokeRaw("WriteTransfer", unsupported, ClipboardIntent.Copy)
+                Assert.True(StatusName(rejected) == "Unsupported", ErrorText(rejected))
             }
-            let unchanged = Invoke[ClipboardDataResult]("ReadTransfer", cast[object]([]string{"text/html"}))
-            Assert.Equal(html, Encoding.UTF8.GetString(Assert.Single(unchanged.Data.Representations).Bytes.Span))
+            let unchanged = InvokeRaw("ReadTransfer", cast[object]([]string{"text/html"}))
+            Assert.Equal(html, Encoding.UTF8.GetString(Assert.Single(GetProp[TransferData](unchanged, "Data").Representations).Bytes.Span))
             let uriOnly = TransferData([]TransferRepresentation{
                 TransferRepresentation("text/uri-list", Encoding.UTF8.GetBytes(uri.AbsoluteUri + Environment.NewLine))},
                 Array.Empty[Uri]())
-            written = Invoke[ClipboardWriteResult]("WriteTransfer", uriOnly, ClipboardIntent.Copy)
-            Assert.True(written.Status == DataTransferStatus.Success, written.Error)
-            let uriRead = Invoke[ClipboardDataResult]("ReadTransfer", cast[object]([]string{"text/uri-list"}))
-            Assert.True(uriRead.Status == ClipboardReadStatus.Success, uriRead.Error)
-            Assert.Equal(uri, Assert.Single(uriRead.Data.Uris))
-            written = Invoke[ClipboardWriteResult]("WriteTransfer",
+            written = InvokeRaw("WriteTransfer", uriOnly, ClipboardIntent.Copy)
+            Assert.True(StatusName(written) == "Success", ErrorText(written))
+            let uriRead = InvokeRaw("ReadTransfer", cast[object]([]string{"text/uri-list"}))
+            Assert.True(StatusName(uriRead) == "Success", ErrorText(uriRead))
+            Assert.Equal(uri, Assert.Single(GetProp[TransferData](uriRead, "Data").Uris))
+            written = InvokeRaw("WriteTransfer",
                 TransferData([]TransferRepresentation{representations[0]}, Array.Empty[Uri]()), ClipboardIntent.Copy)
-            Assert.True(written.Status == DataTransferStatus.Success, written.Error)
-            Assert.Equal(html, Encoding.UTF8.GetString(read.Data.Representations[1].Bytes.Span))
+            Assert.True(StatusName(written) == "Success", ErrorText(written))
+            Assert.Equal(html, Encoding.UTF8.GetString(readData.Representations[1].Bytes.Span))
             let child = Environment.GetEnvironmentVariable("GOO_CLIPBOARD_CHILD")
             if !string.IsNullOrEmpty(child) { ReadAfterSourceExit(child) }
         }
@@ -126,15 +128,16 @@ public sealed class WindowsClipboardTests {
             try { Assert.True(child.WaitForExit(60000), "Clipboard source did not exit.") }
             finally { if !child.HasExited { child.Kill(entireProcessTree: true) } }
             Assert.True(child.ExitCode == 0, output.GetAwaiter().GetResult() + error.GetAwaiter().GetResult())
-            let read = Invoke[ClipboardDataResult]("ReadTransfer", cast[object]([]string{
+            let read = InvokeRaw("ReadTransfer", cast[object]([]string{
                 "text/plain;charset=utf-8", "text/html", "image/png", "application/x-goo-empty", "text/uri-list"}))
-            Assert.True(read.Status == ClipboardReadStatus.Success, read.Error)
-            Assert.Equal(ClipboardIntent.Cut, read.Intent)
-            Assert.Equal(Uri(executable), Assert.Single(read.Data.Uris))
-            Assert.Equal(4, read.Data.Representations.Count)
-            Assert.Equal("clipboard plain", Encoding.UTF8.GetString(read.Data.Representations[0].Bytes.Span))
-            Assert.Equal("<b>clipboard plain</b>", Encoding.UTF8.GetString(read.Data.Representations[1].Bytes.Span))
-            Assert.True(read.Data.Representations[3].Bytes.IsEmpty)
+            Assert.True(StatusName(read) == "Success", ErrorText(read))
+            Assert.Equal(ClipboardIntent.Cut, GetProp[ClipboardIntent](read, "Intent"))
+            let readData = GetProp[TransferData](read, "Data")
+            Assert.Equal(Uri(executable), Assert.Single(readData.Uris))
+            Assert.Equal(4, readData.Representations.Count)
+            Assert.Equal("clipboard plain", Encoding.UTF8.GetString(readData.Representations[0].Bytes.Span))
+            Assert.Equal("<b>clipboard plain</b>", Encoding.UTF8.GetString(readData.Representations[1].Bytes.Span))
+            Assert.True(readData.Representations[3].Bytes.IsEmpty)
         }
 
         private func ReadNativeFormat(name string) []uint8 {
@@ -173,9 +176,19 @@ public sealed class WindowsClipboardTests {
         @DllImport("kernel32.dll")
         private func GlobalUnlock(memory nint) int32;
 
-        private func Invoke[T](name string, arguments ...object) T -> cast[T](typeof(Window).Assembly
+        private func InvokeRaw(name string, arguments ...object) object -> typeof(Window).Assembly
             .GetType("Goo.ClipboardTransfer", true)!!
             .GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic)!!
-            .Invoke(nil, arguments)!!)
+            .Invoke(nil, arguments)!!
+
+        private func GetProp[T](target object, name string) T -> cast[T](target.GetType()
+            .GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!!
+            .GetValue(target)!!)
+
+        private func StatusName(target object) string -> target.GetType()
+            .GetProperty("Status", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!!
+            .GetValue(target)!!.ToString()!!
+
+        private func ErrorText(target object) string -> GetProp[string](target, "Error")
     }
 }

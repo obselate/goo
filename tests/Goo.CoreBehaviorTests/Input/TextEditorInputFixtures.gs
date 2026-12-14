@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System.Diagnostics
 import System.Text
 import Xunit
@@ -161,7 +162,7 @@ public class TextEditorInputFixtures {
             if document.GetText() != "Xyzab" {
                 return false
             }
-            driver.Window.Focus.Execute(TextCommand{Kind: TextCommandKind.Submit})
+            driver.Window.Input.Execute(TextCommand{Kind: TextCommandKind.Submit})
             if cell.Submits != 1 || document.GetText() != "Xyzab" {
                 return false
             }
@@ -785,14 +786,14 @@ public class TextEditorInputFixtures {
                 window.UpdateTree()
                 Assert.True(editor.Focused)
 
-                window.PlatformInput.KeyPress(Key.Tab, KeyModifiers.None)
-                window.PlatformInput.KeyRelease(Key.Tab)
+                PlatformInput.For(window).KeyPress(Key.Tab, KeyModifiers.None)
+                PlatformInput.For(window).KeyRelease(Key.Tab)
                 window.UpdateTree()
                 Assert.Equal("\tabc", document.GetText())
                 Assert.True(editor.Focused)
 
-                window.PlatformInput.KeyPress(Key.Tab, KeyModifiers.Shift)
-                window.PlatformInput.KeyRelease(Key.Tab)
+                PlatformInput.For(window).KeyPress(Key.Tab, KeyModifiers.Shift)
+                PlatformInput.For(window).KeyRelease(Key.Tab)
                 window.UpdateTree()
                 Assert.Equal("abc", document.GetText())
                 Assert.True(editor.Focused)
@@ -802,21 +803,21 @@ public class TextEditorInputFixtures {
                 window.UpdateTree()
                 Assert.False(editor.EditorAcceptsTab)
 
-                window.PlatformInput.KeyPress(Key.Tab, KeyModifiers.None)
-                window.PlatformInput.KeyRelease(Key.Tab)
+                PlatformInput.For(window).KeyPress(Key.Tab, KeyModifiers.None)
+                PlatformInput.For(window).KeyRelease(Key.Tab)
                 window.UpdateTree()
                 Assert.Equal("abc", document.GetText())
                 Assert.False(editor.Focused)
                 Assert.True(next.Focused)
 
-                window.PlatformInput.KeyPress(Key.Tab, KeyModifiers.Shift)
-                window.PlatformInput.KeyRelease(Key.Tab)
+                PlatformInput.For(window).KeyPress(Key.Tab, KeyModifiers.Shift)
+                PlatformInput.For(window).KeyRelease(Key.Tab)
                 window.UpdateTree()
                 Assert.Equal("abc", document.GetText())
                 Assert.True(editor.Focused)
 
-                window.PlatformInput.KeyPress(Key.Tab, KeyModifiers.Shift)
-                window.PlatformInput.KeyRelease(Key.Tab)
+                PlatformInput.For(window).KeyPress(Key.Tab, KeyModifiers.Shift)
+                PlatformInput.For(window).KeyRelease(Key.Tab)
                 window.UpdateTree()
                 Assert.Equal("abc", document.GetText())
                 Assert.True(next.Focused)
@@ -826,8 +827,8 @@ public class TextEditorInputFixtures {
                 window.UpdateTree()
                 Assert.True(cell.EditorHandle.Focus())
                 window.UpdateTree()
-                window.PlatformInput.KeyPress(Key.Tab, KeyModifiers.None)
-                window.PlatformInput.KeyRelease(Key.Tab)
+                PlatformInput.For(window).KeyPress(Key.Tab, KeyModifiers.None)
+                PlatformInput.For(window).KeyRelease(Key.Tab)
                 window.UpdateTree()
                 Assert.Equal("\tabc", document.GetText())
                 Assert.True(editor.Focused)

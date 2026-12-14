@@ -53,9 +53,9 @@ class ExplicitKeyBindingTests {
             Assert.False((oppositePrimary | KeyModifiers.Shift).HasPrimary)
             window.UpdateTree()
             Assert.True(handle.Focus())
-            ExplicitKeyBindingTests.Press(window.PlatformInput, Key.S, KeyModifiers.Primary)
-            ExplicitKeyBindingTests.Press(window.PlatformInput, Key.S, KeyModifiers.Primary | KeyModifiers.Shift)
-            ExplicitKeyBindingTests.Press(window.PlatformInput, Key.Z, KeyModifiers.Primary | KeyModifiers.Shift)
+            ExplicitKeyBindingTests.Press(PlatformInput.For(window), Key.S, KeyModifiers.Primary)
+            ExplicitKeyBindingTests.Press(PlatformInput.For(window), Key.S, KeyModifiers.Primary | KeyModifiers.Shift)
+            ExplicitKeyBindingTests.Press(PlatformInput.For(window), Key.Z, KeyModifiers.Primary | KeyModifiers.Shift)
             Assert.Equal(11, presses)
             InputPolicy.Mac = !mac
             Assert.Equal(oppositePrimary, KeyModifiers.Primary)
@@ -85,7 +85,7 @@ class ExplicitKeyBindingTests {
                 () -> Container{
                     OnKeyDown: (e KeyEvent) -> {
                         observed = e.TargetEditsText
-                        Assert.Equal(e.TargetEditsText, window!!.Focus.EditsText)
+                        Assert.Equal(e.TargetEditsText, window!!.Input.EditsText)
                         calls++
                         return false
                     },
@@ -106,14 +106,14 @@ class ExplicitKeyBindingTests {
         try {
             window.UpdateTree()
             Assert.True(handle.Focus())
-            Assert.Equal(editsText, window.Focus.EditsText)
-            ExplicitKeyBindingTests.Press(window.PlatformInput, Key.F1)
+            Assert.Equal(editsText, window.Input.EditsText)
+            ExplicitKeyBindingTests.Press(PlatformInput.For(window), Key.F1)
             Assert.Equal(1, calls)
             Assert.Equal(editsText, observed)
-            window.Focus.Clear()
-            Assert.False(window.Focus.EditsText)
-            Assert.Null(window.Focus.Editor)
-            Assert.Null(window.Focus.Selection)
+            window.Input.ClearFocus()
+            Assert.False(window.Input.EditsText)
+            Assert.Null(PlatformInput.For(window).Editor)
+            Assert.Null(window.Input.Selection)
         } finally {
             window.Close()
         }
@@ -188,26 +188,26 @@ class ExplicitKeyBindingTests {
                     Handle: handle,
                     Width: 100,
                     Height: 40,
-                    OnClick: () -> seen.Add(window!!.Modifiers),
+                    OnClick: () -> seen.Add(window!!.Input.Modifiers),
                     OnKeyDown: (e KeyEvent) -> {
-                        Assert.Equal(e.Modifiers, window!!.Modifiers)
+                        Assert.Equal(e.Modifiers, window!!.Input.Modifiers)
                         if e.Is(Key.Enter, KeyModifiers.Primary) {
                             handle.Activate()
                             return true
                         }
                         return false
                     },
-                    OnPointerMove: (e PointerEvent) -> Assert.Equal(e.Modifiers, window!!.Modifiers)
+                    OnPointerMove: (e PointerEvent) -> Assert.Equal(e.Modifiers, window!!.Input.Modifiers)
                 }
             )
         }
         try {
             window.UpdateTree()
             Assert.True(handle.Focus())
-            let input = window.PlatformInput
+            let input = PlatformInput.For(window)
             input.KeyPress(Key.Enter, KeyModifiers.Primary)
             input.KeyRelease(Key.Enter, KeyModifiers.Shift)
-            Assert.Equal(KeyModifiers.Shift, window.Modifiers)
+            Assert.Equal(KeyModifiers.Shift, window.Input.Modifiers)
             Assert.True(handle.Activate())
             input.PointerPress(0, PointerDevice.Mouse, 5, 5, PointerButton.Primary, KeyModifiers.Alt, 1)
             input.PointerRelease(0, PointerDevice.Mouse, 5, 5, PointerButton.Primary, KeyModifiers.Alt, 0)
@@ -223,10 +223,10 @@ class ExplicitKeyBindingTests {
                     QueuedPointerEvent{PointerId: 0, Device: PointerDevice.Mouse, X: 6, Y: 5, Modifiers: primaryShift}
                 }
             )
-            Assert.Equal(primaryShift, window.Modifiers)
+            Assert.Equal(primaryShift, window.Input.Modifiers)
             Assert.Equal([]KeyModifiers{KeyModifiers.Primary, KeyModifiers.Shift, KeyModifiers.Alt}, seen)
             input.FocusLost()
-            Assert.Equal(KeyModifiers.None, window.Modifiers)
+            Assert.Equal(KeyModifiers.None, window.Input.Modifiers)
         } finally {
             window.Close()
         }
@@ -276,20 +276,20 @@ class ExplicitKeyBindingTests {
             )
         }
         try {
-            window.WheelScrollScale = value
-            window.DragStartDistance = value
+            window.Input.WheelScrollScale = value
+            window.Input.DragStartDistance = value
             window.ResizeBand = 8.123456789012
             window.UpdateTree()
             Assert.Equal(value, window.UiScale)
             Assert.Equal(value, window.PixelScale)
-            Assert.Equal(value, window.WheelScrollScale)
-            Assert.Equal(value, window.DragStartDistance)
+            Assert.Equal(value, window.Input.WheelScrollScale)
+            Assert.Equal(value, window.Input.DragStartDistance)
             Assert.Equal(8.123456789012, window.ResizeBand)
             Assert.Equal(WindowHitResult.Left, window.hitTest(9, 24))
             Assert.Equal(WindowHitResult.Normal, window.hitTest(11, 24))
             window.UiScale = 1.25
             window.UpdateTree()
-            window.PlatformInput.PointerPress(
+            PlatformInput.For(window).PointerPress(
                 0,
                 PointerDevice.Mouse,
                 1.25000007,
@@ -299,7 +299,7 @@ class ExplicitKeyBindingTests {
                 1.0F
             )
             Assert.Equal(1.0, position.X)
-            window.PlatformInput.PointerRelease(
+            PlatformInput.For(window).PointerRelease(
                 0,
                 PointerDevice.Mouse,
                 1.25000007,
@@ -347,7 +347,7 @@ class ExplicitKeyBindingTests {
         }
         try {
             window.UpdateTree()
-            let input = window.PlatformInput
+            let input = PlatformInput.For(window)
             input.PointerPress(0, PointerDevice.Mouse, 5, 5, PointerButton.Primary, KeyModifiers.None, 1)
             input.PointerMove(0, PointerDevice.Mouse, 6, 5, KeyModifiers.None, 1)
             Assert.Single(events)
@@ -384,7 +384,7 @@ class ExplicitKeyBindingTests {
             if preCanceled {
                 cancellation.Cancel()
             }
-            let read = window.Clipboard.ReadDataAsync([]string{"text/plain"}, cancellation.Token)
+            let read = window.Clipboard.ReadAsync([]string{"text/plain"}, cancellation.Token)
             let write = window.Clipboard.WriteAsync(
                 TransferData([]TransferRepresentation{}, []Uri{Uri("file:///clipboard")}),
                 cancellationToken: cancellation.Token
@@ -402,8 +402,8 @@ class ExplicitKeyBindingTests {
             )
             Assert.True(read.IsCanceled)
             Assert.True(write.IsCanceled)
-            host.PendingRead.SetResult(ClipboardDataResult(ClipboardReadStatus.Success, TransferData.Empty))
-            host.PendingWrite.SetResult(ClipboardWriteResult(DataTransferStatus.Success))
+            host.PendingRead.SetResult(TransferData.Empty)
+            host.PendingWrite.SetResult(true)
             Assert.True(read.IsCanceled)
             Assert.True(write.IsCanceled)
             Assert.Equal(preCanceled ? 0 : 1, host.DataReads)
@@ -419,13 +419,12 @@ class ExplicitKeyBindingTests {
         let window = Window()
         host.Resize(100, 40, 100, 40)
         window.Attach(host)
-        Assert.Equal(ClipboardReadStatus.Empty, window.Clipboard.ReadText().Status)
-        Assert.Equal(DataTransferStatus.Success, window.Clipboard.WriteText("copied text").Status)
-        let read = window.Clipboard.ReadText()
-        Assert.Equal(ClipboardReadStatus.Success, read.Status)
-        Assert.Equal("copied text", read.Text)
+        Assert.Null(window.Clipboard.ReadTextAsync().GetAwaiter().GetResult())
+        Assert.True(window.Clipboard.WriteTextAsync("copied text").GetAwaiter().GetResult())
+        let read = window.Clipboard.ReadTextAsync().GetAwaiter().GetResult()
+        Assert.Equal("copied text", read)
         host.Text = String(char(0x0800), ClipboardTransfer.MaxTextBytes / 3 + 1)
-        Assert.Equal(ClipboardReadStatus.TooLarge, window.Clipboard.ReadText().Status)
+        Assert.Null(window.Clipboard.ReadTextAsync().GetAwaiter().GetResult())
         window.RequestClose()
     }
 
@@ -435,8 +434,8 @@ class ExplicitKeyBindingTests {
         let window = Window()
         host.Resize(100, 40, 100, 40)
         window.Attach(host)
-        Assert.Equal(ClipboardReadStatus.Unsupported, window.Clipboard.ReadText().Status)
-        Assert.Equal(DataTransferStatus.Unsupported, window.Clipboard.WriteText("value").Status)
+        Assert.Null(window.Clipboard.ReadTextAsync().GetAwaiter().GetResult())
+        Assert.False(window.Clipboard.WriteTextAsync("value").GetAwaiter().GetResult())
         window.RequestClose()
     }
 
@@ -446,21 +445,18 @@ class ExplicitKeyBindingTests {
         let window = Window()
         let clipboard = window.Clipboard
         Assert.Same(clipboard, window.Clipboard)
-        Assert.Throws[InvalidOperationException](() -> clipboard.ReadText())
+        Assert.Throws[InvalidOperationException](() -> { let _ = clipboard.ReadTextAsync() })
         host.Resize(100, 40, 100, 40)
         window.Attach(host)
-        let read = clipboard.ReadText()
-        Assert.Equal(ClipboardReadStatus.Failed, read.Status)
-        Assert.Equal("", read.Text)
-        Assert.Equal("Clipboard read unavailable", read.Error)
-        let written = clipboard.WriteText("value")
-        Assert.Equal(DataTransferStatus.Failed, written.Status)
-        Assert.Equal("Clipboard write unavailable", written.Error)
-        Assert.Throws[ArgumentNullException](() -> clipboard.WriteText(nil))
+        let read = clipboard.ReadTextAsync().GetAwaiter().GetResult()
+        Assert.Null(read)
+        let written = clipboard.WriteTextAsync("value").GetAwaiter().GetResult()
+        Assert.False(written)
+        Assert.Throws[ArgumentNullException](() -> { let _ = clipboard.WriteTextAsync(nil) })
         Assert.Equal(1, host.Reads)
         Assert.Equal(1, host.Writes)
         host.Dispose()
-        Assert.Throws[InvalidOperationException](() -> clipboard.ReadText())
+        Assert.Throws[InvalidOperationException](() -> { let _ = clipboard.ReadTextAsync() })
     }
 
     @Fact
@@ -472,7 +468,7 @@ class ExplicitKeyBindingTests {
         window.Attach(host)
         host.RenderFrame(TimeSpan.Zero)
         host.SetFocused(true)
-        ExplicitKeyBindingTests.Press(window.PlatformInput, Key.Tab)
+        ExplicitKeyBindingTests.Press(PlatformInput.For(window), Key.Tab)
         Assert.False(host.IsPresentationAttached)
         Assert.True(window.IsFocused)
         Assert.True(handle.AttachedNode()!!.FocusVisible)
@@ -511,11 +507,11 @@ class ExplicitKeyBindingTests {
                 }
                 window.UpdateTree()
                 Assert.True(handle.Focus())
-                let input = window.PlatformInput
-                Assert.True(window.Focus.SetSelection(4, 0))
+                let input = PlatformInput.For(window)
+                Assert.True(window.Input.SetSelection(4, 0))
                 var writable = false
                 if native {
-                    let written = window.Clipboard.WriteText("keep")
+                    let written = window.Clipboard.WriteTextSync("keep")
                     writable = written.Status == DataTransferStatus.Success
                     Assert.DoesNotContain("zwp_text_input_v3", written.Error)
                 }
@@ -528,9 +524,9 @@ class ExplicitKeyBindingTests {
                     ExplicitKeyBindingTests.Press(input, key, primary)
                     Assert.True(window.IsOpen)
                     if key == Key.C || !writable {
-                        Assert.Equal("keep", window.Focus.Editor!!.Text)
-                        Assert.Equal(4, window.Focus.Editor!!.SelectionStart)
-                        Assert.Equal(0, window.Focus.Editor!!.SelectionEnd)
+                        Assert.Equal("keep", PlatformInput.For(window).Editor!!.Text)
+                        Assert.Equal(4, PlatformInput.For(window).Editor!!.SelectionStart)
+                        Assert.Equal(0, PlatformInput.For(window).Editor!!.SelectionEnd)
                     } else {
                         Assert.Equal(
                             if key == Key.X {
@@ -538,7 +534,7 @@ class ExplicitKeyBindingTests {
                             } else {
                                 "keep"
                             },
-                            window.Focus.Editor!!.Text
+                            PlatformInput.For(window).Editor!!.Text
                         )
                     }
                 }
@@ -551,7 +547,7 @@ class ExplicitKeyBindingTests {
                 if !native {
                     Assert.Equal(2, host.Writes)
                     Assert.Equal(1, host.Reads)
-                    Assert.False(window.Focus.Execute(TextCommand{Kind: TextCommandKind.Undo}))
+                    Assert.False(window.Input.Execute(TextCommand{Kind: TextCommandKind.Undo}))
                 }
                 input.CommitText("active")
                 Assert.Equal(
@@ -560,7 +556,7 @@ class ExplicitKeyBindingTests {
                     } else {
                         "active"
                     },
-                    window.Focus.Editor!!.Text
+                    PlatformInput.For(window).Editor!!.Text
                 )
                 if native {
                     Console.WriteLine("Native clipboard copy, cut and paste passed, writable=" + writable.ToString())
@@ -582,7 +578,7 @@ class ExplicitKeyBindingTests {
         try {
             window.UpdateTree()
             Assert.True(handle.Focus())
-            let input = window.PlatformInput
+            let input = PlatformInput.For(window)
             input.CommitText("a")
             Assert.Equal("a", controller.Document.GetText())
             let seen = List[TextCommandKind]()
@@ -591,14 +587,14 @@ class ExplicitKeyBindingTests {
                 return false
             }
             window.InputForTest.SetClipboardFallback("b")
-            Assert.True(window.Focus.Execute(TextCommand{Kind: TextCommandKind.Paste}))
+            Assert.True(window.Input.Execute(TextCommand{Kind: TextCommandKind.Paste}))
             Assert.Equal([]TextCommandKind{TextCommandKind.Paste}, seen)
             Assert.Equal("ab", controller.Document.GetText())
-            window.Focus.Execute(TextCommand{Kind: TextCommandKind.Undo})
+            window.Input.Execute(TextCommand{Kind: TextCommandKind.Undo})
             Assert.Equal("a", controller.Document.GetText())
             input.SetComposition("preedit", 0, 0)
             controller.OnCommand = (cmd TextCommand) -> cmd.Kind == TextCommandKind.Paste
-            Assert.False(window.Focus.Execute(TextCommand{Kind: TextCommandKind.Paste, Text: "rejected"}))
+            Assert.False(window.Input.Execute(TextCommand{Kind: TextCommandKind.Paste, Text: "rejected"}))
             Assert.Equal("a", controller.Document.GetText())
             Assert.NotNull(controller.Composition)
             Assert.Equal("preedit", controller.Composition!!.Text)
@@ -635,8 +631,8 @@ class ExplicitKeyBindingTests {
         try {
             window.UpdateTree()
             Assert.True(handle.Focus())
-            let input = window.PlatformInput
-            window.Focus.Execute(TextCommand{Kind: TextCommandKind.SelectAll})
+            let input = PlatformInput.For(window)
+            window.Input.Execute(TextCommand{Kind: TextCommandKind.SelectAll})
             var intercepted = 0
             if editor {
                 controller.OnCommand = (_ TextCommand) -> {
@@ -647,8 +643,8 @@ class ExplicitKeyBindingTests {
             for text in[]string{String('\t', 16777217), String('é', 8388609)} {
                 window.InputForTest.SetClipboardFallback(text)
                 let before = intercepted
-                Assert.False(window.Focus.Execute(TextCommand{Kind: TextCommandKind.Paste}))
-                Assert.False(window.Focus.Execute(TextCommand{Kind: TextCommandKind.Paste, Text: text}))
+                Assert.False(window.Input.Execute(TextCommand{Kind: TextCommandKind.Paste}))
+                Assert.False(window.Input.Execute(TextCommand{Kind: TextCommandKind.Paste, Text: text}))
                 Assert.Equal(
                     before +
                         (
@@ -671,7 +667,7 @@ class ExplicitKeyBindingTests {
             }
             window.InputForTest.SetClipboardFallback("ok")
             controller.OnCommand = nil
-            Assert.True(window.Focus.Execute(TextCommand{Kind: TextCommandKind.Paste}))
+            Assert.True(window.Input.Execute(TextCommand{Kind: TextCommandKind.Paste}))
             Assert.Equal(
                 "ok",
                 if editor {
@@ -754,10 +750,10 @@ class ExplicitKeyBindingTests {
                     )
                 }
             }
-            let input = window.PlatformInput
-            Assert.True(window.Focus.Execute(TextCommand{Kind: TextCommandKind.Copy}))
-            Assert.True(window.Focus.Execute(TextCommand{Kind: TextCommandKind.SelectAll}))
-            Assert.True(window.Focus.Execute(TextCommand{Kind: TextCommandKind.Paste}))
+            let input = PlatformInput.For(window)
+            Assert.True(window.Input.Execute(TextCommand{Kind: TextCommandKind.Copy}))
+            Assert.True(window.Input.Execute(TextCommand{Kind: TextCommandKind.SelectAll}))
+            Assert.True(window.Input.Execute(TextCommand{Kind: TextCommandKind.Paste}))
             Assert.Equal(
                 content.Substring(1, end - 1),
                 if editor {
@@ -826,7 +822,7 @@ class ExplicitKeyBindingTests {
         try {
             window.UpdateTree()
             Assert.True(handle.Focus())
-            let input = window.PlatformInput
+            let input = PlatformInput.For(window)
             input.KeyPress(Key.H, KeyModifiers.None)
             Assert.Equal([]string{"button", "parent", "action"}, events)
             window.InputForTest.Step(window.Tree, Resolver(), 0.5)
@@ -943,12 +939,12 @@ class ExplicitKeyBindingTests {
             queued.QueuePointerPress(float32(bounds.X) + float32(5.0), float32(bounds.Y) + float32(5.0))
             queued.QueuePointerRelease(float32(bounds.X) + float32(5.0), float32(bounds.Y) + float32(5.0))
             queued.QueueText("after")
-            window.PlatformInput.KeyRelease(Key.Unknown)
+            PlatformInput.For(window).KeyRelease(Key.Unknown)
             Assert.Equal("before", firstValue)
             Assert.Equal("after", secondValue)
             queued.QueueText("stale")
             Assert.True(first.Focus())
-            window.PlatformInput.KeyRelease(Key.Unknown)
+            PlatformInput.For(window).KeyRelease(Key.Unknown)
             Assert.Equal("before", firstValue)
             Assert.Equal("after", secondValue)
         } finally {
@@ -975,15 +971,15 @@ class ExplicitKeyBindingTests {
                     OnKeyDown: (e KeyEvent) -> {
                         events.Add(e.Key.ToString())
                         if e.Key == Key.Enter {
-                            window!!.PlatformInput.KeyPress(Key.B, default(KeyModifiers))
+                            PlatformInput.For(window!!).KeyPress(Key.B, default(KeyModifiers))
                             e.PreventDefault()
                             return false
                         }
                         if e.Key == Key.C {
                             if e.Repeat {
                                 events.Add("repeat-start")
-                                window!!.PlatformInput.KeyPress(Key.B, default(KeyModifiers))
-                                window!!.PlatformInput.KeyRelease(Key.C)
+                                PlatformInput.For(window!!).KeyPress(Key.B, default(KeyModifiers))
+                                PlatformInput.For(window!!).KeyRelease(Key.C)
                                 events.Add("repeat-end")
                             }
                             return true
@@ -1001,7 +997,7 @@ class ExplicitKeyBindingTests {
                         var e = e
                         downs++
                         e.Capture()
-                        window!!.PlatformInput.PointerCancel(0, PointerDevice.Mouse)
+                        PlatformInput.For(window!!).PointerCancel(0, PointerDevice.Mouse)
                     },
                     OnPointerCancel: (_ PointerEvent) -> {
                         cancels++
@@ -1015,7 +1011,7 @@ class ExplicitKeyBindingTests {
         try {
             window.UpdateTree()
             Assert.True(handle.Focus())
-            let input = window.PlatformInput
+            let input = PlatformInput.For(window)
             input.KeyPress(Key.Enter, default(KeyModifiers))
             Assert.Equal([]string{"Enter", "B"}, events)
             Assert.Equal(0, actions)
@@ -1103,7 +1099,7 @@ class ExplicitKeyBindingTests {
             Assert.True(second.AttachedNode()!!.Focused)
             Assert.Equal(1, parents)
             let bounds = second.BorderBox
-            let input = window.PlatformInput
+            let input = PlatformInput.For(window)
             input.PointerPress(
                 0,
                 PointerDevice.Mouse,
@@ -1166,8 +1162,8 @@ class ExplicitKeyBindingTests {
         try {
             window.UpdateTree()
             Assert.True(field.Focus())
-            let input = window.PlatformInput
-            window.Focus.SetSelection(4, 4)
+            let input = PlatformInput.For(window)
+            window.Input.SetSelection(4, 4)
             ExplicitKeyBindingTests.Press(input, Key.Backspace)
             ExplicitKeyBindingTests.Press(input, Key.A, primary)
             Assert.Equal("abcd", value)
@@ -1175,14 +1171,14 @@ class ExplicitKeyBindingTests {
             prevent = false
             ExplicitKeyBindingTests.Press(input, Key.A, primary)
             Assert.Equal(1, overrideCalls)
-            Assert.Equal(4, window.Focus.Editor!!.SelectionStart)
+            Assert.Equal(4, PlatformInput.For(window).Editor!!.SelectionStart)
             input.KeyPress(Key.Backspace, default(KeyModifiers))
             window.InputForTest.Step(window.Tree, Resolver(), 0.5)
             Assert.Equal("ab", value)
             input.KeyRelease(Key.Backspace)
             input.KeyPress(Key.Left, default(KeyModifiers))
             window.InputForTest.Step(window.Tree, Resolver(), 0.5)
-            Assert.Equal(0, window.Focus.Editor!!.SelectionEnd)
+            Assert.Equal(0, PlatformInput.For(window).Editor!!.SelectionEnd)
             input.KeyRelease(Key.Left)
             input.KeyPress(Key.Delete, default(KeyModifiers))
             window.InputForTest.Step(window.Tree, Resolver(), 0.5)
@@ -1226,7 +1222,7 @@ class ExplicitKeyBindingTests {
         try {
             window.UpdateTree()
             Assert.True(field.Focus())
-            let input = window.PlatformInput
+            let input = PlatformInput.For(window)
             for shift in[]bool{false, true} {
                 let plain = shift ? KeyModifiers.Shift : KeyModifiers.None
                 let primary = plain | (mac ? KeyModifiers.Super : KeyModifiers.Ctrl)
@@ -1284,35 +1280,35 @@ internal class TestClipboardHost : EmbeddedWindowHost {
     internal var Text string?
     internal var DataReads int32
     internal var DataWrites int32
-    internal let PendingRead TaskCompletionSource[ClipboardDataResult] = TaskCompletionSource[ClipboardDataResult](
+    internal let PendingRead TaskCompletionSource[TransferData?] = TaskCompletionSource[TransferData?](
         TaskCreationOptions.RunContinuationsAsynchronously
     )
-    internal let PendingWrite TaskCompletionSource[ClipboardWriteResult] = TaskCompletionSource[ClipboardWriteResult](
+    internal let PendingWrite TaskCompletionSource[bool] = TaskCompletionSource[bool](
         TaskCreationOptions.RunContinuationsAsynchronously
     )
-    protected override func ReadClipboardDataAsync(contentTypes IReadOnlyList[string]) Task[ClipboardDataResult] {
+    protected override func ReadClipboardAsync(contentTypes IReadOnlyList[string], cancellationToken CancellationToken) Task[TransferData?] {
         DataReads++
         return PendingRead.Task
     }
 
-    protected override func WriteClipboardAsync(data TransferData, intent ClipboardIntent) Task[ClipboardWriteResult] {
+    protected override func WriteClipboardAsync(data TransferData, intent ClipboardIntent, cancellationToken CancellationToken) Task[bool] {
         DataWrites++
         return PendingWrite.Task
     }
 
-    protected override func ReadClipboardText() ClipboardTextResult {
+    protected override func ReadClipboardTextAsync(cancellationToken CancellationToken) Task[string?] {
         Reads++
         if let text = Text {
-            return ClipboardTextResult(text.Length == 0 ? ClipboardReadStatus.Empty : ClipboardReadStatus.Success, text)
+            return Task.FromResult[string?](if text.Length == 0 { nil } else { text })
         }
         throw InvalidOperationException("Clipboard read unavailable")
     }
 
-    protected override func WriteClipboardText(value string) ClipboardWriteResult {
+    protected override func WriteClipboardTextAsync(value string, cancellationToken CancellationToken) Task[bool] {
         Writes++
         if Text != nil {
             Text = value
-            return ClipboardWriteResult(DataTransferStatus.Success)
+            return Task.FromResult(true)
         }
         throw InvalidOperationException("Clipboard write unavailable")
     }
@@ -1327,9 +1323,9 @@ internal class TestClipboardHost : EmbeddedWindowHost {
 
     protected override func GetVulkanInstanceExtensions()[]string -> throw NotSupportedException()
 
-    protected override func CreateVulkanSurface(instance nint) uint64? {
+    protected override func CreateVulkanSurface(instance nint) int64? {
         throw NotSupportedException()
     }
 
-    protected override func DestroyVulkanSurface(instance nint, surface uint64) -> throw NotSupportedException()
+    protected override func DestroyVulkanSurface(instance nint, surface int64) -> throw NotSupportedException()
 }

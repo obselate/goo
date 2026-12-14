@@ -268,6 +268,9 @@ internal unsafe class SDL {
     @DllImport("SDL3", EntryPoint: "SDL_GetWindowBordersSize", CallingConvention: CallingConvention.Cdecl)
     private func SDL_GetWindowBordersSize(window nint, top *int32, left *int32, bottom *int32, right *int32) uint8;
 
+    @DllImport("SDL3", EntryPoint: "SDL_GetWindowSafeArea", CallingConvention: CallingConvention.Cdecl)
+    private func SDL_GetWindowSafeArea(window nint, ref rect SDLRect) uint8;
+
     @DllImport("SDL3", EntryPoint: "SDL_SetWindowTitle", CallingConvention: CallingConvention.Cdecl)
     private func SDL_SetWindowTitle(window nint, @MarshalAs(UnmanagedType.LPUTF8Str) title string) uint8;
 
@@ -353,6 +356,8 @@ internal unsafe class SDL {
       SDL_GetWindowSizeInPixels_ref(window.Handle, ref w, ref h) != uint8(0)
     internal func GetWindowBordersSize(window SDLWindowPtr, top *int32, left *int32, bottom *int32, right *int32) bool ->
       SDL_GetWindowBordersSize(window.Handle, top, left, bottom, right) != uint8(0)
+    internal func GetWindowSafeArea(window SDLWindowPtr, ref rect SDLRect) bool ->
+      SDL_GetWindowSafeArea(window.Handle, ref rect) != uint8(0)
     internal func SetWindowTitle(window SDLWindowPtr, title string) bool ->
       SDL_SetWindowTitle(window.Handle, title) != uint8(0)
     internal func SetWindowIcon(window SDLWindowPtr, icon SDLSurfacePtr) bool ->

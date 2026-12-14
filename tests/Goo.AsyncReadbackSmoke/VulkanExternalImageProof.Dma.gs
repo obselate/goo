@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 
 internal unsafe partial class VulkanExternalImageProof {
@@ -10,7 +11,7 @@ internal unsafe partial class VulkanExternalImageProof {
             try {
                 window.Open()
                 WindowReadbackTestFixture.ForceRender(window, 0.0)
-                let opened = window.CreateGpuSurfaceSession()
+                let opened = GpuSurfaceSession.OpenResult(window)
                 if opened.Status == GpuSurfaceStatus.Unsupported {
                     Console.WriteLine("DMA-BUF import: Unsupported (external memory extension)")
                     return false
@@ -36,32 +37,32 @@ internal unsafe partial class VulkanExternalImageProof {
                     return false
                 }
                 let description = producerA.Description(session)
-                Require(description.Planes.Span[0].RowPitch > uint64(description.Width * 4), "DMA-BUF fixture has no stride padding")
-                let importedA = session.ImportVulkan(description)
+                Require(description.Planes.Span[0].RowPitch > int64(description.Width * 4), "DMA-BUF fixture has no stride padding")
+                let importedA = session.ImportVulkanResult(description)
                 if importedA.Status == GpuSurfaceStatus.UnsupportedFormat {
                     Console.WriteLine("DMA-BUF import: Unsupported (linear sampled modifier)")
                     return false
                 }
                 Require(importedA.Status == GpuSurfaceStatus.Success, "DMA-BUF import A failed: " + importedA.Detail)
                 using let textureA = importedA.Texture!!
-                let importedB = session.ImportVulkan(producerB.Description(session))
+                let importedB = session.ImportVulkanResult(producerB.Description(session))
                 Require(importedB.Status == GpuSurfaceStatus.Success, "DMA-BUF import B failed: " + importedB.Detail)
                 using let textureB = importedB.Texture!!
                 Require(session.QueryFormat(GpuTextureHandleKind.DmaBuf, VkConstants.VK_FORMAT_R8G8B8A8_SRGB).DrmModifiers.Span
                     .Contains(description.DrmModifier), "format query did not report the imported DRM modifier")
-                Require(session.ImportVulkan(producerA.Description(session, VkConstants.VK_FORMAT_R16G16B16A16_SFLOAT)).Status
+                Require(session.ImportVulkanResult(producerA.Description(session, VkConstants.VK_FORMAT_R16G16B16A16_SFLOAT)).Status
                     == GpuSurfaceStatus.UnsupportedFormat, "DMA-BUF failure path accepted an unsupported format")
                 let frame = GpuSurfaceFrame{ X: 2, Y: 1, Width: 4, Height: 2, Orientation: 6,
                     AlphaMode: GpuSurfaceAlphaMode.Opaque }
-                Require(session.Publish(textureA, frame, GpuSurfaceSync{}, (_ GpuSurfaceFrameRelease) -> { })
+                Require(session.PublishResult(textureA, frame, GpuSurfaceSync{}, (_ GpuSurfaceFrameRelease) -> { })
                     == GpuSurfaceStatus.UnsupportedSynchronization, "DMA-BUF accepted missing synchronization")
                 var dropped int32 = 0
                 var released int32 = 0
-                Require(session.Publish(textureA, frame, producerA.Ready(), (result GpuSurfaceFrameRelease) -> {
+                Require(session.PublishResult(textureA, frame, producerA.Ready(), (result GpuSurfaceFrameRelease) -> {
                     dropped++
                     Require(result.Status == GpuSurfaceFrameStatus.Dropped, "replaced DMA-BUF frame was not dropped")
                 }) == GpuSurfaceStatus.Success, "DMA-BUF frame A was not published")
-                Require(session.Publish(textureB, frame, producerB.Ready(), (result GpuSurfaceFrameRelease) -> {
+                Require(session.PublishResult(textureB, frame, producerB.Ready(), (result GpuSurfaceFrameRelease) -> {
                     released++
                     Require(result.Status == GpuSurfaceFrameStatus.Released, "sampled DMA-BUF frame was not released")
                 }) == GpuSurfaceStatus.Success, "DMA-BUF frame B was not published")
@@ -110,22 +111,22 @@ internal unsafe partial class VulkanExternalImageProof {
                 DrmModifier: full.DrmModifier,
                 Planes: full.Planes,
             }
-            let imported = session.ImportVulkan(minimal)
+            let imported = session.ImportVulkanResult(minimal)
             Require(imported.Status == GpuSurfaceStatus.Success, "minimal non-Vulkan DMA-BUF import failed: " + imported.Detail)
             using let texture = imported.Texture!!
             var released = 0
-            Require(session.Publish(texture, frame, GpuSurfaceSync{
+            Require(session.PublishResult(texture, frame, GpuSurfaceSync{
                 Kind: GpuSurfaceSyncKind.AlreadyComplete,
                 ImageLayout: VkConstants.VK_IMAGE_LAYOUT_GENERAL,
                 QueueFamily: if session.Runtime.Runtime.Dispatch.ForeignQueueFamily {
-                    VkExternalConstants.QueueFamilyForeign
-                } else { VkExternalConstants.QueueFamilyExternal },
+                    unchecked(int32(VkExternalConstants.QueueFamilyForeign))
+                } else { unchecked(int32(VkExternalConstants.QueueFamilyExternal)) },
             }, (result GpuSurfaceFrameRelease) -> {
                 released++
                 Require(result.Status == GpuSurfaceFrameStatus.Released, "minimal DMA-BUF frame was not released")
             }) == GpuSurfaceStatus.Success, "minimal DMA-BUF publish failed")
             let cell = VulkanExternalProofCell{ Session: session }
-            using let offscreen = window.CreateOffscreenSession()!!
+            using let offscreen = OffscreenRenderSession.Open(window)!!
             WaitReady(window, session)
             let pending = offscreen.RenderAsync(cell,
                 OffscreenRenderOptions{ Size: LayoutSize(64, 64), PixelWidth: 64, PixelHeight: 64, Background: Color.Black, MaxBytes: 134217728L },
@@ -153,13 +154,13 @@ internal unsafe partial class VulkanExternalImageProof {
                 Console.WriteLine("DMA-BUF import: Unsupported (producer cannot export a pending sync FD)")
                 return false
             }
-            let imported = session.ImportVulkan(producer.Description(session))
+            let imported = session.ImportVulkanResult(producer.Description(session))
             Require(imported.Status == GpuSurfaceStatus.Success, "pending close DMA-BUF import failed")
             using let texture = imported.Texture!!
             var closed GpuSurfaceFrameRelease?
             var callbacks int32 = 0
             let owner = Environment.CurrentManagedThreadId
-            Require(session.Publish(texture, frame, producer.Ready(), (result GpuSurfaceFrameRelease) -> {
+            Require(session.PublishResult(texture, frame, producer.Ready(), (result GpuSurfaceFrameRelease) -> {
                 Require(Environment.CurrentManagedThreadId == owner, "DMA-BUF close callback used a foreign thread")
                 callbacks++
                 closed = result

@@ -218,7 +218,7 @@ public class RowRecyclingFixtures {
             first.RequestRebuild()
             inner.RequestRebuild()
             window.UpdateTree()
-            window.PlatformInput.PointerPress(
+            PlatformInput.For(window).PointerPress(
                 0L,
                 PointerDevice.Mouse,
                 5.0F,
@@ -227,7 +227,7 @@ public class RowRecyclingFixtures {
                 KeyModifiers{},
                 1.0F
             )
-            window.PlatformInput.PointerRelease(
+            PlatformInput.For(window).PointerRelease(
                 0L,
                 PointerDevice.Mouse,
                 5.0F,
