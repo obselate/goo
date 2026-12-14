@@ -936,4 +936,87 @@ public class ThemeFixtures {
             window.Close()
         }
     }
+
+    @Fact
+    public func ThemeBasedOnOrderIndependenceAndThemeKeyContract() -> UiTestThread.Check(
+        check_ThemeBasedOnOrderIndependenceAndThemeKeyContract
+    )
+
+    private func check_ThemeBasedOnOrderIndependenceAndThemeKeyContract() bool {
+        let accentKey = ThemeKey[Color]("accent", Color.Black)
+        let radiusKey = ThemeKey[float64]("radius", 4.0)
+        let baseTheme = Theme{
+            BackgroundColor: Color.Rgb(10, 20, 30),
+            Button: Style{BackgroundColor: Color.Rgb(50, 50, 50), Padding: 8},
+        }.With(accentKey, Color.Rgb(0, 120, 215))
+
+        let ownBeforeBase = Theme{
+            Padding: 14,
+            Button: Style{BackgroundColor: Color.Rgb(200, 10, 10)},
+            BasedOn: baseTheme,
+        }
+        let ownAfterBase = Theme{
+            BasedOn: baseTheme,
+            Padding: 14,
+            Button: Style{BackgroundColor: Color.Rgb(200, 10, 10)},
+        }
+        if ownBeforeBase.BasedOn != baseTheme || ownAfterBase.BasedOn != baseTheme {
+            return false
+        }
+        if ownBeforeBase.Get(accentKey) != Color.Rgb(0, 120, 215)
+        || !ownBeforeBase.Has(accentKey)
+        || ownBeforeBase.Has(radiusKey)
+        || ownBeforeBase.Get(radiusKey) != 4.0
+        || ownBeforeBase.Get(radiusKey, 12.0) != 12.0 {
+            return false
+        }
+
+        let clearedBeforeBase = Theme{Button: nil, BasedOn: baseTheme}
+        if clearedBeforeBase.Button != nil {
+            return false
+        }
+
+        let frozenBase = baseTheme
+        let cell = ThemeFixtureCell(
+            () -> Theme.Scope(
+                frozenBase,
+                () -> {
+                    let current = Theme.Read()!!
+                    let derived = current.With(radiusKey, 16.0)
+                    return Theme.Scope(
+                        derived,
+                        () -> {
+                            let inner = Theme.Read()!!
+                            return Text{Content: inner.Get(radiusKey) == 16.0 && inner.Get(accentKey) == Color.Rgb(0, 120, 215) ? "ok" : "bad"}
+                        },
+                        key: "inner-scope"
+                    )
+                },
+                key: "outer-scope"
+            )
+        )
+        let window = Window{Size: LayoutSize(200, 100), Root: cell}
+        try {
+            window.UpdateTree()
+            guard let textNode = window.Tree else { return false }
+            if textNode.Content != "ok" { return false }
+            let entry = Reconciler{Res: Resolver{}}.Mount(
+                Container(){
+                    .BasedOn: Style{CaretColor: Color.Rgb(10, 200, 30)},
+                    TextEntry{Color: Color.Rgb(20, 20, 20)},
+                    TextEntry{Color: Color.Rgb(20, 20, 20), CaretColor: Color.Rgb(250, 40, 40)},
+                }
+            )
+            let inheritedEntry = entry.Children[0]
+            let explicitEntry = entry.Children[1]
+            let defaultEntry = Reconciler{Res: Resolver{}}.Mount(TextEntry{Color: Color.Rgb(12, 34, 56)})
+            return inheritedEntry.EntryCaretColor == Color.Rgb(10, 200, 30)
+            && explicitEntry.EntryCaretColor == Color.Rgb(250, 40, 40)
+            && defaultEntry.EntryCaretColor == Color.Rgb(12, 34, 56)
+            && ownBeforeBase.Padding?.Left == Length.Px(14)
+            && ownAfterBase.Padding?.Left == Length.Px(14)
+        } finally {
+            window.Close()
+        }
+    }
 }

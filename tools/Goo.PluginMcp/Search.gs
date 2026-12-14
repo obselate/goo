@@ -88,6 +88,9 @@ partial class GooServer {
             )
             for member in xml.Descendants("member") {
                 let name = member.Attribute("name")?.Value ?? ""
+                if declarations.Count > 0 && !declarations.ContainsKey(name) && name.StartsWith("P:", StringComparison.Ordinal) {
+                    continue
+                }
                 let parts = name.Substring(2).Split('(')[0].Split('.')
                 let memberName = Regex.Replace(
                     string.Join(

@@ -14,26 +14,147 @@ internal sealed class StyleInteractionData {
   internal var TransitionEasing Easing
   internal var TransitionSelection StyleMask = allTransitionSelection()
   internal var LayoutTransition LayoutTransition?
+  internal var HasHoverStyle bool
+  internal var HasActiveStyle bool
+  internal var HasFocusStyle bool
+  internal var HasDisabledStyle bool
   internal var HasTransitionMs bool
   internal var HasTransitionDelayMs bool
   internal var HasTransitionEasing bool
   internal var HasTransitionSelection bool
   internal var HasLayoutTransition bool
   internal var HasOwnAnimated bool
+
+  internal func Clone(frozenSource bool) StyleInteractionData {
+    let copy = StyleInteractionData()
+    copy.HoverStyle = cloneStateStyle(HoverStyle, frozenSource)
+    copy.ActiveStyle = cloneStateStyle(ActiveStyle, frozenSource)
+    copy.FocusStyle = cloneStateStyle(FocusStyle, frozenSource)
+    copy.DisabledStyle = cloneStateStyle(DisabledStyle, frozenSource)
+    copy.Animated = Animated
+    copy.TransitionMs = TransitionMs
+    copy.TransitionDelayMs = TransitionDelayMs
+    copy.TransitionEasing = TransitionEasing
+    copy.TransitionSelection = TransitionSelection
+    copy.LayoutTransition = LayoutTransition
+    copy.HasHoverStyle = HasHoverStyle
+    copy.HasActiveStyle = HasActiveStyle
+    copy.HasFocusStyle = HasFocusStyle
+    copy.HasDisabledStyle = HasDisabledStyle
+    copy.HasTransitionMs = HasTransitionMs
+    copy.HasTransitionDelayMs = HasTransitionDelayMs
+    copy.HasTransitionEasing = HasTransitionEasing
+    copy.HasTransitionSelection = HasTransitionSelection
+    copy.HasLayoutTransition = HasLayoutTransition
+    copy.HasOwnAnimated = HasOwnAnimated
+    return copy
+  }
+
+  internal func OverlayFrom(source StyleInteractionData) {
+    if source.HasHoverStyle {
+      HoverStyle = if let incoming = source.HoverStyle { mergeStateStyle(HoverStyle, incoming) } else { nil }
+      HasHoverStyle = true
+    } else if let hover = source.HoverStyle {
+      HoverStyle = mergeStateStyle(HoverStyle, hover)
+    }
+    if source.HasActiveStyle {
+      ActiveStyle = if let incoming = source.ActiveStyle { mergeStateStyle(ActiveStyle, incoming) } else { nil }
+      HasActiveStyle = true
+    } else if let active = source.ActiveStyle {
+      ActiveStyle = mergeStateStyle(ActiveStyle, active)
+    }
+    if source.HasFocusStyle {
+      FocusStyle = if let incoming = source.FocusStyle { mergeStateStyle(FocusStyle, incoming) } else { nil }
+      HasFocusStyle = true
+    } else if let focus = source.FocusStyle {
+      FocusStyle = mergeStateStyle(FocusStyle, focus)
+    }
+    if source.HasDisabledStyle {
+      DisabledStyle = if let incoming = source.DisabledStyle { mergeStateStyle(DisabledStyle, incoming) } else { nil }
+      HasDisabledStyle = true
+    } else if let disabled = source.DisabledStyle {
+      DisabledStyle = mergeStateStyle(DisabledStyle, disabled)
+    }
+    if source.HasOwnAnimated {
+      Animated = source.Animated
+      HasOwnAnimated = source.Animated != nil
+    } else if let anim = source.Animated {
+      Animated = anim
+    }
+    if source.HasTransitionMs {
+      TransitionMs = source.TransitionMs
+      HasTransitionMs = true
+    }
+    if source.HasTransitionDelayMs {
+      TransitionDelayMs = source.TransitionDelayMs
+      HasTransitionDelayMs = true
+    }
+    if source.HasTransitionEasing {
+      TransitionEasing = source.TransitionEasing
+      HasTransitionEasing = true
+    }
+    if source.HasTransitionSelection {
+      TransitionSelection = source.TransitionSelection
+      HasTransitionSelection = true
+    }
+    if source.HasLayoutTransition {
+      LayoutTransition = source.LayoutTransition
+      HasLayoutTransition = true
+    }
+  }
+}
+
+private func cloneStateStyle(style Style?, frozenSource bool) Style? {
+  guard let s = style else { return nil }
+  return frozenSource || s.IsStyleFrozen ? s : Style(s)
 }
 
 internal struct StyleStorage {
-  internal var entries StyleEntries?
-  internal var StyleInteraction StyleInteractionData?
+  internal var ownEntries StyleEntries?
+  internal var baseEntries StyleEntries?
+  internal var composedEntries StyleEntries?
+  internal var basedOn Style?
+  internal var ownInteraction StyleInteractionData?
+  internal var baseInteraction StyleInteractionData?
+  internal var composedInteraction StyleInteractionData?
   internal var frozenOwner Type?
-  internal var sharedEntries bool
+  internal var ownSharedEntries bool
 
   internal prop IsStyleFrozen bool { get -> frozenOwner != nil }
+  internal prop BasedOn Style? { get -> basedOn }
 
-  internal func EnsureStyleInteraction() StyleInteractionData {
-    if let existing = StyleInteraction { return existing }
+  internal prop StyleInteraction StyleInteractionData? {
+    get {
+      if baseInteraction == nil { return ownInteraction }
+      if ownInteraction == nil { return baseInteraction }
+      if let cached = composedInteraction { return cached }
+      let merged = baseInteraction!!.Clone(true)
+      merged.OverlayFrom(ownInteraction!!)
+      composedInteraction = merged
+      return merged
+    }
+  }
+
+  internal func Entries() StyleEntries? {
+    if baseEntries == nil { return ownEntries }
+    if ownEntries == nil { return baseEntries }
+    if let cached = composedEntries { return cached }
+    let baseList = baseEntries!!
+    let merged = if baseList.Base == nil { StyleEntries(baseList) } else {
+      let flat = StyleEntries()
+      flat.AddRange(baseList)
+      flat
+    }
+    merged.AddRange(ownEntries!!)
+    composedEntries = merged
+    return merged
+  }
+
+  internal func EnsureOwnInteraction() StyleInteractionData {
+    composedInteraction = nil
+    if let existing = ownInteraction { return existing }
     let created = StyleInteractionData()
-    StyleInteraction = created
+    ownInteraction = created
     return created
   }
 
@@ -47,7 +168,7 @@ internal struct StyleStorage {
       inter.DisabledStyle?.FreezeStyle(owner, depth)
       inter.Animated?.Freeze(owner)
     }
-    if let entries = entries {
+    if let entries = Entries() {
       if !entries.HasScrollbar { return }
       var cursor = entries.Cursor()
       while cursor.MoveNext() {
@@ -63,95 +184,73 @@ internal struct StyleStorage {
   }
 
   internal func InitSharedEntries(sharedBase StyleEntries) {
-    entries = sharedBase
-    sharedEntries = true
+    ownEntries = sharedBase
+    ownSharedEntries = true
+    composedEntries = nil
   }
 
   internal func EnsureOwnEntries() StyleEntries {
-    if let current = entries {
-      if !sharedEntries { return current }
+    composedEntries = nil
+    if let current = ownEntries {
+      if !ownSharedEntries { return current }
       let next = if current.Base == nil { StyleEntries(current) } else {
         let flat = StyleEntries()
         flat.AddRange(current)
         flat
       }
-      entries = next
-      sharedEntries = false
+      ownEntries = next
+      ownSharedEntries = false
       return next
     }
     let next = StyleEntries()
-    entries = next
+    ownEntries = next
     return next
   }
 
   internal func AddEntry(value StyleEntry) { EnsureOwnEntries().Add(value) }
 
   internal func RemoveField(field StyleField) {
-    if entries == nil { return }
+    if ownEntries == nil { return }
     EnsureOwnEntries().RemoveField(field)
   }
 
-  internal func ApplyBasedOn(style Style?) {
+  internal func SetBasedOn(style Style?) {
     CheckMutable()
-    guard let src = style else { return }
-    if let source = src.Entries() {
-      if entries == nil && src.IsStyleFrozen {
-        entries = source
-        sharedEntries = true
-      } else {
-        EnsureOwnEntries().AddRange(source)
-      }
+    basedOn = style
+    composedEntries = nil
+    composedInteraction = nil
+    guard let src = style else {
+      baseEntries = nil
+      baseInteraction = nil
+      return
     }
-    if let inter = src.StyleInteraction { CopyStyleInteraction(inter) }
+    if let source = src.Entries() {
+      if src.IsStyleFrozen {
+        baseEntries = source
+      } else {
+        let snap = StyleEntries()
+        snap.AddRange(source)
+        baseEntries = snap
+      }
+    } else {
+      baseEntries = nil
+    }
+    baseInteraction = if let inter = src.StyleInteraction { inter.Clone(src.IsStyleFrozen) } else { nil }
   }
 
-  internal func CopyStyleInteraction(source StyleInteractionData) {
-    let dst = EnsureStyleInteraction()
-    if let hover = source.HoverStyle { dst.HoverStyle = mergeStateStyle(dst.HoverStyle, hover) }
-    if let active = source.ActiveStyle { dst.ActiveStyle = mergeStateStyle(dst.ActiveStyle, active) }
-    if let focus = source.FocusStyle { dst.FocusStyle = mergeStateStyle(dst.FocusStyle, focus) }
-    if let disabled = source.DisabledStyle { dst.DisabledStyle = mergeStateStyle(dst.DisabledStyle, disabled) }
-    if let anim = source.Animated { dst.Animated = anim }
-    if source.HasTransitionMs {
-      dst.TransitionMs = source.TransitionMs
-      dst.HasTransitionMs = true
+  internal func AppendEntriesFrom(src Style) {
+    CheckMutable()
+    if let source = src.Entries() {
+      EnsureOwnEntries().AddRange(source)
     }
-    if source.HasTransitionDelayMs {
-      dst.TransitionDelayMs = source.TransitionDelayMs
-      dst.HasTransitionDelayMs = true
-    }
-    if source.HasTransitionEasing {
-      dst.TransitionEasing = source.TransitionEasing
-      dst.HasTransitionEasing = true
-    }
-    if source.HasTransitionSelection {
-      dst.TransitionSelection = source.TransitionSelection
-      dst.HasTransitionSelection = true
-    }
-    if source.HasLayoutTransition {
-      dst.LayoutTransition = source.LayoutTransition
-      dst.HasLayoutTransition = true
+    if let inter = src.StyleInteraction {
+      EnsureOwnInteraction().OverlayFrom(inter)
     }
   }
 
   internal func TryGetLastEntry(field StyleField, out entry StyleEntry) bool {
-    guard let list = entries else {
-      entry = StyleEntry{}
-      return false
-    }
-    if !styleMaskHas(list.FieldMask, field) {
-      entry = StyleEntry{}
-      return false
-    }
-    var i = list.Count - 1
-    while i >= 0 {
-      let current = list.At(i)
-      if current.Field == field {
-        entry = current
-        return true
-      }
-      i--
-    }
+    if let own = ownEntries && tryGetLastFromList(own, field, out entry) { return true }
+    if let baseList = baseEntries && tryGetLastFromList(baseList, field, out entry) { return true }
     entry = StyleEntry{}
     return false
   }
@@ -549,16 +648,16 @@ internal struct StyleStorage {
 
   internal func SetAnimated(value AnimatedStyle?) {
     CheckMutable()
-    if let inter = StyleInteraction && inter.HasOwnAnimated {
-      if entries != nil {
+    if let inter = ownInteraction && inter.HasOwnAnimated {
+      if ownEntries != nil {
         if let prev = inter.Animated { prev.RemoveFieldsFrom(EnsureOwnEntries()) }
         else { EnsureOwnEntries().RemovePaintBindings() }
       }
-    } else if value == nil && entries != nil {
+    } else if value == nil && ownEntries != nil {
       EnsureOwnEntries().RemovePaintBindings()
     }
-    if StyleInteraction != nil || value != nil {
-      let inter = EnsureStyleInteraction()
+    if ownInteraction != nil || value != nil {
+      let inter = EnsureOwnInteraction()
       inter.Animated = value
       inter.HasOwnAnimated = value != nil
     }
@@ -568,10 +667,318 @@ internal struct StyleStorage {
   internal func SetScrollbar(f StyleField, value Scrollbar?) {
     CheckMutable()
     if let s = value {
-      AddEntry(StyleEntry{ Field: f, Payload: s })
-      entries?.MarkScrollbar()
+      let list = EnsureOwnEntries()
+      list.Add(StyleEntry{ Field: f, Payload: s })
+      list.MarkScrollbar()
     } else {
       RemoveField(f)
+    }
+  }
+
+  internal func SetScrollbarPair(value Scrollbar?) {
+    CheckMutable()
+    SetScrollbar(StyleField.ScrollbarX, value)
+    SetScrollbar(StyleField.ScrollbarY, value)
+  }
+
+  internal func GetScrollbarPair() Scrollbar? -> GetScrollbar(StyleField.ScrollbarY) ?? GetScrollbar(StyleField.ScrollbarX)
+
+  internal func SetFlex(value float64?) {
+    CheckMutable()
+    if let v = value {
+      PushScalar(StyleField.FlexGrow, checkedStyleNonNegative(v, "Flex"))
+      PushScalar(StyleField.FlexShrink, 1.0)
+      PushLength(StyleField.FlexBasis, 0)
+    } else {
+      RemoveField(StyleField.FlexGrow)
+      RemoveField(StyleField.FlexShrink)
+      RemoveField(StyleField.FlexBasis)
+    }
+  }
+
+  internal func GetOverflow() Overflow? {
+    let x = if let o = GetEnumOrdinal(StyleField.OverflowX) { Overflow(o) } else { nil }
+    let y = if let o = GetEnumOrdinal(StyleField.OverflowY) { Overflow(o) } else { nil }
+    return if let xv = x, let yv = y && xv == yv { xv } else { y ?? x }
+  }
+
+  internal func SetOverflow(value Overflow?) {
+    CheckMutable()
+    if let v = value {
+      let ord = int32(v)
+      if ord < 0 || ord > int32(Overflow.Scroll) { throw ArgumentOutOfRangeException("Overflow") }
+      PushEnumOrdinal(StyleField.OverflowX, ord)
+      PushEnumOrdinal(StyleField.OverflowY, ord)
+    } else {
+      RemoveField(StyleField.OverflowX)
+      RemoveField(StyleField.OverflowY)
+    }
+  }
+
+  internal func SetBackgroundGradient(value Gradient?) {
+    CheckMutable()
+    AddEntry(StyleEntry{ Field: StyleField.BackgroundGradient, Payload: value })
+  }
+
+  internal func SetBackgroundImageSource(value ImageSourceProvider?) {
+    CheckMutable()
+    AddEntry(StyleEntry{ Field: StyleField.BackgroundImageSource, Payload: value })
+  }
+
+  internal func SetClipPath(value VectorPath?) {
+    CheckMutable()
+    if let actual = value {
+      if actual.CommandCount != 0 && !PathGeometry.For(actual).HasFillContour {
+        throw ArgumentException("ClipPath must contain a non-empty contour", "ClipPath")
+      }
+      AddEntry(StyleEntry{ Field: StyleField.ClipPath, Payload: actual.payload })
+    } else {
+      RemoveField(StyleField.ClipPath)
+    }
+  }
+
+  internal func SetOpacity(value float64?) {
+    CheckMutable()
+    if let v = value { PushScalar(StyleField.Opacity, normalizeStyleOpacity(v)) } else { RemoveField(StyleField.Opacity) }
+  }
+
+  internal func SetBackdropBlur(value float64?) {
+    CheckMutable()
+    if let v = value { PushScalar(StyleField.BackdropBlur, normalizeStyleBackdropBlur(v)) } else { RemoveField(StyleField.BackdropBlur) }
+  }
+
+  internal func SetShader(value Shader?) {
+    CheckMutable()
+    AddEntry(StyleEntry{ Field: StyleField.Shader, Payload: value })
+  }
+
+  internal func SetTransformOrigin(f StyleField, value Length?, name string) {
+    CheckMutable()
+    if let v = value { PushLength(f, normalizeTransformOrigin(v, name)) } else { RemoveField(f) }
+  }
+
+  internal func GetBoxShadow() BoxShadow? -> if let list = GetBoxShadows() && list.Count > 0 { list[0] } else { nil }
+
+  internal func SetBoxShadow(value BoxShadow?) {
+    CheckMutable()
+    if let v = value { AddEntry(StyleEntry{ Field: StyleField.BoxShadows, Payload: singleBoxShadow(v) }) } else { RemoveField(StyleField.BoxShadows) }
+  }
+
+  internal func SetBoxShadows(value IReadOnlyList[BoxShadow]?) {
+    CheckMutable()
+    if let v = value { AddEntry(StyleEntry{ Field: StyleField.BoxShadows, Payload: copyBoxShadows(v) }) } else { RemoveField(StyleField.BoxShadows) }
+  }
+
+  internal func GetTextShadow() TextShadow? -> if let list = GetTextShadows() && list.Count > 0 { list[0] } else { nil }
+
+  internal func SetTextShadow(value TextShadow?) {
+    CheckMutable()
+    if let v = value { AddEntry(StyleEntry{ Field: StyleField.TextShadows, Payload: singleTextShadow(v) }) } else { RemoveField(StyleField.TextShadows) }
+  }
+
+  internal func SetTextShadows(value IReadOnlyList[TextShadow]?) {
+    CheckMutable()
+    if let v = value { AddEntry(StyleEntry{ Field: StyleField.TextShadows, Payload: copyTextShadows(v) }) } else { RemoveField(StyleField.TextShadows) }
+  }
+
+  internal func SetFontFamily(value string?) {
+    CheckMutable()
+    if let v = value { AddEntry(StyleEntry{ Field: StyleField.FontFamily, Payload: v }) } else { RemoveField(StyleField.FontFamily) }
+  }
+
+  internal func SetLanguage(value string?) {
+    CheckMutable()
+    if let v = value {
+      if v.Length > 64 || v.IndexOf('\0') >= 0 { throw ArgumentException("Language must fit a 64-character language tag", "Language") }
+      AddEntry(StyleEntry{ Field: StyleField.Language, Payload: v })
+    } else {
+      RemoveField(StyleField.Language)
+    }
+  }
+
+  internal func SetTextStrokeWidth(value Length?) {
+    CheckMutable()
+    if let v = value {
+      let normalized = v.Unit == LengthUnit.Unset ? Length.Px(0) : v
+      PushCheckedLength(StyleField.TextStrokeWidth, normalized, "TextStrokeWidth", false, false, false)
+    } else {
+      RemoveField(StyleField.TextStrokeWidth)
+    }
+  }
+
+  internal func SetTextDecoration(value TextDecoration?) {
+    CheckMutable()
+    if let v = value {
+      let bits = int32(v)
+      if (bits & ~int32(3)) != 0 { throw ArgumentOutOfRangeException("TextDecoration") }
+      PushEnumOrdinal(StyleField.TextDecoration, bits)
+    } else {
+      RemoveField(StyleField.TextDecoration)
+    }
+  }
+
+  internal func SetTextMaxLines(value int32?) {
+    CheckMutable()
+    if let v = value {
+      if v < 0 { throw ArgumentOutOfRangeException("TextMaxLines") }
+      PushInt32(StyleField.TextMaxLines, v)
+    } else {
+      RemoveField(StyleField.TextMaxLines)
+    }
+  }
+
+  internal func SetShapeCornerRadius(value float64?) {
+    CheckMutable()
+    if let v = value {
+      if !motionFiniteFloat32(v) || v < 0.0 { throw ArgumentOutOfRangeException("ShapeCornerRadius") }
+      PushFloat64(StyleField.ShapeCornerRadius, v)
+    } else {
+      RemoveField(StyleField.ShapeCornerRadius)
+    }
+  }
+
+  internal func SetStrokeTrim(f StyleField, value float64?, name string) {
+    CheckMutable()
+    if let v = value {
+      if !motionFiniteFloat32(v) || v < 0.0 || v > 1.0 { throw ArgumentOutOfRangeException(name) }
+      PushFloat64(f, v)
+    } else {
+      RemoveField(f)
+    }
+  }
+
+  internal func SetMiterLimit(value float64?) {
+    CheckMutable()
+    if let v = value {
+      if !Double.IsFinite(v) || v < 0.0 { throw ArgumentOutOfRangeException("MiterLimit") }
+      PushFloat64(StyleField.MiterLimit, v)
+    } else {
+      RemoveField(StyleField.MiterLimit)
+    }
+  }
+
+  internal func SetHoverStyle(value Style?) {
+    CheckMutable()
+    if ownInteraction != nil || baseInteraction != nil || value != nil {
+      let inter = EnsureOwnInteraction()
+      inter.HoverStyle = value
+      inter.HasHoverStyle = true
+    }
+  }
+
+  internal func SetActiveStyle(value Style?) {
+    CheckMutable()
+    if ownInteraction != nil || baseInteraction != nil || value != nil {
+      let inter = EnsureOwnInteraction()
+      inter.ActiveStyle = value
+      inter.HasActiveStyle = true
+    }
+  }
+
+  internal func SetFocusStyle(value Style?) {
+    CheckMutable()
+    if ownInteraction != nil || baseInteraction != nil || value != nil {
+      let inter = EnsureOwnInteraction()
+      inter.FocusStyle = value
+      inter.HasFocusStyle = true
+    }
+  }
+
+  internal func SetDisabledStyle(value Style?) {
+    CheckMutable()
+    if ownInteraction != nil || baseInteraction != nil || value != nil {
+      let inter = EnsureOwnInteraction()
+      inter.DisabledStyle = value
+      inter.HasDisabledStyle = true
+    }
+  }
+
+  internal func GetTransitionDuration() TimeSpan? ->
+    if let inter = StyleInteraction && inter.HasTransitionMs { TimeSpan.FromMilliseconds(float64(inter.TransitionMs)) } else { nil }
+
+  internal func SetTransitionDuration(value TimeSpan?) {
+    CheckMutable()
+    if let v = value {
+      let ms = v.TotalMilliseconds
+      if !motionFinite(ms) { throw ArgumentOutOfRangeException("TransitionDuration") }
+      let packed = float32(ms < 0.0 ? 0.0 : ms)
+      let inter = EnsureOwnInteraction()
+      inter.TransitionMs = Single.IsInfinity(packed) ? Single.MaxValue : packed
+      inter.HasTransitionMs = true
+    } else if ownInteraction != nil {
+      let inter = EnsureOwnInteraction()
+      inter.TransitionMs = 0.0F
+      inter.HasTransitionMs = false
+    }
+  }
+
+  internal func GetTransitionEasing() Easing? ->
+    if let inter = StyleInteraction && inter.HasTransitionEasing { inter.TransitionEasing } else { nil }
+
+  internal func SetTransitionEasing(value Easing?) {
+    CheckMutable()
+    if let v = value {
+      let ordinal = int32(v)
+      if ordinal < 0 || ordinal > 3 { throw ArgumentOutOfRangeException("TransitionEasing") }
+      let inter = EnsureOwnInteraction()
+      inter.TransitionEasing = v
+      inter.HasTransitionEasing = true
+    } else if ownInteraction != nil {
+      let inter = EnsureOwnInteraction()
+      inter.TransitionEasing = Easing.Linear
+      inter.HasTransitionEasing = false
+    }
+  }
+
+  internal func GetTransitionDelay() TimeSpan? ->
+    if let inter = StyleInteraction && inter.HasTransitionDelayMs { TimeSpan.FromMilliseconds(float64(inter.TransitionDelayMs)) } else { nil }
+
+  internal func SetTransitionDelay(value TimeSpan?) {
+    CheckMutable()
+    if let v = value {
+      let ms = v.TotalMilliseconds
+      if !motionFinite(ms) { throw ArgumentOutOfRangeException("TransitionDelay") }
+      let packed = float32(ms < 0.0 ? 0.0 : ms)
+      let inter = EnsureOwnInteraction()
+      inter.TransitionDelayMs = Single.IsInfinity(packed) ? Single.MaxValue : packed
+      inter.HasTransitionDelayMs = true
+    } else if ownInteraction != nil {
+      let inter = EnsureOwnInteraction()
+      inter.TransitionDelayMs = 0.0F
+      inter.HasTransitionDelayMs = false
+    }
+  }
+
+  internal func GetTransitionProperties() IReadOnlyList[TransitionProperty]? ->
+    if let inter = StyleInteraction && inter.HasTransitionSelection { Array.AsReadOnly(transitionSelectionProperties(inter.TransitionSelection)) } else { nil }
+
+  internal func SetTransitionProperties(value IReadOnlyList[TransitionProperty]?) {
+    CheckMutable()
+    if let v = value {
+      let inter = EnsureOwnInteraction()
+      inter.TransitionSelection = makeTransitionSelectionList(v)
+      inter.HasTransitionSelection = true
+    } else if ownInteraction != nil {
+      let inter = EnsureOwnInteraction()
+      inter.TransitionSelection = allTransitionSelection()
+      inter.HasTransitionSelection = false
+    }
+  }
+
+  internal func GetLayoutTransition() LayoutTransition? ->
+    if let inter = StyleInteraction && inter.HasLayoutTransition { inter.LayoutTransition } else { nil }
+
+  internal func SetLayoutTransition(value LayoutTransition?) {
+    CheckMutable()
+    if let next = value {
+      if !validLayoutTransition(next) { throw ArgumentOutOfRangeException("LayoutTransition") }
+      let inter = EnsureOwnInteraction()
+      inter.LayoutTransition = next
+      inter.HasLayoutTransition = true
+    } else if ownInteraction != nil {
+      let inter = EnsureOwnInteraction()
+      inter.LayoutTransition = nil
+      inter.HasLayoutTransition = false
     }
   }
 
@@ -609,7 +1016,7 @@ internal struct StyleStorage {
     var color Color?
     var decoration TextDecoration?
     var bg Color?
-    if let values = entries {
+    if let values = Entries() {
       var cursor = values.Cursor()
       while cursor.MoveNext() {
         let entry = cursor.Current
@@ -634,10 +1041,34 @@ internal struct StyleStorage {
   }
 }
 
+private func tryGetLastFromList(list StyleEntries, field StyleField, out entry StyleEntry) bool {
+  let ord = int32(field)
+  if ord < 128 {
+    if !styleMaskHas(list.FieldMask, field) {
+      entry = StyleEntry{}
+      return false
+    }
+  } else if !list.HasShorthand && !list.HasLogical {
+    entry = StyleEntry{}
+    return false
+  }
+  var i = list.Count - 1
+  while i >= 0 {
+    let current = list.At(i)
+    if current.Field == field {
+      entry = current
+      return true
+    }
+    i--
+  }
+  entry = StyleEntry{}
+  return false
+}
+
 internal func mergeStateStyle(existing Style?, incoming Style) Style {
   if let prior = existing {
     let merged = Style(prior)
-    merged.BasedOn = incoming
+    merged.storage.AppendEntriesFrom(incoming)
     return merged
   }
   return incoming.IsStyleFrozen ? incoming : Style(incoming)
@@ -669,7 +1100,7 @@ public open class Style {
 
   internal open func FreezeStyle(owner Type, depth int32 = 0) { storage.FreezeStyle(owner, depth) }
   internal func CheckMutable() { storage.CheckMutable() }
-  internal func Entries() StyleEntries? -> storage.entries
+  internal func Entries() StyleEntries? -> storage.Entries()
   internal open func onEntriesMutated() { }
   internal func initSharedEntries(sharedBase StyleEntries) { storage.InitSharedEntries(sharedBase) }
   internal func addEntry(value StyleEntry) {
@@ -687,10 +1118,11 @@ public open class Style {
     BasedOn = basedOn
   }
 
-  /// Copies another style's ordered declarations at this declaration position.
+  /// Gets or sets the base style whose declarations apply beneath this style's own declarations.
   public open prop BasedOn Style? {
+    get -> storage.BasedOn
     set {
-      storage.ApplyBasedOn(value)
+      storage.SetBasedOn(value)
       onEntriesMutated()
     }
   }
@@ -830,22 +1262,10 @@ public open class Style {
     }
   }
   /// Gets or sets grow to this factor, shrink to 1, and basis to 0.
-  public prop Flex float64? {
-    get -> storage.GetScalar(StyleField.FlexGrow)
-    set {
-      CheckMutable()
-      if let v = value {
-        storage.PushScalar(StyleField.FlexGrow, checkedStyleNonNegative(v, "Flex"))
-        storage.PushScalar(StyleField.FlexShrink, 1.0)
-        storage.PushLength(StyleField.FlexBasis, 0)
-      } else {
-        storage.RemoveField(StyleField.FlexGrow)
-        storage.RemoveField(StyleField.FlexShrink)
-        storage.RemoveField(StyleField.FlexBasis)
-      }
-      onEntriesMutated()
-    }
-  }
+  public prop Flex float64? { get -> storage.GetScalar(StyleField.FlexGrow); set {
+    storage.SetFlex(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the flex grow factor.
   public prop FlexGrow float64? { get -> storage.GetScalar(StyleField.FlexGrow); set {
       storage.SetNonNegScalar(StyleField.FlexGrow, value, "FlexGrow")
@@ -937,22 +1357,10 @@ public open class Style {
       onEntriesMutated()
     } }
   /// Gets or sets overflow handling on both axes.
-  public prop Overflow Overflow? {
-    get -> if let x = OverflowX, let y = OverflowY && x == y { x } else { OverflowY ?? OverflowX }
-    set {
-      CheckMutable()
-      if let v = value {
-        let ord = int32(v)
-        if ord < 0 || ord > int32(Overflow.Scroll) { throw ArgumentOutOfRangeException("Overflow") }
-        storage.PushEnumOrdinal(StyleField.OverflowX, ord)
-        storage.PushEnumOrdinal(StyleField.OverflowY, ord)
-      } else {
-        storage.RemoveField(StyleField.OverflowX)
-        storage.RemoveField(StyleField.OverflowY)
-      }
-      onEntriesMutated()
-    }
-  }
+  public prop Overflow Overflow? { get -> storage.GetOverflow(); set {
+    storage.SetOverflow(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets horizontal overflow handling.
   public prop OverflowX Overflow? {
     get -> if let o = storage.GetEnumOrdinal(StyleField.OverflowX) { Overflow(o) } else { nil }
@@ -978,15 +1386,10 @@ public open class Style {
     }
   }
   /// Gets or sets scrollbar presentation on both axes.
-  public prop Scrollbar Scrollbar? {
-    get -> ScrollbarY ?? ScrollbarX
-    set {
-      CheckMutable()
-      storage.SetScrollbar(StyleField.ScrollbarX, value)
-      storage.SetScrollbar(StyleField.ScrollbarY, value)
-      onEntriesMutated()
-    }
-  }
+  public prop Scrollbar Scrollbar? { get -> storage.GetScrollbarPair(); set {
+    storage.SetScrollbarPair(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets horizontal scrollbar presentation.
   public prop ScrollbarX Scrollbar? { get -> storage.GetScrollbar(StyleField.ScrollbarX); set {
       storage.SetScrollbar(StyleField.ScrollbarX, value)
@@ -1011,23 +1414,15 @@ public open class Style {
       onEntriesMutated()
     } }
   /// Gets or sets the background gradient.
-  public prop BackgroundGradient Gradient? {
-    get -> storage.GetGradient(StyleField.BackgroundGradient)
-    set {
-      CheckMutable()
-      storage.AddEntry(StyleEntry{ Field: StyleField.BackgroundGradient, Payload: value })
-      onEntriesMutated()
-    }
-  }
+  public prop BackgroundGradient Gradient? { get -> storage.GetGradient(StyleField.BackgroundGradient); set {
+    storage.SetBackgroundGradient(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the background image source.
-  public prop BackgroundImageSource ImageSourceProvider? {
-    get -> storage.GetImageSource(StyleField.BackgroundImageSource)
-    set {
-      CheckMutable()
-      storage.AddEntry(StyleEntry{ Field: StyleField.BackgroundImageSource, Payload: value })
-      onEntriesMutated()
-    }
-  }
+  public prop BackgroundImageSource ImageSourceProvider? { get -> storage.GetImageSource(StyleField.BackgroundImageSource); set {
+    storage.SetBackgroundImageSource(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets how the background image fits its border box.
   public prop BackgroundImageFit ContentFit? {
     get -> if let o = storage.GetEnumOrdinal(StyleField.BackgroundImageFit) { ContentFit(o) } else { nil }
@@ -1037,21 +1432,10 @@ public open class Style {
     }
   }
   /// Gets or sets a vector path with a contour that clips this element and its descendants.
-  public prop ClipPath VectorPath? {
-    get -> storage.GetPath(StyleField.ClipPath)
-    set {
-      CheckMutable()
-      if let actual = value {
-        if actual.CommandCount != 0 && !PathGeometry.For(actual).HasFillContour {
-          throw ArgumentException("ClipPath must contain a non-empty contour", "ClipPath")
-        }
-        storage.AddEntry(StyleEntry{ Field: StyleField.ClipPath, Payload: actual.payload })
-      } else {
-        storage.RemoveField(StyleField.ClipPath)
-      }
-      onEntriesMutated()
-    }
-  }
+  public prop ClipPath VectorPath? { get -> storage.GetPath(StyleField.ClipPath); set {
+    storage.SetClipPath(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets how ClipPath maps into the element border box.
   public prop ClipPathFit ContentFit? {
     get -> if let o = storage.GetEnumOrdinal(StyleField.ClipPathFit) { ContentFit(o) } else { nil }
@@ -1150,23 +1534,15 @@ public open class Style {
       onEntriesMutated()
     } }
   /// Gets or sets opacity from 0 through 1.
-  public prop Opacity float64? {
-    get -> storage.GetScalar(StyleField.Opacity)
-    set {
-      CheckMutable()
-      if let v = value { storage.PushScalar(StyleField.Opacity, normalizeStyleOpacity(v)) } else { storage.RemoveField(StyleField.Opacity) }
-      onEntriesMutated()
-    }
-  }
+  public prop Opacity float64? { get -> storage.GetScalar(StyleField.Opacity); set {
+    storage.SetOpacity(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the Gaussian backdrop blur radius from 0 through 64 pixels.
-  public prop BackdropBlur float64? {
-    get -> storage.GetScalar(StyleField.BackdropBlur)
-    set {
-      CheckMutable()
-      if let v = value { storage.PushScalar(StyleField.BackdropBlur, normalizeStyleBackdropBlur(v)) } else { storage.RemoveField(StyleField.BackdropBlur) }
-      onEntriesMutated()
-    }
-  }
+  public prop BackdropBlur float64? { get -> storage.GetScalar(StyleField.BackdropBlur); set {
+    storage.SetBackdropBlur(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets how this element and its descendants composite with the backdrop.
   public prop BlendMode BlendMode? {
     get -> if let o = storage.GetEnumOrdinal(StyleField.BlendMode) { BlendMode(o) } else { nil }
@@ -1176,96 +1552,55 @@ public open class Style {
     }
   }
   /// Gets or sets a layout-neutral fragment shader over the element and its retained subtree.
-  public prop Shader Shader? {
-    get -> storage.GetShader(StyleField.Shader)
-    set {
-      CheckMutable()
-      storage.AddEntry(StyleEntry{ Field: StyleField.Shader, Payload: value })
-      onEntriesMutated()
-    }
-  }
+  public prop Shader Shader? { get -> storage.GetShader(StyleField.Shader); set {
+    storage.SetShader(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets a layout-neutral 2D transform for this element and its descendants.
   public prop Transform Transform? { get -> storage.GetTransform(); set {
-      storage.SetTransform(value)
-      onEntriesMutated()
-    } }
+    storage.SetTransform(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the horizontal transform origin.
-  public prop TransformOriginX Length? {
-    get -> storage.GetLength(StyleField.TransformOriginX)
-    set {
-      CheckMutable()
-      if let v = value { storage.PushLength(StyleField.TransformOriginX, normalizeTransformOrigin(v, "TransformOriginX")) } else { storage.RemoveField(StyleField.TransformOriginX) }
-      onEntriesMutated()
-    }
-  }
+  public prop TransformOriginX Length? { get -> storage.GetLength(StyleField.TransformOriginX); set {
+    storage.SetTransformOrigin(StyleField.TransformOriginX, value, "TransformOriginX")
+    onEntriesMutated()
+  } }
   /// Gets or sets the vertical transform origin.
-  public prop TransformOriginY Length? {
-    get -> storage.GetLength(StyleField.TransformOriginY)
-    set {
-      CheckMutable()
-      if let v = value { storage.PushLength(StyleField.TransformOriginY, normalizeTransformOrigin(v, "TransformOriginY")) } else { storage.RemoveField(StyleField.TransformOriginY) }
-      onEntriesMutated()
-    }
-  }
+  public prop TransformOriginY Length? { get -> storage.GetLength(StyleField.TransformOriginY); set {
+    storage.SetTransformOrigin(StyleField.TransformOriginY, value, "TransformOriginY")
+    onEntriesMutated()
+  } }
   /// Gets or sets one outer or inset shadow as a one-item shadow stack.
-  public prop BoxShadow BoxShadow? {
-    get -> if let list = storage.GetBoxShadows() && list.Count > 0 { list[0] } else { nil }
-    set {
-      CheckMutable()
-      if let v = value { storage.AddEntry(StyleEntry{ Field: StyleField.BoxShadows, Payload: singleBoxShadow(v) }) } else { storage.RemoveField(StyleField.BoxShadows) }
-      onEntriesMutated()
-    }
-  }
+  public prop BoxShadow BoxShadow? { get -> storage.GetBoxShadow(); set {
+    storage.SetBoxShadow(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the front-to-back shadow stack.
-  public prop BoxShadows IReadOnlyList[BoxShadow]? {
-    get -> storage.GetBoxShadows()
-    set {
-      CheckMutable()
-      if let v = value { storage.AddEntry(StyleEntry{ Field: StyleField.BoxShadows, Payload: copyBoxShadows(v) }) } else { storage.RemoveField(StyleField.BoxShadows) }
-      onEntriesMutated()
-    }
-  }
+  public prop BoxShadows IReadOnlyList[BoxShadow]? { get -> storage.GetBoxShadows(); set {
+    storage.SetBoxShadows(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets one inherited text shadow as a one-item shadow stack.
-  public prop TextShadow TextShadow? {
-    get -> if let list = storage.GetTextShadows() && list.Count > 0 { list[0] } else { nil }
-    set {
-      CheckMutable()
-      if let v = value { storage.AddEntry(StyleEntry{ Field: StyleField.TextShadows, Payload: singleTextShadow(v) }) } else { storage.RemoveField(StyleField.TextShadows) }
-      onEntriesMutated()
-    }
-  }
+  public prop TextShadow TextShadow? { get -> storage.GetTextShadow(); set {
+    storage.SetTextShadow(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the inherited front-to-back text shadow stack.
-  public prop TextShadows IReadOnlyList[TextShadow]? {
-    get -> storage.GetTextShadows()
-    set {
-      CheckMutable()
-      if let v = value { storage.AddEntry(StyleEntry{ Field: StyleField.TextShadows, Payload: copyTextShadows(v) }) } else { storage.RemoveField(StyleField.TextShadows) }
-      onEntriesMutated()
-    }
-  }
+  public prop TextShadows IReadOnlyList[TextShadow]? { get -> storage.GetTextShadows(); set {
+    storage.SetTextShadows(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets preferred font family names.
-  public prop FontFamily string? {
-    get -> storage.GetText(StyleField.FontFamily)
-    set {
-      CheckMutable()
-      if let v = value { storage.AddEntry(StyleEntry{ Field: StyleField.FontFamily, Payload: v }) } else { storage.RemoveField(StyleField.FontFamily) }
-      onEntriesMutated()
-    }
-  }
+  public prop FontFamily string? { get -> storage.GetText(StyleField.FontFamily); set {
+    storage.SetFontFamily(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the inherited BCP 47 language used for text shaping.
-  public prop Language string? {
-    get -> storage.GetText(StyleField.Language)
-    set {
-      CheckMutable()
-      if let v = value {
-        if v.Length > 64 || v.IndexOf('\0') >= 0 { throw ArgumentException("Language must fit a 64-character language tag", "Language") }
-        storage.AddEntry(StyleEntry{ Field: StyleField.Language, Payload: v })
-      } else {
-        storage.RemoveField(StyleField.Language)
-      }
-      onEntriesMutated()
-    }
-  }
+  public prop Language string? { get -> storage.GetText(StyleField.Language); set {
+    storage.SetLanguage(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the font size.
   public prop FontSize Length? { get -> storage.GetLength(StyleField.FontSize); set {
       storage.SetLength(StyleField.FontSize, value, "FontSize", false, true, false)
@@ -1277,19 +1612,10 @@ public open class Style {
       onEntriesMutated()
     } }
   /// Gets or sets the inherited non-negative glyph stroke width.
-  public prop TextStrokeWidth Length? {
-    get -> storage.GetLength(StyleField.TextStrokeWidth)
-    set {
-      CheckMutable()
-      if let v = value {
-        let normalized = v.Unit == LengthUnit.Unset ? Length.Px(0) : v
-        storage.PushCheckedLength(StyleField.TextStrokeWidth, normalized, "TextStrokeWidth", false, false, false)
-      } else {
-        storage.RemoveField(StyleField.TextStrokeWidth)
-      }
-      onEntriesMutated()
-    }
-  }
+  public prop TextStrokeWidth Length? { get -> storage.GetLength(StyleField.TextStrokeWidth); set {
+    storage.SetTextStrokeWidth(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the inherited glyph stroke color.
   public prop TextStrokeColor Color? { get -> storage.GetColor(StyleField.TextStrokeColor); set {
       storage.SetColor(StyleField.TextStrokeColor, value)
@@ -1330,14 +1656,7 @@ public open class Style {
   public prop TextDecoration TextDecoration? {
     get -> if let o = storage.GetEnumOrdinal(StyleField.TextDecoration) { TextDecoration(o) } else { nil }
     set {
-      CheckMutable()
-      if let v = value {
-        let bits = int32(v)
-        if (bits & ~int32(3)) != 0 { throw ArgumentOutOfRangeException("TextDecoration") }
-        storage.PushEnumOrdinal(StyleField.TextDecoration, bits)
-      } else {
-        storage.RemoveField(StyleField.TextDecoration)
-      }
+      storage.SetTextDecoration(value)
       onEntriesMutated()
     }
   }
@@ -1358,19 +1677,10 @@ public open class Style {
     }
   }
   /// Gets or sets the maximum visual lines in static Text.
-  public prop TextMaxLines int32? {
-    get -> storage.GetInt32(StyleField.TextMaxLines)
-    set {
-      CheckMutable()
-      if let v = value {
-        if v < 0 { throw ArgumentOutOfRangeException("TextMaxLines") }
-        storage.PushInt32(StyleField.TextMaxLines, v)
-      } else {
-        storage.RemoveField(StyleField.TextMaxLines)
-      }
-      onEntriesMutated()
-    }
-  }
+  public prop TextMaxLines int32? { get -> storage.GetInt32(StyleField.TextMaxLines); set {
+    storage.SetTextMaxLines(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets inherited invariant casing for static Text.
   public prop TextTransform TextTransform? {
     get -> if let o = storage.GetEnumOrdinal(StyleField.TextTransform) { TextTransform(o) } else { nil }
@@ -1436,61 +1746,25 @@ public open class Style {
     }
   }
   /// Gets or sets the non-negative finite corner radius in logical pixels for Shape elements.
-  public prop ShapeCornerRadius float64? {
-    get -> storage.GetFloat64(StyleField.ShapeCornerRadius)
-    set {
-      CheckMutable()
-      if let v = value {
-        if !motionFiniteFloat32(v) || v < 0.0 { throw ArgumentOutOfRangeException("ShapeCornerRadius") }
-        storage.PushFloat64(StyleField.ShapeCornerRadius, v)
-      } else {
-        storage.RemoveField(StyleField.ShapeCornerRadius)
-      }
-      onEntriesMutated()
-    }
-  }
+  public prop ShapeCornerRadius float64? { get -> storage.GetFloat64(StyleField.ShapeCornerRadius); set {
+    storage.SetShapeCornerRadius(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the stroke start trim in [0, 1].
-  public prop StrokeStart float64? {
-    get -> storage.GetFloat64(StyleField.StrokeStart)
-    set {
-      CheckMutable()
-      if let v = value {
-        if !motionFiniteFloat32(v) || v < 0.0 || v > 1.0 { throw ArgumentOutOfRangeException("StrokeStart") }
-        storage.PushFloat64(StyleField.StrokeStart, v)
-      } else {
-        storage.RemoveField(StyleField.StrokeStart)
-      }
-      onEntriesMutated()
-    }
-  }
+  public prop StrokeStart float64? { get -> storage.GetFloat64(StyleField.StrokeStart); set {
+    storage.SetStrokeTrim(StyleField.StrokeStart, value, "StrokeStart")
+    onEntriesMutated()
+  } }
   /// Gets or sets the stroke end trim in [0, 1].
-  public prop StrokeEnd float64? {
-    get -> storage.GetFloat64(StyleField.StrokeEnd)
-    set {
-      CheckMutable()
-      if let v = value {
-        if !motionFiniteFloat32(v) || v < 0.0 || v > 1.0 { throw ArgumentOutOfRangeException("StrokeEnd") }
-        storage.PushFloat64(StyleField.StrokeEnd, v)
-      } else {
-        storage.RemoveField(StyleField.StrokeEnd)
-      }
-      onEntriesMutated()
-    }
-  }
+  public prop StrokeEnd float64? { get -> storage.GetFloat64(StyleField.StrokeEnd); set {
+    storage.SetStrokeTrim(StyleField.StrokeEnd, value, "StrokeEnd")
+    onEntriesMutated()
+  } }
   /// Gets or sets the non-negative finite miter limit for stroked Shape elements.
-  public prop MiterLimit float64? {
-    get -> storage.GetFloat64(StyleField.MiterLimit)
-    set {
-      CheckMutable()
-      if let v = value {
-        if !Double.IsFinite(v) || v < 0.0 { throw ArgumentOutOfRangeException("MiterLimit") }
-        storage.PushFloat64(StyleField.MiterLimit, v)
-      } else {
-        storage.RemoveField(StyleField.MiterLimit)
-      }
-      onEntriesMutated()
-    }
-  }
+  public prop MiterLimit float64? { get -> storage.GetFloat64(StyleField.MiterLimit); set {
+    storage.SetMiterLimit(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets how Image content fits its destination box.
   public prop ImageFit ContentFit? {
     get -> if let o = storage.GetEnumOrdinal(StyleField.ImageFit) { ContentFit(o) } else { nil }
@@ -1500,127 +1774,53 @@ public open class Style {
     }
   }
   /// Gets or sets GPU/paint-only animations bound directly to this style without rebuilding.
-  public prop Animated AnimatedStyle? {
-    get -> storage.StyleInteraction?.Animated
-    set {
-      storage.SetAnimated(value)
-      onEntriesMutated()
-    }
-  }
+  public prop Animated AnimatedStyle? { get -> storage.StyleInteraction?.Animated; set {
+    storage.SetAnimated(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the style that applies while the pointer hovers this element.
-  public prop HoverStyle Style? {
-    get -> storage.StyleInteraction?.HoverStyle
-    set {
-      CheckMutable()
-      if storage.StyleInteraction != nil || value != nil { storage.EnsureStyleInteraction().HoverStyle = value }
-    }
-  }
+  public prop HoverStyle Style? { get -> storage.StyleInteraction?.HoverStyle; set {
+    storage.SetHoverStyle(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the style that applies while this element is active.
-  public prop ActiveStyle Style? {
-    get -> storage.StyleInteraction?.ActiveStyle
-    set {
-      CheckMutable()
-      if storage.StyleInteraction != nil || value != nil { storage.EnsureStyleInteraction().ActiveStyle = value }
-    }
-  }
+  public prop ActiveStyle Style? { get -> storage.StyleInteraction?.ActiveStyle; set {
+    storage.SetActiveStyle(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the style that applies while this element has focus.
-  public prop FocusStyle Style? {
-    get -> storage.StyleInteraction?.FocusStyle
-    set {
-      CheckMutable()
-      if storage.StyleInteraction != nil || value != nil { storage.EnsureStyleInteraction().FocusStyle = value }
-    }
-  }
+  public prop FocusStyle Style? { get -> storage.StyleInteraction?.FocusStyle; set {
+    storage.SetFocusStyle(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the style that applies while this element is disabled.
-  public prop DisabledStyle Style? {
-    get -> storage.StyleInteraction?.DisabledStyle
-    set {
-      CheckMutable()
-      if storage.StyleInteraction != nil || value != nil { storage.EnsureStyleInteraction().DisabledStyle = value }
-    }
-  }
+  public prop DisabledStyle Style? { get -> storage.StyleInteraction?.DisabledStyle; set {
+    storage.SetDisabledStyle(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the transition duration.
-  public prop TransitionDuration TimeSpan? {
-    get -> if let inter = storage.StyleInteraction && inter.HasTransitionMs { TimeSpan.FromMilliseconds(float64(inter.TransitionMs)) } else { nil }
-    set {
-      CheckMutable()
-      if let v = value {
-        let ms = v.TotalMilliseconds
-        if !motionFinite(ms) { throw ArgumentOutOfRangeException("TransitionDuration") }
-        let packed = float32(ms < 0.0 ? 0.0 : ms)
-        let inter = storage.EnsureStyleInteraction()
-        inter.TransitionMs = Single.IsInfinity(packed) ? Single.MaxValue : packed
-        inter.HasTransitionMs = true
-      } else if let inter = storage.StyleInteraction {
-        inter.TransitionMs = 0.0F
-        inter.HasTransitionMs = false
-      }
-    }
-  }
+  public prop TransitionDuration TimeSpan? { get -> storage.GetTransitionDuration(); set {
+    storage.SetTransitionDuration(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the easing curve applied to transition progress.
-  public prop TransitionEasing Easing? {
-    get -> if let inter = storage.StyleInteraction && inter.HasTransitionEasing { inter.TransitionEasing } else { nil }
-    set {
-      CheckMutable()
-      if let v = value {
-        let ordinal = int32(v)
-        if ordinal < 0 || ordinal > 3 { throw ArgumentOutOfRangeException("TransitionEasing") }
-        let inter = storage.EnsureStyleInteraction()
-        inter.TransitionEasing = v
-        inter.HasTransitionEasing = true
-      } else if let inter = storage.StyleInteraction {
-        inter.TransitionEasing = Easing.Linear
-        inter.HasTransitionEasing = false
-      }
-    }
-  }
+  public prop TransitionEasing Easing? { get -> storage.GetTransitionEasing(); set {
+    storage.SetTransitionEasing(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the delay before a transition starts.
-  public prop TransitionDelay TimeSpan? {
-    get -> if let inter = storage.StyleInteraction && inter.HasTransitionDelayMs { TimeSpan.FromMilliseconds(float64(inter.TransitionDelayMs)) } else { nil }
-    set {
-      CheckMutable()
-      if let v = value {
-        let ms = v.TotalMilliseconds
-        if !motionFinite(ms) { throw ArgumentOutOfRangeException("TransitionDelay") }
-        let packed = float32(ms < 0.0 ? 0.0 : ms)
-        let inter = storage.EnsureStyleInteraction()
-        inter.TransitionDelayMs = Single.IsInfinity(packed) ? Single.MaxValue : packed
-        inter.HasTransitionDelayMs = true
-      } else if let inter = storage.StyleInteraction {
-        inter.TransitionDelayMs = 0.0F
-        inter.HasTransitionDelayMs = false
-      }
-    }
-  }
+  public prop TransitionDelay TimeSpan? { get -> storage.GetTransitionDelay(); set {
+    storage.SetTransitionDelay(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the style properties selected for transitions.
-  public prop TransitionProperties IReadOnlyList[TransitionProperty]? {
-    get -> if let inter = storage.StyleInteraction && inter.HasTransitionSelection { Array.AsReadOnly(transitionSelectionProperties(inter.TransitionSelection)) } else { nil }
-    set {
-      CheckMutable()
-      if let v = value {
-        let inter = storage.EnsureStyleInteraction()
-        inter.TransitionSelection = makeTransitionSelectionList(v)
-        inter.HasTransitionSelection = true
-      } else if let inter = storage.StyleInteraction {
-        inter.TransitionSelection = allTransitionSelection()
-        inter.HasTransitionSelection = false
-      }
-    }
-  }
+  public prop TransitionProperties IReadOnlyList[TransitionProperty]? { get -> storage.GetTransitionProperties(); set {
+    storage.SetTransitionProperties(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the opt-in transition for application changes to computed layout position and size.
-  public prop LayoutTransition LayoutTransition? {
-    get -> if let inter = storage.StyleInteraction && inter.HasLayoutTransition { inter.LayoutTransition } else { nil }
-    set {
-      CheckMutable()
-      if let next = value {
-        if !validLayoutTransition(next) { throw ArgumentOutOfRangeException("LayoutTransition") }
-        let inter = storage.EnsureStyleInteraction()
-        inter.LayoutTransition = next
-        inter.HasLayoutTransition = true
-      } else if let inter = storage.StyleInteraction {
-        inter.LayoutTransition = nil
-        inter.HasLayoutTransition = false
-      }
-    }
-  }
+  public prop LayoutTransition LayoutTransition? { get -> storage.GetLayoutTransition(); set {
+    storage.SetLayoutTransition(value)
+    onEntriesMutated()
+  } }
 }

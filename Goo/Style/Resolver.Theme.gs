@@ -159,9 +159,6 @@ internal partial class Resolver {
       if isThemeRoot {
         addCascadeStyle(activeTheme)
       } else {
-        if let inherited = activeTheme.ScopedInheritedEntries() {
-          baseLayers.Add(inherited)
-        }
         if n.Kind == NodeKind.Container || n.Kind == NodeKind.Editor {
           if let scrollbars = activeTheme.ScopedScrollbarEntries() {
             baseLayers.Add(scrollbars)

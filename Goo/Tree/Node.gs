@@ -714,7 +714,10 @@ internal class Node {
     get -> editingState?.InputOptions
     set { if editingState != nil || value != nil { EnsureEditingState().InputOptions = value } }
   }
-  internal prop EditorCaretColor Color { get -> editingState?.EditorCaretColor ?? Color.White set -> EnsureEditingState().EditorCaretColor = value }
+  internal prop HasEditingState bool { get -> editingState != nil }
+  internal prop CaretColor Color? { get -> editingState?.CaretColor set { if editingState != nil || value != nil { EnsureEditingState().CaretColor = value } } }
+  internal prop EntryCaretColor Color { get -> editingState?.CaretColor ?? Color }
+  internal prop EditorCaretColor Color { get -> editingState?.CaretColor ?? Color.White }
   internal prop EditorCurrentLineColor Color { get -> editingState?.EditorCurrentLineColor ?? Color{} set -> EnsureEditingState().EditorCurrentLineColor = value }
   internal prop EditorShowLineNumbers bool { get -> editingState?.EditorShowLineNumbers ?? false set -> EnsureEditingState().EditorShowLineNumbers = value }
   internal prop EditorLineNumberColor Color { get -> editingState?.EditorLineNumberColor ?? Color(uint8(128), uint8(128), uint8(128)) set -> EnsureEditingState().EditorLineNumberColor = value }

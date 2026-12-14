@@ -450,21 +450,23 @@ public class TextInputPrimitivesFixtures {
                 Width: 100,
                 Height: 30,
                 Focusable: true,
-                OnTextInput: (value string) -> {
-                    committed = value
-                },
-                OnTextComposition: (value TextCompositionEvent) -> {
-                    compositionText = value.Text
-                    selectionStart = value.SelectionStart
-                    selectionLength = value.SelectionLength
-                },
-                OnTextCandidates: (value TextCandidateEvent) -> {
-                    candidate = value.Candidates.Count == 0 ? "" : value.Candidates[0]
-                    selectedCandidate = value.SelectedCandidate
-                    horizontal = value.Horizontal
-                },
-                OnTextCompositionCancel: () -> {
-                    cancellations++
+                Ime: TextIme{
+                    OnInput: (value string) -> {
+                        committed = value
+                    },
+                    OnComposition: (value TextCompositionEvent) -> {
+                        compositionText = value.Text
+                        selectionStart = value.SelectionStart
+                        selectionLength = value.SelectionLength
+                    },
+                    OnCandidates: (value TextCandidateEvent) -> {
+                        candidate = value.Candidates.Count == 0 ? "" : value.Candidates[0]
+                        selectedCandidate = value.SelectedCandidate
+                        horizontal = value.Horizontal
+                    },
+                    OnCompositionCancel: () -> {
+                        cancellations++
+                    },
                 },
             }
         )
@@ -495,11 +497,13 @@ public class TextInputPrimitivesFixtures {
             Container(){
                 Container{
                     Focusable: true,
-                    OnTextInput: (value string) -> {
-                        received = value
-                        if let target = other {
-                            input.FocusElement(resolver, target)
-                        }
+                    Ime: TextIme{
+                        OnInput: (value string) -> {
+                            received = value
+                            if let target = other {
+                                input.FocusElement(resolver, target)
+                            }
+                        },
                     },
                 },
                 Container{Focusable: true},
@@ -530,17 +534,19 @@ public class TextInputPrimitivesFixtures {
                     Width: 100,
                     Height: 30,
                     Focusable: true,
-                    OnTextInput: (value string) -> {
-                        events.Add("first:text:" + value)
-                    },
-                    OnTextComposition: (value TextCompositionEvent) -> {
-                        events.Add("first:composition:" + value.Text)
-                    },
-                    OnTextCandidates: (value TextCandidateEvent) -> {
-                        events.Add("first:candidate:" + value.Candidates[0])
-                    },
-                    OnTextCompositionCancel: () -> {
-                        events.Add("first:cancel")
+                    Ime: TextIme{
+                        OnInput: (value string) -> {
+                            events.Add("first:text:" + value)
+                        },
+                        OnComposition: (value TextCompositionEvent) -> {
+                            events.Add("first:composition:" + value.Text)
+                        },
+                        OnCandidates: (value TextCandidateEvent) -> {
+                            events.Add("first:candidate:" + value.Candidates[0])
+                        },
+                        OnCompositionCancel: () -> {
+                            events.Add("first:cancel")
+                        },
                     },
                 },
                 Container{
@@ -548,17 +554,19 @@ public class TextInputPrimitivesFixtures {
                     Width: 100,
                     Height: 30,
                     Focusable: true,
-                    OnTextInput: (value string) -> {
-                        events.Add("second:text:" + value)
-                    },
-                    OnTextComposition: (value TextCompositionEvent) -> {
-                        events.Add("second:composition:" + value.Text)
-                    },
-                    OnTextCandidates: (value TextCandidateEvent) -> {
-                        events.Add("second:candidate:" + value.Candidates[0])
-                    },
-                    OnTextCompositionCancel: () -> {
-                        events.Add("second:cancel")
+                    Ime: TextIme{
+                        OnInput: (value string) -> {
+                            events.Add("second:text:" + value)
+                        },
+                        OnComposition: (value TextCompositionEvent) -> {
+                            events.Add("second:composition:" + value.Text)
+                        },
+                        OnCandidates: (value TextCandidateEvent) -> {
+                            events.Add("second:candidate:" + value.Candidates[0])
+                        },
+                        OnCompositionCancel: () -> {
+                            events.Add("second:cancel")
+                        },
                     },
                 },
             }
@@ -599,12 +607,14 @@ public class TextInputPrimitivesFixtures {
         let root = Reconciler{Res: Resolver{}}.Mount(
             TextEntry{
                 Value: "",
-                OnTextInput: (value string) -> {
-                    observerCalls++
-                    if throwFirst {
-                        throwFirst = false
-                        throw InvalidOperationException("observer")
-                    }
+                Ime: TextIme{
+                    OnInput: (value string) -> {
+                        observerCalls++
+                        if throwFirst {
+                            throwFirst = false
+                            throw InvalidOperationException("observer")
+                        }
+                    },
                 },
             }
         )
@@ -687,8 +697,10 @@ public class TextInputPrimitivesFixtures {
                 Width: 100,
                 Height: 30,
                 Focusable: true,
-                OnTextInput: (value string) -> {
-                    calls++
+                Ime: TextIme{
+                    OnInput: (value string) -> {
+                        calls++
+                    },
                 },
             }
         )
@@ -697,8 +709,10 @@ public class TextInputPrimitivesFixtures {
                 Width: 100,
                 Height: 30,
                 Focusable: true,
-                OnTextInput: (value string) -> {
-                    calls++
+                Ime: TextIme{
+                    OnInput: (value string) -> {
+                        calls++
+                    },
                 },
             }
         )
@@ -755,7 +769,7 @@ public class TextInputPrimitivesFixtures {
         if TextInputCallbacks.HasNodeCallbacks(keyboardNode) {
             return false
         }
-        let text = Container{Width: 10, Height: 10, Focusable: true, OnTextInput: (value string) -> { },}
+        let text = Container{Width: 10, Height: 10, Focusable: true, Ime: TextIme{OnInput: (value string) -> { }},}
         if !text.HasSparseInputState || !TextInputCallbacks.HasBlobCallbacks(text) {
             return false
         }
@@ -785,8 +799,10 @@ public class TextInputPrimitivesFixtures {
                     keyCalls = keyCalls + 1
                     return false
                 },
-                OnTextInput: (value string) -> {
-                    text = "first:" + value
+                Ime: TextIme{
+                    OnInput: (value string) -> {
+                        text = "first:" + value
+                    },
                 },
             }
         )
@@ -811,8 +827,10 @@ public class TextInputPrimitivesFixtures {
                     keyCalls = keyCalls + 10
                     return false
                 },
-                OnTextInput: (value string) -> {
-                    text = "newest:" + value
+                Ime: TextIme{
+                    OnInput: (value string) -> {
+                        text = "newest:" + value
+                    },
                 },
             }
         )
@@ -1044,20 +1062,22 @@ internal class MountedTextClientCell : Cell {
                     Width: 70,
                     Height: 30,
                     Focusable: true,
-                    OnTextInput: (value string) -> {
-                        Committed = value
-                    },
-                    OnTextComposition: (value TextCompositionEvent) -> {
-                        Composition = value.Text
-                        SelectionStart = value.SelectionStart
-                        SelectionLength = value.SelectionLength
-                    },
-                    OnTextCandidates: (value TextCandidateEvent) -> {
-                        Candidate = value.Candidates.Count == 0 ? "" : value.Candidates[0]
-                        Horizontal = value.Horizontal
-                    },
-                    OnTextCompositionCancel: () -> {
-                        Cancellations = Cancellations + 1
+                    Ime: TextIme{
+                        OnInput: (value string) -> {
+                            Committed = value
+                        },
+                        OnComposition: (value TextCompositionEvent) -> {
+                            Composition = value.Text
+                            SelectionStart = value.SelectionStart
+                            SelectionLength = value.SelectionLength
+                        },
+                        OnCandidates: (value TextCandidateEvent) -> {
+                            Candidate = value.Candidates.Count == 0 ? "" : value.Candidates[0]
+                            Horizontal = value.Horizontal
+                        },
+                        OnCompositionCancel: () -> {
+                            Cancellations = Cancellations + 1
+                        },
                     },
                 }
             )
@@ -1069,7 +1089,7 @@ internal class MountedTextClientCell : Cell {
                 Width: 70,
                 Height: 30,
                 Focusable: true,
-                OnTextInput: (value string) -> { },
+                Ime: TextIme{OnInput: (value string) -> { }},
             }
         )
         return root
@@ -1114,7 +1134,7 @@ internal class NativeTextInputLifecycleCell : Cell {
                     Focusable: true,
                     Disabled: FirstDisabled,
                     Visibility: FirstHidden ? Visibility.Hidden : Visibility.Visible,
-                    OnTextInput: callback,
+                    Ime: callback != nil ? TextIme{OnInput: callback} : nil,
                 }
             )
         }
@@ -1125,7 +1145,7 @@ internal class NativeTextInputLifecycleCell : Cell {
                 Width: 80,
                 Height: 20,
                 Focusable: true,
-                OnTextInput: (value string) -> { },
+                Ime: TextIme{OnInput: (value string) -> { }},
             }
         )
         root.Children.Add(TextEntry{Key: "entry", Handle: Entry, Width: 80, Height: 20})

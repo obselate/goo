@@ -1372,7 +1372,9 @@ public class StyleFixtures {
         let reconciler = Reconciler{Res: Resolver{}}
         let baseLaterNode = reconciler.Mount(baseLater)
         let localLaterNode = reconciler.Mount(localLater)
-        if baseLaterNode.PaddingLeft.Value != 6.0F
+        if baseLaterNode.PaddingLeft.Value != 9.0F
+        || baseLater.BasedOn != baseStyle
+        || derivedStyle.BasedOn != baseStyle
         || localLaterNode.PaddingLeft.Value != 9.0F
         || localLaterNode.PaddingTop.Value != 8.0F
         || !sameColor(localLaterNode.BackgroundColor, red)
@@ -2106,8 +2108,8 @@ public class StyleFixtures {
         let resolver = Resolver{}
         let root = Reconciler{Res: resolver}.Mount(
             Container(){
+                .BasedOn: Style{TextTrimming: TextTrimming.Ellipsis},
                 .TextWrap: TextWrap.NoWrap,
-                .TextTrimming: TextTrimming.Ellipsis,
                 .TransitionDuration: TimeSpan.FromMilliseconds(100.0),
                 .HoverStyle: Style{TextWrap: TextWrap.Wrap, TextTrimming: TextTrimming.None},
                 Text{Content: "inherited"},
@@ -2159,7 +2161,7 @@ public class StyleFixtures {
             return false
         }
 
-        let parent = Reconciler{Res: Resolver{}}.Mount(Container(){.TextMaxLines: 1, Text{Content: "one\ntwo"},})
+        let parent = Reconciler{Res: Resolver{}}.Mount(Container(){.BasedOn: Style{TextMaxLines: 1}, Text{Content: "one\ntwo"},})
         if parent.TextMaxLines != 1 || parent.Children[0].TextMaxLines != 0 {
             return false
         }

@@ -621,7 +621,52 @@ internal partial class Resolver {
     case StyleField.TextShadows: copyInheritedTextShadows(n, parent)
     case StyleField.TextStrokeWidth: copyInheritedTextStrokeWidth(n, parent)
     case StyleField.TextStrokeColor: copyInheritedTextStrokeColor(n, parent)
+    case StyleField.SelectionColor: copyInheritedSelectionColor(n, parent)
+    case StyleField.CaretColor: copyInheritedCaretColor(n, parent)
+    case StyleField.PlaceholderColor: copyInheritedPlaceholderColor(n, parent)
+    case StyleField.LineNumberColor: copyInheritedLineNumberColor(n, parent)
+    case StyleField.CurrentLineColor: copyInheritedCurrentLineColor(n, parent)
     case _: false
+  }
+
+  private func copyInheritedSelectionColor(n Node, parent Node) bool {
+    if !n.HasEditingState && !parent.HasEditingState { return false }
+    let v = parent.SelectionColor
+    if sameColorValue(n.SelectionColor, v) { return false }
+    n.SelectionColor = v
+    return true
+  }
+
+  private func copyInheritedCaretColor(n Node, parent Node) bool {
+    if !n.HasEditingState && !parent.HasEditingState { return false }
+    let v = parent.CaretColor
+    if sameNullableColor(n.CaretColor, v) { return false }
+    n.CaretColor = v
+    return true
+  }
+
+  private func copyInheritedPlaceholderColor(n Node, parent Node) bool {
+    if !n.HasEditingState && !parent.HasEditingState { return false }
+    let v = parent.PlaceholderColor
+    if sameNullableColor(n.PlaceholderColor, v) { return false }
+    n.PlaceholderColor = v
+    return true
+  }
+
+  private func copyInheritedLineNumberColor(n Node, parent Node) bool {
+    if !n.HasEditingState && !parent.HasEditingState { return false }
+    let v = parent.EditorLineNumberColor
+    if sameColorValue(n.EditorLineNumberColor, v) { return false }
+    n.EditorLineNumberColor = v
+    return true
+  }
+
+  private func copyInheritedCurrentLineColor(n Node, parent Node) bool {
+    if !n.HasEditingState && !parent.HasEditingState { return false }
+    let v = parent.EditorCurrentLineColor
+    if sameColorValue(n.EditorCurrentLineColor, v) { return false }
+    n.EditorCurrentLineColor = v
+    return true
   }
 
   private func copyInheritedTextShadows(n Node, parent Node) bool {
@@ -909,7 +954,7 @@ internal partial class Resolver {
       if e.Field == StyleField.Scrim && n.IsPortal { syncPortalScrimEffect(n) }
       return
     }
-    let nilSentinel = (e.Field == StyleField.PlaceholderColor || e.Field == StyleField.Scrim)
+    let nilSentinel = (e.Field == StyleField.PlaceholderColor || e.Field == StyleField.CaretColor || e.Field == StyleField.Scrim)
       && (cur.A < 0.0F || e.A < 0.0F)
     let useThemeSim = themeDriver != nil
     let allowCss = !cut && Owner?.Preferences.ReducedMotion != true && Motion.TimeScale > 0.0 && n.TransitionMs > 0.0
@@ -1600,9 +1645,9 @@ private func applyRareField(n Node, e StyleEntry, invalidated Action?, owner Win
       return true
     }
     case StyleField.CaretColor {
-      let v = entryColorVal(e)
-      if sameColorValue(n.EditorCaretColor, v) { return false }
-      n.EditorCaretColor = v
+      let v Color? = e.A < 0.0F ? nil : entryColorVal(e)
+      if sameNullableColor(n.CaretColor, v) { return false }
+      n.CaretColor = v
       return true
     }
     case StyleField.OverflowFadeLeft, StyleField.OverflowFadeTop,
@@ -1897,7 +1942,7 @@ internal func readField(n Node, f StyleField) StyleEntry -> switch f {
   case StyleField.DashOffset: float64StyleEntry(f, n.Dashes?.Offset ?? 0.0)
   case StyleField.DashIntervals: StyleEntry{ Field: f, Payload: n.Dashes }
   case StyleField.SelectionColor: packColor(f, n.SelectionColor)
-  case StyleField.CaretColor: packColor(f, n.EditorCaretColor)
+  case StyleField.CaretColor: if let c = n.CaretColor { packColor(f, c) } else { StyleEntry{ Field: f, A: -1.0F } }
   case StyleField.PlaceholderColor: if let c = n.PlaceholderColor { packColor(f, c) } else { StyleEntry{ Field: f, A: -1.0F } }
   case StyleField.LineNumberColor: packColor(f, n.EditorLineNumberColor)
   case StyleField.CurrentLineColor: packColor(f, n.EditorCurrentLineColor)

@@ -9,7 +9,7 @@ internal class NodeEditingState {
     internal var EditorReadOnly bool
     internal var EditorAcceptsTab bool = true
     internal var InputOptions TextInputOptions?
-    internal var EditorCaretColor Color = Color.White
+    internal var CaretColor Color?
     internal var EditorCurrentLineColor Color
     internal var EditorShowLineNumbers bool
     internal var EditorLineNumberColor Color = Color(uint8(128), uint8(128), uint8(128))

@@ -89,6 +89,22 @@ public class TextEntry : Element {
     }
   }
 
+  /// Gets or sets the selection highlight color for text elements.
+  public prop SelectionColor Color? { get -> styleStorage.GetColor(StyleField.SelectionColor); set {
+    styleStorage.SetColor(StyleField.SelectionColor, value)
+    onEntriesMutated()
+  } }
+  /// Gets or sets the placeholder text color.
+  public prop PlaceholderColor Color? { get -> styleStorage.GetColor(StyleField.PlaceholderColor); set {
+    styleStorage.SetColor(StyleField.PlaceholderColor, value)
+    onEntriesMutated()
+  } }
+  /// Gets or sets the caret color.
+  public prop CaretColor Color? { get -> styleStorage.GetColor(StyleField.CaretColor); set {
+    styleStorage.SetColor(StyleField.CaretColor, value)
+    onEntriesMutated()
+  } }
+
   /// Initializes an uncontrolled empty text entry.
   public init() : base(BlobKind.TextEntry) {
     declarationPlaceholder = ""

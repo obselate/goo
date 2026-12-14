@@ -15,7 +15,7 @@ public abstract class Element : Blob {
 
   internal prop StyleInteraction StyleInteractionData? { get -> styleStorage.StyleInteraction }
   internal prop TransitionSelection StyleMask { get -> styleStorage.StyleInteraction?.TransitionSelection ?? allTransitionSelection() }
-  internal func Entries() StyleEntries? -> styleStorage.entries
+  internal func Entries() StyleEntries? -> styleStorage.Entries()
   internal func initSharedEntries(sharedBase StyleEntries) { styleStorage.InitSharedEntries(sharedBase) }
   internal func addEntry(value StyleEntry) {
     styleStorage.AddEntry(value)
@@ -390,42 +390,12 @@ public abstract class Element : Blob {
     }
   }
 
-  /// Gets or sets the callback that receives committed UTF-16 text while this element has focus.
-  public prop OnTextInput Action[string]? {
-    get -> TextInputCallbacks.BlobTextInput(this)
+  /// Gets or sets optional custom IME callbacks while this element has focus.
+  public prop Ime TextIme? {
+    get -> TextInputCallbacks.BlobIme(this)
     set {
       CheckMutable()
-      TextInputCallbacks.SetBlobTextInput(this, value)
-      updateSparseInputState()
-    }
-  }
-
-  /// Gets or sets the callback that receives transient IME composition updates while this element has focus.
-  public prop OnTextComposition Action[TextCompositionEvent]? {
-    get -> TextInputCallbacks.BlobTextComposition(this)
-    set {
-      CheckMutable()
-      TextInputCallbacks.SetBlobTextComposition(this, value)
-      updateSparseInputState()
-    }
-  }
-
-  /// Gets or sets the callback that receives native IME composition cancellation while this element has focus.
-  public prop OnTextCompositionCancel Action? {
-    get -> TextInputCallbacks.BlobTextCompositionCancel(this)
-    set {
-      CheckMutable()
-      TextInputCallbacks.SetBlobTextCompositionCancel(this, value)
-      updateSparseInputState()
-    }
-  }
-
-  /// Gets or sets the callback that receives native IME candidate updates while this element has focus.
-  public prop OnTextCandidates Action[TextCandidateEvent]? {
-    get -> TextInputCallbacks.BlobTextCandidates(this)
-    set {
-      CheckMutable()
-      TextInputCallbacks.SetBlobTextCandidates(this, value)
+      TextInputCallbacks.SetBlobIme(this, value)
       updateSparseInputState()
     }
   }
@@ -460,12 +430,11 @@ public abstract class Element : Blob {
     }
   }
 
-  // --- Full Style property surface delegated to styleStorage ---
-
-  /// Copies another style's ordered declarations at this declaration position.
+  /// Gets or sets the base style whose declarations apply beneath this element's own declarations.
   public open prop BasedOn Style? {
+    get -> styleStorage.BasedOn
     set {
-      styleStorage.ApplyBasedOn(value)
+      styleStorage.SetBasedOn(value)
       onEntriesMutated()
     }
   }
@@ -541,53 +510,6 @@ public abstract class Element : Blob {
       styleStorage.SetLength(StyleField.MarginEnd, value, "MarginEnd", true, true, false)
       onEntriesMutated()
     } }
-  /// Gets or sets the gap between rows and columns.
-  public prop Gap Length? { get -> styleStorage.GetLength(StyleField.Gap); set {
-      styleStorage.SetLength(StyleField.Gap, value, "Gap", false, true, false)
-      onEntriesMutated()
-    } }
-  /// Gets or sets the gap between rows.
-  public prop RowGap Length? { get -> styleStorage.GetLength(StyleField.RowGap); set {
-      styleStorage.SetLength(StyleField.RowGap, value, "RowGap", false, true, false)
-      onEntriesMutated()
-    } }
-  /// Gets or sets the gap between columns.
-  public prop ColumnGap Length? { get -> styleStorage.GetLength(StyleField.ColumnGap); set {
-      styleStorage.SetLength(StyleField.ColumnGap, value, "ColumnGap", false, true, false)
-      onEntriesMutated()
-    } }
-  /// Gets or sets the main-axis direction.
-  public prop FlexDirection FlexDirection? {
-    get -> if let o = styleStorage.GetEnumOrdinal(StyleField.FlexDirection) { FlexDirection(o) } else { nil }
-    set {
-      styleStorage.SetEnum(StyleField.FlexDirection, if let v = value { int32(v) } else { nil }, int32(FlexDirection.RowReverse), "FlexDirection")
-      onEntriesMutated()
-    }
-  }
-  /// Gets or sets whether items wrap onto multiple lines.
-  public prop FlexWrap FlexWrap? {
-    get -> if let o = styleStorage.GetEnumOrdinal(StyleField.FlexWrap) { FlexWrap(o) } else { nil }
-    set {
-      styleStorage.SetEnum(StyleField.FlexWrap, if let v = value { int32(v) } else { nil }, int32(FlexWrap.WrapReverse), "FlexWrap")
-      onEntriesMutated()
-    }
-  }
-  /// Gets or sets main-axis item distribution.
-  public prop JustifyContent JustifyContent? {
-    get -> if let o = styleStorage.GetEnumOrdinal(StyleField.JustifyContent) { JustifyContent(o) } else { nil }
-    set {
-      styleStorage.SetEnum(StyleField.JustifyContent, if let v = value { int32(v) } else { nil }, int32(JustifyContent.SpaceEvenly), "JustifyContent")
-      onEntriesMutated()
-    }
-  }
-  /// Gets or sets cross-axis alignment for child items.
-  public prop AlignItems AlignItems? {
-    get -> if let o = styleStorage.GetEnumOrdinal(StyleField.AlignItems) { AlignItems(o) } else { nil }
-    set {
-      styleStorage.SetEnum(StyleField.AlignItems, if let v = value { int32(v) } else { nil }, int32(AlignItems.Baseline), "AlignItems")
-      onEntriesMutated()
-    }
-  }
   /// Gets or sets this item's cross-axis alignment.
   public prop AlignSelf AlignSelf? {
     get -> if let o = styleStorage.GetEnumOrdinal(StyleField.AlignSelf) { AlignSelf(o) } else { nil }
@@ -596,31 +518,11 @@ public abstract class Element : Blob {
       onEntriesMutated()
     }
   }
-  /// Gets or sets cross-axis line distribution.
-  public prop AlignContent AlignContent? {
-    get -> if let o = styleStorage.GetEnumOrdinal(StyleField.AlignContent) { AlignContent(o) } else { nil }
-    set {
-      styleStorage.SetEnum(StyleField.AlignContent, if let v = value { int32(v) } else { nil }, int32(AlignContent.SpaceAround), "AlignContent")
-      onEntriesMutated()
-    }
-  }
   /// Gets or sets grow to this factor, shrink to 1, and basis to 0.
-  public prop Flex float64? {
-    get -> styleStorage.GetScalar(StyleField.FlexGrow)
-    set {
-      CheckMutable()
-      if let v = value {
-        styleStorage.PushScalar(StyleField.FlexGrow, checkedStyleNonNegative(v, "Flex"))
-        styleStorage.PushScalar(StyleField.FlexShrink, 1.0)
-        styleStorage.PushLength(StyleField.FlexBasis, 0)
-      } else {
-        styleStorage.RemoveField(StyleField.FlexGrow)
-        styleStorage.RemoveField(StyleField.FlexShrink)
-        styleStorage.RemoveField(StyleField.FlexBasis)
-      }
-      onEntriesMutated()
-    }
-  }
+  public prop Flex float64? { get -> styleStorage.GetScalar(StyleField.FlexGrow); set {
+    styleStorage.SetFlex(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the flex grow factor.
   public prop FlexGrow float64? { get -> styleStorage.GetScalar(StyleField.FlexGrow); set {
       styleStorage.SetNonNegScalar(StyleField.FlexGrow, value, "FlexGrow")
@@ -712,22 +614,10 @@ public abstract class Element : Blob {
       onEntriesMutated()
     } }
   /// Gets or sets overflow handling on both axes.
-  public prop Overflow Overflow? {
-    get -> if let x = OverflowX, let y = OverflowY && x == y { x } else { OverflowY ?? OverflowX }
-    set {
-      CheckMutable()
-      if let v = value {
-        let ord = int32(v)
-        if ord < 0 || ord > int32(Overflow.Scroll) { throw ArgumentOutOfRangeException("Overflow") }
-        styleStorage.PushEnumOrdinal(StyleField.OverflowX, ord)
-        styleStorage.PushEnumOrdinal(StyleField.OverflowY, ord)
-      } else {
-        styleStorage.RemoveField(StyleField.OverflowX)
-        styleStorage.RemoveField(StyleField.OverflowY)
-      }
-      onEntriesMutated()
-    }
-  }
+  public prop Overflow Overflow? { get -> styleStorage.GetOverflow(); set {
+    styleStorage.SetOverflow(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets horizontal overflow handling.
   public prop OverflowX Overflow? {
     get -> if let o = styleStorage.GetEnumOrdinal(StyleField.OverflowX) { Overflow(o) } else { nil }
@@ -752,26 +642,6 @@ public abstract class Element : Blob {
       onEntriesMutated()
     }
   }
-  /// Gets or sets scrollbar presentation on both axes.
-  public prop Scrollbar Scrollbar? {
-    get -> ScrollbarY ?? ScrollbarX
-    set {
-      CheckMutable()
-      styleStorage.SetScrollbar(StyleField.ScrollbarX, value)
-      styleStorage.SetScrollbar(StyleField.ScrollbarY, value)
-      onEntriesMutated()
-    }
-  }
-  /// Gets or sets horizontal scrollbar presentation.
-  public prop ScrollbarX Scrollbar? { get -> styleStorage.GetScrollbar(StyleField.ScrollbarX); set {
-      styleStorage.SetScrollbar(StyleField.ScrollbarX, value)
-      onEntriesMutated()
-    } }
-  /// Gets or sets vertical scrollbar presentation.
-  public prop ScrollbarY Scrollbar? { get -> styleStorage.GetScrollbar(StyleField.ScrollbarY); set {
-      styleStorage.SetScrollbar(StyleField.ScrollbarY, value)
-      onEntriesMutated()
-    } }
   /// Gets or sets the inherited system pointer cursor.
   public prop Cursor Cursor? {
     get -> if let o = styleStorage.GetEnumOrdinal(StyleField.Cursor) { Cursor(o) } else { nil }
@@ -781,31 +651,20 @@ public abstract class Element : Blob {
     }
   }
   /// Gets or sets the background color.
-  public open prop BackgroundColor Color? {
-    get -> styleStorage.GetColor(StyleField.BackgroundColor)
-    set {
-      styleStorage.SetColor(StyleField.BackgroundColor, value)
-      onEntriesMutated()
-    }
-  }
+  public open prop BackgroundColor Color? { get -> styleStorage.GetColor(StyleField.BackgroundColor); set {
+    styleStorage.SetColor(StyleField.BackgroundColor, value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the background gradient.
-  public open prop BackgroundGradient Gradient? {
-    get -> styleStorage.GetGradient(StyleField.BackgroundGradient)
-    set {
-      CheckMutable()
-      styleStorage.AddEntry(StyleEntry{ Field: StyleField.BackgroundGradient, Payload: value })
-      onEntriesMutated()
-    }
-  }
+  public open prop BackgroundGradient Gradient? { get -> styleStorage.GetGradient(StyleField.BackgroundGradient); set {
+    styleStorage.SetBackgroundGradient(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the background image source.
-  public open prop BackgroundImageSource ImageSourceProvider? {
-    get -> styleStorage.GetImageSource(StyleField.BackgroundImageSource)
-    set {
-      CheckMutable()
-      styleStorage.AddEntry(StyleEntry{ Field: StyleField.BackgroundImageSource, Payload: value })
-      onEntriesMutated()
-    }
-  }
+  public open prop BackgroundImageSource ImageSourceProvider? { get -> styleStorage.GetImageSource(StyleField.BackgroundImageSource); set {
+    styleStorage.SetBackgroundImageSource(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets how the background image fits its border box.
   public open prop BackgroundImageFit ContentFit? {
     get -> if let o = styleStorage.GetEnumOrdinal(StyleField.BackgroundImageFit) { ContentFit(o) } else { nil }
@@ -815,21 +674,10 @@ public abstract class Element : Blob {
     }
   }
   /// Gets or sets a vector path with a contour that clips this element and its descendants.
-  public prop ClipPath VectorPath? {
-    get -> styleStorage.GetPath(StyleField.ClipPath)
-    set {
-      CheckMutable()
-      if let actual = value {
-        if actual.CommandCount != 0 && !PathGeometry.For(actual).HasFillContour {
-          throw ArgumentException("ClipPath must contain a non-empty contour", "ClipPath")
-        }
-        styleStorage.AddEntry(StyleEntry{ Field: StyleField.ClipPath, Payload: actual.payload })
-      } else {
-        styleStorage.RemoveField(StyleField.ClipPath)
-      }
-      onEntriesMutated()
-    }
-  }
+  public prop ClipPath VectorPath? { get -> styleStorage.GetPath(StyleField.ClipPath); set {
+    styleStorage.SetClipPath(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets how ClipPath maps into the element border box.
   public prop ClipPathFit ContentFit? {
     get -> if let o = styleStorage.GetEnumOrdinal(StyleField.ClipPathFit) { ContentFit(o) } else { nil }
@@ -967,23 +815,15 @@ public abstract class Element : Blob {
     }
   }
   /// Gets or sets opacity from 0 through 1.
-  public prop Opacity float64? {
-    get -> styleStorage.GetScalar(StyleField.Opacity)
-    set {
-      CheckMutable()
-      if let v = value { styleStorage.PushScalar(StyleField.Opacity, normalizeStyleOpacity(v)) } else { styleStorage.RemoveField(StyleField.Opacity) }
-      onEntriesMutated()
-    }
-  }
+  public prop Opacity float64? { get -> styleStorage.GetScalar(StyleField.Opacity); set {
+    styleStorage.SetOpacity(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the Gaussian backdrop blur radius from 0 through 64 pixels.
-  public prop BackdropBlur float64? {
-    get -> styleStorage.GetScalar(StyleField.BackdropBlur)
-    set {
-      CheckMutable()
-      if let v = value { styleStorage.PushScalar(StyleField.BackdropBlur, normalizeStyleBackdropBlur(v)) } else { styleStorage.RemoveField(StyleField.BackdropBlur) }
-      onEntriesMutated()
-    }
-  }
+  public prop BackdropBlur float64? { get -> styleStorage.GetScalar(StyleField.BackdropBlur); set {
+    styleStorage.SetBackdropBlur(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets how this element and its descendants composite with the backdrop.
   public prop BlendMode BlendMode? {
     get -> if let o = styleStorage.GetEnumOrdinal(StyleField.BlendMode) { BlendMode(o) } else { nil }
@@ -993,96 +833,55 @@ public abstract class Element : Blob {
     }
   }
   /// Gets or sets a layout-neutral fragment shader over the element and its retained subtree.
-  public prop Shader Shader? {
-    get -> styleStorage.GetShader(StyleField.Shader)
-    set {
-      CheckMutable()
-      styleStorage.AddEntry(StyleEntry{ Field: StyleField.Shader, Payload: value })
-      onEntriesMutated()
-    }
-  }
+  public prop Shader Shader? { get -> styleStorage.GetShader(StyleField.Shader); set {
+    styleStorage.SetShader(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets a layout-neutral 2D transform for this element and its descendants.
   public prop Transform Transform? { get -> styleStorage.GetTransform(); set {
-      styleStorage.SetTransform(value)
-      onEntriesMutated()
-    } }
+    styleStorage.SetTransform(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the horizontal transform origin.
-  public prop TransformOriginX Length? {
-    get -> styleStorage.GetLength(StyleField.TransformOriginX)
-    set {
-      CheckMutable()
-      if let v = value { styleStorage.PushLength(StyleField.TransformOriginX, normalizeTransformOrigin(v, "TransformOriginX")) } else { styleStorage.RemoveField(StyleField.TransformOriginX) }
-      onEntriesMutated()
-    }
-  }
+  public prop TransformOriginX Length? { get -> styleStorage.GetLength(StyleField.TransformOriginX); set {
+    styleStorage.SetTransformOrigin(StyleField.TransformOriginX, value, "TransformOriginX")
+    onEntriesMutated()
+  } }
   /// Gets or sets the vertical transform origin.
-  public prop TransformOriginY Length? {
-    get -> styleStorage.GetLength(StyleField.TransformOriginY)
-    set {
-      CheckMutable()
-      if let v = value { styleStorage.PushLength(StyleField.TransformOriginY, normalizeTransformOrigin(v, "TransformOriginY")) } else { styleStorage.RemoveField(StyleField.TransformOriginY) }
-      onEntriesMutated()
-    }
-  }
+  public prop TransformOriginY Length? { get -> styleStorage.GetLength(StyleField.TransformOriginY); set {
+    styleStorage.SetTransformOrigin(StyleField.TransformOriginY, value, "TransformOriginY")
+    onEntriesMutated()
+  } }
   /// Gets or sets one outer or inset shadow as a one-item shadow stack.
-  public prop BoxShadow BoxShadow? {
-    get -> if let list = styleStorage.GetBoxShadows() && list.Count > 0 { list[0] } else { nil }
-    set {
-      CheckMutable()
-      if let v = value { styleStorage.AddEntry(StyleEntry{ Field: StyleField.BoxShadows, Payload: singleBoxShadow(v) }) } else { styleStorage.RemoveField(StyleField.BoxShadows) }
-      onEntriesMutated()
-    }
-  }
+  public prop BoxShadow BoxShadow? { get -> styleStorage.GetBoxShadow(); set {
+    styleStorage.SetBoxShadow(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the front-to-back shadow stack.
-  public prop BoxShadows IReadOnlyList[BoxShadow]? {
-    get -> styleStorage.GetBoxShadows()
-    set {
-      CheckMutable()
-      if let v = value { styleStorage.AddEntry(StyleEntry{ Field: StyleField.BoxShadows, Payload: copyBoxShadows(v) }) } else { styleStorage.RemoveField(StyleField.BoxShadows) }
-      onEntriesMutated()
-    }
-  }
+  public prop BoxShadows IReadOnlyList[BoxShadow]? { get -> styleStorage.GetBoxShadows(); set {
+    styleStorage.SetBoxShadows(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets one inherited text shadow as a one-item shadow stack.
-  public prop TextShadow TextShadow? {
-    get -> if let list = styleStorage.GetTextShadows() && list.Count > 0 { list[0] } else { nil }
-    set {
-      CheckMutable()
-      if let v = value { styleStorage.AddEntry(StyleEntry{ Field: StyleField.TextShadows, Payload: singleTextShadow(v) }) } else { styleStorage.RemoveField(StyleField.TextShadows) }
-      onEntriesMutated()
-    }
-  }
+  public prop TextShadow TextShadow? { get -> styleStorage.GetTextShadow(); set {
+    styleStorage.SetTextShadow(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the inherited front-to-back text shadow stack.
-  public prop TextShadows IReadOnlyList[TextShadow]? {
-    get -> styleStorage.GetTextShadows()
-    set {
-      CheckMutable()
-      if let v = value { styleStorage.AddEntry(StyleEntry{ Field: StyleField.TextShadows, Payload: copyTextShadows(v) }) } else { styleStorage.RemoveField(StyleField.TextShadows) }
-      onEntriesMutated()
-    }
-  }
+  public prop TextShadows IReadOnlyList[TextShadow]? { get -> styleStorage.GetTextShadows(); set {
+    styleStorage.SetTextShadows(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets preferred font family names.
-  public prop FontFamily string? {
-    get -> styleStorage.GetText(StyleField.FontFamily)
-    set {
-      CheckMutable()
-      if let v = value { styleStorage.AddEntry(StyleEntry{ Field: StyleField.FontFamily, Payload: v }) } else { styleStorage.RemoveField(StyleField.FontFamily) }
-      onEntriesMutated()
-    }
-  }
+  public prop FontFamily string? { get -> styleStorage.GetText(StyleField.FontFamily); set {
+    styleStorage.SetFontFamily(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the inherited BCP 47 language used for text shaping.
-  public prop Language string? {
-    get -> styleStorage.GetText(StyleField.Language)
-    set {
-      CheckMutable()
-      if let v = value {
-        if v.Length > 64 || v.IndexOf('\0') >= 0 { throw ArgumentException("Language must fit a 64-character language tag", "Language") }
-        styleStorage.AddEntry(StyleEntry{ Field: StyleField.Language, Payload: v })
-      } else {
-        styleStorage.RemoveField(StyleField.Language)
-      }
-      onEntriesMutated()
-    }
-  }
+  public prop Language string? { get -> styleStorage.GetText(StyleField.Language); set {
+    styleStorage.SetLanguage(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the font size.
   public prop FontSize Length? { get -> styleStorage.GetLength(StyleField.FontSize); set {
       styleStorage.SetLength(StyleField.FontSize, value, "FontSize", false, true, false)
@@ -1094,19 +893,10 @@ public abstract class Element : Blob {
       onEntriesMutated()
     } }
   /// Gets or sets the inherited non-negative glyph stroke width.
-  public prop TextStrokeWidth Length? {
-    get -> styleStorage.GetLength(StyleField.TextStrokeWidth)
-    set {
-      CheckMutable()
-      if let v = value {
-        let normalized = v.Unit == LengthUnit.Unset ? Length.Px(0) : v
-        styleStorage.PushCheckedLength(StyleField.TextStrokeWidth, normalized, "TextStrokeWidth", false, false, false)
-      } else {
-        styleStorage.RemoveField(StyleField.TextStrokeWidth)
-      }
-      onEntriesMutated()
-    }
-  }
+  public prop TextStrokeWidth Length? { get -> styleStorage.GetLength(StyleField.TextStrokeWidth); set {
+    styleStorage.SetTextStrokeWidth(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the inherited glyph stroke color.
   public prop TextStrokeColor Color? { get -> styleStorage.GetColor(StyleField.TextStrokeColor); set {
       styleStorage.SetColor(StyleField.TextStrokeColor, value)
@@ -1147,14 +937,7 @@ public abstract class Element : Blob {
   public prop TextDecoration TextDecoration? {
     get -> if let o = styleStorage.GetEnumOrdinal(StyleField.TextDecoration) { TextDecoration(o) } else { nil }
     set {
-      CheckMutable()
-      if let v = value {
-        let bits = int32(v)
-        if (bits & ~int32(3)) != 0 { throw ArgumentOutOfRangeException("TextDecoration") }
-        styleStorage.PushEnumOrdinal(StyleField.TextDecoration, bits)
-      } else {
-        styleStorage.RemoveField(StyleField.TextDecoration)
-      }
+      styleStorage.SetTextDecoration(value)
       onEntriesMutated()
     }
   }
@@ -1166,28 +949,6 @@ public abstract class Element : Blob {
       onEntriesMutated()
     }
   }
-  /// Gets or sets how overflowing static text is trimmed.
-  public prop TextTrimming TextTrimming? {
-    get -> if let o = styleStorage.GetEnumOrdinal(StyleField.TextTrimming) { TextTrimming(o) } else { nil }
-    set {
-      styleStorage.SetEnum(StyleField.TextTrimming, if let v = value { int32(v) } else { nil }, int32(TextTrimming.Fade), "TextTrimming")
-      onEntriesMutated()
-    }
-  }
-  /// Gets or sets the maximum visual lines in static Text.
-  public prop TextMaxLines int32? {
-    get -> styleStorage.GetInt32(StyleField.TextMaxLines)
-    set {
-      CheckMutable()
-      if let v = value {
-        if v < 0 { throw ArgumentOutOfRangeException("TextMaxLines") }
-        styleStorage.PushInt32(StyleField.TextMaxLines, v)
-      } else {
-        styleStorage.RemoveField(StyleField.TextMaxLines)
-      }
-      onEntriesMutated()
-    }
-  }
   /// Gets or sets inherited invariant casing for static Text.
   public prop TextTransform TextTransform? {
     get -> if let o = styleStorage.GetEnumOrdinal(StyleField.TextTransform) { TextTransform(o) } else { nil }
@@ -1196,158 +957,54 @@ public abstract class Element : Blob {
       onEntriesMutated()
     }
   }
-  /// Gets or sets the selection highlight color for text elements.
-  public prop SelectionColor Color? { get -> styleStorage.GetColor(StyleField.SelectionColor); set {
-      styleStorage.SetColor(StyleField.SelectionColor, value)
-      onEntriesMutated()
-    } }
-  /// Gets or sets the placeholder text color.
-  public prop PlaceholderColor Color? { get -> styleStorage.GetColor(StyleField.PlaceholderColor); set {
-      styleStorage.SetColor(StyleField.PlaceholderColor, value)
-      onEntriesMutated()
-    } }
-  /// Gets or sets the editor caret color.
-  public prop CaretColor Color? { get -> styleStorage.GetColor(StyleField.CaretColor); set {
-      styleStorage.SetColor(StyleField.CaretColor, value)
-      onEntriesMutated()
-    } }
-  /// Gets or sets the line-number gutter color for TextEditor.
-  public prop LineNumberColor Color? { get -> styleStorage.GetColor(StyleField.LineNumberColor); set {
-      styleStorage.SetColor(StyleField.LineNumberColor, value)
-      onEntriesMutated()
-    } }
-  /// Gets or sets the current-line highlight color for TextEditor.
-  public prop CurrentLineColor Color? { get -> styleStorage.GetColor(StyleField.CurrentLineColor); set {
-      styleStorage.SetColor(StyleField.CurrentLineColor, value)
-      onEntriesMutated()
-    } }
-  /// Gets or sets the full-window scrim color for Portal.
-  public prop Scrim Color? { get -> styleStorage.GetColor(StyleField.Scrim); set {
-      styleStorage.SetColor(StyleField.Scrim, value)
-      onEntriesMutated()
-    } }
   /// Gets or sets GPU/paint-only animations bound directly to this element without rebuilding.
-  public prop Animated AnimatedStyle? {
-    get -> styleStorage.StyleInteraction?.Animated
-    set {
-      styleStorage.SetAnimated(value)
-      onEntriesMutated()
-    }
-  }
+  public prop Animated AnimatedStyle? { get -> styleStorage.StyleInteraction?.Animated; set {
+    styleStorage.SetAnimated(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the style that applies while the pointer hovers this element.
-  public prop HoverStyle Style? {
-    get -> styleStorage.StyleInteraction?.HoverStyle
-    set {
-      CheckMutable()
-      if styleStorage.StyleInteraction != nil || value != nil { styleStorage.EnsureStyleInteraction().HoverStyle = value }
-    }
-  }
+  public prop HoverStyle Style? { get -> styleStorage.StyleInteraction?.HoverStyle; set {
+    styleStorage.SetHoverStyle(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the style that applies while this element is active.
-  public prop ActiveStyle Style? {
-    get -> styleStorage.StyleInteraction?.ActiveStyle
-    set {
-      CheckMutable()
-      if styleStorage.StyleInteraction != nil || value != nil { styleStorage.EnsureStyleInteraction().ActiveStyle = value }
-    }
-  }
+  public prop ActiveStyle Style? { get -> styleStorage.StyleInteraction?.ActiveStyle; set {
+    styleStorage.SetActiveStyle(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the style that applies while this element has focus.
-  public prop FocusStyle Style? {
-    get -> styleStorage.StyleInteraction?.FocusStyle
-    set {
-      CheckMutable()
-      if styleStorage.StyleInteraction != nil || value != nil { styleStorage.EnsureStyleInteraction().FocusStyle = value }
-    }
-  }
+  public prop FocusStyle Style? { get -> styleStorage.StyleInteraction?.FocusStyle; set {
+    styleStorage.SetFocusStyle(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the style that applies while this element is disabled.
-  public prop DisabledStyle Style? {
-    get -> styleStorage.StyleInteraction?.DisabledStyle
-    set {
-      CheckMutable()
-      if styleStorage.StyleInteraction != nil || value != nil { styleStorage.EnsureStyleInteraction().DisabledStyle = value }
-    }
-  }
+  public prop DisabledStyle Style? { get -> styleStorage.StyleInteraction?.DisabledStyle; set {
+    styleStorage.SetDisabledStyle(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the transition duration.
-  public prop TransitionDuration TimeSpan? {
-    get -> if let inter = styleStorage.StyleInteraction && inter.HasTransitionMs { TimeSpan.FromMilliseconds(float64(inter.TransitionMs)) } else { nil }
-    set {
-      CheckMutable()
-      if let v = value {
-        let ms = v.TotalMilliseconds
-        if !motionFinite(ms) { throw ArgumentOutOfRangeException("TransitionDuration") }
-        let packed = float32(ms < 0.0 ? 0.0 : ms)
-        let inter = styleStorage.EnsureStyleInteraction()
-        inter.TransitionMs = Single.IsInfinity(packed) ? Single.MaxValue : packed
-        inter.HasTransitionMs = true
-      } else if let inter = styleStorage.StyleInteraction {
-        inter.TransitionMs = 0.0F
-        inter.HasTransitionMs = false
-      }
-    }
-  }
+  public prop TransitionDuration TimeSpan? { get -> styleStorage.GetTransitionDuration(); set {
+    styleStorage.SetTransitionDuration(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the easing curve applied to transition progress.
-  public prop TransitionEasing Easing? {
-    get -> if let inter = styleStorage.StyleInteraction && inter.HasTransitionEasing { inter.TransitionEasing } else { nil }
-    set {
-      CheckMutable()
-      if let v = value {
-        let ordinal = int32(v)
-        if ordinal < 0 || ordinal > 3 { throw ArgumentOutOfRangeException("TransitionEasing") }
-        let inter = styleStorage.EnsureStyleInteraction()
-        inter.TransitionEasing = v
-        inter.HasTransitionEasing = true
-      } else if let inter = styleStorage.StyleInteraction {
-        inter.TransitionEasing = Easing.Linear
-        inter.HasTransitionEasing = false
-      }
-    }
-  }
+  public prop TransitionEasing Easing? { get -> styleStorage.GetTransitionEasing(); set {
+    styleStorage.SetTransitionEasing(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the delay before a transition starts.
-  public prop TransitionDelay TimeSpan? {
-    get -> if let inter = styleStorage.StyleInteraction && inter.HasTransitionDelayMs { TimeSpan.FromMilliseconds(float64(inter.TransitionDelayMs)) } else { nil }
-    set {
-      CheckMutable()
-      if let v = value {
-        let ms = v.TotalMilliseconds
-        if !motionFinite(ms) { throw ArgumentOutOfRangeException("TransitionDelay") }
-        let packed = float32(ms < 0.0 ? 0.0 : ms)
-        let inter = styleStorage.EnsureStyleInteraction()
-        inter.TransitionDelayMs = Single.IsInfinity(packed) ? Single.MaxValue : packed
-        inter.HasTransitionDelayMs = true
-      } else if let inter = styleStorage.StyleInteraction {
-        inter.TransitionDelayMs = 0.0F
-        inter.HasTransitionDelayMs = false
-      }
-    }
-  }
+  public prop TransitionDelay TimeSpan? { get -> styleStorage.GetTransitionDelay(); set {
+    styleStorage.SetTransitionDelay(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the style properties selected for transitions.
-  public prop TransitionProperties IReadOnlyList[TransitionProperty]? {
-    get -> if let inter = styleStorage.StyleInteraction && inter.HasTransitionSelection { Array.AsReadOnly(transitionSelectionProperties(inter.TransitionSelection)) } else { nil }
-    set {
-      CheckMutable()
-      if let v = value {
-        let inter = styleStorage.EnsureStyleInteraction()
-        inter.TransitionSelection = makeTransitionSelectionList(v)
-        inter.HasTransitionSelection = true
-      } else if let inter = styleStorage.StyleInteraction {
-        inter.TransitionSelection = allTransitionSelection()
-        inter.HasTransitionSelection = false
-      }
-    }
-  }
+  public prop TransitionProperties IReadOnlyList[TransitionProperty]? { get -> styleStorage.GetTransitionProperties(); set {
+    styleStorage.SetTransitionProperties(value)
+    onEntriesMutated()
+  } }
   /// Gets or sets the opt-in transition for application changes to computed layout position and size.
-  public prop LayoutTransition LayoutTransition? {
-    get -> if let inter = styleStorage.StyleInteraction && inter.HasLayoutTransition { inter.LayoutTransition } else { nil }
-    set {
-      CheckMutable()
-      if let next = value {
-        if !validLayoutTransition(next) { throw ArgumentOutOfRangeException("LayoutTransition") }
-        let inter = styleStorage.EnsureStyleInteraction()
-        inter.LayoutTransition = next
-        inter.HasLayoutTransition = true
-      } else if let inter = styleStorage.StyleInteraction {
-        inter.LayoutTransition = nil
-        inter.HasLayoutTransition = false
-      }
-    }
-  }
+  public prop LayoutTransition LayoutTransition? { get -> styleStorage.GetLayoutTransition(); set {
+    styleStorage.SetLayoutTransition(value)
+    onEntriesMutated()
+  } }
 }

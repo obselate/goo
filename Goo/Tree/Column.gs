@@ -53,6 +53,69 @@ public class Column : Element, IEnumerable[Blob] {
     set -> AuthoredHitTestSelf = value
   }
 
+  /// Gets or sets the gap between rows and columns.
+  public prop Gap Length? { get -> styleStorage.GetLength(StyleField.Gap); set {
+    styleStorage.SetLength(StyleField.Gap, value, "Gap", false, true, false)
+    onEntriesMutated()
+  } }
+  /// Gets or sets the gap between rows.
+  public prop RowGap Length? { get -> styleStorage.GetLength(StyleField.RowGap); set {
+    styleStorage.SetLength(StyleField.RowGap, value, "RowGap", false, true, false)
+    onEntriesMutated()
+  } }
+  /// Gets or sets the gap between columns.
+  public prop ColumnGap Length? { get -> styleStorage.GetLength(StyleField.ColumnGap); set {
+    styleStorage.SetLength(StyleField.ColumnGap, value, "ColumnGap", false, true, false)
+    onEntriesMutated()
+  } }
+  /// Gets or sets whether items wrap onto multiple lines.
+  public prop FlexWrap FlexWrap? {
+    get -> if let o = styleStorage.GetEnumOrdinal(StyleField.FlexWrap) { FlexWrap(o) } else { nil }
+    set {
+      styleStorage.SetEnum(StyleField.FlexWrap, if let v = value { int32(v) } else { nil }, int32(FlexWrap.WrapReverse), "FlexWrap")
+      onEntriesMutated()
+    }
+  }
+  /// Gets or sets main-axis item distribution.
+  public prop JustifyContent JustifyContent? {
+    get -> if let o = styleStorage.GetEnumOrdinal(StyleField.JustifyContent) { JustifyContent(o) } else { nil }
+    set {
+      styleStorage.SetEnum(StyleField.JustifyContent, if let v = value { int32(v) } else { nil }, int32(JustifyContent.SpaceEvenly), "JustifyContent")
+      onEntriesMutated()
+    }
+  }
+  /// Gets or sets cross-axis alignment for child items.
+  public prop AlignItems AlignItems? {
+    get -> if let o = styleStorage.GetEnumOrdinal(StyleField.AlignItems) { AlignItems(o) } else { nil }
+    set {
+      styleStorage.SetEnum(StyleField.AlignItems, if let v = value { int32(v) } else { nil }, int32(AlignItems.Baseline), "AlignItems")
+      onEntriesMutated()
+    }
+  }
+  /// Gets or sets cross-axis line distribution.
+  public prop AlignContent AlignContent? {
+    get -> if let o = styleStorage.GetEnumOrdinal(StyleField.AlignContent) { AlignContent(o) } else { nil }
+    set {
+      styleStorage.SetEnum(StyleField.AlignContent, if let v = value { int32(v) } else { nil }, int32(AlignContent.SpaceAround), "AlignContent")
+      onEntriesMutated()
+    }
+  }
+  /// Gets or sets scrollbar presentation on both axes.
+  public prop Scrollbar Scrollbar? { get -> styleStorage.GetScrollbarPair(); set {
+    styleStorage.SetScrollbarPair(value)
+    onEntriesMutated()
+  } }
+  /// Gets or sets horizontal scrollbar presentation.
+  public prop ScrollbarX Scrollbar? { get -> styleStorage.GetScrollbar(StyleField.ScrollbarX); set {
+    styleStorage.SetScrollbar(StyleField.ScrollbarX, value)
+    onEntriesMutated()
+  } }
+  /// Gets or sets vertical scrollbar presentation.
+  public prop ScrollbarY Scrollbar? { get -> styleStorage.GetScrollbar(StyleField.ScrollbarY); set {
+    styleStorage.SetScrollbar(StyleField.ScrollbarY, value)
+    onEntriesMutated()
+  } }
+
   /// Initializes an empty vertical flex container.
   public init() : base(BlobKind.Container) {
     initSharedEntries(Column.defaultEntries)

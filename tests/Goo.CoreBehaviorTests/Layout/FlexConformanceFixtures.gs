@@ -260,7 +260,6 @@ public class FlexConformanceFixtures(output ITestOutputHelper) {
 
     private func check_FixedFlexDirectionContract() bool {
         let blobs = []Blob{
-            Row{FlexDirection: FlexDirection.Row},
             Column{BasedOn: Style{FlexDirection: FlexDirection.Column}},
             Row{HoverStyle: Style{FlexDirection: FlexDirection.Column}},
         }

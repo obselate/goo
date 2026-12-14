@@ -25,7 +25,7 @@ internal sealed class BlobRareData {
   internal var LayoutTraits object?
   internal var CustomLayout LayoutAlgorithm?
   internal var VectorViewport VectorViewport?
-  internal var TextInputCallbacks TextInputCallbackSet?
+  internal var Ime TextIme?
   internal var DragDrop DragDropBinding?
   internal var Gestures GestureBinding?
   internal var PassiveTextRanges PassiveTextRangeBlob?

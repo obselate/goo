@@ -73,6 +73,37 @@ public func (left TextCandidateEvent) operator == (right TextCandidateEvent) boo
 /// Reports whether two text candidate events differ.
 public func (left TextCandidateEvent) operator != (right TextCandidateEvent) bool -> !left.Equals(right)
 
+/// Groups optional custom IME callbacks attached to an Element.
+public sealed class TextIme {
+  /// Gets or initializes the callback that receives committed UTF-16 text while the element has focus.
+  public prop OnInput Action[string]? { get; init; }
+  /// Gets or initializes the callback that receives transient IME composition updates while the element has focus.
+  public prop OnComposition Action[TextCompositionEvent]? { get; init; }
+  /// Gets or initializes the callback that receives native IME composition cancellation while the element has focus.
+  public prop OnCompositionCancel Action? { get; init; }
+  /// Gets or initializes the callback that receives native IME candidate updates while the element has focus.
+  public prop OnCandidates Action[TextCandidateEvent]? { get; init; }
+
+  /// Initializes an empty custom IME callback descriptor.
+  public init() { }
+
+  /// Initializes a custom IME callback descriptor.
+  public init(
+    onInput Action[string]?,
+    onComposition Action[TextCompositionEvent]? = nil,
+    onCompositionCancel Action? = nil,
+    onCandidates Action[TextCandidateEvent]? = nil
+  ) {
+    OnInput = onInput
+    OnComposition = onComposition
+    OnCompositionCancel = onCompositionCancel
+    OnCandidates = onCandidates
+  }
+
+  internal func Empty() bool -> OnInput == nil && OnComposition == nil
+    && OnCompositionCancel == nil && OnCandidates == nil
+}
+
 internal class TextInputCallbackSet {
   internal var OnTextInput Action[string]?
   internal var OnTextComposition Action[TextCompositionEvent]?
@@ -83,7 +114,6 @@ internal class TextInputCallbackSet {
     && OnTextCompositionCancel == nil && OnTextCandidates == nil
 }
 
-// Text callbacks are separate from keyboard callbacks so key-only participants stay small.
 internal class TextInputCallbacks {
   shared {
     private let emptyCandidates IReadOnlyList[string] =
@@ -97,51 +127,22 @@ internal class TextInputCallbacks {
       InputCallbacks.PruneNodeCallbacks(node, state)
     }
 
-    internal func SetBlobTextInput(blob Blob, value Action[string]?) bool {
-      let callbacks = blobCallbacks(blob, value != nil)
-      if callbacks == nil { return false }
-      callbacks.OnTextInput = value
-      return finishBlob(blob, callbacks)
+    internal func BlobIme(blob Blob) TextIme? -> blob.Rare?.Ime
+
+    internal func SetBlobIme(blob Blob, value TextIme?) {
+      if let next = value {
+        blob.EnsureRare().Ime = next
+      } else if let rare = blob.Rare {
+        rare.Ime = nil
+      }
     }
-
-    internal func BlobTextInput(blob Blob) Action[string]? -> blob.Rare?.TextInputCallbacks?.OnTextInput
-
-    internal func SetBlobTextComposition(blob Blob, value Action[TextCompositionEvent]?) bool {
-      let callbacks = blobCallbacks(blob, value != nil)
-      if callbacks == nil { return false }
-      callbacks.OnTextComposition = value
-      return finishBlob(blob, callbacks)
-    }
-
-    internal func BlobTextComposition(blob Blob) Action[TextCompositionEvent]? ->
-      blob.Rare?.TextInputCallbacks?.OnTextComposition
-
-    internal func SetBlobTextCompositionCancel(blob Blob, value Action?) bool {
-      let callbacks = blobCallbacks(blob, value != nil)
-      if callbacks == nil { return false }
-      callbacks.OnTextCompositionCancel = value
-      return finishBlob(blob, callbacks)
-    }
-
-    internal func BlobTextCompositionCancel(blob Blob) Action? ->
-      blob.Rare?.TextInputCallbacks?.OnTextCompositionCancel
-
-    internal func SetBlobTextCandidates(blob Blob, value Action[TextCandidateEvent]?) bool {
-      let callbacks = blobCallbacks(blob, value != nil)
-      if callbacks == nil { return false }
-      callbacks.OnTextCandidates = value
-      return finishBlob(blob, callbacks)
-    }
-
-    internal func BlobTextCandidates(blob Blob) Action[TextCandidateEvent]? ->
-      blob.Rare?.TextInputCallbacks?.OnTextCandidates
 
     internal func Sync(node Node, blob Blob) bool {
-      let source = blob.Rare?.TextInputCallbacks
+      let source = blob.Rare?.Ime
       var destination = node.InputCallbacksState?.TextInput
-      let sourcePresence = presence(source)
+      let sourcePresence = imePresence(source)
       let destinationPresence = presence(destination)
-      if source == nil {
+      if source == nil || source.Empty() {
         if let state = node.InputCallbacksState && state.TextInput != nil {
           state.TextInput = nil
           InputCallbacks.PruneNodeCallbacks(node, state)
@@ -152,15 +153,15 @@ internal class TextInputCallbacks {
         destination = TextInputCallbackSet()
         InputCallbacks.EnsureNodeCallbacks(node).TextInput = destination
       }
-      destination.OnTextInput = source.OnTextInput
-      destination.OnTextComposition = source.OnTextComposition
-      destination.OnTextCompositionCancel = source.OnTextCompositionCancel
-      destination.OnTextCandidates = source.OnTextCandidates
+      destination.OnTextInput = source.OnInput
+      destination.OnTextComposition = source.OnComposition
+      destination.OnTextCompositionCancel = source.OnCompositionCancel
+      destination.OnTextCandidates = source.OnCandidates
       return sourcePresence != destinationPresence
     }
 
     internal func HasBlobCallbacks(blob Blob) bool ->
-      if let callbacks = blob.Rare?.TextInputCallbacks { !callbacks.Empty() } else { false }
+      if let ime = blob.Rare?.Ime { !ime.Empty() } else { false }
 
     internal func HasNodeCallbacks(node Node) bool ->
       if let callbacks = node.InputCallbacksState?.TextInput { !callbacks.Empty() } else { false }
@@ -176,20 +177,14 @@ internal class TextInputCallbacks {
     internal func TextCandidates(node Node) Action[TextCandidateEvent]? ->
       nodeCallbacks(node)?.OnTextCandidates
 
-    private func blobCallbacks(blob Blob, create bool) TextInputCallbackSet? {
-      if let existing = blob.Rare?.TextInputCallbacks { return existing }
-      if !create { return nil }
-      let created = TextInputCallbackSet()
-      blob.EnsureRare().TextInputCallbacks = created
-      return created
-    }
-
-    private func finishBlob(blob Blob, callbacks TextInputCallbackSet) bool {
-      if callbacks.Empty() {
-        if let rare = blob.Rare { rare.TextInputCallbacks = nil }
-        return false
-      }
-      return true
+    private func imePresence(ime TextIme?) int32 {
+      guard let value = ime else { return 0 }
+      var mask = 0
+      if value.OnInput != nil { mask = mask | 1 }
+      if value.OnComposition != nil { mask = mask | 2 }
+      if value.OnCompositionCancel != nil { mask = mask | 4 }
+      if value.OnCandidates != nil { mask = mask | 8 }
+      return mask
     }
 
     private func nodeCallbacks(node Node) TextInputCallbackSet? ->

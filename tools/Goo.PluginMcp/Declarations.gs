@@ -174,6 +174,29 @@ class DeclarationTypes : ISignatureTypeProvider[string, object] {
 
 partial class GooServer {
     shared {
+        func IsEditorBrowsableNever(reader MetadataReader, attributes CustomAttributeHandleCollection) bool {
+            for attrHandle in attributes {
+                let attr = reader.GetCustomAttribute(attrHandle)
+                var attrTypeName = ""
+                var attrNs = ""
+                if attr.Constructor.Kind == HandleKind.MemberReference {
+                    let memberRef = reader.GetMemberReference(MemberReferenceHandle(attr.Constructor))
+                    if memberRef.Parent.Kind == HandleKind.TypeReference {
+                        let typeRef = reader.GetTypeReference(TypeReferenceHandle(memberRef.Parent))
+                        attrTypeName = reader.GetString(typeRef.Name)
+                        attrNs = reader.GetString(typeRef.Namespace)
+                    }
+                }
+                if attrTypeName == "EditorBrowsableAttribute" && attrNs == "System.ComponentModel" {
+                    var valueReader = reader.GetBlobReader(attr.Value)
+                    if valueReader.Length >= 6 && valueReader.ReadUInt16() == uint16(1) && valueReader.ReadInt32() == 1 {
+                        return true
+                    }
+                }
+            }
+            return false
+        }
+
         func Declarations(assembly string) Dictionary[string, string] {
             let result = Dictionary[string, string](StringComparer.Ordinal)
             if assembly == "" || !File.Exists(assembly) {
@@ -213,6 +236,9 @@ partial class GooServer {
                 }
                 for propertyHandle in type.GetProperties() {
                     let property = reader.GetPropertyDefinition(propertyHandle)
+                    if IsEditorBrowsableNever(reader, property.GetCustomAttributes()) {
+                        continue
+                    }
                     let signature = property.DecodeSignature(ids, context)
                     let declaration = property.DecodeSignature(display, context)
                     let accessors = property.GetAccessors()

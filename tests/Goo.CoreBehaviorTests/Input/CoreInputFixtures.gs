@@ -3629,10 +3629,12 @@ public class InputFixtures {
                     }
                     return false
                 },
-                OnTextInput: (value string) -> {
-                    received.Add(value)
+                Ime: TextIme{
+                    OnInput: (value string) -> {
+                        received.Add(value)
+                    },
+                    OnComposition: (e TextCompositionEvent) -> { },
                 },
-                OnTextComposition: (e TextCompositionEvent) -> { },
             }
         )
         let resolver = Resolver{}
@@ -3979,8 +3981,10 @@ public class InputFixtures {
                 Width: 10,
                 Height: 10,
                 Focusable: true,
-                OnTextInput: (value string) -> {
-                    textCalls++
+                Ime: TextIme{
+                    OnInput: (value string) -> {
+                        textCalls++
+                    },
                 },
             }
         )
@@ -3991,8 +3995,10 @@ public class InputFixtures {
                 Width: 10,
                 Height: 10,
                 Focusable: true,
-                OnTextInput: (value string) -> {
-                    textCalls = textCalls + 10
+                Ime: TextIme{
+                    OnInput: (value string) -> {
+                        textCalls = textCalls + 10
+                    },
                 },
             }
         )
@@ -4026,8 +4032,10 @@ public class InputFixtures {
                     pairedCalls++
                     return false
                 },
-                OnTextInput: (value string) -> {
-                    pairedCalls = pairedCalls + 10
+                Ime: TextIme{
+                    OnInput: (value string) -> {
+                        pairedCalls = pairedCalls + 10
+                    },
                 },
             }
         )
@@ -4045,8 +4053,10 @@ public class InputFixtures {
                     pairedCalls = pairedCalls + 100
                     return false
                 },
-                OnTextInput: (value string) -> {
-                    pairedCalls = pairedCalls + 1_000
+                Ime: TextIme{
+                    OnInput: (value string) -> {
+                        pairedCalls = pairedCalls + 1_000
+                    },
                 },
             }
         )
@@ -5392,8 +5402,10 @@ internal class InputGenericTextCallbackCell : Cell {
         Width: 100,
         Height: 30,
         Focusable: true,
-        OnTextInput: (value string) -> {
-            Calls++
+        Ime: TextIme{
+            OnInput: (value string) -> {
+                Calls++
+            },
         },
     }
 }

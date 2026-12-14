@@ -342,7 +342,7 @@ internal unsafe sealed partial class VulkanTextScene {
           Y: lineTop,
           Width: 1.5F,
           Height: lineHeight,
-        }, node.Color, opacity, parentTransformIndex)
+        }, node.EntryCaretColor, opacity, parentTransformIndex)
       }
       if clipped { EndContentClip(frame, node, parentTransformIndex) }
       return result

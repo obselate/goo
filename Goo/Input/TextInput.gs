@@ -132,7 +132,7 @@ internal partial class TextInput {
     if (f.Kind != NodeKind.Entry && f.Kind != NodeKind.Editor) || f.Opacity <= 0.0F || !canReceiveInput(f) {
       return nil
     }
-    let caretColor = f.Kind == NodeKind.Editor ? f.EditorCaretColor : f.Color
+    let caretColor = f.Kind == NodeKind.Editor ? f.EditorCaretColor : f.EntryCaretColor
     return caretColor.A > 0.0F ? f : nil
   }
 

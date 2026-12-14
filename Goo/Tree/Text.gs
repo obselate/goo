@@ -67,6 +67,25 @@ public class Text : Element {
     }
   }
 
+  /// Gets or sets how overflowing static text is trimmed.
+  public prop TextTrimming TextTrimming? {
+    get -> if let o = styleStorage.GetEnumOrdinal(StyleField.TextTrimming) { TextTrimming(o) } else { nil }
+    set {
+      styleStorage.SetEnum(StyleField.TextTrimming, if let v = value { int32(v) } else { nil }, int32(TextTrimming.Fade), "TextTrimming")
+      onEntriesMutated()
+    }
+  }
+  /// Gets or sets the maximum visual lines in static Text.
+  public prop TextMaxLines int32? { get -> styleStorage.GetInt32(StyleField.TextMaxLines); set {
+    styleStorage.SetTextMaxLines(value)
+    onEntriesMutated()
+  } }
+  /// Gets or sets the selection highlight color for text elements.
+  public prop SelectionColor Color? { get -> styleStorage.GetColor(StyleField.SelectionColor); set {
+    styleStorage.SetColor(StyleField.SelectionColor, value)
+    onEntriesMutated()
+  } }
+
   /// Gets or sets ordered passive inline styles in UTF-16 source offsets.
   /// A cluster uses the style at its logical start. Later ranges override earlier fields.
   /// Goo freezes each range Style when this Text is returned from Build.

@@ -114,6 +114,47 @@ public class TextEditor : Element {
     }
   }
 
+  /// Gets or sets the selection highlight color for text elements.
+  public prop SelectionColor Color? { get -> styleStorage.GetColor(StyleField.SelectionColor); set {
+    styleStorage.SetColor(StyleField.SelectionColor, value)
+    onEntriesMutated()
+  } }
+  /// Gets or sets the placeholder text color.
+  public prop PlaceholderColor Color? { get -> styleStorage.GetColor(StyleField.PlaceholderColor); set {
+    styleStorage.SetColor(StyleField.PlaceholderColor, value)
+    onEntriesMutated()
+  } }
+  /// Gets or sets the editor caret color.
+  public prop CaretColor Color? { get -> styleStorage.GetColor(StyleField.CaretColor); set {
+    styleStorage.SetColor(StyleField.CaretColor, value)
+    onEntriesMutated()
+  } }
+  /// Gets or sets the line-number gutter color for TextEditor.
+  public prop LineNumberColor Color? { get -> styleStorage.GetColor(StyleField.LineNumberColor); set {
+    styleStorage.SetColor(StyleField.LineNumberColor, value)
+    onEntriesMutated()
+  } }
+  /// Gets or sets the current-line highlight color for TextEditor.
+  public prop CurrentLineColor Color? { get -> styleStorage.GetColor(StyleField.CurrentLineColor); set {
+    styleStorage.SetColor(StyleField.CurrentLineColor, value)
+    onEntriesMutated()
+  } }
+  /// Gets or sets scrollbar presentation on both axes.
+  public prop Scrollbar Scrollbar? { get -> styleStorage.GetScrollbarPair(); set {
+    styleStorage.SetScrollbarPair(value)
+    onEntriesMutated()
+  } }
+  /// Gets or sets horizontal scrollbar presentation.
+  public prop ScrollbarX Scrollbar? { get -> styleStorage.GetScrollbar(StyleField.ScrollbarX); set {
+    styleStorage.SetScrollbar(StyleField.ScrollbarX, value)
+    onEntriesMutated()
+  } }
+  /// Gets or sets vertical scrollbar presentation.
+  public prop ScrollbarY Scrollbar? { get -> styleStorage.GetScrollbar(StyleField.ScrollbarY); set {
+    styleStorage.SetScrollbar(StyleField.ScrollbarY, value)
+    onEntriesMutated()
+  } }
+
   /// Creates an editor. Controller must be set before mounting.
   public init() : base(BlobKind.TextEditor) {
     layers = Array.Empty[TextPresentationLayer]()

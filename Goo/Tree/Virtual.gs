@@ -19,6 +19,53 @@ public class Virtual : Element {
     }
   }
 
+  /// Gets or sets the gap between rows and columns.
+  public prop Gap Length? { get -> styleStorage.GetLength(StyleField.Gap); set {
+    styleStorage.SetLength(StyleField.Gap, value, "Gap", false, true, false)
+    onEntriesMutated()
+  } }
+  /// Gets or sets the gap between rows.
+  public prop RowGap Length? { get -> styleStorage.GetLength(StyleField.RowGap); set {
+    styleStorage.SetLength(StyleField.RowGap, value, "RowGap", false, true, false)
+    onEntriesMutated()
+  } }
+  /// Gets or sets the gap between columns.
+  public prop ColumnGap Length? { get -> styleStorage.GetLength(StyleField.ColumnGap); set {
+    styleStorage.SetLength(StyleField.ColumnGap, value, "ColumnGap", false, true, false)
+    onEntriesMutated()
+  } }
+  /// Gets or sets the main-axis direction.
+  public prop FlexDirection FlexDirection? {
+    get -> if let o = styleStorage.GetEnumOrdinal(StyleField.FlexDirection) { FlexDirection(o) } else { nil }
+    set {
+      styleStorage.SetEnum(StyleField.FlexDirection, if let v = value { int32(v) } else { nil }, int32(FlexDirection.RowReverse), "FlexDirection")
+      onEntriesMutated()
+    }
+  }
+  /// Gets or sets whether items wrap onto multiple lines.
+  public prop FlexWrap FlexWrap? {
+    get -> if let o = styleStorage.GetEnumOrdinal(StyleField.FlexWrap) { FlexWrap(o) } else { nil }
+    set {
+      styleStorage.SetEnum(StyleField.FlexWrap, if let v = value { int32(v) } else { nil }, int32(FlexWrap.WrapReverse), "FlexWrap")
+      onEntriesMutated()
+    }
+  }
+  /// Gets or sets scrollbar presentation on both axes.
+  public prop Scrollbar Scrollbar? { get -> styleStorage.GetScrollbarPair(); set {
+    styleStorage.SetScrollbarPair(value)
+    onEntriesMutated()
+  } }
+  /// Gets or sets horizontal scrollbar presentation.
+  public prop ScrollbarX Scrollbar? { get -> styleStorage.GetScrollbar(StyleField.ScrollbarX); set {
+    styleStorage.SetScrollbar(StyleField.ScrollbarX, value)
+    onEntriesMutated()
+  } }
+  /// Gets or sets vertical scrollbar presentation.
+  public prop ScrollbarY Scrollbar? { get -> styleStorage.GetScrollbar(StyleField.ScrollbarY); set {
+    styleStorage.SetScrollbar(StyleField.ScrollbarY, value)
+    onEntriesMutated()
+  } }
+
   /// Initializes a list element that scrolls on both axes. Source must be set before mounting.
   public init() : base(BlobKind.Virtual) { }
 
