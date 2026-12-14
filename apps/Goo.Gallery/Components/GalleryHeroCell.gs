@@ -4,14 +4,18 @@ import Goo
 import System
 import System.Numerics
 
-internal data struct Hero {
-    var Key string?
-    var Programs GalleryShaderPrograms?
-    var Compact bool
-    var Active bool
-}
+internal sealed class Hero : Component[HeroCell], IEquatable[Hero] {
+    internal var Programs GalleryShaderPrograms?
+    internal var Compact bool
+    internal var Active bool
 
-internal func operator implicit(value Hero) Blob -> Cell.Mount[Hero, HeroCell](value, value.Key)
+    public func Equals(other Hero?) bool ->
+        other != nil && Object.Equals(Programs, other.Programs) && Compact == other.Compact && Active == other.Active
+
+    public override func Equals(obj object?) bool -> Equals(obj as Hero?)
+
+    public override func GetHashCode() int32 -> HashCode.Combine(Programs, Compact, Active)
+}
 
 class HeroCell : Cell[Hero] {
     protected override func PropsChanged(previous Hero) {

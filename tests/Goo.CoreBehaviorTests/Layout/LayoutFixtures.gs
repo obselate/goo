@@ -3674,13 +3674,11 @@ internal class RelativeLateMountFixtureCell : Cell {
     }
 }
 
-internal class FixtureBox[T any](initial T) : Observable {
-    private var current T = initial
+internal class FixtureBox[T any](initial T) {
+    private let state State[T] = State[T](initial)
     internal prop Value T {
-        get -> Track(ref current)
-        set {
-            Set(ref current, value)
-        }
+        get -> state.Value
+        set -> state.Value = value
     }
 }
 

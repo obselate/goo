@@ -141,10 +141,18 @@ internal data struct DevToolsGridRow {
     var Values Dictionary[string, string]
 }
 
-internal data struct DevToolsTooltipProps {
-    var Text string
-    var Target Blob
-    var Placement PortalPlacement
+internal sealed class DevToolsTooltipProps : Component[DevToolsTooltipCell], IEquatable[DevToolsTooltipProps] {
+    internal var Text string
+    internal var Target Blob
+    internal var Placement PortalPlacement
+
+    public func Equals(other DevToolsTooltipProps?) bool ->
+        other != nil && String.Equals(Text, other.Text, StringComparison.Ordinal)
+            && Object.Equals(Target, other.Target) && Placement == other.Placement
+
+    public override func Equals(obj object?) bool -> Equals(obj as DevToolsTooltipProps?)
+
+    public override func GetHashCode() int32 -> HashCode.Combine(Text, Target, int32(Placement))
 }
 
 internal class DevToolsTooltipCell : Cell[DevToolsTooltipProps] {
@@ -201,12 +209,23 @@ internal class DevToolsTooltipCell : Cell[DevToolsTooltipProps] {
     }
 }
 
-internal data struct DevToolsSelectProps {
-    var Items[]DevToolsOption
-    var SelectedId string
-    var OnSelect Action[string]
-    var AccessibilityName string
-    var Width Length
+internal sealed class DevToolsSelectProps : Component[DevToolsSelectCell], IEquatable[DevToolsSelectProps] {
+    internal var Items[]DevToolsOption
+    internal var SelectedId string
+    internal var OnSelect Action[string]
+    internal var AccessibilityName string
+    internal var Width Length
+
+    public func Equals(other DevToolsSelectProps?) bool ->
+        other != nil && Object.Equals(Items, other.Items)
+            && String.Equals(SelectedId, other.SelectedId, StringComparison.Ordinal)
+            && Object.Equals(OnSelect, other.OnSelect)
+            && String.Equals(AccessibilityName, other.AccessibilityName, StringComparison.Ordinal)
+            && Width == other.Width
+
+    public override func Equals(obj object?) bool -> Equals(obj as DevToolsSelectProps?)
+
+    public override func GetHashCode() int32 -> HashCode.Combine(Items, SelectedId, OnSelect, AccessibilityName, Width)
 }
 
 internal class DevToolsSelectCell : Cell[DevToolsSelectProps] {
@@ -332,14 +351,26 @@ internal class DevToolsSelectCell : Cell[DevToolsSelectProps] {
     }
 }
 
-internal data struct DevToolsSplitProps {
-    var First Blob
-    var Second Blob
-    var Value float64
-    var MinimumFirst float64
-    var MinimumSecond float64
-    var AccessibilityName string
-    var OnChange Action[float64]
+internal sealed class DevToolsSplitProps : Component[DevToolsSplitPane], IEquatable[DevToolsSplitProps] {
+    internal var First Blob
+    internal var Second Blob
+    internal var Value float64
+    internal var MinimumFirst float64
+    internal var MinimumSecond float64
+    internal var AccessibilityName string
+    internal var OnChange Action[float64]
+
+    public func Equals(other DevToolsSplitProps?) bool ->
+        other != nil && Object.Equals(First, other.First) && Object.Equals(Second, other.Second)
+            && Value.Equals(other.Value) && MinimumFirst.Equals(other.MinimumFirst)
+            && MinimumSecond.Equals(other.MinimumSecond)
+            && String.Equals(AccessibilityName, other.AccessibilityName, StringComparison.Ordinal)
+            && Object.Equals(OnChange, other.OnChange)
+
+    public override func Equals(obj object?) bool -> Equals(obj as DevToolsSplitProps?)
+
+    public override func GetHashCode() int32 ->
+        HashCode.Combine(First, Second, Value, MinimumFirst, MinimumSecond, AccessibilityName, OnChange)
 }
 
 internal class DevToolsSplitPane : Cell[DevToolsSplitProps] {
@@ -563,16 +594,42 @@ internal class DevToolsVirtualState[T] : VirtualState {
     }
 }
 
-internal data struct DevToolsTreeProps {
-    var Nodes[]DevToolsTreeNode
-    var ExpandedIds[]string
-    var SelectedId string
-    var HoveredId string
-    var Indent float64
-    var AccessibilityName string
-    var OnExpandedChange Action[string, bool]
-    var OnSelect Action[string]
-    var RenderContent Func[DevToolsTreeRow, Blob]
+internal sealed class DevToolsTreeProps : Component[DevToolsTreeCell], IEquatable[DevToolsTreeProps] {
+    internal var Nodes[]DevToolsTreeNode
+    internal var ExpandedIds[]string
+    internal var SelectedId string
+    internal var HoveredId string
+    internal var Indent float64
+    internal var AccessibilityName string
+    internal var OnExpandedChange Action[string, bool]
+    internal var OnSelect Action[string]
+    internal var RenderContent Func[DevToolsTreeRow, Blob]
+
+    public func Equals(other DevToolsTreeProps?) bool ->
+        other != nil && Object.Equals(Nodes, other.Nodes) && Object.Equals(ExpandedIds, other.ExpandedIds)
+            && String.Equals(SelectedId, other.SelectedId, StringComparison.Ordinal)
+            && String.Equals(HoveredId, other.HoveredId, StringComparison.Ordinal)
+            && Indent.Equals(other.Indent)
+            && String.Equals(AccessibilityName, other.AccessibilityName, StringComparison.Ordinal)
+            && Object.Equals(OnExpandedChange, other.OnExpandedChange)
+            && Object.Equals(OnSelect, other.OnSelect)
+            && Object.Equals(RenderContent, other.RenderContent)
+
+    public override func Equals(obj object?) bool -> Equals(obj as DevToolsTreeProps?)
+
+    public override func GetHashCode() int32 {
+        let hash = HashCode()
+        hash.Add(Nodes)
+        hash.Add(ExpandedIds)
+        hash.Add(SelectedId)
+        hash.Add(HoveredId)
+        hash.Add(Indent)
+        hash.Add(AccessibilityName)
+        hash.Add(OnExpandedChange)
+        hash.Add(OnSelect)
+        hash.Add(RenderContent)
+        return hash.ToHashCode()
+    }
 }
 
 internal class DevToolsTreeCell : Cell[DevToolsTreeProps] {
@@ -899,11 +956,7 @@ internal class DevToolsControls {
             text string,
             target Blob,
             placement PortalPlacement = PortalPlacement.Bottom
-        ) Blob ->
-        Cell.Mount[DevToolsTooltipProps, DevToolsTooltipCell](
-            DevToolsTooltipProps{Text: text, Target: target, Placement: placement},
-            key
-        )
+        ) Blob -> DevToolsTooltipProps(){Key = key, Text = text, Target = target, Placement = placement}
 
         internal func Tabs(
             key string,
@@ -1004,17 +1057,14 @@ internal class DevToolsControls {
             onSelect Action[string],
             accessibilityName string,
             width Length
-        ) Blob -> Cell
-            .Mount[DevToolsSelectProps, DevToolsSelectCell](
-            DevToolsSelectProps{
-                Items: items,
-                SelectedId: selectedId,
-                OnSelect: onSelect,
-                AccessibilityName: accessibilityName,
-                Width: width,
-            },
-            key
-        )
+        ) Blob -> DevToolsSelectProps(){
+            Key = key,
+            Items = items,
+            SelectedId = selectedId,
+            OnSelect = onSelect,
+            AccessibilityName = accessibilityName,
+            Width = width,
+        }
 
         internal func Input(
             value string,

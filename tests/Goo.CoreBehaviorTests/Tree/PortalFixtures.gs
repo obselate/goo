@@ -1099,9 +1099,7 @@ internal class DeclarativePortalCell : Cell {
                     FocusScope: Options,
                     AccessibilityRole: AccessibilityRole.Dialog,
                     AccessibilityName: "dialog",
-                    OnDismiss: Dismissable ? (reason PopupDismissReason) -> Dismiss(reason) : default(
-                        Callback[PopupDismissReason]
-                    ),
+                    OnDismiss: Dismissable ? (reason PopupDismissReason) -> Dismiss(reason) : nil,
                     Button{Handle: First, AutoFocus: true, Height: 20},
                     TextEntry{Handle: Initial, Height: 20},
                 }

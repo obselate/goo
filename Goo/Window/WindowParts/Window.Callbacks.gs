@@ -151,11 +151,26 @@ public partial class Window {
         if callbackLate || !continuations!!.TryDequeue(out work) { return }
       }
       using let context = CallbackScope(work.Context)
-      try { work.Callback(work.State) }
-      catch (_ OperationCanceledException) { }
-      catch (error Exception) {
-        if !callbackClosing { rethrow }
-        callbackError ??= error
+      let owner = !callbackClosing ? work.Context.Owner : nil
+      let scopeOwner = owner != nil && !owner.disposed ? owner : nil
+      let previous = scopeOwner?.BeginCallbackScope()
+      var completed = false
+      try {
+        work.Callback(work.State)
+        completed = true
+      } catch (_ OperationCanceledException) {
+      } catch (error Exception) {
+        if !callbackClosing {
+          if scopeOwner == nil || scopeOwner.disposed || !scopeOwner.TryDispatchError(error, scopeOwner) {
+            rethrow
+          }
+        } else {
+          callbackError ??= error
+        }
+      } finally {
+        if let activeOwner = scopeOwner {
+          activeOwner.EndCallbackScope(previous, completed && !callbackClosing && !activeOwner.disposed)
+        }
       }
     }
   }

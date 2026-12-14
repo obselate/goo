@@ -26,7 +26,7 @@ public class Portal : Element, IEnumerable[Blob] {
   private var declarationCollisionBounds ElementRect?
   private var declarationHideWhenAnchorClipped bool
   private var declarationFocusScope FocusScopeOptions?
-  private var declarationOnDismiss Callback[PopupDismissReason]
+  private var declarationOnDismiss Action[PopupDismissReason]?
 
   internal override func coreBlob() { }
 
@@ -106,7 +106,7 @@ public class Portal : Element, IEnumerable[Blob] {
   }
 
   /// Gets or sets the dismiss callback for Escape or outside presses.
-  public prop OnDismiss Callback[PopupDismissReason] {
+  public prop OnDismiss Action[PopupDismissReason]? {
     get -> declarationOnDismiss
     set {
       CheckMutable()
@@ -139,9 +139,9 @@ internal class Portals {
 
     internal func State(n Node) PortalState? -> n.PortalRuntimeState
 
-    internal func Configure(n Node, options FocusScopeOptions?, dismiss Callback[PopupDismissReason],
+    internal func Configure(n Node, options FocusScopeOptions?, dismiss Action[PopupDismissReason]?,
       scrim Node?) {
-      if options == nil && dismiss.IsEmpty && scrim == nil && n.PortalRuntimeState == nil { return }
+      if options == nil && dismiss == nil && scrim == nil && n.PortalRuntimeState == nil { return }
       var state = n.PortalRuntimeState
       if state == nil {
         state = PortalState()
@@ -159,7 +159,7 @@ internal class Portals {
         if let old = state.Scrim { NodeLifecycle.DisposeTree(old) }
         state.Scrim = scrim
       }
-      if options == nil && dismiss.IsEmpty && scrim == nil { n.PortalRuntimeState = nil }
+      if options == nil && dismiss == nil && scrim == nil { n.PortalRuntimeState = nil }
     }
 
     internal func SyncScrim(n Node, color Color?, modal bool, context ContextFrame?) ReconcileEffects {
@@ -170,7 +170,7 @@ internal class Portals {
         guard let old = existing else { return ReconcileEffects.None }
         NodeLifecycle.DisposeTree(old)
         state!!.Scrim = nil
-        if state!!.Options == nil && state!!.Dismiss.IsEmpty { n.PortalRuntimeState = nil }
+        if state!!.Options == nil && state!!.Dismiss == nil { n.PortalRuntimeState = nil }
         return ReconcileEffects.Structure | ReconcileEffects.Layout | ReconcileEffects.Paint | ReconcileEffects.Input
       }
       let targetColor = color ?? Color.Transparent
@@ -213,11 +213,11 @@ internal class Portals {
         if !Presented(portal, true) || !FocusScopes.Allows(tree, portal) { continue }
         if reason == PopupDismissReason.OutsideInteraction && target != state.Scrim
           && FocusScopes.Contains(portal, target) { return false }
-        if state.Dismiss.IsEmpty {
+        guard let dismiss = state.Dismiss else {
           if state.Options?.Modal == true { return false }
           continue
         }
-        state.Dismiss.InvokeOwned(reason, CellOwnership.ForCallback(portal))
+        CallbackDispatch.Invoke(dismiss, reason, CellOwnership.ForCallback(portal))
         return true
       }
       return false
@@ -302,6 +302,6 @@ internal class Portals {
 internal class PortalState {
   internal var Options FocusScopeOptions?
   internal var Scope FocusScope?
-  internal var Dismiss Callback[PopupDismissReason]
+  internal var Dismiss Action[PopupDismissReason]?
   internal var Scrim Node?
 }

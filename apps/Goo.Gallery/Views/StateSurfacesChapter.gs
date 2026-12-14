@@ -4,16 +4,17 @@ import Goo
 import System
 import System.Collections.Generic
 
-internal data struct StateSurfacesChapter {
-    var Key string?
-    var Compact bool
-    var Active bool
-}
+internal sealed class StateSurfacesChapter : Component[StateSurfacesChapterCell], IEquatable[StateSurfacesChapter] {
+    internal var Compact bool
+    internal var Active bool
 
-internal func operator implicit(value StateSurfacesChapter) Blob -> Cell.Mount[
-    StateSurfacesChapter,
-    StateSurfacesChapterCell
-](value, value.Key)
+    public func Equals(other StateSurfacesChapter?) bool ->
+        other != nil && Compact == other.Compact && Active == other.Active
+
+    public override func Equals(obj object?) bool -> Equals(obj as StateSurfacesChapter?)
+
+    public override func GetHashCode() int32 -> HashCode.Combine(Compact, Active)
+}
 
 class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
     protected override func PropsChanged(previous StateSurfacesChapter) {

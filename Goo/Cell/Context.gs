@@ -619,7 +619,7 @@ internal sealed class ContextScopeDeclaration[T any] : CellElement, IContextScop
 
   internal override func CreateCell() Cell -> ContextProvider()
 
-  internal override func ApplyInput(cell Cell) {
+  internal override func ApplyCellInput(cell Cell) {
     if cell is ContextProvider {
       cell.SetDeclaration(this)
     }

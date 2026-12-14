@@ -52,7 +52,7 @@ internal sealed class CellTypeMetadata {
 }
 
 /// Defines a stateful Goo component.
-/// Rebuilds happen on mount, Observable changes, Context changes, unequal Cell[T] props, tracked Anim ticks, Callback completion, or Rebuild calls.
+/// Rebuilds happen on mount, State or Context changes, unequal Component props, tracked Anim ticks, UI callback completion, or Rebuild calls.
 @DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)
 public open class Cell {
   private let rebuildGate object
@@ -134,9 +134,9 @@ public open class Cell {
     Rebuild()
   }
 
-  internal func RebuildIfNotSkipped() {
-    if !skipCallbackRebuild { Rebuild() }
-  }
+  internal open prop PropsOwner Cell? { get -> nil }
+
+  internal open func ApplyComponentProps(component Blob, owner Cell?) { }
 
   /// Gets the owning window on its UI thread from binding until Unmounting returns.
   protected prop Host Window {
@@ -314,7 +314,7 @@ public open class Cell {
     RequestRebuild()
   }
 
-  /// Suppresses the automatic post-callback Rebuild for the currently executing Callback on this Cell.
+  /// Suppresses the automatic post-callback Rebuild for the currently executing UI event handler on this Cell.
   protected func SkipRebuild() {
     skipCallbackRebuild = true
   }
@@ -875,6 +875,13 @@ public open class Cell {
       get -> StateReader != nil || StateReadScope.Current != nil || ContextEnvironment.StateReader != nil
     }
 
+    /// Subscribes the active Build or retained scope to an INotifyPropertyChanged or INotifyCollectionChanged object and returns it.
+    public func Observe[T class](target T) T {
+      ArgumentNullException.ThrowIfNull(target, "target")
+      ExternalNotifyBridge.Observe(target)
+      return target
+    }
+
     /// Creates an isolated reactive build scope without defining a Cell subclass.
     public func Scope(build Func[Blob], key string? = nil) Blob {
       if build == nil { throw ArgumentNullException("build") }
@@ -914,8 +921,7 @@ public open class Cell {
       }
     }
 
-    /// Describes a child component mount with an immutable props snapshot.
-    public func Mount[TProps any, TCell Cell[TProps] init()](props TProps, key string? = nil) Blob ->
+    internal func Mount[TProps any, TCell Cell[TProps] init()](props TProps, key string? = nil) Blob ->
       CellInputElement[TProps]{
         Key: key,
         CellType: typeof(TCell),
@@ -923,8 +929,7 @@ public open class Cell {
         Props: props,
       }
 
-    /// Describes a child component mount with props and a custom factory.
-    public func Mount[TProps any, TCell Cell[TProps]](props TProps, factory Func[TCell], key string? = nil) Blob {
+    internal func Mount[TProps any, TCell Cell[TProps]](props TProps, factory Func[TCell], key string? = nil) Blob {
       if factory == nil { throw ArgumentNullException("factory") }
       return CellInputElement[TProps]{
         Key: key,

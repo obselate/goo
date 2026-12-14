@@ -14,8 +14,8 @@ internal class NodeEditingState {
     internal var EditorShowLineNumbers bool
     internal var EditorLineNumberColor Color = Color(uint8(128), uint8(128), uint8(128))
     internal var EditorOverscanLines int32
-    internal var EditorOnChange Callback[TextDocumentChange]
-    internal var EditorOnSubmit Callback
+    internal var EditorOnChange Action[TextDocumentChange]?
+    internal var EditorOnSubmit Action?
     internal var EditorSlotRange TextRange
     internal var EditorSlotKey string = ""
     internal var EditorSlotBlock bool
@@ -28,8 +28,8 @@ internal class NodeEditingState {
     internal var Placeholder string = ""
     internal var PlaceholderColor Color?
     internal var SelectionColor Color = defaultSelectionColor()
-    internal var OnChange Callback[string]
-    internal var OnSubmit Callback[string]
+    internal var OnChange Action[string]?
+    internal var OnSubmit Action[string]?
 }
 
 internal class NodeShapeState {
@@ -58,15 +58,15 @@ internal class NodeShapeState {
 }
 
 internal class NodePointerState {
-    internal var OnClick Callback
-    internal var OnPointerDown Callback[PointerEvent]
-    internal var OnPointerMove((PointerEvent) -> void)?
-    internal var OnPointerUp Callback[PointerEvent]
-    internal var OnPointerCancel Callback[PointerEvent]
-    internal var OnPointerDrag((PointerDragEvent) -> void)?
+    internal var OnClick Action?
+    internal var OnPointerDown Action[PointerEvent]?
+    internal var OnPointerMove Action[PointerEvent]?
+    internal var OnPointerUp Action[PointerEvent]?
+    internal var OnPointerCancel Action[PointerEvent]?
+    internal var OnPointerDrag Action[PointerDragEvent]?
     internal var PointerDragThreshold float64
     internal var PointerDragAxis LayoutAxis?
-    internal var OnWheel((WheelEvent) -> void)?
+    internal var OnWheel Action[WheelEvent]?
 }
 
 internal class NodeContainerFocusScopeState {

@@ -8,28 +8,28 @@ internal open class CellElement : Blob {
 
   internal override func coreBlob() { }
 
-  private var cellType Type
-
-  internal prop CellType Type {
-    get -> cellType
-    init -> cellType = value
-  }
+  internal prop CellType Type { get; init; }
+  internal override prop DeclaredCellType Type { get -> CellType }
   internal prop Factory Func[Cell]? { get; init; }
 
-  internal open func CreateCell() Cell {
+  internal open override func CreateCell() Cell {
     guard let factory = Factory else {
       throw InvalidOperationException("Cell mount has no factory")
     }
     return factory()
   }
 
-  internal open func ApplyInput(cell Cell) { }
+  internal open override func ApplyCellInput(cell Cell) { }
+
+  internal override func MatchesCell(old Cell) bool ->
+    !old.disposed && old.mountKey == Key
+      && (old.GetType() == CellType || (CellType.IsAssignableFrom(old.GetType()) && Key != nil))
 }
 
 internal sealed class CellInputElement[TProps any] : CellElement {
   internal prop Props TProps { get; init; }
 
-  internal override func ApplyInput(cell Cell) {
+  internal override func ApplyCellInput(cell Cell) {
     if cell is Cell[TProps] {
       cell.propsOwner = CallbackOwner
       cell.SetProps(Props)
@@ -54,7 +54,7 @@ internal sealed class CellScopeElement : CellElement {
 
   internal override func CreateCell() Cell -> ScopeCell(Builder)
 
-  internal override func ApplyInput(cell Cell) {
+  internal override func ApplyCellInput(cell Cell) {
     if cell is ScopeCell {
       cell.Builder = Builder
       cell.MarkDirtyFromInput()
@@ -80,7 +80,7 @@ internal sealed class CellFuncElement[TValue any] : CellElement {
 
   internal override func CreateCell() Cell -> FuncCell[TValue](Builder)
 
-  internal override func ApplyInput(cell Cell) {
+  internal override func ApplyCellInput(cell Cell) {
     if cell is FuncCell[TValue] {
       cell.Builder = Builder
       cell.propsOwner = CallbackOwner

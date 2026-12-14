@@ -10,8 +10,8 @@ public class TextEntry : Element {
   private var declarationPlaceholder string
   private var declarationPassword bool
   private var declarationInputOptions TextInputOptions?
-  private var declarationOnChange Callback[string]
-  private var declarationOnSubmit Callback[string]
+  private var declarationOnChange Action[string]?
+  private var declarationOnSubmit Action[string]?
   private var declarationValue string?
   private var declarationDefaultValue string?
 
@@ -72,7 +72,7 @@ public class TextEntry : Element {
   }
 
   /// Gets or sets the callback that receives each edited value.
-  public prop OnChange Callback[string] {
+  public prop OnChange Action[string]? {
     get -> declarationOnChange
     set {
       CheckMutable()
@@ -81,7 +81,7 @@ public class TextEntry : Element {
   }
 
   /// Gets or sets the callback that receives the submitted value.
-  public prop OnSubmit Callback[string] {
+  public prop OnSubmit Action[string]? {
     get -> declarationOnSubmit
     set {
       CheckMutable()
@@ -96,7 +96,7 @@ public class TextEntry : Element {
   }
 
   /// Initializes a text entry with a value and optional change callback.
-  public init(value string?, onChange Callback[string] = default(Callback[string])) : base(BlobKind.TextEntry) {
+  public init(value string?, onChange Action[string]? = nil) : base(BlobKind.TextEntry) {
     declarationValue = value
     declarationOnChange = onChange
     declarationPlaceholder = ""

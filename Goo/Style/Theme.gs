@@ -649,7 +649,7 @@ internal sealed class ThemeScopeDeclaration : CellElement {
 
   internal override func CreateCell() Cell -> ThemeScopeProvider()
 
-  internal override func ApplyInput(cell Cell) {
+  internal override func ApplyCellInput(cell Cell) {
     if cell is ThemeScopeProvider {
       cell.SetDeclaration(this)
     }

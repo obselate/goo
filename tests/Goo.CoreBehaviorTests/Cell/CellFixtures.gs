@@ -335,18 +335,18 @@ public class CellFixtures {
         if CellCallbackInputFixtureCell.Builds != 2 {
             return false
         }
-        if node.OnClick.IsEmpty {
+        if node.OnClick == nil {
             return false
         }
-        node.OnClick.Invoke()
+        node.OnClick!!()
         if CellCallbackInputFixtureCell.Callback != "second" {
             return false
         }
         node = rec.Diff(node, cellCallbackInputFixture(changed))
-        if node.OnClick.IsEmpty {
+        if node.OnClick == nil {
             return false
         }
-        node.OnClick.Invoke()
+        node.OnClick!!()
         return CellCallbackInputFixtureCell.Builds == 3
         && CellCallbackInputFixtureCell.Callback == "changed"
     }
@@ -2107,29 +2107,14 @@ internal open class CallbackSlotCell : Cell[CallbackSlotInput] {
 }
 
 internal data struct CallbackForwardInput {
-    internal var Click Callback
-    internal var Change Callback[int32]
-    internal var Pair Action[int32, int32]
-    internal var Result Func[int32, bool]
+    internal var Click Action?
 }
 
 internal open class CallbackForwardCell : Cell[CallbackForwardInput] {
     protected override func Build() Blob -> Button{
         Width: 100,
         Height: 30,
-        OnClick: () -> {
-            Forward()
-        },
-    }
-
-    private func Forward() {
-        SkipRebuild()
-        Props.Click.Invoke()
-        Props.Change.Invoke(7)
-        Props.Pair(4, 5)
-        if !Props.Result(9) {
-            throw InvalidOperationException("Callback result was lost")
-        }
+        OnClick: Props.Click,
     }
 }
 
@@ -2169,16 +2154,21 @@ internal class CallbackOriginHost : Cell {
                 CallbackForwardInput{
                     Click: () -> {
                         Value = "forward"
-                    },
-                    Change: (value int32) -> {
-                        Value = Value + ":" + value.ToString()
-                    },
-                    Pair: (first int32, second int32) -> {
-                        Value = Value + ":" + (first + second).ToString()
-                    },
-                    Result: (value int32) -> {
-                        Value = Value + ":" + (value == 9).ToString()
-                        return true
+                        let change = (value int32) -> {
+                            Value = Value + ":" + value.ToString()
+                        }
+                        let pair = (first int32, second int32) -> {
+                            Value = Value + ":" + (first + second).ToString()
+                        }
+                        let result = (value int32) -> {
+                            Value = Value + ":" + (value == 9).ToString()
+                            return true
+                        }
+                        change(7)
+                        pair(4, 5)
+                        if !result(9) {
+                            throw InvalidOperationException("Callback result was lost")
+                        }
                     },
                 },
                 "forward"

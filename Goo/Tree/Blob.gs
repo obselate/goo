@@ -36,21 +36,21 @@ internal sealed class BlobRareData {
 }
 
 internal sealed class BlobInteractionData {
-  internal var OnClick Callback
-  internal var OnPointerDown Callback[PointerEvent]
-  internal var OnPointerMove ((PointerEvent) -> void)?
-  internal var OnPointerUp Callback[PointerEvent]
-  internal var OnPointerCancel Callback[PointerEvent]
-  internal var OnPointerDrag ((PointerDragEvent) -> void)?
+  internal var OnClick Action?
+  internal var OnPointerDown Action[PointerEvent]?
+  internal var OnPointerMove Action[PointerEvent]?
+  internal var OnPointerUp Action[PointerEvent]?
+  internal var OnPointerCancel Action[PointerEvent]?
+  internal var OnPointerDrag Action[PointerDragEvent]?
   internal var PointerDragThreshold float64
   internal var PointerDragAxis LayoutAxis?
-  internal var OnWheel ((WheelEvent) -> void)?
+  internal var OnWheel Action[WheelEvent]?
   internal var InputCallbacks InputCallbackSet?
   internal var AccessibilityDeclaration Accessibility?
 
   internal prop HasPointerCallbacks bool {
-    get -> !OnClick.IsEmpty || !OnPointerDown.IsEmpty || OnPointerMove != nil || !OnPointerUp.IsEmpty
-      || !OnPointerCancel.IsEmpty || OnPointerDrag != nil || OnWheel != nil
+    get -> OnClick != nil || OnPointerDown != nil || OnPointerMove != nil || OnPointerUp != nil
+      || OnPointerCancel != nil || OnPointerDrag != nil || OnWheel != nil
   }
 }
 
@@ -72,6 +72,15 @@ public abstract class Blob {
   }
 
   internal open func coreBlob();
+
+  internal open prop DeclaredCellType Type { get -> GetType() }
+
+  internal open func CreateCell() Cell ->
+    throw InvalidOperationException("${GetType().Name} is not a Cell declaration.")
+
+  internal open func ApplyCellInput(cell Cell) { }
+
+  internal open func MatchesCell(old Cell) bool -> false
 
   internal prop Kind BlobKind { get -> BlobKind((blobState >> 24) & 255) }
   internal prop IsFrozen bool { get -> (blobState & int32(4096)) != 0 }

@@ -206,7 +206,7 @@ public class WindowFocus {
     internal func TargetEditsText(target Node?) bool {
       guard let node = target else { return false }
       return canReceiveInput(node) && ((node.Kind == NodeKind.Entry || node.Kind == NodeKind.Editor) && !node.EditorReadOnly
-        || node.Kind != NodeKind.Entry && node.Kind != NodeKind.Editor && !TextInputCallbacks.TextInput(node).IsEmpty)
+        || node.Kind != NodeKind.Entry && node.Kind != NodeKind.Editor && TextInputCallbacks.TextInput(node) != nil)
     }
   }
 }

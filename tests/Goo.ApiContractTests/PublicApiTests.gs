@@ -58,6 +58,21 @@ open class PublicApiTests {
     }
 
     @Fact
+    func PublicSurfaceExcludesCallbackObservableAndTwoArgCellMount() {
+        let forbiddenTypes = ApiTypes()
+            .Where((type Type) -> type.Name == "Callback" || type.Name == "Callback`1" || type.Name == "Observable")
+            .Select((type Type) -> type.FullName!!)
+            .ToArray()
+        Assert.Empty(forbiddenTypes)
+
+        let twoArgMounts = typeof(Cell).GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Where((method MethodInfo) -> method.Name == "Mount" && method.IsGenericMethodDefinition
+                && method.GetGenericArguments().Length == 2)
+            .ToArray()
+        Assert.Empty(twoArgMounts)
+    }
+
+    @Fact
     func PublicDeconstructsMatchPublicProperties() {
         for forbidden in []Type{
             typeof(ElementMetrics),
@@ -138,7 +153,7 @@ open class PublicApiTests {
         Assert.Contains(typeof(Shape), concreteBlobs)
         Assert.Contains(typeof(Svg), concreteBlobs)
         Assert.All(concreteBlobs, (type Type) -> {
-            if type == typeof(Element) {
+            if type == typeof(Element) || type == typeof(Component) || type.Name == "Component`1" {
                 Assert.True(type.IsAbstract, type.FullName)
                 Assert.Empty(type.GetConstructors(PublicDeclared))
             } else {

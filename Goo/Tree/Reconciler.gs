@@ -78,13 +78,13 @@ internal partial class Reconciler {
     }
   }
 
-  private func configureCell(cell Cell, declaration CellElement) {
+  private func configureCell(cell Cell, declaration Blob) {
     cell.BindContext(Context, Owner)
     cell.contextReader?.Begin()
     let previous = ContextEnvironment.Enter(ContextEnvironment{Window: Owner, Frame: cell.incomingContext,
       Cell: cell, Reader: cell.contextReader, CallbackCell: declaration.CallbackOwner})
     try {
-      declaration.ApplyInput(cell)
+      declaration.ApplyCellInput(cell)
     } catch (error Exception) {
       if !Object.ReferenceEquals(lastError, error) {
         lastError = error
@@ -234,7 +234,7 @@ internal partial class Reconciler {
       case BlobKind.Image: mountLeaf(cast[Element](b), NodeKind.Image)
       case BlobKind.GpuSurface: mountLeaf(cast[Element](b), NodeKind.Image)
       case BlobKind.Svg: mountSvg(cast[Svg](b))
-      case BlobKind.Cell: expandCellAt(nil, cast[CellElement](b), nil, nil)
+      case BlobKind.Cell: expandCellAt(nil, b, nil, nil)
       case _: throw NotSupportedException("Reconciler.Mount: unhandled Blob kind " + b.GetType().Name)
     }
     try {
@@ -935,7 +935,7 @@ internal partial class Reconciler {
       case BlobKind.Text, BlobKind.TextEntry, BlobKind.Shape, BlobKind.Image, BlobKind.GpuSurface: diffLeaf(n, cast[Element](b))
       case BlobKind.Svg: diffSvg(n, cast[Svg](b))
       case BlobKind.TextEditor: diffEditor(n, cast[TextEditor](b))
-      case BlobKind.Cell: expandCellAt(n, cast[CellElement](b), n.Fiber, nil)
+      case BlobKind.Cell: expandCellAt(n, b, n.Fiber, nil)
       case _: throw NotSupportedException("Reconciler.Diff: unhandled Blob kind " + b.GetType().Name)
     }
     if b.Kind != BlobKind.Cell {
@@ -1042,25 +1042,23 @@ internal partial class Reconciler {
     }
   }
 
-  internal func createCell(e CellElement) Cell {
+  internal func createCell(e Blob) Cell {
     var environment = ContextEnvironment.Current
     environment.CallbackCell = e.CallbackOwner
     let previous = ContextEnvironment.Enter(environment)
     try {
       let cell = e.CreateCell()
       if Object.ReferenceEquals(cell, nil) {
-        throw InvalidOperationException("Cell.Mount factory for ${e.CellType.Name} returned nil: return a fresh Cell instance from the factory.")
+        throw InvalidOperationException("Cell.Mount factory for ${e.DeclaredCellType.Name} returned nil: return a fresh Cell instance from the factory.")
       }
       cell.ClaimMount(cell.GetType())
       return cell
     } finally { ContextEnvironment.Current = previous }
   }
 
-  private func cellMatches(old Cell, e CellElement) bool ->
-    !old.disposed && old.mountKey == e.Key
-      && (old.GetType() == e.CellType || (e.CellType.IsAssignableFrom(old.GetType()) && e.Key != nil))
+  private func cellMatches(old Cell, e Blob) bool -> e.MatchesCell(old)
 
-  internal func expandCellAt(existing Node?, e CellElement, prior Cell?, owner Cell?) Node {
+  internal func expandCellAt(existing Node?, e Blob, prior Cell?, owner Cell?) Node {
     let reused Cell? = if let old = prior && cellMatches(old, e) { old } else { nil }
 
     if let cell = reused {
@@ -1119,7 +1117,7 @@ internal partial class Reconciler {
   }
 
   private func mountOrDiffCellInner(existing Node?, cell Cell, inner Blob, ref detached Node?) Node {
-    if inner is CellElement {
+    if inner.Kind == BlobKind.Cell {
       return expandCellAt(existing, inner, cell.directChild, cell)
     }
     if let direct = cell.directChild {
@@ -1533,7 +1531,7 @@ internal partial class Reconciler {
       if !validPortalRect(rect) { throw ArgumentOutOfRangeException("CollisionBounds") }
     }
     if CustomLayouts.Configure(n, p.Layout) { MarkEffects(ReconcileEffects.Layout) }
-    let hasDismiss = !p.OnDismiss.IsEmpty
+    let hasDismiss = p.OnDismiss != nil
     let options FocusScopeOptions? = if let explicitScope = p.FocusScope {
       explicitScope
     } else if hasDismiss {
@@ -1546,7 +1544,7 @@ internal partial class Reconciler {
       || previous?.Options?.Modal != options?.Modal
       || previous?.Options?.RestoreFocus != options?.RestoreFocus
       || previous?.Options?.InitialFocus != options?.InitialFocus
-      || (previous?.Dismiss.IsEmpty != p.OnDismiss.IsEmpty)
+      || (previous?.Dismiss != nil) != hasDismiss
     let portalHitTestSelf = p.HasAuthoredHitTestSelf ? p.AuthoredHitTestSelf : hitTestSelf
     applyStyle(n, p, p.Focusable || options != nil, initial, portalHitTestSelf, options == nil && p.TabStop)
     Portals.Configure(n, options, p.OnDismiss, Portals.State(n)?.Scrim)
@@ -1704,7 +1702,7 @@ internal partial class Reconciler {
       && (recyclingRow || Virtualization.State(n) != nil)
     case BlobKind.Cell: if recyclingRow && n.Fiber == nil { true }
       else if let cell = n.Fiber {
-        cellMatches(cell, cast[CellElement](b))
+        cellMatches(cell, b)
       } else { false }
     case BlobKind.Button: n.Fiber == nil && n.Kind == NodeKind.Button && n.Key == b.Key
     case BlobKind.Portal: n.Fiber == nil && n.Kind == NodeKind.Container && n.IsPortal && n.Key == b.Key
@@ -1962,7 +1960,7 @@ internal func validateChildren(blobs IList[Blob], scratch ChildDiffScratch, pare
       if let key = blob.Key {
         hasKeys = true
         if !scratch.IncomingKeys.Add(key) {
-          let childType = if blob.Kind == BlobKind.Cell { cast[CellElement](blob).CellType } else { blob.GetType() }
+          let childType = if blob.Kind == BlobKind.Cell { blob.DeclaredCellType } else { blob.GetType() }
           throw NotSupportedException("Duplicate key '$key' in ${parent?.GetType().Name ?? "<no Cell>"}.Build child $i (${childType.Name}): assign a stable unique key to each sibling.")
         }
       }

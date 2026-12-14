@@ -279,10 +279,9 @@ internal partial class TextInput {
       }
       let values = candidates ?? TextInputCallbacks.EmptyCandidates()
       let selectedCandidate = selected >= 0 && selected < values.Count ? selected : -1
-      let callback = TextInputCallbacks.TextCandidates(n)
-      if !callback.IsEmpty {
+      if let callback = TextInputCallbacks.TextCandidates(n) {
         let owner = CellOwnership.ForCallback(n)
-        callback.InvokeOwned(TextCandidateEvent{ Candidates: values, SelectedCandidate: selectedCandidate,
+        CallbackDispatch.Invoke(callback, TextCandidateEvent{ Candidates: values, SelectedCandidate: selectedCandidate,
           Horizontal: horizontal }, owner)
       }
     }
@@ -306,26 +305,23 @@ internal partial class TextInput {
   }
 
   private func dispatchTextInput(n Node, value string) {
-    let callback = TextInputCallbacks.TextInput(n)
-    if !callback.IsEmpty {
+    if let callback = TextInputCallbacks.TextInput(n) {
       let owner = CellOwnership.ForCallback(n)
-      callback.InvokeOwned(value, owner)
+      CallbackDispatch.Invoke(callback, value, owner)
     }
   }
 
   private func dispatchTextComposition(n Node, value TextCompositionEvent) {
-    let callback = TextInputCallbacks.TextComposition(n)
-    if !callback.IsEmpty {
+    if let callback = TextInputCallbacks.TextComposition(n) {
       let owner = CellOwnership.ForCallback(n)
-      callback.InvokeOwned(value, owner)
+      CallbackDispatch.Invoke(callback, value, owner)
     }
   }
 
   private func dispatchTextCompositionCancel(n Node) {
-    let callback = TextInputCallbacks.TextCompositionCancel(n)
-    if !callback.IsEmpty {
+    if let callback = TextInputCallbacks.TextCompositionCancel(n) {
       let owner = CellOwnership.ForCallback(n)
-      callback.InvokeOwned(owner)
+      CallbackDispatch.Invoke(callback, owner)
     }
   }
 
@@ -415,10 +411,8 @@ internal partial class TextInput {
     let generation = focus.Generation
     let callback = after.Text != before.Text ? n.OnChange : nil
     let owner = callback != nil ? CellOwnership.Within(root, n) : nil
-    let previousContext = owner?.BeginCallback()
-    try { callback?.Invoke(after.Text) }
+    try { CallbackDispatch.Invoke(callback, after.Text, owner) }
     finally {
-      owner?.EndCallback(previousContext)
       if generation == focus.Generation {
         FollowCaret(n)
         updateTextInputArea(n)

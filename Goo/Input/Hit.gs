@@ -270,11 +270,11 @@ private func appendHitChain(n Node, x float32, y float32, sink List[NodeMount]) 
   return false
 }
 
-internal func hasActivation(n Node) bool -> !n.OnClick.IsEmpty
+internal func hasActivation(n Node) bool -> n.OnClick != nil
 
 private func hitFire(n Node, owner Cell?) bool {
-  if !n.OnClick.IsEmpty {
-    n.OnClick.InvokeOwned(owner)
+  if let onClick = n.OnClick {
+    CallbackDispatch.Invoke(onClick, owner)
     return true
   }
   return false

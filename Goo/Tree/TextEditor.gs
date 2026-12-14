@@ -10,8 +10,8 @@ public class TextEditor : Element {
   private var declarationPlaceholder string
   private var declarationInputOptions TextInputOptions?
   private var declarationShowLineNumbers bool
-  private var declarationOnChange Callback[TextDocumentChange]
-  private var declarationOnSubmit Callback
+  private var declarationOnChange Action[TextDocumentChange]?
+  private var declarationOnSubmit Action?
   private var controller TextEditorController?
   private var layers []TextPresentationLayer
   private var overscanLines int32
@@ -97,7 +97,7 @@ public class TextEditor : Element {
   }
 
   /// Gets or sets the callback that receives committed document changes.
-  public prop OnChange Callback[TextDocumentChange] {
+  public prop OnChange Action[TextDocumentChange]? {
     get -> declarationOnChange
     set {
       CheckMutable()
@@ -106,7 +106,7 @@ public class TextEditor : Element {
   }
 
   /// Gets or sets the callback invoked by an accepted submit command.
-  public prop OnSubmit Callback {
+  public prop OnSubmit Action? {
     get -> declarationOnSubmit
     set {
       CheckMutable()

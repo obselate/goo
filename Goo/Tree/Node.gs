@@ -719,13 +719,13 @@ internal class Node {
   internal prop EditorShowLineNumbers bool { get -> editingState?.EditorShowLineNumbers ?? false set -> EnsureEditingState().EditorShowLineNumbers = value }
   internal prop EditorLineNumberColor Color { get -> editingState?.EditorLineNumberColor ?? Color(uint8(128), uint8(128), uint8(128)) set -> EnsureEditingState().EditorLineNumberColor = value }
   internal prop EditorOverscanLines int32 { get -> editingState?.EditorOverscanLines ?? 0 set -> EnsureEditingState().EditorOverscanLines = value }
-  internal prop EditorOnChange Callback[TextDocumentChange] {
-    get -> editingState?.EditorOnChange ?? Callback[TextDocumentChange].Empty
-    set { if editingState != nil || !value.IsEmpty { EnsureEditingState().EditorOnChange = value } }
+  internal prop EditorOnChange Action[TextDocumentChange]? {
+    get -> editingState?.EditorOnChange
+    set { if editingState != nil || value != nil { EnsureEditingState().EditorOnChange = value } }
   }
-  internal prop EditorOnSubmit Callback {
-    get -> editingState?.EditorOnSubmit ?? Callback.Empty
-    set { if editingState != nil || !value.IsEmpty { EnsureEditingState().EditorOnSubmit = value } }
+  internal prop EditorOnSubmit Action? {
+    get -> editingState?.EditorOnSubmit
+    set { if editingState != nil || value != nil { EnsureEditingState().EditorOnSubmit = value } }
   }
   internal prop EditorSlotRange TextRange { get -> editingState?.EditorSlotRange ?? TextRange{} set -> EnsureEditingState().EditorSlotRange = value }
   internal prop EditorSlotKey string { get -> editingState?.EditorSlotKey ?? "" set -> EnsureEditingState().EditorSlotKey = value }
@@ -805,18 +805,18 @@ internal class Node {
     let inter = b.Interaction
     if pointerState == nil && inter?.HasPointerCallbacks != true { return false }
     let state = EnsurePointerState()
-    let onClick = inter?.OnClick ?? Callback.Empty
-    let onDown = inter?.OnPointerDown ?? Callback[PointerEvent].Empty
+    let onClick = inter?.OnClick
+    let onDown = inter?.OnPointerDown
     let onMove = inter?.OnPointerMove
-    let onUp = inter?.OnPointerUp ?? Callback[PointerEvent].Empty
-    let onCancel = inter?.OnPointerCancel ?? Callback[PointerEvent].Empty
+    let onUp = inter?.OnPointerUp
+    let onCancel = inter?.OnPointerCancel
     let onDrag = inter?.OnPointerDrag
     let onWheel = inter?.OnWheel
-    let changed = state.OnClick.IsEmpty != onClick.IsEmpty
-      || state.OnPointerDown.IsEmpty != onDown.IsEmpty
+    let changed = (state.OnClick != nil) != (onClick != nil)
+      || (state.OnPointerDown != nil) != (onDown != nil)
       || (state.OnPointerMove != nil) != (onMove != nil)
-      || state.OnPointerUp.IsEmpty != onUp.IsEmpty
-      || state.OnPointerCancel.IsEmpty != onCancel.IsEmpty
+      || (state.OnPointerUp != nil) != (onUp != nil)
+      || (state.OnPointerCancel != nil) != (onCancel != nil)
       || (state.OnPointerDrag != nil) != (onDrag != nil)
       || (state.OnWheel != nil) != (onWheel != nil)
     state.OnClick = onClick
@@ -831,18 +831,18 @@ internal class Node {
     return changed
   }
 
-  internal prop OnClick Callback {
-    get -> pointerState?.OnClick ?? Callback.Empty
-    set { if pointerState != nil || !value.IsEmpty { EnsurePointerState().OnClick = value } }
+  internal prop OnClick Action? {
+    get -> pointerState?.OnClick
+    set { if pointerState != nil || value != nil { EnsurePointerState().OnClick = value } }
   }
-  internal prop OnPointerDown Callback[PointerEvent] { get -> pointerState?.OnPointerDown ?? Callback[PointerEvent].Empty }
-  internal prop OnPointerMove ((PointerEvent) -> void)? { get -> pointerState?.OnPointerMove }
-  internal prop OnPointerUp Callback[PointerEvent] { get -> pointerState?.OnPointerUp ?? Callback[PointerEvent].Empty }
-  internal prop OnPointerCancel Callback[PointerEvent] { get -> pointerState?.OnPointerCancel ?? Callback[PointerEvent].Empty }
-  internal prop OnPointerDrag ((PointerDragEvent) -> void)? { get -> pointerState?.OnPointerDrag }
+  internal prop OnPointerDown Action[PointerEvent]? { get -> pointerState?.OnPointerDown }
+  internal prop OnPointerMove Action[PointerEvent]? { get -> pointerState?.OnPointerMove }
+  internal prop OnPointerUp Action[PointerEvent]? { get -> pointerState?.OnPointerUp }
+  internal prop OnPointerCancel Action[PointerEvent]? { get -> pointerState?.OnPointerCancel }
+  internal prop OnPointerDrag Action[PointerDragEvent]? { get -> pointerState?.OnPointerDrag }
   internal prop PointerDragThreshold float64 { get -> pointerState?.PointerDragThreshold ?? 0.0 }
   internal prop PointerDragAxis LayoutAxis? { get -> pointerState?.PointerDragAxis }
-  internal prop OnWheel ((WheelEvent) -> void)? { get -> pointerState?.OnWheel }
+  internal prop OnWheel Action[WheelEvent]? { get -> pointerState?.OnWheel }
 
   internal prop ScrollX float32 {
     get -> scrollX
@@ -1005,13 +1005,13 @@ internal class Node {
   internal prop Placeholder string { get -> editingState?.Placeholder ?? "" set -> EnsureEditingState().Placeholder = value }
   internal prop PlaceholderColor Color? { get -> editingState?.PlaceholderColor set { if editingState != nil || value != nil { EnsureEditingState().PlaceholderColor = value } } }
   internal prop SelectionColor Color { get -> editingState?.SelectionColor ?? defaultSelectionColor() set -> EnsureEditingState().SelectionColor = value }
-  internal prop OnChange Callback[string] {
-    get -> editingState?.OnChange ?? Callback[string].Empty
-    set { if editingState != nil || !value.IsEmpty { EnsureEditingState().OnChange = value } }
+  internal prop OnChange Action[string]? {
+    get -> editingState?.OnChange
+    set { if editingState != nil || value != nil { EnsureEditingState().OnChange = value } }
   }
-  internal prop OnSubmit Callback[string] {
-    get -> editingState?.OnSubmit ?? Callback[string].Empty
-    set { if editingState != nil || !value.IsEmpty { EnsureEditingState().OnSubmit = value } }
+  internal prop OnSubmit Action[string]? {
+    get -> editingState?.OnSubmit
+    set { if editingState != nil || value != nil { EnsureEditingState().OnSubmit = value } }
   }
 
   internal init() {

@@ -48,15 +48,15 @@ internal class InputCallbackSet {
   internal var FocusTarget ElementHandle?
   internal var OnKeyDown Func[KeyEvent, bool]?
   internal var OnKeyUp Func[KeyEvent, bool]?
-  internal var OnFocus Callback[FocusEvent]
-  internal var OnBlur Callback[FocusEvent]
-  internal var OnPointerEnter ((PointerEvent) -> void)?
-  internal var OnPointerLeave ((PointerEvent) -> void)?
+  internal var OnFocus Action[FocusEvent]?
+  internal var OnBlur Action[FocusEvent]?
+  internal var OnPointerEnter Action[PointerEvent]?
+  internal var OnPointerLeave Action[PointerEvent]?
   internal var TextInput TextInputCallbackSet?
   internal var DragDrop DragDropBinding?
   internal var Gestures GestureBinding?
 
-  internal func Empty() bool -> OnKeyDown == nil && OnKeyUp == nil && OnFocus.IsEmpty && OnBlur.IsEmpty
+  internal func Empty() bool -> OnKeyDown == nil && OnKeyUp == nil && OnFocus == nil && OnBlur == nil
     && OnPointerEnter == nil && OnPointerLeave == nil && FocusTarget == nil
     && TextInput == nil && DragDrop == nil && Gestures == nil
 }
@@ -118,41 +118,41 @@ internal class InputCallbacks {
 
     internal func BlobKeyUp(blob Blob) Func[KeyEvent, bool]? -> (blob as Element?)?.inputCallbacks?.OnKeyUp
 
-    internal func SetBlobFocus(blob Blob, value Callback[FocusEvent]) bool {
-      let callbacks = blobCallbacks(blob, !value.IsEmpty)
+    internal func SetBlobFocus(blob Blob, value Action[FocusEvent]?) bool {
+      let callbacks = blobCallbacks(blob, value != nil)
       if callbacks == nil { return false }
       callbacks.OnFocus = value
       return finishBlob(blob, callbacks)
     }
 
-    internal func BlobFocus(blob Blob) Callback[FocusEvent] -> (blob as Element?)?.inputCallbacks?.OnFocus ?? Callback[FocusEvent].Empty
+    internal func BlobFocus(blob Blob) Action[FocusEvent]? -> (blob as Element?)?.inputCallbacks?.OnFocus
 
-    internal func SetBlobBlur(blob Blob, value Callback[FocusEvent]) bool {
-      let callbacks = blobCallbacks(blob, !value.IsEmpty)
+    internal func SetBlobBlur(blob Blob, value Action[FocusEvent]?) bool {
+      let callbacks = blobCallbacks(blob, value != nil)
       if callbacks == nil { return false }
       callbacks.OnBlur = value
       return finishBlob(blob, callbacks)
     }
 
-    internal func BlobBlur(blob Blob) Callback[FocusEvent] -> (blob as Element?)?.inputCallbacks?.OnBlur ?? Callback[FocusEvent].Empty
+    internal func BlobBlur(blob Blob) Action[FocusEvent]? -> (blob as Element?)?.inputCallbacks?.OnBlur
 
-    internal func SetBlobPointerEnter(blob Blob, value ((PointerEvent) -> void)?) bool {
+    internal func SetBlobPointerEnter(blob Blob, value Action[PointerEvent]?) bool {
       let callbacks = blobCallbacks(blob, value != nil)
       if callbacks == nil { return false }
       callbacks.OnPointerEnter = value
       return finishBlob(blob, callbacks)
     }
 
-    internal func BlobPointerEnter(blob Blob) ((PointerEvent) -> void)? -> (blob as Element?)?.inputCallbacks?.OnPointerEnter
+    internal func BlobPointerEnter(blob Blob) Action[PointerEvent]? -> (blob as Element?)?.inputCallbacks?.OnPointerEnter
 
-    internal func SetBlobPointerLeave(blob Blob, value ((PointerEvent) -> void)?) bool {
+    internal func SetBlobPointerLeave(blob Blob, value Action[PointerEvent]?) bool {
       let callbacks = blobCallbacks(blob, value != nil)
       if callbacks == nil { return false }
       callbacks.OnPointerLeave = value
       return finishBlob(blob, callbacks)
     }
 
-    internal func BlobPointerLeave(blob Blob) ((PointerEvent) -> void)? -> (blob as Element?)?.inputCallbacks?.OnPointerLeave
+    internal func BlobPointerLeave(blob Blob) Action[PointerEvent]? -> (blob as Element?)?.inputCallbacks?.OnPointerLeave
 
     internal func Sync(node Node, blob Blob) bool {
       let source = (blob as Element?)?.inputCallbacks
@@ -166,8 +166,8 @@ internal class InputCallbacks {
           existing.OnKeyDown = nil
           existing.FocusTarget = nil
           existing.OnKeyUp = nil
-          existing.OnFocus = Callback[FocusEvent].Empty
-          existing.OnBlur = Callback[FocusEvent].Empty
+          existing.OnFocus = nil
+          existing.OnBlur = nil
           existing.OnPointerEnter = nil
           existing.OnPointerLeave = nil
           PruneNodeCallbacks(node, existing)
@@ -192,13 +192,13 @@ internal class InputCallbacks {
 
     internal func KeyUp(node Node) Func[KeyEvent, bool]? -> nodeCallbacks(node)?.OnKeyUp
 
-    internal func Focus(node Node) Callback[FocusEvent] -> nodeCallbacks(node)?.OnFocus ?? Callback[FocusEvent].Empty
+    internal func Focus(node Node) Action[FocusEvent]? -> nodeCallbacks(node)?.OnFocus
 
-    internal func Blur(node Node) Callback[FocusEvent] -> nodeCallbacks(node)?.OnBlur ?? Callback[FocusEvent].Empty
+    internal func Blur(node Node) Action[FocusEvent]? -> nodeCallbacks(node)?.OnBlur
 
-    internal func PointerEnter(node Node) ((PointerEvent) -> void)? -> nodeCallbacks(node)?.OnPointerEnter
+    internal func PointerEnter(node Node) Action[PointerEvent]? -> nodeCallbacks(node)?.OnPointerEnter
 
-    internal func PointerLeave(node Node) ((PointerEvent) -> void)? -> nodeCallbacks(node)?.OnPointerLeave
+    internal func PointerLeave(node Node) Action[PointerEvent]? -> nodeCallbacks(node)?.OnPointerLeave
 
     private func blobCallbacks(blob Blob, create bool) InputCallbackSet? {
       guard let el = blob as Element? else { return nil }
@@ -233,8 +233,8 @@ internal class InputCallbacks {
       var result int32
       if value.OnKeyDown != nil { result = result | 1 }
       if value.OnKeyUp != nil { result = result | 2 }
-      if !value.OnFocus.IsEmpty { result = result | 4 }
-      if !value.OnBlur.IsEmpty { result = result | 8 }
+      if value.OnFocus != nil { result = result | 4 }
+      if value.OnBlur != nil { result = result | 8 }
       if value.OnPointerEnter != nil { result = result | 16 }
       if value.OnPointerLeave != nil { result = result | 32 }
       return result

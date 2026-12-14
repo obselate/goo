@@ -3,7 +3,6 @@ package Goo
 import System
 import System.Collections
 import System.Collections.Generic
-import System.Threading.Tasks
 
 /// Defines a semantic button container with native pointer and keyboard (Enter and Space) activation.
 public class Button : Element, IEnumerable[Blob] {
@@ -40,22 +39,10 @@ public class Button : Element, IEnumerable[Blob] {
     Focusable = true
   }
 
-  /// Initializes a focusable button with a click callback.
-  public init(onClick Callback) : base(BlobKind.Button) {
-    Focusable = true
-    OnClick = onClick
-  }
-
-  /// Initializes a focusable button with a synchronous click handler.
+  /// Initializes a focusable button with a click handler.
   public init(onClick Action?) : base(BlobKind.Button) {
     Focusable = true
-    OnClick = Callback(onClick)
-  }
-
-  /// Initializes a focusable button with an asynchronous click handler.
-  public init(onClick Func[Task]?) : base(BlobKind.Button) {
-    Focusable = true
-    OnClick = Callback(onClick)
+    OnClick = onClick
   }
 
   /// Adds a child to the end of the ordered child collection.

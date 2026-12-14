@@ -5,16 +5,21 @@ import System
 import System.Collections.Generic
 import System.Numerics
 
-internal data struct World3D {
-    var Key string?
-    var Effect Shader?
-    var Fov float64
-    var Contrast float64
-    var Fog float64
-    var Playing bool
-}
+internal sealed class World3D : Component[World3DCell], IEquatable[World3D] {
+    internal var Effect Shader?
+    internal var Fov float64
+    internal var Contrast float64
+    internal var Fog float64
+    internal var Playing bool
 
-internal func operator implicit(value World3D) Blob -> Cell.Mount[World3D, World3DCell](value, value.Key)
+    public func Equals(other World3D?) bool ->
+        other != nil && Object.Equals(Effect, other.Effect) && Fov.Equals(other.Fov)
+            && Contrast.Equals(other.Contrast) && Fog.Equals(other.Fog) && Playing == other.Playing
+
+    public override func Equals(obj object?) bool -> Equals(obj as World3D?)
+
+    public override func GetHashCode() int32 -> HashCode.Combine(Effect, Fov, Contrast, Fog, Playing)
+}
 
 class World3DCell : Cell[World3D] {
     protected override func PropsChanged(previous World3D) {

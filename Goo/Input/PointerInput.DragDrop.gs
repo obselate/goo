@@ -292,9 +292,7 @@ internal partial class PointerInput {
       guard let event = dragEvent(session, target, kind, x, y, modifiers, effect) else { return false }
       let owner = CellOwnership.Within(root, target)
       let targetMount = NodeMount(target)
-      let previousContext = owner?.BeginCallback()
-      try { descriptor.Changed?.Invoke(event) }
-      finally { owner?.EndCallback(previousContext) }
+      CallbackDispatch.Invoke(descriptor.Changed, event, owner)
       if terminalLeave {
         return dragSession == session && targetMount.Current != nil && DragTargetRouting.Available(root, target)
       }
@@ -378,9 +376,7 @@ internal partial class PointerInput {
       var failure Exception?
       let owner = CellOwnership.Within(root, target)
       try {
-        let previousContext = owner?.BeginCallback()
-        try { descriptor.Changed?.Invoke(event) }
-        finally { owner?.EndCallback(previousContext) }
+        CallbackDispatch.Invoke(descriptor.Changed, event, owner)
       } catch (error Exception) { failure = error }
       completeDrag(root, session, failure == nil ? DragEndKind.Dropped : DragEndKind.Canceled,
         failure == nil ? effect : DragEffect.None, false, failure)
@@ -432,14 +428,12 @@ internal partial class PointerInput {
                 if let callback = source.End {
                   let owner = CellOwnership.Within(tree, sourceNode)
                   try {
-                    let previousContext = owner?.BeginCallback()
-                    try { callback(DragEndEvent{
+                    CallbackDispatch.Invoke(callback, DragEndEvent{
                       Kind: kind, Effect: effect,
                       Status: session.NativeCompletion?.Status ?? (kind == DragEndKind.Dropped ? DataTransferStatus.Success : DataTransferStatus.Cancelled),
                       Error: session.NativeCompletion?.Error ?? "",
                       SourceRemovalRequired: effect == DragEffect.Move && (session.NativeCompletion?.SourceRemovalRequired ?? true)
-                    }) }
-                    finally { owner?.EndCallback(previousContext) }
+                    }, owner)
                   } catch (error Exception) {
                     if failure == nil { failure = error }
                   }

@@ -132,12 +132,7 @@ internal partial class PointerInput {
             HitRoot: route[0],
             HitTarget: state.Target,
         }
-        let previousContext = state.Owner?.BeginCallback()
-        try {
-            state.Callback?.Invoke(state.Last)
-        } finally {
-            state.Owner?.EndCallback(previousContext)
-        }
+        CallbackDispatch.Invoke(state.Callback, state.Last, state.Owner)
     }
 
     internal func PointerDragHits(root Node?, target Node?, position Point) bool {
@@ -180,21 +175,18 @@ internal partial class PointerInput {
         }
         state.Callback = state.Target.Current?.OnPointerDrag ?? state.Callback
         let previous = state.Last
-        let previousContext = state.Owner?.BeginCallback()
-        try {
-            state.Callback?.Invoke(
-                PointerDragEvent{
-                    Identity: previous.Identity,
-                    Position: previous.Position,
-                    WindowPosition: previous.WindowPosition,
-                    Modifiers: previous.Modifiers,
-                    Phase: GesturePhase.Canceled,
-                    Reason: reason,
-                    Translation: previous.Translation,
-                }
-            )
-        } finally {
-            state.Owner?.EndCallback(previousContext)
-        }
+        CallbackDispatch.Invoke(
+            state.Callback,
+            PointerDragEvent{
+                Identity: previous.Identity,
+                Position: previous.Position,
+                WindowPosition: previous.WindowPosition,
+                Modifiers: previous.Modifiers,
+                Phase: GesturePhase.Canceled,
+                Reason: reason,
+                Translation: previous.Translation,
+            },
+            state.Owner
+        )
     }
 }

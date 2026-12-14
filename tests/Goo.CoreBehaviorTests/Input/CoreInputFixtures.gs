@@ -3827,8 +3827,8 @@ public class InputFixtures {
         let batchRemoved = Reconciler{Res: Resolver{}}
         batchRemoved.Diff(direct, Container{Width: 10, Height: 10})
         if (int32(batchRemoved.Effects) & int32(ReconcileEffects.Input)) == 0
-        || !direct.OnClick.IsEmpty || !direct.OnPointerDown.IsEmpty || direct.OnPointerMove != nil
-        || !direct.OnPointerUp.IsEmpty || !direct.OnPointerCancel.IsEmpty || direct.OnWheel != nil {
+        || direct.OnClick != nil || direct.OnPointerDown != nil || direct.OnPointerMove != nil
+        || direct.OnPointerUp != nil || direct.OnPointerCancel != nil || direct.OnWheel != nil {
             return false
         }
 
@@ -3881,12 +3881,11 @@ public class InputFixtures {
         guard let key = InputCallbacks.KeyDown(sparse) else {
             return false
         }
-        let focus = InputCallbacks.Focus(sparse)
-        if focus.IsEmpty {
+        guard let focus = InputCallbacks.Focus(sparse) else {
             return false
         }
         key(KeyEvent{Key: Key.A})
-        focus.Invoke(FocusEvent{})
+        focus(FocusEvent{})
         if keyCalls != 110 {
             return false
         }
@@ -3966,11 +3965,10 @@ public class InputFixtures {
         if (int32(entryDiff.Effects) & int32(ReconcileEffects.Input)) != 0 {
             return false
         }
-        let change = entry.OnChange
-        if change.IsEmpty {
+        guard let change = entry.OnChange else {
             return false
         }
-        change.Invoke("next")
+        change("next")
         if entryCalls != 10 {
             return false
         }
@@ -4001,11 +3999,10 @@ public class InputFixtures {
         if (int32(textDiff.Effects) & int32(ReconcileEffects.Input)) != 0 {
             return false
         }
-        let onText = TextInputCallbacks.TextInput(text)
-        if onText.IsEmpty {
+        guard let onText = TextInputCallbacks.TextInput(text) else {
             return false
         }
-        onText.Invoke("value")
+        onText("value")
         if textCalls != 10 {
             return false
         }
@@ -4059,12 +4056,11 @@ public class InputFixtures {
         guard let pairedKey = InputCallbacks.KeyDown(paired) else {
             return false
         }
-        let pairedText = TextInputCallbacks.TextInput(paired)
-        if pairedText.IsEmpty {
+        guard let pairedText = TextInputCallbacks.TextInput(paired) else {
             return false
         }
         pairedKey(KeyEvent{Key: Key.A})
-        pairedText.Invoke("value")
+        pairedText("value")
         return pairedCalls == 1_100
     }
 
@@ -4504,8 +4500,10 @@ internal class InputTrackedDragCell : Cell {
     }
 
     private func Drag(e PointerDragEvent) {
-        if e.Phase == GesturePhase.Changed && e.Translation.X >= 10.0 {
+        if e.Phase == GesturePhase.Changed && e.Translation.X >= 10.0 && value.Value == 0 {
             value.Value = 1
+        } else {
+            SkipRebuild()
         }
     }
 }

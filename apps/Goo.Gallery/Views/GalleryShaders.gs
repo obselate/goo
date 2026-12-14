@@ -5,15 +5,20 @@ import System
 import System.Collections.Generic
 import System.Numerics
 
-internal data struct ShaderLab {
-    var Key string?
-    var Programs GalleryShaderPrograms?
-    var Compact bool
-    var Showcase int32
-    var Active bool
-}
+internal sealed class ShaderLab : Component[ShaderLabCell], IEquatable[ShaderLab] {
+    internal var Programs GalleryShaderPrograms?
+    internal var Compact bool
+    internal var Showcase int32
+    internal var Active bool
 
-internal func operator implicit(value ShaderLab) Blob -> Cell.Mount[ShaderLab, ShaderLabCell](value, value.Key)
+    public func Equals(other ShaderLab?) bool ->
+        other != nil && Object.Equals(Programs, other.Programs) && Compact == other.Compact
+            && Showcase == other.Showcase && Active == other.Active
+
+    public override func Equals(obj object?) bool -> Equals(obj as ShaderLab?)
+
+    public override func GetHashCode() int32 -> HashCode.Combine(Programs, Compact, Showcase, Active)
+}
 
 class ShaderLabCell : Cell[ShaderLab] {
     protected override func PropsChanged(previous ShaderLab) {
@@ -419,13 +424,13 @@ class ShaderLabCell : Cell[ShaderLab] {
                 BackgroundColor: GalleryTheme.SurfaceRaised,
             }
             if Active {
-                wolf = World3D{
-                    Key: "world-3d-live",
-                    Effect: programs.Lab(0),
-                    Fov: fov,
-                    Contrast: contrast,
-                    Fog: fog,
-                    Playing: true
+                wolf = World3D(){
+                    Key = "world-3d-live",
+                    Effect = programs.Lab(0),
+                    Fov = fov,
+                    Contrast = contrast,
+                    Fog = fog,
+                    Playing = true
                 }
             }
             return wolf

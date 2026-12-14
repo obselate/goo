@@ -295,10 +295,9 @@ internal class FocusManager {
       while true {
         guard let node = received ? current.Current : current.Captured else { break }
         let parent = NodeMount(node.Parent)
-        let callback = received ? InputCallbacks.Focus(node) : InputCallbacks.Blur(node)
-        if !callback.IsEmpty {
+        if let callback = received ? InputCallbacks.Focus(node) : InputCallbacks.Blur(node) {
           let owner = CellOwnership.ForCallback(node)
-          callback.InvokeOwned(FocusEvent{Control: control, Generation: generation}, owner)
+          CallbackDispatch.Invoke(callback, FocusEvent{Control: control, Generation: generation}, owner)
         }
         if current.Captured == nil { break }
         if control.PropagationStopped || node.FocusScopeBoundary {

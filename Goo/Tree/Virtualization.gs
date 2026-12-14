@@ -610,7 +610,7 @@ internal sealed class VirtualNodeState {
     }
     if next.ContainsKey(key) {
       let childType = if let content = item.Content {
-        if content is CellElement { content.CellType.Name } else { content.GetType().Name }
+        if content.Kind == BlobKind.Cell { content.DeclaredCellType.Name } else { content.GetType().Name }
       } else { next[key].ComponentType?.Name ?? "retained content" }
       throw InvalidOperationException("Duplicate virtual item key '$key' in ${DeclaringCell?.GetType().Name ?? "<no Cell>"}.Build, ${pending?.GetType().Name}.Realize item ${item.Index} ($childType): assign a stable unique key to each VirtualItem (Goo best practices rule 10).")
     }
@@ -634,7 +634,7 @@ internal sealed class VirtualNodeState {
     var marker VirtualRetainedBlob
     var componentType Type?
     if let content = item.Content {
-      componentType = if content is CellElement { content.CellType } else { content.GetType() }
+      componentType = if content.Kind == BlobKind.Cell { content.DeclaredCellType } else { content.GetType() }
       placement.ContentKeyed = content.Key != nil
     }
     var sameAccessibility = false

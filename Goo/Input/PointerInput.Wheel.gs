@@ -61,9 +61,7 @@ internal partial class PointerInput {
           }
           if let callback = n.OnWheel {
             let owner = CellOwnership.InRoute(route, i - 1)
-            let previousContext = owner?.BeginCallback()
-            try { callback(event) }
-            finally { owner?.EndCallback(previousContext) }
+            CallbackDispatch.Invoke(callback, event, owner)
           }
           if mount.Current == nil { return true }
           if wheelControl.PropagationStopped || n.FocusScopeBoundary { break }

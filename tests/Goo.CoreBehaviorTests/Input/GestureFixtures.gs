@@ -569,16 +569,16 @@ internal class GestureProbeSession : GestureSession {
 
     internal override func NextDeadlineSeconds() float64 -> deadline
 
-    internal override func Notify(phase GesturePhase, reason GestureCancelReason) {
+    internal override func Notify(phase GesturePhase, reason GestureCancelReason, owner Cell?) {
         probe.Phases.Add(phase)
         if phase == GesturePhase.Canceled || phase == GesturePhase.Completed {
             deadline = Double.PositiveInfinity
         }
         if phase == GesturePhase.Started {
-            probe.Started?.Invoke()
+            CallbackDispatch.Invoke(probe.Started, owner)
         }
         if phase == GesturePhase.Changed {
-            probe.Changed?.Invoke()
+            CallbackDispatch.Invoke(probe.Changed, owner)
         }
     }
 }

@@ -6,7 +6,7 @@ import System.Collections.Generic
 import System.IO
 import System.Numerics
 
-internal data struct GlassMaterialBackdrop {
+internal sealed class GlassMaterialBackdrop : Component {
     private func refractionLines() Container {
         let lines = List[Blob]()
         for index in 0 ... 7 {
@@ -25,7 +25,7 @@ internal data struct GlassMaterialBackdrop {
         return Container{Position: PositionType.Absolute, Left: 0, Top: 0, Right: 0, Bottom: 0, Children: lines,}
     }
 
-    internal func Build() Blob -> Container{
+    protected override func Build() Blob -> Container{
         Key: "glass-lab-backdrop",
         Position: PositionType.Absolute,
         Left: 0,
@@ -120,21 +120,24 @@ internal data struct GlassMaterialBackdrop {
             Color: Color.Rgba(41, 83, 95, 42),
         },
     }
+
+    protected override func ShouldRebuild(previous Component) bool -> false
 }
 
-internal func operator implicit(value GlassMaterialBackdrop) Blob -> value.Build()
+internal sealed class GlassMaterialPanel : Component[GlassMaterialPanelCell], IEquatable[GlassMaterialPanel] {
+    internal var LiquidEffect Shader
+    internal var TerminalEffect Shader
+    internal var InitialTerminal bool
 
-internal data struct GlassMaterialPanel {
-    var Key string?
-    var LiquidEffect Shader
-    var TerminalEffect Shader
-    var InitialTerminal bool
+    public func Equals(other GlassMaterialPanel?) bool ->
+        other != nil && Object.Equals(LiquidEffect, other.LiquidEffect)
+            && Object.Equals(TerminalEffect, other.TerminalEffect)
+            && InitialTerminal == other.InitialTerminal
+
+    public override func Equals(obj object?) bool -> Equals(obj as GlassMaterialPanel?)
+
+    public override func GetHashCode() int32 -> HashCode.Combine(LiquidEffect, TerminalEffect, InitialTerminal)
 }
-
-internal func operator implicit(value GlassMaterialPanel) Blob -> Cell.Mount[
-    GlassMaterialPanel,
-    GlassMaterialPanelCell
-](value, value.Key)
 
 internal class GlassMaterialPanelCell : Cell[GlassMaterialPanel] {
     private let surfaceHandle ElementHandle = ElementHandle{}
@@ -429,11 +432,11 @@ internal class GlassMaterialRootCell : Cell {
         JustifyContent: JustifyContent.Center,
         BackgroundColor: Color.Rgb(226, 239, 235),
         GlassMaterialBackdrop{},
-        GlassMaterialPanel{
-            Key: "glass-material-panel",
-            LiquidEffect: liquidEffect,
-            TerminalEffect: terminalEffect,
-            InitialTerminal: initialTerminal,
+        GlassMaterialPanel(){
+            Key = "glass-material-panel",
+            LiquidEffect = liquidEffect,
+            TerminalEffect = terminalEffect,
+            InitialTerminal = initialTerminal,
         },
     }
 }

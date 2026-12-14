@@ -1,14 +1,16 @@
 package GooGallery
 
 import Goo
+import System
 
-internal data struct ComposeChapter {
-    internal var Key string?
+internal sealed class ComposeChapter : Component[ComposeChapterCell], IEquatable[ComposeChapter] {
     internal var Showcase int32
     internal var Window Window?
-}
 
-internal func operator implicit(value ComposeChapter) Blob -> Cell.Mount[ComposeChapter, ComposeChapterCell](
-    value,
-    value.Key
-)
+    public func Equals(other ComposeChapter?) bool ->
+        other != nil && Showcase == other.Showcase && Object.Equals(Window, other.Window)
+
+    public override func Equals(obj object?) bool -> Equals(obj as ComposeChapter?)
+
+    public override func GetHashCode() int32 -> HashCode.Combine(Showcase, Window)
+}

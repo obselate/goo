@@ -5,19 +5,21 @@ import System
 import System.Collections.Generic
 import System.Numerics
 
-internal data struct MotionChapter {
-    var Key string?
-    var Assets GalleryMathAssets?
-    var Programs GalleryShaderPrograms?
-    var Compact bool
-    var Showcase int32
-    var Active bool
-}
+internal sealed class MotionChapter : Component[MotionChapterCell], IEquatable[MotionChapter] {
+    internal var Assets GalleryMathAssets?
+    internal var Programs GalleryShaderPrograms?
+    internal var Compact bool
+    internal var Showcase int32
+    internal var Active bool
 
-internal func operator implicit(value MotionChapter) Blob -> Cell.Mount[MotionChapter, MotionChapterCell](
-    value,
-    value.Key
-)
+    public func Equals(other MotionChapter?) bool ->
+        other != nil && Object.Equals(Assets, other.Assets) && Object.Equals(Programs, other.Programs)
+            && Compact == other.Compact && Showcase == other.Showcase && Active == other.Active
+
+    public override func Equals(obj object?) bool -> Equals(obj as MotionChapter?)
+
+    public override func GetHashCode() int32 -> HashCode.Combine(Assets, Programs, Compact, Showcase, Active)
+}
 
 class MotionChapterCell : Cell[MotionChapter] {
     protected override func PropsChanged(previous MotionChapter) {

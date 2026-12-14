@@ -244,25 +244,25 @@ public abstract class Element : Blob {
   }
 
   /// Gets or sets the callback that runs when this element is clicked.
-  public prop OnClick Callback {
-    get -> Interaction?.OnClick ?? default(Callback)
+  public prop OnClick Action? {
+    get -> Interaction?.OnClick
     set {
       CheckMutable()
-      if Interaction != nil || !value.IsEmpty { EnsureInteraction().OnClick = value }
+      if Interaction != nil || value != nil { EnsureInteraction().OnClick = value }
     }
   }
 
   /// Gets or sets the callback that receives each pointer button press.
-  public prop OnPointerDown Callback[PointerEvent] {
-    get -> Interaction?.OnPointerDown ?? default(Callback[PointerEvent])
+  public prop OnPointerDown Action[PointerEvent]? {
+    get -> Interaction?.OnPointerDown
     set {
       CheckMutable()
-      if Interaction != nil || !value.IsEmpty { EnsureInteraction().OnPointerDown = value }
+      if Interaction != nil || value != nil { EnsureInteraction().OnPointerDown = value }
     }
   }
 
   /// Gets or sets the callback that receives each pointer movement.
-  public prop OnPointerMove ((PointerEvent) -> void)? {
+  public prop OnPointerMove Action[PointerEvent]? {
     get -> Interaction?.OnPointerMove
     set {
       CheckMutable()
@@ -271,25 +271,25 @@ public abstract class Element : Blob {
   }
 
   /// Gets or sets the callback that receives each pointer button release.
-  public prop OnPointerUp Callback[PointerEvent] {
-    get -> Interaction?.OnPointerUp ?? default(Callback[PointerEvent])
+  public prop OnPointerUp Action[PointerEvent]? {
+    get -> Interaction?.OnPointerUp
     set {
       CheckMutable()
-      if Interaction != nil || !value.IsEmpty { EnsureInteraction().OnPointerUp = value }
+      if Interaction != nil || value != nil { EnsureInteraction().OnPointerUp = value }
     }
   }
 
   /// Gets or sets the callback that receives pointer cancellation.
-  public prop OnPointerCancel Callback[PointerEvent] {
-    get -> Interaction?.OnPointerCancel ?? default(Callback[PointerEvent])
+  public prop OnPointerCancel Action[PointerEvent]? {
+    get -> Interaction?.OnPointerCancel
     set {
       CheckMutable()
-      if Interaction != nil || !value.IsEmpty { EnsureInteraction().OnPointerCancel = value }
+      if Interaction != nil || value != nil { EnsureInteraction().OnPointerCancel = value }
     }
   }
 
   /// Gets or sets the callback for a captured primary-pointer drag.
-  public prop OnPointerDrag ((PointerDragEvent) -> void)? {
+  public prop OnPointerDrag Action[PointerDragEvent]? {
     get -> Interaction?.OnPointerDrag
     set {
       CheckMutable()
@@ -320,7 +320,7 @@ public abstract class Element : Blob {
   }
 
   /// Gets or sets the non-bubbling callback after this element enters the mouse hover route.
-  public prop OnPointerEnter ((PointerEvent) -> void)? {
+  public prop OnPointerEnter Action[PointerEvent]? {
     get -> InputCallbacks.BlobPointerEnter(this)
     set {
       CheckMutable()
@@ -330,7 +330,7 @@ public abstract class Element : Blob {
   }
 
   /// Gets or sets the non-bubbling callback after this element leaves the mouse hover route.
-  public prop OnPointerLeave ((PointerEvent) -> void)? {
+  public prop OnPointerLeave Action[PointerEvent]? {
     get -> InputCallbacks.BlobPointerLeave(this)
     set {
       CheckMutable()
@@ -340,7 +340,7 @@ public abstract class Element : Blob {
   }
 
   /// Gets or sets the callback that receives pointer wheel movement.
-  public prop OnWheel ((WheelEvent) -> void)? {
+  public prop OnWheel Action[WheelEvent]? {
     get -> Interaction?.OnWheel
     set {
       CheckMutable()
@@ -371,7 +371,7 @@ public abstract class Element : Blob {
   }
 
   /// Gets or sets the callback routed after this element or a descendant gains focus.
-  public prop OnFocus Callback[FocusEvent] {
+  public prop OnFocus Action[FocusEvent]? {
     get -> InputCallbacks.BlobFocus(this)
     set {
       CheckMutable()
@@ -381,7 +381,7 @@ public abstract class Element : Blob {
   }
 
   /// Gets or sets the callback routed after this element or a descendant loses focus.
-  public prop OnBlur Callback[FocusEvent] {
+  public prop OnBlur Action[FocusEvent]? {
     get -> InputCallbacks.BlobBlur(this)
     set {
       CheckMutable()
@@ -391,7 +391,7 @@ public abstract class Element : Blob {
   }
 
   /// Gets or sets the callback that receives committed UTF-16 text while this element has focus.
-  public prop OnTextInput Callback[string] {
+  public prop OnTextInput Action[string]? {
     get -> TextInputCallbacks.BlobTextInput(this)
     set {
       CheckMutable()
@@ -401,7 +401,7 @@ public abstract class Element : Blob {
   }
 
   /// Gets or sets the callback that receives transient IME composition updates while this element has focus.
-  public prop OnTextComposition Callback[TextCompositionEvent] {
+  public prop OnTextComposition Action[TextCompositionEvent]? {
     get -> TextInputCallbacks.BlobTextComposition(this)
     set {
       CheckMutable()
@@ -411,7 +411,7 @@ public abstract class Element : Blob {
   }
 
   /// Gets or sets the callback that receives native IME composition cancellation while this element has focus.
-  public prop OnTextCompositionCancel Callback {
+  public prop OnTextCompositionCancel Action? {
     get -> TextInputCallbacks.BlobTextCompositionCancel(this)
     set {
       CheckMutable()
@@ -421,7 +421,7 @@ public abstract class Element : Blob {
   }
 
   /// Gets or sets the callback that receives native IME candidate updates while this element has focus.
-  public prop OnTextCandidates Callback[TextCandidateEvent] {
+  public prop OnTextCandidates Action[TextCandidateEvent]? {
     get -> TextInputCallbacks.BlobTextCandidates(this)
     set {
       CheckMutable()

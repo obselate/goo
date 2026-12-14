@@ -1365,7 +1365,8 @@ internal class WindowAsyncStateCell : Cell {
         await pending
         if changed {
             value++
-            Rebuild()
+        } else {
+            SkipRebuild()
         }
     }
 }

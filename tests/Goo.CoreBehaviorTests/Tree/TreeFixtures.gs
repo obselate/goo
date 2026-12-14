@@ -1273,10 +1273,10 @@ public class TreeFixtures {
         || !node.Disabled || node.Focusable {
             return false
         }
-        if node.OnClick.IsEmpty {
+        if node.OnClick == nil {
             return false
         }
-        node.OnClick.Invoke()
+        node.OnClick!!()
         if !clicked {
             return false
         }
@@ -1344,8 +1344,8 @@ public class TreeFixtures {
                 },
             }
         )
-        if !node.OnChange.IsEmpty {
-            node.OnChange.Invoke("event")
+        if let onChange = node.OnChange {
+            onChange("event")
         }
         return node.Buffer == "typed" && node.Caret == 5 && node.Anchor == 5
         && node.Placeholder == "updated" && node.Color.B == uint8(255) && calls == 1
@@ -1661,22 +1661,22 @@ internal class SizedFixtureProbe {
     }
 }
 
-internal class SizedTestObservable : Observable {
-    private var val int32
-    private var other int32
-    private var useOther bool
+internal class SizedTestObservable {
+    private let val State[int32] = State[int32](0)
+    private let other State[int32] = State[int32](0)
+    private let useOther State[bool] = State[bool](false)
 
     internal prop Value int32 {
-        get -> Track(ref val)
-        set -> Set(ref val, value)
+        get -> val.Value
+        set -> val.Value = value
     }
     internal prop Other int32 {
-        get -> Track(ref other)
-        set -> Set(ref other, value)
+        get -> other.Value
+        set -> other.Value = value
     }
     internal prop UseOther bool {
-        get -> Track(ref useOther)
-        set -> Set(ref useOther, value)
+        get -> useOther.Value
+        set -> useOther.Value = value
     }
 }
 

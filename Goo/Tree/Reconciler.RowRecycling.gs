@@ -13,7 +13,7 @@ internal partial class Reconciler {
     if children.Count != 1 { return nil }
     let content = children[0]
     if content.Kind == BlobKind.VirtualRetained { return nil }
-    let type = if content.Kind == BlobKind.Cell { cast[CellElement](content).CellType } else { content.GetType() }
+    let type = if content.Kind == BlobKind.Cell { content.DeclaredCellType } else { content.GetType() }
     guard let root = state.TakeRecycledRow(type) else { return nil }
     let previous = recyclingRow
     recyclingRow = true

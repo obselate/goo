@@ -118,7 +118,7 @@ internal partial class TextInput {
     if value != "" {
       let genericClient = if let n = focus.FocusedNode() {
         n.Kind != NodeKind.Entry && n.Kind != NodeKind.Editor && canReceiveInput(n)
-          && !TextInputCallbacks.TextInput(n).IsEmpty
+          && TextInputCallbacks.TextInput(n) != nil
       } else { false }
       return HandleChar(root, value) || genericClient
     }
@@ -383,11 +383,9 @@ internal partial class TextInput {
           n.EntryHistory!!.Record(before, entryCompositionBefore, false)
         }
         let owner = changed ? CellOwnership.Within(root, n) : nil
-        let previousContext = owner?.BeginCallback()
         try {
-          if changed { n.OnChange?.Invoke(committed) }
+          if changed { CallbackDispatch.Invoke(n.OnChange, committed, owner) }
         } finally {
-          owner?.EndCallback(previousContext)
           if snapshot.FocusId == focus.Generation { updateTextInputArea(n) }
         }
         return true
@@ -511,9 +509,7 @@ internal partial class TextInput {
       case TextCommandKind.Paste { after = Edit.Insert(before, sanitize(command.Text ?? "")) }
       case TextCommandKind.Submit {
         let owner = CellOwnership.Within(root, n)
-        let previousContext = owner?.BeginCallback()
-        try { n.OnSubmit?.Invoke(n.Buffer) }
-        finally { owner?.EndCallback(previousContext) }
+        CallbackDispatch.Invoke(n.OnSubmit, n.Buffer, owner)
         return true
       }
       case _ { return false }

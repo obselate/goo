@@ -122,7 +122,7 @@ internal open class GestureSession {
 
     internal open func NextDeadlineSeconds() float64;
 
-    internal open func Notify(phase GesturePhase, reason GestureCancelReason);
+    internal open func Notify(phase GesturePhase, reason GestureCancelReason, owner Cell?);
 }
 
 internal class GestureBinding {

@@ -3,17 +3,24 @@ package GooGallery
 import Goo
 import System
 
-internal data struct GalleryRange {
-    var Key string?
-    var Label string
-    var MinValue float64
-    var MaxValue float64
-    var Value float64
-    var Step float64
-    var OnChange Action[float64]?
-}
+internal sealed class GalleryRange : Component[GalleryRangeCell], IEquatable[GalleryRange] {
+    internal var Label string
+    internal var MinValue float64
+    internal var MaxValue float64
+    internal var Value float64
+    internal var Step float64
+    internal var OnChange Action[float64]?
 
-internal func operator implicit(value GalleryRange) Blob -> Cell.Mount[GalleryRange, GalleryRangeCell](value, value.Key)
+    public func Equals(other GalleryRange?) bool ->
+        other != nil && String.Equals(Label, other.Label, StringComparison.Ordinal)
+            && MinValue.Equals(other.MinValue) && MaxValue.Equals(other.MaxValue)
+            && Value.Equals(other.Value) && Step.Equals(other.Step)
+            && Object.Equals(OnChange, other.OnChange)
+
+    public override func Equals(obj object?) bool -> Equals(obj as GalleryRange?)
+
+    public override func GetHashCode() int32 -> HashCode.Combine(Label, MinValue, MaxValue, Value, Step, OnChange)
+}
 
 class GalleryRangeCell : Cell[GalleryRange] {
     protected override func PropsChanged(previous GalleryRange) {

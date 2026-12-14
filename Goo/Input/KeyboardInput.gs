@@ -345,7 +345,7 @@ internal class KeyboardInput {
         let focusGeneration = focus.Generation
         // 1. Focused leaf handler runs first so custom controls can intercept before built-in defaults.
         if let leafHandler = down ? InputCallbacks.KeyDown(start) : InputCallbacks.KeyUp(start) {
-          let owner = CellOwnership.ForCallback(start)
+          let owner = CallbackDispatch.ResolveOwner(leafHandler, CellOwnership.ForCallback(start))
           let previousContext = owner?.BeginCallbackScope()
           var handled = false
           try {
@@ -401,7 +401,7 @@ internal class KeyboardInput {
           while let node = current {
             let nodeMount = NodeMount(node)
             if let handler = down ? InputCallbacks.KeyDown(node) : InputCallbacks.KeyUp(node) {
-              let owner = CellOwnership.ForCallback(node)
+              let owner = CallbackDispatch.ResolveOwner(handler, CellOwnership.ForCallback(node))
               let previousContext = owner?.BeginCallbackScope()
               var handled = false
               try {

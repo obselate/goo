@@ -2,6 +2,11 @@ package Goo.CoreBehaviorTests
 
 import Goo
 import System
+import System.Collections.ObjectModel
+import INotifyPropertyChanged = System.ComponentModel.INotifyPropertyChanged
+import PropertyChangedEventArgs = System.ComponentModel.PropertyChangedEventArgs
+import PropertyChangedEventHandler = System.ComponentModel.PropertyChangedEventHandler
+import System.Threading.Tasks
 import Xunit
 
 class ReactiveCellTests {
@@ -71,23 +76,29 @@ class ReactiveCellTests {
             window.PlatformInput.PointerMove(0, PointerDevice.Mouse, 10, 10, KeyModifiers.None, 0)
             window.UpdateTree()
             Assert.Equal(1, cell.PointerMoves)
-            Assert.Equal(builds, cell.Builds)
+            Assert.Equal(builds + 1, cell.Builds)
+
+            cell.SkipNextPointerMove = true
+            window.PlatformInput.PointerMove(0, PointerDevice.Mouse, 12, 10, KeyModifiers.None, 0)
+            window.UpdateTree()
+            Assert.Equal(2, cell.PointerMoves)
+            Assert.Equal(builds + 1, cell.Builds)
 
             counter.Update(v -> v + 4)
             window.UpdateTree()
-            Assert.Equal(builds + 1, cell.Builds)
+            Assert.Equal(builds + 2, cell.Builds)
             Assert.Equal("ok:5:0", window.Tree!!.Content)
 
             counter.Update(v -> v)
             window.UpdateTree()
-            Assert.Equal(builds + 1, cell.Builds)
+            Assert.Equal(builds + 2, cell.Builds)
 
             Assert.False(cell.SetLocal(0))
             window.UpdateTree()
-            Assert.Equal(builds + 1, cell.Builds)
+            Assert.Equal(builds + 2, cell.Builds)
             Assert.True(cell.SetLocal(3))
             window.UpdateTree()
-            Assert.Equal(builds + 2, cell.Builds)
+            Assert.Equal(builds + 3, cell.Builds)
             Assert.Equal("ok:5:3", window.Tree!!.Content)
 
             cell.WriteInBuild = true
@@ -330,24 +341,190 @@ class ReactiveCellTests {
             win.Close()
         }
     }
+
+    @Fact
+    func StatelessComponentSkipsEqualAndRebuildsParentOnClick() -> UiTestThread.Run(() -> {
+        let shared = State[int32](1)
+        let host = StatelessComponentHostCell(shared)
+        let driver = InputFixtureDriver(host, 200, 100)
+        try {
+            Assert.Equal(1, host.Builds)
+            Assert.Equal(1, host.BadgeBuilds)
+            Assert.Equal("0", driver.Window.Tree!!.Children[0].Content)
+
+            // Equal component props skip stateless subtree rebuild.
+            host.SetUnrelated(1)
+            driver.Update()
+            Assert.Equal(2, host.Builds)
+            Assert.Equal(1, host.BadgeBuilds)
+
+            // State read inside stateless Component.Build rebuilds only the stateless component.
+            shared.Value = 4
+            driver.Update()
+            Assert.Equal(2, host.Builds)
+            Assert.Equal(2, host.BadgeBuilds)
+            Assert.Equal("hi:4", driver.Window.Tree!!.Children[1].Children[0].Content)
+
+            // Clicking button inside stateless Component rebuilds parent Cell.
+            let button = driver.Window.Tree!!.Children[1]
+            driver.Press(button.Rect.X + button.Rect.W * 0.5F, button.Rect.Y + button.Rect.H * 0.5F)
+            driver.Release(button.Rect.X + button.Rect.W * 0.5F, button.Rect.Y + button.Rect.H * 0.5F)
+            driver.Update()
+            Assert.Equal(3, host.Builds)
+            Assert.Equal(1, host.Clicks)
+            Assert.Equal("1", driver.Window.Tree!!.Children[0].Content)
+        } finally {
+            driver.Window.Close()
+        }
+    })
+
+    @Fact
+    func StatefulComponentRetainsCellAndResolvesForwardedClosureOwner() -> UiTestThread.Run(() -> {
+        let host = StatefulComponentHostCell()
+        let driver = InputFixtureDriver(host, 200, 100)
+        try {
+            Assert.Equal(1, host.Builds)
+            let child = (driver.Window.Tree!!.Children[1].Fiber as StatefulCounterCell)!!
+            Assert.Equal(1, child.Builds)
+            Assert.Equal(1, child.PropsChangedCount)
+
+            // Equal component skips child rebuild and retains same Cell instance.
+            host.SetUnrelated(1)
+            driver.Update()
+            Assert.Equal(2, host.Builds)
+            Assert.Same(child, driver.Window.Tree!!.Children[1].Fiber)
+            Assert.Equal(1, child.Builds)
+
+            // Changed prop triggers PropsChanged on retained Cell.
+            host.SetStep(5)
+            driver.Update()
+            Assert.Equal(3, host.Builds)
+            Assert.Same(child, driver.Window.Tree!!.Children[1].Fiber)
+            Assert.Equal(2, child.PropsChangedCount)
+            Assert.Equal(2, child.Builds)
+
+            // Multi-variable parent closure forwarded via Component<TCell> rebuilds parent Cell.
+            let buildsBeforeClick = host.Builds
+            let button = driver.Window.Tree!!.Children[1]
+            driver.Press(button.Rect.X + button.Rect.W * 0.5F, button.Rect.Y + button.Rect.H * 0.5F)
+            driver.Release(button.Rect.X + button.Rect.W * 0.5F, button.Rect.Y + button.Rect.H * 0.5F)
+            driver.Update()
+            Assert.Equal(5, host.Total)
+            Assert.Equal(buildsBeforeClick + 1, host.Builds)
+            Assert.Equal("5", driver.Window.Tree!!.Children[0].Content)
+        } finally {
+            driver.Window.Close()
+        }
+    })
+
+    @Fact
+    func StateAndCellObserveBridgeNotifyPropertyAndCollectionAndUnsubscribeOnUnmount() -> UiTestThread.Run(() -> {
+        let vm = CountingNotifyViewModel()
+        let items = ObservableCollection[string]()
+        items.Add("one")
+        let observedVm = CountingNotifyViewModel()
+        let stateVm = State[CountingNotifyViewModel](vm)
+        let stateItems = State[ObservableCollection[string]](items)
+        let host = NotifyObserverHostCell(stateVm, stateItems, observedVm)
+        let win = Window{Root: host, Size: LayoutSize(200, 100)}
+        try {
+            win.UpdateTree()
+            Assert.True(vm.SubscriberCount > 0)
+            Assert.True(observedVm.SubscriberCount > 0)
+            Assert.Equal("init:1:init:0", win.Tree!!.Content)
+
+            // INotifyPropertyChanged via State<T>
+            vm.Name = "alpha"
+            win.UpdateTree()
+            Assert.Equal("alpha:1:init:1", win.Tree!!.Content)
+
+            // INotifyCollectionChanged via State<ObservableCollection<T>>
+            let itemsVersionBefore = stateItems.Version
+            items.Add("two")
+            win.UpdateTree()
+            Assert.True(stateItems.Version > itemsVersionBefore)
+            Assert.Equal("alpha:2:init:${stateVm.Version + stateItems.Version}", win.Tree!!.Content)
+
+            // INotifyPropertyChanged via Cell.Observe(vm)
+            observedVm.Name = "beta"
+            win.UpdateTree()
+            Assert.Equal("alpha:2:beta:${stateVm.Version + stateItems.Version}", win.Tree!!.Content)
+
+            // Explicit Notify() bumps Version and triggers rebuild
+            let versionBefore = stateVm.Version
+            stateVm.Notify()
+            win.UpdateTree()
+            Assert.Equal(versionBefore + 1L, stateVm.Version)
+
+            // State.Post executes mutation on UI thread
+            stateVm.Post(() -> { vm.Name = "posted" })
+            win.drainPostedActions()
+            win.UpdateTree()
+            Assert.Equal("posted:2:beta:${stateVm.Version + stateItems.Version}", win.Tree!!.Content)
+
+            // Unmounting drops all external event subscriptions
+            host.MountedChild = false
+            host.RequestRebuild()
+            win.UpdateTree()
+            Assert.Equal(0, vm.SubscriberCount)
+            Assert.Equal(0, observedVm.SubscriberCount)
+        } finally {
+            win.Close()
+        }
+    })
+
+    @Fact
+    func AsyncVoidActionRebuildsAfterEachAwaitAndRoutesErrorsToOnError() -> UiTestThread.Run(() -> {
+        let step1 = TaskCompletionSource[bool]()
+        let step2 = TaskCompletionSource[bool]()
+        let boundary = AsyncErrorBoundaryCell(step1.Task, step2.Task)
+        let driver = InputFixtureDriver(boundary, 200, 100)
+        try {
+            Assert.Equal("step:0", driver.Window.Tree!!.Children[0].Content)
+            let okBtn = driver.Window.Tree!!.Children[1]
+            driver.Press(okBtn.Rect.X + okBtn.Rect.W * 0.5F, okBtn.Rect.Y + okBtn.Rect.H * 0.5F)
+            driver.Release(okBtn.Rect.X + okBtn.Rect.W * 0.5F, okBtn.Rect.Y + okBtn.Rect.H * 0.5F)
+            driver.Update()
+            Assert.Equal("step:1", driver.Window.Tree!!.Children[0].Content)
+
+            step1.SetResult(true)
+            driver.Window.drainPostedActions()
+            driver.Update()
+            Assert.Equal("step:2", driver.Window.Tree!!.Children[0].Content)
+
+            step2.SetResult(true)
+            driver.Window.drainPostedActions()
+            driver.Update()
+            Assert.Equal("step:3", driver.Window.Tree!!.Children[0].Content)
+
+            let faultGate = TaskCompletionSource[bool]()
+            boundary.FaultTask = faultGate.Task
+            let failBtn = driver.Window.Tree!!.Children[2]
+            driver.Press(failBtn.Rect.X + failBtn.Rect.W * 0.5F, failBtn.Rect.Y + failBtn.Rect.H * 0.5F)
+            driver.Release(failBtn.Rect.X + failBtn.Rect.W * 0.5F, failBtn.Rect.Y + failBtn.Rect.H * 0.5F)
+            driver.Update()
+
+            faultGate.SetResult(true)
+            driver.Window.drainPostedActions()
+            driver.Window.drainPostedActions()
+            driver.Update()
+            Assert.Equal("caught:async-boom", driver.Window.Tree!!.Content)
+        } finally {
+            driver.Window.Close()
+        }
+    })
 }
 
-private class TestObservableValue[T any] : Observable {
-    private var current T
-
-    init(initial T) {
-        current = initial
-    }
+private class TestObservableValue[T any](initial T) {
+    private let state State[T] = State[T](initial)
 
     public prop Value T {
-        get -> Track(ref current)
-        set {
-            Set(ref current, value)
-        }
+        get -> state.Value
+        set -> state.Value = value
     }
 
     public func Update(transform Func[T, T]) {
-        Set(ref current, transform(current))
+        state.Update(transform)
     }
 }
 
@@ -378,6 +555,7 @@ private class ExplicitCounterCell : Cell {
     internal var PointerMoves int32
     internal var Builds int32
     internal var WriteInBuild bool
+    internal var SkipNextPointerMove bool
 
     init(label string, tint Color, counter TestObservableValue[int32]) {
         this.label = label
@@ -407,37 +585,36 @@ private class ExplicitCounterCell : Cell {
             Height: 40,
             OnPointerMove: _ -> {
                 PointerMoves++
+                if SkipNextPointerMove {
+                    SkipNextPointerMove = false
+                    SkipRebuild()
+                }
             },
         }
     }
 }
 
-private class ObservableCounterStore : Observable {
-    private var title string = "init"
-    private var count int32
+private class ObservableCounterStore {
+    private let title State[string] = State[string]("init")
+    private let count State[int32] = State[int32](0)
 
     public prop Title string {
-        get -> Track(ref title)
-        set {
-            Set(ref title, value)
-        }
+        get -> title.Value
+        set -> title.Value = value
     }
 
     public prop Count int32 {
-        get -> Track(ref count)
-        set {
-            Set(ref count, value)
-        }
+        get -> count.Value
+        set -> count.Value = value
     }
 
-    public func SetTitle(next string) bool -> Set(ref title, next)
+    public func SetTitle(next string) bool -> title.Set(next)
 
-    public func SetCount(next int32) bool -> Set(ref count, next)
+    public func SetCount(next int32) bool -> count.Set(next)
 
     public func BulkReplace(nextTitle string, nextCount int32) {
-        title = nextTitle
-        count = nextCount
-        Notify()
+        title.Value = nextTitle
+        count.Value = nextCount
     }
 }
 
@@ -634,5 +811,206 @@ private class HotReloadErrorBoundaryCell : Cell {
             throw InvalidOperationException("boom")
         }
         return Container{Width: 200, Height: 100, Layout: algorithm, Text("ok")}
+    }
+}
+
+private sealed class StatelessBadge : Component, IEquatable[StatelessBadge] {
+    public prop Label string { get; init; }
+    public prop Shared State[int32] { get; init; }
+    public prop OnTap Action? { get; init; }
+    public prop OnBuilt Action? { get; init; }
+
+    protected override func Build() Blob {
+        OnBuilt?.Invoke()
+        return Button{
+            Width: 100,
+            Height: 30,
+            OnClick: OnTap,
+            Text("$Label:${Shared.Value}"),
+        }
+    }
+
+    public func Equals(other StatelessBadge?) bool ->
+        other != nil && Label == other.Label && Object.ReferenceEquals(Shared, other.Shared)
+
+    public override func Equals(obj object?) bool -> Equals(obj as StatelessBadge?)
+    public override func GetHashCode() int32 -> HashCode.Combine(Label, Shared)
+}
+
+private class StatelessComponentHostCell(shared State[int32]) : Cell {
+    private var unrelated int32
+    internal var Clicks int32
+    internal var Builds int32
+    internal var BadgeBuilds int32
+
+    internal func SetUnrelated(next int32) {
+        unrelated = next
+        Rebuild()
+    }
+
+    protected override func Build() Blob {
+        Builds++
+        return Column{
+            Width: 200,
+            Height: 100,
+            Text("$Clicks"),
+            StatelessBadge(){
+                Key = "badge",
+                Label = "hi",
+                Shared = shared,
+                OnTap = () -> { Clicks++ },
+                OnBuilt = () -> { BadgeBuilds++ },
+            },
+        }
+    }
+}
+
+private sealed class StatefulCounterProps : Component[StatefulCounterCell], IEquatable[StatefulCounterProps] {
+    public prop Step int32 { get; init; }
+    public prop OnIncrement Action? { get; init; }
+
+    public func Equals(other StatefulCounterProps?) bool ->
+        other != nil && Step == other.Step
+
+    public override func Equals(obj object?) bool -> Equals(obj as StatefulCounterProps?)
+    public override func GetHashCode() int32 -> Step.GetHashCode()
+}
+
+private class StatefulCounterCell : Cell[StatefulCounterProps] {
+    internal var Builds int32
+    internal var PropsChangedCount int32
+
+    protected override func PropsChanged(previous StatefulCounterProps) {
+        PropsChangedCount++
+    }
+
+    protected override func Build() Blob {
+        Builds++
+        return Button{
+            Width: 100,
+            Height: 30,
+            OnClick: Props.OnIncrement,
+            Text("step:${Props.Step}"),
+        }
+    }
+}
+
+private class StatefulComponentHostCell : Cell {
+    private var unrelated int32
+    private var step int32 = 1
+    internal var Total int32
+    internal var Builds int32
+
+    internal func SetUnrelated(next int32) {
+        unrelated = next
+        Rebuild()
+    }
+
+    internal func SetStep(next int32) {
+        step = next
+        Rebuild()
+    }
+
+    protected override func Build() Blob {
+        Builds++
+        let capturedStep = step
+        return Column{
+            Width: 200,
+            Height: 100,
+            Text(Total.ToString()),
+            StatefulCounterProps(){
+                Key = "counter",
+                Step = capturedStep,
+                OnIncrement = () -> { Total += capturedStep },
+            },
+        }
+    }
+}
+
+private class CountingNotifyViewModel : INotifyPropertyChanged {
+    private var name string = "init"
+    private var handlers PropertyChangedEventHandler?
+    internal var SubscriberCount int32
+
+    public event PropertyChanged PropertyChangedEventHandler? {
+        add {
+            handlers = cast[PropertyChangedEventHandler?](Delegate.Combine(handlers, value))
+            SubscriberCount++
+        }
+        remove {
+            handlers = cast[PropertyChangedEventHandler?](Delegate.Remove(handlers, value))
+            SubscriberCount--
+        }
+    }
+
+    public prop Name string {
+        get -> name
+        set {
+            if name == value { return }
+            name = value
+            handlers?.Invoke(this, PropertyChangedEventArgs("Name"))
+        }
+    }
+}
+
+private class NotifyObserverChildCell(
+    stateVm State[CountingNotifyViewModel],
+    stateItems State[ObservableCollection[string]],
+    observedVm CountingNotifyViewModel) : Cell {
+    protected override func Build() Blob {
+        let vm = stateVm.Value
+        let items = stateItems.Value
+        let direct = Cell.Observe(observedVm)
+        let version = stateVm.Version + stateItems.Version
+        return Text("${vm.Name}:${items.Count}:${direct.Name}:$version")
+    }
+}
+
+private class NotifyObserverHostCell(
+    stateVm State[CountingNotifyViewModel],
+    stateItems State[ObservableCollection[string]],
+    observedVm CountingNotifyViewModel) : Cell {
+    internal var MountedChild bool = true
+
+    protected override func Build() Blob ->
+        MountedChild
+            ? Cell.Mount(() -> NotifyObserverChildCell(stateVm, stateItems, observedVm), "child")
+            : Text("unmounted")
+}
+
+private class AsyncErrorBoundaryCell(step1 Task[bool], step2 Task[bool]) : Cell {
+    internal var Step int32
+    internal var FaultTask Task[bool]?
+
+    protected override func OnError(error Exception, source Cell) Blob? ->
+        Text("caught:${error.Message}")
+
+    private async func RunSteps() void {
+        Step = 1
+        let _ = await step1
+        Step = 2
+        let _ = await step2
+        Step = 3
+    }
+
+    private async func RunFault() void {
+        if let gate = FaultTask { let _ = await gate }
+        throw InvalidOperationException("async-boom")
+    }
+
+    protected override func Build() Blob -> Column{
+        Width: 200,
+        Height: 100,
+        Text("step:$Step"),
+        Button{
+            Width: 100,
+            Height: 30,
+            OnClick: RunSteps,
+        },
+        Button{
+            Width: 100,
+            Height: 30,
+            OnClick: RunFault,
+        },
     }
 }

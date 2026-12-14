@@ -174,16 +174,16 @@ class DevToolsCell : Cell {
         "View"
     )
 
-    private func BuildProfiler() Blob -> Profiler{
-        Key: "profiler",
-        Session: session,
-        Owner: window,
-        Width: layoutWidth,
-        Trace: session.Profiler,
-        Revision: session.Profiler?.Revision ?? -1,
-        State: session.State,
-        CanRecord: session.Capabilities.ProfilerTrace,
-        WindowCount: session.Windows.Count,
+    private func BuildProfiler() Blob -> Profiler(){
+        Key = "profiler",
+        Session = session,
+        Owner = window,
+        Width = layoutWidth,
+        Trace = session.Profiler,
+        Revision = session.Profiler?.Revision ?? -1,
+        State = session.State,
+        CanRecord = session.Capabilities.ProfilerTrace,
+        WindowCount = session.Windows.Count,
     }
 
     private func BuildElements(theme DevToolsTheme) Blob {
@@ -192,21 +192,19 @@ class DevToolsCell : Cell {
         let panes Blob = if detailsHidden {
             treePane
         } else {
-            Cell.Mount[DevToolsSplitProps, DevToolsSplitPane](
-                DevToolsSplitProps{
-                    First: treePane,
-                    Second: BuildInspector(theme),
-                    Value: layoutWidth - (detailsWidth > 0.0 ? detailsWidth : Math.Max(460.0, layoutWidth * 0.56)),
-                    MinimumFirst: 260.0,
-                    MinimumSecond: 380.0,
-                    AccessibilityName: "Resize details",
-                    OnChange: (value float64) -> {
-                        detailsWidth = layoutWidth - value
-                        Rebuild()
-                    },
+            DevToolsSplitProps(){
+                Key = "details-split",
+                First = treePane,
+                Second = BuildInspector(theme),
+                Value = layoutWidth - (detailsWidth > 0.0 ? detailsWidth : Math.Max(460.0, layoutWidth * 0.56)),
+                MinimumFirst = 260.0,
+                MinimumSecond = 380.0,
+                AccessibilityName = "Resize details",
+                OnChange = (value float64) -> {
+                    detailsWidth = layoutWidth - value
+                    Rebuild()
                 },
-                "details-split"
-            )
+            }
         }
         let children = List[Blob]()
         children.Add(BuildToolbar(theme))
@@ -527,27 +525,27 @@ class DevToolsCell : Cell {
         if treeNodes.Length == 0 {
             return DevToolsControls.EmptyState(session.Query == "" ? "No elements" : "No matches")
         }
-        return Cell.Mount[DevToolsTreeProps, DevToolsTreeCell](
-            DevToolsTreeProps{
-                Nodes: treeNodes,
-                ExpandedIds: expandedIds,
-                SelectedId: session.SelectedNode().Id,
-                HoveredId: session.HoveredNodeId,
-                Indent: theme.Spacing * 2.5,
-                AccessibilityName: "Elements",
-                OnExpandedChange: (id string, expanded bool) -> {
-                    if expanded {
-                        collapsed.Remove(id)
-                    } else {
-                        collapsed.Add(id)
-                    }
-                    Rebuild()
-                },
-                OnSelect: (id string) -> {
-                    session.SelectNode(id)
-                    Rebuild()
-                },
-                RenderContent: (row DevToolsTreeRow) -> {
+        return DevToolsTreeProps(){
+            Key = "element-tree",
+            Nodes = treeNodes,
+            ExpandedIds = expandedIds,
+            SelectedId = session.SelectedNode().Id,
+            HoveredId = session.HoveredNodeId,
+            Indent = theme.Spacing * 2.5,
+            AccessibilityName = "Elements",
+            OnExpandedChange = (id string, expanded bool) -> {
+                if expanded {
+                    collapsed.Remove(id)
+                } else {
+                    collapsed.Add(id)
+                }
+                Rebuild()
+            },
+            OnSelect = (id string) -> {
+                session.SelectNode(id)
+                Rebuild()
+            },
+            RenderContent = (row DevToolsTreeRow) -> {
                     if !nodeMeta.TryGetValue(row.Node.Id, out var meta) {
                         return Text{
                             Content: row.Node.Label,
@@ -633,9 +631,7 @@ class DevToolsCell : Cell {
                     }
                     return Row{AlignItems: AlignItems.Center, Gap: 6.0, Children: items,}
                 },
-            },
-            "element-tree"
-        )
+        }
     }
 
     private func BuildBreadcrumbs(theme DevToolsTheme) Blob {

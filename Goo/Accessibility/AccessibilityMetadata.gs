@@ -144,7 +144,7 @@ internal class AccessibilityAttachmentElement : CellElement {
 
   internal override func CreateCell() Cell -> AccessibilityAttachmentCell()
 
-  internal override func ApplyInput(cell Cell) {
+  internal override func ApplyCellInput(cell Cell) {
     let target = (cell as AccessibilityAttachmentCell)!!
     if !target.Declaration.Equals(declaration) {
       target.Declaration = declaration

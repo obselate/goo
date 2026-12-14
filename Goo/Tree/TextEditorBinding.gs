@@ -68,14 +68,14 @@ internal sealed class TextEditorBinding : IDisposable {
   }
 
   private func onDocumentChanged(change TextDocumentChange) {
-    if !node.EditorOnChange.IsEmpty {
-      node.EditorOnChange.InvokeOwned(change, CellOwnership.ForCallback(node))
+    if let callback = node.EditorOnChange {
+      CallbackDispatch.Invoke(callback, change, CellOwnership.ForCallback(node))
     }
   }
 
   private func onSubmitted() {
-    if !node.EditorOnSubmit.IsEmpty {
-      node.EditorOnSubmit.InvokeOwned(CellOwnership.ForCallback(node))
+    if let callback = node.EditorOnSubmit {
+      CallbackDispatch.Invoke(callback, CellOwnership.ForCallback(node))
     }
   }
 

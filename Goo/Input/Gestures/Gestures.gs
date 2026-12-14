@@ -290,11 +290,11 @@ internal class PanSession : GestureSession {
 
     internal override func NextDeadlineSeconds() float64 -> Double.PositiveInfinity
 
-    internal override func Notify(phase GesturePhase, reason GestureCancelReason) {
+    internal override func Notify(phase GesturePhase, reason GestureCancelReason, callbackOwner Cell?) {
         if phase == GesturePhase.Started { active = true }
         if !active { return }
-        owner.Changed(PanGestureEvent{Phase: phase, Position: pointer.Position,
-            WindowPosition: pointer.WindowPosition, Translation: translation, Delta: delta, Reason: reason})
+        CallbackDispatch.Invoke(owner.Changed, PanGestureEvent{Phase: phase, Position: pointer.Position,
+            WindowPosition: pointer.WindowPosition, Translation: translation, Delta: delta, Reason: reason}, callbackOwner)
     }
 }
 
@@ -377,12 +377,12 @@ internal class TransformSession : GestureSession {
 
     internal override func NextDeadlineSeconds() float64 -> Double.PositiveInfinity
 
-    internal override func Notify(phase GesturePhase, reason GestureCancelReason) {
+    internal override func Notify(phase GesturePhase, reason GestureCancelReason, callbackOwner Cell?) {
         if phase == GesturePhase.Started { active = true }
         if !active { return }
-        owner.Changed(TransformGestureEvent{Phase: phase, Source: source, Center: center, WindowCenter: windowCenter,
+        CallbackDispatch.Invoke(owner.Changed, TransformGestureEvent{Phase: phase, Source: source, Center: center, WindowCenter: windowCenter,
             Translation: translation, Scale: scale,
-            RotationRadians: source == GestureSource.Trackpad ? nil : rotation, Reason: reason})
+            RotationRadians: source == GestureSource.Trackpad ? nil : rotation, Reason: reason}, callbackOwner)
     }
 }
 
@@ -416,12 +416,12 @@ internal class LongPressSession : GestureSession {
 
     internal override func NextDeadlineSeconds() float64 -> deadline
 
-    internal override func Notify(phase GesturePhase, reason GestureCancelReason) {
+    internal override func Notify(phase GesturePhase, reason GestureCancelReason, callbackOwner Cell?) {
         if phase == GesturePhase.Started { active = true }
         if phase == GesturePhase.Canceled || phase == GesturePhase.Completed { deadline = Double.PositiveInfinity }
         if !active { return }
-        owner.Changed(PressGestureEvent{Phase: phase, Position: pointer.Position,
-            WindowPosition: pointer.WindowPosition, Reason: reason})
+        CallbackDispatch.Invoke(owner.Changed, PressGestureEvent{Phase: phase, Position: pointer.Position,
+            WindowPosition: pointer.WindowPosition, Reason: reason}, callbackOwner)
     }
 }
 
@@ -459,10 +459,10 @@ internal class DoubleTapSession : GestureSession {
 
     internal override func NextDeadlineSeconds() float64 -> deadline
 
-    internal override func Notify(phase GesturePhase, reason GestureCancelReason) {
-        if phase == GesturePhase.Completed { owner.Recognized(TapGestureEvent{
+    internal override func Notify(phase GesturePhase, reason GestureCancelReason, callbackOwner Cell?) {
+        if phase == GesturePhase.Completed { CallbackDispatch.Invoke(owner.Recognized, TapGestureEvent{
             Position: pointer.Position, WindowPosition: pointer.WindowPosition,
-        }) }
+        }, callbackOwner) }
         if phase == GesturePhase.Canceled || phase == GesturePhase.Completed { deadline = Double.PositiveInfinity }
     }
 }

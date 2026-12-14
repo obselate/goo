@@ -286,12 +286,10 @@ internal partial class PointerInput {
         if current.PointerDrag != nil || kind == PointerEventKind.Press && n.OnPointerDrag != nil {
           dispatchPointerDrag(n, event, kind, route, i - 1, transformed)
         }
-        let previousContext = owner?.BeginCallback()
         try {
-          callback?.Invoke(event)
+          CallbackDispatch.Invoke(callback, event, owner)
         } finally {
           control.ClearCurrentTarget(generation)
-          owner?.EndCallback(previousContext)
         }
         if current != contact || route.Count != routeCount || mount.Current == nil || !route[i - 1].Equals(mount) {
           current = contact
@@ -381,9 +379,9 @@ internal partial class PointerInput {
         }
         control.SetCurrentTarget(generation, n)
         try {
-          if !n.OnPointerCancel.IsEmpty {
+          if let cancel = n.OnPointerCancel {
             let owner = CellOwnership.InRoute(route, i - 1)
-            n.OnPointerCancel.InvokeOwned(event, owner)
+            CallbackDispatch.Invoke(cancel, event, owner)
           }
         } finally {
           control.ClearCurrentTarget(generation)
@@ -447,16 +445,13 @@ internal partial class PointerInput {
     }
   }
 
-  private func invokeHoverCallback(callback ((PointerEvent) -> void)?, owner Cell?, n Node, x float32, y float32) Exception? {
+  private func invokeHoverCallback(callback Action[PointerEvent]?, owner Cell?, n Node, x float32, y float32) Exception? {
     guard let handler = callback else { return nil }
-    let previousContext = owner?.BeginCallback()
     try {
-      handler(hoverEvent(n, x, y))
+      CallbackDispatch.Invoke(handler, hoverEvent(n, x, y), owner)
       return nil
     } catch (error Exception) {
       return error
-    } finally {
-      owner?.EndCallback(previousContext)
     }
   }
 

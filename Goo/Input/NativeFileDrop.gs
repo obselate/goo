@@ -243,11 +243,7 @@ internal class NativeDropRouter {
   private func Notify(root Node, session NativeDropSession, target Node, kind DragEventKind, effect DragEffect) {
     guard let descriptor = DragDropMetadata.Target(target), let event = Event(session, target, kind, effect) else { return }
     let owner = CellOwnership.Within(root, target)
-    let previousContext = owner?.BeginCallback()
-    try { descriptor.Changed?.Invoke(event) }
-    finally {
-      owner?.EndCallback(previousContext)
-      invalidate()
-    }
+    try { CallbackDispatch.Invoke(descriptor.Changed, event, owner) }
+    finally { invalidate() }
   }
 }

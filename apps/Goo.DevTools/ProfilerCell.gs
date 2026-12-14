@@ -16,19 +16,27 @@ internal class ProfilerTableRow {
     }
 }
 
-internal data struct Profiler {
-    var Key string?
-    var Session DiagnosticSession
-    var Owner Window?
-    var Width float64
-    var Trace ProfilerTrace?
-    var Revision int32
-    var State DiagnosticConnectionState
-    var CanRecord bool
-    var WindowCount int32
-}
+internal sealed class Profiler : Component[ProfilerCell], IEquatable[Profiler] {
+    internal var Session DiagnosticSession
+    internal var Owner Window?
+    internal var Width float64
+    internal var Trace ProfilerTrace?
+    internal var Revision int32
+    internal var State DiagnosticConnectionState
+    internal var CanRecord bool
+    internal var WindowCount int32
 
-internal func operator implicit(value Profiler) Blob -> Cell.Mount[Profiler, ProfilerCell](value, value.Key)
+    public func Equals(other Profiler?) bool ->
+        other != nil && Object.Equals(Session, other.Session) && Object.Equals(Owner, other.Owner)
+            && Width.Equals(other.Width) && Object.Equals(Trace, other.Trace)
+            && Revision == other.Revision && State == other.State
+            && CanRecord == other.CanRecord && WindowCount == other.WindowCount
+
+    public override func Equals(obj object?) bool -> Equals(obj as Profiler?)
+
+    public override func GetHashCode() int32 ->
+        HashCode.Combine(Session, Owner, Width, Trace, Revision, int32(State), CanRecord, WindowCount)
+}
 
 internal partial class ProfilerCell : Cell[Profiler] {
     protected override func PropsChanged(previous Profiler) {
