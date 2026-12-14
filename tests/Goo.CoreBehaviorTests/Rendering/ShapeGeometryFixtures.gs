@@ -229,11 +229,10 @@ public class ShapeGeometryFixtures {
         let source = SvgSource(asset)
         for fit in[]ContentFit{ContentFit.Contain, ContentFit.Cover, ContentFit.Fill, ContentFit.None} {
             let node = Reconciler{Res: Resolver{}}.Mount(Svg{Source: source, Fit: fit, Key: "vector"})
-            if node.Key != "vector" {
+            if node.Key != "vector" || node.Children.Count != 0 {
                 return false
             }
-            let viewport = node.Children[0]
-            if Transforming.GetVectorViewport(viewport)?.Fit != fit {
+            if VectorLayouts.Get(node)?.Fit != fit {
                 return false
             }
             Layout().Calculate(node, 200.0F, 200.0F)

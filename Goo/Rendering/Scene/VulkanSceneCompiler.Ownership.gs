@@ -5,47 +5,8 @@ import System.Collections.Generic
 import System.Runtime.CompilerServices
 
 internal partial class VulkanSceneCompiler {
-  shared {
-    private let retirementGate object = Object()
-    private let compilers List[WeakReference[VulkanSceneCompiler]] = List[WeakReference[VulkanSceneCompiler]]()
-
-    private func RegisterCompiler(compiler VulkanSceneCompiler) {
-      lock retirementGate {
-        for index in 0 ... compilers.Count {
-          if compilers[index].TryGetTarget(out var current) {
-            if Object.ReferenceEquals(current, compiler) { return }
-          } else {
-            compilers[index].SetTarget(compiler)
-            return
-          }
-        }
-        compilers.Add(WeakReference[VulkanSceneCompiler](compiler))
-      }
-    }
-
-    internal func RetireNode(node Node) {
-      lock retirementGate {
-        var index int32
-        while index < compilers.Count {
-          if compilers[index].TryGetTarget(out var compiler) {
-            compiler.ForgetNode(node)
-            index++
-          } else {
-            compilers.RemoveAt(index)
-          }
-        }
-      }
-    }
-  }
-
   internal func OwnerId(node Node) uint64 ->
-    paintCache.EntryOwnerId(paintCache.ResolveSlot(node, BackdropBlurMaskBit))
-
-  private func ForgetNode(node Node) {
-    let slot = paintCache.ForgetNode(node)
-    subtreeSliceCache.ForgetSlot(slot)
-    textScene?.ForgetNode(node)
-  }
+    paintCache.EntryOwnerId(paintCache.ResolveSlot(node, BackdropBlurMaskBit, subtreeSliceCache))
 
   private func MarkUnsupportedNode(node Node) {
     switch node.Kind {

@@ -44,7 +44,7 @@ internal partial class Reconciler {
   }
 
   private func disposeTrees(nodes []?Node, count int32, extra List[Node]? = nil) Exception? {
-    var firstError Exception?
+    var firstError Exception? = nil
     if let buffer = nodes {
       for i in 0 ... count {
         firstError = disposeNode(buffer[i], firstError)

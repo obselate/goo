@@ -1037,9 +1037,20 @@ internal partial class Reconciler {
     }
   }
 
+  private func collectCellSlotTraits(cell Cell) object? {
+    var merged = cell.slotLayoutTraits
+    var child = cell.directChild
+    while let current = child {
+      merged = LayoutTraits.Merge(merged, current.slotLayoutTraits)
+      child = current.directChild
+    }
+    return merged
+  }
+
   private func syncCellSlotTraits(n Node, cell Cell) {
-    if cell.slotLayoutTraits != nil || n.SlotLayoutTraitValues != nil {
-      if LayoutTraits.SyncSlot(n, cell.slotLayoutTraits) {
+    let merged = collectCellSlotTraits(cell)
+    if merged != nil || n.SlotLayoutTraitValues != nil {
+      if LayoutTraits.SyncSlot(n, merged) {
         if let parent = n.Parent {
           if let custom = parent.RetainedCustomLayout { custom.ChildInvalidated() }
           FlexLayoutEngine.Invalidate(parent)
@@ -1193,7 +1204,9 @@ internal partial class Reconciler {
           let fallback = renderCell(cell)
           trackContext(cell)
           Context = cell.outgoingContext
-          let fallbackTarget = if let d = detached && !d.Retired { d } else { existing }
+          let fallbackTarget = if let d = detached && !d.Retired { d }
+            else if let ex = existing && !ex.Retired { ex }
+            else { nil }
           result = mountOrDiffCellInner(fallbackTarget, cell, fallback, ref detached)
         } finally {
           cell.inErrorFallback = false
@@ -1311,7 +1324,9 @@ internal partial class Reconciler {
     }
     if let child = cell.directChild {
       if child.HasDirtyFor(CauseFilter) {
-        return rebuildDirty(n, child, cell)
+        let rebuilt = rebuildDirty(n, child, cell)
+        if owner == nil { syncCellSlotTraits(rebuilt, cell) }
+        return rebuilt
       }
     }
     return n
@@ -1461,23 +1476,16 @@ internal partial class Reconciler {
     let contentChanged = initial || !Object.ReferenceEquals(state.Source, source) || state.Fit != v.Fit
     if contentChanged {
       state.DisposePlayer()
+      state.DisposeTextNodes()
       state.Source = source
       state.Fit = v.Fit
       state.Playing = v.Playing
-      if let asset = source {
-        let handles = asset.HasPlaybackTracks ? VectorAssetRenderHandles(asset.NodeCount) : nil
-        let viewport = asset.BuildVectorViewport(v.Fit, handles)
-        if initial {
-          mountChildren(n, []Blob{ viewport })
-        } else {
-          diffChildren(n, []Blob{ viewport })
-        }
-        if let targetHandles = handles {
-          let player = VectorAnimationPlayer(n, asset, targetHandles, RetainedInvalidated)
-          state.Player = player
-          player.Configure(Pump, v.Playing)
-        }
-      } else if n.Children.Count > 0 {
+      if let asset = source && asset.HasPlaybackTracks {
+        let player = VectorAnimationPlayer(n, asset, RetainedInvalidated)
+        state.Player = player
+        player.Configure(Pump, v.Playing)
+      }
+      if n.Children.Count > 0 {
         diffChildren(n, Array.Empty[Blob]())
       }
       n.BumpScenePaintVersion()
@@ -1673,52 +1681,157 @@ internal partial class Reconciler {
   }
 
   private func diffUnkeyedChildren(n Node, blobs IList[Blob]) {
+    let count = blobs.Count
     let oldCount = n.Children.Count
-    var childrenChanged = false
-    for i in 0 ... blobs.Count {
-      let blob = blobs[i]
-      if i < oldCount {
-        let prior = n.Children[i]
-        let child = Diff(prior, blob)
-        if child != prior {
-          markStructure()
-          childrenChanged = true
-        }
-        child.Parent = n
-        n.Children[i] = child
-      } else {
-        let child = Mount(blob)
-        markStructure()
-        childrenChanged = true
-        child.Parent = n
-        n.AddChild(child)
-      }
-    }
+    var childrenChanged = count != oldCount
+    var committed = false
 
+    var nextBuf []?Node
     var retireBuf []?Node
     var retireCount int32
-    if blobs.Count < oldCount {
-      childrenChanged = true
-      retireCount = oldCount - blobs.Count
-      let buf = ArrayPool[Node].Shared.Rent(retireCount)
-      retireBuf = buf
-      for i in 0 ... retireCount {
-        buf[i] = n.Children[blobs.Count + i]
+    var extraRetire List[Node]?
+    var provisional List[Node]?
+    var replacements List[ChildDiffReplacement]?
+    var handleReplacements List[ChildDiffHandleReplacement]?
+
+    try {
+      if count < oldCount {
+        retireCount = oldCount - count
+        let buf = ArrayPool[Node].Shared.Rent(retireCount)
+        retireBuf = buf
+        for i in 0 ... retireCount {
+          buf[i] = n.Children[count + i]
+        }
       }
-      n.RemoveChildrenRange(blobs.Count, retireCount)
-      markStructure()
-    }
-    if childrenChanged {
-      FlexLayoutEngine.Invalidate(n)
-      Stacking.InvalidateStructure(n)
-    }
-    if let buf = retireBuf {
-      var error Exception?
-      try { error = disposeTrees(buf, retireCount) }
-      finally { ArrayPool[Node].Shared.Return(buf, true) }
-      if let err = error {
-        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(err).Throw()
+      if count > oldCount {
+        nextBuf = ArrayPool[Node].Shared.Rent(count)
       }
+
+      for i in 0 ... count {
+        let blob = blobs[i]
+        var child Node
+        if i < oldCount {
+          let prior = n.Children[i]
+          if canReuseNode(prior, blob) {
+            if let cell = prior.Fiber {
+              let oldKey = prior.Key
+              let oldOutputKey = cell.outputKey
+              let oldMountedNode = cell.mountedNode
+              let oldMountedOwner = cell.mountedOwner
+              let oldRetired = prior.Retired
+              let oldHandle = ElementHandles.Current(prior)
+              child = diffKeyedHit(prior, blob)
+              if child != prior {
+                let list = replacements ?? List[ChildDiffReplacement]()
+                replacements = list
+                list.Add(ChildDiffReplacement{
+                  Old: prior,
+                  Replacement: child,
+                  Cell: cell,
+                  OldKey: oldKey,
+                  OldOutputKey: oldOutputKey,
+                  OldMountedNode: oldMountedNode,
+                  OldMountedOwner: oldMountedOwner,
+                  OldRetired: oldRetired,
+                  OldHandle: oldHandle,
+                })
+                let retireList = extraRetire ?? List[Node]()
+                extraRetire = retireList
+                retireList.Add(prior)
+              }
+            } else {
+              child = Diff(prior, blob)
+            }
+            if child != prior {
+              markStructure()
+              childrenChanged = true
+            }
+          } else {
+            let oldHandle = ElementHandles.Current(prior)
+            child = replace(prior, blob)
+            if let handle = oldHandle {
+              let list = handleReplacements ?? List[ChildDiffHandleReplacement]()
+              handleReplacements = list
+              list.Add(ChildDiffHandleReplacement{ Old: prior, OldHandle: handle })
+            }
+            let provList = provisional ?? List[Node]()
+            provisional = provList
+            provList.Add(child)
+            let retireList = extraRetire ?? List[Node]()
+            extraRetire = retireList
+            retireList.Add(prior)
+            markStructure()
+            childrenChanged = true
+          }
+          if let buf = nextBuf {
+            buf[i] = child
+          } else if child != prior {
+            let buf = ArrayPool[Node].Shared.Rent(count)
+            nextBuf = buf
+            for j in 0 ... i { buf[j] = n.Children[j] }
+            buf[i] = child
+          }
+        } else {
+          child = Mount(blob)
+          let provList = provisional ?? List[Node]()
+          provisional = provList
+          provList.Add(child)
+          markStructure()
+          childrenChanged = true
+          nextBuf!![i] = child
+        }
+      }
+
+      if count < oldCount {
+        n.RemoveChildrenRange(count, retireCount)
+        markStructure()
+      }
+      if let buf = nextBuf {
+        if count > oldCount {
+          let dest = n.EnsureChildren(count)
+          for i in 0 ... oldCount {
+            let child = buf[i]
+            dest[i] = child
+            child.Parent = n
+          }
+          for i in oldCount ... count {
+            let child = buf[i]
+            dest.Add(child)
+            child.Parent = n
+          }
+        } else {
+          for i in 0 ... count {
+            let child = buf[i]
+            n.Children[i] = child
+            child.Parent = n
+          }
+        }
+      } else if recyclingRow {
+        for i in 0 ... count {
+          n.Children[i].Parent = n
+        }
+      }
+      committed = true
+      if childrenChanged {
+        FlexLayoutEngine.Invalidate(n)
+        Stacking.InvalidateStructure(n)
+      }
+      if retireCount != 0 || extraRetire != nil {
+        let error = disposeTrees(retireBuf, retireCount, extraRetire)
+        if let err = error {
+          System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(err).Throw()
+        }
+      }
+    } catch (_ Exception) {
+      if !committed {
+        rollbackReplacements(replacements)
+        disposeTrees(nil, 0, provisional)
+        rollbackHandleReplacements(handleReplacements)
+      }
+      rethrow
+    } finally {
+      if let buf = nextBuf { ArrayPool[Node].Shared.Return(buf, true) }
+      if let buf = retireBuf { ArrayPool[Node].Shared.Return(buf, true) }
     }
   }
 

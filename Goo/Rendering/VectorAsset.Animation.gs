@@ -17,6 +17,15 @@ internal data struct VectorAnimationState {
   internal var Initialized bool
 }
 
+internal data struct VectorStrokeOverride {
+  internal var Valid bool
+  internal var Width float32
+  internal var MiterLimit float32
+  internal var Cap StrokeCap
+  internal var Join StrokeJoin
+  internal var Dashes DashPattern?
+}
+
 private sealed class VectorMorphState {
   internal let Path VectorPath
   internal let Quadratics []PathQuadratic
@@ -39,14 +48,18 @@ private sealed class VectorMorphState {
 }
 
 internal sealed class VectorAnimationPlayer : MotionParticle {
-  private let ownerCell Cell?
-  private let ownerNode Node?
+  private let ownerNode Node
   private let invalidated Action[ReconcileEffects]?
   private let asset VectorAsset
-  private let nodeHandles []ElementHandle?
-  private let shapeHandles []ElementHandle?
-  private let nodes []Node?
-  private let shapes []Node?
+  private let hasTransformOverride []bool
+  private let transformOverrides []Transform
+  private let hasOpacityOverride []bool
+  private let opacityOverrides []float32
+  private let hasFillColorOverride []bool
+  private let fillColorOverrides []Color
+  private let hasStrokeColorOverride []bool
+  private let strokeColorOverrides []Color
+  private let strokeOverrides []VectorStrokeOverride
   private let transforms []VectorAnimationState
   private let opacities []VectorAnimationState
   private let paints []VectorAnimationState
@@ -62,31 +75,35 @@ internal sealed class VectorAnimationPlayer : MotionParticle {
   private let activePaints List[int32]
   private let activeStrokes List[int32]
   private let activeTracks List[int32]
-  private var boundRoot Node?
   private var playing bool = true
   private var started bool
   private var startTime float64
   private var pausedElapsed float64
   private var disposed bool
 
-  internal init(owner Cell, asset VectorAsset, handles VectorAssetRenderHandles) {
-    ownerCell = owner
-    ownerNode = nil
-    invalidated = nil
+  internal init(rootNode Node, asset VectorAsset, invalidated Action[ReconcileEffects]?) {
+    ownerNode = rootNode
+    this.invalidated = invalidated
     this.asset = asset
-    nodeHandles = handles.Nodes
-    shapeHandles = handles.Shapes
-    nodes = [asset.NodeCount]Node?
-    shapes = [asset.NodeCount]Node?
-    transforms = [asset.NodeCount]VectorAnimationState
-    opacities = [asset.NodeCount]VectorAnimationState
+    let count = asset.NodeCount
+    hasTransformOverride = [count]bool
+    transformOverrides = [count]Transform
+    hasOpacityOverride = [count]bool
+    opacityOverrides = [count]float32
+    hasFillColorOverride = [count]bool
+    fillColorOverrides = [count]Color
+    hasStrokeColorOverride = [count]bool
+    strokeColorOverrides = [count]Color
+    strokeOverrides = [count]VectorStrokeOverride
+    transforms = [count]VectorAnimationState
+    opacities = [count]VectorAnimationState
     paints = [asset.PlaybackPaintCount]VectorAnimationState
     strokeValues = [asset.PlaybackStrokeCount]VectorAnimationState
     dynamicDashes = [asset.PlaybackStrokeCount]DashPattern?
     paintFillTargets = [asset.PlaybackPaintCount]List[int32]?
     paintStrokeTargets = [asset.PlaybackPaintCount]List[int32]?
     strokeTargets = [asset.PlaybackStrokeCount]List[int32]?
-    morphStates = [asset.NodeCount]VectorMorphState?
+    morphStates = [count]VectorMorphState?
     transformNodes = List[int32]()
     opacityNodes = List[int32]()
     morphNodes = List[int32]()
@@ -95,36 +112,45 @@ internal sealed class VectorAnimationPlayer : MotionParticle {
     activeTracks = List[int32]()
     prepareReverseTargets()
     prepareDynamicDashes()
+    initStrokeDefaults()
   }
 
-  internal init(rootNode Node, asset VectorAsset, handles VectorAssetRenderHandles,
-    invalidated Action[ReconcileEffects]?) {
-      ownerCell = nil
-      ownerNode = rootNode
-      this.invalidated = invalidated
-      this.asset = asset
-      nodeHandles = handles.Nodes
-      shapeHandles = handles.Shapes
-      nodes = [asset.NodeCount]Node?
-      shapes = [asset.NodeCount]Node?
-      transforms = [asset.NodeCount]VectorAnimationState
-      opacities = [asset.NodeCount]VectorAnimationState
-      paints = [asset.PlaybackPaintCount]VectorAnimationState
-      strokeValues = [asset.PlaybackStrokeCount]VectorAnimationState
-      dynamicDashes = [asset.PlaybackStrokeCount]DashPattern?
-      paintFillTargets = [asset.PlaybackPaintCount]List[int32]?
-      paintStrokeTargets = [asset.PlaybackPaintCount]List[int32]?
-      strokeTargets = [asset.PlaybackStrokeCount]List[int32]?
-      morphStates = [asset.NodeCount]VectorMorphState?
-      transformNodes = List[int32]()
-      opacityNodes = List[int32]()
-      morphNodes = List[int32]()
-      activePaints = List[int32]()
-      activeStrokes = List[int32]()
-      activeTracks = List[int32]()
-      prepareReverseTargets()
-      prepareDynamicDashes()
+  internal func EffectiveTransform(index int32, fallback Transform) Transform ->
+    hasTransformOverride[index] ? transformOverrides[index] : fallback
+
+  internal func EffectiveOpacity(index int32, fallback float64) float32 ->
+    hasOpacityOverride[index] ? opacityOverrides[index] : float32(fallback)
+
+  internal func EffectivePath(index int32, fallback VectorPath) VectorPath ->
+    morphStates[index]?.Path ?? fallback
+
+  internal func TryEffectiveFillColor(index int32, out color Color) bool {
+    if hasFillColorOverride[index] {
+      color = fillColorOverrides[index]
+      return true
     }
+    color = Color{}
+    return false
+  }
+
+  internal func TryEffectiveStrokeColor(index int32, out color Color) bool {
+    if hasStrokeColorOverride[index] {
+      color = strokeColorOverrides[index]
+      return true
+    }
+    color = Color{}
+    return false
+  }
+
+  internal func TryEffectiveStroke(index int32, out result VectorStrokeOverride) bool {
+    let current = strokeOverrides[index]
+    if current.Valid {
+      result = current
+      return true
+    }
+    result = VectorStrokeOverride{}
+    return false
+  }
 
   internal func Configure(pump MotionPump?, nextPlaying bool) {
     if disposed { return }
@@ -155,14 +181,8 @@ internal sealed class VectorAnimationPlayer : MotionParticle {
   }
 
   internal override func Tick(now float64) bool {
-    if disposed || !playing || registrationPump?.ReducedMotion == true {
+    if disposed || !playing || registrationPump?.ReducedMotion == true || ownerNode.Retired {
       return false
-    }
-    let root = if let cell = ownerCell { cell.MountedNode() } else { ownerNode }
-    guard let mounted = root else { return true }
-    if mounted.Retired { return false }
-    if boundRoot != mounted {
-      if !bindMounted(mounted, now) { return true }
     }
     let elapsed = playbackTime(now)
     var changed = false
@@ -182,16 +202,14 @@ internal sealed class VectorAnimationPlayer : MotionParticle {
       if applyStroke(activeStrokes[i], elapsed) { changed = true }
     }
     if changed {
-      let effects = ReconcileEffects.Paint | ReconcileEffects.Rect | ReconcileEffects.Input
-      if let cell = ownerCell { cell.InvalidateRetainedMotion(effects) }
-      else { invalidated?(effects) }
+      ownerNode.BumpScenePaintVersion()
+      invalidated?(ReconcileEffects.Paint)
     }
     return hasActiveTrack(now)
   }
 
   internal override func Dispose() {
     disposed = true
-    boundRoot = nil
     registrationPump?.Deregister(this)
   }
 
@@ -278,46 +296,23 @@ internal sealed class VectorAnimationPlayer : MotionParticle {
     }
   }
 
-  private func bindMounted(root Node, now float64) bool {
-    for index in 0 ... asset.NodeCount {
-      if let handle = nodeHandles[index] {
-        guard let node = handle.AttachedNode() else { return false }
-        nodes[index] = node
-      } else {
-        nodes[index] = nil
-      }
-      if let handle = shapeHandles[index] {
-        guard let shape = handle.AttachedNode() else { return false }
-        shapes[index] = shape
-      } else {
-        shapes[index] = nil
-      }
-      if let state = morphStates[index] {
-        if let shape = shapes[index] { shape.ShapePath = state.Path }
-      }
-    }
-    clearStates()
-    boundRoot = root
-    startTime = now
-    pausedElapsed = 0.0
-    started = true
+  private func initStrokeDefaults() {
     for index in 0 ... asset.PlaybackStrokeCount {
       if let pattern = dynamicDashes[index], let targets = strokeTargets[index] {
         for i in 0 ... targets.Count {
-          if let node = shapes[targets[i]] { node.Dashes = pattern }
+          let targetIdx = targets[i]
+          let baseStroke = asset.NodeAt(targetIdx).Stroke
+          strokeOverrides[targetIdx] = VectorStrokeOverride{
+            Valid: true,
+            Width: float32(baseStroke?.Width ?? 0.0),
+            MiterLimit: float32(baseStroke?.MiterLimit ?? 4.0),
+            Cap: baseStroke?.Cap ?? StrokeCap.Butt,
+            Join: baseStroke?.Join ?? StrokeJoin.Miter,
+            Dashes: pattern,
+          }
         }
       }
     }
-    return true
-  }
-
-  private func clearStates() {
-    for i in 0 ... transforms.Length {
-      transforms[i].Initialized = false
-      opacities[i].Initialized = false
-    }
-    for i in 0 ... paints.Length { paints[i].Initialized = false }
-    for i in 0 ... strokeValues.Length { strokeValues[i].Initialized = false }
   }
 
   private func playbackTime(now float64) float64 {
@@ -343,7 +338,6 @@ internal sealed class VectorAnimationPlayer : MotionParticle {
   }
 
   private func applyTransform(index int32, elapsed float64) bool {
-    guard let node = nodes[index] else { return false }
     let source = asset.PlayerNodeAt(index)
     if !source.HasTransformTrack { return false }
     var value VectorAnimationValue
@@ -351,12 +345,12 @@ internal sealed class VectorAnimationPlayer : MotionParticle {
     if transforms[index].Initialized && samePlaybackValue(transforms[index].Value, value) { return false }
     transforms[index].Value = value
     transforms[index].Initialized = true
-    applyMatrix(node, value)
+    transformOverrides[index] = VectorAssetAnimation.MatrixTransform(value.A, value.B, value.C, value.D, value.E, value.F)
+    hasTransformOverride[index] = true
     return true
   }
 
   private func applyOpacity(index int32, elapsed float64) bool {
-    guard let node = nodes[index] else { return false }
     let source = asset.PlayerNodeAt(index)
     if !source.HasOpacityTrack { return false }
     var value VectorAnimationValue
@@ -365,9 +359,9 @@ internal sealed class VectorAnimationPlayer : MotionParticle {
     opacities[index].Value = value
     opacities[index].Initialized = true
     let opacity = clamp01(value.A)
-    if node.Opacity == opacity { return false }
-    node.Opacity = opacity
-    node.BumpScenePaintVersion()
+    if hasOpacityOverride[index] && opacityOverrides[index] == opacity { return false }
+    opacityOverrides[index] = opacity
+    hasOpacityOverride[index] = true
     return true
   }
 
@@ -409,9 +403,7 @@ internal sealed class VectorAnimationPlayer : MotionParticle {
         Y1: fc.Y1 + (sc.Y1 - fc.Y1) * progress,
       }
     }
-    let changed = state.Path.UpdateNormalized(state.Quadratics, state.CurveCount, state.Contours, state.ContourCount)
-    if changed { shapes[index]?.BumpScenePaintVersion() }
-    return changed
+    return state.Path.UpdateNormalized(state.Quadratics, state.CurveCount, state.Contours, state.ContourCount)
   }
 
   private func applyPaint(index int32, elapsed float64) bool {
@@ -426,18 +418,20 @@ internal sealed class VectorAnimationPlayer : MotionParticle {
     var changed = false
     if let targets = paintFillTargets[index] {
       for i in 0 ... targets.Count {
-        if let target = shapes[targets[i]] && !target.ShapeFillColor.ContentEquals(color) {
-          target.ShapeFillColor = color
-          target.BumpScenePaintVersion()
+        let targetIdx = targets[i]
+        if !hasFillColorOverride[targetIdx] || !fillColorOverrides[targetIdx].ContentEquals(color) {
+          fillColorOverrides[targetIdx] = color
+          hasFillColorOverride[targetIdx] = true
           changed = true
         }
       }
     }
     if let targets = paintStrokeTargets[index] {
       for i in 0 ... targets.Count {
-        if let target = shapes[targets[i]] && !target.ShapeStrokeColor.ContentEquals(color) {
-          target.ShapeStrokeColor = color
-          target.BumpScenePaintVersion()
+        let targetIdx = targets[i]
+        if !hasStrokeColorOverride[targetIdx] || !strokeColorOverrides[targetIdx].ContentEquals(color) {
+          strokeColorOverrides[targetIdx] = color
+          hasStrokeColorOverride[targetIdx] = true
           changed = true
         }
       }
@@ -458,35 +452,28 @@ internal sealed class VectorAnimationPlayer : MotionParticle {
     let miter = value.B < 0.0F ? 0.0F : value.B
     let cap = StrokeCap(clampOrdinal(value.C, 0, 2))
     let join = StrokeJoin(clampOrdinal(value.D, 0, 2))
-    if let dashes = dynamicDashes[index] && dashes.Offset != float64(value.E) {
-      dashes.SetOffset(float64(value.E))
+    let dashes = dynamicDashes[index]
+    if let d = dashes && d.Offset != float64(value.E) {
+      d.SetOffset(float64(value.E))
       changed = true
     }
     let dashesChanged = changed
     if let targets = strokeTargets[index] {
       for i in 0 ... targets.Count {
-        if let node = shapes[targets[i]] {
-          var nodeChanged = dashesChanged
-          if node.ShapeStrokeWidth.Value != width {
-            node.ShapeStrokeWidth = Length{ Unit: LengthUnit.Px, Value: width }
-            nodeChanged = true
+        let targetIdx = targets[i]
+        let prev = strokeOverrides[targetIdx]
+        let effectiveDashes = dashes ?? asset.NodeAt(targetIdx).Stroke?.InternalDashes
+        if !prev.Valid || dashesChanged || prev.Width != width || prev.MiterLimit != miter
+          || prev.Cap != cap || prev.Join != join {
+          strokeOverrides[targetIdx] = VectorStrokeOverride{
+            Valid: true,
+            Width: width,
+            MiterLimit: miter,
+            Cap: cap,
+            Join: join,
+            Dashes: effectiveDashes,
           }
-          if node.MiterLimit != float64(miter) {
-            node.MiterLimit = float64(miter)
-            nodeChanged = true
-          }
-          if node.ShapeStrokeCap != cap {
-            node.ShapeStrokeCap = cap
-            nodeChanged = true
-          }
-          if node.ShapeStrokeJoin != join {
-            node.ShapeStrokeJoin = join
-            nodeChanged = true
-          }
-          if nodeChanged {
-            node.BumpScenePaintVersion()
-            changed = true
-          }
+          changed = true
         }
       }
     }
@@ -564,19 +551,6 @@ internal sealed class VectorAnimationPlayer : MotionParticle {
   private func cubicDerivative(t float32, p1 float32, p2 float32) float32 {
     let inv = 1.0F - t
     return 3.0F * inv * inv * p1 + 6.0F * inv * t * (p2 - p1) + 3.0F * t * t * (1.0F - p2)
-  }
-
-  private func applyMatrix(node Node, value VectorAnimationValue) {
-    let transform = VectorAssetAnimation.MatrixTransform(value.A, value.B, value.C, value.D, value.E, value.F)
-    Transforming.SetTranslateX(node, transform.TranslateX)
-    Transforming.SetTranslateY(node, transform.TranslateY)
-    Transforming.SetRotate(node, float32(transform.Rotate))
-    Transforming.SetScale(node, float32(transform.Scale))
-    Transforming.SetScaleX(node, float32(transform.ScaleX))
-    Transforming.SetScaleY(node, float32(transform.ScaleY))
-    Transforming.SetSkewX(node, float32(transform.SkewX))
-    Transforming.SetSkewY(node, float32(transform.SkewY))
-    node.BumpScenePaintVersion()
   }
 
   private func samePlaybackValue(left VectorAnimationValue, right VectorAnimationValue) bool ->

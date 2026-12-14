@@ -240,6 +240,7 @@ internal partial class VulkanSceneCompiler {
 
   private func PaintNode(
     node Node,
+    ownerId uint64,
     bounds ConservativeBounds,
     opacity float32,
     transformIndex int32,
@@ -248,9 +249,14 @@ internal partial class VulkanSceneCompiler {
     shapePaintClip bool,
     shapePaintParentChainId int32,
     contentPathClipChainId int32,
+    activeClipBounds ConservativeBounds,
     shapeGeometry ResolvedShapeGeometry,
     out textComplete bool) {
       textComplete = node.Kind != NodeKind.Text
+      if node.HasVectorState {
+        PaintVectorAsset(node, ownerId, bounds, opacity, transformIndex, contentPathClipChainId, activeClipBounds)
+        return
+      }
       if node.Kind == NodeKind.Shape {
         if node.ShapePainterDraw != nil {
           PaintPainterShape(node, bounds, opacity, transformIndex, shapePaintParentChainId)
@@ -1098,7 +1104,8 @@ internal partial class VulkanSceneCompiler {
   private func PaintGradient(
     node Node, gradient Gradient, bounds ConservativeBounds, opacity float32,
     transformIndex int32, clipOwnsOuterCoverage bool = false,
-    paintBounds ConservativeBounds = default(ConservativeBounds)) {
+    paintBounds ConservativeBounds = default(ConservativeBounds),
+    currentColorOverride Color? = nil) {
       if bounds.IsEmpty { return }
       let (isRadial, primitive) = switch gradient {
         case _ is VectorLinearGradient, _ is LinearGradient: (false, VulkanSceneUnsupportedPrimitive.LinearGradient)
@@ -1113,10 +1120,11 @@ internal partial class VulkanSceneCompiler {
       }
       let start = frame.GradientStopCount
       let currentColorStops = (gradient as VectorGradientBase)?.CurrentColorStops
+      let activeCurrentColor = currentColorOverride ?? node.Color
       for index in 0 ... stops.Count {
         let stop = stops[index]
         let stopColor = if currentColorStops != nil && currentColorStops[index] {
-          Color.FromNormalized(node.Color.R01, node.Color.G01, node.Color.B01, node.Color.A01 * stop.Color.A01)
+          Color.FromNormalized(activeCurrentColor.R01, activeCurrentColor.G01, activeCurrentColor.B01, activeCurrentColor.A01 * stop.Color.A01)
         } else {
           stop.Color
         }

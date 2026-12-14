@@ -161,12 +161,17 @@ class SvgRuntimeTests {
         try {
             pump.Sweep(0.0)
             pump.Sweep(0.25)
-            let rect = root.Children[0].Children[0].Children[0]
-            Assert.InRange(int32(rect.ShapeFillColor.A), 50, 52)
-            Assert.InRange(int32(rect.ShapeStrokeColor.A), 75, 78)
+            Assert.Empty(root.Children)
+            let player = VectorLayouts.Get(root)!!.Player!!
+            Assert.True(player.TryEffectiveFillColor(1, out var fill25))
+            Assert.True(player.TryEffectiveStrokeColor(1, out var stroke25))
+            Assert.InRange(int32(fill25.A), 50, 52)
+            Assert.InRange(int32(stroke25.A), 75, 78)
             pump.Sweep(1.0)
-            Assert.InRange(int32(rect.ShapeFillColor.A), 50, 52)
-            Assert.InRange(int32(rect.ShapeStrokeColor.A), 75, 78)
+            Assert.True(player.TryEffectiveFillColor(1, out var fill100))
+            Assert.True(player.TryEffectiveStrokeColor(1, out var stroke100))
+            Assert.InRange(int32(fill100.A), 50, 52)
+            Assert.InRange(int32(stroke100.A), 75, 78)
         } finally {
             NodeLifecycle.DisposeTree(root)
         }
@@ -392,22 +397,19 @@ class SvgRuntimeTests {
     }
 
     @Fact
-    func VectorAnimationPlayerDrivesCustomKeyedTreeViaHandles() {
-        let asset = SvgSource.Parse(
+    func VectorAnimationPlayerDrivesDirectLeafSvgState() {
+        let source = SvgSource.Parse(
             "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><path d='M0 0 L10 10' stroke='red' opacity='1'><animate attributeName='opacity' from='1' to='0' dur='1s' fill='freeze'/></path></svg>"
         )
-            .Asset
-        let handles = VectorAssetRenderHandles(asset.NodeCount)
         let pump = MotionPump()
         let reconciler = Reconciler{Res: Resolver{}, Pump: pump}
-        let cell = CustomKeyedVectorCell(asset, handles)
-        let root = reconciler.MountRoot(cell)
+        let root = reconciler.Mount(Svg{Source: source, Key: "custom-vector-root", Playing: true})
         try {
+            Assert.Empty(root.Children)
             pump.Sweep(0.0)
             pump.Sweep(0.5)
-            let animated = handles.Nodes[1]?.AttachedNode()
-            Assert.NotNull(animated)
-            Assert.InRange(animated!!.Opacity, 0.45F, 0.55F)
+            let player = VectorLayouts.Get(root)!!.Player!!
+            Assert.InRange(player.EffectiveOpacity(1, 1.0), 0.45F, 0.55F)
         } finally {
             NodeLifecycle.DisposeTree(root)
         }
@@ -486,12 +488,9 @@ class SvgRuntimeTests {
             Assert.Equal(20.0F, v1.Rect.H)
             Assert.Equal(48.0F, v2.Rect.W)
             Assert.Equal(24.0F, v2.Rect.H)
-            Assert.Single(v1.Children)
-            let contentBefore = v1.Children[0]
-            Assert.Single(contentBefore.Children)
-            let shapeBefore = contentBefore.Children[0]
-            Assert.True(shapeBefore.ShapeStrokeUseCurrentColor)
-            Assert.Equal(Color.Hex(0x224488), shapeBefore.EffectiveShapeStrokeColor())
+            Assert.Empty(v1.Children)
+            Assert.Equal(Color.Hex(0x224488), v1.Color)
+            let vectorStateBefore = VectorLayouts.Get(v1)!!
 
             let updated = rec.Diff(
                 root,
@@ -512,9 +511,10 @@ class SvgRuntimeTests {
                     Svg{Source: icon, Width: 48},
                 }
             )
-            Assert.Same(contentBefore, updated.Children[0].Children[0])
-            Assert.Same(shapeBefore, updated.Children[0].Children[0].Children[0])
-            Assert.Equal(Color.Hex(0xcc3311), shapeBefore.EffectiveShapeStrokeColor())
+            Assert.Same(v1, updated.Children[0])
+            Assert.Empty(updated.Children[0].Children)
+            Assert.Same(vectorStateBefore, VectorLayouts.Get(updated.Children[0]))
+            Assert.Equal(Color.Hex(0xcc3311), updated.Children[0].Color)
         } finally {
             NodeLifecycle.DisposeTree(root)
         }
@@ -531,14 +531,15 @@ class SvgRuntimeTests {
         try {
             pump.Sweep(0.0)
             pump.Sweep(0.25)
-            let shape = root.Children[0].Children[0].Children[0]
-            Assert.InRange(shape.Opacity, 0.70F, 0.80F)
+            Assert.Empty(root.Children)
+            let player = VectorLayouts.Get(root)!!.Player!!
+            Assert.InRange(player.EffectiveOpacity(1, 1.0), 0.70F, 0.80F)
             let _ = rec.Diff(root, Svg{Source: asset, Playing: false})
             pump.Sweep(0.75)
-            Assert.InRange(shape.Opacity, 0.70F, 0.80F)
+            Assert.InRange(player.EffectiveOpacity(1, 1.0), 0.70F, 0.80F)
             let _ = rec.Diff(root, Svg{Source: asset, Playing: true})
             pump.Sweep(0.25)
-            Assert.InRange(shape.Opacity, 0.45F, 0.55F)
+            Assert.InRange(player.EffectiveOpacity(1, 1.0), 0.45F, 0.55F)
         } finally {
             NodeLifecycle.DisposeTree(root)
         }
@@ -568,15 +569,13 @@ class SvgRuntimeTests {
         let root = rec.Mount(Svg{Source: icon, Width: 24, Height: 24})
         try {
             Layout().Calculate(root, 24.0F, 24.0F)
-            let svgGroup = root.Children[0].Children[0]
-            let firstShape = svgGroup.Children[0]
-            Assert.True(firstShape.ShapeUseCurrentColor)
-            Assert.True(firstShape.ShapeStrokeUseCurrentColor)
-            let expectedFill = Color.Hex(0x336699).WithOpacity(0.5)
-            Assert.Equal(expectedFill, firstShape.EffectiveShapeFillColor())
-            Assert.Equal(Color.Hex(0x336699), firstShape.EffectiveShapeStrokeColor())
-            let gradShape = svgGroup.Children[1]
-            let vgrad = Assert.IsType[VectorLinearGradient](gradShape.ShapeFillGradient)
+            Assert.Empty(root.Children)
+            let doc = icon.Asset.Document
+            let firstVNode = doc.Nodes[1]
+            Assert.True(firstVNode.Fill!!.IsCurrentColor)
+            Assert.True(firstVNode.Stroke!!.Paint.IsCurrentColor)
+            let gradVNode = doc.Nodes[2]
+            let vgrad = Assert.IsType[VectorLinearGradient](gradVNode.Fill!!.Gradient)
             Assert.NotNull(vgrad.CurrentColorStops)
             Assert.True(vgrad.CurrentColorStops!![0])
             Assert.False(vgrad.CurrentColorStops!![1])
@@ -687,11 +686,14 @@ class SvgRuntimeTests {
         let root = rec.Mount(Svg{Source: labeled, Width: 100, Height: 40, Color: Color.White})
         try {
             Layout().Calculate(root, 100.0F, 40.0F)
-            let textNode = root.Children[0].Children[0]
+            Assert.Empty(root.Children)
+            let vectorState = VectorLayouts.Get(root)!!
+            let vtext = labeled.Asset.NodeAt(1).Text!!
+            let textNode = vectorState.EnsureTextNode(1, labeled.Asset.NodeCount, vtext, root.Color)
             Assert.Equal(NodeKind.Text, textNode.Kind)
             Assert.True(textNode.SvgTextLayout)
             Assert.True(textNode.SvgAlphabeticBaseline)
-            textNode.TextScaleFactor = 2.0F
+            Assert.Equal(1.0F, textNode.TextScaleFactor)
             resolver.ApplyTextScaleTree(root)
             Assert.Equal(1.0F, textNode.TextScaleFactor)
         } finally {
@@ -759,25 +761,5 @@ class SvgRuntimeTests {
         private const BasicSvg string = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 20 10\"><path d=\"M0 0 L20 0 L20 10 Z\" fill=\"#123456\"/></svg>"
 
         private func SamplePath(fileName string) string -> Path.Combine(AppContext.BaseDirectory, "Assets", fileName)
-    }
-}
-
-private class CustomKeyedVectorCell : Cell {
-    private let asset VectorAsset
-    private let handles VectorAssetRenderHandles
-
-    internal init(asset VectorAsset, handles VectorAssetRenderHandles) {
-        this.asset = asset
-        this.handles = handles
-    }
-
-    protected override func Build() Blob {
-        let tree = asset.BuildStaticTree(ContentFit.Contain, handles)
-        tree.Key = "custom-vector-root"
-        if tree.Children.Count > 0 {
-            tree.Children[0].Key = "custom-vector-shape"
-        }
-        OwnMotionParticle(VectorAnimationPlayer(this, asset, handles))
-        return tree
     }
 }

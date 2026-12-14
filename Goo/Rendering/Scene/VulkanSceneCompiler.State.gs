@@ -78,7 +78,6 @@ internal partial class VulkanSceneCompiler {
     unsupportedDetails = [capacity]VulkanSceneUnsupportedDetail
     blendModeSupported = true
     exactTextClipCullEnabled = true
-    RegisterCompiler(this)
   }
 
   internal prop Frame SceneFrame{
@@ -158,6 +157,7 @@ internal partial class VulkanSceneCompiler {
       clipViewportWidth = viewportWidth
       clipViewportHeight = viewportHeight
       textScene?.ResetCompileCounters()
+      textScene?.ReclaimRetiredNodeSegments()
       imageScene?.BeginCompile()
       frameVersion = nextVulkanSceneVersion(lastCommittedVersion)
       frame.ResetForReuse()
@@ -202,7 +202,7 @@ internal partial class VulkanSceneCompiler {
       lastPixelScale = currentPixelScale
       lastBlendModeSupported = blendModeSupported
       lastExactCullEnabled = exactTextClipCullEnabled
-      compileStamp = paintCache.BeginCompile(resetCache)
+      compileStamp = paintCache.BeginCompile(resetCache, subtreeSliceCache)
       subtreeSliceCache.BeginCompile(resetCache, paintCache.ArenaGeneration)
 
       let viewport = ConservativeBounds{

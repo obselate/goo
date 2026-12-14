@@ -131,6 +131,16 @@ internal sealed class VulkanScissorEncoder {
   internal func ResolveChainId(
     rectClipIndex int32, pathClipChainId int32,
     layerOriginX float32, layerOriginY float32,
+    logicalExtent SceneExtent2D, physicalExtent SceneExtent2D
+  ) uint32 -> ResolveChainId(
+    rectClipIndex, pathClipChainId, layerOriginX, layerOriginY,
+    VkExtent2D{ width: logicalExtent.Width, height: logicalExtent.Height },
+    VkExtent2D{ width: physicalExtent.Width, height: physicalExtent.Height }
+  )
+
+  internal func ResolveChainId(
+    rectClipIndex int32, pathClipChainId int32,
+    layerOriginX float32, layerOriginY float32,
     logicalExtent VkExtent2D, physicalExtent VkExtent2D
   ) uint32 {
     guard let frame = activeFrame else { throw InvalidOperationException("Vulkan scissor table is not building") }

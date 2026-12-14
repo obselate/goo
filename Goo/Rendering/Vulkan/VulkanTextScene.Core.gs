@@ -51,6 +51,7 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
   private var scaleChanged bool
   private var scaleAnimating bool
   internal var CacheAtNode bool = true
+  private var nodeSegments []VulkanTextNodeSegmentCache? = Array.Empty[VulkanTextNodeSegmentCache?]()
   private var ephemeralNodeSegments Dictionary[Node, VulkanTextNodeSegmentCache]?
 
   internal prop ResourceGeneration uint64{ get -> atlasSet.Generation }
@@ -121,6 +122,7 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
 
   internal func BeginCompile(completedSerial uint64, deviceScale float32) {
     if !CacheAtNode { ephemeralNodeSegments?.Clear() }
+    ReclaimRetiredNodeSegments()
     let changed = deviceScale != pixelScale
     if changed {
       pixelScale = deviceScale

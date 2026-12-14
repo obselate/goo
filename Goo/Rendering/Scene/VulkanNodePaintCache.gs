@@ -37,11 +37,6 @@ internal shared class VulkanLayerPromotionFormatting {
   }
 }
 
-internal struct VulkanFallbackNodeSlot {
-  internal var NodeRef WeakReference[Node]
-  internal var SlotIndex int32
-}
-
 internal struct NodePaintPendingDamage {
   internal var OldBounds ConservativeBounds
   internal var HasOld bool
@@ -60,6 +55,8 @@ internal struct NodeDamageState {
 internal struct NodePaintCacheEntry {
   internal var Allocated bool
   internal var LayerReasonsBits uint8
+  internal var SceneId int32
+  internal var SceneToken uint64
   internal var OwnerId uint64
   internal var MountGeneration uint64
   internal var LastSeenStamp uint64
@@ -142,7 +139,7 @@ internal sealed class VulkanNodePaintCache {
   private const CompactionMinimumDrawSlack int64 = 64L
   private const FnvHashPrime uint64 = 1099511628211uL
 
-  private var fallbackSlots List[VulkanFallbackNodeSlot]?
+  private var slotBySceneId []int32
   private var editorDamageStates Dictionary[int32, SoftwareEditorDamageState]?
   private var entries []NodePaintCacheEntry
   private var entryCount int32
@@ -168,6 +165,8 @@ internal sealed class VulkanNodePaintCache {
 
   internal init(capacity int32) {
     let cap = Math.Max(MinimumCapacity, capacity)
+    slotBySceneId = [cap]int32
+    Array.Fill(slotBySceneId, -1)
     entries = [cap]NodePaintCacheEntry
     freeSlots = [cap]int32
     activeVisibleSlots = [cap]int32
@@ -315,50 +314,24 @@ internal sealed class VulkanNodePaintCache {
       }
     }
 
-  private func tryGetFallbackSlot(node Node, out listIndex int32, out slot int32) bool {
-    listIndex = -1
-    slot = -1
-    guard let list = fallbackSlots else { return false }
-    var i = list.Count - 1
-    while i >= 0 {
-      if list[i].NodeRef.TryGetTarget(out var target) {
-        if Object.ReferenceEquals(target, node) {
-          listIndex = i
-          slot = list[i].SlotIndex
-          return true
-        }
-      } else {
-        let last = list.Count - 1
-        if i != last { list[i] = list[last] }
-        list.RemoveAt(last)
-      }
-      i--
-    }
-    return false
+  private func ensureSceneIdCapacity(sceneId int32) {
+    if sceneId < slotBySceneId.Length { return }
+    let prevLen = slotBySceneId.Length
+    let nextLen = Math.Max(sceneId + 1, Math.Max(MinimumCapacity, prevLen * 2))
+    let next = [nextLen]int32
+    Array.Copy(slotBySceneId, next, prevLen)
+    Array.Fill(next, -1, prevLen, nextLen - prevLen)
+    slotBySceneId = next
   }
 
   internal func PeekSlot(node Node) int32 {
-    if Object.ReferenceEquals(node.VulkanCacheOwner, this) {
-      let cached = node.VulkanCacheSlotIndex
-      if cached >= 0 && cached < entryCount && entries[cached].Allocated { return cached }
-    }
-    if tryGetFallbackSlot(node, out _, out var idx) {
-      if idx >= 0 && idx < entryCount && entries[idx].Allocated { return idx }
+    let sceneId = node.PeekSceneIdentity(out var token)
+    if sceneId <= 0 || sceneId >= slotBySceneId.Length { return -1 }
+    let slot = slotBySceneId[sceneId]
+    if slot >= 0 && slot < entryCount && entries[slot].Allocated && entries[slot].SceneToken == token {
+      return slot
     }
     return -1
-  }
-
-  private func ensureFallbackSlot(node Node, slot int32) {
-    if slot < 0 { return }
-    let list = fallbackSlots ?? List[VulkanFallbackNodeSlot](2)
-    fallbackSlots = list
-    if tryGetFallbackSlot(node, out var listIndex, out _) {
-      var updated = list[listIndex]
-      updated.SlotIndex = slot
-      list[listIndex] = updated
-    } else {
-      list.Add(VulkanFallbackNodeSlot{ NodeRef: WeakReference[Node](node), SlotIndex: slot })
-    }
   }
 
   internal func GetOrCreateEditorDamageState(slot int32) SoftwareEditorDamageState {
@@ -370,72 +343,30 @@ internal sealed class VulkanNodePaintCache {
     return created
   }
 
-  internal func ResolveSlot(node Node, maxOwnerId uint64, cacheAtNode bool = true) int32 {
-    if Object.ReferenceEquals(node.VulkanCacheOwner, this) {
-      let cached = node.VulkanCacheSlotIndex
-      if cached >= 0 && cached < entryCount && entries[cached].Allocated {
-        if entries[cached].MountGeneration == node.MountGeneration { return cached }
-        ResetSlotForRebind(cached, node.MountGeneration, maxOwnerId)
-        return cached
+  internal func ResolveSlot(node Node, maxOwnerId uint64,
+    subtreeSliceCache VulkanSubtreeSliceCache? = nil) int32 {
+    let sceneId = node.EnsureSceneIdentity(out var token)
+    ensureSceneIdCapacity(sceneId)
+    let existing = slotBySceneId[sceneId]
+    if existing >= 0 && existing < entryCount && entries[existing].Allocated {
+      if entries[existing].SceneToken == token && entries[existing].MountGeneration == node.MountGeneration {
+        return existing
       }
+      ResetSlotForRebind(existing, sceneId, token, node.MountGeneration, maxOwnerId)
+      subtreeSliceCache?.ForgetSlot(existing)
+      return existing
     }
-    var foundFallbackIndex = -1
-    if tryGetFallbackSlot(node, out var listIndex, out var idx) {
-      foundFallbackIndex = listIndex
-      if idx >= 0 && idx < entryCount && entries[idx].Allocated {
-        if cacheAtNode {
-          if let other = node.VulkanCacheOwner as VulkanNodePaintCache? {
-            if !Object.ReferenceEquals(other, this) {
-              other.ensureFallbackSlot(node, node.VulkanCacheSlotIndex)
-            }
-          }
-          node.VulkanCacheOwner = this
-          node.VulkanCacheSlotIndex = idx
-        }
-        if entries[idx].MountGeneration == node.MountGeneration { return idx }
-        ResetSlotForRebind(idx, node.MountGeneration, maxOwnerId)
-        return idx
-      }
-    }
-    let slot = AllocateSlot(node.MountGeneration, maxOwnerId)
-    if cacheAtNode {
-      if let other = node.VulkanCacheOwner as VulkanNodePaintCache? {
-        if !Object.ReferenceEquals(other, this) {
-          other.ensureFallbackSlot(node, node.VulkanCacheSlotIndex)
-          ensureFallbackSlot(node, slot)
-        }
-      } else if foundFallbackIndex >= 0 {
-        let list = fallbackSlots!!
-        var updated = list[foundFallbackIndex]
-        updated.SlotIndex = slot
-        list[foundFallbackIndex] = updated
-      }
-      node.VulkanCacheOwner = this
-      node.VulkanCacheSlotIndex = slot
-      node.HasVulkanSceneState = true
-    } else {
-      ensureFallbackSlot(node, slot)
-    }
+    let slot = AllocateSlot(sceneId, token, node.MountGeneration, maxOwnerId)
+    slotBySceneId[sceneId] = slot
     return slot
   }
 
-  internal func ForgetNode(node Node) int32 {
-    var slot = -1
-    if Object.ReferenceEquals(node.VulkanCacheOwner, this) {
-      slot = node.VulkanCacheSlotIndex
-      node.VulkanCacheOwner = nil
-      node.VulkanCacheSlotIndex = -1
-    }
-    if tryGetFallbackSlot(node, out var listIndex, out var fallbackSlot) {
-      if slot < 0 { slot = fallbackSlot }
-      let list = fallbackSlots!!
-      let last = list.Count - 1
-      if listIndex != last { list[listIndex] = list[last] }
-      list.RemoveAt(last)
-    }
-    if slot < 0 || slot >= entryCount || !entries[slot].Allocated { return slot }
+  private func releaseSlot(slot int32, subtreeSliceCache VulkanSubtreeSliceCache?) {
     let prior = entries[slot]
     ReleaseEntrySlices(prior)
+    if prior.SceneId > 0 && prior.SceneId < slotBySceneId.Length && slotBySceneId[prior.SceneId] == slot {
+      slotBySceneId[prior.SceneId] = -1
+    }
     if prior.VisitDamage.Active && !prior.VisitDamage.Bounds.IsEmpty {
       if retiredDamageCount >= retiredDamages.Length {
         retiredDamages = GrowArray(retiredDamages, retiredDamageCount, retiredDamageCount + 1, MinimumCapacity)
@@ -449,12 +380,21 @@ internal sealed class VulkanNodePaintCache {
     }
     entries[slot] = NodePaintCacheEntry{}
     editorDamageStates?.Remove(slot)
+    subtreeSliceCache?.ForgetSlot(slot)
     if freeCount >= freeSlots.Length {
       freeSlots = GrowArray(freeSlots, freeCount, freeCount + 1, MinimumCapacity)
     }
     freeSlots[freeCount] = slot
     freeCount++
-    return slot
+  }
+
+  private func reclaimRetired(subtreeSliceCache VulkanSubtreeSliceCache?) {
+    for slot in 0 ... entryCount {
+      let entry = entries[slot]
+      if entry.Allocated && !NodeSceneIds.IsCurrent(entry.SceneId, entry.SceneToken) {
+        releaseSlot(slot, subtreeSliceCache)
+      }
+    }
   }
 
   internal func InvalidateAll() {
@@ -467,7 +407,7 @@ internal sealed class VulkanNodePaintCache {
     }
   }
 
-  internal func BeginCompile(resetAll bool) uint64 {
+  internal func BeginCompile(resetAll bool, subtreeSliceCache VulkanSubtreeSliceCache? = nil) uint64 {
     currentStamp = currentStamp == uint64.MaxValue ? 1uL : currentStamp + 1uL
     hitCount = 0
     compileCount = 0
@@ -477,6 +417,7 @@ internal sealed class VulkanNodePaintCache {
     activeVisibleSlots = prior
     priorVisibleCount = activeVisibleCount
     activeVisibleCount = 0
+    reclaimRetired(subtreeSliceCache)
     for index in 0 ... retiredDamageCount {
       PushPendingDamage(retiredDamages[index])
     }
@@ -485,7 +426,7 @@ internal sealed class VulkanNodePaintCache {
     return currentStamp
   }
 
-  internal func EndCompile() {
+  internal func EndCompile(subtreeSliceCache VulkanSubtreeSliceCache? = nil) {
     for index in 0 ... priorVisibleCount {
       let slot = priorVisibleSlots[index]
       if slot < 0 || slot >= entryCount || !entries[slot].Allocated { continue }
@@ -501,6 +442,11 @@ internal sealed class VulkanNodePaintCache {
         entries[slot].CompositeDamage = NodeDamageState{}
       }
     }
+    reclaimRetired(subtreeSliceCache)
+    for index in 0 ... retiredDamageCount {
+      PushPendingDamage(retiredDamages[index])
+    }
+    retiredDamageCount = 0
     CompactArenaIfNeeded()
     UpdatePeakBytes()
   }
@@ -824,7 +770,7 @@ internal sealed class VulkanNodePaintCache {
     pendingDamageCount++
   }
 
-  private func AllocateSlot(mountGen uint64, maxOwnerId uint64) int32 {
+  private func AllocateSlot(sceneId int32, sceneToken uint64, mountGen uint64, maxOwnerId uint64) int32 {
     if nextOwnerId >= maxOwnerId { throw OverflowException("Vulkan scene owner id overflow") }
     let ownerId = nextOwnerId
     nextOwnerId++
@@ -839,11 +785,17 @@ internal sealed class VulkanNodePaintCache {
       slot = entryCount
       entryCount++
     }
-    entries[slot] = NodePaintCacheEntry{ Allocated: true, OwnerId: ownerId, MountGeneration: mountGen }
+    entries[slot] = NodePaintCacheEntry{
+      Allocated: true,
+      SceneId: sceneId,
+      SceneToken: sceneToken,
+      OwnerId: ownerId,
+      MountGeneration: mountGen,
+    }
     return slot
   }
 
-  private func ResetSlotForRebind(slot int32, mountGen uint64, maxOwnerId uint64) {
+  private func ResetSlotForRebind(slot int32, sceneId int32, sceneToken uint64, mountGen uint64, maxOwnerId uint64) {
     if nextOwnerId >= maxOwnerId { throw OverflowException("Vulkan scene owner id overflow") }
     let prior = entries[slot]
     ReleaseEntrySlices(prior)
@@ -854,7 +806,13 @@ internal sealed class VulkanNodePaintCache {
         FirstDraw: prior.VisitDamage.FirstDraw,
       })
     }
-    entries[slot] = NodePaintCacheEntry{ Allocated: true, OwnerId: nextOwnerId, MountGeneration: mountGen }
+    entries[slot] = NodePaintCacheEntry{
+      Allocated: true,
+      SceneId: sceneId,
+      SceneToken: sceneToken,
+      OwnerId: nextOwnerId,
+      MountGeneration: mountGen,
+    }
     editorDamageStates?.Remove(slot)
     nextOwnerId++
   }
@@ -898,7 +856,7 @@ internal sealed class VulkanNodePaintCache {
   private func ComputeBytes() int64 ->
     arena.AllocatedBytes
       + int64(entries.Length) * int64(Unsafe.SizeOf[NodePaintCacheEntry]())
-      + int64(freeSlots.Length + activeVisibleSlots.Length + priorVisibleSlots.Length) * int64(Unsafe.SizeOf[int32]())
+      + int64(slotBySceneId.Length + freeSlots.Length + activeVisibleSlots.Length + priorVisibleSlots.Length) * int64(Unsafe.SizeOf[int32]())
       + int64(pendingDamages.Length + retiredDamages.Length) * int64(Unsafe.SizeOf[NodePaintPendingDamage]())
 
   private func UpdatePeakBytes() {

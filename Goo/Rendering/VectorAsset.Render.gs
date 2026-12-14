@@ -2,6 +2,7 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Text
 
 internal open class VectorGradientBase : Gradient, IStyleGradient {
   protected let stops []GradientStop
@@ -99,12 +100,109 @@ internal sealed class NodeVectorState {
   internal var Fit ContentFit
   internal var Playing bool = true
   internal var Player VectorAnimationPlayer?
+  private var textNodes ([]Node?)?
 
   internal func DisposePlayer() {
     if let player = Player {
       Player = nil
       player.Dispose()
     }
+  }
+
+  internal func DisposeTextNodes() {
+    if let nodes = textNodes {
+      textNodes = nil
+      for i in 0 ... nodes.Length {
+        if let tn = nodes[i] {
+          TextLayouts.Dispose(tn)
+          tn.ReleaseSceneIdentity()
+        }
+      }
+    }
+  }
+
+  internal func EnsureTextNode(nodeIndex int32, nodeCount int32, text VectorText, inheritedColor Color) Node {
+    var nodes = textNodes
+    if nodes == nil || nodes.Length != nodeCount {
+      DisposeTextNodes()
+      nodes = [nodeCount]Node?
+      textNodes = nodes
+    }
+    let resolvedColor = if let fill = text.Fill {
+      if !fill.IsCurrentColor { fill.Color }
+      else { inheritedColor.WithAlphaByte(uint8((int32(inheritedColor.A) * int32(fill.Color.A) + 127) / 255)) }
+    } else {
+      Color.Transparent
+    }
+    if let existing = nodes[nodeIndex] {
+      if !existing.Color.ContentEquals(resolvedColor) {
+        existing.Color = resolvedColor
+        existing.BumpScenePaintVersion()
+      }
+      return existing
+    }
+    let created = Node{ Kind: NodeKind.Text }
+    created.SvgTextLayout = true
+    created.SvgAlphabeticBaseline = text.Baseline == VectorTextBaseline.Alphabetic
+    created.TextScaleFactor = 1.0F
+    created.TextWrap = TextWrap.NoWrap
+    created.FontSize = NodeLength{ Unit: LengthUnit.Px, Value: float32(text.FontSize) }
+    created.FontWeight = text.FontWeight
+    created.FontStyle = text.FontStyle
+    created.TextDecoration = text.Decoration
+    created.FontFamily = text.FontFamily ?? ""
+    created.LetterSpacing = NodeLength{ Unit: LengthUnit.Px, Value: float32(text.LetterSpacing) }
+    created.Color = resolvedColor
+    if text.StrokeWidth > 0.0 && text.StrokeColor.A > 0.0F {
+      created.TextStrokeWidth = Length.Px(text.StrokeWidth)
+      created.TextStrokeColor = text.StrokeColor
+    }
+    if let spans = text.Spans {
+      let sb = StringBuilder()
+      let ranges = List[TextStyleRange](spans.Length)
+      for i in 0 ... spans.Length {
+        let s = spans[i]
+        let start = sb.Length
+        sb.Append(s.Content)
+        let len = sb.Length - start
+        if len > 0 {
+          let spanStyle = Style{
+            FontSize: s.FontSize,
+            FontWeight: s.FontWeight,
+            FontStyle: s.FontStyle,
+            TextDecoration: s.Decoration,
+          }
+          if let fam = s.FontFamily { spanStyle.FontFamily = fam }
+          if s.LetterSpacing != 0.0 { spanStyle.LetterSpacing = s.LetterSpacing }
+          if let fill = s.Fill && !fill.IsCurrentColor { spanStyle.Color = fill.Color }
+          else if s.Fill == nil { spanStyle.Color = Color.Transparent }
+          if s.StrokeWidth > 0.0 && s.StrokeColor.A > 0.0F {
+            spanStyle.TextStrokeWidth = s.StrokeWidth
+            spanStyle.TextStrokeColor = s.StrokeColor
+          }
+          ranges.Add(TextStyleRange(TextRange(start, len), spanStyle))
+        }
+      }
+      created.Content = sb.ToString()
+      let _ = PassiveTextPresentations.Apply(created, created.Content, ranges.ToArray())
+    } else {
+      created.Content = text.Content
+    }
+    let measured = TextLayouts.For(created, -1.0F, measuring: true)
+    let dx = switch text.Anchor {
+      case VectorTextAnchor.Middle: -measured.Width * 0.5F
+      case VectorTextAnchor.End: -measured.Width
+      case _: 0.0F
+    }
+    let dy = text.Baseline == VectorTextBaseline.Central ? -measured.Height * 0.5F : 0.0F
+    created.Rect = Rect{
+      X: float32(text.X) + dx,
+      Y: float32(text.Y) + dy,
+      W: measured.Width,
+      H: measured.Height,
+    }
+    nodes[nodeIndex] = created
+    return created
   }
 }
 
@@ -122,10 +220,13 @@ internal class VectorLayouts {
       return created
     }
 
+    internal func Get(n Node) NodeVectorState? -> n.HasVectorState ? n.RareStyle?.Vector : nil
+
     internal func Dispose(n Node) {
       if let rare = n.RareStyle {
         if let state = rare.Vector {
           state.DisposePlayer()
+          state.DisposeTextNodes()
           state.Source = nil
           rare.Vector = nil
           NodeRareStyle.Prune(n)
@@ -138,18 +239,7 @@ internal class VectorLayouts {
   }
 }
 
-internal sealed class VectorAssetRenderHandles {
-  internal let Nodes []ElementHandle?
-  internal let Shapes []ElementHandle?
-
-  internal init(nodeCount int32) {
-    Nodes = [nodeCount]ElementHandle?
-    Shapes = [nodeCount]ElementHandle?
-  }
-}
-
 internal class VectorAsset {
-  private const MaxRenderDepth int32 = 1024
   private let document VectorAssetDocument
   private let animation VectorAssetAnimation?
 
@@ -175,6 +265,7 @@ internal class VectorAsset {
       this.animation = animation
     }
 
+  internal prop Document VectorAssetDocument { get -> document }
   internal prop ViewBoxX float64 { get -> document.ViewBoxX }
   internal prop ViewBoxY float64 { get -> document.ViewBoxY }
   internal prop ViewBoxWidth float64 { get -> document.ViewBoxWidth }
@@ -225,69 +316,7 @@ internal class VectorAsset {
   internal prop PlaybackPaintCount int32 { get -> motion().Paints.Length }
   internal prop PlaybackStrokeCount int32 { get -> motion().Strokes.Length }
 
-  internal func BuildStaticTree(
-    fit ContentFit = ContentFit.Contain,
-    handles VectorAssetRenderHandles? = nil
-  ) Container {
-    let result = Container{
-      Width: Length.Percent(100.0),
-      Height: Length.Percent(100.0),
-      Position: PositionType.Relative,
-      AspectRatio: document.ViewBoxWidth / document.ViewBoxHeight,
-    }
-    result.Children.Add(BuildVectorViewport(fit, handles))
-    return result
-  }
-
-  internal func BuildVectorViewport(
-    fit ContentFit,
-    handles VectorAssetRenderHandles? = nil
-  ) Container {
-    let content = Container{
-      Width: document.ViewBoxWidth,
-      Height: document.ViewBoxHeight,
-      Position: PositionType.Absolute,
-      Left: 0.0,
-      Top: 0.0,
-      TransformOriginX: Length.Percent(0.0),
-      TransformOriginY: Length.Percent(0.0),
-      Transform: ViewBoxTransform(),
-      VectorViewport: VectorViewport{
-        NativeWidth: document.ViewBoxWidth,
-        NativeHeight: document.ViewBoxHeight,
-        Fit: fit,
-      },
-    }
-    if handles == nil && document.Roots.Length == 1 {
-      let rootIndex = document.Roots[0]
-      let rootNode = document.Nodes[rootIndex]
-      if canElideRootGroup(rootNode) {
-        let first = document.FirstChildren[rootIndex]
-        if first >= 0 {
-          for childIndex in first ... first + document.ChildCounts[rootIndex] {
-            content.Children.Add(BuildNode(childIndex, 1, ContentFit.Fill, nil))
-          }
-        }
-        return content
-      }
-    }
-    for index in document.Roots {
-      content.Children.Add(BuildNode(index, 0, ContentFit.Fill, handles))
-    }
-    return content
-  }
-
-  private func canElideRootGroup(node VectorNode) bool ->
-    node.Path.CommandCount == 0 && node.Text == nil && node.ClipPath.CommandCount == 0
-      && node.Opacity == 1.0 && node.LocalColor == nil && isIdentityPanelTransform(node.Transform)
-
-  private func isIdentityPanelTransform(t Transform) bool ->
-    (t.TranslateX.Unit == LengthUnit.Unset || (t.TranslateX.Unit == LengthUnit.Px && t.TranslateX.Value == 0.0F))
-      && (t.TranslateY.Unit == LengthUnit.Unset || (t.TranslateY.Unit == LengthUnit.Px && t.TranslateY.Value == 0.0F))
-      && t.Rotate == 0.0 && t.Scale == 1.0 && t.ScaleX == 1.0 && t.ScaleY == 1.0
-      && t.SkewX == 0.0 && t.SkewY == 0.0
-
-  private func isStrokeVisible(index int32, stroke Stroke?) bool {
+  internal func IsStrokeVisible(index int32, stroke Stroke?) bool {
     guard let active = stroke else { return false }
     if active.Width > 0.0 { return true }
     guard let current = animation else { return false }
@@ -300,214 +329,6 @@ internal class VectorAsset {
       if current.Keyframes[frame].A > 0.0F { return true }
     }
     return false
-  }
-
-  private func BuildNode(
-    index int32,
-    depth int32,
-    fit ContentFit,
-    handles VectorAssetRenderHandles?
-  ) Blob {
-    if depth >= MaxRenderDepth {
-      throw InvalidOperationException("Vector asset render depth exceeded")
-    }
-    let node = document.Nodes[index]
-    let childCount = document.ChildCounts[index]
-    let hasGeometry = node.Path.CommandCount != 0
-    let strokeVisible = hasGeometry && isStrokeVisible(index, node.Stroke)
-    let hasFill = hasGeometry && node.Fill != nil
-    let hasShape = hasFill || strokeVisible
-    let hasClip = node.ClipPath.CommandCount != 0
-    let nodeKey = node.Key ?? "node-" + index.ToString()
-
-    if childCount == 0 && node.Text == nil && hasShape {
-      let handle = allocateHandle(handles, index, true)
-      let shape = Shape{
-        Key: nodeKey,
-        Handle: handle,
-        Path: node.Path,
-        Fit: fit,
-        FillRule: node.FillRule,
-        Fill: hasFill ? node.Fill : nil,
-        Stroke: strokeVisible ? node.Stroke : nil,
-        Width: Length.Percent(100.0),
-        Height: Length.Percent(100.0),
-        Position: PositionType.Absolute,
-        Left: 0.0,
-        Top: 0.0,
-        TransformOriginX: Length.Percent(0.0),
-        TransformOriginY: Length.Percent(0.0),
-        Transform: node.Transform,
-        Opacity: node.Opacity,
-        StrokeInset: false,
-      }
-      if hasClip {
-        shape.ClipPath = node.ClipPath
-        shape.ClipPathFit = fit
-        shape.ClipPathFillRule = node.ClipPathFillRule
-      }
-      if let localColor = node.LocalColor { shape.Color = localColor }
-      return shape
-    }
-
-    if childCount == 0 && !hasShape {
-      if let text = node.Text {
-        let needsWrapper = !isIdentityPanelTransform(node.Transform) || hasClip
-        let textBlob = BuildTextBlob(text, node.LocalColor)
-        if !needsWrapper {
-          textBlob.Key = nodeKey
-          textBlob.Handle = allocateHandle(handles, index, false)
-          if node.Opacity != 1.0 { textBlob.Opacity = node.Opacity }
-          return textBlob
-        }
-        let wrapper = Container{
-          Key: nodeKey,
-          Handle: allocateHandle(handles, index, false),
-          Width: Length.Percent(100.0),
-          Height: Length.Percent(100.0),
-          Position: PositionType.Absolute,
-          Left: 0.0,
-          Top: 0.0,
-          TransformOriginX: Length.Percent(0.0),
-          TransformOriginY: Length.Percent(0.0),
-          Transform: node.Transform,
-          Opacity: node.Opacity,
-          textBlob,
-        }
-        if hasClip {
-          wrapper.ClipPath = node.ClipPath
-          wrapper.ClipPathFit = fit
-          wrapper.ClipPathFillRule = node.ClipPathFillRule
-        }
-        if let localColor = node.LocalColor { wrapper.Color = localColor }
-        return wrapper
-      }
-    }
-
-    let result = Container{
-      Key: nodeKey,
-      Handle: allocateHandle(handles, index, false),
-      Width: Length.Percent(100.0),
-      Height: Length.Percent(100.0),
-      Position: PositionType.Absolute,
-      Left: 0.0,
-      Top: 0.0,
-      TransformOriginX: Length.Percent(0.0),
-      TransformOriginY: Length.Percent(0.0),
-      Transform: node.Transform,
-      Opacity: node.Opacity,
-    }
-    if hasClip {
-      result.ClipPath = node.ClipPath
-      result.ClipPathFit = fit
-      result.ClipPathFillRule = node.ClipPathFillRule
-    }
-    if let localColor = node.LocalColor { result.Color = localColor }
-    if hasShape {
-      let shapeHandle = if let targetHandles = handles {
-        let created = ElementHandle()
-        targetHandles.Shapes[index] = created
-        created
-      } else { nil }
-      result.Children.Add(Shape{
-        Key: "shape-" + index.ToString(),
-        Handle: shapeHandle,
-        Path: node.Path,
-        Fit: fit,
-        FillRule: node.FillRule,
-        Fill: hasFill ? node.Fill : nil,
-        Stroke: strokeVisible ? node.Stroke : nil,
-        Width: Length.Percent(100.0),
-        Height: Length.Percent(100.0),
-        Position: PositionType.Absolute,
-        Left: 0.0,
-        Top: 0.0,
-        StrokeInset: false,
-      })
-    }
-    if let text = node.Text {
-      result.Children.Add(BuildTextBlob(text, nil))
-    }
-    let firstChild = document.FirstChildren[index]
-    if firstChild >= 0 {
-      for childIndex in firstChild ... firstChild + childCount {
-        result.Children.Add(BuildNode(childIndex, depth + 1, fit, handles))
-      }
-    }
-    return result
-  }
-
-  private func allocateHandle(handles VectorAssetRenderHandles?, index int32, alsoShape bool) ElementHandle? {
-    guard let target = handles else { return nil }
-    let created = ElementHandle()
-    target.Nodes[index] = created
-    if alsoShape { target.Shapes[index] = created }
-    return created
-  }
-
-  private func BuildTextBlob(text VectorText, localColor Color?) Text {
-    let blob = if let spans = text.Spans {
-      let built = [spans.Length]TextSpan
-      for i in 0 ... spans.Length {
-        let s = spans[i]
-        let spanStyle = Style{
-          FontSize: s.FontSize,
-          FontWeight: s.FontWeight,
-          FontStyle: s.FontStyle,
-          TextDecoration: s.Decoration,
-        }
-        if let fam = s.FontFamily { spanStyle.FontFamily = fam }
-        if s.LetterSpacing != 0.0 { spanStyle.LetterSpacing = s.LetterSpacing }
-        if let fill = s.Fill && !fill.IsCurrentColor { spanStyle.Color = fill.Color }
-        else if s.Fill == nil { spanStyle.Color = Color.Transparent }
-        if s.StrokeWidth > 0.0 && s.StrokeColor.A > 0.0F {
-          spanStyle.TextStrokeWidth = s.StrokeWidth
-          spanStyle.TextStrokeColor = s.StrokeColor
-        }
-        built[i] = TextSpan(s.Content, spanStyle)
-      }
-      Text(built)
-    } else {
-      Text(text.Content)
-    }
-    blob.SvgTextMode = text.Baseline == VectorTextBaseline.Alphabetic ? uint8(2) : uint8(1)
-    blob.Position = PositionType.Absolute
-    blob.Left = text.X
-    blob.Top = text.Y
-    blob.TextWrap = TextWrap.NoWrap
-    blob.FontSize = text.FontSize
-    blob.FontWeight = text.FontWeight
-    blob.FontStyle = text.FontStyle
-    blob.TextDecoration = text.Decoration
-    if let fam = text.FontFamily { blob.FontFamily = fam }
-    if text.LetterSpacing != 0.0 { blob.LetterSpacing = text.LetterSpacing }
-    if let fill = text.Fill {
-      if !fill.IsCurrentColor { blob.Color = fill.Color }
-      else if let explicit = localColor { blob.Color = explicit.WithAlphaByte(uint8((int32(explicit.A) * int32(fill.Color.A) + 127) / 255)) }
-    } else {
-      blob.Color = Color.Transparent
-    }
-    if text.StrokeWidth > 0.0 && text.StrokeColor.A > 0.0F {
-      blob.TextStrokeWidth = text.StrokeWidth
-      blob.TextStrokeColor = text.StrokeColor
-    }
-    let tx = switch text.Anchor {
-      case VectorTextAnchor.Middle: Length.Percent(-50.0)
-      case VectorTextAnchor.End: Length.Percent(-100.0)
-      default: Length{}
-    }
-    let ty = text.Baseline == VectorTextBaseline.Central ? Length.Percent(-50.0) : Length{}
-    if tx.Unit != LengthUnit.Unset || ty.Unit != LengthUnit.Unset {
-      blob.TransformOriginX = Length.Percent(0.0)
-      blob.TransformOriginY = Length.Percent(0.0)
-      blob.Transform = Transform{ TranslateX: tx, TranslateY: ty }
-    }
-    return blob
-  }
-
-  private func ViewBoxTransform() Transform -> Transform {
-    TranslateX: -document.ViewBoxX,
-    TranslateY: -document.ViewBoxY,
   }
 
   private func motion() VectorAssetAnimation {

@@ -369,12 +369,12 @@ internal partial class VulkanSceneCompiler {
     let ownWorldTransformKey = hasVisualTransform
       ? TransformKey(ownWorldTransform) : context.ParentWorldTransformKey
 
-    let slot = paintCache.ResolveSlot(node, BackdropBlurMaskBit, ConsumeNodeState)
+    let slot = paintCache.ResolveSlot(node, BackdropBlurMaskBit, subtreeSliceCache)
     paintCache.SetLayerReasons(slot, VulkanLayerPromotionReasons.None)
     let ownerId = paintCache.EntryOwnerId(slot)
     let dirtyBefore = node.SceneContentDirty
     if node.Kind == NodeKind.Image || node.HasBackgroundImageState || node.Kind == NodeKind.Shape
-      || scrolls || hasActiveScrollbars || node.Kind == NodeKind.Editor {
+      || node.HasVectorState || scrolls || hasActiveScrollbars || node.Kind == NodeKind.Editor {
       nonCacheableSubtreeNodeCount++
     }
 
@@ -416,7 +416,7 @@ internal partial class VulkanSceneCompiler {
     let hasLocalOpacityChildren = localOpacity < 1.0F && Portals.SourceChildCount(node) != 0
     let isolatesOpacity = (hasLocalOpacityChildren
       && OpacityRequiresIsolation(node, bounds, hasActiveScrollbars))
-      || (localOpacity < 1.0F && node.Kind == NodeKind.Shape && OwnOutsetPaintLayerCount(node) > 1)
+      || (localOpacity < 1.0F && (node.Kind == NodeKind.Shape || node.HasVectorState) && OwnOutsetPaintLayerCount(node) > 1)
     let isolatesBlend = blendModeSupported && BlendModeSupported(node.BlendMode)
       && node.BlendMode != BlendMode.Normal
     let combinesEffectAndBlend = shaderEffect != nil && isolatesBlend
@@ -447,7 +447,7 @@ internal partial class VulkanSceneCompiler {
     if node.ScrollX != 0.0F || node.ScrollY != 0.0F { scrollNodeCount = scrollNodeCount + 1 }
 
     if (node.Kind == NodeKind.Container || node.Kind == NodeKind.Button)
-      && !hasActiveScrollbars && !isolates
+      && !node.HasVectorState && !hasActiveScrollbars && !isolates
       && node.BackgroundColor.A == uint8(0) && !HasBorderWidth(node, bounds)
       && node.BackgroundGradient == nil && !node.HasBackgroundImageState
       && !node.HasOutlineState && boxShadowCount(node.BoxShadows) == 0
@@ -506,7 +506,7 @@ internal partial class VulkanSceneCompiler {
       || (roundedHasBacking && RoundedCornerOverlapRequiresLayer(node, bounds, hasBorderWidth,
         scrolls, hasActiveScrollbars, ownWorldTransform, context.ActiveClipBounds)))
     let canSelfCache = !isolates && !roundedNeedsLayer && !scrolls && !hasActiveScrollbars
-      && node.Kind != NodeKind.Editor && shaderEffect == nil && node.BackdropBlur <= 0.0F
+      && !node.HasVectorState && node.Kind != NodeKind.Editor && shaderEffect == nil && node.BackdropBlur <= 0.0F
       && IsNodeImageSettled(node)
 
     if canSelfCache && !dirtyBefore {
@@ -735,8 +735,9 @@ internal partial class VulkanSceneCompiler {
       }
     }
     var textComplete bool
-    PaintNode(node, bounds, contentOpacity, transform.Index, axisAligned, childClipDepth,
-      shapePaintClip, nodeContentClipChainId, overflowPathClipChainId, shapeGeometry, out textComplete)
+    PaintNode(node, ownerId, bounds, contentOpacity, transform.Index, axisAligned, childClipDepth,
+      shapePaintClip, nodeContentClipChainId, overflowPathClipChainId, context.ActiveClipBounds,
+      shapeGeometry, out textComplete)
     if node.Kind == NodeKind.Text || node.Kind == NodeKind.Entry {
       if textComplete { IncrementRetainedTextCounter(ref retainedTextRebuildCount) }
       else { IncrementRetainedTextCounter(ref retainedTextFallbackCount) }

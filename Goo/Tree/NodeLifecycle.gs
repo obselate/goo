@@ -12,30 +12,42 @@ internal class NodeLifecycle {
     }
 
     internal func ResetForReuse(n Node) {
-      if n.InputCallbacksState != nil { InputCallbacks.Remove(n) }
-      if n.RareStyle != nil {
-        if n.HasDirectImageSourceState { ImageLayouts.Dispose(n) }
-        if n.HasGpuSurfaceState { GpuSurfaceLayouts.Dispose(n) }
-        if n.HasVectorState { VectorLayouts.Dispose(n) }
-        if n.HasBackgroundImageState { BackgroundImageLayouts.Dispose(n) }
-        if n.RareStyle?.ShaderEffect != nil { ShaderEffectStyles.Dispose(n) }
-        if n.HasTransformState { Transforming.Remove(n) }
-        n.RareStyle = nil
+      cleanupSharedResources(n, resetReuse: true)
+      n.ResetForReuse()
+      for i in 0 ... n.Children.Count {
+        ResetForReuse(n.Children[i])
       }
-      if n.ScrollActivityState != nil { ScrollActivityStates.Remove(n) }
-      if n.HasCustomLayout { CustomLayouts.Remove(n) }
+    }
+
+    private func cleanupSharedResources(n Node, resetReuse bool) {
+      n.ReleaseSceneIdentity()
       if n.HasRelativeLengths { LengthDeclarations.Remove(n) }
       if n.HasLayoutTraits { LayoutTraits.Remove(n) }
-      Stacking.Remove(n)
-      if n.HasPortalState { Portals.Remove(n) }
-      if n.ContainerFocusScopeState != nil { ContainerFocusScopes.Remove(n) }
+      if n.HasCustomLayout { CustomLayouts.Remove(n) }
+      if n.ScrollActivityState != nil { ScrollActivityStates.Remove(n) }
+      if n.InputCallbacksState != nil {
+        InputCallbacks.SetFocusTarget(n, nil)
+        if resetReuse { InputCallbacks.Remove(n) }
+      }
+      if n.HasGpuSurfaceState {
+        GpuSurfaceLayouts.Dispose(n)
+      } else if n.HasDirectImageSourceState || n.Kind == NodeKind.Image {
+        ImageLayouts.Dispose(n)
+      }
+      if n.HasVectorState { VectorLayouts.Dispose(n) }
+      if n.HasBackgroundImageState { BackgroundImageLayouts.Dispose(n) }
+      if n.RareStyle?.ShaderEffect != nil { ShaderEffectStyles.Dispose(n) }
+      if n.HasTransformState { Transforming.Remove(n) }
       if let painter = n.ShapePainter {
         painter.Dispose()
         n.ShapePainter = nil
       }
-      n.ResetForReuse()
-      for i in 0 ... n.Children.Count {
-        ResetForReuse(n.Children[i])
+      Stacking.Remove(n)
+      if n.HasPortalState { Portals.Remove(n) }
+      n.IsPortal = false
+      if n.ContainerFocusScopeState != nil { ContainerFocusScopes.Remove(n) }
+      if resetReuse && n.RareStyle != nil {
+        n.RareStyle = nil
       }
     }
 
@@ -57,21 +69,14 @@ internal class NodeLifecycle {
       n.Retired = true
       n.RetainedBlob = nil
       n.HasDynamicDescendant = false
-      if n.HasRelativeLengths { LengthDeclarations.Remove(n) }
-      if n.HasLayoutTraits { LayoutTraits.Remove(n) }
-      if n.HasCustomLayout { CustomLayouts.Remove(n) }
       n.PaintBindingResolver?.ForgetPaintBindings(n)
       n.Context = nil
       if n.HasElementHandle { ElementHandles.Detach(n) }
-      if n.InputCallbacksState != nil { InputCallbacks.SetFocusTarget(n, nil) }
       if n.HasAccessibilityDeclaration || n.AccessibilityAttachmentSource != nil {
         AccessibilityMetadata.Remove(n)
       }
       if n.HasAccessibilityNodeState {
         AccessibilityNodeStates.Remove(n)
-      }
-      if n.ScrollActivityState != nil {
-        ScrollActivityStates.Remove(n)
       }
       if n.SolverMode == LayoutSolverMode.Virtual {
         try {
@@ -88,25 +93,8 @@ internal class NodeLifecycle {
         n.EditorBinding = nil
         editor.Dispose()
       }
-      if n.HasGpuSurfaceState {
-        GpuSurfaceLayouts.Dispose(n)
-      } else if n.Kind == NodeKind.Image {
-        ImageLayouts.Dispose(n)
-      }
-      if n.HasVectorState { VectorLayouts.Dispose(n) }
-      if let painter = n.ShapePainter {
-        painter.Dispose()
-        n.ShapePainter = nil
-      }
-      if n.HasBackgroundImageState { BackgroundImageLayouts.Dispose(n) }
-      if n.RareStyle?.ShaderEffect != nil { ShaderEffectStyles.Dispose(n) }
       if n.RetainedLayoutTransition != nil { LayoutTransitions.Dispose(n) }
-      if n.HasVulkanSceneState {
-        VulkanSceneCompiler.RetireNode(n)
-        n.HasVulkanSceneState = false
-      }
-      if n.HasPortalState { Portals.Remove(n) }
-      if n.ContainerFocusScopeState != nil { ContainerFocusScopes.Remove(n) }
+      cleanupSharedResources(n, resetReuse: false)
       for i in 0 ... n.Children.Count {
         if let error = disposeTree(n.Children[i]) {
           if firstError == nil {

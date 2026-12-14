@@ -48,6 +48,8 @@ internal partial class VulkanSceneCompiler {
     }
     if node.Kind == NodeKind.Text && (node.HasTextShadowState || node.HasTextStrokeState) {
       layers++
+    } else if node.HasVectorState {
+      layers += CountNodeVectorDraws(node)
     } else if node.Kind == NodeKind.Shape {
       if node.ShapePainterDraw != nil {
         layers += 2

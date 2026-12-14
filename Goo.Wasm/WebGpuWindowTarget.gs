@@ -70,7 +70,7 @@ private struct BrowserLayerState {
   internal var ParentTargetSlot uint32
   internal var ParentOriginX float32
   internal var ParentOriginY float32
-  internal var ParentExtent VkExtent2D
+  internal var ParentExtent SceneExtent2D
   internal var ParentPassConstIndex uint32
   internal var ParentClipDepth int32
   internal var ClipSnapshotOffset int32
@@ -180,7 +180,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
   private var activeRectClipStack []int32 = [ClipStackWidth]int32
   private var clipDepth int32 = 1
   private var currentDrawClipChainId int32
-  private var activeExtent VkExtent2D
+  private var activeExtent SceneExtent2D
   private var frameScaleX float32 = 1.0F
   private var frameScaleY float32 = 1.0F
 
@@ -324,7 +324,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     currentTargetSlot = RootTargetSlot
     currentOriginX = 0.0F
     currentOriginY = 0.0F
-    activeExtent = VkExtent2D{ width: uint32(width), height: uint32(height) }
+    activeExtent = SceneExtent2D{ Width: uint32(width), Height: uint32(height) }
     activeRectClipStack[0] = -1
     clipDepth = 1
     currentDrawClipChainId = 0
@@ -716,21 +716,9 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     color uint32, opacity float32,
     contentTransform PrimitiveTransform, transformSlot uint32
   ) {
-    var push = VulkanPrimitiveGpuRecord{}
-    FillContentTransform(ref push, bounds, contentTransform, transformSlot)
-    let expand = radiusTopLeft > 0.0F || radiusTopRight > 0.0F
-      || radiusBottomRight > 0.0F || radiusBottomLeft > 0.0F
-      || contentTransform.B != 0.0F || contentTransform.C != 0.0F
-    push.transform1_w = PackBatchedUiHeader(VulkanShaderAbi.GooUiKindSolid, expand)
-    push.radii_x = radiusTopLeft
-    push.radii_y = radiusTopRight
-    push.radii_z = radiusBottomRight
-    push.radii_w = radiusBottomLeft
-    push.params_x = SnapBorderWidth(opaqueBorderWidth)
-    push.params_y = SnapBorderWidth(opaqueBorderHeight)
-    let packed = PackColor(color, opacity)
-    push.packedColors_x = packed.Rgb
-    push.packedColors_w = packed.Alpha
+    var push = SceneGpuPacking.PackSolid(bounds, radiusTopLeft, radiusTopRight,
+      radiusBottomRight, radiusBottomLeft, opaqueBorderWidth, opaqueBorderHeight,
+      color, opacity, contentTransform, transformSlot)
     EmitBatchedRecord(SelectBatchedUiPipeline(), ref push, 0u)
   }
 
@@ -739,37 +727,16 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     if bounds.IsEmpty { return }
     let contentTransform = ResolveContentTransform(frame, value.TransformIndex)
     let transformSlot = ResolveTransformSlot(frame, value.TransformIndex)
-    let topWidth = Math.Clamp(SnapBorderWidth(value.TopWidth), 0.0F, bounds.Height)
-    let bottomWidth = Math.Clamp(SnapBorderWidth(value.BottomWidth), 0.0F, MathF.Max(bounds.Height - topWidth, 0.0F))
-    let rightWidth = Math.Clamp(SnapBorderWidth(value.RightWidth), 0.0F, bounds.Width)
-    let leftWidth = Math.Clamp(SnapBorderWidth(value.LeftWidth), 0.0F, MathF.Max(bounds.Width - rightWidth, 0.0F))
+    let topWidth = Math.Clamp(SceneGpuPacking.SnapBorderWidth(value.TopWidth), 0.0F, bounds.Height)
+    let bottomWidth = Math.Clamp(SceneGpuPacking.SnapBorderWidth(value.BottomWidth), 0.0F, MathF.Max(bounds.Height - topWidth, 0.0F))
+    let rightWidth = Math.Clamp(SceneGpuPacking.SnapBorderWidth(value.RightWidth), 0.0F, bounds.Width)
+    let leftWidth = Math.Clamp(SceneGpuPacking.SnapBorderWidth(value.LeftWidth), 0.0F, MathF.Max(bounds.Width - rightWidth, 0.0F))
     let rounded = value.RadiusTopLeft > 0.0F || value.RadiusTopRight > 0.0F
       || value.RadiusBottomRight > 0.0F || value.RadiusBottomLeft > 0.0F
     let rotated = contentTransform.B != 0.0F || contentTransform.C != 0.0F
     if value.Style != uint32(int32(BorderStyle.Solid)) || rounded {
-      var push = VulkanPrimitiveGpuRecord{}
-      FillContentTransform(ref push, bounds, contentTransform, transformSlot)
-      push.transform1_w = PackBatchedUiHeader(VulkanShaderAbi.GooUiKindBorder, rounded || rotated)
-      push.radii_x = topWidth
-      push.radii_y = rightWidth
-      push.radii_z = bottomWidth
-      push.radii_w = leftWidth
-      push.stopPositions_x = value.RadiusTopLeft
-      push.stopPositions_y = value.RadiusTopRight
-      push.stopPositions_z = value.RadiusBottomRight
-      push.stopPositions_w = value.RadiusBottomLeft
-      let top = PackColor(value.TopColor, 1.0F)
-      let right = PackColor(value.RightColor, 1.0F)
-      let bottom = PackColor(value.BottomColor, 1.0F)
-      let left = PackColor(value.LeftColor, 1.0F)
-      push.packedColors_x = top.Rgb
-      push.packedColors_y = right.Rgb
-      push.packedColors_z = bottom.Rgb
-      push.packedColors_w = PackAlphaTriplet(top.Alpha, right.Alpha, bottom.Alpha)
-      push.packedColorsExtra_x = left.Rgb
-      push.packedColorsExtra_y = left.Alpha
-      push.packedColorsExtra_z = value.ClipOwnsOuterCoverage ? 1u : 0u
-      push.packedColorsExtra_w = value.Style
+      var push = SceneGpuPacking.PackBorder(value, topWidth, rightWidth, bottomWidth, leftWidth,
+        contentTransform, transformSlot, rounded, rotated)
       if value.Style == uint32(int32(BorderStyle.Solid)) {
         let pipeline = SelectBatchedUiPipeline()
         if !rotated {
@@ -859,20 +826,8 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     if bounds.IsEmpty { return }
     let contentTransform = ResolveContentTransform(frame, transformIndex)
     let transformSlot = ResolveTransformSlot(frame, transformIndex)
-    var push = VulkanPrimitiveGpuRecord{}
-    FillContentTransform(ref push, bounds, contentTransform, transformSlot)
-    let expand = rTL > 0.0F || rTR > 0.0F || rBR > 0.0F || rBL > 0.0F
-      || contentTransform.B != 0.0F || contentTransform.C != 0.0F
-    push.transform1_w = PackBatchedUiHeader(kind, expand)
-    push.radii_x = rTL
-    push.radii_y = rTR
-    push.radii_z = rBR
-    push.radii_w = rBL
-    push.params_x = p0
-    push.params_y = p1
-    push.params_z = p2
-    push.params_w = p3
-    FillGradientStops(ref push, frame, stopStart, stopCount, opacity)
+    var push = SceneGpuPacking.PackGradient(bounds, rTL, rTR, rBR, rBL, p0, p1, p2, p3,
+      frame, stopStart, stopCount, opacity, contentTransform, transformSlot, kind)
     push.transform0_w = BitConverter.UInt32BitsToSingle(ActiveScissorChainId(true))
     let primarySlot = uint32(primitiveCount)
     if stopCount > 4 {
@@ -884,7 +839,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
       while offset < stopCount {
         let groupCount = Math.Min(4, stopCount - offset)
         var group = VulkanPrimitiveGpuRecord{}
-        FillGradientStops(ref group, frame, stopStart + offset, groupCount, opacity)
+        SceneGpuPacking.FillGradientStops(ref group, frame, stopStart + offset, groupCount, opacity)
         AppendPrimitiveRecord(ref group)
         offset += groupCount
       }
@@ -893,67 +848,16 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     AppendDraw(SelectBatchedUiPipeline(), orderIndex, 1u, PackBatchedAux(0u))
   }
 
-  private func FillGradientStops(ref push VulkanPrimitiveGpuRecord, frame SceneFrame, start int32, count int32, opacity float32) {
-    let first = frame.GradientStops[start]
-    let second = frame.GradientStops[start + Math.Min(1, count - 1)]
-    let third = count >= 3 ? frame.GradientStops[start + 2] : second
-    let fourth = count >= 4 ? frame.GradientStops[start + 3] : second
-    push.stopPositions_x = first.Offset
-    push.stopPositions_y = second.Offset
-    push.stopPositions_z = third.Offset
-    push.stopPositions_w = fourth.Offset
-    let packedFirst = PackColor(first.Color, opacity)
-    let packedSecond = PackColor(second.Color, opacity)
-    let packedThird = PackColor(third.Color, opacity)
-    let packedFourth = PackColor(fourth.Color, opacity)
-    push.packedColors_x = packedFirst.Rgb
-    push.packedColors_y = packedSecond.Rgb
-    push.packedColors_z = packedThird.Rgb
-    push.packedColors_w = PackAlphaTriplet(packedFirst.Alpha, packedSecond.Alpha, packedThird.Alpha)
-    push.packedColorsExtra_x = packedFourth.Rgb
-    push.packedColorsExtra_y = packedFourth.Alpha
-    push.packedColorsExtra_z = uint32(count)
-    push.packedColorsExtra_w = 0u
-  }
-
   private func EmitShadow(value ShadowRecord, frame SceneFrame) {
-    if value.Bounds.IsEmpty { return }
     let contentTransform = ResolveContentTransform(frame, value.TransformIndex)
     let transformSlot = ResolveTransformSlot(frame, value.TransformIndex)
-    let sourceWidth = value.Bounds.Width + value.Spread + value.Spread
-    let sourceHeight = value.Bounds.Height + value.Spread + value.Spread
-    if !value.Inset && (sourceWidth <= 0.0F || sourceHeight <= 0.0F) { return }
-    let spread = value.Spread
-    let blurExtent = value.Blur > 0.0F ? value.Blur * 2.0F + 2.0F : 0.0F
-    let offsetExtent = MathF.Max(MathF.Abs(value.OffsetX), MathF.Abs(value.OffsetY))
-    let expansion = value.Inset ? MathF.Max(blurExtent, offsetExtent) : blurExtent + MathF.Max(spread, 0.0F)
-    let shadowBounds = ConservativeBounds{
-      X: value.Bounds.X + value.OffsetX - expansion,
-      Y: value.Bounds.Y + value.OffsetY - expansion,
-      Width: value.Bounds.Width + expansion + expansion,
-      Height: value.Bounds.Height + expansion + expansion,
-    }
-    if shadowBounds.IsEmpty { return }
-    var push = VulkanPrimitiveGpuRecord{}
-    FillContentTransform(ref push, shadowBounds, contentTransform, transformSlot)
-    push.transform1_w = PackBatchedUiHeader(VulkanShaderAbi.GooUiKindShadow, false)
-    push.radii_x = value.RadiusTopLeft
-    push.radii_y = value.RadiusTopRight
-    push.radii_z = value.RadiusBottomRight
-    push.radii_w = value.RadiusBottomLeft
-    push.params_x = spread
-    push.params_y = value.Blur
-    push.params_z = value.OffsetX
-    push.params_w = value.OffsetY
-    let packed = PackColor(value.Color, 1.0F)
-    push.packedColors_x = packed.Rgb
-    push.packedColors_w = packed.Alpha
-    push.packedColorsExtra_x = value.Inset ? 1u : 0u
+    if !SceneGpuPacking.TryPackShadowBase(value, contentTransform, transformSlot, out var push) { return }
     if value.MaskIndex >= 0 {
       let mask = frame.ClipMasks[value.MaskIndex]
       if mask.Stroke.Width > 0.0F && !mask.IsAnalytic {
-        let (inflateX, inflateY) = StrokeSampleInflation(
-          ResolveTransform(frame, mask.TransformIndex), mask.ScaleX, mask.ScaleY, mask.Stroke, true
+        let (inflateX, inflateY) = SceneGpuPacking.StrokeSampleInflation(
+          ResolveTransform(frame, mask.TransformIndex), mask.ScaleX, mask.ScaleY, mask.Stroke, true,
+          frameScaleX, frameScaleY
         )
         push.stopPositions_z = inflateX
         push.stopPositions_w = inflateY
@@ -978,66 +882,9 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     }
     let contentTransform = ResolveContentTransform(frame, value.TransformIndex)
     let transformSlot = ResolveTransformSlot(frame, value.TransformIndex)
-    let m00 = contentTransform.A * value.ScaleX
-    let m01 = contentTransform.C * value.ScaleY
-    let m10 = contentTransform.B * value.ScaleX
-    let m11 = contentTransform.D * value.ScaleY
-    let (inflationX, inflationY) = StrokeSampleInflation(contentTransform, value.ScaleX, value.ScaleY, value.Stroke, stroke)
-    let rgba = int32(value.FillColor)
-    let red = (rgba >> 24) & 255
-    let green = (rgba >> 16) & 255
-    let blue = (rgba >> 8) & 255
-    let alpha = float32(rgba & 255) / 255.0F
-    let effectiveAlpha = Math.Clamp(alpha * value.Opacity, 0.0F, 1.0F)
-    var record = VulkanPrimitiveGpuRecord{
-      rect_x: encoding.MinimumX,
-      rect_y: encoding.MinimumY,
-      rect_z: encoding.MaximumX,
-      rect_w: encoding.MaximumY,
-      transform0_x: m00,
-      transform0_y: m01,
-      transform0_z: contentTransform.A * value.TranslateX + contentTransform.C * value.TranslateY + contentTransform.TX,
-      transform1_x: m10,
-      transform1_y: m11,
-      transform1_z: contentTransform.B * value.TranslateX + contentTransform.D * value.TranslateY + contentTransform.TY,
-      radii_x: MathF.Max(MathF.Sqrt(m00 * m00 + m10 * m10), PathMinPixelsPerUnit),
-      radii_y: MathF.Max(MathF.Sqrt(m01 * m01 + m11 * m11), PathMinPixelsPerUnit),
-      radii_z: inflationX,
-      radii_w: inflationY,
-      params_x: float32(red) / 255.0F * effectiveAlpha,
-      params_y: float32(green) / 255.0F * effectiveAlpha,
-      params_z: float32(blue) / 255.0F * effectiveAlpha,
-      params_w: effectiveAlpha,
-      packedColors_x: value.AtlasWordOffset,
-      packedColors_y: value.FillRule == 1u ? 1u : 0u,
-      packedColors_z: stroke ? strokeEncoder.StyleOffset(index, false) : 0u,
-      packedColors_w: transformSlot,
-    }
+    var record = SceneGpuPacking.PackPathBand(value, encoding, contentTransform, transformSlot,
+      stroke, stroke ? strokeEncoder.StyleOffset(index, false) : 0u, frameScaleX, frameScaleY)
     EmitBatchedRecord(stroke ? PipelinePathStroke : PipelinePathBand, ref record, 0u)
-  }
-
-  private func StrokeSampleInflation(
-    transform PrimitiveTransform, scaleX float32, scaleY float32,
-    stroke PathStrokeStyle, includeStroke bool
-  ) (float32, float32) {
-    let matrix00 = transform.A * scaleX
-    let matrix01 = transform.C * scaleY
-    let matrix10 = transform.B * scaleX
-    let matrix11 = transform.D * scaleY
-    let determinant = matrix00 * matrix11 - matrix01 * matrix10
-    if MathF.Abs(determinant) <= 0.0000001F { return (0.0F, 0.0F) }
-    let inverseDeterminant = 1.0F / MathF.Abs(determinant)
-    var inflationX = (MathF.Abs(matrix11) + MathF.Abs(matrix01)) * inverseDeterminant
-    var inflationY = (MathF.Abs(matrix10) + MathF.Abs(matrix00)) * inverseDeterminant
-    if includeStroke {
-      let half = stroke.Width * 0.5F
-      let miterExtent = if stroke.Join == StrokeJoin.Miter && stroke.MiterLimit > 1.0F { half * stroke.MiterLimit } else { half }
-      let extent = MathF.Max(miterExtent, stroke.Cap == StrokeCap.Square ? stroke.Width * 0.70710678F : 0.0F)
-      let padding = extent * MathF.Max(frameScaleX, frameScaleY) + 1.0F
-      inflationX *= padding
-      inflationY *= padding
-    }
-    return (inflationX, inflationY)
   }
 
   private func EmitImage(value CachedImageRefRecord, frame SceneFrame) {
@@ -1110,16 +957,16 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
       uint32(BitConverter.SingleToInt32Bits(scrollPixelX)),
       uint32(BitConverter.SingleToInt32Bits(scrollPixelY)),
       rectScissor,
-      int32(activeExtent.width),
-      int32(activeExtent.height)
+      int32(activeExtent.Width),
+      int32(activeExtent.Height)
     )
     if textParamMap.TryGetValue(key, out var existing) { return existing }
     let index = uint32(textParamCount)
     EnsureTextParamCapacity(textParamCount + 1)
     let dst = *HbGpuTextFrameConstants(textParams + textParamCount * UniformStride)
     dst[0] = HbGpuTextFrameConstants{
-      viewport_x: float32(activeExtent.width),
-      viewport_y: float32(activeExtent.height),
+      viewport_x: float32(activeExtent.Width),
+      viewport_y: float32(activeExtent.Height),
       viewport_z: scaleX,
       viewport_w: scaleY,
       origin_x: currentOriginX,
@@ -1204,8 +1051,8 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
       copyHeight += copySourceY
       copySourceY = 0
     }
-    copyWidth = Math.Max(0, Math.Min(copyWidth, int32(activeExtent.width) - copySourceX))
-    copyHeight = Math.Max(0, Math.Min(copyHeight, int32(activeExtent.height) - copySourceY))
+    copyWidth = Math.Max(0, Math.Min(copyWidth, int32(activeExtent.Width) - copySourceX))
+    copyHeight = Math.Max(0, Math.Min(copyHeight, int32(activeExtent.Height) - copySourceY))
     let clearFirst = (copyDestX != 0 || copyDestY != 0
       || copyWidth != int32(record.ExtentWidth) || copyHeight != int32(record.ExtentHeight)) ? 1 : 0
     let metaIndex = AppendPassMeta(copySourceX, copySourceY, copyDestX, copyDestY, copyWidth, copyHeight, clearFirst, 0)
@@ -1284,7 +1131,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     currentTargetSlot = uint32(targetSlot)
     currentOriginX = record.OriginX
     currentOriginY = record.OriginY
-    activeExtent = VkExtent2D{ width: record.ExtentWidth, height: record.ExtentHeight }
+    activeExtent = SceneExtent2D{ Width: record.ExtentWidth, Height: record.ExtentHeight }
     currentPassConstIndex = AppendPassConstants(BatchedPrimitivePassConstants{
       targetTransform_x: record.OriginX,
       targetTransform_y: record.OriginY,
@@ -1311,7 +1158,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     clipDepth = state.ParentClipDepth
     Array.Copy(layerClipSnapshots, state.ClipSnapshotOffset, activeRectClipStack, 0, clipDepth)
 
-    let parentMeta = AppendPassMeta(int32(activeExtent.width), int32(activeExtent.height), 0, 0, 0, 0, 0, 0)
+    let parentMeta = AppendPassMeta(int32(activeExtent.Width), int32(activeExtent.Height), 0, 0, 0, 0, 0, 0)
     AppendCommand(CmdBeginTarget, currentTargetSlot, 1u, parentMeta)
 
     if !state.Record.Bounds.IsEmpty {
@@ -1440,8 +1287,8 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     }
     let pipelineId = ResolveEffectPipeline(program.Program)
     var primitive = VulkanPrimitiveGpuRecord{}
-    let w = float32(activeExtent.width)
-    let h = float32(activeExtent.height)
+    let w = float32(activeExtent.Width)
+    let h = float32(activeExtent.Height)
     primitive.rect_x = value.Bounds.X
     primitive.rect_y = value.Bounds.Y
     primitive.rect_z = value.Bounds.Width
@@ -1504,7 +1351,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     currentTargetSlot = uint32(scratchTarget)
     currentOriginX = value.OriginX
     currentOriginY = value.OriginY
-    activeExtent = VkExtent2D{ width: value.ExtentWidth, height: value.ExtentHeight }
+    activeExtent = SceneExtent2D{ Width: value.ExtentWidth, Height: value.ExtentHeight }
     forceZeroScissor = true
     EmitShaderEffect(value, targetSlot, backdropSlot, effect, reference, generator)
 
@@ -1514,7 +1361,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     activeExtent = savedExtent
     forceZeroScissor = savedForceZero
 
-    let parentMeta = AppendPassMeta(int32(activeExtent.width), int32(activeExtent.height), 0, 0, 0, 0, 0, 0)
+    let parentMeta = AppendPassMeta(int32(activeExtent.Width), int32(activeExtent.Height), 0, 0, 0, 0, 0, 0)
     AppendCommand(CmdBeginTarget, currentTargetSlot, 1u, parentMeta)
 
     var composite = value
@@ -1548,7 +1395,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     let paddingY = MathF.Ceiling(sigma.Y * 3.0F)
     let paddedWidth = record.ExtentWidth + uint32(paddingX) * 2u
     let paddedHeight = record.ExtentHeight + uint32(paddingY) * 2u
-    var extent = VkExtent2D{ width: paddedWidth, height: paddedHeight }
+    var extent = SceneExtent2D{ Width: paddedWidth, Height: paddedHeight }
     let identity = Vector4(0.0F, 0.0F, 1.0F, 1.0F)
     var mapping = Vector4(
       -paddingX / float32(record.ExtentWidth),
@@ -1565,25 +1412,25 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     try {
       var scale = Vector2.One
       var variance = Vector2.Zero
-      while extent.width > 1u || extent.height > 1u {
-        let nextWidth = (extent.width + 1u) / 2u
-        let nextHeight = (extent.height + 1u) / 2u
+      while extent.Width > 1u || extent.Height > 1u {
+        let nextWidth = (extent.Width + 1u) / 2u
+        let nextHeight = (extent.Height + 1u) / 2u
         let nextScale = Vector2(
           float32(paddedWidth) / float32(nextWidth),
           float32(paddedHeight) / float32(nextHeight)
         )
         let nextVariance = variance + 1.25F * scale * scale
         let interpolation = (nextScale * nextScale + Vector2(0.5F)) / 6.0F
-        let downX = extent.width > 1u && nextVariance.X + interpolation.X <= 0.81F * sigma.X * sigma.X
-        let downY = extent.height > 1u && nextVariance.Y + interpolation.Y <= 0.81F * sigma.Y * sigma.Y
+        let downX = extent.Width > 1u && nextVariance.X + interpolation.X <= 0.81F * sigma.X * sigma.X
+        let downY = extent.Height > 1u && nextVariance.Y + interpolation.Y <= 0.81F * sigma.Y * sigma.Y
         if !downX && !downY { break }
         if downX {
-          extent.width = nextWidth
+          extent.Width = nextWidth
           scale.X = nextScale.X
           variance.X = nextVariance.X
         }
         if downY {
-          extent.height = nextHeight
+          extent.Height = nextHeight
           scale.Y = nextScale.Y
           variance.Y = nextVariance.Y
         }
@@ -1598,7 +1445,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
       for axis in 0 ... 2 {
         let horizontal = axis == 0
         let requested = horizontal ? sigma.X : sigma.Y
-        let dimension = horizontal ? extent.width : extent.height
+        let dimension = horizontal ? extent.Width : extent.Height
         let axisScale = horizontal ? scale.X : scale.Y
         let axisVariance = horizontal ? variance.X : variance.Y
         let interpolationVariance = if axisScale > 1.0F { (axisScale * axisScale + 0.5F) / 6.0F } else { 0.0F }
@@ -1614,7 +1461,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
         mapping = identity
       }
       let croppedSlot = RenderBackdropBlurPass(
-        VkExtent2D{ width: record.ExtentWidth, height: record.ExtentHeight },
+        SceneExtent2D{ Width: record.ExtentWidth, Height: record.ExtentHeight },
         sourceSlot, blur,
         Vector4(0.0F, 0.0F, 4.0F, 0.0F),
         Vector4(
@@ -1645,10 +1492,10 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
   }
 
   private func RenderBackdropBlurPass(
-    extent VkExtent2D, sourceSlot int32, blur Shader, parameter Vector4, mapping Vector4
+    extent SceneExtent2D, sourceSlot int32, blur Shader, parameter Vector4, mapping Vector4
   ) int32 {
-    let targetSlot = AcquireLayerPoolSlot(int32(extent.width), int32(extent.height), true)
-    let passMeta = AppendPassMeta(int32(extent.width), int32(extent.height), 0, 0, 0, 0, 0, 0)
+    let targetSlot = AcquireLayerPoolSlot(int32(extent.Width), int32(extent.Height), true)
+    let passMeta = AppendPassMeta(int32(extent.Width), int32(extent.Height), 0, 0, 0, 0, 0, 0)
     AppendCommand(CmdBeginTarget, uint32(targetSlot), 0u, passMeta)
     currentTargetSlot = uint32(targetSlot)
     currentOriginX = 0.0F
@@ -1657,13 +1504,13 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     forceZeroScissor = true
     let bounds = ConservativeBounds{
       X: 0.0F, Y: 0.0F,
-      Width: float32(extent.width), Height: float32(extent.height),
+      Width: float32(extent.Width), Height: float32(extent.Height),
     }
     let layer = LayerRecord{
       Bounds: bounds,
       ReferenceIndex: -1,
       OriginX: 0.0F, OriginY: 0.0F,
-      ExtentWidth: extent.width, ExtentHeight: extent.height,
+      ExtentWidth: extent.Width, ExtentHeight: extent.Height,
       Opacity: 1.0F,
     }
     let effect = ShaderEffectRecord{
@@ -1707,8 +1554,8 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
 
   private func EmitBlendLayer(value LayerRecord, targetSlot int32, backdropSlot int32, preservesBackdrop bool) {
     var push = VulkanPrimitiveGpuRecord{}
-    let w = float32(activeExtent.width)
-    let h = float32(activeExtent.height)
+    let w = float32(activeExtent.Width)
+    let h = float32(activeExtent.Height)
     let originX = value.Bounds.X - currentOriginX
     let originY = value.Bounds.Y - currentOriginY
     push.rect_x = 0.0F

@@ -237,7 +237,7 @@ internal partial class VulkanSceneCompiler {
       guard let journal = damageJournal else {
         throw InvalidOperationException("Vulkan scene damage journal is unavailable")
       }
-      paintCache.EndCompile()
+      paintCache.EndCompile(subtreeSliceCache)
       CollectEffectCaptures()
       damageClosureBounds = ConservativeBounds{}
       damageClosureFirstDraw = 0

@@ -225,6 +225,20 @@ internal class LayoutTraits {
       return snapshotStorage(value)
     }
 
+    internal func Merge(outer object?, inner object?) object? {
+      if outer == nil { return inner }
+      if inner == nil { return outer }
+      var merged = snapshotStorage(inner)
+      if let single = outer as LayoutTraitValue {
+        return setStorage(merged, single)
+      }
+      let list = (outer as List[LayoutTraitValue])!!
+      for i in 0 ... list.Count {
+        merged = setStorage(merged, list[i])
+      }
+      return merged
+    }
+
     internal func TryGetNode[T any](node Node, key LayoutKey[T], out value T) bool {
       if let slot = node.SlotLayoutTraitValues {
         if tryGetStorage(slot, key, out value) { return true }

@@ -199,6 +199,7 @@ internal unsafe sealed partial class VulkanTextScene {
 
   private func GetNodeSegmentCache(node Node, gutter bool = false) VulkanTextNodeSegmentCache {
     var primary VulkanTextNodeSegmentCache? = nil
+    var token uint64 = 0uL
     if !CacheAtNode {
       let table = ephemeralNodeSegments ?? Dictionary[Node, VulkanTextNodeSegmentCache](ReferenceEqualityComparer.Instance)
       ephemeralNodeSegments = table
@@ -211,40 +212,35 @@ internal unsafe sealed partial class VulkanTextScene {
         table[node] = created
         primary = created
       }
-    } else if Object.ReferenceEquals(node.VulkanTextCacheOwner, this) {
-      primary = node.VulkanTextSegmentCache as VulkanTextNodeSegmentCache?
-    } else if let head = node.VulkanTextSegmentCache as VulkanTextNodeSegmentCache? {
-      var cur VulkanTextNodeSegmentCache? = head
-      while let entry = cur {
-        if Object.ReferenceEquals(entry.NextOwner, this) {
-          primary = entry.NextCache
-          break
-        }
-        cur = entry.NextCache
+    } else {
+      let sceneId = node.EnsureSceneIdentity(out token)
+      if sceneId >= nodeSegments.Length {
+        let nextLen = Math.Max(sceneId + 1, Math.Max(16, nodeSegments.Length * 2))
+        let next = [nextLen]VulkanTextNodeSegmentCache?
+        if nodeSegments.Length > 0 { Array.Copy(nodeSegments, next, nodeSegments.Length) }
+        nodeSegments = next
+      }
+      if let existing = nodeSegments[sceneId] {
+        primary = existing
+      } else {
+        let created = VulkanTextNodeSegmentCache()
+        created.SceneToken = token
+        created.Generation = node.MountGeneration
+        created.SceneEpoch = segmentEpoch
+        nodeSegments[sceneId] = created
+        primary = created
       }
     }
-    if primary == nil {
-      let created = VulkanTextNodeSegmentCache()
-      created.Generation = node.MountGeneration
-      created.SceneEpoch = segmentEpoch
-      if let prevOwner = node.VulkanTextCacheOwner {
-        if let prevCache = node.VulkanTextSegmentCache as VulkanTextNodeSegmentCache? {
-          created.NextOwner = prevOwner
-          created.NextCache = prevCache
-        }
-      }
-      node.VulkanTextCacheOwner = this
-      node.VulkanTextSegmentCache = created
-      node.HasVulkanSceneState = true
-      primary = created
-    }
-    let resolved = primary
-    if resolved.Generation != node.MountGeneration || resolved.SceneEpoch != segmentEpoch {
+    let resolved = primary!!
+    if (CacheAtNode && resolved.SceneToken != token)
+      || resolved.Generation != node.MountGeneration || resolved.SceneEpoch != segmentEpoch {
       RecycleSegmentCache(resolved)
+      resolved.SceneToken = token
       resolved.Generation = node.MountGeneration
       resolved.SceneEpoch = segmentEpoch
       if let existingGutter = resolved.Gutter {
         RecycleSegmentCache(existingGutter)
+        existingGutter.SceneToken = token
         existingGutter.Generation = node.MountGeneration
         existingGutter.SceneEpoch = segmentEpoch
       }
@@ -252,44 +248,25 @@ internal unsafe sealed partial class VulkanTextScene {
     if !gutter { return resolved }
     if let existingGutter = resolved.Gutter { return existingGutter }
     let createdGutter = VulkanTextNodeSegmentCache()
+    createdGutter.SceneToken = token
     createdGutter.Generation = node.MountGeneration
     createdGutter.SceneEpoch = segmentEpoch
     resolved.Gutter = createdGutter
     return createdGutter
   }
 
-  internal func ForgetNode(node Node) {
-    var removed VulkanTextNodeSegmentCache? = nil
-    if Object.ReferenceEquals(node.VulkanTextCacheOwner, this) {
-      if let head = node.VulkanTextSegmentCache as VulkanTextNodeSegmentCache? {
-        removed = head
-        node.VulkanTextCacheOwner = head.NextOwner
-        node.VulkanTextSegmentCache = head.NextCache
-        head.NextOwner = nil
-        head.NextCache = nil
-      } else {
-        node.VulkanTextCacheOwner = nil
-        node.VulkanTextSegmentCache = nil
-      }
-    } else if let head = node.VulkanTextSegmentCache as VulkanTextNodeSegmentCache? {
-      var cur = head
-      while let next = cur.NextCache {
-        if Object.ReferenceEquals(cur.NextOwner, this) {
-          removed = next
-          cur.NextOwner = next.NextOwner
-          cur.NextCache = next.NextCache
-          next.NextOwner = nil
-          next.NextCache = nil
-          break
+  internal func ReclaimRetiredNodeSegments() {
+    if nodeSegments.Length <= 1 { return }
+    for sceneId in 1 ... nodeSegments.Length {
+      if let entry = nodeSegments[sceneId] {
+        if !NodeSceneIds.IsCurrent(sceneId, entry.SceneToken) {
+          nodeSegments[sceneId] = nil
+          RecycleSegmentCache(entry)
+          if let g = entry.Gutter {
+            RecycleSegmentCache(g)
+            entry.Gutter = nil
+          }
         }
-        cur = next
-      }
-    }
-    if let found = removed {
-      RecycleSegmentCache(found)
-      if let g = found.Gutter {
-        RecycleSegmentCache(g)
-        found.Gutter = nil
       }
     }
   }
