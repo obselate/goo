@@ -204,9 +204,26 @@ internal shared class BehaviorCoreSuite {
         Check.Equal(2, lg.Stops.Count)
         Check.Equal(Color.Rgb(255, 0, 0), lg.Stops[0].Color)
 
+        let stopList = List[GradientStop]()
+        stopList.Add(GradientStop(0.0, Color.Rgb(255, 255, 0)))
+        stopList.Add(GradientStop(1.0, Color.Rgb(0, 128, 255)))
+        let lgFromList = LinearGradient(90.0, stopList)
+        let lgFromSeq = LinearGradient(90.0, stopList.Select((s GradientStop) -> s))
+        Check.Equal(lgFromList, lgFromSeq)
+
         let rg = RadialGradient(0.5, 0.5, 0.75, GradientStop(0.0, Color.Rgb(255, 255, 0)), GradientStop(1.0, Color.Rgb(0, 128, 255)))
+        let rgFromList = RadialGradient(0.5, 0.5, 0.75, stopList)
+        let rgFromSeq = RadialGradient(0.5, 0.5, 0.75, stopList.Select((s GradientStop) -> s))
+        Check.Equal(rg, rgFromList)
+        Check.Equal(rg, rgFromSeq)
         Check.Equal(0.75, rg.Radius)
         Check.Equal(2, rg.Stops.Count)
+
+        let spanList = List[TextSpan]()
+        spanList.Add(TextSpan("Hi "))
+        spanList.Add(TextSpan("Goo"))
+        Check.Equal("Hi Goo", Text(spanList).Content)
+        Check.Equal("Hi Goo", Text(spanList.Select((s TextSpan) -> s)).Content)
 
         let bs = BoxShadow(2.0, 4.0, 8.0, Color.Rgba(0, 0, 0, 120), 1.0, true)
         Check.True(bs.Inset)

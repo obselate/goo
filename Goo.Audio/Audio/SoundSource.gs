@@ -4,6 +4,7 @@ import Goo
 import System
 import System.Buffers.Binary
 import System.IO
+import System.Runtime.CompilerServices
 
 /// Owns immutable interleaved mono or stereo PCM for a short UI cue.
 /// Prepare outside input/render callbacks. Limits: 30 seconds, 16 MiB of float PCM, 8000 through 192000 Hz.
@@ -90,6 +91,7 @@ public class SoundSource {
 
     /// Decodes 8/16/24-bit PCM or 32-bit float RIFF WAV from a byte span, including EXTENSIBLE, within 16 MiB.
     /// Finite samples are clamped. Non-finite float samples throw.
+    @OverloadResolutionPriority(1)
     public func FromWav(encoded ReadOnlySpan[uint8]) SoundSource {
       let end = checkRiff(encoded)
       need(end == encoded.Length, "WAV RIFF length does not match input")

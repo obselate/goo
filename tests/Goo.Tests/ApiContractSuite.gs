@@ -34,6 +34,7 @@ internal shared class ApiContractSuite {
         runner.Add("ApiContract", "ClosedFrameworkHierarchiesAndFlags", () -> VerifyClosedHierarchies())
         runner.Add("ApiContract", "NamespacesAndMultiTargetMetadataParity", () -> VerifyNamespacesAndMultiTarget())
         runner.Add("ApiContract", "AccessibilityPackagePayloadPresent", () -> VerifyAccessibilityRuntime())
+        runner.Add("ApiContract", "ReadOnlySpanOverloadsHaveResolutionPriorityForFSharp", () -> VerifyReadOnlySpanOverloadPriority())
     }
 
     internal func ApiTypes() IEnumerable[Type] -> []Assembly{
@@ -465,6 +466,69 @@ internal shared class ApiContractSuite {
         if m.IsFamily { return "protected" }
         if m.IsFamilyOrAssembly { return "protected-internal" }
         return if m.IsAssembly { "internal" } else { "private" }
+    }
+
+    private func VerifyReadOnlySpanOverloadPriority() {
+        let missing = List[string]()
+        for t in ApiTypes() {
+            let ctors = t.GetConstructors(PublicDeclared)
+            CheckSpanOverloads(t, ".ctor", ctors.Cast[MethodBase]().ToArray(), true, missing)
+            for grp in t.GetMethods(PublicDeclared).Where((m MethodInfo) -> !m.IsSpecialName).GroupBy((m MethodInfo) -> m.Name) {
+                CheckSpanOverloads(t, grp.Key, grp.Cast[MethodBase]().ToArray(), false, missing)
+            }
+        }
+        Check.Empty(missing, "ReadOnlySpan overloads conflicting for F# must declare [OverloadResolutionPriority(>0)] or widen constructor IReadOnlyList<T> to IEnumerable<T>")
+    }
+
+    private func CheckSpanOverloads(owner Type, name string, overloads[]MethodBase, isCtor bool, missing List[string]) {
+        if overloads.Length < 2 { return }
+        let spanDef = typeof(ReadOnlySpan[int32]).GetGenericTypeDefinition()
+        let listDef = typeof(IReadOnlyList[int32]).GetGenericTypeDefinition()
+        for m in overloads {
+            let ps = m.GetParameters()
+            var spanIdx = -1
+            var elemType Type? = nil
+            for i in 0 ... ps.Length {
+                let pt = ps[i].ParameterType
+                if pt.IsGenericType && pt.GetGenericTypeDefinition() == spanDef {
+                    spanIdx = i
+                    elemType = pt.GetGenericArguments()[0]
+                    break
+                }
+            }
+            if spanIdx < 0 || elemType == nil { continue }
+            let arrType = elemType.MakeArrayType()
+            let listType = listDef.MakeGenericType(elemType)
+            var hasArr = false
+            var hasList = false
+            for other in overloads {
+                if Object.ReferenceEquals(other, m) { continue }
+                let ops = other.GetParameters()
+                if ops.Length != ps.Length { continue }
+                var sameOther = true
+                for i in 0 ... ps.Length {
+                    if i == spanIdx {
+                        if ops[i].ParameterType != arrType && ops[i].ParameterType != listType {
+                            sameOther = false
+                            break
+                        }
+                    } else if ops[i].ParameterType != ps[i].ParameterType {
+                        sameOther = false
+                        break
+                    }
+                }
+                if sameOther {
+                    if ops[spanIdx].ParameterType == arrType { hasArr = true }
+                    if ops[spanIdx].ParameterType == listType { hasList = true }
+                }
+            }
+            let hasConflict = if isCtor { hasArr && hasList } else { hasArr || hasList }
+            if !hasConflict { continue }
+            let attr = m.GetCustomAttribute[OverloadResolutionPriorityAttribute]()
+            if attr == nil || attr.Priority <= 0 {
+                missing.Add("${owner.FullName}.$name(${String.Join(", ", ps.Select((p ParameterInfo) -> p.ParameterType.Name))})")
+            }
+        }
     }
 
     private func VisField(f FieldInfo) string {

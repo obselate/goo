@@ -214,7 +214,7 @@ jobs:
   macos-metal-verify:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -233,7 +233,7 @@ jobs:
       - name: Build pinned osx-arm64 and osx-x64 Direct Metal native payloads on cache miss
         if: steps.macos-native-cache.outputs.cache-hit != 'true'
         run: |
-          brew install meson ninja cmake
+          brew install cmake meson ninja
           mkdir -p artifacts/native/osx-arm64 artifacts/native/osx-x64
           .github/scripts/build-sdl-macos.sh --rid osx-arm64 --output artifacts/native/osx-arm64/libSDL3.dylib
           .github/scripts/build-text-native-macos.sh --rid osx-arm64 --output artifacts/native/osx-arm64

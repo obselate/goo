@@ -453,8 +453,8 @@ internal shared class ApiExerciseRegistry {
         if target == typeof(IReadOnlyList[string]) { return []string{"text/plain"} }
         if target == typeof(IReadOnlyList[float64]) { return []float64{4.0, 2.0} }
         if target == typeof(IReadOnlyList[Color]) { return []Color{Color.Rgb(255, 0, 0), Color.Rgb(0, 0, 255)} }
-        if target == typeof(IReadOnlyList[GradientStop]) { return []GradientStop{GradientStop(0.0, Color.Rgb(255, 0, 0)), GradientStop(1.0, Color.Rgb(0, 0, 255))} }
-        if target == typeof(IReadOnlyList[TextSpan]) { return []TextSpan{TextSpan("s")} }
+        if target == typeof(IReadOnlyList[GradientStop]) || target == typeof(IEnumerable[GradientStop]) { return []GradientStop{GradientStop(0.0, Color.Rgb(255, 0, 0)), GradientStop(1.0, Color.Rgb(0, 0, 255))} }
+        if target == typeof(IReadOnlyList[TextSpan]) || target == typeof(IEnumerable[TextSpan]) { return []TextSpan{TextSpan("s")} }
         if target == typeof(IReadOnlyList[GridTrack]) { return []GridTrack{GridTrack.Fr(1.0)} }
         if target == typeof(IReadOnlyList[FontVariation]) { return []FontVariation{FontVariation("wght", 500.0F)} }
         if target == typeof(IReadOnlyList[TextChange]) { return []TextChange{TextChange(TextRange(0, 0), "a")} }

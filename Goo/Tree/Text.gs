@@ -2,6 +2,7 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Linq
 import System.Runtime.CompilerServices
 import System.Text
 import System.Threading.Tasks
@@ -127,14 +128,16 @@ public class Text : Element {
     initFromSpanSlice(spans)
   }
 
-  /// Initializes text by concatenating plain and styled spans from a list.
-  public init(spans IReadOnlyList[TextSpan]) : base(BlobKind.Text) {
+  /// Initializes text by concatenating plain and styled spans from a sequence.
+  public init(spans IEnumerable[TextSpan]) : base(BlobKind.Text) {
     if spans == nil { throw ArgumentNullException("spans") }
     if spans is []TextSpan arr { initFromSpanSlice(arr.AsSpan()) }
-    else {
-      let copy = [spans.Count]TextSpan
-      for i in 0 ... spans.Count { copy[i] = spans[i] }
+    else if spans is IReadOnlyList[TextSpan] list {
+      let copy = [list.Count]TextSpan
+      for i in 0 ... list.Count { copy[i] = list[i] }
       initFromSpanSlice(copy.AsSpan())
+    } else {
+      initFromSpanSlice(Enumerable.ToArray(spans).AsSpan())
     }
   }
 

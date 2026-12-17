@@ -2,6 +2,7 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Linq
 import System.Runtime.CompilerServices
 
 /// Specifies one immutable gradient color stop.
@@ -114,8 +115,8 @@ public class LinearGradient : Gradient, IEquatable[LinearGradient] {
   /// @param stops At least two ordered gradient stops.
   public init(angle float64, @ParamCollection stops ReadOnlySpan[GradientStop]) {
     setup(angle, validateStopsSpan(stops)) }
-  /// Creates an angled linear gradient from a read-only stop list.
-  public init(angle float64, stops IReadOnlyList[GradientStop]) {
+  /// Creates an angled linear gradient from a stop sequence.
+  public init(angle float64, stops IEnumerable[GradientStop]) {
     setup(angle, validateGradientStopList(stops)) }
 
   internal init(source LinearGradient) {
@@ -189,15 +190,14 @@ public class RadialGradient : Gradient, IEquatable[RadialGradient] {
   public init(centerX float64, centerY float64, radius float64,
     @ParamCollection colors ReadOnlySpan[Color]) { setup(centerX, centerY, radius, spreadColors(colors)) }
   /// Creates a radial gradient from explicit geometry and stops.
-  /// Creates a radial gradient from explicit geometry and stops.
   public init(centerX float64, centerY float64, radius float64, stops ... GradientStop) {
     setup(centerX, centerY, radius, validateGradientStops(stops)) }
   /// Creates a radial gradient from explicit geometry and a span of explicit stops.
   public init(centerX float64, centerY float64, radius float64,
     @ParamCollection stops ReadOnlySpan[GradientStop]) {
     setup(centerX, centerY, radius, validateStopsSpan(stops)) }
-  /// Creates a radial gradient from explicit geometry and a read-only stop list.
-  public init(centerX float64, centerY float64, radius float64, stops IReadOnlyList[GradientStop]) {
+  /// Creates a radial gradient from explicit geometry and a stop sequence.
+  public init(centerX float64, centerY float64, radius float64, stops IEnumerable[GradientStop]) {
     setup(centerX, centerY, radius, validateGradientStopList(stops)) }
 
   internal init(source RadialGradient) {
@@ -273,11 +273,14 @@ internal func validateGradientStops(stops []GradientStop) []GradientStop {
   return validateStopsSpan(stops.AsSpan())
 }
 
-private func validateGradientStopList(stops IReadOnlyList[GradientStop]) []GradientStop {
+private func validateGradientStopList(stops IEnumerable[GradientStop]) []GradientStop {
   ArgumentNullException.ThrowIfNull(stops, "stops")
-  let arr = [stops.Count]GradientStop
-  for i in 0 ... stops.Count { arr[i] = stops[i] }
-  return validateStopsSpan(arr.AsSpan())
+  if stops is IReadOnlyList[GradientStop] list {
+    let arr = [list.Count]GradientStop
+    for i in 0 ... list.Count { arr[i] = list[i] }
+    return validateStopsSpan(arr.AsSpan())
+  }
+  return validateStopsSpan(Enumerable.ToArray(stops).AsSpan())
 }
 
 private func validateGradientAngle(v float64) float64 ->

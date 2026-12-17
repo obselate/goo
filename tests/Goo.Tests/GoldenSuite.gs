@@ -265,7 +265,7 @@ internal shared class GoldenSuite {
                         TextSpan("Rich ", Style{ FontFamily: "VendSansGolden", FontSize: 13.0, Color: Color.Rgb(110, 210, 255), FontWeight: 700 }),
                         TextSpan("Underlined", Style{ FontFamily: "VendSansGolden", FontSize: 13.0, Color: Color.Rgb(255, 185, 80), TextDecoration: TextDecoration.Underline }),
                         TextSpan(" & Strike", Style{ FontFamily: "VendSansGolden", FontSize: 13.0, Color: Color.Rgb(255, 110, 130), TextDecoration: TextDecoration.LineThrough })
-                    ),
+                    ){ FontFamily = "VendSansGolden", FontSize = 13.0 },
                     Text{
                         Content: "Wrapping text across lines to verify HarfBuzz shaping and line layout cleanly.",
                         FontFamily: "VendSansGolden", FontSize: 12.0, Color: Color.Rgb(190, 204, 224),

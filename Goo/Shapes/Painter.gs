@@ -2,6 +2,7 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Runtime.CompilerServices
 
 internal enum PainterCommandKind {
   Path = 0; ClipRectBegin = 1; ClipPathBegin = 2; ClipEnd = 3;
@@ -292,6 +293,7 @@ public class Painter {
   /// @param rects The rectangles to fill in local coordinates.
   /// @param fill The fill paint applied to every rectangle in the batch.
   /// @param radius The optional non-negative corner radius in local units.
+  @OverloadResolutionPriority(1)
   public func FillRects(rects ReadOnlySpan[ElementRect], fill Paint, radius float64 = 0.0) {
     flushContour()
     ArgumentNullException.ThrowIfNull(fill, "fill")
@@ -325,6 +327,7 @@ public class Painter {
   /// @param centers The circle center points in local coordinates.
   /// @param radius The positive finite circle radius in local units.
   /// @param fill The fill paint applied to every circle in the batch.
+  @OverloadResolutionPriority(1)
   public func FillCircles(centers ReadOnlySpan[Point], radius float64, fill Paint) {
     flushContour()
     ArgumentNullException.ThrowIfNull(fill, "fill")
@@ -383,6 +386,7 @@ public class Painter {
     emitChecked(finite4(x1, y1, x2, y2), "x1", []VectorPathCommand{vpM(x1, y1), vpL(x2, y2)})
 
   /// Draws a connected sequence of straight line segments.
+  @OverloadResolutionPriority(1)
   public func Polyline(points ReadOnlySpan[Point], closed bool = false) {
     flushContour()
     if points.Length < 2 { return }
@@ -401,6 +405,7 @@ public class Painter {
     Polyline(ReadOnlySpan[Point](toPoints(points)), closed)
 
   /// Draws a smooth Catmull-Rom curve passing through the given points.
+  @OverloadResolutionPriority(1)
   public func LineSmooth(points ReadOnlySpan[Point], closed bool = false) {
     flushContour()
     let n = points.Length

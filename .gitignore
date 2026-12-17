@@ -45,14 +45,10 @@
 !/.github/scripts/build-text-native-wasm.sh
 !/.github/scripts/build-text-native-win-arm64.sh
 !/.github/scripts/build-text-native-win-x64.sh
-!/.github/scripts/capture-kwin-workspace.c
-!/.github/scripts/check-render-command.py
-!/.github/scripts/check-windows-data-transfer.ps1
 !/.github/scripts/install-shader-toolchain-linux-x64.sh
 !/.github/scripts/linux-bundle-files.txt
 !/.github/scripts/stage-linux-x64.sh
 !/.github/scripts/stage-macos.sh
-!/.github/scripts/verify-wasm-languages.sh
 !/.github/scripts/with-headless-wayland.sh
 
 !/Goo/
