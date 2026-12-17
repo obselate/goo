@@ -3,6 +3,8 @@ package Goo
 import System
 import System.Collections
 import System.Collections.Generic
+import System.Runtime.CompilerServices
+import System.Threading.Tasks
 
 /// Defines a semantic button container with native pointer and keyboard (Enter and Space) activation.
 public class Button : Element, IEnumerable[Blob] {
@@ -114,6 +116,30 @@ public class Button : Element, IEnumerable[Blob] {
   public init(onClick Action?) : base(BlobKind.Button) {
     Focusable = true
     OnClick = onClick
+  }
+
+  /// Initializes a focusable button with a tracked asynchronous click handler.
+  public init(onClickAsync Func[Task]?) : base(BlobKind.Button) {
+    Focusable = true
+    OnClickAsync = onClickAsync
+  }
+
+  /// Initializes a focusable button with a click handler and ordered children.
+  /// @param onClick The click handler.
+  /// @param children The ordered child blobs.
+  public init(onClick Action?, @ParamCollection children ReadOnlySpan[Blob]) : base(BlobKind.Button) {
+    Focusable = true
+    OnClick = onClick
+    SetChildrenSpan(children)
+  }
+
+  /// Initializes a focusable button with a tracked asynchronous click handler and ordered children.
+  /// @param onClickAsync The asynchronous click handler.
+  /// @param children The ordered child blobs.
+  public init(onClickAsync Func[Task]?, @ParamCollection children ReadOnlySpan[Blob]) : base(BlobKind.Button) {
+    Focusable = true
+    OnClickAsync = onClickAsync
+    SetChildrenSpan(children)
   }
 
   /// Adds a child to the end of the ordered child collection.

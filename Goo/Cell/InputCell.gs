@@ -12,17 +12,6 @@ public abstract class Cell[T any] : Cell {
 
   internal override prop PropsOwner Cell? { get -> propsOwner }
 
-  internal override func ApplyComponentProps(component Blob, owner Cell?) {
-    if component is T typed {
-      propsOwner = owner
-      SetProps(typed)
-    } else {
-      throw InvalidOperationException(
-        "${GetType().Name} expects props of type ${typeof(T).Name}, got ${component.GetType().Name}."
-      )
-    }
-  }
-
   /// Creates a props-driven component.
   protected init() { }
 
@@ -41,7 +30,7 @@ public abstract class Cell[T any] : Cell {
   internal override func BuildOutput() Blob {
     if !hasProps {
       throw InvalidOperationException(
-        "${GetType().Name} derives from Cell[${typeof(T).Name}] and must be mounted via a Component[${GetType().Name}] declaration."
+        "${GetType().Name} derives from Cell[${typeof(T).Name}] and must be mounted via Cell.Mount[${typeof(T).Name}, ${GetType().Name}](props, key)."
       )
     }
     return Build()

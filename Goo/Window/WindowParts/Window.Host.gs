@@ -289,7 +289,7 @@ public partial class Window {
       native.FramebufferWidth, native.FramebufferHeight, native.DisplayScale, native.PixelDensity)
     if minWidth != 0 || minHeight != 0 { applyMinimumSize(minWidth, minHeight) }
     if maxWidth != 0 || maxHeight != 0 { native.SetMaximumSize(scaledSize(maxWidth), scaledSize(maxHeight)) }
-    if icon != nil || (icons != nil && icons!!.Count != 0) { native.SetIcons(icon, icons) }
+    if let windowIcon = icon { native.SetIcon(windowIcon) }
     if !focusable && (native.Capabilities & WindowCapabilities.Focusability) != WindowCapabilities.None { native.SetFocusable(false) }
     if topmost && (native.Capabilities & WindowCapabilities.Topmost) != WindowCapabilities.None { native.SetTopmost(true) }
     SyncTitlebarHook()
@@ -921,7 +921,8 @@ public partial class Window {
     if let error = firstError { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw() }
   }
 
-  internal func Close() {
+  /// Closes the window unconditionally on its UI thread, bypassing OnClosing. Repeated calls have no effect.
+  public func Close() {
     requireUiThread("Window.Close")
     if embeddedHost == nil && scheduler.InLiveResize {
       Interlocked.Exchange(&closeRequested, 2)
@@ -932,7 +933,11 @@ public partial class Window {
     if !callbackClosing { beginCallbackClose() }
     if !callbackDrainReady || !finishCallbackDrain() || !closeNativeModal()
       || !closeFileDialog() || !closeOwnedWindows() || !prepareOffscreenSessionsClose()
-      || windowTarget?.PrepareClose() == false { return }
+      || windowTarget?.PrepareClose() == false {
+      Interlocked.Exchange(&closeRequested, 2)
+      host?.Wake()
+      return
+    }
     Window.UnregisterLiveWindow(this)
     var firstError = callbackError ?? family?.CloseError
     callbackError = nil

@@ -5,7 +5,7 @@ import System
 import System.Collections.Generic
 import System.Numerics
 
-internal sealed class World3D : Component[World3DCell], IEquatable[World3D] {
+internal sealed class World3D : IEquatable[World3D] {
     internal var Effect Shader?
     internal var Fov float64
     internal var Contrast float64

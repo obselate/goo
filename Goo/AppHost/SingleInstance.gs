@@ -35,7 +35,7 @@ internal data struct SingleInstanceResult : IDisposable {
 }
 
 /// Owns the primary single-instance lock and activation pipe until disposed.
-public sealed class SingleInstanceGuard : IDisposable {
+public class SingleInstanceGuard : IDisposable {
     internal let Lease IDisposable
 
     internal init(lease IDisposable) {

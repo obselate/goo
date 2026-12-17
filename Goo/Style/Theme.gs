@@ -7,7 +7,7 @@ import System.Threading
 
 /// Identifies a typed token stored on a Theme independently of other keys of the same type.
 /// @typeparam T The token value type.
-public sealed class ThemeKey[T any] {
+public class ThemeKey[T any] {
   internal let Id int32 = ThemeKeyIds.Next()
   private let name string
   private let defaultValue T
@@ -545,19 +545,22 @@ public open class Theme : Style {
   }
 
   /// Gets or sets fonts registered automatically when this theme is applied to a Window.
-  public prop Fonts []?FontSource {
+  public prop Fonts IReadOnlyList[FontSource]? {
     get {
       let resolved = RawFonts
-      return resolved == nil ? nil : copyFonts(resolved)
+      return resolved == nil ? nil : Array.AsReadOnly[FontSource](resolved)
     }
     set {
       CheckMutable()
       effectiveFonts = nil
       if let list = value {
-        for item in list {
+        let copy = [list.Count]FontSource
+        for i in 0 ... list.Count {
+          let item = list[i]
           if Object.ReferenceEquals(item, nil) { throw ArgumentNullException("Fonts") }
+          copy[i] = item
         }
-        fonts = copyFonts(list)
+        fonts = copy
       } else {
         fonts = nil
       }

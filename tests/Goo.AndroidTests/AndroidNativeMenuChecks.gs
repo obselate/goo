@@ -15,7 +15,7 @@ internal shared class AndroidNativeMenuChecks {
         if finishActivity != nil {
             let closing = view.Window.ShowContextMenuAsync(
                 Point(),
-                []NativeMenuItem{NativeMenuItem{Id: "finish", Text: "Activity closes this menu"}}
+                []MenuItem{MenuItem{Id: "finish", Text: "Activity closes this menu"}}
             )
             closing.ContinueWith(
                 _ -> {
@@ -33,18 +33,18 @@ internal shared class AndroidNativeMenuChecks {
             view.PostDelayed(finishActivity.Finish, 500)
             return true
         }
-        view.Window.MenuBar = []NativeMenuItem{}
+        view.Window.MenuBar = []MenuItem{}
         Check(
             view.Window.MenuBar.Count == 0,
             "Android desktop bar must be empty"
         )
         let shortcut = view.Window.ShowContextMenuAsync(
             Point(),
-            []NativeMenuItem{
-                NativeMenuItem{
+            []MenuItem{
+                MenuItem{
                     Id: "shortcut",
                     Text: "Shortcut",
-                    Shortcut: NativeMenuShortcut{Key: "s", Modifiers: KeyModifiers.Ctrl}
+                    Shortcut: MenuShortcut{Key: "s", Modifiers: KeyModifiers.Ctrl}
                 }
             }
         )
@@ -54,21 +54,21 @@ internal shared class AndroidNativeMenuChecks {
         )
         let selected = view.Window.ShowContextMenuAsync(
             Point{X: 12.0, Y: 20.0},
-            []NativeMenuItem{
-                NativeMenuItem{
+            []MenuItem{
+                MenuItem{
                     Id: "actions",
                     Text: "Actions",
-                    Items: []NativeMenuItem{
-                        NativeMenuItem{Id: "select", Text: "Select", Checked: true},
-                        NativeMenuItem{Separator: true},
-                        NativeMenuItem{Id: "disabled", Text: "Disabled", Enabled: false}
+                    Items: []MenuItem{
+                        MenuItem{Id: "select", Text: "Select", Checked: true},
+                        MenuItem{Separator: true},
+                        MenuItem{Id: "disabled", Text: "Disabled", Enabled: false}
                     }
                 }
             }
         )
         Check(
             view.Window
-                .ShowContextMenuAsync(Point(), []NativeMenuItem{})
+                .ShowContextMenuAsync(Point(), []MenuItem{})
                 .Result == nil,
             "Conflicting context menu must return nil"
         )
@@ -82,7 +82,7 @@ internal shared class AndroidNativeMenuChecks {
                     )
                     let cancelled = view.Window.ShowContextMenuAsync(
                         Point(),
-                        []NativeMenuItem{NativeMenuItem{Id: "cancel", Text: "Cancel this menu with Back"}}
+                        []MenuItem{MenuItem{Id: "cancel", Text: "Cancel this menu with Back"}}
                     )
                     Log.Info("GooNativeMenus", "cancellation-ready")
                     cancelled.ContinueWith(
@@ -94,7 +94,7 @@ internal shared class AndroidNativeMenuChecks {
                                 )
                                 let closing = view.Window.ShowContextMenuAsync(
                                     Point(),
-                                    []NativeMenuItem{NativeMenuItem{Id: "close", Text: "Owner closes this menu"}}
+                                    []MenuItem{MenuItem{Id: "close", Text: "Owner closes this menu"}}
                                 )
                                 let _ = Goo.Application.Post(() -> view.Window.RequestClose())
                                 closing.ContinueWith(

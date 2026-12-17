@@ -253,8 +253,8 @@ internal shared class TrayTests {
     private func Options(tooltip string) TrayOptions -> TrayOptions{
         Icons: []ImageSource{ ImageSource(2, 2, []uint8{255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 128}) },
         Tooltip: tooltip,
-        Menu: []NativeMenuItem{NativeMenuItem{ Id: "open", Text: "Open " + tooltip, Checked: true },
-            NativeMenuItem{ Id: "disabled", Text: "Disabled", Enabled: false }}
+        Menu: []MenuItem{MenuItem{ Id: "open", Text: "Open " + tooltip, Checked: true },
+            MenuItem{ Id: "disabled", Text: "Disabled", Enabled: false }}
     }
 
     private async func WaitAsync(task Task) Task {

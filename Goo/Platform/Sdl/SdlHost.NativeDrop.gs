@@ -24,7 +24,7 @@ internal partial class NativeDropState {
   shared {
     private let utf8 UTF8Encoding = UTF8Encoding(false, true)
     private let fileOfferedFormats IReadOnlyList[string] = Array.AsReadOnly[string]([]string{"text/uri-list"})
-    private let preview DragData = DragData(TransferData.Empty, DragEffect.Copy){ NativeData = TransferData.Empty, OfferedFormats = fileOfferedFormats }
+    private let preview DragData = DragData(TransferData.Empty, DragEffect.Copy){ Transfer = TransferData.Empty, OfferedFormats = fileOfferedFormats }
     internal func Dispatch(host SdlHost, kind SDLEventType, data nint, x float32, y float32, modifiers KeyModifiers) {
       if let state = host.NativeDrop {
         if state.FileEnabled && !state.boundData { state.Receive(kind, data, x, y, modifiers) }
@@ -73,7 +73,7 @@ internal partial class NativeDropState {
       try {
         if active.Started && !active.Rejected && active.Paths.Count > 0 {
           let transfer = TransferData.FromFiles(active.Paths)
-          let payload = DragData(transfer, DragEffect.Copy){ NativeData = transfer, OfferedFormats = fileOfferedFormats }
+          let payload = DragData(transfer, DragEffect.Copy){ Transfer = transfer, OfferedFormats = fileOfferedFormats }
           router.Complete(payload, active.X, active.Y, active.Modifiers)
         } else { router.Cancel() }
       } finally { FlushPendingConfiguration() }

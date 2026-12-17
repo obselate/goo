@@ -494,7 +494,7 @@ internal partial class SvgParser {
         }
 
         private func ParseColor(value string, owner XElement) Color {
-            guard let color = Color.TryParse(value) else {
+            if !Color.TryParse(value, out var color) {
                 throw Fail(owner, "color '$value' is invalid or unsupported")
             }
             return color

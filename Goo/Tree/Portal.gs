@@ -3,6 +3,7 @@ package Goo
 import System
 import System.Collections
 import System.Collections.Generic
+import System.Runtime.CompilerServices
 
 /// Specifies the preferred side and alignment of an anchored Portal before
 /// automatic edge flipping and viewport containment.
@@ -192,6 +193,12 @@ public class Portal : Element, IEnumerable[Blob] {
 
   /// Initializes an empty portal.
   public init() : base(BlobKind.Portal) { }
+
+  /// Initializes a portal with ordered children.
+  /// @param children The ordered child blobs.
+  public init(@ParamCollection children ReadOnlySpan[Blob]) : base(BlobKind.Portal) {
+    SetChildrenSpan(children)
+  }
 
   /// Adds a child to the end of the ordered child collection.
   public func Add(child Blob) { Children.Add(child) }

@@ -329,7 +329,7 @@ internal class DiagnosticTreeState {
     result.Disabled = n.Disabled
     result.Focusable = n.Focusable
     result.HitTestSelf = n.HitTestSelf
-    result.HasClickHandler = n.OnClick != nil
+    result.HasClickHandler = n.HasClickHandler
     result.HasPointerHandlers = n.OnPointerDown != nil || n.OnPointerMove != nil
       || n.OnPointerUp != nil || n.OnPointerCancel != nil || n.OnPointerDrag != nil || n.OnWheel != nil
       || InputCallbacks.PointerEnter(n) != nil || InputCallbacks.PointerLeave(n) != nil
@@ -483,7 +483,7 @@ internal class DiagnosticTreeState {
       result.ActionStatus = "clipped"
       return
     }
-    if !n.HitTestSelf && !n.Focusable && n.OnClick == nil && n.OnPointerDown == nil
+    if !n.HitTestSelf && !n.Focusable && !n.HasClickHandler && n.OnPointerDown == nil
       && n.OnPointerMove == nil && n.OnPointerUp == nil && n.OnWheel == nil {
       result.ActionStatus = "not-hit-testable"
       return

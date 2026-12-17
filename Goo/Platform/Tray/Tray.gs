@@ -26,29 +26,29 @@ public class TrayOptions {
     public prop Tooltip string { get; init; }
 
     /// Gets the native menu. Include an Open command because some hosts consume primary clicks.
-    public prop Menu IReadOnlyList[NativeMenuItem] { get; init; }
+    public prop Menu IReadOnlyList[MenuItem] { get; init; }
 
     /// Creates empty options. Set Icons before use.
     public init() {
         Icons = Array.Empty[ImageSource]()
         Tooltip = ""
-        Menu = Array.Empty[NativeMenuItem]()
+        Menu = Array.Empty[MenuItem]()
     }
 
     /// Creates tray options from a single ImageSource.
-    public init(icon ImageSource, tooltip string = "", menu IReadOnlyList[NativeMenuItem]? = nil) {
+    public init(icon ImageSource, tooltip string = "", menu IReadOnlyList[MenuItem]? = nil) {
         if Object.ReferenceEquals(icon, nil) { throw ArgumentNullException("icon") }
         Icons = []ImageSource{ icon }
         Tooltip = tooltip ?? ""
-        Menu = menu ?? Array.Empty[NativeMenuItem]()
+        Menu = menu ?? Array.Empty[MenuItem]()
     }
 
     /// Creates tray options from multi-size ImageSource entries.
-    public init(icons IReadOnlyList[ImageSource], tooltip string = "", menu IReadOnlyList[NativeMenuItem]? = nil) {
+    public init(icons IReadOnlyList[ImageSource], tooltip string = "", menu IReadOnlyList[MenuItem]? = nil) {
         if Object.ReferenceEquals(icons, nil) { throw ArgumentNullException("icons") }
         Icons = icons
         Tooltip = tooltip ?? ""
-        Menu = menu ?? Array.Empty[NativeMenuItem]()
+        Menu = menu ?? Array.Empty[MenuItem]()
     }
 }
 

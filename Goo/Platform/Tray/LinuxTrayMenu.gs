@@ -185,7 +185,7 @@ internal partial class LinuxTrayBackend {
             return true
         }
 
-        private func WriteShortcut(writer DBusWriter, shortcut NativeMenuShortcut?) {
+        private func WriteShortcut(writer DBusWriter, shortcut MenuShortcut?) {
             writer.WriteSignature("aas")
             let keys = writer.WriteArrayStart(4)
             if let value = shortcut {

@@ -555,32 +555,45 @@ public struct VectorPath : IEquatable[VectorPath], ISpanParsable[VectorPath] {
 
         /// Tries to parse SVG path data using its tight geometry bounds as the view box.
         /// @param data The SVG path commands.
-        /// @returns The parsed path, or nil when data is nil or invalid.
-        public func TryParse(data string?) VectorPath? {
-            if data == nil { return nil }
+        /// @param result The parsed path on success, or Empty on failure.
+        /// @returns True when data parsed as a valid path, otherwise false.
+        public func TryParse(data string?, out result VectorPath) bool {
+            if data == nil {
+                result = Empty
+                return false
+            }
             try {
-                return Parse(data)
+                result = Parse(data)
+                return true
             } catch (SvgParseException) {
-                return nil
+                result = Empty
+                return false
             }
         }
 
         /// Tries to parse SVG path data from a character span using its tight geometry bounds as the view box.
         /// @param data The SVG path commands.
-        /// @returns The parsed path, or nil when path data is invalid.
-        public func TryParse(data ReadOnlySpan[char]) VectorPath? -> TryParse(data.ToString())
+        /// @param result The parsed path on success, or Empty on failure.
+        /// @returns True when data parsed as a valid path, otherwise false.
+        public func TryParse(data ReadOnlySpan[char], out result VectorPath) bool -> TryParse(data.ToString(), out result)
 
         /// Tries to parse SVG path data in an origin-anchored view box of the specified size.
         /// @param data The SVG path commands.
         /// @param width The positive finite view-box width.
         /// @param height The positive finite view-box height.
-        /// @returns The parsed path, or nil when data or view box is invalid.
-        public func TryParse(data string?, width float64, height float64) VectorPath? {
-            if data == nil { return nil }
+        /// @param result The parsed path on success, or Empty on failure.
+        /// @returns True when data and view box are valid, otherwise false.
+        public func TryParse(data string?, width float64, height float64, out result VectorPath) bool {
+            if data == nil {
+                result = Empty
+                return false
+            }
             try {
-                return Parse(data, width, height)
+                result = Parse(data, width, height)
+                return true
             } catch (SvgParseException) {
-                return nil
+                result = Empty
+                return false
             }
         }
 
@@ -588,23 +601,9 @@ public struct VectorPath : IEquatable[VectorPath], ISpanParsable[VectorPath] {
 
         func (ISpanParsable[VectorPath]) Parse(s ReadOnlySpan[char], provider IFormatProvider?) VectorPath -> Parse(s)
 
-        func (IParsable[VectorPath]) TryParse(s string?, provider IFormatProvider?, out result VectorPath) bool {
-            if let parsed = TryParse(s) {
-                result = parsed
-                return true
-            }
-            result = Empty
-            return false
-        }
+        func (IParsable[VectorPath]) TryParse(s string?, provider IFormatProvider?, out result VectorPath) bool -> TryParse(s, out result)
 
-        func (ISpanParsable[VectorPath]) TryParse(s ReadOnlySpan[char], provider IFormatProvider?, out result VectorPath) bool {
-            if let parsed = TryParse(s) {
-                result = parsed
-                return true
-            }
-            result = Empty
-            return false
-        }
+        func (ISpanParsable[VectorPath]) TryParse(s ReadOnlySpan[char], provider IFormatProvider?, out result VectorPath) bool -> TryParse(s, out result)
 
         /// Creates a unit circle path in a [0, 1] x [0, 1] view box.
         public func Circle() VectorPath -> cachedUnitCircle

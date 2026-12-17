@@ -74,7 +74,7 @@ public func (left TextCandidateEvent) operator == (right TextCandidateEvent) boo
 public func (left TextCandidateEvent) operator != (right TextCandidateEvent) bool -> !left.Equals(right)
 
 /// Groups optional custom IME callbacks attached to an Element.
-public sealed class TextIme {
+public class TextIme {
   /// Gets or initializes the callback that receives committed UTF-16 text while the element has focus.
   public prop OnInput Action[string]? { get; init; }
   /// Gets or initializes the callback that receives transient IME composition updates while the element has focus.

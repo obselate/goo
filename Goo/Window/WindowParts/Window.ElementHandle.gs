@@ -52,7 +52,7 @@ public partial class Window {
 
   internal func CurrentWindowMetrics() WindowMetrics {
     if let reported = MetricSubscriptions.ReportedWindowMetrics(this) {
-      return WindowMetrics{...reported, UiScale: UiScale}
+      return WindowMetrics{...reported, UiScale: EffectiveUiScale}
     }
     var logicalWidth = width
     var logicalHeight = height
@@ -64,9 +64,13 @@ public partial class Window {
       nativeWidth = native.FramebufferWidth
       nativeHeight = native.FramebufferHeight
     }
+    if nativeWidth <= 0 || nativeHeight <= 0 {
+      logicalWidth = nativeLogicalSize(logicalWidth)
+      logicalHeight = nativeLogicalSize(logicalHeight)
+    }
     let metrics = DisplayScale.ResolveWindowMetrics(logicalWidth, logicalHeight, nativeWidth, nativeHeight,
       host?.DisplayScale ?? 0.0F, host?.PixelDensity ?? 0.0F)
-    return WindowMetrics{...metrics, UiScale: UiScale}
+    return WindowMetrics{...metrics, UiScale: EffectiveUiScale}
   }
 
   internal func FocusElement(n Node) bool {

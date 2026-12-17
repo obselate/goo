@@ -88,7 +88,7 @@ public func (left FocusedEditorSnapshot) operator != (right FocusedEditorSnapsho
 
 /// Routes platform events and composition through the window's existing input system.
 /// Call on the window owner thread. Use Application.Post to dispatch from another thread.
-public sealed class PlatformInput {
+public class PlatformInput {
   private let owner Window
   private let input InputCoordinator
   private let resolver Resolver

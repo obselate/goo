@@ -13,7 +13,7 @@ import SystemException_2 = System.Exception
 internal class NativeMessageBox : Java
     .Lang
     .Object,
-View.IOnAttachStateChangeListener,
+Android.Views.View.IOnAttachStateChangeListener,
 Application
     .IActivityLifecycleCallbacks {
     private let view GooView
@@ -58,9 +58,9 @@ Application
         base.Dispose(disposing)
     }
 
-    func OnViewAttachedToWindow(attachedView View?) { }
+    func OnViewAttachedToWindow(attachedView Android.Views.View?) { }
 
-    func OnViewDetachedFromWindow(detachedView View?) -> Complete(2)
+    func OnViewDetachedFromWindow(detachedView Android.Views.View?) -> Complete(2)
 
     func OnActivityDestroyed(destroyed Activity) {
         if object.ReferenceEquals(destroyed, activity) {

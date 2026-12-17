@@ -2,6 +2,7 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Runtime.CompilerServices
 
 /// Specifies one immutable gradient color stop.
 public struct GradientStop : IEquatable[GradientStop] {
@@ -81,32 +82,74 @@ public class LinearGradient : Gradient, IEquatable[LinearGradient] {
 
   /// Creates a top-to-bottom linear gradient from evenly spread colors.
   public init(colors ... Color) {
+    ArgumentNullException.ThrowIfNull(colors, "colors")
     angle = 180.0
-    stops = spreadGradientColors(colors)
+    stops = spreadGradientColorsSpan(colors.AsSpan())
+    stopView = Array.AsReadOnly(stops)
+    contentHash = computeGradientContentHash(1, angle, 0.0, 0.0, stops)
+  }
+
+  /// Creates a top-to-bottom linear gradient from a span of evenly spread colors.
+  /// @param colors At least two evenly spaced colors.
+  public init(@ParamCollection colors ReadOnlySpan[Color]) {
+    angle = 180.0
+    stops = spreadGradientColorsSpan(colors)
     stopView = Array.AsReadOnly(stops)
     contentHash = computeGradientContentHash(1, angle, 0.0, 0.0, stops)
   }
 
   /// Creates an angled linear gradient from evenly spread colors.
   public init(angle float64, colors ... Color) {
+    ArgumentNullException.ThrowIfNull(colors, "colors")
     this.angle = validateGradientAngle(angle)
-    stops = spreadGradientColors(colors)
+    stops = spreadGradientColorsSpan(colors.AsSpan())
+    stopView = Array.AsReadOnly(stops)
+    contentHash = computeGradientContentHash(1, this.angle, 0.0, 0.0, stops)
+  }
+
+  /// Creates an angled linear gradient from a span of evenly spread colors.
+  /// @param angle The direction in degrees.
+  /// @param colors At least two evenly spaced colors.
+  public init(angle float64, @ParamCollection colors ReadOnlySpan[Color]) {
+    this.angle = validateGradientAngle(angle)
+    stops = spreadGradientColorsSpan(colors)
     stopView = Array.AsReadOnly(stops)
     contentHash = computeGradientContentHash(1, this.angle, 0.0, 0.0, stops)
   }
 
   /// Creates a top-to-bottom linear gradient from explicit stops.
   public init(stops ... GradientStop) {
+    ArgumentNullException.ThrowIfNull(stops, "stops")
     angle = 180.0
-    this.stops = validateGradientStops(stops)
+    this.stops = validateGradientStopsSpan(stops.AsSpan())
+    stopView = Array.AsReadOnly(this.stops)
+    contentHash = computeGradientContentHash(1, angle, 0.0, 0.0, this.stops)
+  }
+
+  /// Creates a top-to-bottom linear gradient from a span of explicit stops.
+  /// @param stops At least two ordered gradient stops.
+  public init(@ParamCollection stops ReadOnlySpan[GradientStop]) {
+    angle = 180.0
+    this.stops = validateGradientStopsSpan(stops)
     stopView = Array.AsReadOnly(this.stops)
     contentHash = computeGradientContentHash(1, angle, 0.0, 0.0, this.stops)
   }
 
   /// Creates an angled linear gradient from explicit stops.
   public init(angle float64, stops ... GradientStop) {
+    ArgumentNullException.ThrowIfNull(stops, "stops")
     this.angle = validateGradientAngle(angle)
-    this.stops = validateGradientStops(stops)
+    this.stops = validateGradientStopsSpan(stops.AsSpan())
+    stopView = Array.AsReadOnly(this.stops)
+    contentHash = computeGradientContentHash(1, this.angle, 0.0, 0.0, this.stops)
+  }
+
+  /// Creates an angled linear gradient from a span of explicit stops.
+  /// @param angle The direction in degrees.
+  /// @param stops At least two ordered gradient stops.
+  public init(angle float64, @ParamCollection stops ReadOnlySpan[GradientStop]) {
+    this.angle = validateGradientAngle(angle)
+    this.stops = validateGradientStopsSpan(stops)
     stopView = Array.AsReadOnly(this.stops)
     contentHash = computeGradientContentHash(1, this.angle, 0.0, 0.0, this.stops)
   }
@@ -176,40 +219,94 @@ public class RadialGradient : Gradient, IEquatable[RadialGradient] {
 
   /// Creates a centered radial gradient from evenly spread colors.
   public init(colors ... Color) {
+    ArgumentNullException.ThrowIfNull(colors, "colors")
     centerX = 0.5
     centerY = 0.5
     radius = 0.5
-    stops = spreadGradientColors(colors)
+    stops = spreadGradientColorsSpan(colors.AsSpan())
+    stopView = Array.AsReadOnly(stops)
+    contentHash = computeGradientContentHash(2, centerX, centerY, radius, stops)
+  }
+
+  /// Creates a centered radial gradient from a span of evenly spread colors.
+  /// @param colors At least two evenly spaced colors.
+  public init(@ParamCollection colors ReadOnlySpan[Color]) {
+    centerX = 0.5
+    centerY = 0.5
+    radius = 0.5
+    stops = spreadGradientColorsSpan(colors)
     stopView = Array.AsReadOnly(stops)
     contentHash = computeGradientContentHash(2, centerX, centerY, radius, stops)
   }
 
   /// Creates a centered radial gradient from explicit stops.
   public init(stops ... GradientStop) {
+    ArgumentNullException.ThrowIfNull(stops, "stops")
     centerX = 0.5
     centerY = 0.5
     radius = 0.5
-    this.stops = validateGradientStops(stops)
+    this.stops = validateGradientStopsSpan(stops.AsSpan())
+    stopView = Array.AsReadOnly(this.stops)
+    contentHash = computeGradientContentHash(2, centerX, centerY, radius, this.stops)
+  }
+
+  /// Creates a centered radial gradient from a span of explicit stops.
+  /// @param stops At least two ordered gradient stops.
+  public init(@ParamCollection stops ReadOnlySpan[GradientStop]) {
+    centerX = 0.5
+    centerY = 0.5
+    radius = 0.5
+    this.stops = validateGradientStopsSpan(stops)
     stopView = Array.AsReadOnly(this.stops)
     contentHash = computeGradientContentHash(2, centerX, centerY, radius, this.stops)
   }
 
   /// Creates a radial gradient from explicit geometry and evenly spread colors.
   public init(centerX float64, centerY float64, radius float64, colors ... Color) {
+    ArgumentNullException.ThrowIfNull(colors, "colors")
     this.centerX = validateGradientCenter(centerX, "centerX")
     this.centerY = validateGradientCenter(centerY, "centerY")
     this.radius = validateGradientRadius(radius)
-    stops = spreadGradientColors(colors)
+    stops = spreadGradientColorsSpan(colors.AsSpan())
+    stopView = Array.AsReadOnly(stops)
+    contentHash = computeGradientContentHash(2, this.centerX, this.centerY, this.radius, stops)
+  }
+
+  /// Creates a radial gradient from explicit geometry and a span of evenly spread colors.
+  /// @param centerX The normalized horizontal center from 0 through 1.
+  /// @param centerY The normalized vertical center from 0 through 1.
+  /// @param radius The normalized radius above 0 and at most 1.
+  /// @param colors At least two evenly spaced colors.
+  public init(centerX float64, centerY float64, radius float64, @ParamCollection colors ReadOnlySpan[Color]) {
+    this.centerX = validateGradientCenter(centerX, "centerX")
+    this.centerY = validateGradientCenter(centerY, "centerY")
+    this.radius = validateGradientRadius(radius)
+    stops = spreadGradientColorsSpan(colors)
     stopView = Array.AsReadOnly(stops)
     contentHash = computeGradientContentHash(2, this.centerX, this.centerY, this.radius, stops)
   }
 
   /// Creates a radial gradient from explicit geometry and stops.
   public init(centerX float64, centerY float64, radius float64, stops ... GradientStop) {
+    ArgumentNullException.ThrowIfNull(stops, "stops")
     this.centerX = validateGradientCenter(centerX, "centerX")
     this.centerY = validateGradientCenter(centerY, "centerY")
     this.radius = validateGradientRadius(radius)
-    this.stops = validateGradientStops(stops)
+    this.stops = validateGradientStopsSpan(stops.AsSpan())
+    stopView = Array.AsReadOnly(this.stops)
+    contentHash = computeGradientContentHash(2, this.centerX, this.centerY, this.radius, this.stops)
+  }
+
+  /// Creates a radial gradient from explicit geometry and a span of explicit stops.
+  /// @param centerX The normalized horizontal center from 0 through 1.
+  /// @param centerY The normalized vertical center from 0 through 1.
+  /// @param radius The normalized radius above 0 and at most 1.
+  /// @param stops At least two ordered gradient stops.
+  public init(centerX float64, centerY float64, radius float64, @ParamCollection stops ReadOnlySpan[GradientStop]) {
+    this.centerX = validateGradientCenter(centerX, "centerX")
+    this.centerY = validateGradientCenter(centerY, "centerY")
+    this.radius = validateGradientRadius(radius)
+    this.stops = validateGradientStopsSpan(stops)
     stopView = Array.AsReadOnly(this.stops)
     contentHash = computeGradientContentHash(2, this.centerX, this.centerY, this.radius, this.stops)
   }
@@ -272,8 +369,7 @@ internal func cloneGradientStops(stops []GradientStop) []GradientStop {
   return copy
 }
 
-internal func spreadGradientColors(colors []Color) []GradientStop {
-  ArgumentNullException.ThrowIfNull(colors, "colors")
+internal func spreadGradientColorsSpan(colors ReadOnlySpan[Color]) []GradientStop {
   if colors.Length < 2 { throw ArgumentException("colors must contain at least two colors", "colors") }
   let result = [colors.Length]GradientStop
   let denom = float64(colors.Length - 1)
@@ -283,8 +379,7 @@ internal func spreadGradientColors(colors []Color) []GradientStop {
   return result
 }
 
-internal func validateGradientStops(stops []GradientStop) []GradientStop {
-  ArgumentNullException.ThrowIfNull(stops, "stops")
+internal func validateGradientStopsSpan(stops ReadOnlySpan[GradientStop]) []GradientStop {
   if stops.Length < 2 { throw ArgumentException("stops must contain at least two stops", "stops") }
   let result = [stops.Length]GradientStop
   for i in 0 ... stops.Length {
@@ -294,6 +389,16 @@ internal func validateGradientStops(stops []GradientStop) []GradientStop {
     result[i] = stops[i]
   }
   return result
+}
+
+internal func spreadGradientColors(colors []Color) []GradientStop {
+  ArgumentNullException.ThrowIfNull(colors, "colors")
+  return spreadGradientColorsSpan(colors.AsSpan())
+}
+
+internal func validateGradientStops(stops []GradientStop) []GradientStop {
+  ArgumentNullException.ThrowIfNull(stops, "stops")
+  return validateGradientStopsSpan(stops.AsSpan())
 }
 
 internal func validateGradientStopList(stops IReadOnlyList[GradientStop]) []GradientStop {

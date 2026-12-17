@@ -807,7 +807,7 @@ private class HotReloadErrorBoundaryCell : Cell {
     }
 }
 
-private sealed class StatelessBadge : Component, IEquatable[StatelessBadge] {
+private sealed class StatelessBadge : View, IEquatable[StatelessBadge] {
     public prop Label string { get; init; }
     public prop Shared State[int32] { get; init; }
     public prop OnTap Action? { get; init; }
@@ -858,7 +858,7 @@ private class StatelessComponentHostCell(shared State[int32]) : Cell {
     }
 }
 
-private sealed class StatefulCounterProps : Component[StatefulCounterCell], IEquatable[StatefulCounterProps] {
+private sealed class StatefulCounterProps : IEquatable[StatefulCounterProps] {
     public prop Step int32 { get; init; }
     public prop OnIncrement Action? { get; init; }
 
@@ -911,11 +911,13 @@ private class StatefulComponentHostCell : Cell {
             Width: 200,
             Height: 100,
             Text(Total.ToString()),
-            StatefulCounterProps(){
-                Key = "counter",
-                Step = capturedStep,
-                OnIncrement = () -> { Total += capturedStep },
-            },
+            Cell.Mount[StatefulCounterProps, StatefulCounterCell](
+                StatefulCounterProps(){
+                    Step = capturedStep,
+                    OnIncrement = () -> { Total += capturedStep },
+                },
+                "counter",
+            ),
         }
     }
 }

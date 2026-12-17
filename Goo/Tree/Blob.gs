@@ -2,6 +2,7 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Threading.Tasks
 
 internal enum BlobKind {
   Other;
@@ -20,7 +21,7 @@ internal enum BlobKind {
   Svg;
 }
 
-internal data struct TextLinkSpan(Range TextRange, OnClick Action) { }
+internal data struct TextLinkSpan(Range TextRange, OnClick Action?, OnClickAsync Func[Task]?) { }
 
 internal sealed class BlobRareData {
   internal var Handle ElementHandle?
@@ -40,6 +41,7 @@ internal sealed class BlobRareData {
 
 internal sealed class BlobInteractionData {
   internal var OnClick Action?
+  internal var OnClickAsync Func[Task]?
   internal var OnPointerDown Action[PointerEvent]?
   internal var OnPointerMove Action[PointerEvent]?
   internal var OnPointerUp Action[PointerEvent]?
@@ -52,7 +54,7 @@ internal sealed class BlobInteractionData {
   internal var AccessibilityDeclaration Accessibility?
 
   internal prop HasPointerCallbacks bool {
-    get -> OnClick != nil || OnPointerDown != nil || OnPointerMove != nil || OnPointerUp != nil
+    get -> OnClick != nil || OnClickAsync != nil || OnPointerDown != nil || OnPointerMove != nil || OnPointerUp != nil
       || OnPointerCancel != nil || OnPointerDrag != nil || OnWheel != nil
   }
 }

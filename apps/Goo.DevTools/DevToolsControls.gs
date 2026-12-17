@@ -141,7 +141,7 @@ internal data struct DevToolsGridRow {
     var Values Dictionary[string, string]
 }
 
-internal sealed class DevToolsTooltipProps : Component[DevToolsTooltipCell], IEquatable[DevToolsTooltipProps] {
+internal sealed class DevToolsTooltipProps : IEquatable[DevToolsTooltipProps] {
     internal var Text string
     internal var Target Blob
     internal var Placement PortalPlacement
@@ -209,7 +209,7 @@ internal class DevToolsTooltipCell : Cell[DevToolsTooltipProps] {
     }
 }
 
-internal sealed class DevToolsSelectProps : Component[DevToolsSelectCell], IEquatable[DevToolsSelectProps] {
+internal sealed class DevToolsSelectProps : IEquatable[DevToolsSelectProps] {
     internal var Items[]DevToolsOption
     internal var SelectedId string
     internal var OnSelect Action[string]
@@ -351,7 +351,7 @@ internal class DevToolsSelectCell : Cell[DevToolsSelectProps] {
     }
 }
 
-internal sealed class DevToolsSplitProps : Component[DevToolsSplitPane], IEquatable[DevToolsSplitProps] {
+internal sealed class DevToolsSplitProps : IEquatable[DevToolsSplitProps] {
     internal var First Blob
     internal var Second Blob
     internal var Value float64
@@ -594,7 +594,7 @@ internal class DevToolsVirtualState[T] : VirtualState {
     }
 }
 
-internal sealed class DevToolsTreeProps : Component[DevToolsTreeCell], IEquatable[DevToolsTreeProps] {
+internal sealed class DevToolsTreeProps : IEquatable[DevToolsTreeProps] {
     internal var Nodes[]DevToolsTreeNode
     internal var ExpandedIds[]string
     internal var SelectedId string
@@ -956,7 +956,11 @@ internal class DevToolsControls {
             text string,
             target Blob,
             placement PortalPlacement = PortalPlacement.Bottom
-        ) Blob -> DevToolsTooltipProps(){Key = key, Text = text, Target = target, Placement = placement}
+        ) Blob -> Cell
+            .Mount[DevToolsTooltipProps, DevToolsTooltipCell](
+            DevToolsTooltipProps(){Text = text, Target = target, Placement = placement},
+            key
+        )
 
         internal func Tabs(
             key string,
@@ -1057,14 +1061,17 @@ internal class DevToolsControls {
             onSelect Action[string],
             accessibilityName string,
             width Length
-        ) Blob -> DevToolsSelectProps(){
-            Key = key,
-            Items = items,
-            SelectedId = selectedId,
-            OnSelect = onSelect,
-            AccessibilityName = accessibilityName,
-            Width = width,
-        }
+        ) Blob -> Cell
+            .Mount[DevToolsSelectProps, DevToolsSelectCell](
+            DevToolsSelectProps(){
+                Items = items,
+                SelectedId = selectedId,
+                OnSelect = onSelect,
+                AccessibilityName = accessibilityName,
+                Width = width,
+            },
+            key
+        )
 
         internal func Input(
             value string,

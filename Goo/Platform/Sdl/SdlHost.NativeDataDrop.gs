@@ -248,7 +248,7 @@ internal partial class NativeDropState {
       active.Modifiers = host.NativeDropModifiers()
       SetTransferResult(DataTransferStatus.Success)
       let offered IReadOnlyList[string] = Array.AsReadOnly[string](active.Formats)
-      let data = DragData(emptyData, active.Allowed){ NativeData = emptyData, OfferedFormats = offered }
+      let data = DragData(emptyData, active.Allowed){ Transfer = emptyData, OfferedFormats = offered }
       router.Begin(data, active.X, active.Y, active.Modifiers)
     }
     guard let active = mimeOffer else { return DragEffect.None }
@@ -358,7 +358,7 @@ internal partial class NativeDropState {
         if active.Generic || data.Uris.Count > 0 {
           let offered IReadOnlyList[string] = Array.AsReadOnly[string](active.Formats)
           let payload = DragData(data, if active.Generic { active.Allowed } else { DragEffect.Copy }){
-            NativeData = data, OfferedFormats = offered
+            Transfer = data, OfferedFormats = offered
           }
           effect = router.Complete(payload, active.X, active.Y, active.Modifiers, accepted)
         }

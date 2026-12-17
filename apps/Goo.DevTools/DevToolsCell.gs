@@ -174,17 +174,19 @@ class DevToolsCell : Cell {
         "View"
     )
 
-    private func BuildProfiler() Blob -> Profiler(){
-        Key = "profiler",
-        Session = session,
-        Owner = window,
-        Width = layoutWidth,
-        Trace = session.Profiler,
-        Revision = session.Profiler?.Revision ?? -1,
-        State = session.State,
-        CanRecord = session.Capabilities.ProfilerTrace,
-        WindowCount = session.Windows.Count,
-    }
+    private func BuildProfiler() Blob -> Cell.Mount[Profiler, ProfilerCell](
+        Profiler(){
+            Session = session,
+            Owner = window,
+            Width = layoutWidth,
+            Trace = session.Profiler,
+            Revision = session.Profiler?.Revision ?? -1,
+            State = session.State,
+            CanRecord = session.Capabilities.ProfilerTrace,
+            WindowCount = session.Windows.Count,
+        },
+        "profiler"
+    )
 
     private func BuildElements(theme DevToolsTheme) Blob {
         UpdateTree(theme)
@@ -192,19 +194,21 @@ class DevToolsCell : Cell {
         let panes Blob = if detailsHidden {
             treePane
         } else {
-            DevToolsSplitProps(){
-                Key = "details-split",
-                First = treePane,
-                Second = BuildInspector(theme),
-                Value = layoutWidth - (detailsWidth > 0.0 ? detailsWidth : Math.Max(460.0, layoutWidth * 0.56)),
-                MinimumFirst = 260.0,
-                MinimumSecond = 380.0,
-                AccessibilityName = "Resize details",
-                OnChange = (value float64) -> {
-                    detailsWidth = layoutWidth - value
-                    Rebuild()
+            Cell.Mount[DevToolsSplitProps, DevToolsSplitPane](
+                DevToolsSplitProps(){
+                    First = treePane,
+                    Second = BuildInspector(theme),
+                    Value = layoutWidth - (detailsWidth > 0.0 ? detailsWidth : Math.Max(460.0, layoutWidth * 0.56)),
+                    MinimumFirst = 260.0,
+                    MinimumSecond = 380.0,
+                    AccessibilityName = "Resize details",
+                    OnChange = (value float64) -> {
+                        detailsWidth = layoutWidth - value
+                        Rebuild()
+                    },
                 },
-            }
+                "details-split"
+            )
         }
         let children = List[Blob]()
         children.Add(BuildToolbar(theme))
@@ -525,113 +529,115 @@ class DevToolsCell : Cell {
         if treeNodes.Length == 0 {
             return DevToolsControls.EmptyState(session.Query == "" ? "No elements" : "No matches")
         }
-        return DevToolsTreeProps(){
-            Key = "element-tree",
-            Nodes = treeNodes,
-            ExpandedIds = expandedIds,
-            SelectedId = session.SelectedNode().Id,
-            HoveredId = session.HoveredNodeId,
-            Indent = theme.Spacing * 2.5,
-            AccessibilityName = "Elements",
-            OnExpandedChange = (id string, expanded bool) -> {
-                if expanded {
-                    collapsed.Remove(id)
-                } else {
-                    collapsed.Add(id)
-                }
-                Rebuild()
-            },
-            OnSelect = (id string) -> {
-                session.SelectNode(id)
-                Rebuild()
-            },
-            RenderContent = (row DevToolsTreeRow) -> {
-                if !nodeMeta.TryGetValue(row.Node.Id, out var meta) {
-                    return Text{
-                        Content: row.Node.Label,
-                        FontSize: theme.FontSize,
-                        Color: theme.TextColor,
-                        TextWrap: TextWrap.NoWrap,
+        return Cell.Mount[DevToolsTreeProps, DevToolsTreeCell](
+            DevToolsTreeProps(){
+                Nodes = treeNodes,
+                ExpandedIds = expandedIds,
+                SelectedId = session.SelectedNode().Id,
+                HoveredId = session.HoveredNodeId,
+                Indent = theme.Spacing * 2.5,
+                AccessibilityName = "Elements",
+                OnExpandedChange = (id string, expanded bool) -> {
+                    if expanded {
+                        collapsed.Remove(id)
+                    } else {
+                        collapsed.Add(id)
                     }
-                }
-                let items = List[Blob]()
-                if meta.IsCellBoundary {
-                    items.Add(
-                        Container{
-                            Padding: Edges{Left: 5.0, Right: 5.0, Top: 1.0, Bottom: 1.0},
-                            BackgroundColor: Color.Rgba(71, 138, 209, 36),
-                            BorderRadius: 4.0,
+                    Rebuild()
+                },
+                OnSelect = (id string) -> {
+                    session.SelectNode(id)
+                    Rebuild()
+                },
+                RenderContent = (row DevToolsTreeRow) -> {
+                    if !nodeMeta.TryGetValue(row.Node.Id, out var meta) {
+                        return Text{
+                            Content: row.Node.Label,
+                            FontSize: theme.FontSize,
+                            Color: theme.TextColor,
+                            TextWrap: TextWrap.NoWrap,
+                        }
+                    }
+                    let items = List[Blob]()
+                    if meta.IsCellBoundary {
+                        items.Add(
+                            Container{
+                                Padding: Edges{Left: 5.0, Right: 5.0, Top: 1.0, Bottom: 1.0},
+                                BackgroundColor: Color.Rgba(71, 138, 209, 36),
+                                BorderRadius: 4.0,
+                                Text{
+                                    Content: meta.CellLabel,
+                                    FontFamily: theme.MonoFontFamily,
+                                    FontSize: theme.CodeFontSize,
+                                    FontWeight: 600.0,
+                                    Color: Color.Hex(0x8CC2FF),
+                                    TextWrap: TextWrap.NoWrap,
+                                },
+                            }
+                        )
+                        items.Add(
                             Text{
-                                Content: meta.CellLabel,
+                                Content: meta.KindLabel,
+                                FontSize: theme.CodeFontSize,
+                                Color: theme.MutedTextColor,
+                                TextWrap: TextWrap.NoWrap,
+                            }
+                        )
+                    } else {
+                        items.Add(
+                            Text{
+                                Content: meta.KindLabel,
+                                FontSize: theme.FontSize,
+                                Color: meta.IsDimmed ? theme.FaintTextColor : theme.TextColor,
+                                TextWrap: TextWrap.NoWrap,
+                            }
+                        )
+                    }
+                    if meta.KeyLabel != "" {
+                        items.Add(
+                            Text{
+                                Content: meta.KeyLabel,
                                 FontFamily: theme.MonoFontFamily,
                                 FontSize: theme.CodeFontSize,
-                                FontWeight: 600.0,
-                                Color: Color.Hex(0x8CC2FF),
+                                Color: theme.LinkColor,
                                 TextWrap: TextWrap.NoWrap,
-                            },
-                        }
-                    )
-                    items.Add(
-                        Text{
-                            Content: meta.KindLabel,
-                            FontSize: theme.CodeFontSize,
-                            Color: theme.MutedTextColor,
-                            TextWrap: TextWrap.NoWrap,
-                        }
-                    )
-                } else {
-                    items.Add(
-                        Text{
-                            Content: meta.KindLabel,
-                            FontSize: theme.FontSize,
-                            Color: meta.IsDimmed ? theme.FaintTextColor : theme.TextColor,
-                            TextWrap: TextWrap.NoWrap,
-                        }
-                    )
-                }
-                if meta.KeyLabel != "" {
-                    items.Add(
-                        Text{
-                            Content: meta.KeyLabel,
-                            FontFamily: theme.MonoFontFamily,
-                            FontSize: theme.CodeFontSize,
-                            Color: theme.LinkColor,
-                            TextWrap: TextWrap.NoWrap,
-                        }
-                    )
-                }
-                if meta.PreviewText != "" {
-                    items.Add(
-                        Text{
-                            Content: meta.PreviewText,
-                            FontFamily: theme.MonoFontFamily,
-                            FontSize: theme.CodeFontSize,
-                            Color: theme.MutedTextColor,
-                            TextWrap: TextWrap.NoWrap,
-                            TextTrimming: TextTrimming.Ellipsis,
-                        }
-                    )
-                }
-                if meta.StatusTag != "" {
-                    items.Add(
-                        Container{
-                            Margin: Edges{Left: 4.0},
-                            Padding: Edges{Left: 5.0, Right: 5.0, Top: 1.0, Bottom: 1.0},
-                            BackgroundColor: Color.Rgba(255, 255, 255, 14),
-                            BorderRadius: 4.0,
+                            }
+                        )
+                    }
+                    if meta.PreviewText != "" {
+                        items.Add(
                             Text{
-                                Content: meta.StatusTag,
+                                Content: meta.PreviewText,
                                 FontFamily: theme.MonoFontFamily,
-                                FontSize: 10.0,
-                                Color: meta.StatusColor,
+                                FontSize: theme.CodeFontSize,
+                                Color: theme.MutedTextColor,
                                 TextWrap: TextWrap.NoWrap,
-                            },
-                        }
-                    )
-                }
-                return Row{AlignItems: AlignItems.Center, Gap: 6.0, Children: items,}
+                                TextTrimming: TextTrimming.Ellipsis,
+                            }
+                        )
+                    }
+                    if meta.StatusTag != "" {
+                        items.Add(
+                            Container{
+                                Margin: Edges{Left: 4.0},
+                                Padding: Edges{Left: 5.0, Right: 5.0, Top: 1.0, Bottom: 1.0},
+                                BackgroundColor: Color.Rgba(255, 255, 255, 14),
+                                BorderRadius: 4.0,
+                                Text{
+                                    Content: meta.StatusTag,
+                                    FontFamily: theme.MonoFontFamily,
+                                    FontSize: 10.0,
+                                    Color: meta.StatusColor,
+                                    TextWrap: TextWrap.NoWrap,
+                                },
+                            }
+                        )
+                    }
+                    return Row{AlignItems: AlignItems.Center, Gap: 6.0, Children: items,}
+                },
             },
-        }
+            "element-tree"
+        )
     }
 
     private func BuildBreadcrumbs(theme DevToolsTheme) Blob {
@@ -1139,7 +1145,11 @@ class DevToolsCell : Cell {
         return text
     }
 
-    private func Swatch(hex string) Color -> Color.TryParse(hex) ?? Color.Transparent
+    private func Swatch(hex string) Color -> if Color.TryParse(hex, out var parsed) {
+        parsed
+    } else {
+        Color.Transparent
+    }
 
     private func Box(fields Dictionary[string, string], name string)[]float64 {
         let result = [4]float64

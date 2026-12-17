@@ -251,8 +251,8 @@ internal class Program {
                     let usable = oversized.GetCurrentDisplay()!!.UsableBounds!!
                     RunWindowScript(oversized, async () -> {
                         for i in 0 ... 20 { await NextTickAsync(oversized, 5.0) }
-                        Require(oversized.NativeWidth <= int32(usable.Width) && oversized.NativeHeight <= int32(usable.Height),
-                            "Oversized window left the usable bounds: ${oversized.NativeWidth}x${oversized.NativeHeight} in $usable")
+                        Require(oversized.Metrics.NativeWidth <= int32(usable.Width) && oversized.Metrics.NativeHeight <= int32(usable.Height),
+                            "Oversized window left the usable bounds: ${oversized.Metrics.NativeWidth}x${oversized.Metrics.NativeHeight} in $usable")
                         if OperatingSystem.IsWindows() { RequireFrameInside(FindWindowW(nint(0), "Goo placement oversized"), usable) }
                     })
                 } finally {
@@ -274,8 +274,8 @@ internal class Program {
                 RunWindowScript(window, async () -> {
                     Require(window.Show(), "Placement window did not show")
                     await PumpUntilAsync(window, () -> window.IsVisible
-                        && ((state == WindowState.Normal && window.NativeWidth == 360 && window.NativeHeight == 240)
-                            || (state != WindowState.Normal && window.NativeWidth > 360 && window.NativeHeight > 240)))
+                        && ((state == WindowState.Normal && window.Metrics.NativeWidth == 360 && window.Metrics.NativeHeight == 240)
+                            || (state != WindowState.Normal && window.Metrics.NativeWidth > 360 && window.Metrics.NativeHeight > 240)))
                     guard let captured = window.CapturePlacement() else {
                         throw InvalidOperationException("Placement capture failed")
                     }
@@ -285,9 +285,9 @@ internal class Program {
                     Require(saved.Fields.HasFlag(WindowPlacementFields.Position) == !OperatingSystem.IsLinux(), "Captured position mask changed")
                     restored = Persist(saved, Path.Combine(root, mode + ".json"))
                     window.State = WindowState.Normal
-                    await PumpUntilAsync(window, () -> window.NativeWidth == 360 && window.NativeHeight == 240)
+                    await PumpUntilAsync(window, () -> window.Metrics.NativeWidth == 360 && window.Metrics.NativeHeight == 240)
                     window.State = WindowState.Maximized
-                    await PumpUntilAsync(window, () -> window.NativeWidth > 360 && window.NativeHeight > 240)
+                    await PumpUntilAsync(window, () -> window.Metrics.NativeWidth > 360 && window.Metrics.NativeHeight > 240)
                     window.State = WindowState.Minimized
                     for i in 0 ... 20 { await NextTickAsync(window, 5.0) }
                     let minimized = window.CapturePlacement()!!
@@ -301,8 +301,8 @@ internal class Program {
                     Require(window.RestorePlacement(restored), "Cold RestorePlacement failed")
                     Require(window.Show(), "Restored placement window did not show")
                     await PumpUntilAsync(window, () -> window.CapturePlacement()?.State == state
-                        && ((state == WindowState.Normal && window.NativeWidth == 360 && window.NativeHeight == 240)
-                            || (state != WindowState.Normal && window.NativeWidth > 360 && window.NativeHeight > 240)))
+                        && ((state == WindowState.Normal && window.Metrics.NativeWidth == 360 && window.Metrics.NativeHeight == 240)
+                            || (state != WindowState.Normal && window.Metrics.NativeWidth > 360 && window.Metrics.NativeHeight > 240)))
                     Require(window.CapturePlacement()!!.NormalBounds.Width == 360, "Cold restore replaced normal size")
                     window.MinSize = LayoutSize(100, 100)
                     window.MaxSize = LayoutSize(500, 400)
@@ -314,13 +314,13 @@ internal class Program {
                         DisplayScale: Math.Max(1, saved.DisplayScale * 2),
                     })
                     Require(moved, "Clamped RestorePlacement failed")
-                    await PumpUntilAsync(window, () -> window.NativeWidth == 500 && window.NativeHeight == 400)
+                    await PumpUntilAsync(window, () -> window.Metrics.NativeWidth == 500 && window.Metrics.NativeHeight == 400)
                     Require(window.CapturePlacement()!!.State == WindowState.Normal, "Saved minimized state was restored")
                     let invalid = window.ApplyPlacement(WindowPlacement{
                         Fields: WindowPlacementFields.NormalSize,
                         NormalBounds: ElementRect{ Width: Double.NaN, Height: 240 },
                     })
-                    Require(invalid == WindowPlacementFields.None && window.NativeWidth == 500, "Invalid placement changed geometry")
+                    Require(invalid == WindowPlacementFields.None && window.Metrics.NativeWidth == 500, "Invalid placement changed geometry")
                     let stateOnly = window.ApplyPlacement(WindowPlacement{ Fields: WindowPlacementFields.State, State: WindowState.Normal })
                     Require(stateOnly == WindowPlacementFields.State,
                         "State-only placement changed its applied mask")
@@ -473,7 +473,7 @@ internal class Program {
                 if ready() { return }
                 if Stopwatch.GetTimestamp() >= deadline { break }
             }
-            throw TimeoutException("Native placement did not reach ${condition}: ${window.NativeWidth}x${window.NativeHeight}, ${window.CapturePlacement()?.State}")
+            throw TimeoutException("Native placement did not reach ${condition}: ${window.Metrics.NativeWidth}x${window.Metrics.NativeHeight}, ${window.CapturePlacement()?.State}")
         }
 
         private func RequireFrameInside(handle nint, usable ElementRect) {

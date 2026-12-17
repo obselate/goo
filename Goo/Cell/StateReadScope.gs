@@ -16,6 +16,7 @@ internal sealed class StateReadScope : IDisposable {
   private var preserving bool
   private var reading bool
   private var disposed bool
+  internal var Window Window?
 
   internal init(invalidated Action) {
     this.invalidated = invalidated

@@ -191,7 +191,7 @@ internal sealed class StarlingHostShell(string url) : Cell
                 Host.Post(() =>
                 {
                     _frameCount++;
-                    _pageFrame.Publish(new GooImageSource(w, h, premul));
+                    _pageFrame.Publish(new GooImageSource(w, h, premul), takeOwnership: true);
                 });
             }
         }

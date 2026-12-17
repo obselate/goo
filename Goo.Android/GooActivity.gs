@@ -239,8 +239,8 @@ abstract class GooActivity : Activity {
         base.OnDestroy()
     }
 
-    private class InsetsListener(view GooView) : Java.Lang.Object, View.IOnApplyWindowInsetsListener {
-        func OnApplyWindowInsets(target View?, value WindowInsets?) WindowInsets {
+    private class InsetsListener(view GooView) : Java.Lang.Object, Android.Views.View.IOnApplyWindowInsetsListener {
+        func OnApplyWindowInsets(target Android.Views.View?, value WindowInsets?) WindowInsets {
             ArgumentNullException.ThrowIfNull(value, paramName: "value")
             let safe = value!!.GetInsets(
                 WindowInsets.Type.SystemBars() | WindowInsets.Type.DisplayCutout()

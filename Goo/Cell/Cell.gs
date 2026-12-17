@@ -3,6 +3,8 @@ package Goo
 import System
 import System.Collections.Concurrent
 import System.Collections.Generic
+import System.Collections.Specialized
+import System.ComponentModel
 import System.Diagnostics.CodeAnalysis
 import System.Reflection
 import System.Threading
@@ -136,7 +138,9 @@ public open class Cell {
 
   internal open prop PropsOwner Cell? { get -> nil }
 
-  internal open func ApplyComponentProps(component Blob, owner Cell?) { }
+  internal prop ContextWindow Window? {
+    get { lock rebuildGate { return contextWindow } }
+  }
 
   /// Gets the owning window on its UI thread from binding until Unmounting returns.
   protected prop Host Window {
@@ -878,8 +882,21 @@ public open class Cell {
       get -> StateReader != nil || StateReadScope.Current != nil || ContextEnvironment.StateReader != nil
     }
 
-    /// Subscribes the active Build or retained scope to an INotifyPropertyChanged or INotifyCollectionChanged object and returns it.
-    public func Observe[T class](target T) T {
+    /// Subscribes the active Build or retained scope to an INotifyPropertyChanged object (and INotifyCollectionChanged when also implemented) and returns it.
+    /// @typeparam T The observable reference type.
+    /// @param target The non-nil object to observe.
+    /// @returns The target instance.
+    public func Observe[T INotifyPropertyChanged class](target T) T {
+      ArgumentNullException.ThrowIfNull(target, "target")
+      ExternalNotifyBridge.Observe(target)
+      return target
+    }
+
+    /// Subscribes the active Build or retained scope to an INotifyCollectionChanged collection (and INotifyPropertyChanged when also implemented) and returns it.
+    /// @typeparam T The observable collection reference type.
+    /// @param target The non-nil collection to observe.
+    /// @returns The target collection instance.
+    public func ObserveCollection[T INotifyCollectionChanged class](target T) T {
       ArgumentNullException.ThrowIfNull(target, "target")
       ExternalNotifyBridge.Observe(target)
       return target
@@ -924,7 +941,13 @@ public open class Cell {
       }
     }
 
-    internal func Mount[TProps any, TCell Cell[TProps] init()](props TProps, key string? = nil) Blob ->
+    /// Describes a child component mount driven by an immutable props value using TCell's parameterless constructor.
+    /// @typeparam TProps The immutable props value type.
+    /// @typeparam TCell The retained stateful Cell type.
+    /// @param props The props snapshot delivered to TCell.
+    /// @param key Optional stable sibling key.
+    /// @returns A declarative cell mount blob.
+    public func Mount[TProps any, TCell Cell[TProps] init()](props TProps, key string? = nil) Blob ->
       CellInputElement[TProps]{
         Key: key,
         CellType: typeof(TCell),
@@ -932,7 +955,14 @@ public open class Cell {
         Props: props,
       }
 
-    internal func Mount[TProps any, TCell Cell[TProps]](props TProps, factory Func[TCell], key string? = nil) Blob {
+    /// Describes a child component mount driven by an immutable props value and created by a factory.
+    /// @typeparam TProps The immutable props value type.
+    /// @typeparam TCell The retained stateful Cell type.
+    /// @param props The props snapshot delivered to TCell.
+    /// @param factory Factory invoked once when mounting a new TCell instance.
+    /// @param key Optional stable sibling key.
+    /// @returns A declarative cell mount blob.
+    public func Mount[TProps any, TCell Cell[TProps]](props TProps, factory Func[TCell], key string? = nil) Blob {
       if factory == nil { throw ArgumentNullException("factory") }
       return CellInputElement[TProps]{
         Key: key,

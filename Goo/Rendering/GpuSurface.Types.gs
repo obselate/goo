@@ -103,7 +103,7 @@ public func (left GpuTexturePlane) operator == (right GpuTexturePlane) bool -> l
 public func (left GpuTexturePlane) operator != (right GpuTexturePlane) bool -> !left.Equals(right)
 
 /// Describes a borrowed exportable 2D Vulkan allocation. Goo duplicates Memory before import.
-public sealed class GpuVulkanTextureDescription {
+public class GpuVulkanTextureDescription {
   private var allocationSize int64
   private var memoryOffset int64
   private var memoryTypeIndex int32

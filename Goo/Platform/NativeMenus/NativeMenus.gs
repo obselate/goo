@@ -2,6 +2,7 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Runtime.CompilerServices
 import System.Text
 import System.Threading.Tasks
 
@@ -9,7 +10,7 @@ import System.Threading.Tasks
 internal enum NativeMenuStatus { Success; Cancelled; Unsupported; Busy; OwnerClosed; Failed }
 
 /// Describes one logical printable key and its exact modifiers.
-public struct NativeMenuShortcut : IEquatable[NativeMenuShortcut] {
+public struct MenuShortcut : IEquatable[MenuShortcut] {
     /// Gets the single printable Unicode scalar used as the native key equivalent.
     public prop Key string { get; init; }
     /// Gets the modifiers. Super means Command on macOS.
@@ -30,11 +31,11 @@ public struct NativeMenuShortcut : IEquatable[NativeMenuShortcut] {
     }
 
     /// Reports whether this shortcut equals another.
-    public func Equals(other NativeMenuShortcut) bool ->
+    public func Equals(other MenuShortcut) bool ->
         String.Equals(Key ?? "", other.Key ?? "", StringComparison.Ordinal) && Modifiers == other.Modifiers
 
     /// Reports whether this shortcut equals another object.
-    public override func Equals(obj object?) bool -> if obj is NativeMenuShortcut other { Equals(other) } else { false }
+    public override func Equals(obj object?) bool -> if obj is MenuShortcut other { Equals(other) } else { false }
 
     /// Returns a hash code consistent with value equality.
     public override func GetHashCode() int32 -> HashCode.Combine(Key ?? "", Modifiers)
@@ -45,23 +46,23 @@ public struct NativeMenuShortcut : IEquatable[NativeMenuShortcut] {
         /// @param shift Whether Shift is also required.
         /// @param alt Whether Alt is also required.
         /// @returns The platform primary shortcut.
-        public func Primary(key string, shift bool = false, alt bool = false) NativeMenuShortcut {
+        public func Primary(key string, shift bool = false, alt bool = false) MenuShortcut {
             var mods = KeyModifiers.Primary
             if shift { mods = mods | KeyModifiers.Shift }
             if alt { mods = mods | KeyModifiers.Alt }
-            return NativeMenuShortcut{ Key: key, Modifiers: mods }
+            return MenuShortcut{ Key: key, Modifiers: mods }
         }
     }
 }
 
 /// Reports whether two native menu shortcuts are equal.
-public func (left NativeMenuShortcut) operator == (right NativeMenuShortcut) bool -> left.Equals(right)
+public func (left MenuShortcut) operator == (right MenuShortcut) bool -> left.Equals(right)
 
 /// Reports whether two native menu shortcuts differ.
-public func (left NativeMenuShortcut) operator != (right NativeMenuShortcut) bool -> !left.Equals(right)
+public func (left MenuShortcut) operator != (right MenuShortcut) bool -> !left.Equals(right)
 
 /// Describes one immutable native menu row. Publishing copies the complete model.
-public class NativeMenuItem {
+public class MenuItem {
     /// Gets the unique action identifier. Separators have an empty identifier.
     public prop Id string { get; init; }
     /// Gets the native row title.
@@ -73,15 +74,15 @@ public class NativeMenuItem {
     /// Gets whether this row is a separator with no action or children.
     public prop Separator bool { get; init; }
     /// Gets the executable native accelerator, or no accelerator.
-    public prop Shortcut NativeMenuShortcut? { get; init; }
+    public prop Shortcut MenuShortcut? { get; init; }
     /// Gets the child rows. The default is empty.
-    public prop Items IReadOnlyList[NativeMenuItem] { get; init; }
+    public prop Items IReadOnlyList[MenuItem] { get; init; }
     /// Creates an enabled row with empty text, identifier and children.
     public init() {
         Id = ""
         Text = ""
         Enabled = true
-        Items = Array.Empty[NativeMenuItem]()
+        Items = Array.Empty[MenuItem]()
     }
 
     /// Creates a leaf native menu item.
@@ -90,34 +91,51 @@ public class NativeMenuItem {
     /// @param shortcut The optional native accelerator.
     /// @param enabled Whether the row can be selected. The default is true.
     /// @param isChecked Whether the native checked indicator is present. The default is false.
-    public init(id string, text string, shortcut NativeMenuShortcut? = nil, enabled bool = true, isChecked bool = false) {
+    public init(id string, text string, shortcut MenuShortcut? = nil, enabled bool = true, isChecked bool = false) {
         Id = id
         Text = text
         Shortcut = shortcut
         Enabled = enabled
         Checked = isChecked
-        Items = Array.Empty[NativeMenuItem]()
+        Items = Array.Empty[MenuItem]()
     }
 
     shared {
         /// Creates an immutable separator row.
         /// @returns A separator menu item.
-        public func CreateSeparator() NativeMenuItem -> NativeMenuItem{ Separator: true }
+        public func CreateSeparator() MenuItem -> MenuItem{ Separator: true }
 
         /// Creates a submenu row with copied child items.
         /// @param id The unique submenu identifier.
         /// @param text The submenu title.
         /// @param items The ordered child menu items.
         /// @returns A submenu item.
-        public func Submenu(id string, text string, items ...NativeMenuItem) NativeMenuItem {
-            let copied IReadOnlyList[NativeMenuItem] = if Object.ReferenceEquals(items, nil) || items.Length == 0 {
-                Array.Empty[NativeMenuItem]()
+        public func Submenu(id string, text string, items ...MenuItem) MenuItem {
+            let copied IReadOnlyList[MenuItem] = if Object.ReferenceEquals(items, nil) || items.Length == 0 {
+                Array.Empty[MenuItem]()
             } else {
-                let clone = [items.Length]NativeMenuItem
+                let clone = [items.Length]MenuItem
                 Array.Copy(items, clone, items.Length)
-                Array.AsReadOnly[NativeMenuItem](clone)
+                Array.AsReadOnly[MenuItem](clone)
             }
-            return NativeMenuItem{ Id: id, Text: text, Items: copied }
+            return MenuItem{ Id: id, Text: text, Items: copied }
+        }
+
+        /// Creates a submenu row with copied child items from a span.
+        /// @param id The unique submenu identifier.
+        /// @param text The submenu title.
+        /// @param items The ordered child menu items.
+        /// @returns A submenu item.
+        @OverloadResolutionPriority(1)
+        public func Submenu(id string, text string, @ParamCollection items ReadOnlySpan[MenuItem]) MenuItem {
+            let copied IReadOnlyList[MenuItem] = if items.Length == 0 {
+                Array.Empty[MenuItem]()
+            } else {
+                let clone = [items.Length]MenuItem
+                items.CopyTo(clone.AsSpan())
+                Array.AsReadOnly[MenuItem](clone)
+            }
+            return MenuItem{ Id: id, Text: text, Items: copied }
         }
     }
 }
@@ -142,7 +160,7 @@ internal data struct NativeMenuResult {
 
 /// Hosts native menu bars and context menus on a Window.
 public partial class Window {
-    private var menuBarItems IReadOnlyList[NativeMenuItem] = Array.Empty[NativeMenuItem]()
+    private var menuBarItems IReadOnlyList[MenuItem] = Array.Empty[MenuItem]()
     private var menuBarSnapshot NativeMenuSnapshot?
     private var macMenuBinding NativeMenuBinding?
     private var windowsMenuBinding WindowsMenuBinding?
@@ -152,11 +170,11 @@ public partial class Window {
 
     /// Gets or sets the native menu bar items for this window.
     /// Unsupported hosts validate and store the items as a safe no-op.
-    public prop MenuBar IReadOnlyList[NativeMenuItem] {
+    public prop MenuBar IReadOnlyList[MenuItem] {
         get -> menuBarItems
         set(value) {
             requireUiThread("Window.MenuBar")
-            let items = value ?? Array.Empty[NativeMenuItem]()
+            let items = value ?? Array.Empty[MenuItem]()
             let snapshot = NativeMenuSnapshot(items)
             menuBarItems = snapshot.Items
             menuBarSnapshot = snapshot
@@ -191,7 +209,7 @@ public partial class Window {
         return false
     }
 
-    private func matchesMenuShortcut(shortcut NativeMenuShortcut, key Key, modifiers KeyModifiers) bool {
+    private func matchesMenuShortcut(shortcut MenuShortcut, key Key, modifiers KeyModifiers) bool {
         let s = shortcut.Modifiers
         if s.HasShift != modifiers.HasShift || s.HasCtrl != modifiers.HasCtrl
             || s.HasAlt != modifiers.HasAlt || s.HasSuper != modifiers.HasSuper {
@@ -237,7 +255,7 @@ public partial class Window {
     /// @param point The anchor in window-content Goo layout coordinates.
     /// @param items The menu model, copied before native launch.
     /// @returns The selected item identifier, or nil when cancelled, unsupported, busy, or closed.
-    public func ShowContextMenuAsync(point Point, items IReadOnlyList[NativeMenuItem]) Task[string?] {
+    public func ShowContextMenuAsync(point Point, items IReadOnlyList[MenuItem]) Task[string?] {
         let pending = NativeMenus.ShowContextMenuAsync(this, point, items)
         if pending.IsCompletedSuccessfully {
             let result = pending.Result
@@ -255,7 +273,7 @@ public partial class Window {
 /// Opens operating-system context menus. No managed-widget fallback is implicit.
 internal shared class NativeMenus {
         internal func ShowContextMenuAsync(owner Window, point Point,
-            items IReadOnlyList[NativeMenuItem]) Task[NativeMenuResult] {
+            items IReadOnlyList[MenuItem]) Task[NativeMenuResult] {
             if owner == nil { throw ArgumentNullException("owner") }
             owner.RequireNativeServiceThread()
             if !Double.IsFinite(point.X) || !Double.IsFinite(point.Y) {
@@ -302,19 +320,19 @@ internal shared class NativeMenus {
 }
 
 internal sealed class NativeMenuSnapshot {
-    internal let Items IReadOnlyList[NativeMenuItem]
-    internal let Actions List[NativeMenuItem] = List[NativeMenuItem]()
+    internal let Items IReadOnlyList[MenuItem]
+    internal let Actions List[MenuItem] = List[MenuItem]()
     internal let Tags Dictionary[string, int32] = Dictionary[string, int32](StringComparer.Ordinal)
     private let ids HashSet[string] = HashSet[string](StringComparer.Ordinal)
     private let shortcuts HashSet[string] = HashSet[string](StringComparer.Ordinal)
 
-    internal init(items IReadOnlyList[NativeMenuItem]) {
+    internal init(items IReadOnlyList[MenuItem]) {
         if items == nil { throw ArgumentNullException("items") }
-        Items = Copy(items, HashSet[NativeMenuItem]())
+        Items = Copy(items, HashSet[MenuItem]())
     }
 
-    private func Copy(items IReadOnlyList[NativeMenuItem], path HashSet[NativeMenuItem], enabled bool = true) IReadOnlyList[NativeMenuItem] {
-        let copy = [items.Count]NativeMenuItem
+    private func Copy(items IReadOnlyList[MenuItem], path HashSet[MenuItem], enabled bool = true) IReadOnlyList[MenuItem] {
+        let copy = [items.Count]MenuItem
         for i in 0 ... items.Count {
             let item = items[i]
             if item == nil || item.Items == nil || item.Text == nil || item.Id == nil || !path.Add(item) {
@@ -343,7 +361,7 @@ internal sealed class NativeMenuSnapshot {
                 let key = shortcut.Key.ToUpperInvariant() + ":" + bits.ToString()
                 if !shortcuts.Add(key) { throw ArgumentException("Menu shortcuts must be unique", "items") }
             }
-            copy[i] = NativeMenuItem{
+            copy[i] = MenuItem{
                 Id: item.Id, Text: item.Text, Enabled: item.Enabled && enabled, Checked: item.Checked,
                 Separator: item.Separator, Shortcut: item.Shortcut, Items: Copy(item.Items, path, enabled && item.Enabled),
             }

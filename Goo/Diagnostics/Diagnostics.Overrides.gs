@@ -255,7 +255,7 @@ private func diagnosticColorEntry(field StyleField, raw string, property string)
 
 private func diagnosticColor(raw string) Color? {
   let value = raw.Trim()
-  if let parsed = Color.TryParse(value) { return parsed }
+  if Color.TryParse(value, out var parsed) { return parsed }
   let parts = value.Split(',', StringSplitOptions.RemoveEmptyEntries)
   if parts.Length != 3 && parts.Length != 4 { return nil }
   let channels = [4]float32

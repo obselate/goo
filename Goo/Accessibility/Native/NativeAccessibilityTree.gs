@@ -43,8 +43,8 @@ internal partial class NativeAccessibilityAdapter {
       let currentRoot = tree?.Root
       let currentId = currentRoot?.Id.Value ?? -1
       let title = owner?.Title ?? "Goo"
-      let width = owner?.NativeWidth ?? 0
-      let height = owner?.NativeHeight ?? 0
+      let width = owner?.NativeLogicalWidth ?? 0
+      let height = owner?.NativeLogicalHeight ?? 0
       let visible = owner?.IsVisible == true
       if complete || rootId != currentId || rootTitle != title || rootWidth != width || rootHeight != height || rootVisible != visible {
         let root = AccessKitNative.NodeNew(AccessKitSchema.Window)

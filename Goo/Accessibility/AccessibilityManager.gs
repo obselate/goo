@@ -533,7 +533,7 @@ internal class AccessibilityManager {
       case NodeKind.Editor: AccessibilityRole.TextEditor
       case NodeKind.Image: AccessibilityRole.Image
       case NodeKind.Container: n.DeclaredBlobKind == BlobKind.Virtual ? AccessibilityRole.List
-        : n.Focusable || n.OnClick != nil || declaration != nil || forced.Contains(n)
+        : n.Focusable || n.HasClickHandler || declaration != nil || forced.Contains(n)
           || n.OverflowX == Overflow.Scroll || n.OverflowY == Overflow.Scroll
           ? AccessibilityRole.Generic : AccessibilityRole.Auto
       default: declaration != nil || forced.Contains(n) ? AccessibilityRole.Generic : AccessibilityRole.Auto
@@ -629,7 +629,7 @@ internal class AccessibilityManager {
     if disabled { return result }
     if n.Focusable && canReceiveInput(n) { result = result | actionBit(AccessibilityAction.Focus) }
     if n.Focused { result = result | actionBit(AccessibilityAction.Blur) }
-    if role == AccessibilityRole.Button || n.OnClick != nil { result = result | actionBit(AccessibilityAction.Activate) }
+    if role == AccessibilityRole.Button || n.HasClickHandler { result = result | actionBit(AccessibilityAction.Activate) }
     if n.Kind == NodeKind.Entry || n.Kind == NodeKind.Editor || n.Selectable {
       result = result | actionBit(AccessibilityAction.SetSelection)
       if resolvedReadOnly(n, declaration) != true { result = result | actionBit(AccessibilityAction.SetValue) }

@@ -144,7 +144,7 @@ internal sealed class MacMenuBridge {
             return NativeMenuResult(NativeMenuStatus.Success)
         }
 
-        internal func Build(items IReadOnlyList[NativeMenuItem], snapshot NativeMenuSnapshot, target nint,
+        internal func Build(items IReadOnlyList[MenuItem], snapshot NativeMenuSnapshot, target nint,
             includeKeyEquivalents bool = true) nint {
             let menu = Arg(Send(objc_getClass("NSMenu"), Sel("alloc")), Sel("initWithTitle:"), String(""))
             Arg(menu, Sel("setAutoenablesItems:"), nint(0))

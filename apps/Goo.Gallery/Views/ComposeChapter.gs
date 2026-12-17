@@ -292,18 +292,20 @@ open class ComposeChapterCell : Cell[ComposeChapter], IDisposable {
             FlexShrink: 1.0,
             MinHeight: 0,
             Gap: 14,
-            GalleryRange(){
-                Key = "poster-width",
-                Label = "Poster width",
-                MinValue = 380.0,
-                MaxValue = 1120.0,
-                Value = posterWidth,
-                Step = 10.0,
-                OnChange = (value float64) -> {
-                    posterWidth = value
-                    Rebuild()
+            Cell.Mount[GalleryRange, GalleryRangeCell](
+                GalleryRange(){
+                    Label = "Poster width",
+                    MinValue = 380.0,
+                    MaxValue = 1120.0,
+                    Value = posterWidth,
+                    Step = 10.0,
+                    OnChange = (value float64) -> {
+                        posterWidth = value
+                        Rebuild()
+                    },
                 },
-            },
+                "poster-width"
+            ),
             Container{
                 Key: "poster-stage",
                 Width: Length.Percent(100),

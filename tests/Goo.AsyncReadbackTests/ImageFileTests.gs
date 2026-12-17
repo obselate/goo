@@ -74,10 +74,8 @@ func RunImageFileTest() {
   using let source = cache.LoadAsync(imagePath).GetAwaiter().GetResult()
   let root = ImageFileCell(source)
   using let primaryIcon = ImageSource.FromFile(imagePath)
-  using let alternateIcon = ImageSource.FromBytes(Convert.FromBase64String(
-    "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAE0lEQVR4nGNgGAWjYBSMAgYwAAAEEAABsax5zAAAAABJRU5ErkJggg=="))
   let window = Window{ Title: "Goo local PNG gate", Size: LayoutSize(96, 96),  VSync: false,
-    Icon: primaryIcon, Icons: []ImageSource{alternateIcon}, Root: root }
+    Icon: primaryIcon, Root: root }
   let capturedError = StringWriter()
   let originalError = Console.Error
   try {

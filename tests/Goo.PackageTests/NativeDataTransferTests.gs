@@ -86,7 +86,7 @@ class NativeTransferScene : Cell {
     private func Begin() DragData {
         OnStart?.Invoke()
         Console.WriteLine("start 0")
-        return DragData("native transfer", DragEffect.Copy | DragEffect.Move){NativeData = expected}
+        return DragData("native transfer", DragEffect.Copy | DragEffect.Move){Transfer = expected}
     }
 
     private func End(e DragEndEvent) {

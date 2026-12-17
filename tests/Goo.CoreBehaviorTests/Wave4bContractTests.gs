@@ -20,15 +20,20 @@ class Wave4bContractTests {
   @Fact
   func DynamicImageSourceInheritsImageSourceAndPreservesOnDisposedPublish() {
     using let initial = ImageSource(2, 2, [16]uint8)
-    using let dyn = DynamicImageSource(initial, takeOwnership: false)
+    using let dyn = DynamicImageSource(initial)
+    Assert.False(initial.IsDisposed)
     let asBase ImageSource = dyn
     Assert.Equal(2, asBase.Width)
     Assert.Equal(2, asBase.Height)
+    using let replacement = ImageSource(3, 2, [24]uint8)
+    dyn.Publish(replacement)
+    Assert.False(replacement.IsDisposed)
+    Assert.Equal(3, dyn.Width)
     let disposed = ImageSource(1, 1, [4]uint8)
     disposed.Dispose()
     Assert.Throws[ObjectDisposedException](() -> dyn.Publish(disposed))
     Assert.True(dyn.HasImage)
-    Assert.Equal(2, dyn.Width)
+    Assert.Equal(3, dyn.Width)
   }
 
   @Fact

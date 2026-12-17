@@ -9,8 +9,7 @@ public partial class Window {
     private var trackedState WindowDependency[WindowState]?
     private var trackedFocus WindowDependency[bool]?
     private var trackedSize WindowDependency[LayoutSize]?
-    private var trackedWidth WindowDependency[int32]?
-    private var trackedHeight WindowDependency[int32]?
+    private var trackedMetrics WindowDependency[WindowMetrics]?
     private var trackedScale WindowDependency[float64]?
     private var trackedPixelScale WindowDependency[float64]?
     private var trackedPreferences WindowDependency[PlatformPreferences]?
@@ -35,8 +34,7 @@ public partial class Window {
         trackedState?.Sync(state)
         trackedFocus?.Sync(isFocused)
         trackedSize?.Sync(CurrentSize)
-        trackedWidth?.Sync(nativeLogicalSize(host?.LogicalWidth ?? width))
-        trackedHeight?.Sync(nativeLogicalSize(host?.LogicalHeight ?? height))
+        trackedMetrics?.Sync(CurrentWindowMetrics())
         trackedScale?.Sync(EffectiveUiScale)
         trackedPixelScale?.Sync(float64(dpi.X) * NativeScale)
         trackedPreferences?.Sync(preferences)

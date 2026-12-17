@@ -78,16 +78,16 @@ public class FileDialogOptions {
 }
 
 /// Represents a file or folder selected from a desktop, Android, or browser file picker.
-public sealed class PickedFile {
+public class PickedFile {
   private let name string
   private let uri Uri
   private let localPath string?
-  private let openRead Func[CancellationToken, Task[Stream?]]?
-  private let openWrite Func[CancellationToken, Task[Stream?]]?
+  private let openRead Func[CancellationToken, Task[Stream]]?
+  private let openWrite Func[CancellationToken, Task[Stream]]?
 
   private init(name string, uri Uri, localPath string?,
-    openRead Func[CancellationToken, Task[Stream?]]?,
-    openWrite Func[CancellationToken, Task[Stream?]]?) {
+    openRead Func[CancellationToken, Task[Stream]]?,
+    openWrite Func[CancellationToken, Task[Stream]]?) {
     this.name = name
     this.uri = uri
     this.localPath = localPath
@@ -106,21 +106,27 @@ public sealed class PickedFile {
   /// Reports whether this entry can be opened for writing.
   public prop CanWrite bool { get -> openWrite != nil }
 
-  /// Opens a caller-owned readable stream for this file, or returns nil when unavailable.
+  /// Opens a caller-owned readable stream for this file.
   /// @param cancellationToken Cancels opening the stream.
-  /// @returns A readable stream, or nil when this entry cannot be read.
-  public func OpenReadAsync(cancellationToken CancellationToken = default(CancellationToken)) Task[Stream?] {
-    if cancellationToken.IsCancellationRequested { return Task.FromCanceled[Stream?](cancellationToken) }
-    guard let reader = openRead else { return Task.FromResult[Stream?](nil) }
+  /// @returns A readable stream.
+  /// @exception InvalidOperationException when CanRead is false.
+  public func OpenReadAsync(cancellationToken CancellationToken = default(CancellationToken)) Task[Stream] {
+    if cancellationToken.IsCancellationRequested { return Task.FromCanceled[Stream](cancellationToken) }
+    guard let reader = openRead else {
+      return Task.FromException[Stream](InvalidOperationException("PickedFile '${Name}' cannot be opened for reading."))
+    }
     return reader(cancellationToken)
   }
 
-  /// Opens a caller-owned writable stream for this file, or returns nil when unavailable.
+  /// Opens a caller-owned writable stream for this file.
   /// @param cancellationToken Cancels opening the stream.
-  /// @returns A writable stream, or nil when this entry cannot be written.
-  public func OpenWriteAsync(cancellationToken CancellationToken = default(CancellationToken)) Task[Stream?] {
-    if cancellationToken.IsCancellationRequested { return Task.FromCanceled[Stream?](cancellationToken) }
-    guard let writer = openWrite else { return Task.FromResult[Stream?](nil) }
+  /// @returns A writable stream.
+  /// @exception InvalidOperationException when CanWrite is false.
+  public func OpenWriteAsync(cancellationToken CancellationToken = default(CancellationToken)) Task[Stream] {
+    if cancellationToken.IsCancellationRequested { return Task.FromCanceled[Stream](cancellationToken) }
+    guard let writer = openWrite else {
+      return Task.FromException[Stream](InvalidOperationException("PickedFile '${Name}' cannot be opened for writing."))
+    }
     return writer(cancellationToken)
   }
 
@@ -131,32 +137,32 @@ public sealed class PickedFile {
       let displayName = Path.GetFileName(trimmed)
       let name = if displayName.Length == 0 { normalized } else { displayName }
       let uri = Uri(normalized)
-      let reader Func[CancellationToken, Task[Stream?]]? = if isFolder { nil } else {
+      let reader Func[CancellationToken, Task[Stream]]? = if isFolder { nil } else {
         (token CancellationToken) -> {
-          if token.IsCancellationRequested { return Task.FromCanceled[Stream?](token) }
+          if token.IsCancellationRequested { return Task.FromCanceled[Stream](token) }
           try {
             let stream Stream = FileStream(normalized, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, true)
-            return Task.FromResult[Stream?](stream)
-          } catch (_ IOException) { return Task.FromResult[Stream?](nil) }
-          catch (_ UnauthorizedAccessException) { return Task.FromResult[Stream?](nil) }
+            return Task.FromResult[Stream](stream)
+          } catch (error OperationCanceledException) { return Task.FromCanceled[Stream](token) }
+          catch (error Exception) { return Task.FromException[Stream](error) }
         }
       }
-      let writer Func[CancellationToken, Task[Stream?]]? = if isFolder || !canWrite { nil } else {
+      let writer Func[CancellationToken, Task[Stream]]? = if isFolder || !canWrite { nil } else {
         (token CancellationToken) -> {
-          if token.IsCancellationRequested { return Task.FromCanceled[Stream?](token) }
+          if token.IsCancellationRequested { return Task.FromCanceled[Stream](token) }
           try {
             let stream Stream = FileStream(normalized, FileMode.Create, FileAccess.Write, FileShare.None, 4096, true)
-            return Task.FromResult[Stream?](stream)
-          } catch (_ IOException) { return Task.FromResult[Stream?](nil) }
-          catch (_ UnauthorizedAccessException) { return Task.FromResult[Stream?](nil) }
+            return Task.FromResult[Stream](stream)
+          } catch (error OperationCanceledException) { return Task.FromCanceled[Stream](token) }
+          catch (error Exception) { return Task.FromException[Stream](error) }
         }
       }
       return PickedFile(name, uri, normalized, reader, writer)
     }
 
     internal func FromStreams(name string, uri Uri, localPath string?,
-      openRead Func[CancellationToken, Task[Stream?]]?,
-      openWrite Func[CancellationToken, Task[Stream?]]?) PickedFile ->
+      openRead Func[CancellationToken, Task[Stream]]?,
+      openWrite Func[CancellationToken, Task[Stream]]?) PickedFile ->
       PickedFile(name, uri, localPath, openRead, openWrite)
   }
 }

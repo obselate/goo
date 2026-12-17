@@ -14,6 +14,7 @@ internal data struct StateSubscriptionEntry {
 }
 
 internal sealed class StateDependency {
+  private let gate object = Object()
   private var primary object?
   private var extra List[object]?
   private var threadId int32
@@ -21,7 +22,9 @@ internal sealed class StateDependency {
 
   internal init() { }
 
-  internal prop HasReaders bool { get -> primary != nil }
+  internal prop HasReaders bool {
+    get { lock gate { return primary != nil } }
+  }
   internal prop ThreadId int32 { get -> Volatile.Read(&threadId) }
 
   shared {
@@ -41,6 +44,12 @@ internal sealed class StateDependency {
       }
     }
 
+    private func readerWindow(reader object) Window? {
+      if reader is Cell { return reader.ContextWindow }
+      if reader is StateReadScope { return reader.Window }
+      return nil
+    }
+
     private func updateSlot(reader object, dep StateDependency, slot int32) {
       if reader is Cell { reader.UpdateStateSlot(dep, slot) }
       else if reader is StateReadScope { reader.UpdateStateSlot(dep, slot) }
@@ -54,48 +63,35 @@ internal sealed class StateDependency {
 
   internal func AddReader(reader object) int32 {
     let current = Environment.CurrentManagedThreadId
-    var owner = Volatile.Read(&threadId)
-    if owner == 0 { owner = Interlocked.CompareExchange(&threadId, current, 0) }
-    if owner != 0 && owner != current {
-      throw InvalidOperationException("Reactive state cannot be read by Cells on different UI threads.")
+    var becameActive = false
+    var slot int32 = 0
+    lock gate {
+      let owner = Volatile.Read(&threadId)
+      if owner == 0 {
+        Volatile.Write(&threadId, current)
+      } else if owner != current {
+        throw InvalidOperationException("Reactive state cannot be read by Cells on different UI threads.")
+      }
+      if primary == nil {
+        primary = reader
+        becameActive = true
+        slot = 0
+      } else {
+        let list = extra ?? List[object]()
+        extra = list
+        slot = list.Count + 1
+        list.Add(reader)
+      }
     }
-    if primary == nil {
-      primary = reader
-      OnReadersChanged?.Invoke(true)
-      return 0
-    }
-    let list = extra ?? List[object]()
-    extra = list
-    let slot = list.Count + 1
-    list.Add(reader)
+    if becameActive { OnReadersChanged?.Invoke(true) }
     return slot
   }
 
   internal func RemoveReader(reader object, slot int32) {
-    if slot == 0 && object.ReferenceEquals(primary, reader) {
-      if let list = extra && list.Count > 0 {
-        let last = list.Count - 1
-        let moved = list[last]
-        list.RemoveAt(last)
-        primary = moved
-        updateSlot(moved, this, 0)
-      } else {
-        primary = nil
-        OnReadersChanged?.Invoke(false)
-      }
-      return
-    }
-    guard let list = extra else {
-      if object.ReferenceEquals(primary, reader) {
-        primary = nil
-        OnReadersChanged?.Invoke(false)
-      }
-      return
-    }
-    var extraIndex = slot - 1
-    if extraIndex < 0 || extraIndex >= list.Count || !object.ReferenceEquals(list[extraIndex], reader) {
-      if object.ReferenceEquals(primary, reader) {
-        if list.Count > 0 {
+    var becameEmpty = false
+    lock gate {
+      if slot == 0 && object.ReferenceEquals(primary, reader) {
+        if let list = extra && list.Count > 0 {
           let last = list.Count - 1
           let moved = list[last]
           list.RemoveAt(last)
@@ -103,20 +99,45 @@ internal sealed class StateDependency {
           updateSlot(moved, this, 0)
         } else {
           primary = nil
-          OnReadersChanged?.Invoke(false)
+          Volatile.Write(&threadId, 0)
+          becameEmpty = true
         }
-        return
+      } else if let list = extra {
+        var extraIndex = slot - 1
+        if extraIndex < 0 || extraIndex >= list.Count || !object.ReferenceEquals(list[extraIndex], reader) {
+          if object.ReferenceEquals(primary, reader) {
+            if list.Count > 0 {
+              let last = list.Count - 1
+              let moved = list[last]
+              list.RemoveAt(last)
+              primary = moved
+              updateSlot(moved, this, 0)
+            } else {
+              primary = nil
+              Volatile.Write(&threadId, 0)
+              becameEmpty = true
+            }
+            extraIndex = -1
+          } else {
+            extraIndex = list.IndexOf(reader)
+          }
+        }
+        if extraIndex >= 0 {
+          let last = list.Count - 1
+          if extraIndex != last {
+            let moved = list[last]
+            list[extraIndex] = moved
+            updateSlot(moved, this, extraIndex + 1)
+          }
+          list.RemoveAt(last)
+        }
+      } else if object.ReferenceEquals(primary, reader) {
+        primary = nil
+        Volatile.Write(&threadId, 0)
+        becameEmpty = true
       }
-      extraIndex = list.IndexOf(reader)
-      if extraIndex < 0 { return }
     }
-    let last = list.Count - 1
-    if extraIndex != last {
-      let moved = list[last]
-      list[extraIndex] = moved
-      updateSlot(moved, this, extraIndex + 1)
-    }
-    list.RemoveAt(last)
+    if becameEmpty { OnReadersChanged?.Invoke(false) }
   }
 
   internal func Read(reader object) {
@@ -124,22 +145,65 @@ internal sealed class StateDependency {
     else if reader is StateReadScope { reader.ReadState(this) }
   }
 
+  internal func PostToReaders(action Action) bool {
+    var firstWindow Window?
+    var extraWindows List[Window]?
+    lock gate {
+      if let first = primary {
+        firstWindow = readerWindow(first)
+      }
+      if let list = extra {
+        for i in 0 ... list.Count {
+          guard let w = readerWindow(list[i]) else { continue }
+          if firstWindow == nil {
+            firstWindow = w
+          } else if !object.ReferenceEquals(firstWindow, w) {
+            let others = extraWindows ?? List[Window]()
+            extraWindows = others
+            if !others.Contains(w) { others.Add(w) }
+          }
+        }
+      }
+    }
+    var posted = false
+    if let w = firstWindow {
+      if w.Post(action) { posted = true }
+    }
+    if let others = extraWindows {
+      for i in 0 ... others.Count {
+        if others[i].Post(action) { posted = true }
+      }
+    }
+    return if posted { true } else { Application.Post(action) }
+  }
+
   internal func Changed() {
-    guard let first = primary else { return }
-    let list = extra
-    let extraCount = list?.Count ?? 0
-    if extraCount == 0 {
-      notifyReader(first)
+    var single object?
+    var snapshot []?object
+    var total int32
+    lock gate {
+      guard let first = primary else { return }
+      let list = extra
+      let extraCount = list?.Count ?? 0
+      if extraCount == 0 {
+        single = first
+      } else {
+        total = extraCount + 1
+        let rented = ArrayPool[object].Shared.Rent(total)
+        rented[0] = first
+        for i in 0 ... extraCount { rented[i + 1] = list!![i] }
+        snapshot = rented
+      }
+    }
+    if let reader = single {
+      notifyReader(reader)
       return
     }
-    let total = extraCount + 1
-    let snapshot = ArrayPool[object].Shared.Rent(total)
-    snapshot[0] = first
-    for i in 0 ... extraCount { snapshot[i + 1] = list!![i] }
+    guard let batch = snapshot else { return }
     try {
-      for i in 0 ... total { notifyReader(snapshot[i]) }
+      for i in 0 ... total { notifyReader(batch[i]) }
     } finally {
-      ArrayPool[object].Shared.Return(snapshot, true)
+      ArrayPool[object].Shared.Return(batch, true)
     }
   }
 }
@@ -147,7 +211,6 @@ internal sealed class StateDependency {
 internal sealed class ExternalNotifyBridge {
   private let target object
   private let dependency StateDependency
-  private var boundWindow Window?
   private var attached bool
   private var pendingExternalNotify int32
   private let propertyHandler PropertyChangedEventHandler
@@ -188,15 +251,12 @@ internal sealed class ExternalNotifyBridge {
     if ownerThread != 0 && Environment.CurrentManagedThreadId != ownerThread {
       if Interlocked.Exchange(&pendingExternalNotify, 1) != 0 { return }
       let dispatch = () -> {
-        Interlocked.Exchange(&pendingExternalNotify, 0)
+        if Interlocked.Exchange(&pendingExternalNotify, 0) != 1 { return }
         if dependency.HasReaders { dependency.Changed() }
       }
-      let posted = if let window = Volatile.Read(&boundWindow) {
-        window.Post(dispatch)
-      } else {
-        Application.Post(dispatch)
+      if !dependency.PostToReaders(dispatch) {
+        Interlocked.Exchange(&pendingExternalNotify, 0)
       }
-      if !posted { Interlocked.Exchange(&pendingExternalNotify, 0) }
       return
     }
     if Cell.IsBuilding { return }
@@ -204,9 +264,6 @@ internal sealed class ExternalNotifyBridge {
   }
 
   internal func Read(reader object) {
-    if let window = ContextEnvironment.Current.Window ?? Window.Current {
-      Volatile.Write(&boundWindow, window)
-    }
     dependency.Read(reader)
   }
 
@@ -225,13 +282,12 @@ internal sealed class ExternalNotifyBridge {
 /// Holds one reactive value shared across Cells or updated from external code.
 /// Automatically observes INotifyPropertyChanged and INotifyCollectionChanged values while read.
 /// @typeparam T stored value type
-public sealed class State[T any] {
+public class State[T any] {
+  private let valueGate object = Object()
   private var currentValue T
   private let comparer IEqualityComparer[T]
   private let dependency StateDependency
   private var version int64
-  private var threadId int32
-  private var boundWindow Window?
   private var attachedExternal bool
   private var pendingExternalNotify int32
   private var propertyHandler PropertyChangedEventHandler?
@@ -245,11 +301,16 @@ public sealed class State[T any] {
     dependency.OnReadersChanged = onReadersChanged
   }
 
+  private func readValue() T {
+    lock valueGate { return currentValue }
+  }
+
   private func onReadersChanged(hasReaders bool) {
+    let value = readValue()
     if hasReaders {
-      attachExternal(currentValue)
+      attachExternal(value)
     } else {
-      detachExternal(currentValue)
+      detachExternal(value)
     }
   }
 
@@ -291,20 +352,17 @@ public sealed class State[T any] {
   }
 
   private func notifyExternal() {
-    let owner = Volatile.Read(&threadId)
+    let owner = dependency.ThreadId
     if owner != 0 && Environment.CurrentManagedThreadId != owner {
       if Interlocked.Exchange(&pendingExternalNotify, 1) != 0 { return }
       let dispatch = () -> {
-        Interlocked.Exchange(&pendingExternalNotify, 0)
+        if Interlocked.Exchange(&pendingExternalNotify, 0) != 1 { return }
         Interlocked.Increment(&version)
-        dependency.Changed()
+        if dependency.HasReaders { dependency.Changed() }
       }
-      let posted = if let window = Volatile.Read(&boundWindow) {
-        window.Post(dispatch)
-      } else {
-        Application.Post(dispatch)
+      if !dependency.PostToReaders(dispatch) {
+        Interlocked.Exchange(&pendingExternalNotify, 0)
       }
-      if !posted { Interlocked.Exchange(&pendingExternalNotify, 0) }
       return
     }
     if Cell.IsBuilding { return }
@@ -312,20 +370,8 @@ public sealed class State[T any] {
     dependency.Changed()
   }
 
-  private func bindContext() {
-    let current = Environment.CurrentManagedThreadId
-    var owner = Volatile.Read(&threadId)
-    if owner == 0 { owner = Interlocked.CompareExchange(&threadId, current, 0) }
-    if owner != 0 && owner != current {
-      throw InvalidOperationException("State cannot be read by Cells on different UI threads.")
-    }
-    if let window = ContextEnvironment.Current.Window ?? Window.Current {
-      Volatile.Write(&boundWindow, window)
-    }
-  }
-
   private func checkWrite() {
-    let owner = Volatile.Read(&threadId)
+    let owner = dependency.ThreadId
     if owner != 0 && Environment.CurrentManagedThreadId != owner {
       throw InvalidOperationException("State writes require the UI thread of its first reader. Use State.Post from background threads.")
     }
@@ -338,10 +384,9 @@ public sealed class State[T any] {
   public prop Value T {
     get {
       if let reader = StateDependency.Reader() {
-        bindContext()
         dependency.Read(reader)
       }
-      return currentValue
+      return readValue()
     }
     set {
       let _ = Set(value)
@@ -352,7 +397,6 @@ public sealed class State[T any] {
   public prop Version int64 {
     get {
       if let reader = StateDependency.Reader() {
-        bindContext()
         dependency.Read(reader)
       }
       return Volatile.Read(&version)
@@ -362,12 +406,21 @@ public sealed class State[T any] {
   /// Assigns value and notifies readers when it differs from the current value.
   public func Set(value T) bool {
     checkWrite()
-    if comparer.Equals(currentValue, value) { return false }
-    let hadReaders = dependency.HasReaders
-    if hadReaders { detachExternal(currentValue) }
-    currentValue = value
-    if hadReaders { attachExternal(currentValue) }
-    Interlocked.Increment(&version)
+    let previous = readValue()
+    if comparer.Equals(previous, value) { return false }
+    var hadReaders = false
+    var oldForDetach = previous
+    lock valueGate {
+      checkWrite()
+      oldForDetach = currentValue
+      currentValue = value
+      hadReaders = dependency.HasReaders
+      Interlocked.Increment(&version)
+    }
+    if hadReaders {
+      detachExternal(oldForDetach)
+      attachExternal(value)
+    }
     dependency.Changed()
     return true
   }
@@ -375,7 +428,7 @@ public sealed class State[T any] {
   /// Replaces the current value by applying updater to the stored value.
   public func Update(updater Func[T, T]) {
     ArgumentNullException.ThrowIfNull(updater, "updater")
-    let _ = Set(updater(currentValue))
+    let _ = Set(updater(readValue()))
   }
 
   /// Increments Version and notifies subscribed readers after an in-place mutation such as a List or Dictionary edit.
@@ -388,11 +441,14 @@ public sealed class State[T any] {
   /// Marshals a state mutation onto the UI thread of the window observing this state.
   public func Post(mutation Action) {
     ArgumentNullException.ThrowIfNull(mutation, "mutation")
-    if let window = Volatile.Read(&boundWindow) ?? Window.Current {
-      let _ = window.Post(mutation)
-      return
+    var executed = 0
+    let runOnce = () -> {
+      if Interlocked.Exchange(&executed, 1) == 0 { mutation() }
     }
-    if Application.Post(mutation) { return }
-    mutation()
+    if dependency.PostToReaders(runOnce) { return }
+    if let current = Window.Current {
+      if current.Post(runOnce) { return }
+    }
+    runOnce()
   }
 }

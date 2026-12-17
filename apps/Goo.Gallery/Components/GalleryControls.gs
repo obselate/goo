@@ -3,7 +3,7 @@ package GooGallery
 import Goo
 import System
 
-internal sealed class GalleryRange : Component[GalleryRangeCell], IEquatable[GalleryRange] {
+internal sealed class GalleryRange : IEquatable[GalleryRange] {
     internal var Label string
     internal var MinValue float64
     internal var MaxValue float64

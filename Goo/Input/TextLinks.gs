@@ -40,14 +40,11 @@ internal class TextLinks {
     internal func Activate(n Node, index int32) bool {
       guard let links = n.TextLinks else { return false }
       if index < 0 || index >= links.Length || n.Retired || n.Disabled { return false }
-      let handler = links[index].OnClick
-      let owner = CallbackDispatch.ResolveOwner(handler, CellOwnership.ForCallback(n))
-      let previous = owner?.BeginCallbackScope()
-      try {
-        handler()
-      } finally {
-        owner?.EndCallbackScope(previous, true)
-      }
+      let link = links[index]
+      if link.OnClick == nil && link.OnClickAsync == nil { return false }
+      let fallback = CellOwnership.ForCallback(n)
+      if let handler = link.OnClick { CallbackDispatch.Invoke(handler, fallback) }
+      if let asyncHandler = link.OnClickAsync { CallbackDispatch.InvokeAsync(asyncHandler, fallback) }
       return true
     }
 

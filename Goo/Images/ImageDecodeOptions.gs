@@ -85,7 +85,8 @@ public class ImageDecodeOptions {
   }
 }
 
-internal sealed class ImageLimitException : IOException {
+/// Thrown when an encoded or decoded image exceeds configured ImageDecodeOptions limits.
+public class ImageLimitException : IOException {
   private let width int32
   private let height int32
 

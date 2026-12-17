@@ -141,8 +141,9 @@ public class TextDocument {
   /// Applies ordered, non-overlapping replacements against the current version.
   /// @param changes The replacements, interpreted against the pre-edit snapshot.
   /// @returns The committed change description.
-  public func ApplyTransaction(changes []TextChange) TextDocumentChange {
-    let committed = applyTransaction(changes, false, true, nil,
+  public func ApplyTransaction(changes IReadOnlyList[TextChange]) TextDocumentChange {
+    let copied = copyTextChangeList(changes)
+    let committed = applyTransaction(copied, true, true, nil,
       TextDocumentMutationKind.Normal, nil)
     return committed
   }
@@ -151,12 +152,21 @@ public class TextDocument {
     historyGroup object) TextDocumentChange -> applyTransaction(changes, true, true,
       historyGroup, TextDocumentMutationKind.Normal, nil)
 
-  internal func ApplyStyledTransaction(changes []TextChange, layer TextPresentationLayer,
+  internal func ApplyStyledTransaction(changes IReadOnlyList[TextChange], layer TextPresentationLayer,
     styles IReadOnlyList[TextStyleRange]) TextDocumentChange {
-      let edits = if changes.Length == 0 { []TextChange{ TextChange{ Range: TextRange{}, InsertedText: "" } } }
-      else { changes }
-      return applyTransaction(edits, false, true, nil, TextDocumentMutationKind.Normal, nil, layer, styles)
+      let copied = copyTextChangeList(changes)
+      let edits = if copied.Length == 0 { []TextChange{ TextChange{ Range: TextRange{}, InsertedText: "" } } }
+      else { copied }
+      return applyTransaction(edits, true, true, nil, TextDocumentMutationKind.Normal, nil, layer, styles)
     }
+
+  private func copyTextChangeList(changes IReadOnlyList[TextChange]) []TextChange {
+    if changes == nil { throw ArgumentNullException("changes") }
+    if changes.Count == 0 { return Array.Empty[TextChange]() }
+    let copy = [changes.Count]TextChange
+    for i in 0 ... changes.Count { copy[i] = changes[i] }
+    return copy
+  }
 
   /// Starts an undo group scope. Dispose the returned scope to commit its edits as one history entry.
   /// Nested scopes commit when the outer scope is disposed.

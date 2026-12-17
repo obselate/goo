@@ -58,7 +58,7 @@ internal sealed class AndroidMenuBridge {
             return completion.Task
         }
 
-        private func Copy(items IReadOnlyList[NativeMenuItem]) []AndroidNativeMenuRow {
+        private func Copy(items IReadOnlyList[MenuItem]) []AndroidNativeMenuRow {
             let rows = [items.Count]AndroidNativeMenuRow
             for i in 0 ... items.Count {
                 let item = items[i]

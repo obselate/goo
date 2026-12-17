@@ -270,12 +270,17 @@ private func appendHitChain(n Node, x float32, y float32, sink List[NodeMount]) 
   return false
 }
 
-internal func hasActivation(n Node) bool -> n.OnClick != nil
+internal func hasActivation(n Node) bool -> n.HasClickHandler
 
 private func hitFire(n Node, owner Cell?) bool {
+  var fired = false
   if let onClick = n.OnClick {
     CallbackDispatch.Invoke(onClick, owner)
-    return true
+    fired = true
   }
-  return false
+  if let onClickAsync = n.OnClickAsync {
+    CallbackDispatch.InvokeAsync(onClickAsync, owner)
+    fired = true
+  }
+  return fired
 }

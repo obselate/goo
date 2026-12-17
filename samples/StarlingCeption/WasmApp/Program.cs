@@ -199,7 +199,7 @@ internal sealed class StarlingCeptionApp : Cell
             webFonts: _fonts))
         {
             var rgba = PremultiplyCopy(bitmap.Rgba, bitmap.Width, bitmap.Height, _inspectBoxes ? boxes : null);
-            _previewImage.Publish(new Goo.ImageSource(bitmap.Width, bitmap.Height, rgba));
+            _previewImage.Publish(new Goo.ImageSource(bitmap.Width, bitmap.Height, rgba), takeOwnership: true);
         }
 
         // 4. Starling.Url (WHATWG URL parser)

@@ -2,6 +2,7 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Runtime.CompilerServices
 
 /// Selects how a Grid track determines its size.
 public enum GridUnit {
@@ -80,20 +81,36 @@ public struct GridTrack : IEquatable[GridTrack] {
     public func MaxContent(minimum float64 = 0.0, maximum float64? = nil) GridTrack -> make(GridUnit.MaxContent, 0.0, minimum, maximum, "minimum")
 
     /// Creates an array containing count copies of track.
+    @OverloadResolutionPriority(2)
     public func Repeat(count int32, track GridTrack) []GridTrack {
+      if count < 0 { throw ArgumentOutOfRangeException("count") }
       track.Validate("track")
-      return Repeat(count, []GridTrack{ track })
+      if count == 0 { return Array.Empty[GridTrack]() }
+      let result = [count]GridTrack
+      for i in 0 ... count { result[i] = track }
+      return result
     }
 
     /// Creates an array repeating a track pattern count times.
     public func Repeat(count int32, tracks ...GridTrack) []GridTrack {
+      if count < 0 { throw ArgumentOutOfRangeException("count") }
+      if Object.ReferenceEquals(tracks, nil) || tracks.Length == 0 { return Array.Empty[GridTrack]() }
+      return Repeat(count, tracks.AsSpan())
+    }
+
+    /// Creates an array repeating a span track pattern count times.
+    /// @param count The non-negative repetition count.
+    /// @param tracks The track pattern to repeat.
+    /// @returns An array containing count repetitions of tracks.
+    @OverloadResolutionPriority(1)
+    public func Repeat(count int32, @ParamCollection tracks ReadOnlySpan[GridTrack]) []GridTrack {
       if count < 0 { throw ArgumentOutOfRangeException("count") }
       for i in 0 ... tracks.Length { tracks[i].Validate("tracks") }
       if count == 0 || tracks.Length == 0 { return Array.Empty[GridTrack]() }
       let total = int64(count) * int64(tracks.Length)
       if total > int64(Int32.MaxValue) { throw ArgumentOutOfRangeException("count") }
       let result = [int32(total)]GridTrack
-      for r in 0 ... count { Array.Copy(tracks, 0, result, r * tracks.Length, tracks.Length) }
+      for r in 0 ... count { tracks.CopyTo(result.AsSpan(r * tracks.Length, tracks.Length)) }
       return result
     }
   }
@@ -318,6 +335,17 @@ public class Grid : LayoutAlgorithm, IEquatable[Grid] {
       return result
     }
 
+    private func copyTracksSpan(source ReadOnlySpan[GridTrack], paramName string) []GridTrack {
+      if source.Length == 0 { return Array.Empty[GridTrack]() }
+      let result = [source.Length]GridTrack
+      for i in 0 ... source.Length {
+        let track = source[i]
+        track.Validate(paramName)
+        result[i] = track
+      }
+      return result
+    }
+
     private func createAutoRepeat(mode GridAutoRepeatMode, minColumnWidth float64, track GridTrack?) Grid {
       if !Double.IsFinite(minColumnWidth) || minColumnWidth <= 0.0 || minColumnWidth > float64(Single.MaxValue) {
         throw ArgumentOutOfRangeException("minColumnWidth")
@@ -450,6 +478,13 @@ public class Grid : LayoutAlgorithm, IEquatable[Grid] {
   /// Initializes a Grid layout with explicit column tracks.
   public init(columns ...GridTrack) {
     this.columns = copyTracks(columns, "columns")
+    columnsView = Array.AsReadOnly(this.columns)
+  }
+
+  /// Initializes a Grid layout with explicit column tracks from a span.
+  /// @param columns The explicit column track definitions.
+  public init(@ParamCollection columns ReadOnlySpan[GridTrack]) {
+    this.columns = copyTracksSpan(columns, "columns")
     columnsView = Array.AsReadOnly(this.columns)
   }
 

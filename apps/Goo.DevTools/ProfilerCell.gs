@@ -16,7 +16,7 @@ internal class ProfilerTableRow {
     }
 }
 
-internal sealed class Profiler : Component[ProfilerCell], IEquatable[Profiler] {
+internal sealed class Profiler : IEquatable[Profiler] {
     internal var Session DiagnosticSession
     internal var Owner Window?
     internal var Width float64

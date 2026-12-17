@@ -180,7 +180,7 @@
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WaylandTransferPipe::Wait(int32, int16, [S.P.CoreLib]System.Threading.CancellationToken)][offset][found address of '[Goo]Goo.TransferPollDescriptor'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WindowsCompositionDevice::Initialize(native int, uint64)][offset][found address of '[S.P.CoreLib]System.Guid'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WindowsCompositionDevice::TryGetPreferredAdapterLuid(native int)][offset][found address of '[S.P.CoreLib]System.Guid'][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.WindowsMenuBridge::Build([S.P.CoreLib]System.Collections.Generic.IReadOnlyList`1<Goo.NativeMenuItem>, [Goo]Goo.NativeMenuSnapshot, bool, int32)][offset][found address of '[Goo]Goo.MenuWinItem'][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.WindowsMenuBridge::Build([S.P.CoreLib]System.Collections.Generic.IReadOnlyList`1<Goo.MenuItem>, [Goo]Goo.NativeMenuSnapshot, bool, int32)][offset][found address of '[Goo]Goo.MenuWinItem'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WindowsMenuBridge::FilterMenuMessage(int32, native int, native int)][offset][found address of '[Goo]Goo.MenuWinMessage'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WindowsMenuBridge::ShowContext([Goo]Goo.Window, [Goo]Goo.Point, [Goo]Goo.NativeMenuSnapshot, [Goo]Goo.NativeModalLease)][offset][found address of '[Goo]Goo.MenuWinPoint'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WindowsMenuBridge::Translate(native int, native int)][offset][found address of '[Goo]Goo.MenuWinMessage'][expected Native Int] Unexpected type on the stack.
@@ -257,13 +257,11 @@
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SDLLocalePtrPtr::.ctor([Goo]Goo.SDLLocale**)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SDLSurfacePtr::.ctor([Goo]Goo.SDLSurface*)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SdlHost::CopyCandidates([Goo]Goo.SDLTextEditingCandidatesEvent)][offset] Unmanaged pointers are not a verifiable type.
-[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SdlHost::CreateWindowsIcon(uint8[], int32, int32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SdlHost::Dispatch([Goo]Goo.SDLEvent)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SdlHost::GetClipboardText()][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SdlHost::HasDisplay(uint32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SdlHost::HitTest(native int, native int, native int)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SdlHost::ReadDisplays()][offset] Unmanaged pointers are not a verifiable type.
-[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.SdlHost::SetIcons([Goo]Goo.ImageSource, [S.P.CoreLib]System.Collections.Generic.IReadOnlyList`1<Goo.ImageSource>)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanBackdropMipPyramid::Create()][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanColorGlyphAtlas::RecordPageTransitions([Goo]Goo.VkCommandBuffer, (*void)([Goo]Goo.VkCommandBuffer,[Goo]Goo.VkDependencyInfo*), bool)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanColorGlyphAtlas::RecordUploads([Goo]Goo.VkCommandBuffer)][offset] Unmanaged pointers are not a verifiable type.

@@ -2,6 +2,7 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Threading.Tasks
 
 /// Base class for all styled, interactive UI elements in the Goo tree.
 public abstract class Element : Blob {
@@ -48,6 +49,12 @@ public abstract class Element : Blob {
   internal func SetChildren(value IList[Blob]) {
     CheckMutable()
     children = value.IsReadOnly ? OwnedChildren(this, GetType(), value) : value
+  }
+
+  internal func SetChildrenSpan(source ReadOnlySpan[Blob]) {
+    if source.Length > 0 {
+      children = OwnedChildren(this, GetType(), source)
+    }
   }
 
   internal func FreezeChildren() IList[Blob] {
@@ -249,6 +256,15 @@ public abstract class Element : Blob {
     set {
       CheckMutable()
       if Interaction != nil || value != nil { EnsureInteraction().OnClick = value }
+    }
+  }
+
+  /// Gets or sets the asynchronous callback that runs when this element is clicked or activated.
+  public prop OnClickAsync Func[Task]? {
+    get -> Interaction?.OnClickAsync
+    set {
+      CheckMutable()
+      if Interaction != nil || value != nil { EnsureInteraction().OnClickAsync = value }
     }
   }
 

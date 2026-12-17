@@ -249,9 +249,9 @@ public class BrowserWindowHost : EmbeddedWindowHost {
       let fileName = if options.SuggestedName.Length > 0 { options.SuggestedName } else { "download" }
       let uri = Uri("blob:goo-save/" + Uri.EscapeDataString(fileName))
       let file = PickedFile.FromStreams(fileName, uri, nil, nil, (token CancellationToken) -> {
-        if token.IsCancellationRequested { return Task.FromCanceled[Stream?](token) }
+        if token.IsCancellationRequested { return Task.FromCanceled[Stream](token) }
         let stream Stream = BrowserDownloadStream(fileName)
-        return Task.FromResult[Stream?](stream)
+        return Task.FromResult[Stream](stream)
       })
       return []PickedFile{ file }
     }
@@ -268,9 +268,9 @@ public class BrowserWindowHost : EmbeddedWindowHost {
       let bytes = Convert.FromBase64String(base64)
       let uri = Uri("blob:goo-pick/" + Uri.EscapeDataString(name))
       results.Add(PickedFile.FromStreams(name, uri, nil, (token CancellationToken) -> {
-        if token.IsCancellationRequested { return Task.FromCanceled[Stream?](token) }
+        if token.IsCancellationRequested { return Task.FromCanceled[Stream](token) }
         let stream Stream = MemoryStream(bytes, false)
-        return Task.FromResult[Stream?](stream)
+        return Task.FromResult[Stream](stream)
       }, nil))
     }
     return results

@@ -5,7 +5,7 @@ import System
 
 /// Provides owner-thread live pointer, modifier, keyboard, focus, and text-editing operations for one window.
 /// Reactive getters subscribe the reading Cell in Build. PointerPosition and PointerButtons are non-reactive snapshots.
-public sealed class WindowInput {
+public class WindowInput {
   private let owner Window
   private let input InputCoordinator
   private let resolver Resolver

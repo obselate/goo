@@ -167,7 +167,7 @@ internal data struct MimeContentType(MediaType string, CharSet string?) {
 }
 
 /// Owns MIME alternatives and an ordered document URI selection without reading document contents.
-public sealed class TransferData {
+public class TransferData {
     private let representations IReadOnlyList[TransferRepresentation]
     private let uris IReadOnlyList[Uri]
     private var intent ClipboardIntent

@@ -549,7 +549,7 @@ public class WindowStartupFixtures {
         }
         try {
             window.UpdateTree()
-            if window.NativeWidth != 152 || window.NativeHeight != 121 {
+            if window.Metrics.NativeWidth != 152 || window.Metrics.NativeHeight != 121 {
                 return false
             }
             if window.Size != LayoutSize(152.0 / 1.5, 121.0 / 1.5) {
@@ -727,6 +727,33 @@ public class WindowStartupFixtures {
             return clicks == 2
         } finally {
             window.DetachHostForTest()
+            window.Close()
+        }
+    }
+
+    @Fact
+    public func CloseBypassesOnClosingWhileRequestCloseHonorsIt() -> UiTestThread.Check(
+        check_CloseBypassesOnClosingWhileRequestCloseHonorsIt
+    )
+
+    private func check_CloseBypassesOnClosingWhileRequestCloseHonorsIt() bool {
+        var closingCalls = 0
+        let window = Window{
+            Size: LayoutSize(100, 100),
+            OnClosing: () -> {
+                closingCalls++
+                return false
+            },
+        }
+        try {
+            window.UpdateTree()
+            window.RequestClose()
+            if window.drainCloseRequest() || closingCalls != 1 || window.Closed.IsCancellationRequested {
+                return false
+            }
+            window.Close()
+            return closingCalls == 1 && window.Closed.IsCancellationRequested
+        } finally {
             window.Close()
         }
     }

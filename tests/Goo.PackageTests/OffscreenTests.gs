@@ -152,8 +152,8 @@ internal shared class OffscreenTests {
         try {
             RunTestWindow(owner, async () -> {
                 await NextTickAsync(owner)
-                let ownerWidth = owner.NativeWidth
-                let ownerHeight = owner.NativeHeight
+                let ownerWidth = owner.Metrics.NativeWidth
+                let ownerHeight = owner.Metrics.NativeHeight
                 let options = OffscreenRenderOptions{ Size: LayoutSize(240.0, 180.0), PixelWidth: 480, PixelHeight: 360, Background: Color.White, MaxBytes: 134217728L }
                 guard let createdSession = OffscreenRenderSession.Open(owner) else {
                     throw InvalidOperationException("session creation failed")
@@ -193,7 +193,7 @@ internal shared class OffscreenTests {
                 }
                 Require(
                     capture.Width == 480 && capture.Height == 360
-                        && owner.NativeWidth == ownerWidth && owner.NativeHeight == ownerHeight,
+                        && owner.Metrics.NativeWidth == ownerWidth && owner.Metrics.NativeHeight == ownerHeight,
                     "offscreen size changed its owner"
                 )
                 let corner = 330 * int32(capture.RowBytes) + 450 * 4

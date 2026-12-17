@@ -47,7 +47,7 @@ public class ContextFixtures {
                 () -> {
                     window.UiScale = 2.0F
                 },
-                []int32{2, 5, 11}
+                []int32{2, 3, 4, 5, 11}
             ) {
                 return false
             }
@@ -1066,8 +1066,8 @@ internal class WindowReadFixtureCell : Cell {
             case 0: Host.State.ToString()
             case 1: Host.IsFocused.ToString()
             case 2: Host.Size.ToString()
-            case 3: Host.NativeWidth.ToString()
-            case 4: Host.NativeHeight.ToString()
+            case 3: Host.Metrics.NativeWidth.ToString()
+            case 4: Host.Metrics.NativeHeight.ToString()
             case 5: Host.UiScale.ToString()
             case 6: Host.Preferences.ToString()
             case 7: Host.Input.Modifiers.ToString()

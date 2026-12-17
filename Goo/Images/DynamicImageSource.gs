@@ -5,7 +5,7 @@ import System.Threading
 
 /// Publishes mutable CPU bitmap frames through one stable ImageSource identity.
 /// Mounted Image elements update in place without rebuilding the owning Cell.
-public sealed class DynamicImageSource : ImageSource {
+public class DynamicImageSource : ImageSource {
   private let gate object = Object()
   private let runtimeId uint64 = DecodedImage.AllocateRuntimeId()
   private var current DecodedImage?
@@ -14,8 +14,8 @@ public sealed class DynamicImageSource : ImageSource {
 
   /// Creates a dynamic bitmap stream with an optional initial image.
   /// @param initial Optional initial image to display immediately.
-  /// @param takeOwnership True to dispose initial when replaced or disposed, false to retain an independent reference.
-  public init(initial ImageSource? = nil, takeOwnership bool = true) : base() {
+  /// @param takeOwnership False by default so callers retain ownership. Pass true to dispose initial immediately after retaining its frame.
+  public init(initial ImageSource? = nil, takeOwnership bool = false) : base() {
     if let source = initial {
       let retained = source.retainImage()
       if retained == nil { throw ObjectDisposedException("ImageSource") }
@@ -51,8 +51,8 @@ public sealed class DynamicImageSource : ImageSource {
 
   /// Publishes a replacement immutable ImageSource frame.
   /// @param source The replacement image.
-  /// @param takeOwnership True to take ownership of source and release its owner handle, false to retain an independent reference.
-  public func Publish(source ImageSource, takeOwnership bool = true) {
+  /// @param takeOwnership False by default so callers retain ownership. Pass true to dispose source immediately after retaining its frame.
+  public func Publish(source ImageSource, takeOwnership bool = false) {
     if Object.ReferenceEquals(source, nil) { throw ArgumentNullException("source") }
     let retained = source.retainImage()
     if retained == nil { throw ObjectDisposedException("ImageSource") }

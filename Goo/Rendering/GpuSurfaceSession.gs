@@ -7,7 +7,7 @@ import System.Runtime.InteropServices
 import System.Threading
 
 /// Owns one imported zero-copy GPU texture allocation. Dispose retires it after its last frame lease.
-public sealed class GpuSurfaceTexture : IDisposable {
+public class GpuSurfaceTexture : IDisposable {
   internal let Native VulkanExternalImage
   internal var Session GpuSurfaceSession?
 
@@ -81,7 +81,7 @@ internal sealed class GpuSurfaceFrameLease {
 
 /// Imports and publishes zero-copy GPU textures for one device generation.
 /// Open, import, Clear, and Dispose require the owning window UI thread.
-public sealed partial class GpuSurfaceSession : IDisposable {
+public partial class GpuSurfaceSession : IDisposable {
   internal const FrameCapacity int32 = 64
   internal let SessionId uint64 = DecodedImage.AllocateRuntimeId()
   internal let Gate object = Object()

@@ -3,6 +3,7 @@ package Goo
 import System
 import System.Collections
 import System.Collections.Generic
+import System.Runtime.CompilerServices
 
 /// Defines a horizontal flex container.
 public class Row : Element, IEnumerable[Blob] {
@@ -119,6 +120,13 @@ public class Row : Element, IEnumerable[Blob] {
   /// Initializes an empty horizontal flex container.
   public init() : base(BlobKind.Container) {
     initSharedEntries(Row.defaultEntries)
+  }
+
+  /// Initializes a horizontal flex container with ordered children.
+  /// @param children The ordered child blobs.
+  public init(@ParamCollection children ReadOnlySpan[Blob]) : base(BlobKind.Container) {
+    initSharedEntries(Row.defaultEntries)
+    SetChildrenSpan(children)
   }
 
   /// Adds a child to the end of the ordered child collection.

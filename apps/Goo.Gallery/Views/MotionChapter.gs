@@ -5,7 +5,7 @@ import System
 import System.Collections.Generic
 import System.Numerics
 
-internal sealed class MotionChapter : Component[MotionChapterCell], IEquatable[MotionChapter] {
+internal sealed class MotionChapter : IEquatable[MotionChapter] {
     internal var Assets GalleryMathAssets?
     internal var Programs GalleryShaderPrograms?
     internal var Compact bool

@@ -3,6 +3,7 @@ package Goo
 import System
 import System.Collections
 import System.Collections.Generic
+import System.Runtime.CompilerServices
 
 /// Defines an element that contains child blobs.
 public class Container : Element, IEnumerable[Blob] {
@@ -132,6 +133,12 @@ public class Container : Element, IEnumerable[Blob] {
   /// Initializes an empty container.
   public init() : base(BlobKind.Container) { }
 
+  /// Initializes a container with ordered children.
+  /// @param children The ordered child blobs.
+  public init(@ParamCollection children ReadOnlySpan[Blob]) : base(BlobKind.Container) {
+    SetChildrenSpan(children)
+  }
+
   /// Adds a child to the end of the ordered child collection.
   public func Add(child Blob) { Children.Add(child) }
 
@@ -166,6 +173,21 @@ internal sealed class OwnedChildren : IList[Blob] {
     } else {
       let copy = [n]Blob
       source.CopyTo(copy, 0)
+      Items = copy
+      Size = n
+    }
+  }
+
+  internal init(owner Blob?, ownerType Type, source ReadOnlySpan[Blob]) {
+    this.owner = owner
+    this.ownerType = ownerType
+    let n = source.Length
+    if n == 0 {
+      Items = Array.Empty[Blob]()
+      Size = 0
+    } else {
+      let copy = [n]Blob
+      source.CopyTo(copy.AsSpan())
       Items = copy
       Size = n
     }

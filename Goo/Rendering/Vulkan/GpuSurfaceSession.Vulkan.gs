@@ -4,7 +4,7 @@ import Goo
 import System
 import System.Threading
 
-public unsafe sealed partial class GpuSurfaceSession {
+public unsafe partial class GpuSurfaceSession {
   private var commandPool VkCommandPool
   private let releaseCommands []VkCommandBuffer = [FrameCapacity]VkCommandBuffer
   private let releaseMailboxes []VulkanQueueMailbox? = [FrameCapacity]VulkanQueueMailbox?

@@ -3,6 +3,7 @@ package Goo
 import System
 import System.Collections
 import System.Collections.Generic
+import System.Runtime.CompilerServices
 
 /// Defines a vertical flex container.
 public class Column : Element, IEnumerable[Blob] {
@@ -119,6 +120,13 @@ public class Column : Element, IEnumerable[Blob] {
   /// Initializes an empty vertical flex container.
   public init() : base(BlobKind.Container) {
     initSharedEntries(Column.defaultEntries)
+  }
+
+  /// Initializes a vertical flex container with ordered children.
+  /// @param children The ordered child blobs.
+  public init(@ParamCollection children ReadOnlySpan[Blob]) : base(BlobKind.Container) {
+    initSharedEntries(Column.defaultEntries)
+    SetChildrenSpan(children)
   }
 
   /// Adds a child to the end of the ordered child collection.

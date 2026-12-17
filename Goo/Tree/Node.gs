@@ -2,6 +2,7 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Threading.Tasks
 
 internal enum NodeKind { Container; Button; Text; Entry; Editor; Shape; Image }
 
@@ -873,6 +874,7 @@ internal class Node {
     if pointerState == nil && inter?.HasPointerCallbacks != true { return false }
     let state = EnsurePointerState()
     let onClick = inter?.OnClick
+    let onClickAsync = inter?.OnClickAsync
     let onDown = inter?.OnPointerDown
     let onMove = inter?.OnPointerMove
     let onUp = inter?.OnPointerUp
@@ -880,6 +882,7 @@ internal class Node {
     let onDrag = inter?.OnPointerDrag
     let onWheel = inter?.OnWheel
     let changed = (state.OnClick != nil) != (onClick != nil)
+      || (state.OnClickAsync != nil) != (onClickAsync != nil)
       || (state.OnPointerDown != nil) != (onDown != nil)
       || (state.OnPointerMove != nil) != (onMove != nil)
       || (state.OnPointerUp != nil) != (onUp != nil)
@@ -887,6 +890,7 @@ internal class Node {
       || (state.OnPointerDrag != nil) != (onDrag != nil)
       || (state.OnWheel != nil) != (onWheel != nil)
     state.OnClick = onClick
+    state.OnClickAsync = onClickAsync
     state.OnPointerDown = onDown
     state.OnPointerMove = onMove
     state.OnPointerUp = onUp
@@ -901,6 +905,13 @@ internal class Node {
   internal prop OnClick Action? {
     get -> pointerState?.OnClick
     set { if pointerState != nil || value != nil { EnsurePointerState().OnClick = value } }
+  }
+  internal prop OnClickAsync Func[Task]? {
+    get -> pointerState?.OnClickAsync
+    set { if pointerState != nil || value != nil { EnsurePointerState().OnClickAsync = value } }
+  }
+  internal prop HasClickHandler bool {
+    get -> pointerState?.OnClick != nil || pointerState?.OnClickAsync != nil
   }
   internal prop OnPointerDown Action[PointerEvent]? { get -> pointerState?.OnPointerDown }
   internal prop OnPointerMove Action[PointerEvent]? { get -> pointerState?.OnPointerMove }

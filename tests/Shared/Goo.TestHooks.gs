@@ -152,7 +152,7 @@ public partial class Window {
         guard let root = node else {
             return false
         }
-        return layout.NeedsLayout(root, portalRoot, float32(NativeWidth), float32(NativeHeight))
+        return layout.NeedsLayout(root, portalRoot, float32(NativeLogicalWidth), float32(NativeLogicalHeight))
     }
 
     internal func SchedulerIdleElapsedForTest(elapsed float64) {

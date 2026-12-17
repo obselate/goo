@@ -4,7 +4,7 @@ import Goo
 import System
 import System.Numerics
 
-internal sealed class Hero : Component[HeroCell], IEquatable[Hero] {
+internal sealed class Hero : IEquatable[Hero] {
     internal var Programs GalleryShaderPrograms?
     internal var Compact bool
     internal var Active bool

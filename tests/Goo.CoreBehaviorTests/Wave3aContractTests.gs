@@ -89,12 +89,12 @@ public class Wave3aContractTests {
             using let host = ElementHandleEmbeddedHost()
             let window = Window{ Title: "Wave3a menus" }
             Assert.Throws[ArgumentException](() -> {
-                window.MenuBar = []NativeMenuItem{
-                    NativeMenuItem{ Id: "dup", Text: "One" },
-                    NativeMenuItem{ Id: "dup", Text: "Two" },
+                window.MenuBar = []MenuItem{
+                    MenuItem{ Id: "dup", Text: "One" },
+                    MenuItem{ Id: "dup", Text: "Two" },
                 }
             })
-            let valid = []NativeMenuItem{ NativeMenuItem{ Id: "file", Text: "File" } }
+            let valid = []MenuItem{ MenuItem{ Id: "file", Text: "File" } }
             window.MenuBar = valid
             Assert.Single(window.MenuBar)
             window.Attach(host)
@@ -128,11 +128,11 @@ public class Wave3aContractTests {
 
             let payload = Encoding.UTF8.GetBytes("hello picked file")
             {
-                using let writer = (await file.OpenWriteAsync())!!
+                using let writer = await file.OpenWriteAsync()
                 await writer.WriteAsync(payload)
             }
             {
-                using let reader = (await file.OpenReadAsync())!!
+                using let reader = await file.OpenReadAsync()
                 using let copy = MemoryStream()
                 await reader.CopyToAsync(copy)
                 Assert.Equal("hello picked file", Encoding.UTF8.GetString(copy.ToArray()))

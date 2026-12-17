@@ -276,7 +276,7 @@ internal struct WindowNotifications {
 /// Hosts a Goo tree on one process-wide UI thread.
 /// After Open or Attach, only Post and RequestClose are safe from another thread.
 /// Each instance has one lifetime. Create a new Window after closing.
-/// State, IsFocused, Size, NativeWidth, NativeHeight, UiScale, PixelScale, Preferences and Modifiers track reads in Build and retained builders.
+/// State, IsFocused, Size, Metrics, UiScale, PixelScale, Preferences and Modifiers track reads in Build and retained builders.
 /// Other mutable window getters keep automatic callback rebuilding.
 public partial class Window {
   internal var metricState WindowMetricSubscription?
@@ -344,23 +344,14 @@ public partial class Window {
       root = value
     }
   }
-  /// Configures the primary native window icon before Open.
-  /// Each icon must be non-disposed with dimensions from 1 to 1024 pixels per side.
+  /// Configures the native window icon before Open.
+  /// The icon must be non-disposed with dimensions from 1 to 1024 pixels per side.
   public prop Icon ImageSource? {
     get -> icon
     init(value) {
       requireUiThread("Window.Icon")
       if IsOpen || host != nil { throw InvalidOperationException("Window.Icon must be configured before Open") }
       icon = value
-    }
-  }
-  /// Configures multi-size native window icons before Open. If Icon is unset, the first entry is the primary icon.
-  public prop Icons IReadOnlyList[ImageSource]? {
-    get -> icons
-    init(value) {
-      requireUiThread("Window.Icons")
-      if IsOpen || host != nil { throw InvalidOperationException("Window.Icons must be configured before Open") }
-      icons = value
     }
   }
   /// Reports whether the window is open.
@@ -454,11 +445,18 @@ public partial class Window {
 
   private func nativeLogicalSize(raw int32) int32 -> DisplayScale.UnscaledLogicalSize(raw, EffectiveContentScale)
 
-  /// Gets the observed client width in native logical units.
-  public prop NativeWidth int32{ get -> TrackWindowValue(&trackedWidth, nativeLogicalSize(host?.LogicalWidth ?? width)) }
+  internal prop NativeLogicalWidth int32{ get -> nativeLogicalSize(host?.LogicalWidth ?? width) }
 
-  /// Gets the observed client height in native logical units.
-  public prop NativeHeight int32{ get -> TrackWindowValue(&trackedHeight, nativeLogicalSize(host?.LogicalHeight ?? height)) }
+  internal prop NativeLogicalHeight int32{ get -> nativeLogicalSize(host?.LogicalHeight ?? height) }
+
+  /// Gets the observed native logical size, framebuffer size, display scale, and UiScale.
+  /// Reads in Build and retained builders track window metric changes.
+  public prop Metrics WindowMetrics {
+    get {
+      requireUiThread("Window.Metrics")
+      return TrackWindowValue(&trackedMetrics, CurrentWindowMetrics())
+    }
+  }
 
   /// Gets or sets the requested horizontal position.
   public prop X int32{
@@ -726,7 +724,6 @@ public partial class Window {
   private var foregroundPending bool
   private var root Cell?
   private var icon ImageSource?
-  private var icons IReadOnlyList[ImageSource]?
   private var width int32
   private var height int32
   private var x int32

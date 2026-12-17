@@ -45,26 +45,33 @@ public class Wave2bContractTests {
         for (input, expected) in cases {
             let parsedStr = Length.Parse(input)
             let parsedSpan = Length.Parse(input.AsSpan())
-            let tryStr = Length.TryParse(input)
-            let trySpan = Length.TryParse(input.AsSpan())
+            Assert.True(Length.TryParse(input, out var tryStr))
+            Assert.True(Length.TryParse(input.AsSpan(), out var trySpan))
             Assert.Equal(expected, parsedStr)
             Assert.Equal(expected, parsedSpan)
-            Assert.NotNull(tryStr)
-            Assert.NotNull(trySpan)
-            Assert.Equal(expected, tryStr!!)
-            Assert.Equal(expected, trySpan!!)
+            Assert.Equal(expected, tryStr)
+            Assert.Equal(expected, trySpan)
 
             let roundTripped = Length.Parse(expected.ToString())
             Assert.Equal(expected, roundTripped)
         }
 
-        Assert.Null(Length.TryParse(nil))
+        Assert.False(Length.TryParse(nil, out _))
         for bad in []string{"", "   ", "12pt", "NaNpx", "Infinitypx", "fit-content()", "fit-content(abc)", "fit-content(10%)"} {
-            Assert.Null(Length.TryParse(bad))
-            Assert.Null(Length.TryParse(bad.AsSpan()))
+            Assert.False(Length.TryParse(bad, out _))
+            Assert.False(Length.TryParse(bad.AsSpan(), out _))
             Assert.Throws[FormatException](() -> { let _ = Length.Parse(bad) })
             Assert.Throws[FormatException](() -> { let _ = Length.Parse(bad.AsSpan()) })
         }
+        Assert.True(VectorPath.TryParse("M 0 0 L 10 10 Z", out var parsedPath))
+        Assert.NotEqual(default(VectorPath), parsedPath)
+        Assert.True(VectorPath.TryParse("M 0 0 L 10 10 Z".AsSpan(), out var parsedSpanPath))
+        Assert.Equal(parsedPath, parsedSpanPath)
+        Assert.True(VectorPath.TryParse("M 0 0 L 10 10", 24.0, 24.0, out var sizedPath))
+        Assert.Equal(24.0, sizedPath.ViewBoxWidth)
+        Assert.False(VectorPath.TryParse(nil, out _))
+        Assert.False(VectorPath.TryParse("", out _))
+        Assert.False(VectorPath.TryParse("M 0 0 L 10 10", -1.0, 24.0, out _))
     }
 
     @Fact

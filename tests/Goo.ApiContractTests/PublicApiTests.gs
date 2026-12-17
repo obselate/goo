@@ -58,9 +58,10 @@ open class PublicApiTests {
     }
 
     @Fact
-    func PublicSurfaceExcludesCallbackObservableAndTwoArgCellMount() {
+    func PublicSurfaceExcludesCallbackObservableAndComponent() {
         let forbiddenTypes = ApiTypes()
-            .Where((type Type) -> type.Name == "Callback" || type.Name == "Callback`1" || type.Name == "Observable")
+            .Where((type Type) -> type.Name == "Callback" || type.Name == "Callback`1" || type.Name == "Observable"
+                || type.Name == "Component" || type.Name == "Component`1")
             .Select((type Type) -> type.FullName!!)
             .ToArray()
         Assert.Empty(forbiddenTypes)
@@ -69,7 +70,7 @@ open class PublicApiTests {
             .Where((method MethodInfo) -> method.Name == "Mount" && method.IsGenericMethodDefinition
                 && method.GetGenericArguments().Length == 2)
             .ToArray()
-        Assert.Empty(twoArgMounts)
+        Assert.Equal(2, twoArgMounts.Length)
     }
 
     @Fact
@@ -84,9 +85,9 @@ open class PublicApiTests {
                     }
                 }
             }
-            for method in type.GetMethods(flags).Where((m MethodInfo) -> (m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly) && m.Name != "Deconstruct") {
+            for method in type.GetMethods(flags).Where((m MethodInfo) -> m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly) {
                 for p in method.GetParameters() {
-                    if p.ParameterType.IsByRef {
+                    if p.ParameterType.IsByRef && !(method.Name == "Deconstruct" && p.IsOut) && !(method.Name == "TryParse" && p.IsOut) {
                         violations.Add("${type.FullName}.${method.Name}(${p.Name})")
                     }
                 }
@@ -279,7 +280,7 @@ open class PublicApiTests {
         Assert.Contains(typeof(Shape), concreteBlobs)
         Assert.Contains(typeof(Svg), concreteBlobs)
         Assert.All(concreteBlobs, (type Type) -> {
-            if type == typeof(Element) || type == typeof(Component) || type.Name == "Component`1" {
+            if type == typeof(Element) || type == typeof(View) {
                 Assert.True(type.IsAbstract, type.FullName)
                 Assert.Empty(type.GetConstructors(PublicDeclared))
             } else {

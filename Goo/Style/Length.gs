@@ -178,7 +178,7 @@ public struct Length : IEquatable[Length], ISpanParsable[Length] {
     /// @param value The length span to parse.
     /// @returns The parsed length.
     public func Parse(value ReadOnlySpan[char]) Length {
-      guard let parsed = TryParse(value) else {
+      if !TryParse(value, out var parsed) {
         throw FormatException("Invalid length: " + value.ToString())
       }
       return parsed
@@ -186,16 +186,30 @@ public struct Length : IEquatable[Length], ISpanParsable[Length] {
 
     /// Attempts to parse a CSS-style layout length string.
     /// @param value The length string to parse.
-    /// @returns The parsed length, or nil when parsing fails.
-    public func TryParse(value string?) Length? {
-      if value == nil || value.Length == 0 { return nil }
-      return TryParse(value.AsSpan())
+    /// @param result The parsed length on success, or default(Length) on failure.
+    /// @returns True when value parsed as a valid length, otherwise false.
+    public func TryParse(value string?, out result Length) bool {
+      if value == nil || value.Length == 0 {
+        result = default(Length)
+        return false
+      }
+      return TryParse(value.AsSpan(), out result)
     }
 
     /// Attempts to parse a CSS-style layout length span.
     /// @param value The length span to parse.
-    /// @returns The parsed length, or nil when parsing fails.
-    public func TryParse(value ReadOnlySpan[char]) Length? {
+    /// @param result The parsed length on success, or default(Length) on failure.
+    /// @returns True when value parsed as a valid length, otherwise false.
+    public func TryParse(value ReadOnlySpan[char], out result Length) bool {
+      if let parsed = tryParseLength(value) {
+        result = parsed
+        return true
+      }
+      result = default(Length)
+      return false
+    }
+
+    private func tryParseLength(value ReadOnlySpan[char]) Length? {
       let span = value.Trim()
       if span.Length == 0 { return nil }
       if span.Equals("unset".AsSpan(), StringComparison.OrdinalIgnoreCase) { return default(Length) }
@@ -245,23 +259,9 @@ public struct Length : IEquatable[Length], ISpanParsable[Length] {
 
     func (ISpanParsable[Length]) Parse(s ReadOnlySpan[char], provider IFormatProvider?) Length -> Parse(s)
 
-    func (IParsable[Length]) TryParse(s string?, provider IFormatProvider?, out result Length) bool {
-      if let parsed = TryParse(s) {
-        result = parsed
-        return true
-      }
-      result = default(Length)
-      return false
-    }
+    func (IParsable[Length]) TryParse(s string?, provider IFormatProvider?, out result Length) bool -> TryParse(s, out result)
 
-    func (ISpanParsable[Length]) TryParse(s ReadOnlySpan[char], provider IFormatProvider?, out result Length) bool {
-      if let parsed = TryParse(s) {
-        result = parsed
-        return true
-      }
-      result = default(Length)
-      return false
-    }
+    func (ISpanParsable[Length]) TryParse(s ReadOnlySpan[char], provider IFormatProvider?, out result Length) bool -> TryParse(s, out result)
   }
 }
 

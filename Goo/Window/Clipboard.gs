@@ -85,7 +85,7 @@ internal data struct ClipboardTextResult {
 }
 
 /// Reads and writes clipboard data asynchronously on an open window's UI thread.
-public sealed class WindowClipboard {
+public class WindowClipboard {
   private let owner Window
   internal init(owner Window) { this.owner = owner }
 

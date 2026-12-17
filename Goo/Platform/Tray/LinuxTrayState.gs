@@ -6,12 +6,12 @@ import System.Globalization
 
 internal class LinuxTrayNode {
     internal let Id int32
-    internal let Item NativeMenuItem?
+    internal let Item MenuItem?
     internal let Children []LinuxTrayNode
     internal let Enabled bool
     internal let Label string
 
-    internal init(id int32, item NativeMenuItem?, enabled bool, children []LinuxTrayNode) {
+    internal init(id int32, item MenuItem?, enabled bool, children []LinuxTrayNode) {
         Id = id
         Item = item
         Enabled = enabled
@@ -47,7 +47,7 @@ internal class LinuxTrayState {
         Nodes.Add(0, Root)
     }
 
-    private func Build(items IReadOnlyList[NativeMenuItem], enabled bool, previous LinuxTrayState?,
+    private func Build(items IReadOnlyList[MenuItem], enabled bool, previous LinuxTrayState?,
         ref nextId int32) []LinuxTrayNode {
         if items.Count == 0 { return Array.Empty[LinuxTrayNode]() }
         let nodes = [items.Count]LinuxTrayNode

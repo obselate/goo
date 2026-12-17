@@ -117,9 +117,9 @@ class Wave5bContractTests {
         let modalHandle = ElementHandle()
         let win = Window{
             Size: LayoutSize(240, 120),
-            MenuBar: []NativeMenuItem{
-                NativeMenuItem.Submenu("file", "File",
-                    NativeMenuItem("save", "Save", NativeMenuShortcut.Primary("s"))
+            MenuBar: []MenuItem{
+                MenuItem.Submenu("file", "File",
+                    MenuItem("save", "Save", MenuShortcut.Primary("s"))
                 ),
             },
             Root: BuildCell(() -> Container{

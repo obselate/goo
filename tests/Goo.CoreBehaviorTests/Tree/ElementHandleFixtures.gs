@@ -552,7 +552,7 @@ public class ElementHandleFixtures {
             return false
         }
         NodeLifecycle.DisposeTree(node)
-        if handle.IsMounted || handle.Focus() || handle.Blur() || handle.ScrollTo(0.0, 0.0)
+        if handle.IsMounted || handle.Blur() || handle.ScrollTo(0.0, 0.0)
         || handle.ScrollIntoView() {
             return false
         }
@@ -1364,6 +1364,31 @@ public class ElementHandleFixtures {
         let leaked = handle.Focus()
         NodeLifecycle.DisposeTree(node)
         return rejected && !leaked
+    }
+
+    @Fact
+    public func UnmountedFocusQueuesUntilMountAndBlurCancels() -> UiTestThread.Check(
+        check_UnmountedFocusQueuesUntilMountAndBlurCancels
+    )
+
+    private func check_UnmountedFocusQueuesUntilMountAndBlurCancels() bool {
+        let queued = ElementHandle{}
+        let canceled = ElementHandle{}
+        if !queued.Focus() || !canceled.Focus() || canceled.Blur() {
+            return false
+        }
+        let cell = DeferredCallbackContent()
+        cell.Content = Column(){
+            TextEntry{Handle: queued},
+            TextEntry{Handle: canceled},
+        }
+        let window = Window{Root: cell, Size: LayoutSize(200, 100)}
+        try {
+            window.UpdateTree()
+            return queued.IsMounted && queued.IsFocused && canceled.IsMounted && !canceled.IsFocused
+        } finally {
+            window.Close()
+        }
     }
 
     private func mount(rec Reconciler, owner Window, b Blob) Node ->

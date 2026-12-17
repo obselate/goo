@@ -6,7 +6,7 @@ import System.Collections.Generic
 import System.IO
 import System.Numerics
 
-internal sealed class GlassMaterialBackdrop : Component {
+internal sealed class GlassMaterialBackdrop : View {
     private func refractionLines() Container {
         let lines = List[Blob]()
         for index in 0 ... 7 {
@@ -121,10 +121,10 @@ internal sealed class GlassMaterialBackdrop : Component {
         },
     }
 
-    protected override func ShouldRebuild(previous Component) bool -> false
+    protected override func ShouldRebuild(previous View) bool -> false
 }
 
-internal sealed class GlassMaterialPanel : Component[GlassMaterialPanelCell], IEquatable[GlassMaterialPanel] {
+internal sealed class GlassMaterialPanel : IEquatable[GlassMaterialPanel] {
     internal var LiquidEffect Shader
     internal var TerminalEffect Shader
     internal var InitialTerminal bool
@@ -432,12 +432,14 @@ internal class GlassMaterialRootCell : Cell {
         JustifyContent: JustifyContent.Center,
         BackgroundColor: Color.Rgb(226, 239, 235),
         GlassMaterialBackdrop{},
-        GlassMaterialPanel(){
-            Key = "glass-material-panel",
-            LiquidEffect = liquidEffect,
-            TerminalEffect = terminalEffect,
-            InitialTerminal = initialTerminal,
-        },
+        Cell.Mount[GlassMaterialPanel, GlassMaterialPanelCell](
+            GlassMaterialPanel(){
+                LiquidEffect = liquidEffect,
+                TerminalEffect = terminalEffect,
+                InitialTerminal = initialTerminal,
+            },
+            "glass-material-panel"
+        ),
     }
 }
 

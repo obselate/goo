@@ -103,8 +103,8 @@ internal unsafe shared class NativeMenuWindowsTest {
     internal async func RunAsync(
         first Window,
         second Window,
-        firstItems[]NativeMenuItem,
-        secondItems[]NativeMenuItem,
+        firstItems[]MenuItem,
+        secondItems[]MenuItem,
         firstCount() -> int32,
         secondCount() -> int32
     ) Task {
@@ -137,12 +137,12 @@ internal unsafe shared class NativeMenuWindowsTest {
             $select = true
             let selected = second.ShowContextMenuAsync(
                 Point{X: 10.0, Y: 10.0},
-                []NativeMenuItem{
-                    NativeMenuItem{Id: "other", Text: "Other"},
-                    NativeMenuItem{
+                []MenuItem{
+                    MenuItem{Id: "other", Text: "Other"},
+                    MenuItem{
                         Id: "context",
                         Text: "Context",
-                        Shortcut: NativeMenuShortcut{Key: "x", Modifiers: KeyModifiers.Ctrl}
+                        Shortcut: MenuShortcut{Key: "x", Modifiers: KeyModifiers.Ctrl}
                     }
                 }
             )
@@ -174,8 +174,8 @@ internal unsafe shared class NativeMenuWindowsTest {
         SendMessageW(firstHandle, 0x212, 0, 0)
         await NextTickAsync(second)
         Check(!first.IsOpen && firstCount() == 3, "Owner close completes before queued tracking action")
-        second.MenuBar = Array.Empty[NativeMenuItem]()
-        first.MenuBar = Array.Empty[NativeMenuItem]()
+        second.MenuBar = Array.Empty[MenuItem]()
+        first.MenuBar = Array.Empty[MenuItem]()
         Check(GetMenu(firstHandle) == 0 && GetMenu(secondHandle) == 0, "Owned bars detach and free handles")
     }
 
@@ -337,21 +337,21 @@ internal unsafe shared class NativeMenuMac {
 }
 
 internal shared class NativeMenuTests {
-    private func Model(id string)[]NativeMenuItem -> []NativeMenuItem{
-        NativeMenuItem{
+    private func Model(id string)[]MenuItem -> []MenuItem{
+        MenuItem{
             Id: id + ".menu",
             Text: "Document",
-            Items: []NativeMenuItem{
-                NativeMenuItem{
+            Items: []MenuItem{
+                MenuItem{
                     Id: id,
                     Text: "Action",
                     Checked: true,
-                    Shortcut: NativeMenuShortcut{
+                    Shortcut: MenuShortcut{
                         Key: "X",
                         Modifiers: if OperatingSystem.IsMacOS() { KeyModifiers.Super } else if OperatingSystem.IsWindows() { KeyModifiers.Ctrl } else { KeyModifiers.None }
                     }
                 },
-                NativeMenuItem{Id: id + ".disabled", Text: "Disabled", Enabled: false}
+                MenuItem{Id: id + ".disabled", Text: "Disabled", Enabled: false}
             }
         }
     }
@@ -385,7 +385,7 @@ internal shared class NativeMenuTests {
                     let firstItems = Model("first")
                     let secondItems = Model("second")
                     try {
-                        first.MenuBar = []NativeMenuItem{NativeMenuItem{Id: "duplicate"}, NativeMenuItem{Id: "duplicate"}}
+                        first.MenuBar = []MenuItem{MenuItem{Id: "duplicate"}, MenuItem{Id: "duplicate"}}
                         throw InvalidOperationException("Duplicate identifiers accepted")
                     } catch (ArgumentException) { }
                     if OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() {
@@ -432,7 +432,7 @@ internal shared class NativeMenuTests {
                             NativeMenuMac.SelectContext = true
                             let context = second.ShowContextMenuAsync(
                                 Point{X: 10.0, Y: 10.0},
-                                []NativeMenuItem{NativeMenuItem{Id: "context", Text: "Context"}}
+                                []MenuItem{MenuItem{Id: "context", Text: "Context"}}
                             )
                             Check(!context.IsCompleted, "Context launch is queued")
                             Check(second.ShowContextMenuAsync(Point(), firstItems).Result == nil,
@@ -450,8 +450,8 @@ internal shared class NativeMenuTests {
                         } finally {
                             NativeMenuMac.StopObserving()
                         }
-                        second.MenuBar = Array.Empty[NativeMenuItem]()
-                        first.MenuBar = Array.Empty[NativeMenuItem]()
+                        second.MenuBar = Array.Empty[MenuItem]()
+                        first.MenuBar = Array.Empty[MenuItem]()
                         Check(NativeMenuMac.Send(application, NativeMenuMac.Sel("mainMenu")) == original, "Restore captured default menu")
                     }
                     Console.WriteLine("Native menu test passed.")

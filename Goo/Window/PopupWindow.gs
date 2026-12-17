@@ -119,7 +119,7 @@ public partial class PopupWindow : IDisposable {
       if let factory = owner.EmbeddedPopupFactory {
         let surface = factory(window, kind, Dismiss)
         embeddedSurface = surface
-        if !surface.Open(anchor, window.NativeWidth, window.NativeHeight, window.NativePopupPlacement) {
+        if !surface.Open(anchor, window.NativeLogicalWidth, window.NativeLogicalHeight, window.NativePopupPlacement) {
           surface.Dispose()
           embeddedSurface = nil
           return false

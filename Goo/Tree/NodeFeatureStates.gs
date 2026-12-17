@@ -2,6 +2,7 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Threading.Tasks
 
 internal shared class NodeSceneIds {
     private let gate object = Object()
@@ -148,6 +149,7 @@ internal class NodeShapeState {
 
 internal class NodePointerState {
     internal var OnClick Action?
+    internal var OnClickAsync Func[Task]?
     internal var OnPointerDown Action[PointerEvent]?
     internal var OnPointerMove Action[PointerEvent]?
     internal var OnPointerUp Action[PointerEvent]?

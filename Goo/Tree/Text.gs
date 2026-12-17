@@ -2,7 +2,9 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Runtime.CompilerServices
 import System.Text
+import System.Threading.Tasks
 
 /// Defines displayed text, an optional inline Style, and an optional click callback for one text part.
 /// Goo freezes the Style when the containing Text is returned from Build.
@@ -10,6 +12,7 @@ public struct TextSpan : IEquatable[TextSpan] {
   private var text string?
   private var style Style?
   private var onClick Action?
+  private var onClickAsync Func[Task]?
 
   /// Gets or initializes the displayed text (never nil).
   public prop Text string { get -> text ?? ""; init -> text = value ?? "" }
@@ -17,12 +20,23 @@ public struct TextSpan : IEquatable[TextSpan] {
   public prop Style Style? { get -> style; init -> style = value }
   /// Gets or initializes the optional click handler invoked when this span is clicked or activated via keyboard.
   public prop OnClick Action? { get -> onClick; init -> onClick = value }
+  /// Gets or initializes the optional asynchronous click handler invoked when this span is clicked or activated via keyboard.
+  public prop OnClickAsync Func[Task]? { get -> onClickAsync; init -> onClickAsync = value }
 
   /// Initializes a text span with text, an optional inline style, and an optional click handler.
   public init(text string?, style Style? = nil, onClick Action? = nil) {
     this.text = text ?? ""
     this.style = style
     this.onClick = onClick
+    this.onClickAsync = nil
+  }
+
+  /// Initializes a text span with text, an optional inline style, and an optional asynchronous click handler.
+  public init(text string?, style Style?, onClickAsync Func[Task]?) {
+    this.text = text ?? ""
+    this.style = style
+    this.onClick = nil
+    this.onClickAsync = onClickAsync
   }
 
   /// Reports whether this span equals another.
@@ -30,15 +44,16 @@ public struct TextSpan : IEquatable[TextSpan] {
     String.Equals(Text, other.Text, StringComparison.Ordinal)
       && Object.Equals(style, other.style)
       && Object.Equals(onClick, other.onClick)
+      && Object.Equals(onClickAsync, other.onClickAsync)
 
   /// Reports whether this span equals another object.
   public override func Equals(obj object?) bool -> if obj is TextSpan other { Equals(other) } else { false }
 
   /// Returns a hash code consistent with value equality.
-  public override func GetHashCode() int32 -> HashCode.Combine(Text, style, onClick)
+  public override func GetHashCode() int32 -> HashCode.Combine(Text, style, onClick, onClickAsync)
 
   /// Converts plain text to an unstyled text span.
-  public func operator implicit(value string?) TextSpan -> TextSpan(value, nil, nil)
+  public func operator implicit(value string?) TextSpan -> TextSpan(value, style: nil, onClick: nil)
 }
 
 /// Reports whether two text spans are equal.
@@ -136,7 +151,14 @@ public class Text : Element {
   /// Initializes text by concatenating plain and styled spans.
   public init(spans ...TextSpan) : base(BlobKind.Text) {
     declarationContent = ""
-    initFromSpans(spans)
+    if !Object.ReferenceEquals(spans, nil) { initFromSpanSlice(spans.AsSpan()) }
+  }
+
+  /// Initializes text by concatenating plain and styled spans from a span without array allocation.
+  /// @param spans The ordered text spans.
+  public init(@ParamCollection spans ReadOnlySpan[TextSpan]) : base(BlobKind.Text) {
+    declarationContent = ""
+    initFromSpanSlice(spans)
   }
 
   /// Initializes text by concatenating plain and styled spans from a list.
@@ -144,6 +166,42 @@ public class Text : Element {
     if spans == nil { throw ArgumentNullException("spans") }
     declarationContent = ""
     initFromSpans(spans)
+  }
+
+  private func initFromSpanSlice(spans ReadOnlySpan[TextSpan]) {
+    let content = StringBuilder()
+    var styleCount = 0
+    var linkCount = 0
+    for i in 0 ... spans.Length {
+      let span = spans[i]
+      content.Append(span.Text)
+      if span.Style != nil { styleCount++ }
+      if (span.OnClick != nil || span.OnClickAsync != nil) && span.Text.Length > 0 { linkCount++ }
+    }
+    declarationContent = content.ToString()
+    if styleCount == 0 && linkCount == 0 { return }
+    let ranges []?TextStyleRange = if styleCount > 0 { [styleCount]TextStyleRange } else { nil }
+    let links []?TextLinkSpan = if linkCount > 0 { [linkCount]TextLinkSpan } else { nil }
+    var styleIndex = 0
+    var linkIndex = 0
+    var offset = 0
+    for i in 0 ... spans.Length {
+      let span = spans[i]
+      let text = span.Text
+      if let style = span.Style, let styleArr = ranges {
+        styleArr[styleIndex] = TextStyleRange(TextRange(offset, text.Length), style)
+        styleIndex++
+      }
+      if text.Length > 0 && (span.OnClick != nil || span.OnClickAsync != nil) {
+        if let linkArr = links {
+          linkArr[linkIndex] = TextLinkSpan(TextRange(offset, text.Length), span.OnClick, span.OnClickAsync)
+          linkIndex++
+        }
+      }
+      offset += text.Length
+    }
+    if let styleArr = ranges { StyleRanges = styleArr }
+    if let linkArr = links { EnsureRare().TextLinks = linkArr }
   }
 
   private func initFromSpans(spans IReadOnlyList[TextSpan]) {
@@ -154,7 +212,7 @@ public class Text : Element {
       let span = spans[i]
       content.Append(span.Text)
       if span.Style != nil { styleCount++ }
-      if span.OnClick != nil && span.Text.Length > 0 { linkCount++ }
+      if (span.OnClick != nil || span.OnClickAsync != nil) && span.Text.Length > 0 { linkCount++ }
     }
     declarationContent = content.ToString()
     if styleCount == 0 && linkCount == 0 { return }
@@ -170,9 +228,9 @@ public class Text : Element {
         styleArr[styleIndex] = TextStyleRange(TextRange(offset, text.Length), style)
         styleIndex++
       }
-      if text.Length > 0 {
-        if let handler = span.OnClick, let linkArr = links {
-          linkArr[linkIndex] = TextLinkSpan(TextRange(offset, text.Length), handler)
+      if text.Length > 0 && (span.OnClick != nil || span.OnClickAsync != nil) {
+        if let linkArr = links {
+          linkArr[linkIndex] = TextLinkSpan(TextRange(offset, text.Length), span.OnClick, span.OnClickAsync)
           linkIndex++
         }
       }

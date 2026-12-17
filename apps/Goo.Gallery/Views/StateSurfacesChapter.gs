@@ -4,7 +4,7 @@ import Goo
 import System
 import System.Collections.Generic
 
-internal sealed class StateSurfacesChapter : Component[StateSurfacesChapterCell], IEquatable[StateSurfacesChapter] {
+internal sealed class StateSurfacesChapter : IEquatable[StateSurfacesChapter] {
     internal var Compact bool
     internal var Active bool
 

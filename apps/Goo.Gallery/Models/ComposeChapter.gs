@@ -3,7 +3,7 @@ package GooGallery
 import Goo
 import System
 
-internal sealed class ComposeChapter : Component[ComposeChapterCell], IEquatable[ComposeChapter] {
+internal sealed class ComposeChapter : IEquatable[ComposeChapter] {
     internal var Showcase int32
     internal var Window Window?
 

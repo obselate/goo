@@ -19,19 +19,19 @@ public enum DragEventKind { Enter; Move; Leave; Drop }
 public enum DragEndKind { Dropped; Canceled }
 
 /// Holds the consumer-owned value, allowed effects, optional native representations, and offered OS formats.
-public sealed class DragData {
+public class DragData {
   private let value object
   private let allowedEffects DragEffect
-  private var nativeData TransferData?
+  private var transfer TransferData?
   private var offeredFormats IReadOnlyList[string]?
   /// Gets the consumer-owned payload. For inbound OS drops, this is TransferData (empty during preview).
   public prop Value object{ get -> value }
   /// Gets the effects that a target may select.
   public prop AllowedEffects DragEffect{ get -> allowedEffects }
-  /// Gets the owned MIME and URI representations offered to or received from native targets.
-  public prop NativeData TransferData? {
-    get -> nativeData
-    init -> nativeData = value
+  /// Gets the owned MIME and URI representations offered to or received from external targets.
+  public prop Transfer TransferData? {
+    get -> transfer
+    init -> transfer = value
   }
   /// Gets the MIME format names offered by an external OS drag, or empty for in-app drags.
   public prop OfferedFormats IReadOnlyList[string] {
@@ -103,7 +103,7 @@ public struct DragEndEvent {
 }
 
 /// Defines data creation and terminal notification for a drag source.
-public sealed class DragSource {
+public class DragSource {
   private let create((DragStartEvent) -> DragData?)
   private let end Action[DragEndEvent]?
   /// Gets the callback invoked at the pointer threshold or by PlatformInput.BeginDrag.
@@ -122,7 +122,7 @@ public sealed class DragSource {
 }
 
 /// Defines negotiation, lifecycle callbacks, and optional native OS drop formats for a drop target.
-public sealed class DropTarget {
+public class DropTarget {
   private let query((DragEvent) -> DragEffect)
   private let changed Action[DragEvent]?
   private let stopAncestorRouting bool

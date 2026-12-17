@@ -30,8 +30,8 @@ class WindowDisplayTests {
         window.DisplayChanged -= removed
         window.DisplayChanged += () -> { lateChanges++ }
         try {
-            Assert.Equal(420, window.NativeWidth)
-            Assert.Equal(260, window.NativeHeight)
+            Assert.Equal(420, window.Metrics.NativeWidth)
+            Assert.Equal(260, window.Metrics.NativeHeight)
             let displays = window.GetDisplays()
             Assert.True(displays.Count > 0)
             let display = displays[0]
@@ -106,15 +106,15 @@ class WindowDisplayTests {
             WindowReadbackTestFixture.ForceRender(opened, 0.0)
             WindowReadbackTestFixture.ForceRender(opened, 0.0166666666666667)
             Assert.Equal(SDLHitTestResult.ResizeRight,
-                WindowReadbackTestFixture.NativeHitTest(opened, opened.NativeWidth + 2, opened.NativeHeight / 2))
+                WindowReadbackTestFixture.NativeHitTest(opened, opened.Metrics.NativeWidth + 2, opened.Metrics.NativeHeight / 2))
             Assert.Equal(SDLHitTestResult.ResizeBottom,
-                WindowReadbackTestFixture.NativeHitTest(opened, opened.NativeWidth / 2, opened.NativeHeight + 2))
+                WindowReadbackTestFixture.NativeHitTest(opened, opened.Metrics.NativeWidth / 2, opened.Metrics.NativeHeight + 2))
             Assert.Equal(SDLHitTestResult.ResizeBottomright,
-                WindowReadbackTestFixture.NativeHitTest(opened, opened.NativeWidth + 2, opened.NativeHeight + 2))
+                WindowReadbackTestFixture.NativeHitTest(opened, opened.Metrics.NativeWidth + 2, opened.Metrics.NativeHeight + 2))
             Assert.Equal(SDLHitTestResult.ResizeTopleft, WindowReadbackTestFixture.NativeHitTest(opened, 2, 2))
-            Assert.Equal(SDLHitTestResult.ResizeTopright, WindowReadbackTestFixture.NativeHitTest(opened, opened.NativeWidth - 2, 2))
-            Assert.Equal(SDLHitTestResult.ResizeBottomleft, WindowReadbackTestFixture.NativeHitTest(opened, 2, opened.NativeHeight - 2))
-            Assert.Equal(SDLHitTestResult.ResizeBottomright, WindowReadbackTestFixture.NativeHitTest(opened, opened.NativeWidth - 2, opened.NativeHeight - 2))
+            Assert.Equal(SDLHitTestResult.ResizeTopright, WindowReadbackTestFixture.NativeHitTest(opened, opened.Metrics.NativeWidth - 2, 2))
+            Assert.Equal(SDLHitTestResult.ResizeBottomleft, WindowReadbackTestFixture.NativeHitTest(opened, 2, opened.Metrics.NativeHeight - 2))
+            Assert.Equal(SDLHitTestResult.ResizeBottomright, WindowReadbackTestFixture.NativeHitTest(opened, opened.Metrics.NativeWidth - 2, opened.Metrics.NativeHeight - 2))
 
             if OperatingSystem.IsLinux() {
                 Assert.True(WindowReadbackTestFixture.SetResizeConstraints(opened, WindowResizeConstraints.Left))
@@ -125,7 +125,7 @@ class WindowDisplayTests {
                 Assert.Equal(SDLHitTestResult.ResizeTopleft, WindowReadbackTestFixture.NativeHitTest(opened, 2, 2))
             }
             Assert.Equal(SDLHitTestResult.Normal,
-                WindowReadbackTestFixture.NativeHitTest(opened, opened.NativeWidth - 2, opened.NativeHeight / 2))
+                WindowReadbackTestFixture.NativeHitTest(opened, opened.Metrics.NativeWidth - 2, opened.Metrics.NativeHeight / 2))
 
             // Held native pointer drag suppresses resize edges until primary release.
             let scrollerNode = cell.Scroller.AttachedNode()!!
@@ -135,7 +135,7 @@ class WindowDisplayTests {
             let dragY = float64(track.Y + track.H - thumb.H * 0.5F)
             let cx = float64(thumb.X + thumb.W * 0.5F)
             let cy = float64(thumb.Y + thumb.H * 0.5F)
-            let edgeY = opened.NativeHeight / 2
+            let edgeY = opened.Metrics.NativeHeight / 2
             WindowReadbackTestFixture.NativeMousePress(opened, cx, cy)
             Assert.Equal(SDLHitTestResult.Normal, WindowReadbackTestFixture.NativeHitTest(opened, -2, edgeY))
             WindowReadbackTestFixture.NativeMouseMove(opened, -20.0, dragY, PointerButtons.Primary)
@@ -159,14 +159,14 @@ class WindowDisplayTests {
 
             opened.Resizable = false
             Assert.Equal(SDLHitTestResult.Normal,
-                WindowReadbackTestFixture.NativeHitTest(opened, opened.NativeWidth + 2, opened.NativeHeight / 2))
+                WindowReadbackTestFixture.NativeHitTest(opened, opened.Metrics.NativeWidth + 2, opened.Metrics.NativeHeight / 2))
             opened.Resizable = true
             opened.State = WindowState.Maximized
             Assert.Equal(SDLHitTestResult.Normal,
-                WindowReadbackTestFixture.NativeHitTest(opened, opened.NativeWidth + 2, opened.NativeHeight / 2))
+                WindowReadbackTestFixture.NativeHitTest(opened, opened.Metrics.NativeWidth + 2, opened.Metrics.NativeHeight / 2))
             opened.State = WindowState.Fullscreen
             Assert.Equal(SDLHitTestResult.Normal,
-                WindowReadbackTestFixture.NativeHitTest(opened, opened.NativeWidth + 2, opened.NativeHeight / 2))
+                WindowReadbackTestFixture.NativeHitTest(opened, opened.Metrics.NativeWidth + 2, opened.Metrics.NativeHeight / 2))
             opened.State = WindowState.Normal
         } finally {
             CloseWindow(opened)

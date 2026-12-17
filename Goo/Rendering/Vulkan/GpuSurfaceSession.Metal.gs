@@ -3,7 +3,7 @@ package Goo.Embedding
 import Goo
 import System
 
-public unsafe sealed partial class GpuSurfaceSession {
+public unsafe partial class GpuSurfaceSession {
   private func ImportMetalReady(frame GpuSurfaceFrameLease) GpuSurfaceStatus {
     if !OperatingSystem.IsMacOS() || !Runtime.Runtime.Dispatch.MetalObjects || !frame.Sync.Timeline {
       return GpuSurfaceStatus.UnsupportedSynchronization

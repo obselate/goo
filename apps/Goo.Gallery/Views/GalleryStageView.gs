@@ -13,30 +13,31 @@ internal class GalleryStageView {
             window Window?
         ) Blob {
             if currentShowcase == 0 {
-                return Hero(){Key = "showcase-hero", Programs = programs, Compact = compact, Active = true}
+                return Cell.Mount[Hero, HeroCell](
+                    Hero(){Programs = programs, Compact = compact, Active = true},
+                    "showcase-hero"
+                )
             }
             let showcase = catalog.Showcases[currentShowcase]
             return switch showcase.Chapter {
-                case 0: Blob(ComposeChapter(){Key = "showcase-compose", Showcase = showcase.Local, Window = window})
+                case 0: Cell.Mount[ComposeChapter, ComposeChapterCell](
+                    ComposeChapter(){Showcase = showcase.Local, Window = window},
+                    "showcase-compose"
+                )
                 case 1: Container{Key: "showcase-surfaces-placeholder", Display: Display.None}
-                case 2: Blob(
+                case 2: Cell.Mount[MotionChapter, MotionChapterCell](
                     MotionChapter(){
-                        Key = "showcase-motion",
                         Assets = assets,
                         Programs = programs,
                         Compact = compact,
                         Showcase = showcase.Local,
                         Active = true
-                    }
+                    },
+                    "showcase-motion"
                 )
-                case 3: Blob(
-                    ShaderLab(){
-                        Key = "showcase-shaders",
-                        Programs = programs,
-                        Compact = false,
-                        Showcase = showcase.Local,
-                        Active = true
-                    }
+                case 3: Cell.Mount[ShaderLab, ShaderLabCell](
+                    ShaderLab(){Programs = programs, Compact = false, Showcase = showcase.Local, Active = true},
+                    "showcase-shaders"
                 )
                 default: Container{Key: "showcase-empty", Display: Display.None}
             }
@@ -74,7 +75,10 @@ internal class GalleryStageView {
                     Bottom: 0,
                     AlignItems: AlignItems.Center,
                     JustifyContent: JustifyContent.Center,
-                    StateSurfacesChapter(){Key = "showcase-surfaces", Compact = compact, Active = surfacesActive},
+                    Cell.Mount[StateSurfacesChapter, StateSurfacesChapterCell](
+                        StateSurfacesChapter(){Compact = compact, Active = surfacesActive},
+                        "showcase-surfaces"
+                    ),
                 },
                 Container{
                     Key: "transient-showcase-host",

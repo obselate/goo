@@ -164,7 +164,7 @@ internal unsafe sealed class WindowsMenuBridge {
             return result
         }
 
-        internal func Build(items IReadOnlyList[NativeMenuItem], snapshot NativeMenuSnapshot, bar bool, offset int32 = 0) nint {
+        internal func Build(items IReadOnlyList[MenuItem], snapshot NativeMenuSnapshot, bar bool, offset int32 = 0) nint {
             let menu = if bar { CreateMenu() } else { CreatePopupMenu() }
             if menu == nint(0) { return menu }
             for item in items {
@@ -200,7 +200,7 @@ internal unsafe sealed class WindowsMenuBridge {
             return menu
         }
 
-        private func ShortcutText(shortcut NativeMenuShortcut) string {
+        private func ShortcutText(shortcut MenuShortcut) string {
             let m = shortcut.Modifiers
             return (if m.HasCtrl { "Ctrl+" } else { "" }) + (if m.HasAlt { "Alt+" } else { "" })
                 + (if m.HasShift { "Shift+" } else { "" }) + shortcut.Key.ToUpperInvariant()

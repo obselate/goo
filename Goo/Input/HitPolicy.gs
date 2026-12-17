@@ -1,6 +1,6 @@
 package Goo
 
-internal func isInteractiveContent(node Node) bool -> node.OnClick != nil || node.Focusable
+internal func isInteractiveContent(node Node) bool -> node.HasClickHandler || node.Focusable
 
 internal func resolvedHitTestSelf(b Blob, focusable bool, entries StyleEntries?,
   hover StyleEntries?, active StyleEntries?) bool{
@@ -9,7 +9,7 @@ internal func resolvedHitTestSelf(b Blob, focusable bool, entries StyleEntries?,
     if b.Kind == BlobKind.Container && (el.Rare?.ContainerDragsWindow ?? false) { return true }
     if b.Kind == BlobKind.Button || b.Kind == BlobKind.TextEntry || b.Kind == BlobKind.TextEditor { return true }
     if focusable { return true }
-    if el.OnClick != nil { return true }
+    if el.OnClick != nil || el.OnClickAsync != nil { return true }
     if el.OnPointerDown != nil { return true }
     if el.OnPointerMove != nil { return true }
     if el.OnPointerUp != nil { return true }

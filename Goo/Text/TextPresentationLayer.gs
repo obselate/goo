@@ -148,7 +148,7 @@ public class TextPresentationLayer : IDisposable {
   /// @param changes Ordered source replacements against the current document.
   /// @param styles The complete post-edit style state. Projections retain normal rebase behavior.
   /// @returns The committed document change.
-  public func ApplyTransaction(changes []TextChange, styles IReadOnlyList[TextStyleRange]) TextDocumentChange {
+  public func ApplyTransaction(changes IReadOnlyList[TextChange], styles IReadOnlyList[TextStyleRange]) TextDocumentChange {
     if disposed { throw ObjectDisposedException("TextPresentationLayer") }
     if styles == nil { throw ArgumentNullException("styles") }
     return document.ApplyStyledTransaction(changes, this, styles)

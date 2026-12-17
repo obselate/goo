@@ -200,7 +200,7 @@ public data struct Color(R uint8, G uint8, B uint8, A uint8 = uint8(255)) : ISpa
     /// @param value The CSS color span to parse.
     /// @returns The parsed color.
     public func Parse(value ReadOnlySpan[char]) Color {
-      guard let color = TryParse(value) else {
+      if !TryParse(value, out var color) {
         throw FormatException("Invalid CSS color: " + value.ToString())
       }
       return color
@@ -208,44 +208,47 @@ public data struct Color(R uint8, G uint8, B uint8, A uint8 = uint8(255)) : ISpa
 
     /// Attempts to parse a CSS color string.
     /// @param value The CSS color string to parse.
-    /// @returns The parsed color, or nil when parsing fails.
-    public func TryParse(value string?) Color? {
-      if value == nil || value.Length == 0 { return nil }
-      return TryParse(value.AsSpan())
+    /// @param result The parsed color on success, or default(Color) on failure.
+    /// @returns True when value parsed as a valid color, otherwise false.
+    public func TryParse(value string?, out result Color) bool {
+      if value == nil || value.Length == 0 {
+        result = default(Color)
+        return false
+      }
+      return TryParse(value.AsSpan(), out result)
     }
 
     /// Attempts to parse a CSS color span.
     /// @param value The CSS color span to parse.
-    /// @returns The parsed color, or nil when parsing fails.
-    public func TryParse(value ReadOnlySpan[char]) Color? {
+    /// @param result The parsed color on success, or default(Color) on failure.
+    /// @returns True when value parsed as a valid color, otherwise false.
+    public func TryParse(value ReadOnlySpan[char], out result Color) bool {
       let span = value.Trim()
-      if span.Length == 0 { return nil }
-      if span[0] == '#' { return parseHexColor(span) }
-      let paren = span.IndexOf('(')
-      return if paren > 0 { parseFunctionalColor(span, paren) } else { parseNamedColor(span) }
+      if span.Length == 0 {
+        result = default(Color)
+        return false
+      }
+      let parsed = if span[0] == '#' {
+        parseHexColor(span)
+      } else {
+        let paren = span.IndexOf('(')
+        if paren > 0 { parseFunctionalColor(span, paren) } else { parseNamedColor(span) }
+      }
+      if let color = parsed {
+        result = color
+        return true
+      }
+      result = default(Color)
+      return false
     }
 
     func (IParsable[Color]) Parse(s string, provider IFormatProvider?) Color -> Parse(s)
 
     func (ISpanParsable[Color]) Parse(s ReadOnlySpan[char], provider IFormatProvider?) Color -> Parse(s)
 
-    func (IParsable[Color]) TryParse(s string?, provider IFormatProvider?, out result Color) bool {
-      if let color = TryParse(s) {
-        result = color
-        return true
-      }
-      result = default(Color)
-      return false
-    }
+    func (IParsable[Color]) TryParse(s string?, provider IFormatProvider?, out result Color) bool -> TryParse(s, out result)
 
-    func (ISpanParsable[Color]) TryParse(s ReadOnlySpan[char], provider IFormatProvider?, out result Color) bool {
-      if let color = TryParse(s) {
-        result = color
-        return true
-      }
-      result = default(Color)
-      return false
-    }
+    func (ISpanParsable[Color]) TryParse(s ReadOnlySpan[char], provider IFormatProvider?, out result Color) bool -> TryParse(s, out result)
 
     /// Gets opaque white.
     public prop White Color{ get -> Color(uint8(255), uint8(255), uint8(255), uint8(255)) }

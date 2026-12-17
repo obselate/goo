@@ -11,6 +11,7 @@ public class ElementHandle {
   private var selectionStart int32
   private var selectionEnd int32
   private var selectionPending bool
+  private var focusPending bool
   private var scrollFrames int32
   internal var AccessibilityAttachments List[AccessibilityAttachmentCell]?
   internal var metricState ElementMetricSubscription?
@@ -85,11 +86,17 @@ public class ElementHandle {
     remove { MetricSubscriptions.RemoveElement(this, value) }
   }
 
-  /// Moves keyboard focus to this focusable mounted element.
-  /// @returns False when the handle is unmounted or the element cannot receive focus.
+  /// Moves keyboard focus to this focusable element.
+  /// An unmounted handle retains one request until its next mount and layout.
+  /// @returns True when stored or applied, false when mounted without an owner window or on an element that cannot receive focus.
   public func Focus() bool {
-    guard let n = mountedNode(), let owner = window else { return false }
-    return owner.FocusElement(n)
+    focusPending = false
+    if let n = mountedNode() {
+      guard let owner = window else { return false }
+      return owner.FocusElement(n)
+    }
+    focusPending = true
+    return true
   }
 
   /// Focuses this text control and selects UTF-16 offsets [start, end).
@@ -98,6 +105,7 @@ public class ElementHandle {
   /// @param end The active selection offset.
   /// @returns True when stored or applied, false for an ineligible control or invalid range.
   public func SelectText(start int32, end int32) bool {
+    focusPending = false
     selectionPending = false
     if start < 0 || end < 0 { return false }
     guard let n = mountedNode(), let owner = window else {
@@ -129,6 +137,7 @@ public class ElementHandle {
   /// Removes keyboard focus when this element owns it.
   /// @returns False when the handle is unmounted or does not own focus.
   public func Blur() bool {
+    focusPending = false
     guard let n = mountedNode(), let owner = window else { return false }
     return owner.BlurElement(n)
   }
@@ -303,7 +312,7 @@ public class ElementHandle {
     }
     node = n
     window = owner
-    if selectionPending { owner?.QueueElementRequest(this) }
+    if focusPending || selectionPending { owner?.QueueElementRequest(this) }
     if let attachments = AccessibilityAttachments {
       for attachment in attachments { attachment.Invalidate() }
     }
@@ -311,6 +320,7 @@ public class ElementHandle {
 
   internal func Detach(n Node) {
     if node != n { return }
+    focusPending = false
     selectionPending = false
     Virtualization.State(n)?.CancelScroll()
     node = nil
@@ -325,6 +335,10 @@ public class ElementHandle {
 
   internal func FlushRequests(owner Window) bool {
     guard let n = AttachedNodeFor(owner) else { return false }
+    if focusPending {
+      focusPending = false
+      owner.FocusElement(n)
+    }
     if selectionPending {
       selectionPending = false
       owner.SelectElementText(n, selectionStart, selectionEnd)

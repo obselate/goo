@@ -377,7 +377,7 @@ internal shared class HtmlCodec {
     }
 
     private func ParseColor(value string) Color {
-        if let parsed = Color.TryParse(value) { return parsed }
+        if Color.TryParse(value, out var parsed) { return parsed }
         throw UnsupportedContentException("The CSS color is unsupported.")
     }
 

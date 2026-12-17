@@ -161,7 +161,7 @@ internal partial class PointerInput {
 
   private func promoteNativeDrag(root Node, x float32, y float32) bool {
     guard let session = dragSession, let host = dragHost else { return false }
-    guard let data = session.Data.NativeData else { return false }
+    guard let data = session.Data.Transfer else { return false }
     if session.NativeActive || !session.IsPointer || session.Device != PointerDevice.Mouse
       || (x >= 0.0F && y >= 0.0F && x < float32(host.LogicalWidth) / UiScale
         && y < float32(host.LogicalHeight) / UiScale) { return false }

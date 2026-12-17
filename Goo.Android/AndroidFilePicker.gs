@@ -114,10 +114,10 @@ internal sealed class AndroidFilePicker {
                 units += value.Length
                 let managedUri = Uri(value, UriKind.Absolute)
                 let displayName = QueryDisplayName(reference, managedUri)
-                let openRead Func[CancellationToken, Task[Stream?]]? = if isFolder { nil } else {
+                let openRead Func[CancellationToken, Task[Stream]]? = if isFolder { nil } else {
                     (token CancellationToken) -> OpenStreamAsync(managedUri, false, token)
                 }
-                let openWrite Func[CancellationToken, Task[Stream?]]? = if !canWrite { nil } else {
+                let openWrite Func[CancellationToken, Task[Stream]]? = if !canWrite { nil } else {
                     (token CancellationToken) -> OpenStreamAsync(managedUri, true, token)
                 }
                 files.Add(PickedFile.FromStreams(displayName, managedUri, nil, openRead, openWrite))
@@ -161,31 +161,31 @@ internal sealed class AndroidFilePicker {
         return if !string.IsNullOrEmpty(segment) { segment } else { managed.AbsoluteUri }
     }
 
-    private func OpenStreamAsync(uri Uri, write bool, cancellation CancellationToken) Task[Stream?] ->
+    private func OpenStreamAsync(uri Uri, write bool, cancellation CancellationToken) Task[Stream] ->
         Task.Run(() -> {
+            cancellation.ThrowIfCancellationRequested()
+            if Volatile.Read(in disposed) {
+                throw ObjectDisposedException("AndroidFilePicker")
+            }
+            using let source = AndroidUri.Parse(uri.AbsoluteUri)!!
+            if DocumentsContract.IsTreeUri(source) && !DocumentsContract.IsDocumentUri(context, source) {
+                throw InvalidOperationException("Folder URI cannot be opened as a file stream.")
+            }
+            let stream = if write { resolver.OpenOutputStream(source, ReplaceMode) }
+                else { resolver.OpenInputStream(source) }
+            if stream == nil {
+                throw IOException("ContentResolver could not open stream for '${uri}'.")
+            }
+            let retained Stream = if !write && stream is InputStreamInvoker input {
+                AndroidInputStream(input.BaseInputStream)
+            } else { stream }
             if Volatile.Read(in disposed) || cancellation.IsCancellationRequested {
-                return default(Stream?)
+                retained.Dispose()
+                cancellation.ThrowIfCancellationRequested()
+                throw ObjectDisposedException("AndroidFilePicker")
             }
-            try {
-                using let source = AndroidUri.Parse(uri.AbsoluteUri)!!
-                if DocumentsContract.IsTreeUri(source) && !DocumentsContract.IsDocumentUri(context, source) {
-                    return default(Stream?)
-                }
-                let stream = if write { resolver.OpenOutputStream(source, ReplaceMode) }
-                    else { resolver.OpenInputStream(source) }
-                if stream == nil { return default(Stream?) }
-                let retained Stream = if !write && stream is InputStreamInvoker input {
-                    AndroidInputStream(input.BaseInputStream)
-                } else { stream }
-                if Volatile.Read(in disposed) || cancellation.IsCancellationRequested {
-                    retained.Dispose()
-                    return default(Stream?)
-                }
-                return retained
-            } catch (error Exception) when (Known(error)) {
-                return default(Stream?)
-            }
-        })
+            return retained
+        }, cancellation)
 
     private func Complete(request Pending, files IReadOnlyList[PickedFile]) {
         if pending != request { return }

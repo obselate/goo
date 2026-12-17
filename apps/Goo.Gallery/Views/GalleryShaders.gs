@@ -5,7 +5,7 @@ import System
 import System.Collections.Generic
 import System.Numerics
 
-internal sealed class ShaderLab : Component[ShaderLabCell], IEquatable[ShaderLab] {
+internal sealed class ShaderLab : IEquatable[ShaderLab] {
     internal var Programs GalleryShaderPrograms?
     internal var Compact bool
     internal var Showcase int32
@@ -424,14 +424,10 @@ class ShaderLabCell : Cell[ShaderLab] {
                 BackgroundColor: GalleryTheme.SurfaceRaised,
             }
             if Active {
-                wolf = World3D(){
-                    Key = "world-3d-live",
-                    Effect = programs.Lab(0),
-                    Fov = fov,
-                    Contrast = contrast,
-                    Fog = fog,
-                    Playing = true
-                }
+                wolf = Cell.Mount[World3D, World3DCell](
+                    World3D(){Effect = programs.Lab(0), Fov = fov, Contrast = contrast, Fog = fog, Playing = true},
+                    "world-3d-live"
+                )
             }
             return wolf
         }

@@ -550,6 +550,7 @@ internal sealed class VirtualNodeState {
     pendingContextVersion = contextVersion
     output.Bind(this)
     stateReads ??= StateReadScope(() -> InvalidateContext())
+    stateReads!!.Window = Owner
     let previousReads = stateReads!!.Enter(!contextDirty && state == current)
     var completed = false
     try {

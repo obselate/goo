@@ -22,7 +22,7 @@ public partial class Window {
   }
 
   /// Gets or sets the layout and rendering scale, clamped to 0.5 through 3. The default is 1, or the owner's scale when not explicitly set.
-  /// Size and its limits use layout units. NativeWidth and NativeHeight report the unscaled native logical size.
+  /// Size and its limits use layout units. Metrics reports the unscaled native logical size, framebuffer size, display scale, and UiScale.
   public prop UiScale float64 {
     get -> TrackWindowValue(&trackedScale, EffectiveUiScale)
     set(value) {

@@ -16,12 +16,6 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
   private const MouseTouchId int64 = -1L
   private const PenTouchId int64 = -2L
   private const WaylandOutsideResizeBorderPx int32 = 12
-  private const SmCxIcon int32 = 11
-  private const SmCyIcon int32 = 12
-  private const SmCxSmIcon int32 = 49
-  private const SmCySmIcon int32 = 50
-  private const WmSetIcon uint32 = 0x0080u
-  private const Win32IconResourceVersion uint32 = 0x00030000u
   private const DisplayScaleEpsilon float32 = 0.001F
   private const PixelDensityDriftThreshold float32 = 0.1F
   private const MinDensityValidationPx int32 = 100
@@ -34,8 +28,6 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
   private var windowHandle nint
   private var windowsHwnd nint
   private var windowDecorated bool = true
-  private var windowsSmallIcon nint
-  private var windowsLargeIcon nint
   private var disposed bool
   private var runtimeOwned bool
   private var vulkanOwned bool
@@ -222,25 +214,6 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
       case WindowHitResult.Left: SDLHitTestResult.ResizeLeft
       case _: SDLHitTestResult.Normal
     }
-
-    @DllImport("user32.dll", EntryPoint: "DestroyIcon")
-    private func DestroyWindowIcon(icon nint) int32;
-
-    @DllImport("user32.dll")
-    private func CreateIconFromResourceEx(bytes * uint8, length uint32, icon int32, version uint32,
-      width int32, height int32, flags uint32) nint;
-
-    @DllImport("user32.dll")
-    private func GetDpiForWindow(window nint) uint32;
-
-    @DllImport("user32.dll")
-    private func GetSystemMetricsForDpi(index int32, dpi uint32) int32;
-
-    @DllImport("user32.dll")
-    private func GetSystemMetrics(index int32) int32;
-
-    @DllImport("user32.dll")
-    private func SendMessageW(window nint, message uint32, wparam nuint, lparam nint) nint;
   }
 
   public func PollEvents() {
@@ -511,8 +484,6 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
         windowHandle = nint(0)
         windowsHwnd = nint(0)
       }
-      if windowsSmallIcon != nint(0) { DestroyWindowIcon(windowsSmallIcon) }
-      if windowsLargeIcon != nint(0) { DestroyWindowIcon(windowsLargeIcon) }
       if vulkanOwned {
         vulkanOwned = false
         SdlRuntime.ReleaseVulkan()
@@ -621,37 +592,13 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     }
   }
 
-  internal func SetIcons(primary ImageSource?, additional IReadOnlyList[ImageSource]?) {
+  internal func SetIcon(source ImageSource) {
     ThrowIfDisposed()
-    let extraCount = additional?.Count ?? 0
-    let firstAlternate = if primary == nil { 1 } else { 0 }
-    let first = primary ?? additional!![0]
-    if firstAlternate < extraCount && OperatingSystem.IsWindows() {
-      let handle = GetNativeWindowHandle()
-      if handle.Kind == NativeWindowKind.Win32 {
-        SetWindowsIcons(handle.Handle, first, additional!!, firstAlternate)
-        return
-      }
-    }
-
-    using let image = ImageSourceToIcon(first)
+    using let image = ImageSourceToIcon(source)
     let format = if BitConverter.IsLittleEndian { SDLPixelFormat.Abgr8888 } else { SDLPixelFormat.Rgba8888 }
     let surface = SDL.CreateSurfaceFrom(image.Width, image.Height, format, *void(image.Pointer), image.Width * 4)
     if surface.IsNull { ThrowSdl("SDL_CreateSurfaceFrom") }
     try {
-      for index in firstAlternate ... extraCount {
-        using let alternate = ImageSourceToIcon(additional!![index])
-        let copy = SDL.CreateSurface(alternate.Width, alternate.Height, format)
-        if copy.IsNull { ThrowSdl("SDL_CreateSurface") }
-        try {
-          let stride = alternate.Width * 4
-          let pixels = *uint8(copy.Pixels)
-          for y in 0 ... alternate.Height {
-            alternate.Pixels.Slice(y * stride, stride).CopyTo(Span[uint8](pixels + y * copy.Pitch, stride))
-          }
-          Require(SDL.AddSurfaceAlternateImage(surface, copy), "SDL_AddSurfaceAlternateImage")
-        } finally { SDL.DestroySurface(copy) }
-      }
       if !SDL.SetWindowIcon(window, surface) {
         let error = SDL.GetErrorS()
         if !error.Contains("xdg_toplevel_icon_v1 protocol not supported", StringComparison.Ordinal) {
@@ -659,66 +606,6 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
         }
       }
     } finally { SDL.DestroySurface(surface) }
-  }
-
-  private func SetWindowsIcons(hwnd nint, primary ImageSource, additional IReadOnlyList[ImageSource], firstAlternate int32) {
-    let dpi = if OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393) { GetDpiForWindow(hwnd) } else { 0u }
-    let smallWidth = WindowsIconMetric(SmCxSmIcon, dpi)
-    let smallHeight = WindowsIconMetric(SmCySmIcon, dpi)
-    let largeWidth = WindowsIconMetric(SmCxIcon, dpi)
-    let largeHeight = WindowsIconMetric(SmCyIcon, dpi)
-    let images = [additional.Count - firstAlternate + 1]NativeImage?
-    var small = 0
-    var large = 0
-    var smallDistance = Int64.MaxValue
-    var largeDistance = Int64.MaxValue
-
-    try {
-      for index in 0 ... images.Length {
-        let source = if index == 0 { primary } else { additional[firstAlternate + index - 1] }
-        let image = ImageSourceToIcon(source)
-        images[index] = image
-        let toSmall = IconDistance(image, smallWidth, smallHeight)
-        let toLarge = IconDistance(image, largeWidth, largeHeight)
-        if toSmall < smallDistance {
-          small = index
-          smallDistance = toSmall
-        }
-        if toLarge < largeDistance {
-          large = index
-          largeDistance = toLarge
-        }
-      }
-
-      let smallPng = EncodeWindowsIcon(images[small]!!)
-      let largePng = if small == large { smallPng } else { EncodeWindowsIcon(images[large]!!) }
-      windowsSmallIcon = CreateWindowsIcon(smallPng, smallWidth, smallHeight)
-      windowsLargeIcon = CreateWindowsIcon(largePng, largeWidth, largeHeight)
-      SendMessageW(hwnd, WmSetIcon, nuint(0), windowsSmallIcon)
-      SendMessageW(hwnd, WmSetIcon, nuint(1), windowsLargeIcon)
-    } finally {
-      for image in images { image?.Dispose() }
-    }
-  }
-
-  private func IconDistance(image NativeImage, width int32, height int32) int64 {
-    let dx = int64(image.Width) - width
-    let dy = int64(image.Height) - height
-    return dx * dx + dy * dy
-  }
-
-  private func WindowsIconMetric(index int32, dpi uint32) int32 ->
-    if dpi != 0u { GetSystemMetricsForDpi(index, dpi) } else { GetSystemMetrics(index) }
-
-  private func EncodeWindowsIcon(image NativeImage) []uint8 ->
-    ImageSource.EncodePng(image.Width, image.Height, image.Pixels, false, Int32.MaxValue)
-
-  private func CreateWindowsIcon(png []uint8, width int32, height int32) nint {
-    fixed bytes * uint8 = png {
-      let handle = CreateIconFromResourceEx(bytes, uint32(png.Length), 1, Win32IconResourceVersion, width, height, 0u)
-      if handle == nint(0) { throw InvalidOperationException("CreateIconFromResourceEx failed") }
-      return handle
-    }
   }
 
   private func SetHitTestEnabled(enabled bool) {

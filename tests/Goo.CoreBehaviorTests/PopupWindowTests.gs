@@ -43,8 +43,8 @@ class PopupWindowTests {
             Assert.True(popup.Metrics.FramebufferWidth > 0)
             Assert.False(popup.IsFocused)
             if !SdlRuntime.IsWayland {
-                Assert.True(popup.HostedWindowForTest.X + popup.HostedWindowForTest.NativeWidth > owner.NativeWidth
-                    || popup.HostedWindowForTest.Y + popup.HostedWindowForTest.NativeHeight > owner.NativeHeight)
+                Assert.True(popup.HostedWindowForTest.X + popup.Metrics.NativeWidth > owner.Metrics.NativeWidth
+                    || popup.HostedWindowForTest.Y + popup.Metrics.NativeHeight > owner.Metrics.NativeHeight)
             }
             root.AttachedWindow!!.UpdateTree()
             Assert.Equal(100.0, root.Handle.BorderBox.Width)
