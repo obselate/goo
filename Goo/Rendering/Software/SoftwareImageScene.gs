@@ -2,377 +2,319 @@ package Goo
 
 import System
 import System.Collections.Generic
-import System.Numerics
 
-internal sealed class SoftwareImage {
-  internal let Id ResourceId
-  internal let Levels []SoftwareImageLevel
-  internal let Identity SoftwareImageIdentity?
-  internal let Width int32
-  internal let Height int32
-  internal let BaseMip int32
-  internal prop MipCount int32 { get; private set; }
-  internal prop Bytes int64 { get; private set; }
-  internal let Opaque bool
-  internal var CompileStamp uint64
-
-  internal init(id ResourceId, width int32, height int32) {
-    Id = id
-    Width = width
-    Height = height
-    MipCount = 1
-    Bytes = int64(width) * height * 4L
-    Levels = []SoftwareImageLevel{SoftwareImageLevel{Width: width, Height: height, Pixels: [width * height]uint32}}
-  }
-
-  internal init(id ResourceId, identity SoftwareImageIdentity, width int32, height int32, rgba []uint8,
-    baseMip int32, mipCount int32, bytes int64) {
-    Id = id
-    Identity = identity
-    Width = width
-    Height = height
-    BaseMip = baseMip
-    MipCount = mipCount
-    Bytes = bytes
-    let bw = Math.Max(width >> baseMip, 1)
-    let bh = Math.Max(height >> baseMip, 1)
-    Levels = [LevelCount(bw, bh)]SoftwareImageLevel
-    let px = [bw * bh]uint32
-    var opaque = true
-    for y in 0 ... bh {
-      let y0 = int32(int64(y) * height / bh)
-      let y1 = int32(int64(y + 1) * height / bh)
-      for x in 0 ... bw {
-        let x0 = int32(int64(x) * width / bw)
-        let x1 = int32(int64(x + 1) * width / bw)
-        let n = int64(x1 - x0) * (y1 - y0)
-        var r = n / 2L
-        var g = r
-        var b = r
-        var a = r
-        for row in y0 ... y1 {
-          for col in x0 ... x1 {
-            let i = (row * width + col) * 4
-            r += rgba[i]
-            g += rgba[i + 1]
-            b += rgba[i + 2]
-            a += rgba[i + 3]
-          }
-        }
-        let al = uint32(a / n)
-        if al != 255u { opaque = false }
-        px[y * bw + x] = (al << 24) | (uint32(r / n) << 16) | (uint32(g / n) << 8) | uint32(b / n)
-      }
-    }
-    Opaque = opaque
-    Levels[0] = SoftwareImageLevel{Width: bw, Height: bh, Pixels: px}
-    if mipCount > 1 { BuildMipTail(bw, bh, mipCount) }
-  }
-
-  internal func TryRestoreMipTail(avail int64) int64 {
-    if MipCount != 1 || Levels.Length <= 1 { return 0L }
-    let l0 = Levels[0]
-    let tail = StorageBytes(l0.Width, l0.Height) - int64(l0.Width) * l0.Height * 4L
-    if tail <= 0L || tail > avail { return 0L }
-    MipCount = Levels.Length
-    let added = BuildMipTail(l0.Width, l0.Height, Levels.Length)
-    Bytes += added
-    return added
-  }
-
-  private func BuildMipTail(bw int32, bh int32, target int32) int64 {
-    var added = 0L
-    for i in 1 ... target {
-      let prev = Levels[i - 1]
-      let w = Math.Max(bw >> i, 1)
-      let h = Math.Max(bh >> i, 1)
-      let mip = [w * h]uint32
-      for y in 0 ... h {
-        let v = (float32(y) + 0.5F) / float32(h)
-        for x in 0 ... w { mip[y * w + x] = SwEncode(prev.Sample((float32(x) + 0.5F) / float32(w), v, false)) }
-      }
-      Levels[i] = SoftwareImageLevel{Width: w, Height: h, Pixels: mip}
-      added += int64(w) * h * 4L
-    }
-    return added
-  }
-
-  internal func DropMipTail() int64 {
-    let rel = Bytes - int64(Levels[0].Pixels.Length) * 4L
-    if MipCount > 1 { Array.Clear(Levels, 1, MipCount - 1) }
-    MipCount = 1
-    Bytes -= rel
-    return rel
-  }
-
-  shared {
-    internal func LevelCount(w int32, h int32) int32 -> BitOperations.Log2(uint32(Math.Max(w, h))) + 1
-
-    internal func StorageBytes(w int32, h int32) int64 {
-      var bytes = 0L
-      for l in 0 ... LevelCount(w, h) { bytes += int64(Math.Max(w >> l, 1)) * Math.Max(h >> l, 1) * 4L }
-      return bytes
-    }
-  }
-}
-
-internal struct SoftwareImageLevel {
-  internal var Width int32
-  internal var Height int32
-  internal var Pixels []uint32 = Array.Empty[uint32]()
-
-  internal func Sample(u float32, v float32, near bool) Vector4 -> near
-    ? SwDecode(Pixels[Math.Clamp(int32(v * float32(Height)), 0, Height - 1) * Width
-        + Math.Clamp(int32(u * float32(Width)), 0, Width - 1)])
-    : SwBilinear(Pixels, 0, Width, Height, u * float32(Width) - 0.5F, v * float32(Height) - 0.5F)
+internal enum SoftwareProviderKind {
+    Decoded; RuntimeProvider; Custom;
 }
 
 internal sealed class SoftwareImageScene : ImageScene {
-  private let keyedIds Dictionary[(int32, uint64), SoftwareImageIdentity] =
-    Dictionary[(int32, uint64), SoftwareImageIdentity]()
-  private let customIds List[SoftwareImageIdentity] = List[SoftwareImageIdentity]()
-  private let images Dictionary[(uint64, uint64), SoftwareImage] = Dictionary[(uint64, uint64), SoftwareImage]()
-  private var nextId uint64
-  private var compileStamp uint64
-  private var collectStamp uint64
-  private var disposeEpoch int64
-  private var collectDeferred bool
-  private var redrawRequired bool
-  internal var ReadOnlyCompile bool
+    private let decodedIdentities Dictionary[uint64, SoftwareImageIdentity] = Dictionary[uint64, SoftwareImageIdentity]()
+    private let runtimeProviderIdentities Dictionary[uint64, SoftwareImageIdentity] = Dictionary[uint64, SoftwareImageIdentity]()
+    private let customIdentities List[SoftwareImageIdentity] = List[SoftwareImageIdentity]()
+    private let images Dictionary[ValueTuple[uint64, uint64], SoftwareImage] =
+        Dictionary[ValueTuple[uint64, uint64], SoftwareImage]()
+    private let deadScratch List[SoftwareImage] = List[SoftwareImage]()
+    private var nextProvider uint64
+    private var compileStamp uint64
+    private var collectStamp uint64
+    private var disposeEpoch int64
+    private var collectDeferred bool
+    private var redrawRequired bool
+    internal var ReadOnlyCompile bool
 
-  internal prop ByteBudget int64 { get; }
-  internal prop ResidentBytes int64 { get; private set; }
-  internal prop Evictions int32 { get; private set; }
-  internal prop Demotions int32 { get; private set; }
-  internal prop Count int32 { get -> images.Count }
-  public prop RedrawRequired bool { get -> !ReadOnlyCompile && redrawRequired }
+    internal prop ByteBudget int64 { get; }
+    internal prop ResidentBytes int64 { get; private set; }
+    internal prop Evictions int32 { get; private set; }
+    internal prop Demotions int32 { get; private set; }
+    internal prop Count int32 { get -> images.Count }
+    public prop RedrawRequired bool { get -> !ReadOnlyCompile && redrawRequired }
 
-  internal init(byteBudget int64 = 64 * 1024 * 1024) {
-    if byteBudget < 4L { throw ArgumentOutOfRangeException("byteBudget") }
-    ByteBudget = byteBudget
-  }
-
-  public func BeginCompile() {
-    if ReadOnlyCompile { return }
-    compileStamp++
-    redrawRequired = false
-  }
-
-  public func IsBindingSettled(source ImageSourceBinding?) bool ->
-    if let t = source?.CurrentToken() { t.Lease.IsComplete && (t.Lease.Result() == nil || Find(t) != nil) }
-    else { true }
-
-  public func IsGpuSurfaceSettled(surface GpuSurfaceBinding?) bool -> true
-  public func GpuSurfaceStateKey(surface GpuSurfaceBinding?) uint64 -> 0uL
-
-  public func BindingStateKey(source ImageSourceBinding?) uint64 {
-    guard let b = source else { return 0uL }
-    let p = 1099511628211uL
-    var k = (14695981039346656037uL ^ uint64(BitConverter.DoubleToInt64Bits(b.PixelsPerUnit))) * p
-    if let t = b.CurrentToken() {
-      k = (((k ^ t.Version) * p ^ (t.Lease.IsComplete ? 1uL : 0uL)) * p
-        ^ (t.Lease.IsFailed ? 1uL : 0uL)) * p
+    internal init(byteBudget int64 = 64 * 1024 * 1024) {
+        if byteBudget < 4L { throw ArgumentOutOfRangeException("byteBudget") }
+        ByteBudget = byteBudget
     }
-    return (k ^ (b.RetainedFallback?.Version ?? b.Fallback?.Version ?? 0uL)) * p
-  }
 
-  public func TryRetain(value CachedImageRefRecord) bool {
-    if value.ImageId.Kind == SceneResourceKind.None { return true }
-    guard let img = Lookup(value.ImageId) else { return false }
-    if !ReadOnlyCompile {
-      img.CompileStamp = compileStamp
-      ResidentBytes += img.TryRestoreMipTail(ByteBudget - ResidentBytes)
+    public func BeginCompile() {
+        if ReadOnlyCompile { return }
+        compileStamp++
+        redrawRequired = false
     }
-    return true
-  }
 
-  public func Emit(frame SceneFrame, bounds ConservativeBounds, source ImageSourceBinding?, fit ContentFit,
-    opacity float32, transformIndex int32, sourceRect ConservativeBounds? = nil) {
-    if bounds.IsEmpty || opacity <= 0.0F { return }
-    guard let b = source, let tok = b.CurrentToken() else { return }
-    var img SoftwareImage? = nil
-    var ppu = b.PixelsPerUnit
-    if tok.Lease.IsComplete {
-      if let cur = Resolve(tok) {
-        img = cur
-        if !ReadOnlyCompile { b.Fallback = nil }
-      }
-    } else if tok.Lease.IsFailed {
-      if !ReadOnlyCompile { b.Fallback = nil }
-    } else if let ret = b.RetainedFallback {
-      img = Resolve(ret)
-      ppu = ret.Binding.PixelsPerUnit
-    } else if let prior = b.Fallback {
-      img = Find(prior)
-      ppu = prior.Binding.PixelsPerUnit
+    public func IsBindingSettled(source ImageSourceBinding?) bool {
+        guard let token = source?.CurrentToken() else { return true }
+        return token.Lease.IsComplete && (token.Lease.Result() == nil || Find(token) != nil)
     }
-    guard let hit = img else { return }
-    if !ReadOnlyCompile { hit.CompileStamp = compileStamp }
-    SceneImage.Emit(frame, bounds, uint32(hit.Width), uint32(hit.Height), fit, ppu, hit.Id,
-      ResourceId{Kind: SceneResourceKind.Sampler, LogicalId: 1uL, Version: 1uL},
-      opacity, transformIndex, 1u, sourceRect)
-  }
 
-  public func EmitGpuSurface(frame SceneFrame, bounds ConservativeBounds, surface GpuSurfaceBinding?,
-    fit ContentFit, opacity float32, transformIndex int32) {
-    if bounds.IsEmpty || opacity <= 0.0F { return }
-    if let ext = surface?.Frame && !ext.Terminal && !ext.Session.IsClosed {
-      frame.AddCachedImage(CachedImageRefRecord{Bounds: bounds, Opacity: opacity, TransformIndex: transformIndex})
-    }
-  }
+    public func IsGpuSurfaceSettled(surface GpuSurfaceBinding?) bool -> true
 
-  internal func Lookup(id ResourceId) SoftwareImage? ->
-    images.TryGetValue((id.LogicalId, id.Version), out var img) ? img : nil
+    public func GpuSurfaceStateKey(surface GpuSurfaceBinding?) uint64 -> 0uL
 
-  private func TryFindId(src ImageSource) SoftwareImageIdentity? {
-    if KeyOf(src, out var kind, out var key) {
-      return keyedIds.TryGetValue((kind, key), out var e) ? e : nil
-    }
-    var i = customIds.Count - 1
-    while i >= 0 {
-      let t = customIds[i].Target.Target
-      if t == nil {
-        customIds[i] = customIds[customIds.Count - 1]
-        customIds.RemoveAt(customIds.Count - 1)
-      } else if Object.ReferenceEquals(t, src) { return customIds[i] }
-      i--
-    }
-    return nil
-  }
-
-  private func Find(tok ImageSourceBindingToken) SoftwareImage? ->
-    if let p = TryFindId(tok.Source) && images.TryGetValue((p.Id, tok.Version), out var img) { img }
-    else { nil }
-
-  private func Resolve(tok ImageSourceBindingToken) SoftwareImage? {
-    if let img = Find(tok) {
-      if !ReadOnlyCompile { ResidentBytes += img.TryRestoreMipTail(ByteBudget - ResidentBytes) }
-      return img
-    }
-    if ReadOnlyCompile { return nil }
-    guard let dec = tok.Lease.Result(), let px = dec.Pixels() else { return nil }
-    if !dec.BindRenderer() { collectDeferred = true }
-    var mip = 0
-    var w = dec.Width
-    var h = dec.Height
-    while int64(w) * h * 4L > ByteBudget { ShrinkMip(ref mip, ref w, ref h) }
-    var req = SoftwareImage.StorageBytes(w, h)
-    var mCnt = SoftwareImage.LevelCount(w, h)
-    if req > ByteBudget || !Reserve(req) {
-      req = int64(w) * h * 4L
-      mCnt = 1
-      if !Reserve(req) {
-        while ResidentBytes + req > ByteBudget {
-          guard let res = Oldest(true) else { break }
-          ResidentBytes -= res.DropMipTail()
-          Demotions++
-          redrawRequired = true
+    public func BindingStateKey(source ImageSourceBinding?) uint64 {
+        guard let binding = source else { return 0uL }
+        let prime = 1099511628211uL
+        var key = (14695981039346656037uL ^ uint64(BitConverter.DoubleToInt64Bits(binding.PixelsPerUnit))) * prime
+        if let token = binding.CurrentToken() {
+            key = (key ^ token.Version) * prime
+            key = (key ^ (token.Lease.IsComplete ? 1uL : 0uL)) * prime
+            key = (key ^ (token.Lease.IsFailed ? 1uL : 0uL)) * prime
         }
-        if ByteBudget - ResidentBytes < 4L { return nil }
-        while req > ByteBudget - ResidentBytes { req = ShrinkMip(ref mip, ref w, ref h) }
-      }
+        return (key ^ (binding.RetainedFallback?.Version ?? binding.Fallback?.Version ?? 0uL)) * prime
     }
-    var p = TryFindId(tok.Source)
-    if p == nil {
-      nextId++
-      let keyed = KeyOf(tok.Source, out var kind, out var key)
-      let target object = if kind == 0 { dec } else { tok.Source }
-      p = SoftwareImageIdentity(nextId, kind, key, target)
-      if keyed { keyedIds[(kind, key)] = p } else { customIds.Add(p) }
+
+    public func TryRetain(value CachedImageRefRecord) bool {
+        if value.ImageId.Kind == SceneResourceKind.None { return true }
+        guard let image = Lookup(value.ImageId) else { return false }
+        if !ReadOnlyCompile {
+            image.CompileStamp = compileStamp
+            TryRestoreMipTail(image)
+        }
+        return true
     }
-    let idObj = p
-    if idObj.Version != 0uL && idObj.Version < tok.Version { collectDeferred = true }
-    idObj.Version = Math.Max(idObj.Version, tok.Version)
-    let id = ResourceId{Kind: SceneResourceKind.Image, LogicalId: idObj.Id, Version: tok.Version}
-    let img = SoftwareImage(id, idObj, dec.Width, dec.Height, px, mip, mCnt, req)
-    images.Add((idObj.Id, tok.Version), img)
-    ResidentBytes += req
-    if mip != 0 || mCnt < SoftwareImage.LevelCount(w, h) { Demotions++ }
-    return img
-  }
 
-  private func Reserve(req int64) bool {
-    while ResidentBytes + req > ByteBudget {
-      guard let v = Oldest(false) else { return false }
-      Remove(v)
-      Evictions++
+    public func Emit(frame SceneFrame, bounds ConservativeBounds, source ImageSourceBinding?, fit ContentFit,
+        opacity float32, transformIndex int32, sourceRect ConservativeBounds? = nil) {
+        if bounds.IsEmpty || opacity <= 0.0F { return }
+        guard let binding = source else { return }
+        guard let token = binding.CurrentToken() else { return }
+        if let current = token.Lease.IsComplete ? Resolve(token) : nil {
+            EmitImage(frame, bounds, current, fit, binding.PixelsPerUnit, opacity, transformIndex, sourceRect)
+            if !ReadOnlyCompile { binding.Fallback = nil }
+        } else if token.Lease.IsFailed {
+            if !ReadOnlyCompile { binding.Fallback = nil }
+        } else if let retained = binding.RetainedFallback {
+            if let prior = Resolve(retained) {
+                EmitImage(frame, bounds, prior, fit, retained.Binding.PixelsPerUnit, opacity, transformIndex, sourceRect)
+            }
+        } else if let prior = binding.Fallback, let image = Find(prior) {
+            EmitImage(frame, bounds, image, fit, prior.Binding.PixelsPerUnit, opacity, transformIndex, sourceRect)
+        }
     }
-    return true
-  }
 
-  private func Oldest(demoting bool) SoftwareImage? {
-    var best SoftwareImage? = nil
-    for e in images.Values {
-      if demoting ? (e.CompileStamp != compileStamp || e.MipCount == 1)
-        : e.CompileStamp == compileStamp { continue }
-      if best == nil || e.CompileStamp < best.CompileStamp || (e.CompileStamp == best.CompileStamp
-        && (e.Id.LogicalId < best.Id.LogicalId
-          || (e.Id.LogicalId == best.Id.LogicalId && e.Id.Version < best.Id.Version))) { best = e }
+    public func EmitGpuSurface(frame SceneFrame, bounds ConservativeBounds, surface GpuSurfaceBinding?, fit ContentFit,
+        opacity float32, transformIndex int32) {
+        if bounds.IsEmpty || opacity <= 0.0F { return }
+        guard let binding = surface, let external = binding.Frame else { return }
+        if external.Terminal || external.Session.IsClosed { return }
+        frame.AddCachedImage(CachedImageRefRecord{Bounds: bounds, Opacity: opacity, TransformIndex: transformIndex})
     }
-    return best
-  }
 
-  private func IsDead(id SoftwareImageIdentity) bool ->
-    if let t = id.Target.Target {
-      switch id.Kind {
-        case 0: (t as DecodedImage?)?.IsValid != true
-        case 1: (t as AsyncImageSource?)?.IsProviderDisposed
-          ?? (t as DynamicImageSource?)?.IsProviderDisposed ?? true
-        case 2: (t as ImageSource?)?.IsDisposed == true
-        default: false
-      }
-    } else { true }
-
-  internal func CollectDisposed() {
-    let ep = ImageSource.DisposeEpoch
-    if ep == disposeEpoch && (!collectDeferred || collectStamp == compileStamp) { return }
-    disposeEpoch = ep
-    collectStamp = compileStamp
-    collectDeferred = false
-    var dead List[SoftwareImage]? = nil
-    for e in images.Values {
-      let id = e.Identity!!
-      if !IsDead(id) && e.Id.Version == id.Version { continue }
-      if e.CompileStamp == compileStamp { collectDeferred = true } else { (dead ??= List[SoftwareImage]()).Add(e) }
+    internal func Lookup(id ResourceId) SoftwareImage? {
+        if images.TryGetValue(ValueTuple[uint64, uint64](id.LogicalId, id.Version), out var image) { return image }
+        return nil
     }
-    guard let list = dead else { return }
-    for d in list {
-      Remove(d)
-      let id = d.Identity!!
-      if !IsDead(id) { continue }
-      if id.Kind == 2 { customIds.Remove(id) } else { keyedIds.Remove((id.Kind, id.Key)) }
+
+    private func TryFindIdentity(source ImageSource) SoftwareImageIdentity? {
+        if source.DecodedRuntimeId != 0uL {
+            if decodedIdentities.TryGetValue(source.DecodedRuntimeId, out var existing) { return existing }
+            return nil
+        }
+        if source.RuntimeProviderId != 0uL {
+            if runtimeProviderIdentities.TryGetValue(source.RuntimeProviderId, out var existing) { return existing }
+            return nil
+        }
+        var index = customIdentities.Count - 1
+        while index >= 0 {
+            let entry = customIdentities[index]
+            let target = entry.Target.Target
+            if target == nil {
+                let last = customIdentities.Count - 1
+                if index != last { customIdentities[index] = customIdentities[last] }
+                customIdentities.RemoveAt(last)
+            } else if Object.ReferenceEquals(target, source) {
+                return entry
+            }
+            index--
+        }
+        return nil
     }
-  }
 
-  internal func Clear() {
-    images.Clear()
-    keyedIds.Clear()
-    customIds.Clear()
-    ResidentBytes = 0L
-  }
+    private func GetOrCreateIdentity(source ImageSource, decoded DecodedImage) SoftwareImageIdentity {
+        if let existing = TryFindIdentity(source) { return existing }
+        nextProvider++
+        if source.DecodedRuntimeId != 0uL {
+            let created = SoftwareImageIdentity(nextProvider, SoftwareProviderKind.Decoded, source.DecodedRuntimeId, decoded)
+            decodedIdentities[source.DecodedRuntimeId] = created
+            return created
+        }
+        if source.RuntimeProviderId != 0uL {
+            let created = SoftwareImageIdentity(nextProvider, SoftwareProviderKind.RuntimeProvider, source.RuntimeProviderId, source)
+            runtimeProviderIdentities[source.RuntimeProviderId] = created
+            return created
+        }
+        let created = SoftwareImageIdentity(nextProvider, SoftwareProviderKind.Custom, 0uL, source)
+        customIdentities.Add(created)
+        return created
+    }
 
-  private func Remove(img SoftwareImage) {
-    if images.Remove((img.Id.LogicalId, img.Id.Version)) { ResidentBytes -= img.Bytes }
-  }
+    private func Find(token ImageSourceBindingToken) SoftwareImage? {
+        if let provider = TryFindIdentity(token.Source)
+            && images.TryGetValue(ValueTuple[uint64, uint64](provider.Id, token.Version), out var image) {
+            return image
+        }
+        return nil
+    }
 
-  private func KeyOf(src ImageSource, out kind int32, out key uint64) bool {
-    kind = src.DecodedRuntimeId != 0uL ? 0 : (src.RuntimeProviderId != 0uL ? 1 : 2)
-    key = kind == 0 ? src.DecodedRuntimeId : (kind == 1 ? src.RuntimeProviderId : 0uL)
-    return kind != 2
-  }
+    private func Resolve(token ImageSourceBindingToken) SoftwareImage? {
+        if let image = Find(token) {
+            if !ReadOnlyCompile { TryRestoreMipTail(image) }
+            return image
+        }
+        if ReadOnlyCompile { return nil }
+        guard let decoded = token.Lease.Result(), let pixels = decoded.Pixels() else { return nil }
+        if !decoded.BindRenderer() { collectDeferred = true }
+        let width = decoded.Width
+        let height = decoded.Height
+        var mip = 0
+        var w = width
+        var h = height
+        while int64(w) * h * 4L > ByteBudget {
+            mip++
+            w = Math.Max(w >> 1, 1)
+            h = Math.Max(h >> 1, 1)
+        }
+        var required = SoftwareImage.StorageBytes(w, h)
+        var mipCount = SoftwareImage.LevelCount(w, h)
+        if required > ByteBudget || !Reserve(required) {
+            required = int64(w) * h * 4L
+            mipCount = 1
+            if !Reserve(required) {
+                while ResidentBytes + required > ByteBudget {
+                    guard let resident = Oldest(true) else { break }
+                    ResidentBytes -= resident.DropMipTail()
+                    Demotions++
+                    redrawRequired = true
+                }
+                if ByteBudget - ResidentBytes < 4L { return nil }
+                while required > ByteBudget - ResidentBytes {
+                    mip++
+                    w = Math.Max(w >> 1, 1)
+                    h = Math.Max(h >> 1, 1)
+                    required = int64(w) * h * 4L
+                }
+            }
+        }
 
-  private func ShrinkMip(ref mip int32, ref w int32, ref h int32) int64 {
-    mip++
-    w = Math.Max(w >> 1, 1)
-    h = Math.Max(h >> 1, 1)
-    return int64(w) * h * 4L
-  }
+        let provider = GetOrCreateIdentity(token.Source, decoded)
+        if provider.Version != 0uL && provider.Version < token.Version { collectDeferred = true }
+        provider.Version = Math.Max(provider.Version, token.Version)
+        let id = ResourceId{Kind: SceneResourceKind.Image, LogicalId: provider.Id, Version: token.Version}
+        let image = SoftwareImage(id, provider, width, height, pixels, mip, mipCount, required)
+        images.Add(ValueTuple[uint64, uint64](provider.Id, token.Version), image)
+        ResidentBytes += required
+        if mip != 0 || mipCount < SoftwareImage.LevelCount(w, h) { Demotions++ }
+        return image
+    }
+
+    private func TryRestoreMipTail(image SoftwareImage) {
+        if !image.CanRegenerateMipTail { return }
+        let tailBytes = image.MipTailBytes
+        if tailBytes <= 0L || ResidentBytes + tailBytes > ByteBudget { return }
+        ResidentBytes += image.RegenerateMipTail()
+    }
+
+    private func Reserve(required int64) bool {
+        while ResidentBytes + required > ByteBudget {
+            guard let victim = Oldest(false) else { return false }
+            Remove(victim)
+            Evictions++
+        }
+        return true
+    }
+
+    private func Oldest(demoting bool) SoftwareImage? {
+        var oldest SoftwareImage? = nil
+        for entry in images.Values {
+            if demoting ? entry.CompileStamp != compileStamp || entry.MipCount == 1 : entry.CompileStamp == compileStamp {
+                continue
+            }
+            if oldest == nil || entry.CompileStamp < oldest.CompileStamp
+                || entry.CompileStamp == oldest.CompileStamp && (entry.Id.LogicalId < oldest.Id.LogicalId
+                    || entry.Id.LogicalId == oldest.Id.LogicalId && entry.Id.Version < oldest.Id.Version) {
+                oldest = entry
+            }
+        }
+        return oldest
+    }
+
+    private func IsIdentityDead(identity SoftwareImageIdentity) bool {
+        let target = identity.Target.Target
+        if target == nil { return true }
+        switch identity.Kind {
+            case SoftwareProviderKind.Decoded {
+                return (target as DecodedImage?)?.IsValid != true
+            }
+            case SoftwareProviderKind.RuntimeProvider {
+                if let asyncSource = target as AsyncImageSource? { return asyncSource.IsProviderDisposed }
+                if let dynamicSource = target as DynamicImageSource? { return dynamicSource.IsProviderDisposed }
+                return true
+            }
+            case SoftwareProviderKind.Custom {
+                return (target as ImageSource?)?.IsDisposed == true
+            }
+            default { return false }
+        }
+    }
+
+    private func RemoveIdentity(identity SoftwareImageIdentity) {
+        switch identity.Kind {
+            case SoftwareProviderKind.Decoded { decodedIdentities.Remove(identity.Key) }
+            case SoftwareProviderKind.RuntimeProvider { runtimeProviderIdentities.Remove(identity.Key) }
+            case SoftwareProviderKind.Custom { customIdentities.Remove(identity) }
+            default { }
+        }
+    }
+
+    internal func CollectDisposed() {
+        let epoch = ImageSource.DisposeEpoch
+        if epoch == disposeEpoch && (!collectDeferred || collectStamp == compileStamp) { return }
+        disposeEpoch = epoch
+        collectStamp = compileStamp
+        collectDeferred = false
+        deadScratch.Clear()
+        for entry in images.Values {
+            let identity = entry.Identity!!
+            let dead = IsIdentityDead(identity)
+            if !dead && entry.Id.Version == identity.Version { continue }
+            if entry.CompileStamp == compileStamp { collectDeferred = true }
+            else { deadScratch.Add(entry) }
+        }
+        for index in 0 ... deadScratch.Count {
+            let dead = deadScratch[index]
+            Remove(dead)
+            let identity = dead.Identity!!
+            if IsIdentityDead(identity) { RemoveIdentity(identity) }
+        }
+        deadScratch.Clear()
+    }
+
+    internal func Clear() {
+        images.Clear()
+        decodedIdentities.Clear()
+        runtimeProviderIdentities.Clear()
+        customIdentities.Clear()
+        deadScratch.Clear()
+        ResidentBytes = 0L
+    }
+
+    private func Remove(image SoftwareImage) {
+        if images.Remove(ValueTuple[uint64, uint64](image.Id.LogicalId, image.Id.Version)) {
+            ResidentBytes -= image.Bytes
+        }
+    }
+
+    private func EmitImage(frame SceneFrame, bounds ConservativeBounds, image SoftwareImage, fit ContentFit,
+        pixelsPerUnit float64, opacity float32, transformIndex int32, sourceRect ConservativeBounds? = nil) {
+        if !ReadOnlyCompile { image.CompileStamp = compileStamp }
+        SceneImage.Emit(frame, bounds, uint32(image.Width), uint32(image.Height), fit,
+            pixelsPerUnit, image.Id, ResourceId{Kind: SceneResourceKind.Sampler, LogicalId: 1uL, Version: 1uL},
+            opacity, transformIndex, 1u, sourceRect)
+    }
 }
 
-internal sealed class SoftwareImageIdentity(id uint64, kind int32, key uint64, target object) {
-  internal let Id uint64 = id
-  internal let Kind int32 = kind
-  internal let Key uint64 = key
-  internal let Target WeakReference = WeakReference(target)
-  internal var Version uint64
+internal sealed class SoftwareImageIdentity(id uint64, kind SoftwareProviderKind, key uint64, target object) {
+    internal let Id uint64 = id
+    internal let Kind SoftwareProviderKind = kind
+    internal let Key uint64 = key
+    internal let Target WeakReference = WeakReference(target)
+    internal var Version uint64
 }
