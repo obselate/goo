@@ -45,7 +45,7 @@ Delete these `0.33.x` workarounds instead of porting them:
 | 0.33.x (Before) | 0.34.0 (After) |
 | --- | --- |
 | `GpuSurfaceSession`, `GpuSurfaceTexture`, `GpuSurfaceFrame`, `GpuSurfaceSync`, `GpuSurfaceFormatSupport`, `GpuSurfaceFrameRelease`, `GpuSurfaceAlphaMode`, `GpuSurfaceSyncKind`, `GpuTextureHandleKind`, `GpuTexturePlane`, `GpuVulkanTextureDescription`, `FocusedEditorSnapshot` in `Goo` | Moved to `Goo.Embedding` (keep `GpuSurface` element in `Goo`). |
-| `Window.AccessibilityAdapter`, `Window.LastAccessibilityError`, `NativeAccessibilityAdapter` | Moved host integration to `Goo.Embedding.AccessibilityHost` (`Attach`, `Detach`, `LastError`). |
+| `Window.AccessibilityAdapter`, `Window.LastAccessibilityError`, `NativeAccessibilityAdapter` | Moved host integration to `Goo.Embedding.AccessibilityHost` (`Attach`, `Detach`, `LastError`, `AccessibilityHitTest`, `PerformAccessibilityAction`). |
 | `Window.PlatformInput` | `Goo.Embedding.PlatformInput.For(window)`. |
 | `LayerWindowOptions`, `LayerWindowImage`, `LayerWindowAnchor`, `LayerWindowKeyboardInteractivity`, `WindowLayer`, `SessionLock`, `Window.LayerShell`, `Window.LayerImage`, `Window.ForeignParentHandle`, `VulkanDrivers` | Removed. |
 | `Goo.Android.AndroidDocuments`, `DocumentPickerOptions`, `DocumentPickerResult`, `DocumentStreamResult`, `DocumentOperationResult`, `DocumentAccess`, `DocumentStatus`, `GooActivity.Documents` | Removed. Use `window.ShowFileDialogAsync(...)` returning `IReadOnlyList<PickedFile>` (`Name`, `Uri`, `LocalPath`, `CanRead`, `CanWrite`, `OpenReadAsync(ct) -> Task<Stream>`, `OpenWriteAsync(ct) -> Task<Stream>`). |
@@ -61,8 +61,9 @@ Delete these `0.33.x` workarounds instead of porting them:
 | `Callback`, `Callback<T>`, `Callback.From(...)`, `Callback.Bind(...)` | Removed. All UI, gesture, text, and menu callbacks use `Action`, `Action<T>`, `Func<Task>`, or `Func<T, bool>`. |
 | `Observable` (`Track`, `Set`, `Notify`, `Post`) | Removed. Use `State<T>` for standalone reactive values, `Cell.Observe<T>(target)` where `T : class, INotifyPropertyChanged`, and `Cell.ObserveCollection<T>(target)` where `T : class, INotifyCollectionChanged`. Plain POCOs and `List<T>` fail to compile instead of silently no-oping. |
 | Stateless `Cell` wrapper classes | Subclass `View` (`public abstract class View : Blob`), overriding `Build()` and optional `ShouldRebuild(View previous)`. Named `View` instead of `Component` to avoid `CS0104` collisions with `System.ComponentModel.Component`. |
-| Props-driven `Cell<TProps>` mounts | Use `Cell.Mount<TProps, TCell>(props, key)` and `Cell.Mount<TProps, TCell>(props, factory, key)`. In C# 14, pass `readonly record struct` or `record` props for true value equality. In G#, pass `data struct` props. |
-| `Button(Action)` only (no tracked `Func<Task>`) | Added `Button(Func<Task>?)`, `Button(Func<Task>?, params ReadOnlySpan<Blob>)`, `Element.OnClickAsync`, and `TextSpan.OnClickAsync`. |
+| Props-driven `Cell<TProps>` mounts and upward `Props` callbacks | Use `Cell.Mount<TProps, TCell>(props, key)` and `Cell.Mount<TProps, TCell>(props, factory, key)`. Inside `Cell<TProps>`, invoke parent `Props` callbacks via `Dispatch(Props.OnChange, value)` or `DispatchAsync(Props.OnSaveAsync, value)` so the mounting owner auto-rebuilds (and async faults route to its `OnError`) across all 5 languages and NativeAOT. |
+| `Button(Action)` only (no tracked `Func<Task>`) | Added `Button(params Blob[])`, `Button(params ReadOnlySpan<Blob>)`, `Button(Func<Task>?)`, `Button(Func<Task>?, params Blob[])`, `Button(Func<Task>?, params ReadOnlySpan<Blob>)`, `Element.OnClickAsync`, and `TextSpan.OnClickAsync`. `Container`, `Row`, `Column`, `Portal`, and `Button` all accept both `params Blob[]` (G#, F#, VB, PowerShell) and `params ReadOnlySpan<Blob>` (C# 13/14 zero-alloc). |
+| `Edges` requiring explicit `Length.Px(...)` in F# | Added `double` pixel constructors `Edges(all)`, `Edges(vertical, horizontal)`, `Edges(top, horizontal, bottom)`, `Edges(top, right, bottom, left)` plus `Edges.Horizontal(double)` and `Edges.Vertical(double)`. |
 | `Window.Current` | Removed. Read `Host` on `Cell` or pass `Window` explicitly. |
 | `Cell.After(double delayMs, Action)` and `Cell.Every(double intervalMs, Action)` | `Cell.After(TimeSpan delay, Action)` and `Cell.Every(TimeSpan interval, Action)`. |
 
@@ -94,7 +95,7 @@ public sealed class CounterCell : Cell<CounterProps>
     {
         _saving = true;
         await Task.Delay(50);
-        Props.OnStep();
+        Dispatch(Props.OnStep);
         _saving = false;
     }
 
@@ -140,7 +141,7 @@ public class CounterCell : Cell[CounterProps] {
     private async func saveAsync() Task {
         saving = true
         await Task.Delay(50)
-        Props.OnStep()
+        Dispatch(Props.OnStep)
         saving = false
     }
 
@@ -261,7 +262,7 @@ async func ConfirmCloseAsync(window Window) Task {
 
 | 0.33.x (Before) | 0.34.0 (After) |
 | --- | --- |
-| `Element : Style` inheritance | Decoupled. `Element` no longer inherits from `Style`. Elements expose flat style properties directly and accept `Style` / `DefaultStyle`. |
+| `Element : Style` inheritance and `Element.BasedOn` | Decoupled. `Element` no longer inherits from `Style`. Elements expose flat style properties directly and take a base style via `Element.Style` (and `Element.DefaultStyle`). `Style.BasedOn` and `Theme.BasedOn` remain `BasedOn`. |
 | Order-sensitive `Style.BasedOn` | `Style.BasedOn` is now order-independent. |
 | Untyped theme token lookups only | Added typed `ThemeKey<T>` with `theme.With(key, value)`, `theme.Get(key)`, `theme.Get(key, fallback)`, and `theme.Has(key)`. |
 | `Theme.Fonts` (`FontSource[]?`) | `IReadOnlyList<FontSource>?`. |
@@ -305,6 +306,8 @@ async func ConfirmCloseAsync(window Window) Task {
   - Pass `IReadOnlyList<T>` (`T[]`, `List<T>`, collection expressions `[...]`) to `Theme.Fonts`, `TextDocument.ApplyTransaction`, `Window.MenuBar`, and `TrayOptions`, and rely on zero-alloc `[ParamCollection] ReadOnlySpan<T>` constructors for `Column`, `Row`, `Container`, `Portal`, `Button`, `Text`, gradients, `Grid`, and `MenuItem.Submenu`.
 - **F#**:
   - Pass `Action(...)` / `Func<_, _>` directly instead of `Callback.From(...)`.
+  - Pass children directly to variadic `Row(...)`, `Column(...)`, `Container(...)`, `Portal(...)`, and `Button(...)` without `:> Blob` upcasts, and pass pixel doubles directly to `Edges(12.0, 16.0)`.
+  - Use `this.Dispatch(this.Props.OnChange, next)` / `this.DispatchAsync(...)` inside `Cell<'TProps>` so parent `Cell` fields auto-rebuild reliably.
   - Match nullable returns (`Option.ofObj` / `Option.ofNullable`) for `ShowMessageBoxAsync`, `ShowContextMenuAsync`, `TryOpenTrayIcon`, `SoundPlayer.TryOpen`, and `SoundPlayer.TryPlay`.
 - **Visual Basic**:
   - Pass `Sub() count.Value += 1` directly to `Button` and `OnClick` handlers without `Callback.From`.

@@ -1,23 +1,17 @@
-# Rich text clipboard
+# Rich text and clipboard
 
 ```gsharp
 import Goo
 
 using let formatting = TextPresentationLayer(controller.Document)
-using let clipboard = RichTextClipboard(window, controller, formatting)
-let editor = TextEditor{Controller: controller, Layers: []TextPresentationLayer{formatting}}
-clipboard.Completed += result -> ShowStatus(result.Status)
+let editor = TextEditor{
+    Controller: controller,
+    Layers: []TextPresentationLayer{formatting},
+    RichTextLayer: formatting,
+}
 ```
 
-Rich text clipboard support is included in `Goo` (`import Goo`).
-Create and dispose the binding on the window thread. Keep pumping Goo during clipboard requests.
-
-```gsharp
-clipboard.ReadOnly = true
-let result = await clipboard.CopyAsync()
-```
-
-Set `ReadOnly` on both the editor and the binding. Copy remains available.
+Rich text editing and codec support are included in `Goo` (`import Goo`). Assign `TextEditor.RichTextLayer` so built-in Copy, Cut, and Paste read and write formatted spans using `RichTextCodec` and `Window.Clipboard`.
 
 ## Supported content
 
@@ -31,32 +25,10 @@ Set `ReadOnly` on both the editor and the binding. Copy remains available.
 | RTF | Font and color tables, groups, code pages, Unicode fallback escapes |
 
 - RTF font size uses half-points. A Goo size must be a multiple of two-thirds of a pixel.
-- HTML can import other numeric weights. Copy reports `UnsupportedContent` if RTF cannot preserve them.
-- Source formatting comes only from the supplied layer. Spelling overlays, caret state and slot children are not copied.
-- Images, tables, paragraph layout and unsupported declarations return `UnsupportedContent` before an edit.
+- Source formatting comes only from the supplied `TextPresentationLayer`. Spelling overlays, caret state and slot children are not copied.
 - Parsing limits are 16 MiB encoded data, 1 Mi UTF-16 units, 4096 styles and 64 nested groups.
 - HTML and RTF round-trip their supported text and inline styles. Markup bytes are normalized.
 
-## Paste
+## Custom clipboard operations
 
-```gsharp
-let result = await clipboard.PasteAsync()
-```
-
-Offer plain-text paste as a separate user action:
-
-```gsharp
-let result = await clipboard.PastePlainTextAsync()
-```
-
-`PasteAsync` prefers HTML, then RTF. It uses plain text only when no rich representation is present.
-
-- A paste replaces the captured selection as one undo step.
-- Supplied Paste text and direct styled replacements do not read the clipboard.
-- Changed text, selection, formatting, composition or read-only state returns `Stale`.
-- Cut publishes Copy intent. It deletes only after publication succeeds and the captured state still matches.
-- A stale Cut leaves the text intact. The clipboard can already contain the copied selection.
-
-Plain-text paste is a separate user action. Start `clipboard.PastePlainTextAsync()`
-on the window's owner thread. Await it in a Goo callback to resume on the UI thread.
-See `RichTextClipboard` and `RichTextCodec` XML docs in `Goo` for result and publication contracts.
+Use `Window.Clipboard` (`ReadTextAsync`, `WriteTextAsync`, `ReadAsync`, `WriteAsync`, `GetFormatsAsync`) together with `RichTextCodec` when implementing custom export, import, or plain-text paste commands on the window UI thread. See `RichTextCodec` and `WindowClipboard` XML docs in `Goo` for encoding and decoding contracts.

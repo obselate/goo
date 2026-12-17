@@ -45,7 +45,7 @@ class Counter : Goo.Cell {
             Padding = 10
             BorderRadius = 10
             BackgroundColor = [Color]::Rgb(54, 100, 224)
-            OnClick = [Callback]::new($this.Increment)
+            OnClick = $this.Increment
         }
         $btn.Children.Add([Text]@{ Content = 'Add one'; Color = [Color]::White })
         $col.Children.Add($btn)
@@ -61,10 +61,10 @@ function Show-GooApp {
 
 | Idiom | PowerShell form |
 | --- | --- |
-| Closures | Retain `$self = $this` with `.GetNewClosure()` once in the constructor and wrap in `[Callback]::new(...)` or `[Callback[string]]::new(...)`. |
-| Pipeline output | Add children via `.Children.Add(...)` and suppress unused .NET return values with `$null =`. |
+| Closures | Retain `$self = $this` with `.GetNewClosure()` once in the constructor and assign directly to `[Action]` / `[Action[string]]` properties (`OnClick`, `OnChange`). Inside `Cell[TProps]`, invoke upward `Props` callbacks with `$this.Dispatch(...)`. |
+| Children and styles | Use variadic `[Row]::new($a, $b)` / `[Column]::new($a, $b)` or `.Children.Add(...)`, apply styles via `Style = $myStyle`, and suppress unused .NET return values with `$null =`. |
 | Arrays and reloads | Type array boundaries explicitly (`[string[]]`) so single items do not unwrap. Restart `pwsh` after class edits, and avoid locals matching property names case-insensitively. |
-| Runspaces | `Task.Run` workers have no PowerShell runspace. Run background cmdlets via `Start-ThreadJob`, check state in `Every(...)` without `Wait-Job`, and post results via `Cell.Post`. |
+| Runspaces | `Task.Run` workers have no PowerShell runspace. Run background cmdlets via `Start-ThreadJob`, check state in `Every([TimeSpan]::FromMilliseconds(50), ...)` without `Wait-Job`, and post results via `Cell.Post`. |
 | Distribution | PowerShell modules cannot be trimmed or AOT-compiled. Ship the RID module folder (`psd1`, `psm1`, `lib/`, and license notices). |
 
 [Checked sample](../samples/interop/PowerShell/) · [Docs](README.md)

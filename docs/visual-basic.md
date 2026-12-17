@@ -31,22 +31,19 @@ Public NotInheritable Class Counter
     End Sub
 
     Protected Overrides Function Build() As Blob
-        Return New Column With {
+        Return New Column(
+            New Text($"Count: {count}") With {.FontSize = 24, .Color = Color.White},
+            New Button(New Action(AddressOf Increment), New Text("Add one") With {.Color = Color.White}) With {
+                .Padding = 10,
+                .BorderRadius = 10,
+                .BackgroundColor = Color.Rgb(54, 100, 224)
+            }
+        ) With {
             .Width = Length.Percent(100),
             .Height = Length.Percent(100),
             .Padding = 24,
             .Gap = 12,
-            .BackgroundColor = Color.Rgb(24, 31, 43),
-            .Children = New List(Of Blob) From {
-                New Text With {.Content = $"Count: {count}", .FontSize = 24, .Color = Color.White},
-                New Button With {
-                    .Padding = 10,
-                    .BorderRadius = 10,
-                    .BackgroundColor = Color.Rgb(54, 100, 224),
-                    .OnClick = New Callback(New Action(AddressOf Increment)),
-                    .Children = New List(Of Blob) From {New Text With {.Content = "Add one", .Color = Color.White}}
-                }
-            }
+            .BackgroundColor = Color.Rgb(24, 31, 43)
         }
     End Function
 End Class
@@ -65,11 +62,12 @@ End Module
 
 | Idiom | Visual Basic form |
 | --- | --- |
-| Children | `New List(Of Blob) From {...}` (`AddRange` for sequences) or `parent.Add(child)`. |
-| Callbacks | `New Callback(New Action(AddressOf Increment))` and `New Callback(New Func(Of Task)(AddressOf RefreshAsync))`. Never use `Async Sub`. |
+| Children | Pass children positionally to variadic `New Column(a, b)`, `New Row(a, b)`, `New Container(a, b)`, `New Button(onClick, label)`, `New Portal(a, b)`, or assign `New List(Of Blob) From {...}`. |
+| Callbacks | Pass `New Action(AddressOf Increment)` and `New Func(Of Task)(AddressOf RefreshAsync)` directly to `OnClick` / `OnClickAsync`. Never use `Async Sub`. Inside `Cell(Of TProps)`, invoke parent `Props` callbacks with `Dispatch` / `DispatchAsync`. |
+| Styles | Apply reusable styles via `.Style = SampleTheme.ButtonStyle`. Derive styles via `New Style With {.BasedOn = baseStyle}`. |
 | Typed props | `NotInheritable Class` with `ReadOnly` constructor properties (implement `IEquatable(Of T)`) and `Cell.Mount(Of TProps, TCell)(props, "key")`. |
-| Events and `Try*` | `AddHandler` / `RemoveHandler` for CLR events, and a declared local variable for `ByRef` `Try*` outputs. |
+| Events and parsing | `AddHandler` / `RemoveHandler` for CLR events, and a declared local variable for `ByRef` `Color.TryParse` / `Length.TryParse` outputs. |
 | Case sensitivity | Avoid local or field names like `build` that collide with `Build`. Mark concrete Cells `NotInheritable`. |
-| Ref structs | VB cannot hold `Span(Of T)` locals. Use array or class overloads. |
+| Ref structs | VB cannot hold `Span(Of T)` locals. Use the variadic `ParamArray` or collection overloads. |
 
 [Checked sample](../samples/interop/VisualBasic/Program.vb) · [Docs](README.md)

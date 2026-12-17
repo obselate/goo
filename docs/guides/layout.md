@@ -30,7 +30,7 @@ Text{Content: "Flexible", Flex: 1, MinWidth: 0}
 - `Flex: n` sets grow n, shrink 1, and basis 0. It does not change the automatic minimum. Later flex declarations override each part.
 - Alignment enums (`AlignItems`, `AlignSelf`, `AlignContent`, `JustifyContent`) use `Start` and `End`.
 - `Inset` accepts `Edges` in top, right, bottom, left order (`Edges.Horizontal(v)`, `Edges.Vertical(v)`, `Edges.Only(...)`). A uniform length sets every edge. Later offsets override individual edges.
-- Built-in layout helpers include `Grid` (`Grid.AutoFill`, `Grid.AutoFit`, `GridTrack.Repeat`), `Dock` (`Dock.Place`), and `Overlay` (`Overlay.Center`), and custom layout traits use `LayoutKey[T].Set`/`Get`/`TryGet`/`Clear`.
+- Built-in layout helpers include `Grid` (`Grid.AutoFill`, `Grid.AutoFit`, `GridTrack.Repeat`), `Dock` (`Dock.Place`), and `Overlay` (`Overlay.Center`), and custom layout traits use `LayoutKey[T].Set`/`Has`/`Get`/`Clear`.
 
 ## Relative and intrinsic lengths
 
@@ -60,7 +60,7 @@ Container{Width: Length.FitContent(Length.Px(520))}
 `Padding` and `Margin` accept pixel numbers or `Edges`. Two arguments mean
 vertical and horizontal, not top and left. Three and four arguments follow CSS
 order. Use named edges to set only specific sides. Omitted sides keep their
-`BasedOn` values, or default to zero. There is no `nil` placeholder for omitted
+`Element.Style` values, or default to zero. There is no `nil` placeholder for omitted
 sides. Use a uniform base to explicitly clear the other sides.
 
 `PaddingStart`, `PaddingEnd`, `MarginStart`, and `MarginEnd` remain available for
@@ -69,8 +69,8 @@ direction-aware edges.
 ```gsharp
 Container{ Padding: 8, Margin: Edges(4, 12) }
 Container{ Padding: Edges(4, 12, 8), Margin: Edges(4, 8, 12, 16) }
-Container{ BasedOn: cardStyle, Padding: Edges{ Top: 10, Left: 6 } }
-Container{ BasedOn: cardStyle, Padding: Edges(0){ .Top: 10, .Left: 6 } }
+Container{ Style: cardStyle, Padding: Edges{ Top: 10, Left: 6 } }
+Container{ Style: cardStyle, Padding: Edges(0){ .Top: 10, .Left: 6 } }
 ```
 
 ## Border edges
@@ -159,6 +159,17 @@ See [motion](motion.md#layout-position-simulations) for position simulations.
 
 See [Style.Language](style.md#language) and
 `PlatformPreferences.TextScaleFactor`.
+
+## Coordinate systems and offsets
+
+| Value | Coordinate space |
+| --- | --- |
+| `ElementHandle.BorderBox` / `ContentBox` | Painted geometry in window logical coordinates (after scrolling, transforms, and device-pixel snapping). |
+| `ElementHandle.RawBorderBox` | Transformed layout border box in window logical coordinates before device-pixel snapping. |
+| `ElementHandle.ScrollOffset` / `ScrollRange` | Scroll position and legal scroll range inside the element's content box (origin at top-left of scrollable content). |
+| `LayoutContext.ArrangeChild(index, bounds)` | Child margin box relative to the custom-layout container's content-box origin `(0, 0)`. |
+| `PointerEvent.WindowPosition` vs `LocalPosition` | Logical window coordinates vs element border-box local coordinates (inverse-transformed for rotated/scaled elements). |
+| `Portal.AnchorRect` vs `CollisionBounds` | `AnchorRect` is in the anchor's local border-box coordinates; `CollisionBounds` is in window logical coordinates. |
 
 ## Scroll large content
 

@@ -2,9 +2,20 @@
 
 Start with the [tutorial setup](../README.md#tutorial-setup). Replace `Program.gs` with this program, then run `goo dev`.
 
-## Build rows near the viewport
+## Quick fixed or variable lists with `Virtual.List`
 
-Implement `VirtualSource` and `VirtualState` so Goo mounts only visible rows inside a bounded viewport. Omit `Content.Key` (or make it match `VirtualItem.Key`).
+For standard 1D lists, use `Virtual.List(count, itemExtent, renderItem)` (or the variable-height `Func[int32, float64]` overload):
+
+```gsharp
+let list = Virtual.List(items.Count, 32.0, i -> Text(items[i]))
+list.FlexGrow = 1
+list.MinHeight = 0
+list.ScrollbarY = Scrollbar.Always
+```
+
+## Build custom virtual policies
+
+Implement `VirtualSource` and `VirtualState` when you need custom 2D layouts, dynamic measurement, or custom anchoring. Omit `Content.Key` (or make it match `VirtualItem.Key`).
 
 ```gsharp
 package Tutorial

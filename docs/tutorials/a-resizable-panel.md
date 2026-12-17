@@ -16,7 +16,7 @@ data struct SplitProps {
     var MinWidth float64
     var First Blob
     var Second Blob
-    var OnChange Callback[float64]
+    var OnChange Action[float64]
 }
 
 class SplitPane : Cell[SplitProps] {
@@ -54,7 +54,9 @@ class SplitPane : Cell[SplitProps] {
                 },
                 OnPointerMove: e -> {
                     if dragging && e.PointerId == pointerId {
-                        Props.OnChange.Invoke(Math.Max(Props.MinWidth, startWidth + e.WindowPosition.X - startX))
+                        Dispatch(Props.OnChange, Math.Max(Props.MinWidth, startWidth + e.WindowPosition.X - startX))
+                    } else {
+                        SkipRebuild()
                     }
                 },
                 OnPointerUp: e -> {
@@ -66,7 +68,7 @@ class SplitPane : Cell[SplitProps] {
                 OnKeyDown: e -> {
                     if e.Key == Key.Left || e.Key == Key.Right {
                         let delta = e.Key == Key.Left ? -16.0 : 16.0
-                        Props.OnChange.Invoke(Math.Max(Props.MinWidth, current + delta))
+                        Dispatch(Props.OnChange, Math.Max(Props.MinWidth, current + delta))
                         return true
                     }
                     return false

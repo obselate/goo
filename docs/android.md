@@ -213,7 +213,7 @@ TextEntry{ Accessibility: Accessibility{ Name: "Name" } }
 - The bridge runs when an Android accessibility service is active.
 - Give custom controls a role, name, state and supported actions through `Accessibility`.
 - Text, password masks, selection and editing use the shared Goo action path.
-- `GooView` owns `Window.AccessibilityAdapter`. Leave the slot empty before construction.
+- `GooView` owns the window's accessibility bridge via `Goo.Embedding.AccessibilityHost`. Do not attach a separate adapter before construction.
 - Enable TalkBack in Android settings. No app permission or extra package is needed.
 - Reading focus does not take keyboard focus or open the keyboard.
 - Touch exploration uses Goo stacking, transforms and clipping.
@@ -255,7 +255,7 @@ let result = popup.Open(anchor.BorderBox, maximum: LayoutSize(240, 120))
 
 ## Transparent surfaces
 
-Set `Window.Transparent` before constructing GooView. It places a translucent
+Set `Window.Backdrop = WindowBackdrop.Transparent` before constructing GooView. It places a translucent
 SurfaceView above native views, which show through transparent pixels.
 
 Vulkan prefers premultiplied composite alpha. Android also allows inherited alpha
@@ -278,13 +278,9 @@ FreeType, or C++ runtime payload.
 
 ## Notifications
 
-Reference `Goo.Android` (`import Goo.Android`) and use `AndroidNotifications.Open(activity, options)`
-on the owner's UI thread. Supply `ChannelId`, `ChannelName` and a drawable
-`SmallIconResource`. The adapter supplies `POST_NOTIFICATIONS`.
+Configure notifications on the UI thread with `Application.ConfigureNotifications(NotificationOptions)` supplying `ChannelId`, `ChannelName`, and a drawable `SmallIconResource`, then call `Application.RequestNotificationPermissionAsync()`, `Application.ShowNotificationAsync(Notification)`, and `Application.RemoveNotificationAsync(id)`. `Goo.Android` supplies `POST_NOTIFICATIONS`.
 
-- Request permission from an explicit user action. `ShowAsync` never requests it.
+- Request permission from an explicit user action. `ShowNotificationAsync` never requests it.
 - Android controls channel importance and notification settings.
-- Default clicks target the concrete `GooActivity` and use its shared activation event.
-- Activity destruction closes the service and ends pending permission work.
-- Accepted notifications and their `PendingIntent` routes survive service disposal.
-- See [notification outcomes](https://github.com/obselate/goo/blob/main/docs/desktop-integration.md#notifications).
+- Default clicks target the concrete `GooActivity` and use `Application.Activated`.
+- See [notifications](https://github.com/obselate/goo/blob/main/docs/desktop-integration.md#notifications).

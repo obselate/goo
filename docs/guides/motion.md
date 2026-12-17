@@ -45,7 +45,7 @@ Use core `Goo` (`Application.Run(AnimatedPanel(), "Motion")`).
 | Value binding | `Animate(initial)` creates an owned `Anim[T]`. Binding it in `Animated: AnimatedStyle{ ... }` updates paint and transforms on the GPU with zero `Build` or layout work. Reading `anim.Value` inside `Build` subscribes and rebuilds only the reading `Cell`. |
 | Channels | `AnimatedStyle` supports 28 channels: `Opacity`, `BackdropBlur`, `Translate`, `Rotate`, `Scale`, `ScaleX`, `ScaleY`, `BackgroundColor`, `Color`, `BorderColor`, `BorderTopColor`, `BorderRightColor`, `BorderBottomColor`, `BorderLeftColor`, `BorderRadius`, `OutlineColor`, `OutlineWidth`, `OutlineOffset`, `TextStrokeColor`, `TextStrokeWidth`, `Fill`, `Stroke`, `StrokeStart`, `StrokeEnd`, `DashOffset`. Inline text spans cannot bind `AnimatedStyle`. |
 | Transforms | `Translate` takes `Anim[Point]` in pixels. `Scale` takes a uniform factor (`ScaleX` and `ScaleY` take axis factors). `Rotate` takes degrees. Other `Transform` components stay declared. |
-| Precedence | An `AnimatedStyle` binding wins over the declared style value and `TransitionMs`. Ticks do not run `Build` or layout. Inherited text colors reach descendants without their own declaration. |
+| Precedence | An `AnimatedStyle` binding wins over the declared style value and `TransitionDuration`. Ticks do not run `Build` or layout. Inherited text colors reach descendants without their own declaration. |
 | Rebinding | Keeping the same `Anim` preserves its binding. Removing a binding or disposing the `Anim` restores the latest declaration under normal transition rules. Pause and completion keep the value bound. Check `anim.IsRunning` and seek with `anim.Seek(duration)`. |
 | Lifetime | `Anim` and target belong to the same window. Removing the target releases the binding, not the `Anim`. `Set` and `Snap` request a frame while bound. |
 | Reduced motion | Uses normal `Anim` settlement. Custom simulations use the same bindings. |
@@ -55,7 +55,7 @@ Use core `Goo` (`Application.Run(AnimatedPanel(), "Motion")`).
 
 ## Layout bounds simulations
 
-`LayoutTransition(durationMs, easing)` (or `LayoutTransition(TimeSpan, easing)`) interpolates application changes to computed x, y, width and height.
+`LayoutTransition(TimeSpan, easing)` interpolates application changes to computed x, y, width and height.
 Set `SimulationFactory` to supply a `Simulation` for each changed axis.
 The factory receives the starting offset, target offset and incoming velocity.
 An application retarget keeps the displayed bounds and passes sampled velocity to the replacement.

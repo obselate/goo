@@ -59,9 +59,8 @@ Folders are not assembly boundaries. Classify shared values and contracts separa
 
 ## Errors and delivery
 
-- Return expected operation and environment failures as domain-owned typed results with stable status or code and bounded detail.
-- Reuse `WindowOperationResult` and `FileDialogStatus`/`FileDialogResult` where they fit. Do not add a universal result type.
-- Return failures and progress through existing contracts, callbacks or events. Core does not print, prompt or interpret CLI flags.
+- Return expected operation and environment outcomes through direct nullable values (`T?`), `bool`, empty collections, or `IDisposable` scopes. Do not add wrapper `*Result` or `*Status` types unless a live stateful object genuinely needs a status property (for example `TrayIcon.Status`).
+- Return failures and progress through existing contracts, delegates or events. Core does not print, prompt or interpret CLI flags.
 - Window and host composition route failures. Consumer apps and tools own presentation.
 - Keep documented argument, disposed-object and owner-thread misuse exceptions. Do not replace them with `false` or `nil`.
 - Use plain `Exception` only for internal invariant bugs. Catch specific exception types.

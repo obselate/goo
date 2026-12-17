@@ -53,21 +53,21 @@ await startGooApp(dotnet);
 EOF
 }
 
-# 1. C# + Goo.Widgets 0.24.0
+# 1. C# (pure Goo + Goo.Wasm)
 mkdir -p "$work/cs"
-write_web_assets "$work/cs" "Goo Wasm C# Widgets"
+write_web_assets "$work/cs" "Goo Wasm C#"
 cat > "$work/cs/CsWasm.csproj" <<EOF
 <Project Sdk="Microsoft.NET.Sdk.WebAssembly">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>14</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Goo.Wasm" Version="$version" />
-    <PackageReference Include="Goo.Widgets" Version="0.24.0" />
     <EmbeddedResource Include="$font_path" LogicalName="App.Font.ttf" />
   </ItemGroup>
 </Project>
@@ -76,7 +76,6 @@ cat > "$work/cs/Program.cs" <<'EOF'
 using System.Reflection;
 using Goo;
 using Goo.Wasm;
-using Goo.Widgets;
 
 using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("App.Font.ttf")!;
 var fontBytes = new byte[stream.Length];
@@ -88,41 +87,34 @@ if (OperatingSystem.IsBrowser())
     BrowserWindowHost.Configure();
 }
 
-Application.Run(new Window { Title = "Goo Wasm C# Widgets", Size = new LayoutSize(640, 400), Root = new App() });
+Application.Run(new Window { Title = "Goo Wasm C#", Size = new LayoutSize(640, 400), Root = new App() });
 
 sealed class App : Cell
 {
     private int count;
 
-    protected override Blob Build() => new Column
+    protected override Blob Build() => new Column(
+        new Text($"C# Count: {count}") { FontSize = 24, Color = Color.White },
+        new Button(() => count++, new Text("Increment C#") { Color = Color.White })
+        {
+            Width = 200,
+            Height = 48,
+            Padding = 12,
+            BorderRadius = 10,
+            BackgroundColor = count % 2 == 0 ? Color.Rgb(54, 100, 224) : Color.Rgb(45, 185, 125)
+        },
+        new Text(count == 0 ? "Waiting for click" : $"Clicked {count} time(s)")
+        {
+            FontSize = 15,
+            Color = Color.Rgb(203, 213, 225)
+        }
+    )
     {
         Width = Length.Percent(100),
         Height = Length.Percent(100),
         Padding = 24,
         Gap = 14,
-        BackgroundColor = Color.Rgb(24, 31, 43),
-        Children =
-        [
-            new Row
-            {
-                Gap = 12,
-                Children =
-                [
-                    new Text { Content = $"C# Widgets Count: {count}", FontSize = 24, Color = Color.White },
-                    new Badge(count, count % 2 == 0 ? Tone.Info : Tone.Success)
-                ]
-            },
-            new ActionButton(
-                "Increment C#",
-                (Action)(() => count++),
-                count % 2 == 0 ? ButtonVariant.Primary : ButtonVariant.Default),
-            new Card("Goo.Widgets in WebAssembly", new Text
-            {
-                Content = count == 0 ? "Waiting for click" : $"Clicked {count} time(s)",
-                FontSize = 15,
-                Color = Color.Rgb(203, 213, 225)
-            })
-        ]
+        BackgroundColor = Color.Rgb(24, 31, 43)
     };
 }
 EOF
@@ -155,27 +147,23 @@ type Counter() =
     let mutable count = 0
 
     override _.Build() : Blob =
-        let col =
-            Column(
-                Width = Length.Percent 100.0,
-                Height = Length.Percent 100.0,
-                Padding = Edges(Length.Px 24.0),
-                Gap = Length.Px 14.0,
-                BackgroundColor = Color.Rgb(24, 31, 43)
-            )
-        col.Add(Text(Content = $"F# Count: {count}", FontSize = Length.Px 24.0, Color = Color.White))
-        let btn =
+        Column(
+            Text($"F# Count: {count}", FontSize = Length.Px 24.0, Color = Color.White),
             Button(
+                Action(fun () -> count <- count + 1),
+                Text("Increment F#", Color = Color.White),
                 Width = Length.Px 200.0,
                 Height = Length.Px 48.0,
-                Padding = Edges(Length.Px 12.0),
+                Padding = Edges(12.0),
                 BorderRadius = Length.Px 10.0,
-                BackgroundColor = (if count % 2 = 0 then Color.Rgb(54, 100, 224) else Color.Rgb(45, 185, 125)),
-                OnClick = Action(fun () -> count <- count + 1)
-            )
-        btn.Add(Text(Content = "Increment F#", Color = Color.White))
-        col.Add(btn)
-        col
+                BackgroundColor = (if count % 2 = 0 then Color.Rgb(54, 100, 224) else Color.Rgb(45, 185, 125))
+            ),
+            Width = Length.Percent 100.0,
+            Height = Length.Percent 100.0,
+            Padding = Edges(24.0),
+            Gap = Length.Px 14.0,
+            BackgroundColor = Color.Rgb(24, 31, 43)
+        )
 
 [<EntryPoint>]
 let main _ =
@@ -284,24 +272,21 @@ Public NotInheritable Class Counter
 
     Protected Overrides Function Build() As Blob
         Dim bg = If(count Mod 2 = 0, Color.Rgb(54, 100, 224), Color.Rgb(45, 185, 125))
-        Return New Column With {
+        Return New Column(
+            New Text($"VB Count: {count}") With {.FontSize = 24, .Color = Color.White},
+            New Button(New Action(AddressOf Increment), New Text("Increment VB") With {.Color = Color.White}) With {
+                .Width = 200,
+                .Height = 48,
+                .Padding = 12,
+                .BorderRadius = 10,
+                .BackgroundColor = bg
+            }
+        ) With {
             .Width = Length.Percent(100),
             .Height = Length.Percent(100),
             .Padding = 24,
             .Gap = 14,
-            .BackgroundColor = Color.Rgb(24, 31, 43),
-            .Children = New List(Of Blob) From {
-                New Text With {.Content = $"VB Count: {count}", .FontSize = 24, .Color = Color.White},
-                New Button With {
-                    .Width = 200,
-                    .Height = 48,
-                    .Padding = 12,
-                    .BorderRadius = 10,
-                    .BackgroundColor = bg,
-                    .OnClick = New Action(AddressOf Increment),
-                    .Children = New List(Of Blob) From {New Text With {.Content = "Increment VB", .Color = Color.White}}
-                }
-            }
+            .BackgroundColor = Color.Rgb(24, 31, 43)
         }
     End Function
 End Class
@@ -325,7 +310,7 @@ Module Program
 End Module
 EOF
 
-for entry in "cs:CsWasm.csproj:90:84" "fs:FsWasm.fsproj:110:92" "gs:GsWasm.gsproj:110:92" "vb:VbWasm.vbproj:110:92"; do
+for entry in "cs:CsWasm.csproj:110:92" "fs:FsWasm.fsproj:110:92" "gs:GsWasm.gsproj:110:92" "vb:VbWasm.vbproj:110:92"; do
   IFS=':' read -r lang proj cx cy <<< "$entry"
   echo "=== Publishing & verifying $lang ($proj) ==="
   dotnet publish "$work/$lang/$proj" -c Release \
@@ -337,4 +322,4 @@ for entry in "cs:CsWasm.csproj:90:84" "fs:FsWasm.fsproj:110:92" "gs:GsWasm.gspro
     "$work/$lang/pub/wwwroot" "$work/$lang/run" "$work/$lang/out" "$cx" "$cy"
 done
 
-echo "ALL 4 LANGUAGES (C# + Goo.Widgets, F#, G#, VB) PASSED LIVE WEBGPU VERIFICATION!"
+echo "ALL 4 LANGUAGES (C#, F#, G#, VB) PASSED LIVE WEBGPU VERIFICATION!"

@@ -40,12 +40,13 @@ Create the starter with the [template command](../README.md#use). All tutorials 
 | [Goo.Themes](https://github.com/obselate/goo-themes) | Cascading themes and bundled fonts. |
 | [Goo.Animations](https://github.com/obselate/goo-animations) | Animation composition. |
 
-Add libraries with `dotnet add package PACKAGE`.
+Add libraries with `dotnet add package PACKAGE`. `<PackageReference>` version pins in these guides match the latest published NuGet release and advance automatically when a new release publishes.
 
 ## Find a task or contract
 
 | Task | Guide |
 | --- | --- |
+| Migrate from 0.33.x to 0.34.0 | [Migration guide](migration-0.34.md) |
 | Migrate from 0.32.13 to 0.33.0 | [Migration guide](migration-0.33.md) |
 | Migrate custom shaders to Shader | [Shader migration guide](migration-shaders.md) |
 | Choose a .NET language | [C#](csharp.md), [F#](fsharp.md), [G#](gsharp.md), [Visual Basic](visual-basic.md), [PowerShell](powershell.md) |

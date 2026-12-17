@@ -6,9 +6,8 @@ import System.IO
 
 using let file = File.OpenRead("notification.wav")
 let cue = SoundSource.LoadWav(file)
-let opened = SoundPlayer.TryOpen()
-let audio = opened.Player
-let queued = audio?.TryPlay(cue, 0.5F)
+using let audio = SoundPlayer.TryOpen()
+let playback = audio?.TryPlay(cue, 0.5F)
 ```
 
 Add `Goo.Audio` alongside `Goo` with the same package version. Types use namespace `Goo.Audio`.
@@ -41,26 +40,24 @@ See the `Goo.Audio` XML documentation (and [docs overview](README.md)) for statu
 ## System UI sounds
 
 ```gsharp
-let status = SystemSounds.TryPlay(SystemSound.Alert)
+let played = SystemSounds.TryPlay(SystemSound.Alert)
 ```
 
 - Windows uses system sound aliases. macOS supports alerts through `NSBeep`.
 - Linux uses the optional system `libcanberra.so.0` and the installed sound theme.
-- Android, macOS clicks and missing platform APIs return `Unsupported`.
-- `Queued` means the platform accepted the request. Sound settings can keep it silent.
-- A native API failure returns `NativeFailure`. No PCM device or `SoundPlayer` is needed.
+- Android, macOS clicks, missing platform APIs, and native failures return `false`.
+- `true` means the platform accepted the request. Sound settings can keep it silent. No PCM device or `SoundPlayer` is needed.
 
 ## Output selection
 
 ```gsharp
 using let outputs = SoundPlayer.EnumerateOutputDevices()
-if outputs.Status == SoundDeviceStatus.Enumerated && outputs.Devices.Count > 0 {
-    using let player = SoundPlayer.TryOpen(outputs.Devices[0]).Player
+if outputs.Devices.Count > 0 {
+    using let player = SoundPlayer.TryOpen(outputs.Devices[0])
 }
 ```
 
-- Desktop enumeration uses SDL. Android returns `Unsupported` and an empty list.
+- Desktop enumeration uses SDL. Android returns an empty `Devices` list.
 - Open a choice before disposing the list. Existing players remain usable after list disposal.
 - Names are display labels, not persistent identifiers. Do not retain entries from a disposed list.
-- Enumeration returns `Enumerated`, `Unsupported`, `SubsystemUnavailable` or `NativeFailure`.
-- A device unplugged before open returns `DeviceUnavailable`. The default open still follows platform routing.
+- If a device is unplugged before open, `SoundPlayer.TryOpen` returns `nil`. The default open still follows platform routing.

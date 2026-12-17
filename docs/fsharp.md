@@ -22,25 +22,21 @@ type Counter() =
     let mutable count = 0
 
     override _.Build() : Blob =
-        let col =
-            Column(
-                Width = Length.Percent 100.0,
-                Height = Length.Percent 100.0,
-                Padding = Edges(Length.Px 24.0),
-                Gap = Length.Px 12.0,
-                BackgroundColor = Color.Rgb(24, 31, 43)
-            )
-        col.Add(Text(Content = $"Count: {count}", FontSize = Length.Px 24.0, Color = Color.White))
-        let btn =
+        Column(
+            Text($"Count: {count}", FontSize = Length.Px 24.0, Color = Color.White),
             Button(
-                Padding = Edges(Length.Px 10.0),
+                Action(fun () -> count <- count + 1),
+                Text("Add one", Color = Color.White),
+                Padding = Edges(10.0),
                 BorderRadius = Length.Px 10.0,
-                BackgroundColor = Color.Rgb(54, 100, 224),
-                OnClick = Callback(Action(fun () -> count <- count + 1))
-            )
-        btn.Add(Text(Content = "Add one", Color = Color.White))
-        col.Add(btn)
-        col
+                BackgroundColor = Color.Rgb(54, 100, 224)
+            ),
+            Width = Length.Percent 100.0,
+            Height = Length.Percent 100.0,
+            Padding = Edges(24.0),
+            Gap = Length.Px 12.0,
+            BackgroundColor = Color.Rgb(24, 31, 43)
+        )
 
 [<EntryPoint>]
 let main _ =
@@ -49,31 +45,36 @@ let main _ =
     0
 ```
 
-## Typed props and mounting
+## Typed props, `View`, and `Cell.Dispatch`
 
 ```fsharp
 [<Struct>]
-type AccountProps = { Name: string }
+type AccountProps = { Name: string; OnEdit: Action<int> }
 
 type AccountCell() =
     inherit Cell<AccountProps>()
     let mutable edits = 0
 
     override this.Build() : Blob =
-        let btn = Button(OnClick = Callback(Action(fun () -> edits <- edits + 1)))
-        btn.Add(Text(Content = $"{this.Props.Name}: {edits}"))
-        btn
+        Button(
+            Action(fun () ->
+                edits <- edits + 1
+                this.Dispatch(this.Props.OnEdit, edits)),
+            Text($"{this.Props.Name}: {edits}")
+        )
 
 // In a parent Build():
-Cell.Mount<AccountProps, AccountCell>({ Name = "Ada" }, "account")
+Cell.Mount<AccountProps, AccountCell>({ Name = "Ada"; OnEdit = Action<int>(fun n -> total <- n) }, "account")
 ```
 
 | Idiom | F# form |
 | --- | --- |
-| Children | Call `parent.Add(child)` to avoid `Blob array` allocations and `:> Blob` casts. |
+| Children | Pass children directly to variadic `Column(...)`, `Row(...)`, `Container(...)`, `Portal(...)`, and `Button(...)` without `:> Blob` casts, or call `parent.Add(child)`. |
+| Stateless views | Subclass `View` and override `Build()`. |
 | Object expressions | Mount `{ new Cell() with override _.Build() = ... }` via `Cell.Mount<Cell>(Func<Cell>(create), "key")`. |
-| Callbacks | `Callback(Action(fun () -> ...))` and `Callback(Func<Task>(fun () -> task { ... }))`. |
-| Units | Call `Length.Px`, `Length.Percent`, `Edges(Length.Px 16.0)`, and `Color.Rgb` explicitly. |
-| Tuples and events | `Try*` methods return `(bool * 'T)`. Subscribe to `Action<_>` events with `window.add_FocusChanged` / `window.remove_FocusChanged`. |
+| Callbacks | Pass `Action(fun () -> ...)` and `Func<Task>(fun () -> task { ... })` directly. Inside `Cell<'TProps>`, invoke parent `Props` callbacks with `this.Dispatch(...)` / `this.DispatchAsync(...)`. |
+| Units and edges | Call `Length.Px`, `Length.Percent`, `Edges(12.0, 16.0)`, `Edges.Horizontal(10.0)`, and `Color.Rgb`. |
+| Styles | Apply reusable styles via `Style = myStyle` on elements. Derive styles via `Style(BasedOn = baseStyle)`. |
+| Tuples and events | `Color.TryParse`, `Length.TryParse`, and `VectorPath.TryParse` return `(bool * 'T)`. Subscribe to `Action<_>` events with `window.add_FocusChanged` / `window.remove_FocusChanged`. |
 
-[FunGoo](https://github.com/AngelMunoz/FunGoo) (community F# DSL) · [Docs](README.md)
+[Checked sample](../samples/interop/FSharp/Program.fs) · [FunGoo](https://github.com/AngelMunoz/FunGoo) (community F# DSL) · [Docs](README.md)
