@@ -137,15 +137,15 @@ jobs:
           echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
       - name: Build Goo, tools, apps, and Goo.Tests
         run: |
+          dotnet build Goo/Goo.gsproj -c Release -p:TreatWarningsAsErrors=true
           dotnet build tests/Goo.Tests/Goo.Tests.gsproj -c Release -p:TreatWarningsAsErrors=true \
             -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so"
-          dotnet build Goo.Wasm/Goo.Wasm.gsproj -c Release -p:TreatWarningsAsErrors=true &
-          dotnet build tools/Goo.ShaderTool/Goo.ShaderTool.gsproj -c Release -p:TreatWarningsAsErrors=true &
-          dotnet build tools/Goo.DevTools.Cli/Goo.DevTools.Cli.gsproj -c Release -p:TreatWarningsAsErrors=true &
-          dotnet build tools/Goo.PluginMcp/Goo.PluginMcp.gsproj -c Release -p:TreatWarningsAsErrors=true &
-          dotnet build apps/Goo.DevTools/Goo.DevTools.gsproj -c Release -p:TreatWarningsAsErrors=true &
-          dotnet build tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -p:TreatWarningsAsErrors=true &
-          wait
+          dotnet build Goo.Wasm/Goo.Wasm.gsproj -c Release -p:TreatWarningsAsErrors=true
+          dotnet build tools/Goo.ShaderTool/Goo.ShaderTool.gsproj -c Release -p:TreatWarningsAsErrors=true
+          dotnet build tools/Goo.DevTools.Cli/Goo.DevTools.Cli.gsproj -c Release -p:TreatWarningsAsErrors=true
+          dotnet build tools/Goo.PluginMcp/Goo.PluginMcp.gsproj -c Release -p:TreatWarningsAsErrors=true
+          dotnet build apps/Goo.DevTools/Goo.DevTools.gsproj -c Release -p:TreatWarningsAsErrors=true
+          dotnet build tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -p:TreatWarningsAsErrors=true
       - name: Run Goo.Tests (API + Behavior + Software Goldens + Lavapipe GPU Parity) and ILVerify
         run: |
           mkdir -p artifacts/reports

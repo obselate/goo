@@ -1,4 +1,5 @@
 *.gs linguist-language=C#
 *.glsl text eol=lf
 *.spv binary
+*.txt text eol=lf
 docs/perf/evidence/** -text -whitespace

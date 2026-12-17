@@ -147,7 +147,7 @@ harfbuzz_options=(
   -Ddoc_tests=false -Dutilities=disabled -Dbenchmark=disabled -Dgpu_demo=disabled -Dwith_libstdcxx=false
 )
 
-meson setup "$work/harfbuzz-build" "$work/harfbuzz-15.0.0" "${cross_args[@]}" "${common_options[@]}" "${harfbuzz_options[@]}"
+meson setup "$work/harfbuzz-build" "$work/harfbuzz-15.0.0" ${cross_args[@]+"${cross_args[@]}"} "${common_options[@]}" "${harfbuzz_options[@]}"
 python3 "$repo_root/tools/Goo.TextNative/validate-build-options.py" "$work/harfbuzz-build"
 ninja -C "$work/harfbuzz-build" -j"$(sysctl -n hw.logicalcpu)"
 
