@@ -102,7 +102,7 @@ sizing the SurfaceView. Framebuffer and input coordinates share that content rec
 In a native activity, construct `new GooView(context, window)` on the Android
 main thread. Add it to the native layout and call `Pause()`, `Resume()`, and
 `Dispose()` from the matching activity callbacks. Size it inside safe and keyboard
-insets. Do not call `Application.Run(window)` or `Window.Pump()` or attach the Window to another view.
+insets. Do not call `Application.Run(window)` or attach the Window to another view.
 
 Surface replacement keeps the Window and mounted Cells. Activity destruction
 closes the Window. Store process-recreation data in app state.
@@ -144,25 +144,20 @@ frame-rate policy. The event reports demand changes, not each frame.
 ## Documents and URI streams
 
 ```csharp
-var picked = await Documents.ShowPickerAsync(Goo.FileDialogKind.OpenFile);
-if (picked.Status != Goo.FileDialogStatus.Success) return;
-var opened = await Documents.OpenReadAsync(picked.Uris[0]);
-if (opened.Status != DocumentStatus.Success) return;
-await using var stream = opened.Stream!;
+var picked = await window.ShowFileDialogAsync(Goo.FileDialogKind.OpenFile);
+if (picked.Count == 0) return;
+await using var stream = await picked[0].OpenReadAsync();
 ```
 
-Use `GooActivity.Documents` on the Activity's main thread to launch a picker.
-Documents stay as `content://` URIs, not filesystem paths.
+Call `window.ShowFileDialogAsync` on the UI thread to launch the Android Storage Access Framework picker. Returned `PickedFile` items keep `content://` URIs in `PickedFile.Uri` rather than filesystem paths.
 
 | Operation | Contract |
 | --- | --- |
-| Open | MIME filters and optional multiple selection. The default requests Read access. |
-| Save | Creates one new document. Supply one concrete MIME type and Write access. It is not an overwrite dialog. |
-| Folder | Returns one tree URI. Open a child document URI to read its bytes. |
-| Streams | `OpenReadAsync` and `OpenWriteAsync` open off the UI thread. The caller owns each successful stream. Writes replace and truncate contents. Later I/O uses normal .NET stream semantics. |
-| Grants | `GrantedAccess` and `CanPersist` report returned flags. Call `PersistAccess` or `ReleaseAccess` on the main thread. Store URI values in app state. Persistence is never automatic. |
-| Lifetime | Pause and surface loss keep the picker open. Cancellation or Activity destruction completes it with Cancelled. A replacement Activity does not restore an old task. |
-| Failures | Stream and grant results distinguish Unsupported, Denied, NotFound, Cancelled and Failed. A failed stream result has no stream. |
+| Open | MIME filters and optional `Multiple` selection through `FileDialogOptions`. Returns an empty list when cancelled or unavailable. |
+| Save | Creates one new document using `SuggestedName` and a concrete MIME filter. It is not an overwrite dialog. |
+| Folder | Returns one tree URI in `PickedFile.Uri`. |
+| Streams | `PickedFile.OpenReadAsync` and `OpenWriteAsync` open off the UI thread and return a non-null `Stream`. The caller owns each stream. Writes replace and truncate contents, and I/O or permission failures propagate as .NET exceptions. |
+| Lifetime | Pause and surface loss keep the picker open. Cancellation or Activity destruction cancels the dialog task. A replacement Activity does not restore an old task. |
 
 ## Input and keyboard policy
 
@@ -240,7 +235,7 @@ Before release, record the Android and TalkBack versions and check:
 
 ```gsharp
 using let popup = PopupWindow(window, TooltipCell{}, PopupKind.Tooltip)
-let result = popup.Open(anchor.BorderBox, maximum: LayoutSize(240, 120))
+let opened = popup.Open(anchor.BorderBox, maximum: LayoutSize(240, 120))
 ```
 
 - Uses Android `PopupWindow` with a separate GooView and Vulkan surface.
@@ -250,7 +245,7 @@ let result = popup.Open(anchor.BorderBox, maximum: LayoutSize(240, 120))
 - A measured root percentage uses the smaller of `maximum` and the visible display area as its basis. The popup takes the resolved size, so 50% uses half that basis and 100% fills it.
 - The native window may extend beyond its owner view. Android clips it to the app's display bounds.
 - Pause, surface loss, view detach and owner disposal dismiss the popup chain.
-- A missing live owner view returns `Unsupported`. Native window failure returns `Failed`.
+- `Open` returns `false` when the owner view is unavailable or native popup creation fails.
 - Portal and widgets Menu keep their in-window behavior.
 
 ## Transparent surfaces

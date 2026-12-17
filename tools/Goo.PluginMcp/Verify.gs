@@ -49,15 +49,11 @@ shared class Verify {
         if source != nil {
             environment["GOO_SOURCE_ROOT"] = source
         }
-        return await McpClient.CreateAsync(
-            StdioClientTransport(
-                StdioClientTransportOptions(){
-                    Command = "dotnet",
-                    Arguments = List[string](){Assembly.GetEntryAssembly()!!.Location, "mcp", "--plugin-root", root},
-                    EnvironmentVariables = environment
-                }
-            )
-        )
+        let transportOptions = Activator.CreateInstance[StdioClientTransportOptions]()
+        transportOptions.Command = "dotnet"
+        transportOptions.Arguments = List[string](){Assembly.GetEntryAssembly()!!.Location, "mcp", "--plugin-root", root}
+        transportOptions.EnvironmentVariables = environment
+        return await McpClient.CreateAsync(StdioClientTransport(transportOptions))
     }
 
     async func Run(root string) {
@@ -112,7 +108,7 @@ shared class Verify {
         Check(S(provenance, "kind") == "bundle", bundled)
         Check(B(bundled["preflight"]!!["configuration"]!!, "configured"), bundled)
         Check(S(provenance, "bundleHash").Length == 64 && provenance["files"] == nil, "Bundle identity differs")
-        let docs = bundled["documents"]!!.AsArray().Select(x -> x.GetValue[string]()).ToHashSet(StringComparer.Ordinal)
+        let docs = bundled["documents"]!!.AsArray().Select(x -> x!!.GetValue[string]()).ToHashSet(StringComparer.Ordinal)
         Check(
             docs.Contains("docs/guides/cell.md") && docs.Contains("docs/migration-0.33.md") && docs.Contains(
                 "docs/tutorials/drawing-a-gauge.md"
@@ -224,7 +220,7 @@ shared class Verify {
         let imageGuide = Path.Combine(checkout, "docs/images.md")
         File.WriteAllText(imageGuide, "# Images\n\nImageHeaderCheck\n")
         let imageContext = await Read(client, "context", repository)
-        Check(imageContext["documents"]!!.AsArray().Any(x -> x.GetValue[string]() == "docs/images.md"), imageContext)
+        Check(imageContext["documents"]!!.AsArray().Any(x -> x!!.GetValue[string]() == "docs/images.md"), imageContext)
         Check(
             S(
                 await Read(client, "sectionRead", JsonObject(){["repository"] = checkout, ["path"] = "docs/images.md"}),

@@ -164,7 +164,7 @@ class DataTransfer {
             return peer
         }
 
-        func StartFixture(command[]string, prefix string, environment Dictionary[string, string]? = nil) LoggedProcess {
+        func StartFixture(command[]string, prefix string, environment Dictionary[string, string?]? = nil) LoggedProcess {
             let child = LoggedProcess(command, prefix + ".stdout", prefix + ".stderr", environment)
             try {
                 let deadline = Stopwatch.StartNew()

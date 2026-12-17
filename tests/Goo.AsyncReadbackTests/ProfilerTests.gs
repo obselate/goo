@@ -159,8 +159,8 @@ internal class ProfilerTests {
 
         internal func Run() {
             let startup = FrameRecorder.Start(Guid.Empty, FrameRecorder.DefaultBufferBytes)
-            using let cache = ImageSourceCache()
-            cache.LoadAsync(Path.Combine(AppContext.BaseDirectory, "local-rgba.png")).GetAwaiter().GetResult().Dispose()
+            using let cache = SharedImageFileCache(67108864, 128)
+            cache.Load(Path.Combine(AppContext.BaseDirectory, "local-rgba.png"), ImageDecodeOptions{}, CancellationToken.None).Dispose()
             let root = ProfilerTestCell{}
             let window = Window{Title: "Goo profiler pipe test", Size: LayoutSize(64, 64),  VSync: false, Root: root}.Open()
             WindowReadbackTestFixture.ForceRender(window, 0.0, 2.0, true)
@@ -356,7 +356,7 @@ internal class ProfilerTests {
             }
         }
 
-        private func RecordThroughPipe(window Window, root ProfilerTestCell, sourceCache ImageSourceCache, name string, startup FrameRecorder?,
+        private func RecordThroughPipe(window Window, root ProfilerTestCell, sourceCache SharedImageFileCache, name string, startup FrameRecorder?,
             readOnly ManualResetEventSlim, allowPump ManualResetEventSlim, traceRead AutoResetEvent, pacing ManualResetEventSlim) FrameRecorder {
             let boundary = Stopwatch.GetTimestamp()
             using let client = ProfilerTestClient(name)
@@ -380,8 +380,7 @@ internal class ProfilerTests {
             let rebuildBoundary = Stopwatch.GetTimestamp() - origin
             Application.Post(
                 () -> {
-                    let cache = sourceCache
-                    root.Source = cache.LoadAsync(Path.Combine(AppContext.BaseDirectory, "local-rgba.png")).GetAwaiter().GetResult()
+                    root.Source = sourceCache.Load(Path.Combine(AppContext.BaseDirectory, "local-rgba.png"), ImageDecodeOptions{}, CancellationToken.None)
                     root.Effect = Shader("Shaders/control_effect.frag.slang"){ .BackdropOutset: 2.0 }
                     root.Frame++
                     root.RequestRebuild()

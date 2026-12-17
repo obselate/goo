@@ -120,7 +120,7 @@ partial class GooServer {
                 "This runtime does not support session-scoped target handles and resolved semantic queries. Update Goo."
             )
         }
-        var nodes = payload["added"]?.AsArray().Select(x -> x.AsObject()).ToArray() ?? []JsonObject{}
+        var nodes = payload["added"]?.AsArray().Select(x -> x!!.AsObject()).ToArray() ?? []JsonObject{}
         let subtree = S(a, "subtree")
         if subtree != "" {
             let root = nodes.FirstOrDefault(

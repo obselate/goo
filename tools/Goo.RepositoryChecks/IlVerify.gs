@@ -110,16 +110,17 @@ internal shared partial class Checks {
                 allTargets
             }
             for target in selectedTargets {
-                for library in target.Value.AsObject() {
+                for library in target.Value!!.AsObject() {
                     let metadata = assets["libraries"]!![library.Key]!!
                     if metadata["type"]!!.GetValue[string]() != "package" {
                         continue
                     }
+                    let libraryValue = library.Value
                     for section in[]string{"runtime", "runtimeTargets", "compile"} {
-                        if library.Value[section] == nil {
+                        if libraryValue[section] == nil {
                             continue
                         }
-                        for asset in library.Value[section]!!.AsObject() {
+                        for asset in libraryValue[section]!!.AsObject() {
                             if !asset.Key.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) {
                                 continue
                             }
@@ -162,8 +163,8 @@ internal shared partial class Checks {
                     )
                 )!!
                 let pack = resolved["Items"]!!["ResolvedTargetingPack"]!!.AsArray().Single(
-                    p -> p["Identity"]!!.GetValue[string]() == "Microsoft.Android"
-                )
+                    p -> p!!["Identity"]!!.GetValue[string]() == "Microsoft.Android"
+                )!!
                 let directory = Path.Combine(pack["Path"]!!.GetValue[string](), "ref/" + baseTfm)
                 for file in Directory.GetFiles(directory, "*.dll") {
                     references.TryAdd(Path.GetFileNameWithoutExtension(file), file)

@@ -146,7 +146,7 @@ public sealed class MacClipboardTests {
         @DllImport("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
         private func CFDataGetBytePtr(data nint) nint;
 
-        private func InvokeRaw(name string, arguments ...object) object -> typeof(Window).Assembly
+        private func InvokeRaw(name string, arguments ...object?) object -> typeof(Window).Assembly
             .GetType("Goo.ClipboardTransfer", true)!!
             .GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic)!!
             .Invoke(nil, arguments)!!

@@ -176,7 +176,7 @@ public sealed class WindowsClipboardTests {
         @DllImport("kernel32.dll")
         private func GlobalUnlock(memory nint) int32;
 
-        private func InvokeRaw(name string, arguments ...object) object -> typeof(Window).Assembly
+        private func InvokeRaw(name string, arguments ...object?) object -> typeof(Window).Assembly
             .GetType("Goo.ClipboardTransfer", true)!!
             .GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic)!!
             .Invoke(nil, arguments)!!

@@ -73,7 +73,7 @@ class Notifications {
             HostChecks.Require(File.Exists(program), "program does not exist: " + program)
             HostChecks.Require(!Directory.Exists(root) && !File.Exists(root), "output already exists: " + root)
             Directory.CreateDirectory(root)
-            let environment = Dictionary[string, string]()
+            let environment = Dictionary[string, string?]()
             for entry in[]string{"XDG_CACHE_HOME:cache", "XDG_CONFIG_HOME:config", "XDG_DATA_HOME:data"} {
                 let fields = entry.Split(':')
                 let path = Path.Combine(root, fields[1])

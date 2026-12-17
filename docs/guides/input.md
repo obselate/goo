@@ -206,7 +206,7 @@ Callbacks run only for the currently focused, enabled, visible client. Queued te
 
 ## Transfer data within a Goo window
 
-Attach an optional `DragSource` or `DropTarget` descriptor to an `Element`. Goo records a source candidate after an unclaimed primary press. It calls `DragSource.Create` once when the Euclidean distance from the press point reaches `window.Input.DragStartDistance` logical pixels. Touch contacts start at four logical pixels. Returning null rejects the drag and preserves normal click behavior. Returning `DragData` captures the initiating pointer and suppresses its click.
+Attach an optional `DragSource` or `DropTarget` descriptor to an `Element`. Goo records a source candidate after an unclaimed primary press. It calls `DragSource.Create` once when the Euclidean distance from the press point reaches `Application.DragStartDistance` logical pixels. Touch contacts start at four logical pixels. Returning null rejects the drag and preserves normal click behavior. Returning `DragData` captures the initiating pointer and suppresses its click.
 
 `DragData.AllowedEffects` must contain `Copy`, `Move`, or both. A target query accepts by returning exactly one allowed effect. Any other value is treated as `None`. Goo hit-tests independently of source capture, honors clipping and transforms, and walks from the deepest target to its ancestors. It queries again when pointer modifiers change, after input-affecting tree updates, and immediately before release. A target with no `Changed` callback can accept a no-op drop through `Query`.
 
@@ -280,7 +280,7 @@ as the tab stop and move focus explicitly for arrow-key navigation.
 
 ## Scroll nested and transformed content
 
-Wheel input preserves fractional deltas and platform scroll scaling. `window.Input.WheelScrollScale` adjusts that distance. When a scroller reaches an edge, unused wheel movement passes to its scrollable ancestors. A disabled child receives no wheel callback, but enabled ancestors can handle and scroll under the pointer. Scrolling does not cross portal or active focus-scope boundaries. `PreventDefault()` suppresses the default scroll operation.
+Wheel input preserves fractional deltas and platform scroll scaling. `Application.WheelScrollScale` adjusts that distance. When a scroller reaches an edge, unused wheel movement passes to its scrollable ancestors. A disabled child receives no wheel callback, but enabled ancestors can handle and scroll under the pointer. Scrolling does not cross portal or active focus-scope boundaries. `PreventDefault()` suppresses the default scroll operation.
 
 Primary touch begins a pan after eight logical window units when pointer callbacks, capture, text selection, or drag-and-drop have not claimed the interaction. Panning cancels the pending press and click, follows the pointer directly in each scroller's transformed local coordinates, and passes unused movement to ancestors. Recent movement can continue as bounded momentum after release. A new scroll action, input reset, or reduced-motion preference stops momentum. Reduced motion also makes ordinary scroll targets immediate on the next frame.
 
@@ -289,19 +289,15 @@ Primary touch begins a pan after eight logical window units when pointer callbac
 ## Participate in touch gesture arbitration
 
 ```gsharp
-let surface = Container{Gestures: []GestureRecognizer{panRecognizer}}
+let pan = PanGesture(OnPan)
+let surface = Container{Gestures: []GestureRecognizer{pan}}
 surface.Handle = ElementHandle()
 ```
 
-Keep each recognizer instance stable across rebuilds.
-Core creates one session for each owner and interaction.
+Keep each built-in `GestureRecognizer` instance (`PanGesture`, `TransformGesture`, `LongPressGesture`, `DoubleTapGesture`) stable across rebuilds. Core manages one session per owner and interaction.
 
 | Rule | Behavior |
 | --- | --- |
-| `Evaluate` | Read samples and update private state. Do not call app code or retain the input. |
-| `Notify` | Deliver the resolved Started, Changed, Completed or Canceled event. |
-| Deadline | Return an absolute input time, or positive infinity. Core wakes without continuous rendering. |
-| Contact release | The Up sample includes the released contact with `IsDown = false`. |
 | Winner | The deepest owner wins. Declaration order breaks a same-owner tie. |
 | Default action | A same-owner recognizer wins a tie with scrolling or drag/drop. Deeper defaults keep their region. |
 | Threshold | Scroll starts at eight logical units. Touch drag/drop starts at four. |

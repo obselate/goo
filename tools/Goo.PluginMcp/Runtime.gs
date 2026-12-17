@@ -79,7 +79,7 @@ partial class GooServer {
                 } catch (JsonException) { }
                 let raw = version["features"]
                 let features = if StringList(raw) {
-                    raw!!.AsArray().Select(x -> x.GetValue[string]()).ToArray()
+                    raw!!.AsArray().Select(x -> x!!.GetValue[string]()).ToArray()
                 } else {
                     []string{}
                 }
@@ -265,7 +265,7 @@ partial class GooServer {
         }
         let discovery = Has(capabilities, "runtime-overrides") && Has(capabilities, "runtime-overrides.describe")
         let properties = hello["runtimeOverrideProperties"]
-        if discovery && (!StringList(properties) || properties!!.AsArray().Any(x -> x.GetValue[string]() == "")) {
+        if discovery && (!StringList(properties) || properties!!.AsArray().Any(x -> x!!.GetValue[string]() == "")) {
             throw GooFailure(
                 Failure(
                     "invalid-handshake",

@@ -28,11 +28,11 @@ Reference `Goo`. Configure identity and acquire on the UI thread before opening 
 - Forwarding preserves argument boundaries, empty strings, Unicode and the sender's working directory. It does not change the receiver's current directory.
 - A forwarded Launch becomes Arguments with `IsInitial == false`.
 - Closing the last window and tray icons ends `Run`.
-- See `Application` and `ActivationArguments` XML docs for request limits and outcomes. Android uses [Activity activation](android.md#activation), not desktop single-instance acquisition.
+- See `Application` XML docs for single-instance request limits and outcomes. Android uses [Activity activation](android.md#activation), not desktop single-instance acquisition.
 
 ## File associations
 
-`ActivationArguments.Read` excludes the executable name. The installer owns the association commands:
+Pass command-line arguments without the executable name to `Application.AcquireSingleInstance`. The installer owns the association commands:
 
 | Arguments | Request |
 | --- | --- |

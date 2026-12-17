@@ -456,7 +456,7 @@ public class WindowStartupFixtures {
             Marshal.WriteIntPtr(paths, nint(0))
             typeof(NativeFileDialog).GetMethod("Receive", BindingFlags.Instance | BindingFlags.NonPublic)!!.Invoke(
                 dialog,
-                []object{paths, -1}
+                []object?{paths, -1}
             )
         } finally {
             Marshal.FreeHGlobal(paths)

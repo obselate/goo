@@ -69,9 +69,8 @@ func VerifyPendingImageReplacement(window Window, root ImageFileCell, metrics Wi
 }
 
 func RunImageFileTest() {
-  using let cache = ImageSourceCache()
   let imagePath = Path.Combine(AppContext.BaseDirectory, "local-rgba.png")
-  using let source = cache.LoadAsync(imagePath).GetAwaiter().GetResult()
+  using let source = ImageSource.FromFile(imagePath)
   let root = ImageFileCell(source)
   using let primaryIcon = ImageSource.FromFile(imagePath)
   let window = Window{ Title: "Goo local PNG gate", Size: LayoutSize(96, 96),  VSync: false,
@@ -83,7 +82,6 @@ func RunImageFileTest() {
     window.Open()
     ImageStagingSettle(window)
     source.Dispose()
-    cache.Dispose()
     ImageStagingSettle(window)
     let metrics = WindowReadbackTestFixture.Metrics(window)
     let frame = PrimitiveReadback(window, metrics)

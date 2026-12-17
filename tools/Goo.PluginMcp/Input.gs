@@ -136,7 +136,7 @@ partial class GooServer {
         if targets.Count > 1 && !B(a, "latest") {
             throw GooFailure(Failure("ambiguous-target", "More than one running Goo app matches. Use window, pipe, or latest=true.", "discovery"))
         }
-        let target = (if B(a, "latest") { targets.Last() } else { targets[0]!! }).AsObject()
+        let target = (if B(a, "latest") { targets.Last()!! } else { targets[0]!! }).AsObject()
         let timeoutSeconds = a["wait"]!!.GetValue[double]() + 15.0
         using let cancellation = CancellationTokenSource(TimeSpan.FromSeconds(Math.Max(1.0, timeoutSeconds)))
         let token = cancellation.Token

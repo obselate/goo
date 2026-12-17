@@ -213,7 +213,7 @@ class LoggedProcess : IDisposable {
     let stderr StreamWriter
     let readers[]Task
 
-    init(command[]string, output string, error string? = nil, environment Dictionary[string, string]? = nil) {
+    init(command[]string, output string, error string? = nil, environment Dictionary[string, string?]? = nil) {
         stdout = StreamWriter(output){AutoFlush = true}
         stderr = if error == nil {
             stdout

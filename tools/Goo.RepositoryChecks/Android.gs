@@ -72,7 +72,7 @@ internal shared partial class Checks {
                         .ToArray()
                     let required = policy["requiredNeeded"]!![name]!!
                         .AsArray()
-                        .Select(n -> n.GetValue[string]())
+                        .Select(n -> n!!.GetValue[string]())
                         .OrderBy(n -> n, StringComparer.Ordinal)
                         .ToArray()
                     Require(

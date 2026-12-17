@@ -1,24 +1,23 @@
 # Goo.Accessibility
 
-Optional AccessKit C 0.23.0 native runtimes for Goo's `NativeAccessibilityAdapter`.
-Add this package alongside Goo, then assign the adapter before opening a window:
+Optional AccessKit C 0.23.0 native runtimes for Goo desktop windows.
+Add this package alongside `Goo` and `Window.Open()` / `Application.Run(window)` attaches desktop screen-reader support automatically:
 
 ```gsharp
 import Goo
-import Goo.Embedding
 
 let window = Window{
     Title: "My app",
-    AccessibilityAdapter: NativeAccessibilityAdapter(),
     Root: MyApp{},
-}.Open()
+}
+Application.Run(window)
 ```
 
-See the [native accessibility guide](https://github.com/obselate/goo/blob/main/docs/guides/accessibility.md) for adapter lifetime and owner-thread rules.
+See the [native accessibility guide](https://github.com/obselate/goo/blob/main/docs/guides/accessibility.md) for semantics, custom hosts, and owner-thread rules.
 
-Payloads: Linux x64 (glibc 2.27 baseline), Windows x64/arm64, and macOS arm64.
-Linux is built from the pinned source with `.github/scripts/build-accesskit-linux-x64.sh`;
-other payloads come from the upstream checksum-pinned release. AccessKit is MIT OR Apache-2.0 licensed.
+Payloads: Linux x64 and arm64 (glibc 2.27 baseline), Windows x64 and arm64, and macOS arm64.
+Linux is built from the pinned source with `.github/scripts/build-accesskit-linux-x64.sh` and `.github/scripts/build-accesskit-linux-arm64.sh`.
+Other payloads come from the upstream checksum-pinned release. AccessKit is MIT OR Apache-2.0 licensed.
 
 Copyright 2023 The AccessKit Authors. All rights reserved.
 Derived portions: Copyright (c) 2021 Jacob Hoffman-Andrews.

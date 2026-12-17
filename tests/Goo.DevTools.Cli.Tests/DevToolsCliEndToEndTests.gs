@@ -58,18 +58,16 @@ class DevToolsCliEndToEndTests {
         let verifyWithoutRoot = await RunCliAsync(directory.Path, "mcp", "--verify")
         Assert.Equal(2, verifyWithoutRoot.ExitCode)
         Assert.Contains("--plugin-root", verifyWithoutRoot.StandardError)
-        await using let client = await McpClient.CreateAsync(
-            StdioClientTransport(
-                StdioClientTransportOptions(){
-                    Command = "dotnet",
-                    Arguments = List[string](){Path.Combine(AppContext.BaseDirectory, "Goo.DevTools.Cli.dll"), "mcp"},
-                    EnvironmentVariables = Dictionary[string, string?](){["GOO_DEVTOOLS_DIR"] = directory.Path}
-                }
-            )
-        )
+        let transportOptions = Activator.CreateInstance[StdioClientTransportOptions]()
+        transportOptions.Command = "dotnet"
+        transportOptions.Arguments = List[string](){Path.Combine(AppContext.BaseDirectory, "Goo.DevTools.Cli.dll"), "mcp"}
+        transportOptions.EnvironmentVariables = Dictionary[string, string?](){["GOO_DEVTOOLS_DIR"] = directory.Path}
+        await using let client = await McpClient.CreateAsync(StdioClientTransport(transportOptions))
         let tools = await client.ListToolsAsync(ListToolsRequestParams())
         Assert.Contains(tools.Tools, tool -> tool.Name == "goo_context")
-        let response = await client.CallToolAsync(CallToolRequestParams(){ Name = "goo_context" })
+        let callParams = Activator.CreateInstance[CallToolRequestParams]()
+        callParams.Name = "goo_context"
+        let response = await client.CallToolAsync(callParams)
         Assert.NotEqual(true, response.IsError)
         let payload = JsonNode.Parse(
             response.StructuredContent?.GetRawText() ?? TextContentBlock(response.Content[0]).Text
@@ -1172,7 +1170,7 @@ internal data class EndpointDescriptor(
     transport string,
     pipe string,
     createdUtc string,
-    windows[]DescriptorWindow?
+    windows[]DescriptorWindow
 ) { }
 
 internal data class CommandAckPayload(command string, ok bool) { }
@@ -1224,6 +1222,6 @@ internal data class HelloEnvelope(
     pid int32,
     windowId string,
     sessionId string,
-    capabilities[]string?,
-    runtimeOverrideProperties[]?string?
+    capabilities[]string,
+    runtimeOverrideProperties[]?string
 ) { }

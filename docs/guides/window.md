@@ -43,9 +43,8 @@ Application.Run(window)
 
 Call `Application.Configure` before startup. Use `Application.AcquireSingleInstance(arguments)` before `Run` when the app needs one primary instance. Keep its primary lease until shutdown.
 
-- One process event reaches the UI thread during `Pump`, an embedded frame or `Run`.
+- One process event reaches the UI thread during an embedded frame or `Application.Run`.
 - The app chooses the target window and validates notification data.
-- `Application.PostActivation` copies requests from any thread.
 - Arguments keep their boundaries, empty values and sender directory.
 - Documents remain URIs, including Android `content:` values.
 - A document URI does not grant access to its data.
@@ -58,16 +57,7 @@ Call `Application.Configure` before startup. Use `Application.AcquireSingleInsta
 - Native document batches stay separate from drag/drop into a window.
 - Declare [URL schemes and document types](https://github.com/obselate/goo/blob/main/docs/shipping.md#macos-app-and-dmg) in the app project.
 
-| Post status | Meaning |
-| --- | --- |
-| Accepted | The queue owns the request. |
-| NotInitialized | Call `Application.AcquireSingleInstance` or `Application.Run` first. |
-| Closed | All windows closed. |
-| QueueFull | 1024 requests are pending. |
-| TooLarge | More than 4096 arguments or documents, 64 KiB per UTF-8 string, or 1 MiB total text. |
-
-Null data and relative URIs are invalid arguments.
-Native requests outside these limits are dropped.
+Activation queues hold up to 1024 pending requests, with limits of 4096 arguments or documents, 64 KiB per UTF-8 string, and 1 MiB total text. Null data, relative URIs, and native requests outside these limits are rejected or dropped.
 
 ## Visibility, activation and stacking
 

@@ -1,7 +1,7 @@
 # G#
 
 ```xml
-<Project Sdk="Gsharp.NET.Sdk/0.6.23">
+<Project Sdk="Gsharp.NET.Sdk/0.6.85">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>

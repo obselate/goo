@@ -20,8 +20,11 @@ class McpHost {
                 return 0
             }
             let goo = GooServer(root)
+            let serverInfo = Activator.CreateInstance[Implementation]()
+            serverInfo.Name = "Goo"
+            serverInfo.Version = goo.Version
             let options = McpServerOptions(){
-                ServerInfo = Implementation(){Name = "Goo", Version = goo.Version},
+                ServerInfo = serverInfo,
                 ServerInstructions = "Author standalone Goo .NET desktop, Android, and WebAssembly apps. Use current checkout docs when available. Inspect running apps through Goo DevTools. This is not s&box Goo."
             }
             options
@@ -94,7 +97,7 @@ partial class GooServer {
                 } else {
                     JsonSerializer.SerializeToElement(result)
                 },
-                Content = List[ContentBlock](){TextContentBlock(){Text = result.ToJsonString()}}
+                Content = List[ContentBlock](){TextBlock(result.ToJsonString())}
             }
         } catch (error Exception) {
             return CallToolResult(){
@@ -104,9 +107,15 @@ partial class GooServer {
                 } else {
                     nil
                 },
-                Content = List[ContentBlock](){TextContentBlock(){Text = error.Message}}
+                Content = List[ContentBlock](){TextBlock(error.Message)}
             }
         }
+    }
+
+    func TextBlock(text string) TextContentBlock {
+        let block = Activator.CreateInstance[TextContentBlock]()
+        block.Text = text
+        return block
     }
 
     func Arguments(name string, arguments IDictionary[string, JsonElement]?) JsonObject {
@@ -189,10 +198,10 @@ partial class GooServer {
             }
         }
 
-        func S(node JsonNode, key string, fallback string = "") string -> node[key]?.GetValue[string]() ?? fallback
+        func S(node JsonNode?, key string, fallback string = "") string -> node?[key]?.GetValue[string]() ?? fallback
 
-        func I(node JsonNode, key string, fallback int64 = 0) int64 {
-            let value = node[key]
+        func I(node JsonNode?, key string, fallback int64 = 0) int64 {
+            let value = node?[key]
             if value == nil {
                 return fallback
             }
@@ -202,7 +211,7 @@ partial class GooServer {
             return int64(value.GetValue[int32]())
         }
 
-        func B(node JsonNode, key string) bool -> node[key] is JsonValue value && value.TryGetValue[bool](
+        func B(node JsonNode?, key string) bool -> node?[key] is JsonValue value && value.TryGetValue[bool](
             out var boolean
         ) &&
             boolean

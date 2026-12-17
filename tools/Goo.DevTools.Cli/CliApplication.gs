@@ -1638,7 +1638,7 @@ internal shared class HotReloadReporter {
         line.Contains("Hot reload succeeded", StringComparison.OrdinalIgnoreCase)
 }
 
-internal data class CliVersionPayload(version string, features[]string?) { }
+internal data class CliVersionPayload(version string, features[]string) { }
 
 internal data class CliDiscoveryTarget(
     pid int32,
@@ -1650,7 +1650,7 @@ internal data class CliDiscoveryTarget(
     pipe string
 ) { }
 
-internal data class CliDiscoveryListPayload(targets[]CliDiscoveryTarget?) { }
+internal data class CliDiscoveryListPayload(targets[]CliDiscoveryTarget) { }
 
 internal data class CliErrorDetail(
     code string,

@@ -150,10 +150,6 @@ public func (left AccessibilityValue) operator == (right AccessibilityValue) boo
 /// Reports whether two accessibility values differ.
 public func (left AccessibilityValue) operator != (right AccessibilityValue) bool -> !left.Equals(right)
 
-internal enum AccessibilityRelationSlot {
-  LabelledBy = 0; DescribedBy = 1; Controls = 2; Owns = 3; FlowTo = 4; ErrorMessage = 5
-}
-
 /// Defines stable mounted-element relationships for one semantic declaration.
 public class AccessibilityRelationships {
   shared {
