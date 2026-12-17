@@ -258,8 +258,10 @@ jobs:
       - name: Verify dual-arch osx-arm64 + osx-x64 publish and universal .app staging
         run: |
           dotnet publish tests/Goo.Tests/Goo.Tests.gsproj -c Release -r osx-arm64 --self-contained true \
+            -p:GooEffectiveRuntimeIdentifier=osx-arm64 \
             -p:GooMacOsArm64NativeRoot="$PWD/artifacts/native/osx-arm64" -o artifacts/publish-osx-arm64
           dotnet publish tests/Goo.Tests/Goo.Tests.gsproj -c Release -r osx-x64 --self-contained true \
+            -p:GooEffectiveRuntimeIdentifier=osx-x64 \
             -p:GooMacOsX64NativeRoot="$PWD/artifacts/native/osx-x64" -o artifacts/publish-osx-x64
           cp apps/Goo.Gallery/Info.plist artifacts/Goo.Tests.Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable Goo.Tests" artifacts/Goo.Tests.Info.plist
