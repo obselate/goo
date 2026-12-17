@@ -69,9 +69,14 @@
       <RuntimeIdentifier>win-arm64</RuntimeIdentifier>
       <TargetFileName>SDL3.dll</TargetFileName>
     </_DevToolsDesktopNative>
-    <_DevToolsDesktopNative Include="$(GooMacOsArm64NativeRoot)/libSDL3.dylib;$(GooMacOsArm64NativeRoot)/libMoltenVK.dylib;$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz.dylib;$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz-gpu.dylib"
+    <_DevToolsDesktopNative Include="$(GooMacOsArm64NativeRoot)/libSDL3.dylib;$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz.dylib;$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz-gpu.dylib"
                             Condition="'$(GooMacOsArm64NativeRoot)' != ''">
       <RuntimeIdentifier>osx-arm64</RuntimeIdentifier>
+      <TargetFileName>%(Filename)%(Extension)</TargetFileName>
+    </_DevToolsDesktopNative>
+    <_DevToolsDesktopNative Include="$(GooMacOsX64NativeRoot)/libSDL3.dylib;$(GooMacOsX64NativeRoot)/libgoo-harfbuzz.dylib;$(GooMacOsX64NativeRoot)/libgoo-harfbuzz-gpu.dylib"
+                            Condition="'$(GooMacOsX64NativeRoot)' != ''">
+      <RuntimeIdentifier>osx-x64</RuntimeIdentifier>
       <TargetFileName>%(Filename)%(Extension)</TargetFileName>
     </_DevToolsDesktopNative>
   </ItemGroup>
@@ -100,8 +105,10 @@
            Text="Packing Goo.DevTools requires -p:GooWindowsSdlPath=/absolute/path/to/win-x64/SDL3.dll." />
     <Error Condition="'$(GooWindowsArm64SdlPath)' == '' or !Exists('$(GooWindowsArm64SdlPath)')"
            Text="Packing Goo.DevTools requires -p:GooWindowsArm64SdlPath=/absolute/path/to/win-arm64/SDL3.dll." />
-    <Error Condition="'$(GooMacOsArm64NativeRoot)' == '' or !Exists('$(GooMacOsArm64NativeRoot)/libSDL3.dylib') or !Exists('$(GooMacOsArm64NativeRoot)/libMoltenVK.dylib') or !Exists('$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz.dylib') or !Exists('$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz-gpu.dylib')"
+    <Error Condition="'$(GooMacOsArm64NativeRoot)' == '' or !Exists('$(GooMacOsArm64NativeRoot)/libSDL3.dylib') or !Exists('$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz.dylib') or !Exists('$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz-gpu.dylib')"
            Text="Packing Goo.DevTools requires -p:GooMacOsArm64NativeRoot=/absolute/path/to/the pinned osx-arm64 native payloads." />
+    <Error Condition="'$(GooMacOsX64NativeRoot)' == '' or !Exists('$(GooMacOsX64NativeRoot)/libSDL3.dylib') or !Exists('$(GooMacOsX64NativeRoot)/libgoo-harfbuzz.dylib') or !Exists('$(GooMacOsX64NativeRoot)/libgoo-harfbuzz-gpu.dylib')"
+           Text="Packing Goo.DevTools requires -p:GooMacOsX64NativeRoot=/absolute/path/to/the pinned osx-x64 native payloads." />
   </Target>
   <Target Name="PackInspector" DependsOnTargets="PackTool" Condition="'$(TargetFramework)' != '' and '$(GooSkipInspectorBundle)' != 'true'">
     <ItemGroup>

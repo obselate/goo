@@ -9,7 +9,6 @@
 [IL]: Error [PathStackUnexpected]: [Goo.dll : Goo.VulkanExternalImage::CreateMetal(native int, bool)][offset][found address of '[Goo]Goo.VkImportMetalIOSurfaceInfoEXT'][expected address of '[Goo]Goo.VkImportMetalTextureInfoEXT'] Non-compatible types on stack depending on path.
 [IL]: Error [PathStackUnexpected]: [Goo.dll : Goo.VulkanMemoryAllocator::CreateBlock(uint64, [Goo]Goo.VulkanMemoryTypeSelection, [Goo]Goo.VulkanMemoryResourceClass, bool, [Goo]Goo.VkImage, [Goo]Goo.VkBuffer)][offset][found address of '[Goo]Goo.VkMemoryDedicatedAllocateInfo'][expected Native Int] Non-compatible types on stack depending on path.
 [IL]: Error [PathStackUnexpected]: [Goo.dll : Goo.VulkanQueueMailbox::RunSubmit([Goo]Goo.VkDeviceDispatch, [Goo]Goo.VkQueue, object)][offset][found address of '[Goo]Goo.VkCommandBufferSubmitInfo'][expected Native Int] Non-compatible types on stack depending on path.
-[IL]: Error [ReturnPtrToStack]: [Goo.dll : Goo.<Program>::SwPixelSpan([Goo]Goo.SoftwarePixelBuffer)][offset] Return type is ByRef, TypedReference, ArgHandle, or ArgIterator.
 [IL]: Error [ReturnPtrToStack]: [Goo.dll : Goo.DBusReader::ReadZ(int32)][offset] Return type is ByRef, TypedReference, ArgHandle, or ArgIterator.
 [IL]: Error [ReturnPtrToStack]: [Goo.dll : Goo.DBusReader::Span()][offset] Return type is ByRef, TypedReference, ArgHandle, or ArgIterator.
 [IL]: Error [ReturnPtrToStack]: [Goo.dll : Goo.DBusReader::Take(int32)][offset] Return type is ByRef, TypedReference, ArgHandle, or ArgIterator.
@@ -17,9 +16,6 @@
 [IL]: Error [ReturnPtrToStack]: [Goo.dll : Goo.NativeImage::get_Pixels()][offset] Return type is ByRef, TypedReference, ArgHandle, or ArgIterator.
 [IL]: Error [ReturnPtrToStack]: [Goo.dll : Goo.SceneSubBuf`1::Slice(int32, int32)][offset] Return type is ByRef, TypedReference, ArgHandle, or ArgIterator.
 [IL]: Error [ReturnPtrToStack]: [Goo.dll : Goo.SceneSubBuf`1::Span1(int32)][offset] Return type is ByRef, TypedReference, ArgHandle, or ArgIterator.
-[IL]: Error [ReturnPtrToStack]: [Goo.dll : Goo.SwBand::LayerSpan([S.P.CoreLib]System.Span`1<uint32>)][offset] Return type is ByRef, TypedReference, ArgHandle, or ArgIterator.
-[IL]: Error [ReturnPtrToStack]: [Goo.dll : Goo.SwBlur::CaptureSpan()][offset] Return type is ByRef, TypedReference, ArgHandle, or ArgIterator.
-[IL]: Error [ReturnPtrToStack]: [Goo.dll : Goo.SwBlur::HorizontalSpan()][offset] Return type is ByRef, TypedReference, ArgHandle, or ArgIterator.
 [IL]: Error [StackByRef]: [Goo.Wasm.dll : Goo.Wasm.WebGpuWindowTarget::AppendCommand(uint32, uint32, uint32, uint32)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.Wasm.dll : Goo.Wasm.WebGpuWindowTarget::AppendEffectMeta(int32, int32, int32, int32)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.Wasm.dll : Goo.Wasm.WebGpuWindowTarget::AppendEffectParams([Goo]Goo.ShaderEffectRecord)][offset][found Native Int] Expected ByRef on the stack.
@@ -41,6 +37,10 @@
 [IL]: Error [StackByRef]: [Goo.dll : Goo.<Program>::vkCreateInstance(native int, [Goo]Goo.VulkanSurfaceHost, [Goo]Goo.VulkanDiagnostics, [Goo]Goo.VulkanObjectAccounting, [Goo]Goo.VulkanSwapchainMaintenanceVariant&, bool&, [Goo]Goo.VulkanDiagnosticsValidation&, string[]&)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.<Program>::writeAscii(string, int8*)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.ClipboardTransfer::SupplyData(native int, native int, native int)][offset][found Native Int] Expected ByRef on the stack.
+[IL]: Error [StackByRef]: [Goo.dll : Goo.MetalDeviceContext::CreateSolidTexture(uint8, uint8, uint8, uint8)][offset][found Native Int] Expected ByRef on the stack.
+[IL]: Error [StackByRef]: [Goo.dll : Goo.MetalSceneRenderer::AppendEffectParams([Goo]Goo.ShaderEffectRecord)][offset][found Native Int] Expected ByRef on the stack.
+[IL]: Error [StackByRef]: [Goo.dll : Goo.MetalSceneRenderer::AppendPassConstants([Goo]Goo.BatchedPrimitivePassConstants)][offset][found Native Int] Expected ByRef on the stack.
+[IL]: Error [StackByRef]: [Goo.dll : Goo.MetalSceneRenderer::ResolveTextParamIndex(float32, float32, uint32, float32, float32)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.SdlHost::Dispatch([Goo]Goo.SDLEvent)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.SdlRuntime::WatchLiveWindowEvent(native int, native int)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.SdlTitlebarHooks::BindMac([Goo]Goo.SdlTitlebarBinding)][offset][found Native Int] Expected ByRef on the stack.
@@ -95,6 +95,8 @@
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.Embedding.GpuSurfaceSession::ReadDeviceIdentity()][offset][found address of '[Goo]Goo.VkPhysicalDeviceIDProperties'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.Embedding.GpuSurfaceSession::RecordOwnership([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkDeviceDispatch, [Goo]Goo.Embedding.GpuSurfaceFrameLease, uint32, bool)][offset][found address of '[Goo]Goo.VkImageMemoryBarrier2'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.ExternalNativeHandle::PollReady([S.P.CoreLib]System.Runtime.InteropServices.SafeHandle)][offset][found address of '[Goo]Goo.ExternalPollFd'][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.MetalSceneRenderer::EncodeCommandStream(native int, native int, [Goo]Goo.MetalFrameSlot, [Goo]Goo.Color, int32, int32)][offset][found address of '[Goo]Goo.BackdropBlurPushConstants'][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.MetalSceneRenderer::EncodeCommandStream(native int, native int, [Goo]Goo.MetalFrameSlot, [Goo]Goo.Color, int32, int32)][offset][found address of '[Goo]Goo.MetalBackdropMipPushConstants'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.NativeImage::Decode([S.P.CoreLib]System.ReadOnlySpan`1<uint8>)][offset][found Native Int][expected address of Byte] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.RasterImageDecoder::scanPng([S.P.CoreLib]System.ReadOnlySpan`1<uint8>, [Goo]Goo.RasterDecodeBounds, bool, bool, [S.P.CoreLib]System.Threading.CancellationToken)][offset][found Native Int][expected address of Byte] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.SdlHost+<closure_<lambda1>_ordinal>::Invoke()][offset][found address of '[Goo]Goo.MacDragOffer'][expected Native Int] Unexpected type on the stack.
@@ -213,6 +215,13 @@
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.DragBind+<closure_<lambda1>_ordinal>::Invoke()][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.FontData::.ctor([S.P.CoreLib]System.ReadOnlySpan`1<uint8>)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.MessageBoxRequest::Show()][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.MetalDeviceContext::CreateSolidTexture(uint8, uint8, uint8, uint8)][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.MetalSceneRenderer::AppendEffectParams([Goo]Goo.ShaderEffectRecord)][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.MetalSceneRenderer::AppendPassConstants([Goo]Goo.BatchedPrimitivePassConstants)][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.MetalSceneRenderer::ResolveTextParamIndex(float32, float32, uint32, float32, float32)][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.MetalSceneRenderer::UploadSlotBuffers([Goo]Goo.MetalFrameSlot)][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.MetalTexturePool::ResolveImageTexture([Goo]Goo.ResourceId, [Goo]Goo.SoftwareImage, [Goo]Goo.VulkanTextScene, uint64)][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.MetalTexturePool::UploadTextAtlases([Goo]Goo.VulkanTextAtlasSet, [Goo]Goo.VulkanTextScene, uint64)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.NativeDropState::ReadBytes([S.P.CoreLib]Microsoft.Win32.SafeHandles.SafeFileHandle, int32, [S.P.CoreLib]System.Threading.CancellationToken)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.NativeFileDialog::DismissOwnedDialog(native int, native int)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.NativeImage::.ctor(uint8*, int32, int32)][offset] Unmanaged pointers are not a verifiable type.
@@ -317,6 +326,7 @@
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.ClipboardTransfer::WinMime(uint32)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.ClipboardTransfer::WinOffer([Goo]Goo.TransferData, [Goo]Goo.ClipboardIntent)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.ClipboardTransfer::WinReadStream(native int, int32)][offset] Instruction cannot be verified.
+[IL]: Error [Unverifiable]: [Goo.dll : Goo.MetalDeviceContext::CreateSolidTexture(uint8, uint8, uint8, uint8)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.NativeFileDialog::DismissOwnedDialog(native int, native int)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.TextEditorLayouts::SelectionRects([Goo]Goo.TextEditorVisualLine, int32, int32)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.TextGeometry::SelectionRectCount(int32, int32)][offset] Instruction cannot be verified.

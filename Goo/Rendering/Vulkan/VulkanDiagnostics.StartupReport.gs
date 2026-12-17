@@ -352,7 +352,6 @@ internal unsafe sealed class VulkanStartupReport {
       for m ProcessModule in proc.Modules {
         let p = m.FileName
         if p.Contains("vulkan", StringComparison.OrdinalIgnoreCase)
-          || p.Contains("MoltenVK", StringComparison.OrdinalIgnoreCase)
           || p.Contains("SDL", StringComparison.OrdinalIgnoreCase) { Payload(p) }
       }
     } catch (e Exception) { Line("Loaded native module inventory unavailable: ${e.Message}") }

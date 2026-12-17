@@ -182,12 +182,24 @@ internal func renderSoftwareOffscreen(root Cell, options OffscreenRenderOptions,
   finally { page.Close() }
 }
 
+internal interface IOffscreenBackend : IDisposable {
+  prop HasActiveWork bool { get; }
+  prop QueueWorkPending bool { get; }
+  prop RenderingDevice RenderingDeviceInfo { get; }
+  func RenderOffscreenAsync(root Cell, options OffscreenRenderOptions, cancellation CancellationToken,
+    ownerClosed CancellationToken, reusable WindowCapture?, renderWindow Window? = nil) Task[OffscreenRenderResult];
+  func PollQueueCompletion();
+  func WaitForActivity(timeoutMs int32);
+  func PrepareClose() bool;
+  func WaitForClose();
+}
+
 /// Holds a shared renderer alive without owning a native presentation surface.
 /// Create, render and dispose it on the creating thread.
 /// Both window-created sessions and standalone headless sessions complete RenderAsync automatically.
 /// Software sessions complete synchronously.
 public class OffscreenRenderSession : IDisposable {
-  private let renderer VulkanOffscreenRenderer?
+  private let renderer IOffscreenBackend?
   private let closed CancellationToken
   private let threadId int32
   private let syncCtx SynchronizationContext?
@@ -222,8 +234,10 @@ public class OffscreenRenderSession : IDisposable {
       let pref = RendererSelection.Resolve()
       if RendererSelection.Software { return CreateSoftware(CancellationToken.None) }
       try {
+        let backend IOffscreenBackend = if OperatingSystem.IsMacOS() { MetalOffscreenRenderer() }
+          else { VulkanOffscreenRenderer() }
         return OffscreenRenderSessionResult(OffscreenRenderStatus.Success,
-          OffscreenRenderSession(VulkanOffscreenRenderer(), CancellationToken.None))
+          OffscreenRenderSession(backend, CancellationToken.None))
       } catch (e Exception) when (pref == RendererPreference.Automatic
         && !VulkanDrivers.ExplicitlyConfigured && !VulkanSharedRuntime.HasPublishedRuntime
         && (e is GraphicsUnavailableException || e is InvalidOperationException
@@ -246,7 +260,7 @@ public class OffscreenRenderSession : IDisposable {
       (await task.ConfigureAwait(false)).Capture
   }
 
-  internal init(renderer VulkanOffscreenRenderer?, closed CancellationToken) {
+  internal init(renderer IOffscreenBackend?, closed CancellationToken) {
     this.renderer = renderer
     this.closed = closed
     threadId = Environment.CurrentManagedThreadId
@@ -266,12 +280,14 @@ public class OffscreenRenderSession : IDisposable {
     reusable WindowCapture? = nil) Task[WindowCapture?] ->
     UnwrapCapture(RenderResultAsync(root, options, cancellation, reusable))
 
-  private func pollQueue(active VulkanOffscreenRenderer) {
-    VulkanDeviceRecoveryCoordinator.ServiceQueueCompletions(active)
+  private func pollQueue(active IOffscreenBackend) {
+    if let vk = active as VulkanOffscreenRenderer? {
+      VulkanDeviceRecoveryCoordinator.ServiceQueueCompletions(vk)
+    }
     active.PollQueueCompletion()
   }
 
-  private func startRender(active VulkanOffscreenRenderer, root Cell, opt OffscreenRenderOptions,
+  private func startRender(active IOffscreenBackend, root Cell, opt OffscreenRenderOptions,
     ct CancellationToken, reuse WindowCapture?) Task[OffscreenRenderResult] ->
     active.RenderOffscreenAsync(root, opt, ct, closed, reuse, RenderWindow)
 
@@ -370,7 +386,7 @@ public class OffscreenRenderSession : IDisposable {
     else { t.TrySetResult(task.GetAwaiter().GetResult()) }
   }
 
-  private func startNextLocked(active VulkanOffscreenRenderer) {
+  private func startNextLocked(active IOffscreenBackend) {
     guard let q = queue else { return }
     while !active.HasActiveWork && q.Count > 0 {
       let next = q.Dequeue()

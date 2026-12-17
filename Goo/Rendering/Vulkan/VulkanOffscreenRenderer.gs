@@ -8,7 +8,7 @@ internal sealed class VulkanOperationBudgetException : Exception {
   internal init() : base("The offscreen operation memory limit was exceeded") { }
 }
 
-internal unsafe sealed class VulkanOffscreenRenderer : IVulkanRecoveryParticipant, IDisposable {
+internal unsafe sealed class VulkanOffscreenRenderer : IOffscreenBackend, IVulkanRecoveryParticipant, IDisposable {
   private let host VulkanSurfaceHost
   private let wakeCallback Action?
   private let poolResources bool
@@ -60,10 +60,10 @@ internal unsafe sealed class VulkanOffscreenRenderer : IVulkanRecoveryParticipan
     if registeredForRecovery { VulkanDeviceRecoveryCoordinator.Register(this) }
   }
 
-  internal prop HasActiveWork bool { get -> pageCompletion != nil || queuedPage != nil }
-  internal prop QueueWorkPending bool { get -> HasActiveWork }
+  public prop HasActiveWork bool { get -> pageCompletion != nil || queuedPage != nil }
+  public prop QueueWorkPending bool { get -> HasActiveWork }
   internal prop RuntimeLease VulkanSharedLease? { get -> runtime }
-  internal prop RenderingDevice RenderingDeviceInfo {
+  public prop RenderingDevice RenderingDeviceInfo {
     get -> disposed || runtime == nil || runtime!!.Runtime.DeviceLost || runtime!!.Runtime.Terminal
       ? default(RenderingDeviceInfo) : runtime!!.Runtime.Facts.ToRenderingDeviceInfo()
   }
@@ -87,10 +87,15 @@ internal unsafe sealed class VulkanOffscreenRenderer : IVulkanRecoveryParticipan
       ? OffscreenRenderStatus.DeviceLost : OffscreenRenderStatus.Success
   }
 
+  public func RenderOffscreenAsync(
+    root Cell, options OffscreenRenderOptions, cancellation CancellationToken,
+    ownerClosed CancellationToken, reusable WindowCapture?, renderWindow Window? = nil) Task[OffscreenRenderResult] ->
+    RenderOffscreenAsync(root, options, cancellation, ownerClosed, reusable, renderWindow, true, false, nil)
+
   internal func RenderOffscreenAsync(
     root Cell, options OffscreenRenderOptions, cancellation CancellationToken,
-    ownerClosed CancellationToken, reusable WindowCapture?, renderWindow Window? = nil,
-    canStartNow bool = true, windowBusy bool = false, beforeStart Action? = nil) Task[OffscreenRenderResult] {
+    ownerClosed CancellationToken, reusable WindowCapture?, renderWindow Window?,
+    canStartNow bool, windowBusy bool = false, beforeStart Action? = nil) Task[OffscreenRenderResult] {
     vkCheck(root.contextWindow == nil,
       "The Cell is attached to a window. Offscreen rendering requires an unattached Cell.")
     let ready = CheckReady(cancellation, ownerClosed, true, windowBusy)
@@ -119,16 +124,16 @@ internal unsafe sealed class VulkanOffscreenRenderer : IVulkanRecoveryParticipan
     if pageCompletion != nil { PollPage() }
   }
 
-  internal func PollQueueCompletion() -> Poll(true)
+  public func PollQueueCompletion() -> Poll(true)
 
-  internal func PrepareClose() bool {
+  public func PrepareClose() bool {
     CancelQueuedPage()
     if pageCompletion != nil { Interlocked.Exchange(ref pageCancelled, 1) }
     Poll(false)
     return pageCompletion == nil
   }
 
-  internal func WaitForActivity(timeoutMs int32) {
+  public func WaitForActivity(timeoutMs int32) {
     if let active = runtime {
       if let mailbox = pooledMailbox
         && (mailbox.CompletionWaitPending || active.Runtime.QueueWorker.NotifyWhenIdle(mailbox)) {
@@ -144,7 +149,7 @@ internal unsafe sealed class VulkanOffscreenRenderer : IVulkanRecoveryParticipan
     Thread.Sleep(Math.Min(timeoutMs, 1))
   }
 
-  internal func WaitForClose() { while !PrepareClose() { WaitForActivity(16) } }
+  public func WaitForClose() { while !PrepareClose() { WaitForActivity(16) } }
   internal func CancelQueuedPage() -> CompleteQueuedPage(OffscreenRenderStatus.Cancelled)
 
   private func CompleteQueuedPage(status OffscreenRenderStatus) {

@@ -650,6 +650,7 @@ public partial class Window {
     }
     let res = switch windowTarget {
       case target is VulkanWindowTarget: target.CreateOffscreenSession(Closed)
+      case target is MetalWindowTarget: target.CreateOffscreenSession(Closed)
       case _ is SoftwareWindowTarget: OffscreenRenderSession.CreateSoftware(Closed)
       case _: OffscreenRenderSessionResult{ Status: OffscreenRenderStatus.Unsupported, Error: "" }
     }
@@ -727,6 +728,9 @@ public partial class Window {
     if !IsOpen { return offscreenResult(OffscreenRenderStatus.NotReady) }
     if windowTarget is SoftwareWindowTarget {
       return Task.FromResult(renderSoftwareOffscreen(root, options, cancellation, Closed, reusable, out _))
+    }
+    if let mtl = windowTarget as MetalWindowTarget? {
+      return mtl.RenderOffscreenAsync(root, options, cancellation, Closed, reusable)
     }
     return vkTarget?.RenderOffscreenAsync(root, options, cancellation, Closed, reusable)
       ?? offscreenResult(OffscreenRenderStatus.Unsupported)

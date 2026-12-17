@@ -56,11 +56,12 @@ internal sealed class SoftwareWindowTarget : WindowRenderTarget {
         }
     }
 
-    internal prop RenderingDevice RenderingDeviceInfo {
+    public prop RenderingDevice RenderingDeviceInfo {
         get -> RenderingDeviceInfo{Kind: RenderingDeviceKind.Cpu, Name: "Goo software rasterizer"}
     }
 
     internal prop SupportsPerPixelAlpha bool { get -> presenter.SupportsPerPixelAlpha }
+    public prop IsTransparent bool { get -> SupportsPerPixelAlpha }
     public prop SupportsShaders bool { get -> false }
 
     internal prop ImageCache SoftwareImageScene { get -> images }

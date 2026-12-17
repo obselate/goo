@@ -46,11 +46,12 @@ internal shared class Checks {
     let Tfms[]string = Sp("net10.0 net11.0")
     let LinRids[]string = Sp("linux-x64 linux-arm64")
     let WinRids[]string = Sp("win-x64 win-arm64")
+    let MacRids[]string = Sp("osx-arm64 osx-x64")
     let LinuxSo[]string = Sp("libSDL3.so libgoo-harfbuzz.so libgoo-harfbuzz-gpu.so")
     let LinuxA[]string = Sp("libSDL3.a libgoo-harfbuzz.a libgoo-harfbuzz-gpu.a")
     let WinDll[]string = Sp("SDL3.dll goo-harfbuzz.dll goo-harfbuzz-gpu.dll")
     let MacDylib[]string =
-        Sp("libMoltenVK.dylib libSDL3.dylib libgoo-harfbuzz-gpu.dylib libgoo-harfbuzz.dylib")
+        Sp("libSDL3.dylib libgoo-harfbuzz-gpu.dylib libgoo-harfbuzz.dylib")
     let ElfMagic[]byte = []byte{127, 69, 76, 70}
     let Root string = Full(P(AppContext.BaseDirectory, "../../../../.."))
     let GenOrdRx Regex = Regex(`(?<=[.+])(<(?:[^<>]|<[^<>]*>)*_)\d+>`)
@@ -105,7 +106,7 @@ internal shared class Checks {
         if args.Length == 0 || args.Any(a -> a is "--help" or "-h") {
             Out("Usage: Goo.RepositoryChecks <command>\n" +
                 "  release --check|--write|--dry-run|--notes\n  onboarding\n" +
-                "  accessibility PACKAGE\n  android APK_OR_AAB\n  wasm PACKAGE\n" +
+                "  accessibility PACKAGE\n  android APK_OR_AAB\n  macos DIRECTORY osx-arm64|osx-x64\n  wasm PACKAGE\n" +
                 "  ilverify ASSEMBLY... [--assets PROJECT_ASSETS_JSON]\n" +
                 "  --manifests DIRECTORY --version VERSION\n  --package FILE --bundle DIRECTORY")
             return
@@ -123,6 +124,14 @@ internal shared class Checks {
             }
             case "accessibility" { Accessibility(rest) }
             case "android" { Android(rest) }
+            case "macos" {
+                Req(rest.Length == 2 && MacRids.Contains(rest[1]),
+                    "Expected macos DIRECTORY osx-arm64|osx-x64")
+                let dylibs = Dictionary[string, []byte](Cmp)
+                for f in Files(rest[0], "*.dylib") { dylibs[Name(f)] = RdB(f) }
+                ValidateMacos(dylibs, rest[1])
+                Out("macOS payloads OK (${rest[1]}): ${Csv(Sort(dylibs.Keys))}")
+            }
             case "wasm" {
                 Req(rest.Length == 1, "Expected wasm PACKAGE")
                 ValidateWasm(rest[0])
@@ -198,7 +207,8 @@ internal shared class Checks {
     func ValidateManifests(dir string, ver string) {
         let rids = [](string, []string){
             ("linux-x64", LinuxSo), ("linux-arm64", LinuxSo),
-            ("win-x64", WinDll), ("win-arm64", WinDll), ("osx-arm64", MacDylib)
+            ("win-x64", WinDll), ("win-arm64", WinDll),
+            ("osx-arm64", MacDylib), ("osx-x64", MacDylib)
         }
         for (pkg, pt) in [](string, string){("Goo.DevTools", "DotnetTool"), ("Goo.Templates", "Template")} {
             let path = P(dir, "$pkg.$ver.nupkg")
@@ -552,11 +562,11 @@ internal shared class Checks {
         return UTF8Encoding(false, true).GetString(b, st, end - st)
     }
 
-    func ParseMacho(b[]byte) MachoMeta {
+    func ParseMacho(b[]byte, expectedCpu uint32, archLabel string) MachoMeta {
         let chk = (ok bool, m string) -> Req(ok, "native payload $m")
         chk(b.Length >= 32, "has a truncated Mach-O header")
-        chk(U32(b, 0) == 0xFEEDFACFu && U32(b, 4) == 0x0100000Cu && U32(b, 12) == 6u,
-            "is not a thin arm64 Mach-O dylib")
+        chk(U32(b, 0) == 0xFEEDFACFu && U32(b, 4) == expectedCpu && U32(b, 12) == 6u,
+            "is not a thin $archLabel Mach-O dylib")
         let (cnt, cmdB) = (U32(b, 16), U32(b, 20))
         chk(cmdB <= uint32(b.Length - 32), "has a truncated Mach-O load-command table")
         let (end, res) = (32 + int32(cmdB), MachoMeta())
@@ -591,14 +601,20 @@ internal shared class Checks {
         return res
     }
 
-    func ValidateMacos(payloads Dictionary[string, []byte]) {
+    func ValidateMacos(payloads Dictionary[string, []byte], rid string) {
+        let expectedCpu = rid == "osx-x64" ? 0x01000007u : 0x0100000Cu
+        let archLabel = rid == "osx-x64" ? "x86_64" : "arm64"
+        Req(!payloads.Keys.Any(k -> k.Contains("MoltenVK", OrdI)),
+            "macOS $rid payload must not contain MoltenVK")
         let meta = Dictionary[string, MachoMeta](Cmp)
-        for kv in payloads { if kv.Key.EndsWith(".dylib") { meta.Add(kv.Key, ParseMacho(kv.Value)) } }
-        Req(HashSet[string](meta.Keys).SetEquals(MacDylib), "macOS native payload set is incomplete")
+        for kv in payloads {
+            if kv.Key.EndsWith(".dylib") { meta.Add(kv.Key, ParseMacho(kv.Value, expectedCpu, archLabel)) }
+        }
+        Req(HashSet[string](meta.Keys).SetEquals(MacDylib), "macOS $rid native payload set is incomplete")
         for n in MacDylib {
-            let (d, pk) = (meta[n], "packaged $n")
+            let (d, pk) = (meta[n], "packaged $rid/$n")
             Req(d.InstallName == "@rpath/$n", "$pk has an unexpected Mach-O install name")
-            Req(d.MinOs!!.CompareTo(0x000E0000u) <= 0, "$pk requires macOS above 14.0")
+            Req(d.MinOs!!.CompareTo(0x000D0000u) <= 0, "$pk requires macOS above 13.0")
             for dep in d.Deps {
                 Req(Sp("/System/Library/ /usr/lib/ @rpath/").Any(dep.StartsWith),
                     "$pk has an unexpected dependency: $dep")
@@ -618,27 +634,29 @@ internal shared class Checks {
         let exp = List[string](Sp("_rels/.rels Goo.nuspec README.md CHANGELOG.md LICENSE " +
             "THIRD-PARTY-NOTICES.md [Content_Types].xml"))
         exp.AddRange(Sp("Goo.targets Goo.Android.NativeAot.xml").Select(x -> Bt + x))
-        exp.AddRange(Sp("Shaders/Authoring/goo.slang Vulkan/Runtime/HarfBuzz-COPYING.txt " +
-            "Vulkan/Runtime/MoltenVK-LICENSE.txt").Select(x -> Cf + x))
+        exp.AddRange(Sp("Shaders/Authoring/goo.slang Vulkan/Runtime/HarfBuzz-COPYING.txt").Select(x -> Cf + x))
         exp.AddRange(Sp(".deps.json .dll .runtimeconfig.json").Select(x -> st + x))
         for tfm in Tfms { exp.AddRange([]string{"lib/$tfm/Goo.xml", "lib/$tfm/Goo.dll", "ref/$tfm/Goo.dll"}) }
         for rid in LinRids {
             exp.AddRange(LinuxA.Select(a -> "${Bt}native/$rid/$a"))
             exp.AddRange(LinuxSo.Select(s -> Rt(rid, s)))
         }
-        exp.AddRange(MacDylib.Select(d -> Rt("osx-arm64", d)))
+        for rid in MacRids { exp.AddRange(MacDylib.Select(d -> Rt(rid, d))) }
         for rid in WinRids { exp.AddRange(WinDll.Select(d -> Rt(rid, d))) }
         using let a = Zip(path)
         let names = HashSet[string](Names(a), Cmp)
         let miss = Sort(exp.Where(n -> !names.Contains(n))).ToArray()
         Req(miss.Length == 0, "package is missing required assets: ${Csv(miss)}")
+        Req(!names.Any(n -> n.Contains("MoltenVK", OrdI)), "package must not contain MoltenVK assets")
         NoLoose(names, "package")
         Req(!names.Any(n -> n.EndsWith("/text-native-build.json") || n.EndsWith(".provenance.json")),
             "package deploys native provenance")
         let mf = Json(Rel("Goo/Shaders/Vulkan/shader-manifest.json"))
         let res = Sp("Goo.Shaders.Internal.backdrop_blur Goo.Shaders.Internal.filtered_backdrop " +
             "Goo.Vulkan.Shaders.shaders.sha256")
-            .Concat(mf["shaders"]!!.AsArray().Select(s -> "Goo.Vulkan.Shaders." + S(s!!, "output"))).ToArray()
+            .Concat(mf["shaders"]!!.AsArray().Select(s -> "Goo.Vulkan.Shaders." + S(s!!, "output")))
+            .Concat(mf["shaders"]!!.AsArray().Select(s ->
+                "Goo.Metal.Shaders." + Path.ChangeExtension(S(s!!, "output"), ".metal"))).ToArray()
         for tfm in Tfms {
             let (goo, lbl) = (ReadEntry(a, "lib/$tfm/Goo.dll"), "packaged lib/$tfm/Goo.dll")
             for r in res { Req(goo.AsSpan().IndexOf(B8(r)) >= 0, "$lbl is missing embedded shader resources: $r") }
@@ -673,8 +691,7 @@ internal shared class Checks {
             ("THIRD-PARTY-NOTICES.md", "THIRD-PARTY-NOTICES.md"),
             ("${Bt}Goo.targets", "Goo/Goo.targets"),
             ("${Bt}Goo.Android.NativeAot.xml", "Goo/Goo.Android.NativeAot.xml"),
-            ("${Cf}Shaders/Authoring/goo.slang", "Goo/Shaders/Authoring/goo.slang"),
-            ("${Cf}Vulkan/Runtime/MoltenVK-LICENSE.txt", "Goo/Runtime/Vulkan/MoltenVK-LICENSE.txt")
+            ("${Cf}Shaders/Authoring/goo.slang", "Goo/Shaders/Authoring/goo.slang")
         } { Req(EqB(ReadEntry(a, pe), RdB(Rel(rp))), "package $pe differs from the release tree") }
         let nuspec = U8(ReadEntry(a, "Goo.nuspec"))
         for dep in Sp("Hexa.NET.SDL3 HexaGen.Runtime Tmds.DBus.Protocol System.Net.Mail") {
@@ -714,7 +731,9 @@ internal shared class Checks {
                 }
             }
         }
-        ValidateMacos(MacDylib.ToDictionary(n -> n, n -> ReadEntry(a, Rt("osx-arm64", n))))
+        for rid in MacRids {
+            ValidateMacos(MacDylib.ToDictionary(n -> n, n -> ReadEntry(a, Rt(rid, n))), rid)
+        }
         Req(!names.Any(n -> n.StartsWith("runtimes/android-", Ord)),
             "Goo.nupkg should not duplicate Goo.Android native payloads")
         Out("Package OK: ${FileInfo(path).Length} bytes")

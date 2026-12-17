@@ -46,7 +46,7 @@ ShaderEffectVertexOutput main(
         dot(primitive.transform0.xyz, homogeneous),
         dot(primitive.transform1.xyz, homogeneous));
     ShaderEffectVertexOutput output;
-#ifdef GOO_WEBGPU
+#if defined(GOO_WEBGPU) || defined(GOO_METAL)
     position.y = -position.y;
 #endif
     output.position = float4(position, 0.0, 1.0);

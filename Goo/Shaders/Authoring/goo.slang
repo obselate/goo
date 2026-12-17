@@ -13,7 +13,7 @@ struct GooPrimitiveRecord
 #endif
 [[vk::binding(0, 2)]] StructuredBuffer<uint> gooShaderDataBuffer;
 
-#ifdef GOO_WEBGPU
+#if defined(GOO_WEBGPU) || defined(GOO_METAL)
 [[vk::binding(1, 2)]] cbuffer GooShaderParameters
 #else
 [[vk::push_constant]] cbuffer GooShaderParameters

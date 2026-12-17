@@ -5,13 +5,6 @@
   <ItemGroup Condition="'$(GooPackageId)' != ''">
     <AssemblyMetadata Include="GooApplicationId" Value="$(GooPackageId)" />
   </ItemGroup>
-  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)..\contentFiles\any\any\Vulkan\Runtime\MoltenVK-LICENSE.txt') and ($([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('osx-')) or ('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('OSX'))))">
-    <Content Include="$(MSBuildThisFileDirectory)..\contentFiles\any\any\Vulkan\Runtime\MoltenVK-LICENSE.txt"
-             Link="Vulkan/Runtime/MoltenVK-LICENSE.txt"
-             TargetPath="Vulkan/Runtime/MoltenVK-LICENSE.txt"
-             CopyToOutputDirectory="PreserveNewest"
-             CopyToPublishDirectory="Always" />
-  </ItemGroup>
   <Target Name="_RegisterGooAssets" BeforeTargets="AssignTargetPaths">
     <ItemGroup>
       <_GooAsset Include="@(GooAsset)">

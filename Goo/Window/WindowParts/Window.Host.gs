@@ -116,7 +116,7 @@ public partial class Window {
   }
 
   internal func SwitchToSoftwareRenderer() string? {
-    guard let native = sdl, let old = vkTarget else {
+    guard let native = sdl && (vkTarget != nil || windowTarget is MetalWindowTarget) else {
       return "The window has no supported desktop rendering host"
     }
     if let reason = native.SoftwareHandoffUnavailableReason() { return reason }
@@ -124,8 +124,13 @@ public partial class Window {
     let (w, h) = (native.FramebufferWidth, native.FramebufferHeight)
     var sw SoftwareWindowTarget
     try {
-      if let reason = old.ReleasePresentationForSoftware() { return reason }
-      native.UnloadVulkanLibrary()
+      if let old = vkTarget {
+        if let reason = old.ReleasePresentationForSoftware() { return reason }
+        native.UnloadVulkanLibrary()
+      } else if let mtl = windowTarget as MetalWindowTarget? {
+        mtl.WaitForClose()
+        mtl.Dispose()
+      }
       sw = SoftwareWindowTarget(native)
       if !sw.Resize(w, h) {
         sw.Dispose()
@@ -229,6 +234,10 @@ public partial class Window {
             target = sw
             if ownsReport { VulkanStartupReport.Current?.Device(sw.RenderingDevice.Name) }
             native.DeferFirstShow()
+          } else if OperatingSystem.IsMacOS() {
+            let mtl = MetalWindowTarget(native)
+            target = mtl
+            if ownsReport { VulkanStartupReport.Current?.Device(mtl.RenderingDevice.Name) }
           } else { target = VulkanWindowTarget(native) }
           break
         } catch (err Exception) when ((err is GraphicsUnavailableException

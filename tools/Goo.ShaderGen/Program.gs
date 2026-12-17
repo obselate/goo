@@ -71,12 +71,13 @@ internal shared class Program {
 
     func Main(args[]string) int32 {
         try {
-            const usage = "Usage: Goo.ShaderGen generate|check|generate-webgpu|check-webgpu"
+            const usage = "Usage: Goo.ShaderGen generate|check|generate-webgpu|check-webgpu|generate-metal|check-metal"
             if args.Length == 1 && (args[0] is "--help" or "-h") {
                 Console.WriteLine(usage)
                 return 0
             }
             if args.Length == 1 && args[0] is "generate-webgpu" or "check-webgpu" { return ExecuteWebGpu(args[0]) }
+            if args.Length == 1 && args[0] is "generate-metal" or "check-metal" { return ExecuteMetal(args[0]) }
             if args.Length == 1 && args[0] is "generate" or "check" { return Execute(args[0]) }
             Console.Error.WriteLine(usage)
             return 2
@@ -124,6 +125,42 @@ internal shared class Program {
                 if mode == "generate-webgpu" { WrB(dest, b) } else { RequireMatch(b, dest, "browser WGSL") }
             }
             Console.WriteLine("Validated ${names.Length} generated browser WGSL shaders")
+            return 0
+        })
+    }
+
+    func ExecuteMetal(mode string) int32 {
+        let root = FindRepoRoot()
+        let (vkSrc, wasmSrc, outRoot) = (P(root, ShaderDir), P(root, "Goo.Wasm/Shaders/Source"),
+            P(root, "Goo/Shaders/Metal"))
+        let mPath = Path.Combine(root, ProdDir, ManifestName)
+        let m = ParseManifest(mPath, RdB(mPath))
+        let tc = m.Toolchain!!
+        let comp = FindTool(tc.Compiler!!.Executable, "SLANG_SDK")
+        CheckCompiler(comp, m)
+        let names = ("batched_ui.vert batched_ui.frag batched_ui_fast.frag path_band.vert " +
+            "path_band.frag path_stroke.frag analytic.vert analytic_blend.frag shader_effect.vert " +
+            "backdrop_blur.frag backdrop_mip.comp " +
+            "browser_text.vert browser_text_fast.frag browser_text.frag browser_text_paint.frag").Split(' ')
+        return WithTemp("goo-metal", tmp -> {
+            for name in names {
+                let outP = P(tmp, "$name.metal")
+                let st = if name.EndsWith(".vert", Ord) { "vertex" }
+                    else if name.EndsWith(".comp", Ord) { "compute" }
+                    else { "fragment" }
+                let src = P(name.StartsWith("browser_", Ord) ? wasmSrc : vkSrc, "$name.slang")
+                let args = List[string]{
+                    src, "-I", vkSrc, "-target", "metal", "-std", tc.SlangVersion,
+                    "-DGOO_METAL=1", "-entry", "main", "-stage", st, "-matrix-layout-row-major",
+                    "-fp-mode", "default", "-O2", "-Wno-40100", "-warnings-as-errors", "all"
+                }
+                if name == "browser_text_paint.frag" { args.Add("-Wno-41035") }
+                args.AddRange([]string{"-o", outP})
+                RunChecked(comp, args)
+                let (b, dest) = (RdB(outP), P(outRoot, "$name.metal"))
+                if mode == "generate-metal" { WrB(dest, b) } else { RequireMatch(b, dest, "Metal MSL") }
+            }
+            Console.WriteLine("${mode == "generate-metal" ? "Generated" : "Checked"} ${names.Length} Metal MSL shaders")
             return 0
         })
     }

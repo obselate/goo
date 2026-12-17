@@ -473,18 +473,10 @@ internal unsafe partial class SdlRuntime {
         try {
           VulkanDrivers.Freeze()
           if VulkanDrivers.ManualLoader { return AcquireManualVulkan() }
-          var pathMem = nint(0)
-          if PlatOs.Mac {
-            if let b = GooNativeResolver.TryFindLibraryPath("libMoltenVK.dylib") {
-              pathMem = Marshal.StringToCoTaskMemUTF8(b)
-            }
+          if SDL.SDL_Vulkan_LoadLibrary(nil) == 0 {
+            throw Fail(NoVulkanDevices() ? VulkanWindowTarget.NoUsableDriverMessage()
+              : "SDL Vulkan loader initialization failed: " + SDL.GetErrorS())
           }
-          try {
-            if SDL.SDL_Vulkan_LoadLibrary(pathMem == nint(0) ? nil : *uint8(pathMem)) == 0 {
-              throw Fail(NoVulkanDevices() ? VulkanWindowTarget.NoUsableDriverMessage()
-                : "SDL Vulkan loader initialization failed: " + SDL.GetErrorS())
-            }
-          } finally { if pathMem != nint(0) { Marshal.FreeCoTaskMem(pathMem) } }
           try {
             let proc = SDL.SDL_Vulkan_GetVkGetInstanceProcAddr()
             if proc == nint(0) { throw Fail("SDL Vulkan instance procedure lookup failed.") }
@@ -551,9 +543,7 @@ internal unsafe partial class SdlRuntime {
     }
 
     private func NoVulkanDevices() bool {
-      let name = PlatOs.Win ? "vulkan-1.dll"
-        : (PlatOs.Mac ? GooNativeResolver.TryFindLibraryPath("libMoltenVK.dylib") ?? "libMoltenVK.dylib"
-          : "libvulkan.so.1")
+      let name = PlatOs.Win ? "vulkan-1.dll" : "libvulkan.so.1"
       if !TryLoadLib(name, out var lib) { return true }
       try {
         guard let create = NativeLibrary.GetExport(lib, "vkCreateInstance")

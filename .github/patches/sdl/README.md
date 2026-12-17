@@ -7,12 +7,12 @@ dotnet build path/to/App.gsproj -c Release \
 ```
 
 ```sh
-.github/scripts/build-sdl-macos-arm64.sh /absolute/path/to/libSDL3.dylib
+.github/scripts/build-sdl-macos.sh --rid osx-arm64 --output /absolute/path/to/libSDL3.dylib
 dotnet build path/to/App.gsproj -c Release \
-  -p:GooMacOsSdlPath=/absolute/path/to/libSDL3.dylib
+  -p:GooMacOsArm64NativeRoot=/absolute/path/to/osx-arm64
 ```
 
-The build scripts apply these patches to checksum-pinned SDL `3.4.22` with `--fuzz=0`. Review backports when upgrading SDL. Linux release payloads use the Ubuntu 18.04 environment and glibc 2.27 baseline, and macOS release payloads target arm64 with deployment target `14.0`. A newer-host build is for local checks only. System SDL does not include Goo's patches. Windows payloads use stock SDL `3.4.22` without patches.
+The build scripts apply these patches to checksum-pinned SDL `3.4.22` with `--fuzz=0`. Review backports when upgrading SDL. Linux release payloads use the Ubuntu 18.04 environment and glibc 2.27 baseline, and macOS release payloads target `osx-arm64` and `osx-x64` with deployment target `13.0` and Direct Metal (`-DSDL_METAL=ON -DSDL_VULKAN=OFF`). A newer-host build is for local checks only. System SDL does not include Goo's patches. Windows payloads use stock SDL `3.4.22` without patches.
 
 ## Linux Wayland patches
 
@@ -35,7 +35,7 @@ The build scripts apply these patches to checksum-pinned SDL `3.4.22` with `--fu
 | --- | --- | --- |
 | `cocoa-open-documents.patch` | Forward Finder open-document Apple events to Goo | macOS AppHost checks |
 | `cocoa-programmatic-resize.patch` | Synchronize programmatic window resize metrics and Metal surface bounds | macOS host checks |
-| `cocoa-data-transfer.patch` | Expose `Goo_*Data*` drag and drop transfer entrypoints on Cocoa | `build-sdl-macos-arm64.sh` symbol check |
+| `cocoa-data-transfer.patch` | Expose `Goo_*Data*` drag and drop transfer entrypoints on Cocoa | `build-sdl-macos.sh` symbol check |
 
 Python check names without a prefix are under `tests/NativeWindow`. `test_sdl_wakeup.py` and `test_sdl_no_pointer.py` also run during Linux builds to guard upstream SDL `3.4.22` fixes against regressions. The build scripts own patch order and automatic native checks.
 

@@ -144,8 +144,10 @@ internal shared class Program {
                 "Install Slang from https://github.com/shader-slang/slang/releases")
         RunChecked(slang, []string{"-version"})
         let val = FindExe("spirv-val", "VULKAN_SDK", []string{"bin", "Bin"}, true)
-        let (tmpSpv, tmpWgsl) = (P(Path.GetTempPath(), "goo-shader-${Guid.NewGuid():N}.spv"),
-            P(Path.GetTempPath(), "goo-shader-${Guid.NewGuid():N}.wgsl"))
+        let (tmpSpv, tmpWgsl, tmpMsl) = (
+            P(Path.GetTempPath(), "goo-shader-${Guid.NewGuid():N}.spv"),
+            P(Path.GetTempPath(), "goo-shader-${Guid.NewGuid():N}.wgsl"),
+            P(Path.GetTempPath(), "goo-shader-${Guid.NewGuid():N}.metal"))
         try {
             RunChecked(slang, BaseArgs(src, inc, "spirv", "-capability", "SPIRV_1_5",
                 "-restrictive-capability-check", "-o", tmpSpv))
@@ -160,16 +162,30 @@ internal shared class Program {
             RunChecked(slang, wArgs)
             if let naga = FindExe("naga", "NAGA_SDK", []string{"bin"}, false) { RunChecked(naga, []string{tmpWgsl}) }
             let wgsl = RdB(tmpWgsl)
+            let mArgs = BaseArgs(src, inc, "metal", "-D", "GOO_METAL=1", "-Wno-40100")
+            if indep { mArgs.AddRange([]string{"-D", "GOO_SOURCE_INDEPENDENT=1"}) }
+            mArgs.AddRange([]string{"-o", tmpMsl})
+            RunChecked(slang, mArgs)
+            let msl = RdB(tmpMsl)
+            let entryBytes = System.Text.Encoding.UTF8.GetBytes("main_0")
             let stripped = Regex.Replace(Regex.Replace(File.ReadAllText(src).Replace("\r\n", "\n"),
                 `/\*[\s\S]*?\*/`, ""), `//[^\n]*`, "")
             let rep = Regex.IsMatch(stripped, `^\s*#\s*define\s+GOO_REPLACES_BACKDROP\b`, RegexOptions.Multiline)
-            let bundle = [checked(16 + spv.Length + wgsl.Length)]uint8
+            let bundle = [checked(24 + spv.Length + wgsl.Length + msl.Length + entryBytes.Length)]uint8
             W32(bundle, 0, 0x52444853u)
-            W32(bundle, 4, (indep ? 1u : 0u) | (rep ? 2u : 0u))
+            W32(bundle, 4, (indep ? 1u : 0u) | (rep ? 2u : 0u) | 4u)
             W32(bundle, 8, checked(uint32(spv.Length)))
             W32(bundle, 12, checked(uint32(wgsl.Length)))
-            spv.CopyTo(bundle, 16)
-            wgsl.CopyTo(bundle, 16 + spv.Length)
+            W32(bundle, 16, checked(uint32(msl.Length)))
+            W32(bundle, 20, checked(uint32(entryBytes.Length)))
+            var off = 24
+            spv.CopyTo(bundle, off)
+            off += spv.Length
+            wgsl.CopyTo(bundle, off)
+            off += wgsl.Length
+            msl.CopyTo(bundle, off)
+            off += msl.Length
+            entryBytes.CopyTo(bundle, off)
             let dest = Full(outProg)
             let dir = Path.GetDirectoryName(dest) ?? throw Inv("Shader output has no parent directory")
             Directory.CreateDirectory(dir)
@@ -180,7 +196,7 @@ internal shared class Program {
             } finally { if Ex(tmp) { File.Delete(tmp) } }
             Console.WriteLine("Compiled $input")
         } finally {
-            for p in []string{tmpSpv, tmpWgsl} { if Ex(p) { File.Delete(p) } }
+            for p in []string{tmpSpv, tmpWgsl, tmpMsl} { if Ex(p) { File.Delete(p) } }
         }
     }
 

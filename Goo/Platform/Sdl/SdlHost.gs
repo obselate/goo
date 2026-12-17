@@ -68,7 +68,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     let drv = SdlRuntime.VideoDriver
     occlusionSupported = drv == "wayland" || drv == "cocoa"
     try {
-      if !RendererSelection.Software { vulkanOwned = SdlRuntime.AcquireVulkan() }
+      if !RendererSelection.Software && !PlatOs.Mac { vulkanOwned = SdlRuntime.AcquireVulkan() }
       if let parent = popupParent {
         CreatePopup(parent, width, height, popupKind, popupTimestamp, popupAnchor, popupPlacement, popupScale)
       } else {
@@ -179,7 +179,10 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
   shared {
     internal func BuildWindowFlags(transparent bool) SDLWindowFlags {
       var f = SDLWindowFlags.HighPixelDensity | SDLWindowFlags.Hidden | SDLWindowFlags.Resizable
-      if !RendererSelection.Software && !VulkanDrivers.ManualLoader { f |= SDLWindowFlags.Vulkan }
+      if !RendererSelection.Software {
+        if PlatOs.Mac { f |= SDLWindowFlags.Metal }
+        else if !VulkanDrivers.ManualLoader { f |= SDLWindowFlags.Vulkan }
+      }
       return transparent ? f | SDLWindowFlags.Transparent : f
     }
 

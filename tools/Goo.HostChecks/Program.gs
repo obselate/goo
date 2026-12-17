@@ -6,6 +6,7 @@ import System.Formats.Tar
 import System.IO
 import System.Linq
 import System.Net.Http
+import System.Runtime.InteropServices
 import System.Security.Cryptography
 import System.Text
 import System.Text.Json.Nodes
@@ -521,8 +522,14 @@ internal class HostChecks {
             return CmdResult(p.ExitCode, o?.GetAwaiter().GetResult() ?? "", e?.GetAwaiter().GetResult() ?? "")
         }
 
-        func StageMacApp(src string, app string, root string, exe string, plist string) ->
-            Run([]string{"bash", ".github/scripts/stage-macos-arm64.sh", src, app, P(root, "symbols"), exe, plist}, 60)
+        func StageMacApp(src string, app string, root string, exe string, plist string) {
+            let rid = RuntimeInformation.ProcessArchitecture == Architecture.X64 ? "osx-x64" : "osx-arm64"
+            Run([]string{
+                "bash", ".github/scripts/stage-macos.sh",
+                "--rid", rid, "--publish", src, "--app", app,
+                "--symbols", P(root, "symbols"), "--executable", exe, "--plist", plist
+            }, 60)
+        }
 
         func PlistVal(d XElement, k string) XElement ->
             d.Elements("key").Single(x -> x.Value == k).ElementsAfterSelf().First()

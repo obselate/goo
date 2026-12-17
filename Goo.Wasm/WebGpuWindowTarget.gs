@@ -222,6 +222,10 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
   }
 
   public event PresentationAccepted Action[int64]
+  public prop RenderingDevice RenderingDeviceInfo {
+    get -> RenderingDeviceInfo{ Kind: RenderingDeviceKind.IntegratedGpu, Name: "WebGPU" }
+  }
+  public prop IsTransparent bool { get -> true }
   public prop ProfileSink FrameProfileSink? { get -> nil }
   public prop NeedsRender bool {
     get -> (needsRender || images.RedrawRequired || text.RedrawRequired || text.ResourceDeferred

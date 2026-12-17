@@ -12,7 +12,7 @@ struct BatchedPrimitivePassConstants
 };
 [[vk::binding(1, 2)]] StructuredBuffer<GooTransformRecord> gooTransformBuffer;
 [[vk::binding(2, 2)]] StructuredBuffer<uint> gooPrimitiveOrderBuffer;
-#ifdef GOO_WEBGPU
+#if defined(GOO_WEBGPU) || defined(GOO_METAL)
 [[vk::binding(3, 2)]] ConstantBuffer<BatchedPrimitivePassConstants> gooPassConstants;
 #else
 [[vk::push_constant]] ConstantBuffer<BatchedPrimitivePassConstants> gooPassConstants;

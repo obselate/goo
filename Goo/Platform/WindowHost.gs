@@ -113,6 +113,8 @@ internal interface WindowReadbackResult {
 
 internal interface WindowRenderTarget {
   event PresentationAccepted Action[int64]
+  prop RenderingDevice RenderingDeviceInfo { get; }
+  prop IsTransparent bool { get; }
   prop ProfileSink FrameProfileSink? { get; }
   prop NeedsRender bool { get; }
   prop MemoryPressureWaiting bool { get; }

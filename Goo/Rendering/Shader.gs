@@ -40,6 +40,8 @@ internal sealed class ShaderProgram {
   internal let VulkanSpirv []uint8
   internal let VulkanSpirvDigest []uint8
   internal let WebGpuWgsl string
+  internal let MetalMsl string?
+  internal let MetalEntryPoint string
   internal var CachedRgbaPipelineEntry VulkanShaderEffectPipelineEntry?
   internal var CachedBgraPipelineEntry VulkanShaderEffectPipelineEntry?
 
@@ -95,15 +97,28 @@ internal sealed class ShaderProgram {
       bad("Shader program header is invalid, recompile with Goo.ShaderTool")
     }
     let flags = word(program, 4)
-    if (flags & ~3u) != 0u { bad("Shader program flags are invalid") }
+    if (flags & ~7u) != 0u { bad("Shader program flags are invalid") }
+    let hasMetal = (flags & 4u) != 0u
+    let hdrBytes = hasMetal ? 24 : 16
+    if program.Length < hdrBytes { bad("Shader program header is truncated, recompile with Goo.ShaderTool") }
     let (sLen, wLen) = (word(program, 8), word(program, 12))
+    let (mLen, eLen) = hasMetal ? (word(program, 16), word(program, 20)) : (0u, 0u)
     if sLen == 0u || sLen > 4194304u || wLen == 0u || wLen > 4194304u
-      || 16L + int64(sLen) + int64(wLen) != int64(program.Length) {
+      || (hasMetal && (mLen == 0u || mLen > 4194304u || eLen == 0u || eLen > 255u))
+      || int64(hdrBytes) + int64(sLen) + int64(wLen) + int64(mLen) + int64(eLen) != int64(program.Length) {
       bad("Shader program lengths are invalid, recompile with Goo.ShaderTool")
     }
-    let spirv = program.AsSpan(16, int32(sLen)).ToArray()
+    let spirv = program.AsSpan(hdrBytes, int32(sLen)).ToArray()
     validateSpirv(spirv)
-    WebGpuWgsl = validateWgsl(program.AsSpan(16 + spirv.Length, int32(wLen)).ToArray())
+    WebGpuWgsl = validateWgsl(program.AsSpan(hdrBytes + spirv.Length, int32(wLen)).ToArray())
+    if hasMetal {
+      let mOff = hdrBytes + spirv.Length + int32(wLen)
+      MetalMsl = validateMsl(program.AsSpan(mOff, int32(mLen)).ToArray())
+      MetalEntryPoint = validateEntry(program.AsSpan(mOff + int32(mLen), int32(eLen)).ToArray())
+    } else {
+      MetalMsl = nil
+      MetalEntryPoint = "main_0"
+    }
     VulkanSpirv = spirv
     VulkanSpirvDigest = SHA256.HashData(spirv)
     SourceIndependent = (flags & 1u) != 0u
@@ -144,6 +159,27 @@ internal sealed class ShaderProgram {
     try { text = UTF8Encoding(false, true).GetString(b) }
     catch (_ DecoderFallbackException) { bad(msg) }
     if !text.Contains("@fragment", StringComparison.Ordinal) { bad(msg) }
+    return text
+  }
+
+  private func validateMsl(b []uint8) string {
+    let msg = "Shader Metal MSL artifact is invalid"
+    if b.Length == 0 || Array.IndexOf[uint8](b, uint8(0)) >= 0 { bad(msg) }
+    var text = ""
+    try { text = UTF8Encoding(false, true).GetString(b) }
+    catch (_ DecoderFallbackException) { bad(msg) }
+    if !text.Contains("#include <metal_stdlib>", StringComparison.Ordinal)
+      || !text.Contains("[[fragment]]", StringComparison.Ordinal) { bad(msg) }
+    return text
+  }
+
+  private func validateEntry(b []uint8) string {
+    let msg = "Shader Metal entry point is invalid"
+    if b.Length == 0 || Array.IndexOf[uint8](b, uint8(0)) >= 0 { bad(msg) }
+    var text = ""
+    try { text = UTF8Encoding(false, true).GetString(b) }
+    catch (_ DecoderFallbackException) { bad(msg) }
+    if String.IsNullOrWhiteSpace(text) { bad(msg) }
     return text
   }
 }

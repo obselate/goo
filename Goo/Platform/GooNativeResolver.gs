@@ -41,8 +41,7 @@ internal shared class GooNativeResolver {
       + RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()
 
   internal func PlatformFileName(logicalName string) string? ->
-    logicalName == "libMoltenVK.dylib" ? logicalName
-      : logicalName != "SDL3" && logicalName != "goo-harfbuzz" && logicalName != "goo-harfbuzz-gpu" ? nil
+    logicalName != "SDL3" && logicalName != "goo-harfbuzz" && logicalName != "goo-harfbuzz-gpu" ? nil
       : PlatOs.Win ? logicalName + ".dll"
       : PlatOs.Mac ? "lib" + logicalName + ".dylib" : "lib" + logicalName + ".so"
 

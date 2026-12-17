@@ -74,12 +74,6 @@
       <TargetFileName>libSDL3.dylib</TargetFileName>
       <Required>true</Required>
     </GooNativePayload>
-    <GooNativePayload Include="$(GooMacOsArm64NativeRoot)/libMoltenVK.dylib"
-                      Condition="'$(GooMacOsArm64NativeRoot)' != ''">
-      <RuntimeIdentifier>osx-arm64</RuntimeIdentifier>
-      <TargetFileName>libMoltenVK.dylib</TargetFileName>
-      <Required>true</Required>
-    </GooNativePayload>
     <GooNativePayload Include="$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz.dylib"
                       Condition="'$(GooMacOsArm64NativeRoot)' != ''">
       <RuntimeIdentifier>osx-arm64</RuntimeIdentifier>
@@ -89,6 +83,24 @@
     <GooNativePayload Include="$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz-gpu.dylib"
                       Condition="'$(GooMacOsArm64NativeRoot)' != ''">
       <RuntimeIdentifier>osx-arm64</RuntimeIdentifier>
+      <TargetFileName>libgoo-harfbuzz-gpu.dylib</TargetFileName>
+      <Required>true</Required>
+    </GooNativePayload>
+    <GooNativePayload Include="$(GooMacOsX64NativeRoot)/libSDL3.dylib"
+                      Condition="'$(GooMacOsX64NativeRoot)' != ''">
+      <RuntimeIdentifier>osx-x64</RuntimeIdentifier>
+      <TargetFileName>libSDL3.dylib</TargetFileName>
+      <Required>true</Required>
+    </GooNativePayload>
+    <GooNativePayload Include="$(GooMacOsX64NativeRoot)/libgoo-harfbuzz.dylib"
+                      Condition="'$(GooMacOsX64NativeRoot)' != ''">
+      <RuntimeIdentifier>osx-x64</RuntimeIdentifier>
+      <TargetFileName>libgoo-harfbuzz.dylib</TargetFileName>
+      <Required>true</Required>
+    </GooNativePayload>
+    <GooNativePayload Include="$(GooMacOsX64NativeRoot)/libgoo-harfbuzz-gpu.dylib"
+                      Condition="'$(GooMacOsX64NativeRoot)' != ''">
+      <RuntimeIdentifier>osx-x64</RuntimeIdentifier>
       <TargetFileName>libgoo-harfbuzz-gpu.dylib</TargetFileName>
       <Required>true</Required>
     </GooNativePayload>
@@ -143,25 +155,15 @@
           PackagePath="contentFiles/any/any/Shaders/Authoring/goo.slang"
           PackageBuildAction="None"
           PackageCopyToOutput="false" />
-    <None Remove="$(GooNativeRuntimeRoot)/HarfBuzz-COPYING.txt;$(GooNativeRuntimeRoot)/MoltenVK-LICENSE.txt" />
+    <None Remove="$(GooNativeRuntimeRoot)/HarfBuzz-COPYING.txt" />
     <None Include="$(GooNativeRuntimeRoot)/HarfBuzz-COPYING.txt"
           Pack="true"
           PackagePath="contentFiles/any/any/Vulkan/Runtime/HarfBuzz-COPYING.txt"
           PackageBuildAction="None"
           PackageCopyToOutput="true" />
-    <None Include="$(GooNativeRuntimeRoot)/MoltenVK-LICENSE.txt"
-          Pack="true"
-          PackagePath="contentFiles/any/any/Vulkan/Runtime/MoltenVK-LICENSE.txt"
-          PackageBuildAction="None"
-          PackageCopyToOutput="false" />
 
     <None Update="$(GooNativeRuntimeRoot)/HarfBuzz-COPYING.txt"
           Link="Vulkan/Runtime/HarfBuzz-COPYING.txt"
-          CopyToOutputDirectory="PreserveNewest"
-          CopyToPublishDirectory="Always" />
-    <None Update="$(GooNativeRuntimeRoot)/MoltenVK-LICENSE.txt"
-          Condition="$([System.String]::Copy('$(GooEffectiveRuntimeIdentifier)').StartsWith('osx-')) or ('$(GooEffectiveRuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('OSX')))"
-          Link="Vulkan/Runtime/MoltenVK-LICENSE.txt"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="Always" />
     <_GooShaderToolSource Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/Goo.ShaderTool.gsproj" />
@@ -211,8 +213,8 @@
            Text="Goo Slang shader authoring include is missing." />
     <Error Condition="!Exists('$(GooNativeRuntimeRoot)/HarfBuzz-COPYING.txt')"
            Text="Goo Vulkan HarfBuzz license is missing." />
-    <Error Condition="!Exists('$(GooNativeRuntimeRoot)/MoltenVK-LICENSE.txt')"
-           Text="Goo MoltenVK license is missing." />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)/Shaders/Metal/path_band.vert.metal')"
+           Text="Goo Metal path-band vertex shader is missing: $(MSBuildProjectDirectory)/Shaders/Metal/path_band.vert.metal" />
   </Target>
 
   <Target Name="ValidateGooNativePayloads" BeforeTargets="Build;Pack">
@@ -247,12 +249,20 @@
            Text="Packing Goo requires -p:GooMacOsArm64NativeRoot=/absolute/path/to/the pinned osx-arm64 native payloads." />
     <Error Condition="'$(GooMacOsArm64NativeRoot)' != '' and !Exists('$(GooMacOsArm64NativeRoot)/libSDL3.dylib')"
            Text="The pinned osx-arm64 SDL payload is missing." />
-    <Error Condition="'$(GooMacOsArm64NativeRoot)' != '' and !Exists('$(GooMacOsArm64NativeRoot)/libMoltenVK.dylib')"
-           Text="The pinned osx-arm64 MoltenVK payload is missing." />
     <Error Condition="'$(GooMacOsArm64NativeRoot)' != '' and !Exists('$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz.dylib')"
            Text="The pinned osx-arm64 HarfBuzz payload is missing." />
     <Error Condition="'$(GooMacOsArm64NativeRoot)' != '' and !Exists('$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz-gpu.dylib')"
            Text="The pinned osx-arm64 hb-gpu payload is missing." />
+  </Target>
+  <Target Name="ValidateGooMacOsX64PackageAssets" BeforeTargets="Pack" Condition="'$(GooPackLinuxRuntimeOnly)' != 'true'">
+    <Error Condition="'$(GooMacOsX64NativeRoot)' == ''"
+           Text="Packing Goo requires -p:GooMacOsX64NativeRoot=/absolute/path/to/the pinned osx-x64 native payloads." />
+    <Error Condition="'$(GooMacOsX64NativeRoot)' != '' and !Exists('$(GooMacOsX64NativeRoot)/libSDL3.dylib')"
+           Text="The pinned osx-x64 SDL payload is missing." />
+    <Error Condition="'$(GooMacOsX64NativeRoot)' != '' and !Exists('$(GooMacOsX64NativeRoot)/libgoo-harfbuzz.dylib')"
+           Text="The pinned osx-x64 HarfBuzz payload is missing." />
+    <Error Condition="'$(GooMacOsX64NativeRoot)' != '' and !Exists('$(GooMacOsX64NativeRoot)/libgoo-harfbuzz-gpu.dylib')"
+           Text="The pinned osx-x64 hb-gpu payload is missing." />
   </Target>
   <Target Name="_PopulateGooDocFileItems"
           AfterTargets="CoreCompile"

@@ -360,7 +360,7 @@ internal unsafe partial class VulkanWindowTarget
   private func IsPresentOk(r VkResult) bool -> r == VkConstants.VK_SUCCESS || r == VkConstants.VK_SUBOPTIMAL_KHR
 
   public prop ProfileSink FrameProfileSink { get -> this }
-  internal prop IsTransparent bool { get; private set }
+  public prop IsTransparent bool { get; private set }
   internal prop FrameFailureRetryable bool { get -> frameFailureRetryable }
   internal prop MemoryOwnerId uint64 { get -> memoryOwnerId }
   internal prop TerminalFailure VulkanTerminalFailure? {
@@ -375,7 +375,7 @@ internal unsafe partial class VulkanWindowTarget
   internal func SnapshotMemory() VulkanOwnerMemorySnapshot ->
     memoryAllocator?.SnapshotOwnerMemory(memoryOwnerId)
       ?? VulkanOwnerMemorySnapshot{ OwnerId: memoryOwnerId }
-  internal prop RenderingDevice RenderingDeviceInfo {
+  public prop RenderingDevice RenderingDeviceInfo {
     get -> disposed || runtime == nil || runtime?.Runtime.DeviceLost == true
       ? default(RenderingDeviceInfo) : deviceFacts.ToRenderingDeviceInfo()
   }

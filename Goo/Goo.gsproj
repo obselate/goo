@@ -30,6 +30,7 @@
     <InternalsVisibleTo Include="Goo.PluginMcp" />
     <InternalsVisibleTo Include="Goo.InputFuzz" />
     <VulkanShaderAsset Include="Shaders/Vulkan/*.spv" />
+    <MetalShaderAsset Include="Shaders/Metal/*.metal" />
     <EmbeddedResource Include="Shaders/Effects/*.gsp"
                       LogicalName="Goo.Shaders.Internal.%(Filename)" />
     <EmbeddedResource Include="Rendering/Text/Data/*.bin"
@@ -99,6 +100,21 @@
       <EmbeddedResource Include="$(IntermediateOutputPath)shaders/shaders.sha256.gz"
                         LogicalName="Goo.Vulkan.Shaders.shaders.sha256" />
       <FileWrites Include="@(VulkanShaderAsset->'$(IntermediateOutputPath)shaders/%(Filename)%(Extension).gz');$(IntermediateOutputPath)shaders/shaders.sha256.gz" />
+    </ItemGroup>
+  </Target>
+  <Target Name="CompressMetalShaders" BeforeTargets="AssignTargetPaths"
+          Condition="'@(MetalShaderAsset)' != ''"
+          Inputs="@(MetalShaderAsset);$(MSBuildProjectFullPath)" Outputs="@(MetalShaderAsset->'$(IntermediateOutputPath)metal-shaders/%(Filename)%(Extension).gz');$(IntermediateOutputPath)metal-shaders/shaders.sha256.gz">
+    <CompressVulkanShaderAssets Sources="@(MetalShaderAsset)" OutputDirectory="$(IntermediateOutputPath)metal-shaders" />
+  </Target>
+  <Target Name="EmbedCompressedMetalShaders" BeforeTargets="AssignTargetPaths" DependsOnTargets="CompressMetalShaders"
+          Condition="'@(MetalShaderAsset)' != ''">
+    <ItemGroup>
+      <EmbeddedResource Include="@(MetalShaderAsset->'$(IntermediateOutputPath)metal-shaders/%(Filename)%(Extension).gz')"
+                        LogicalName="Goo.Metal.Shaders.%(Filename)%(Extension)" />
+      <EmbeddedResource Include="$(IntermediateOutputPath)metal-shaders/shaders.sha256.gz"
+                        LogicalName="Goo.Metal.Shaders.shaders.sha256" />
+      <FileWrites Include="@(MetalShaderAsset->'$(IntermediateOutputPath)metal-shaders/%(Filename)%(Extension).gz');$(IntermediateOutputPath)metal-shaders/shaders.sha256.gz" />
     </ItemGroup>
   </Target>
   <Import Project="../tests/Shared/Goo.TestFixtures.props"

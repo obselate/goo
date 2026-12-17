@@ -218,18 +218,6 @@ to the following restrictions:
    misrepresented as being the original software.
 3. This notice may not be removed or altered from any source distribution.
 
-## MoltenVK
-
-Goo's macOS arm64 runtime ships MoltenVK 1.4.2 as `libMoltenVK.dylib` from the
-official non-private-API macOS release archive.
-
-- License: Apache License 2.0.
-- Release archive SHA-256:
-  `f95765a6229cb7b915990a2890ce12ebe36a730b021545d3d52ae69ce4c4024e`.
-- [MoltenVK 1.4.2 license](https://github.com/KhronosGroup/MoltenVK/blob/v1.4.2/LICENSE)
-- The complete license text is retained in
-  `Goo/Runtime/Vulkan/MoltenVK-LICENSE.txt` and shipped with Goo.
-
 ## Tmds.DBus.Protocol
 
 - Tmds.DBus.Protocol 0.95.2. License: MIT.

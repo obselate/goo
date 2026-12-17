@@ -47,7 +47,7 @@ PathBandVertexOutput main(
     float2 worldPixel = float2(dot(tr.row0.xyz, contentH), dot(tr.row1.xyz, contentH));
     float2 clip = (worldPixel - gooPassConstants.targetTransform.xy) * gooPassConstants.targetTransform.zw - 1.0;
     PathBandVertexOutput output;
-#ifdef GOO_WEBGPU
+#if defined(GOO_WEBGPU) || defined(GOO_METAL)
     clip.y = -clip.y;
 #endif
     output.position = float4(clip, 0.0, 1.0);

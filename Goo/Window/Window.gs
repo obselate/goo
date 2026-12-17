@@ -414,7 +414,7 @@ public partial class Window {
     vkTarget?.LayerPromotionReasons(node) ?? VulkanLayerPromotionReasons.None
   /// Gets the selected rendering device, or Unknown with an empty name before Open or when unavailable.
   public prop RenderingDevice RenderingDeviceInfo {
-    get -> vkTarget?.RenderingDevice ?? swTarget?.RenderingDevice ?? default(RenderingDeviceInfo)
+    get -> windowTarget?.RenderingDevice ?? default(RenderingDeviceInfo)
   }
   /// Reports whether the active renderer draws custom Slang shaders.
   public prop SupportsShaders bool { get -> windowTarget?.SupportsShaders ?? false }
@@ -534,7 +534,7 @@ public partial class Window {
   }
 
   internal prop IsTransparent bool {
-    get -> vkTarget?.IsTransparent ?? (swTarget?.SupportsPerPixelAlpha ?? false)
+    get -> windowTarget?.IsTransparent ?? false
   }
   /// Gets or sets whether the system draws window decorations.
   public prop Decorated bool { get -> decorated set(v) -> setBorder(true, v) }

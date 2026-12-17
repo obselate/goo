@@ -162,9 +162,7 @@ internal sealed class VulkanHeadlessHost : VulkanSurfaceHost {
   public func DestroyVulkanSurface(instance nint, surface uint64) { }
 
   public func LoadVulkanLibrary() bool {
-    let name = if OperatingSystem.IsWindows() { "vulkan-1.dll" }
-      else if OperatingSystem.IsMacOS() { "libMoltenVK.dylib" }
-      else { "libvulkan.so.1" }
+    let name = OperatingSystem.IsWindows() ? "vulkan-1.dll" : "libvulkan.so.1"
     let local = Path.Combine(AppContext.BaseDirectory, name)
     let ok = VulkanDiagnostics.StartupReportEnabled
       ? (VulkanStartupReport.TryLoad(local, out library)

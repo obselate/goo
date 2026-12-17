@@ -187,7 +187,7 @@ def macos_install_name(path):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--manifest", required=True, type=Path)
-    parser.add_argument("--target", required=True, choices=("linux-x64", "linux-arm64", "osx-arm64", "win-x64", "win-arm64", "android-arm64", "android-x64"))
+    parser.add_argument("--target", required=True, choices=("linux-x64", "linux-arm64", "osx-arm64", "osx-x64", "win-x64", "win-arm64", "android-arm64", "android-x64"))
     parser.add_argument("--artifact", required=True, action="append", metavar="NAME=PATH")
     parser.add_argument("--tool-prefix", default="")
     args = parser.parse_args()
@@ -269,9 +269,11 @@ def main():
             architectures = macos_architectures(path)
             image_name = macos_install_name(path)
             needed = sorted(value for value in needed if value != image_name)
-            if policy["requiredFormat"] not in image_format:
+            required_format = policy["requiredFormat"][args.target]
+            required_archs = policy["requiredArchitectures"][args.target]
+            if required_format not in image_format:
                 raise SystemExit(f"{path.name} format drift: {image_format}")
-            if architectures != sorted(policy["requiredArchitectures"]):
+            if architectures != sorted(required_archs):
                 raise SystemExit(f"{name} macOS architecture drift: {architectures}")
             if needed != sorted(policy["requiredNeeded"][name]):
                 raise SystemExit(f"{name} macOS dependency drift: {needed}")

@@ -1,5 +1,5 @@
 #include "primitive_record.slang"
-#ifdef GOO_WEBGPU
+#if defined(GOO_WEBGPU) || defined(GOO_METAL)
 static const bool gooEffectCoordinates = false;
 #else
 [[vk::constant_id(0)]] const bool gooEffectCoordinates = false;
@@ -34,7 +34,7 @@ AnalyticVertexOutput main(
         dot(primitive.transform0.xyz, homogeneous),
         dot(primitive.transform1.xyz, homogeneous));
     AnalyticVertexOutput output;
-#ifdef GOO_WEBGPU
+#if defined(GOO_WEBGPU) || defined(GOO_METAL)
     position.y = -position.y;
 #endif
     output.position = float4(position, 0.0, 1.0);
