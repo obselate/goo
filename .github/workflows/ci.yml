@@ -1806,7 +1806,7 @@ jobs:
           if (!($smoke -match 'direct-drivers: pixels matched')) { throw "Direct driver pixel check missing" }
       - name: Install software Vulkan for native Windows checks
         if: needs.changes.outputs.full == 'true'
-        uses: jakoch/install-vulkan-sdk-action@7fe84289ddbf750f7eff9f8e4588e600e1dd06c8 # v1
+        uses: jakoch/install-vulkan-sdk-action@a1ad645e5ad5074820eecac037d488aa236da65c # v1
         with:
           vulkan_version: 1.4.357.0
           install_runtime: true
