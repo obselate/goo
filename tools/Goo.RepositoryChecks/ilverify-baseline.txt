@@ -5,12 +5,9 @@
 [IL]: Error [PathStackUnexpected]: [Goo.dll : Goo.VulkanQueueMailbox::RunSubmit([Goo]Goo.VkDeviceDispatch, [Goo]Goo.VkQueue, object)][offset][found address of '[Goo]Goo.VkCommandBufferSubmitInfo'][expected Native Int] Non-compatible types on stack depending on path.
 [IL]: Error [ReturnPtrToStack]: [Goo.dll : Goo.DBusReader::ReadStringAsSpan()][offset] Return type is ByRef, TypedReference, ArgHandle, or ArgIterator.
 [IL]: Error [ReturnPtrToStack]: [Goo.dll : Goo.ImageColorProfile::Tag([S.P.CoreLib]System.ReadOnlySpan`1<uint8>, uint32)][offset] Return type is ByRef, TypedReference, ArgHandle, or ArgIterator.
-[IL]: Error [ReturnPtrToStack]: [Goo.dll : Goo.NativeBytes::Tail(int32, int32)][offset] Return type is ByRef, TypedReference, ArgHandle, or ArgIterator.
-[IL]: Error [ReturnPtrToStack]: [Goo.dll : Goo.NativeBytes::get_Bytes()][offset] Return type is ByRef, TypedReference, ArgHandle, or ArgIterator.
 [IL]: Error [ReturnPtrToStack]: [Goo.dll : Goo.NativeImage::get_Pixels()][offset] Return type is ByRef, TypedReference, ArgHandle, or ArgIterator.
 [IL]: Error [ReturnPtrToStack]: [Goo.dll : Goo.VulkanGpuTable`1::Prepare(int32, int32, uint64, uint32)][offset] Return type is ByRef, TypedReference, ArgHandle, or ArgIterator.
 [IL]: Error [StackByRef]: [Goo.Wasm.dll : Goo.Wasm.WebGpuWindowTarget::AppendCommand(uint32, uint32, uint32, uint32)][offset][found Native Int] Expected ByRef on the stack.
-[IL]: Error [StackByRef]: [Goo.Wasm.dll : Goo.Wasm.WebGpuWindowTarget::AppendDraw(uint32, uint32, uint32, uint32)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.Wasm.dll : Goo.Wasm.WebGpuWindowTarget::AppendEffectMeta(int32, int32, int32, int32)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.Wasm.dll : Goo.Wasm.WebGpuWindowTarget::AppendEffectParams([Goo]Goo.ShaderEffectRecord)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.Wasm.dll : Goo.Wasm.WebGpuWindowTarget::AppendOrder(uint32)][offset][found Native Int] Expected ByRef on the stack.
@@ -77,7 +74,6 @@
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.SDLSurfacePtr::get_Pixels()][offset][found Native Int][expected readonly address of '[Goo]Goo.SDLSurface'] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.SDLSurfacePtr::get_W()][offset][found Native Int][expected readonly address of '[Goo]Goo.SDLSurface'] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.SdlHost::ConstrainFrame([Goo]Goo.ElementRect, int32, int32, bool, [Goo]Goo.ElementRect)][offset][found address of Int32][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.SdlHost::DispatchNativeFocus(native int, uint32, native uint, native int, native uint, native uint)][offset][found address of '[Goo]Goo.SDLEvent'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.SdlHost::DispatchPinch([Goo]Goo.SDLEvent)][offset][found address of Single][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.SdlHost::DispatchWindow([Goo]Goo.SDLEventType, [Goo]Goo.SDLWindowEvent)][offset][found address of Single][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.SdlHost::HasDisplay(uint32)][offset][found address of Int32][expected Native Int] Unexpected type on the stack.
@@ -190,7 +186,7 @@
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WindowsTrayBackend::ShowMenu()][offset][found address of '[Goo]Goo.TrayWinIdentifier'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WindowsTrayBackend::ShowMenu()][offset][found address of '[Goo]Goo.TrayWinRect'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [UnmanagedPointer]: [Goo.Android.dll : Goo.Android.AndroidVulkanHost::CreateVulkanSurface(native int)][offset] Unmanaged pointers are not a verifiable type.
-[IL]: Error [UnmanagedPointer]: [Goo.Android.dll : Goo.Android.AndroidVulkanHost::DestroyVulkanSurface(native int, uint64)][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.Android.dll : Goo.Android.AndroidVulkanHost::DestroyVulkanSurface(native int, int64)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.PackageTests.dll : GooPackageTests.WindowsInstalledIdentity::.ctor(string, string)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.Wasm.dll : Goo.Wasm.WebGpuWindowTarget::AppendCommand(uint32, uint32, uint32, uint32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.Wasm.dll : Goo.Wasm.WebGpuWindowTarget::AppendEffectMeta(int32, int32, int32, int32)][offset] Unmanaged pointers are not a verifiable type.
@@ -217,7 +213,6 @@
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.FontData::.ctor([S.P.CoreLib]System.ReadOnlySpan`1<uint8>)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.FontFileIdentity::ReadPath(string)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.MacTrayBackend::CreateImage([Goo]Goo.TrayContent, [S.P.CoreLib]System.Collections.Generic.IReadOnlyList`1<uint8>)][offset] Unmanaged pointers are not a verifiable type.
-[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.NativeBytes::Reserve(int32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.NativeImage::.ctor(uint8*, int32, int32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.NativeImage::Allocate(int32, int32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.NativeImage::Decode([S.P.CoreLib]System.ReadOnlySpan`1<uint8>)][offset] Unmanaged pointers are not a verifiable type.
@@ -388,7 +383,7 @@
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.WindowsDragComWrappers::DefineTarget()][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.WindowsTrayBackend::GuidFor(string)][offset] Instruction cannot be verified.
 [IL]: Error []: [Goo.Android.dll : Goo.Android.AndroidVulkanHost::CreateVulkanSurface(native int)] ImportCalli not implemented
-[IL]: Error []: [Goo.Android.dll : Goo.Android.AndroidVulkanHost::DestroyVulkanSurface(native int, uint64)] ImportCalli not implemented
+[IL]: Error []: [Goo.Android.dll : Goo.Android.AndroidVulkanHost::DestroyVulkanSurface(native int, int64)] ImportCalli not implemented
 [IL]: Error []: [Goo.PackageTests.dll : GooPackageTests.WindowsInstalledIdentity::.ctor(string, string)] ImportCalli not implemented
 [IL]: Error []: [Goo.PackageTests.dll : GooPackageTests.WindowsInstalledIdentity::SetProperty(native int, uint32, uint16, native int)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.ClipboardTransfer::WindowsAddFormat(native int, uint32, [S.P.CoreLib]System.ReadOnlySpan`1<uint8>, bool)] ImportCalli not implemented
