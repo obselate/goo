@@ -176,6 +176,28 @@ private sealed class SceneSubRecordArena {
   internal func NeedsCompaction(liveDraws int64) bool ->
     AllocatedBytes > 524288L && int64(dr.Count) > Math.Max(64L, liveDraws * 2L)
 
+  internal func Clear() {
+    if txt.Count > 0 { Array.Clear(txt.Items, 0, txt.Count) }
+    if pth.Count > 0 { Array.Clear(pth.Items, 0, pth.Count) }
+    if cms.Count > 0 { Array.Clear(cms.Items, 0, cms.Count) }
+    dr.Count = 0
+    sol.Count = 0
+    rnd.Count = 0
+    brd.Count = 0
+    stp.Count = 0
+    lin.Count = 0
+    rad.Count = 0
+    img.Count = 0
+    txt.Count = 0
+    pth.Count = 0
+    trs.Count = 0
+    rcs.Count = 0
+    cms.Count = 0
+    ccs.Count = 0
+    shd.Count = 0
+    und.Count = 0
+  }
+
   private func CopyRange[T any](ref b SceneSubBuf[T], src []T, s int32, c int32) ArenaSlice {
     if c <= 0 { return ArenaSlice{} }
     let d = b.Reserve(c)
@@ -183,11 +205,12 @@ private sealed class SceneSubRecordArena {
     return ArenaSlice(d, c)
   }
 
-  private func CanOverwriteDraws(f SceneFrame, start int32, count int32, slice ArenaSlice) bool {
+  internal func CanOverwriteDraws(
+    f SceneFrame, start int32, count int32, slice ArenaSlice, includeT bool = false) bool {
     var k = 0
     for i in start ... start + count {
       let v = f.DrawRefs[i]
-      if v.Kind == SceneDrawKind.Transform { continue }
+      if v.Kind == SceneDrawKind.Transform && !includeT { continue }
       if k >= slice.Count { return false }
       let d = dr.Items[slice.Start + k]
       if d.Kind != v.Kind { return false }
@@ -202,16 +225,21 @@ private sealed class SceneSubRecordArena {
     return k == slice.Count
   }
 
-  private func OverwriteDraws(f SceneFrame, start int32, count int32, o ArenaCaptureOrigin,
-    ctx SceneSubCtx, slice ArenaSlice) {
+  internal func OverwriteDraws(f SceneFrame, start int32, count int32, o ArenaCaptureOrigin,
+    ctx SceneSubCtx, slice ArenaSlice, includeT bool = false) {
     var k = 0
     for i in start ... start + count {
       let v = f.DrawRefs[i]
-      if v.Kind == SceneDrawKind.Transform { continue }
+      if v.Kind == SceneDrawKind.Transform && !includeT { continue }
       let di = dr.Items[slice.Start + k].Index
       let si = v.Index
       var r = -1
       switch v.Kind {
+        case SceneDrawKind.Transform {
+          var trRec = f.Transforms[si]
+          trRec.ParentIndex = Encode(trRec.ParentIndex, o.StartTransform, ctx.Tr)
+          trs.Items[di] = trRec
+        }
         case SceneDrawKind.SolidBox {
           r = f.SolidBoxes[si].TransformIndex
           sol.Items[di] = f.SolidBoxes[si]
@@ -268,8 +296,8 @@ private sealed class SceneSubRecordArena {
         }
         case _ { }
       }
-      dr.Items[slice.Start + k] = SceneSubArenaDraw(v.Kind, di,
-        Encode(v.ClipChainId, o.StartClipChain, ctx.Chain, true), Encode(r, o.StartTransform, ctx.Tr))
+      let chain = includeT ? v.ClipChainId : Encode(v.ClipChainId, o.StartClipChain, ctx.Chain, true)
+      dr.Items[slice.Start + k] = SceneSubArenaDraw(v.Kind, di, chain, Encode(r, o.StartTransform, ctx.Tr))
       k++
     }
   }
@@ -690,7 +718,8 @@ internal sealed class VulkanNodePaintCache {
       s.Valid = false
       s.Draws = ArenaSlice{}
     }
-    arena = SceneSubRecordArena(MinCap)
+    if arena.AllocatedBytes <= 2097152L { arena.Clear() }
+    else { arena = SceneSubRecordArena(MinCap) }
   }
 
   internal func BeginCompile(resetAll bool) uint64 {
@@ -982,7 +1011,13 @@ internal sealed class VulkanNodePaintCache {
     if slot >= subs.Length { subs = GrowArray(subs, subs.Length, slot + 1, 16) }
     let s = subs[slot] ?? SceneSubSubtreeSlice()
     subs[slot] = s
-    if s.Valid { arena.ReleaseDraws(s.Draws) }
+    let capOrigin = ArenaCaptureOrigin(StartTransform: start.TransformStart, StartRectClip: start.RectClipStart)
+    if s.Valid && arena.CanOverwriteDraws(frame, start.DrawStart, drawCount, s.Draws, true) {
+      arena.OverwriteDraws(frame, start.DrawStart, drawCount, capOrigin, ctx, s.Draws, true)
+    } else {
+      if s.Valid { arena.ReleaseDraws(s.Draws) }
+      s.Draws = arena.CaptureDraws(frame, start.DrawStart, drawCount, capOrigin, ctx, true)
+    }
     s.Chunks.Count = 0
     let _ = s.Chunks.Reserve(chunkCount)
     for i in 0 ... chunkCount {
@@ -991,9 +1026,6 @@ internal sealed class VulkanNodePaintCache {
         fc.DrawCount, fc.ContentKey,
         SceneSubRecordArena.Encode(fc.TransformIndex, start.TransformStart, ctx.Tr))
     }
-    s.Draws = arena.CaptureDraws(frame, start.DrawStart, drawCount,
-      ArenaCaptureOrigin(StartTransform: start.TransformStart, StartRectClip: start.RectClipStart),
-      ctx, true)
     s.Valid = true
     s.MountGeneration = n.MountGeneration
     s.PaintVersion = n.ScenePaintVersion

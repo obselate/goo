@@ -5,7 +5,8 @@ import System.Collections.Generic
 
 internal enum PainterCommandKind {
   Path = 0; ClipRectBegin = 1; ClipPathBegin = 2; ClipEnd = 3;
-  TransformBegin = 4; TransformEnd = 5; Text = 6; Image = 7
+  TransformBegin = 4; TransformEnd = 5; Text = 6; Image = 7;
+  Box = 8; BoxBatch = 9
 }
 
 /// Restores a Painter clip or transform scope when disposed.
@@ -34,7 +35,8 @@ internal data struct PainterDrawCommand(
   BoundsW float32 = 0.0F, BoundsH float32 = 0.0F, HasSourceRect bool = false,
   SourceX float32 = 0.0F, SourceY float32 = 0.0F, SourceW float32 = 0.0F, SourceH float32 = 0.0F,
   ClipRadius float32 = 0.0F, TransformValue Transform = default(Transform),
-  OriginX float32 = 0.0F, OriginY float32 = 0.0F, ResourceIndex int32 = -1
+  OriginX float32 = 0.0F, OriginY float32 = 0.0F, ResourceIndex int32 = -1,
+  BatchCount int32 = 0
 ) { }
 
 private data struct PainterFrameKey(
@@ -46,6 +48,7 @@ private data struct PainterFrameKey(
 /// Commands are recorded into a retained per-node list in local element layout coordinates.
 public class Painter {
   private let cmds List[PainterDrawCommand] = List[PainterDrawCommand]()
+  private let batchRects List[ElementRect] = List[ElementRect]()
   private let contour List[VectorPathCommand] = List[VectorPathCommand]()
   private let scopes List[int32] = List[int32]()
   private let texts List[Node] = List[Node]()
@@ -70,6 +73,7 @@ public class Painter {
   internal init() { }
 
   internal prop Commands List[PainterDrawCommand] { get -> cmds }
+  internal prop BatchRects List[ElementRect] { get -> batchRects }
   internal prop HasText bool { get -> activeTexts > 0 }
   internal prop HasImages bool { get -> imgs.Count > 0 }
   internal prop TransformPushCount int32 { get -> trPushes }
@@ -229,9 +233,25 @@ public class Painter {
   }
 
   /// Draws a rectangle with optional corner radius.
-  public func Rect(x float64, y float64, width float64, height float64, radius float64 = 0.0) ->
-    drawBuilt(finite4(x, y, width, height) && Double.IsFinite(radius) && radius >= 0.0, "width",
-      width > 0.0 && height > 0.0, () -> VectorPath.appendRectCommands(contour, x, y, width, height, radius))
+  public func Rect(x float64, y float64, width float64, height float64, radius float64 = 0.0) {
+    flushContour()
+    check(finite4(x, y, width, height) && Double.IsFinite(radius) && radius >= 0.0, "width")
+    if width <= 0.0 || height <= 0.0 { return }
+    if fill == nil && stroke == nil { return }
+    let canBox = if let st = stroke {
+      st.InternalDashes == nil && st.VectorEffect == VectorEffect.None
+        && (st.Join == StrokeJoin.Miter || radius > 0.0)
+    } else { true }
+    if canBox {
+      let r = Math.Min(radius, Math.Min(width, height) * 0.5)
+      cmds.Add(PainterDrawCommand(PainterCommandKind.Box, Fill: fill, Stroke: stroke,
+        Opacity: float32(opacity), HasCustomBounds: true, BoundsX: float32(x), BoundsY: float32(y),
+        BoundsW: float32(width), BoundsH: float32(height), ClipRadius: float32(r)))
+      return
+    }
+    VectorPath.appendRectCommands(contour, x, y, width, height, radius)
+    flushContour()
+  }
 
   /// Draws a rectangle with optional corner radius.
   public func Rect(rect ElementRect, radius float64 = 0.0) ->
@@ -245,10 +265,92 @@ public class Painter {
   public func Capsule(rect ElementRect) -> Capsule(rect.X, rect.Y, rect.Width, rect.Height)
 
   /// Draws a circle centered at center with the given radius.
-  public func Circle(center Point, radius float64) -> Ellipse(center, radius, radius)
+  public func Circle(center Point, radius float64) -> Circle(center.X, center.Y, radius)
 
   /// Draws a circle centered at (cx, cy) with the given radius.
-  public func Circle(cx float64, cy float64, radius float64) -> Ellipse(Point(cx, cy), radius, radius)
+  public func Circle(cx float64, cy float64, radius float64) {
+    flushContour()
+    check(finite2(cx, cy) && Double.IsFinite(radius), "rx")
+    if radius <= 0.0 { return }
+    if fill == nil && stroke == nil { return }
+    let canBox = if let st = stroke {
+      st.InternalDashes == nil && st.VectorEffect == VectorEffect.None
+    } else { true }
+    if canBox {
+      let d = radius * 2.0
+      cmds.Add(PainterDrawCommand(PainterCommandKind.Box, Fill: fill, Stroke: stroke,
+        Opacity: float32(opacity), HasCustomBounds: true,
+        BoundsX: float32(cx - radius), BoundsY: float32(cy - radius),
+        BoundsW: float32(d), BoundsH: float32(d), ClipRadius: float32(radius)))
+      return
+    }
+    VectorPath.appendEllipseCommands(contour, cx, cy, radius, radius)
+    flushContour()
+  }
+
+  /// Fills a span of rectangles with optional uniform corner radius in one batched draw command.
+  /// @param rects The rectangles to fill in local coordinates.
+  /// @param fill The fill paint applied to every rectangle in the batch.
+  /// @param radius The optional non-negative corner radius in local units.
+  public func FillRects(rects ReadOnlySpan[ElementRect], fill Paint, radius float64 = 0.0) {
+    flushContour()
+    ArgumentNullException.ThrowIfNull(fill, "fill")
+    check(Double.IsFinite(radius) && radius >= 0.0, "radius")
+    if rects.Length == 0 || opacity <= 0.0 { return }
+    let start = batchRects.Count
+    batchRects.EnsureCapacity(start + rects.Length)
+    for i in 0 ... rects.Length {
+      let r = rects[i]
+      check(finiteRect(r), "rects")
+      if r.Width > 0.0 && r.Height > 0.0 { batchRects.Add(r) }
+    }
+    let count = batchRects.Count - start
+    if count > 0 {
+      cmds.Add(PainterDrawCommand(PainterCommandKind.BoxBatch, Fill: fill,
+        Opacity: float32(opacity), ClipRadius: float32(radius),
+        ResourceIndex: start, BatchCount: count))
+    }
+  }
+
+  /// Fills an array of rectangles with optional uniform corner radius in one batched draw command.
+  /// @param rects The rectangles to fill in local coordinates.
+  /// @param fill The fill paint applied to every rectangle in the batch.
+  /// @param radius The optional non-negative corner radius in local units.
+  public func FillRects(rects []ElementRect, fill Paint, radius float64 = 0.0) {
+    ArgumentNullException.ThrowIfNull(rects, "rects")
+    FillRects(ReadOnlySpan[ElementRect](rects), fill, radius)
+  }
+
+  /// Fills a span of circles with uniform radius in one batched draw command.
+  /// @param centers The circle center points in local coordinates.
+  /// @param radius The positive finite circle radius in local units.
+  /// @param fill The fill paint applied to every circle in the batch.
+  public func FillCircles(centers ReadOnlySpan[Point], radius float64, fill Paint) {
+    flushContour()
+    ArgumentNullException.ThrowIfNull(fill, "fill")
+    check(Double.IsFinite(radius), "radius")
+    if radius <= 0.0 || centers.Length == 0 || opacity <= 0.0 { return }
+    let d = radius * 2.0
+    let start = batchRects.Count
+    batchRects.EnsureCapacity(start + centers.Length)
+    for i in 0 ... centers.Length {
+      let p = centers[i]
+      check(finite2(p.X, p.Y), "centers")
+      batchRects.Add(ElementRect{ X: p.X - radius, Y: p.Y - radius, Width: d, Height: d })
+    }
+    cmds.Add(PainterDrawCommand(PainterCommandKind.BoxBatch, Fill: fill,
+      Opacity: float32(opacity), ClipRadius: float32(radius),
+      ResourceIndex: start, BatchCount: centers.Length))
+  }
+
+  /// Fills an array of circles with uniform radius in one batched draw command.
+  /// @param centers The circle center points in local coordinates.
+  /// @param radius The positive finite circle radius in local units.
+  /// @param fill The fill paint applied to every circle in the batch.
+  public func FillCircles(centers []Point, radius float64, fill Paint) {
+    ArgumentNullException.ThrowIfNull(centers, "centers")
+    FillCircles(ReadOnlySpan[Point](centers), radius, fill)
+  }
 
   /// Draws an ellipse centered at center with radii (rx, ry).
   public func Ellipse(center Point, rx float64, ry float64) ->
@@ -487,6 +589,7 @@ public class Painter {
 
   private func resetFrame() {
     cmds.Clear()
+    batchRects.Clear()
     contour.Clear()
     scopes.Clear()
     imgs.Clear()

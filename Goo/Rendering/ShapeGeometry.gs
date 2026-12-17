@@ -115,6 +115,48 @@ internal class ShapeGeometry {
         let cx = n.Rect.X + resolveEdgePadding(n, PhysicalEdge.Left, n.Rect.W)
         let cy = n.Rect.Y + resolveEdgePadding(n, PhysicalEdge.Top, n.Rect.W)
         for cmd in painter.Commands {
+          if cmd.Kind == PainterCommandKind.Box {
+            let bx = cx + cmd.BoundsX
+            let by = cy + cmd.BoundsY
+            let bw = cmd.BoundsW
+            let bh = cmd.BoundsH
+            let r = MathF.Min(cmd.ClipRadius, MathF.Min(bw, bh) * 0.5F)
+            if let fill = cmd.Fill {
+              let a = fill.IsCurrentColor ? n.Color.A : (fill.Gradient != nil ? uint8(255) : fill.Color.A)
+              if a > uint8(0) && pointInRoundedBox(x, y, bx, by, bw, bh, r) { return true }
+            }
+            if let st = cmd.Stroke && st.Width > 0.0
+              && (st.Paint.IsCurrentColor ? n.Color.A : st.Paint.Color.A) > uint8(0) {
+              let half = float32(st.Width) * 0.5F
+              let outerR = r > 0.0F ? r + half : 0.0F
+              if pointInRoundedBox(x, y, bx - half, by - half, bw + float32(st.Width), bh + float32(st.Width), outerR) {
+                let innerW = bw - float32(st.Width)
+                let innerH = bh - float32(st.Width)
+                if innerW <= 0.0F || innerH <= 0.0F
+                  || !pointInRoundedBox(x, y, bx + half, by + half, innerW, innerH, MathF.Max(0.0F, r - half)) {
+                  return true
+                }
+              }
+            }
+            continue
+          }
+          if cmd.Kind == PainterCommandKind.BoxBatch {
+            if let fill = cmd.Fill {
+              let a = fill.IsCurrentColor ? n.Color.A : (fill.Gradient != nil ? uint8(255) : fill.Color.A)
+              if a > uint8(0) {
+                let rects = painter.BatchRects
+                let end = cmd.ResourceIndex + cmd.BatchCount
+                for j in cmd.ResourceIndex ... end {
+                  let er = rects[j]
+                  let bw = float32(er.Width)
+                  let bh = float32(er.Height)
+                  let r = cmd.ClipRadius > 0.0F ? MathF.Min(cmd.ClipRadius, MathF.Min(bw, bh) * 0.5F) : 0.0F
+                  if pointInRoundedBox(x, y, cx + float32(er.X), cy + float32(er.Y), bw, bh, r) { return true }
+                }
+              }
+            }
+            continue
+          }
           if cmd.Kind != PainterCommandKind.Path { continue }
           let mp = cmd.HasCustomBounds
             ? PathGeometry.Map(cmd.Path, cmd.Fit, cx + cmd.BoundsX, cy + cmd.BoundsY, cmd.BoundsW, cmd.BoundsH)
@@ -154,6 +196,17 @@ internal class ShapeGeometry {
       if n.ShapeVectorEffect == VectorEffect.NonScalingStroke { return nonScalingStrokeHit(n, g, lx, ly) }
       let outPath = Stroke(n, g)
       return outPath.CommandCount != 0 && PathGeometry.For(outPath).Contains(lx, ly, FillRule.NonZero)
+    }
+
+    private func pointInRoundedBox(
+      px float32, py float32, x float32, y float32, w float32, h float32, r float32) bool {
+      if px < x || py < y || px >= x + w || py >= y + h { return false }
+      if r <= 0.0F { return true }
+      let cx = x + w * 0.5F
+      let cy = y + h * 0.5F
+      let dx = MathF.Max(0.0F, MathF.Abs(px - cx) - (w * 0.5F - r))
+      let dy = MathF.Max(0.0F, MathF.Abs(py - cy) - (h * 0.5F - r))
+      return dx * dx + dy * dy <= r * r
     }
 
     private func nonScalingStrokeHit(n Node, g ResolvedShapeGeometry, lx float32, ly float32) bool {

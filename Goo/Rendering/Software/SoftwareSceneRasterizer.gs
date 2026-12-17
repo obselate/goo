@@ -410,17 +410,34 @@ private sealed partial class SwBand {
   private func DrawBlur(px Span[uint32]) {
     if blur.Capture.IsEmpty { return }
     let op = blur.Record.Opacity
+    let opaque = op >= 0.9999F
     let reg = IntersectPx(damage, blur.Area)
     let vals = blur.HorizontalSpan()
+    let first = reg.X - blur.Area.X
     for y in reg.Y ... reg.Bottom {
+      blur.PrepareVerticalRow(y)
       ClipInterior(reg.X, reg.Right, y, out var f0, out var f1)
       let row = px.Slice(RowOff(y, reg.X), reg.Width)
-      let first = reg.X - blur.Area.X
-      for i in 0 ... reg.Width {
-        let x = reg.X + i
-        let m = x >= f0 && x < f1 ? op : op * ClipCov(x, y)
+      let inStart = Math.Clamp(f0 - reg.X, 0, reg.Width)
+      let inEnd = Math.Clamp(f1 - reg.X, inStart, reg.Width)
+      for i in 0 ... inStart {
+        let m = op * ClipCov(reg.X + i, y)
         if m <= 0.0F { continue }
-        let c = blur.SampleVertical(vals, first + i, y)
+        let c = blur.SampleVerticalPrepared(vals, first + i)
+        row[i] = SwEncode(m >= 0.9999F ? c : Vector4.Lerp(SwDecode(row[i]), c, m))
+      }
+      if opaque {
+        for i in inStart ... inEnd { row[i] = SwEncode(blur.SampleVerticalPrepared(vals, first + i)) }
+      } else {
+        for i in inStart ... inEnd {
+          let c = blur.SampleVerticalPrepared(vals, first + i)
+          row[i] = SwEncode(Vector4.Lerp(SwDecode(row[i]), c, op))
+        }
+      }
+      for i in inEnd ... reg.Width {
+        let m = op * ClipCov(reg.X + i, y)
+        if m <= 0.0F { continue }
+        let c = blur.SampleVerticalPrepared(vals, first + i)
         row[i] = SwEncode(m >= 0.9999F ? c : Vector4.Lerp(SwDecode(row[i]), c, m))
       }
     }

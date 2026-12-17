@@ -569,7 +569,8 @@ internal partial class VulkanSceneCompiler {
   private func PaintGradient(
     n Node, gradient Gradient, b ConservativeBounds, op float32, tr int32,
     clipOwnsOuter bool = false, paintBounds ConservativeBounds = default(ConservativeBounds),
-    currentColorOverride Color? = nil) {
+    currentColorOverride Color? = nil,
+    explicitRadii bool = false, er0 float32 = 0.0F, er1 float32 = 0.0F, er2 float32 = 0.0F, er3 float32 = 0.0F) {
     if b.IsEmpty { return }
     let prim = GradientPrim(gradient)
     let stops = gradient.Stops
@@ -587,7 +588,9 @@ internal partial class VulkanSceneCompiler {
       frame.AddGradientStop(GradientStopRecord{ Offset: float32(st.Offset), Color: col.ToPackedRgba() })
     }
     let cov = paintBounds.IsEmpty ? b : paintBounds
-    let (r0, r1, r2, r3) = clipOwnsOuter ? (0.0F, 0.0F, 0.0F, 0.0F) : Radii(n, b)
+    let (r0, r1, r2, r3) = if explicitRadii { (er0, er1, er2, er3) }
+      else if clipOwnsOuter { (0.0F, 0.0F, 0.0F, 0.0F) }
+      else { Radii(n, b) }
     if prim == SceneSubUPrim.LinearGradient {
       let (sx, sy, ex, ey) = if let c = gradient as VectorLinearGradient? {
         (b.X + b.Width * float32(c.X0), b.Y + b.Height * float32(c.Y0),
@@ -790,6 +793,73 @@ internal partial class VulkanSceneCompiler {
                 ? SceneSubRect(cmd.SourceX, cmd.SourceY, cmd.SourceW, cmd.SourceH) : nil
               img.Emit(frame, dst, painter.ImageBindingAt(cmd.ResourceIndex),
                 cmd.Fit, cmdOp, activeTr, src)
+            }
+          }
+        }
+        case PainterCommandKind.Box {
+          if cmdOp <= 0.0F { continue }
+          let box = SceneSubRect(cx + cmd.BoundsX, cy + cmd.BoundsY, cmd.BoundsW, cmd.BoundsH)
+          if box.IsEmpty { continue }
+          let r = MathF.Min(cmd.ClipRadius, MathF.Min(box.Width, box.Height) * 0.5F)
+          if let fl = cmd.Fill {
+            if let grad = fl.Gradient {
+              PaintGradient(n, grad, box, cmdOp, activeTr,
+                explicitRadii: true, er0: r, er1: r, er2: r, er3: r)
+            } else {
+              let _ = EmitBox(box, r, r, r, r, ResolveVectorColor(fl, n.Color), cmdOp, activeTr)
+            }
+          }
+          if let st = cmd.Stroke && st.Width > 0.0 {
+            let sCol = ResolveVectorColor(st.Paint, n.Color)
+            if sCol.A > uint8(0) {
+              let sw = float32(st.Width)
+              let ring = box.Inflate(sw * 0.5F)
+              let outerR = r > 0.0F ? r + sw * 0.5F : 0.0F
+              EmitUniformBorder(ring, sw, outerR, outerR, outerR, outerR, EffCol(sCol, cmdOp), activeTr)
+            }
+          }
+        }
+        case PainterCommandKind.BoxBatch {
+          if cmdOp <= 0.0F || cmd.BatchCount <= 0 { continue }
+          guard let fl = cmd.Fill else { continue }
+          let rects = painter.BatchRects
+          let start = cmd.ResourceIndex
+          let end = start + cmd.BatchCount
+          let reqR = cmd.ClipRadius
+          if let grad = fl.Gradient {
+            for j in start ... end {
+              let er = rects[j]
+              let box = SceneSubRect(cx + float32(er.X), cy + float32(er.Y), float32(er.Width), float32(er.Height))
+              if box.IsEmpty { continue }
+              let r = reqR > 0.0F ? MathF.Min(reqR, MathF.Min(box.Width, box.Height) * 0.5F) : 0.0F
+              PaintGradient(n, grad, box, cmdOp, activeTr,
+                explicitRadii: true, er0: r, er1: r, er2: r, er3: r)
+            }
+          } else {
+            let col = ResolveVectorColor(fl, n.Color)
+            if col.A > uint8(0) {
+              let packed = col.ToPackedRgba()
+              if reqR <= 0.0F {
+                for j in start ... end {
+                  let er = rects[j]
+                  let box = SceneSubRect(cx + float32(er.X), cy + float32(er.Y), float32(er.Width), float32(er.Height))
+                  if !box.IsEmpty {
+                    frame.AddSolidBox(SolidBoxRecord{ Bounds: box, Color: packed, Opacity: cmdOp, TransformIndex: activeTr })
+                  }
+                }
+              } else {
+                for j in start ... end {
+                  let er = rects[j]
+                  let box = SceneSubRect(cx + float32(er.X), cy + float32(er.Y), float32(er.Width), float32(er.Height))
+                  if !box.IsEmpty {
+                    let r = MathF.Min(reqR, MathF.Min(box.Width, box.Height) * 0.5F)
+                    frame.AddRoundedBox(RoundedBoxRecord{
+                      Bounds: box, RadiusTopLeft: r, RadiusTopRight: r, RadiusBottomRight: r, RadiusBottomLeft: r,
+                      Color: packed, Opacity: cmdOp, TransformIndex: activeTr,
+                    })
+                  }
+                }
+              }
             }
           }
         }

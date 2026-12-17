@@ -223,7 +223,15 @@ private sealed class SwLayerPool {
 }
 
 private sealed class SwBlur {
+  private let kernelX []Vector2 = [9]Vector2
   private let kernelY []Vector2 = [9]Vector2
+  private let rowOffA []int32 = [9]int32
+  private let rowOffB []int32 = [9]int32
+  private let rowFrac []float32 = [9]float32
+  private let rowWeight []float32 = [9]float32
+  private var xTapIndex []int32 = Array.Empty[int32]()
+  private var xTapFrac []float32 = Array.Empty[float32]()
+  private var mipRow []Vector4 = Array.Empty[Vector4]()
   private var countY int32
   private var pixels []uint32 = Array.Empty[uint32]()
   private var horizontal []uint32 = Array.Empty[uint32]()
@@ -279,8 +287,7 @@ private sealed class SwBlur {
       level++
       scale *= 2
     }
-    let kX = [9]Vector2
-    let cntX = Kernel(MathF.Sqrt(s2.X - v.X) / float32(scale), kX)
+    let cntX = Kernel(MathF.Sqrt(s2.X - v.X) / float32(scale), kernelX)
     countY = Kernel(MathF.Sqrt(s2.Y - v.Y) / float32(scale), kernelY)
     let ts = Vector2(float32(Math.Max(1, bw >> level)) / float32(bw),
       float32(Math.Max(1, bh >> level)) / float32(bh))
@@ -288,7 +295,7 @@ private sealed class SwBlur {
     let minS = ts * hs - Vector2(0.5F)
     let maxS = Vector2.Max(minS,
       (Vector2(float32(Capture.Width), float32(Capture.Height)) - hs) * ts - Vector2(0.5F))
-    for i in 1 ... cntX { kX[i].X *= float32(scale) * ts.X }
+    for i in 1 ... cntX { kernelX[i].X *= float32(scale) * ts.X }
     for i in 1 ... countY { kernelY[i].X *= float32(scale) * ts.Y }
     scaleY = ts.Y
     rangeY = Vector2(minS.Y, maxS.Y)
@@ -327,32 +334,65 @@ private sealed class SwBlur {
     horizontal = pool.Acquire(SwLayerPool.BlurHoriz, hCount)
     let vals = HorizontalSpan()
     let rangeX = Vector2(minS.X, maxS.X)
+    let needTaps = Area.Width * cntX
+    if xTapIndex.Length < needTaps {
+      xTapIndex = [needTaps]int32
+      xTapFrac = [needTaps]float32
+    }
+    if mipRow.Length < mipW + 1 { mipRow = [mipW + 1]Vector4 }
+    let xDelta0 = Area.X - Capture.X
     for x in 0 ... Area.Width {
-      let center = TapPos(x + Area.X - Capture.X, ts.X)
-      for y in top ... bot {
-        let row = mipOff + y * mipW
+      let center = TapPos(x + xDelta0, ts.X)
+      let baseTap = x * cntX
+      for i in 0 ... cntX {
+        let pos = ClampTap(center + kernelX[i].X, rangeX, mipW)
+        let t = int32(pos)
+        xTapIndex[baseTap + i] = t
+        xTapFrac[baseTap + i] = pos - float32(t)
+      }
+    }
+    let areaW = Area.Width
+    for y in top ... bot {
+      let row = mipOff + y * mipW
+      for mx in 0 ... mipW { mipRow[mx] = SwDecode(pixels[row + mx]) }
+      mipRow[mipW] = mipRow[mipW - 1]
+      let dstRow = (y - top) * areaW
+      for x in 0 ... areaW {
+        let baseTap = x * cntX
         var c = Vector4.Zero
         for i in 0 ... cntX {
-          let pos = ClampTap(center + kX[i].X, rangeX, mipW)
-          let t = int32(pos)
-          let f = pos - float32(t)
-          let a = SwDecode(pixels[row + t])
-          c += (f > 0.0F ? Vector4.Lerp(a, SwDecode(pixels[row + t + 1]), f) : a) * kX[i].Y
+          let t = xTapIndex[baseTap + i]
+          let f = xTapFrac[baseTap + i]
+          let a = mipRow[t]
+          c += (f > 0.0F ? a + (mipRow[t + 1] - a) * f : a) * kernelX[i].Y
         }
-        vals[(y - top) * Area.Width + x] = c
+        vals[dstRow + x] = c
       }
     }
   }
 
-  internal func SampleVertical(vals Span[Vector4], x int32, y int32) Vector4 {
+  internal func PrepareVerticalRow(y int32) {
     let center = TapPos(y - Capture.Y, scaleY)
-    var c = Vector4.Zero
+    let areaW = Area.Width
     for i in 0 ... countY {
       let pos = ClampTap(center + kernelY[i].X, rangeY, mipH)
       let t = int32(pos)
       let f = pos - float32(t)
-      let off = (t - hStart) * Area.Width + x
-      c += (f > 0.0F ? Vector4.Lerp(vals[off], vals[off + Area.Width], f) : vals[off]) * kernelY[i].Y
+      let off = (t - hStart) * areaW
+      rowOffA[i] = off
+      rowOffB[i] = f > 0.0F ? off + areaW : off
+      rowFrac[i] = f
+      rowWeight[i] = kernelY[i].Y
+    }
+  }
+
+  @MethodImpl(MethodImplOptions.AggressiveInlining)
+  internal func SampleVerticalPrepared(vals Span[Vector4], x int32) Vector4 {
+    var c = Vector4.Zero
+    for i in 0 ... countY {
+      let a = vals[rowOffA[i] + x]
+      let f = rowFrac[i]
+      c += (f > 0.0F ? a + (vals[rowOffB[i] + x] - a) * f : a) * rowWeight[i]
     }
     return c
   }

@@ -87,45 +87,49 @@ private func cloneFlatEntries(src StyleEntries) StyleEntries {
   return flat
 }
 
+internal sealed class StyleBaseData {
+  internal var BasedOn Style?
+  internal var BaseEntries StyleEntries?
+  internal var ComposedEntries StyleEntries?
+  internal var BaseInteraction StyleInteractionData?
+  internal var ComposedInteraction StyleInteractionData?
+}
+
 internal struct StyleStorage {
   internal var ownEntries StyleEntries?
-  internal var baseEntries StyleEntries?
-  internal var composedEntries StyleEntries?
-  internal var basedOn Style?
   internal var ownInteraction StyleInteractionData?
-  internal var baseInteraction StyleInteractionData?
-  internal var composedInteraction StyleInteractionData?
+  internal var baseData StyleBaseData?
   internal var frozenOwner Type?
   internal var ownerObj object?
   internal var ownSharedEntries bool
 
   internal prop IsStyleFrozen bool { get -> frozenOwner != nil }
-  internal prop BasedOn Style? { get -> basedOn }
+  internal prop BasedOn Style? { get -> baseData?.BasedOn }
 
   internal prop StyleInteraction StyleInteractionData? {
     get {
-      if baseInteraction == nil { return ownInteraction }
-      if ownInteraction == nil { return baseInteraction }
-      if let c = composedInteraction { return c }
-      let m = baseInteraction!!.Clone(true)
+      guard let bd = baseData, let baseInter = bd.BaseInteraction else { return ownInteraction }
+      if ownInteraction == nil { return baseInter }
+      if let c = bd.ComposedInteraction { return c }
+      let m = baseInter.Clone(true)
       m.OverlayFrom(ownInteraction!!)
-      composedInteraction = m
+      bd.ComposedInteraction = m
       return m
     }
   }
 
   internal func Entries() StyleEntries? {
-    if baseEntries == nil { return ownEntries }
-    if ownEntries == nil { return baseEntries }
-    if let c = composedEntries { return c }
-    let m = cloneFlatEntries(baseEntries!!)
+    guard let bd = baseData, let baseList = bd.BaseEntries else { return ownEntries }
+    if ownEntries == nil { return baseList }
+    if let c = bd.ComposedEntries { return c }
+    let m = cloneFlatEntries(baseList)
     m.AddRange(ownEntries!!)
-    composedEntries = m
+    bd.ComposedEntries = m
     return m
   }
 
   private func ensureOwnInter() StyleInteractionData {
-    composedInteraction = nil
+    if let bd = baseData { bd.ComposedInteraction = nil }
     return ownInteraction ??= StyleInteractionData()
   }
 
@@ -166,11 +170,11 @@ internal struct StyleStorage {
   internal func InitSharedEntries(sharedBase StyleEntries) {
     ownEntries = sharedBase
     ownSharedEntries = true
-    composedEntries = nil
+    if let bd = baseData { bd.ComposedEntries = nil }
   }
 
   private func ensureOwnEntries() StyleEntries {
-    composedEntries = nil
+    if let bd = baseData { bd.ComposedEntries = nil }
     if let cur = ownEntries {
       if !ownSharedEntries { return cur }
       let next = cloneFlatEntries(cur)
@@ -186,15 +190,15 @@ internal struct StyleStorage {
 
   internal func SetBasedOn(style Style?, clones Dictionary[Style, Style]? = nil) {
     CheckMutable()
-    basedOn = style
-    composedEntries = nil
-    composedInteraction = nil
     guard let src = style else {
-      baseEntries = nil
-      baseInteraction = nil
+      baseData = nil
       return
     }
-    baseEntries = if let s = src.Entries() {
+    let bd = baseData ??= StyleBaseData()
+    bd.BasedOn = src
+    bd.ComposedEntries = nil
+    bd.ComposedInteraction = nil
+    bd.BaseEntries = if let s = src.Entries() {
       if src.IsStyleFrozen { s } else {
         let snap = StyleEntries()
         snap.AddRange(s)
@@ -210,9 +214,9 @@ internal struct StyleStorage {
           resolvedClones[src] = selfStyle
         }
       }
-      baseInteraction = inter.Clone(src.IsStyleFrozen, activeClones)
+      bd.BaseInteraction = inter.Clone(src.IsStyleFrozen, activeClones)
     } else {
-      baseInteraction = nil
+      bd.BaseInteraction = nil
     }
   }
 
@@ -224,7 +228,7 @@ internal struct StyleStorage {
 
   internal func TryGetLastEntry(field StyleField, out entry StyleEntry) bool {
     if let own = ownEntries && tryGetLastFromList(own, field, out entry) { return true }
-    if let b = baseEntries && tryGetLastFromList(b, field, out entry) { return true }
+    if let bd = baseData, let b = bd.BaseEntries && tryGetLastFromList(b, field, out entry) { return true }
     entry = StyleEntry{}
     return false
   }
@@ -557,7 +561,7 @@ internal struct StyleStorage {
 
   internal func SetState(bit uint16, v Style?) {
     CheckMutable()
-    if ownInteraction == nil && baseInteraction == nil && v == nil { return }
+    if ownInteraction == nil && baseData?.BaseInteraction == nil && v == nil { return }
     let i = ensureOwnInter()
     i.Flags = i.Flags | bit
     if bit == StyleInteractionData.FlagHoverStyle { i.HoverStyle = v }

@@ -18,7 +18,7 @@ for Apple silicon.
 
 Goo includes a built-in CPU software renderer with x64 and Arm64 SIMD rasterization and native presenters for Wayland (`wl_shm`), Windows (`SetDIBitsToDevice` and `UpdateLayeredWindow`), and macOS (`IOSurface` and `CALayer`). No extra NuGet package or Mesa Lavapipe deployment is needed.
 
-Under the default `Application.Renderer = RendererPreference.Automatic`, Goo tries Vulkan first and falls back automatically to the built-in software renderer if Vulkan startup or runtime device recovery fails. Observe fallback notifications through `Application.GraphicsUnavailable` (`GraphicsUnavailableEventArgs`), or force a backend with `RendererPreference.Vulkan` or `RendererPreference.Software`. Check `window.SupportsShaders` before assuming GPU-only custom shaders.
+Under the default `Application.Renderer = RendererPreference.Automatic`, Goo tries the platform GPU renderer first (Metal on macOS, Vulkan on Windows, Linux, and Android) and falls back automatically to the built-in software renderer if GPU startup or runtime device recovery fails. Observe fallback notifications through `Application.GraphicsUnavailable` (`GraphicsUnavailableEventArgs`), or force a backend with `RendererPreference.Gpu` or `RendererPreference.Software`. Check `window.SupportsShaders` before assuming GPU-only custom shaders.
 
 ## NativeAOT
 
