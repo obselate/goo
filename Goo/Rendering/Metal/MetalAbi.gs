@@ -443,7 +443,7 @@ internal shared class MetalSelectors {
   internal let SetBlendingEnabled nint = MetalAbi.Selector("setBlendingEnabled:")
   internal let SetSourceRgbBlendFactor nint = MetalAbi.Selector("setSourceRGBBlendFactor:")
   internal let SetDestinationRgbBlendFactor nint = MetalAbi.Selector("setDestinationRGBBlendFactor:")
-  internal let SetRgbBlendOperation nint = MetalAbi.Selector("setRGBBlendOperation:")
+  internal let SetRgbBlendOperation nint = MetalAbi.Selector("setRgbBlendOperation:")
   internal let SetSourceAlphaBlendFactor nint = MetalAbi.Selector("setSourceAlphaBlendFactor:")
   internal let SetDestinationAlphaBlendFactor nint = MetalAbi.Selector("setDestinationAlphaBlendFactor:")
   internal let SetAlphaBlendOperation nint = MetalAbi.Selector("setAlphaBlendOperation:")
