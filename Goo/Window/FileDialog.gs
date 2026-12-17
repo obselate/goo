@@ -47,31 +47,31 @@ public func (left FileDialogFilter) operator != (right FileDialogFilter) bool ->
 
 /// Supplies optional native chooser hints, copied when the request starts.
 public class FileDialogOptions {
+  private var title string = ""
+  private var initialPath string = ""
+  private var suggestedName string = ""
+  private var filters IReadOnlyList[FileDialogFilter] = Array.Empty[FileDialogFilter]()
+
   /// Gets the optional title; empty uses the platform default.
-  public prop Title string { get; init; }
+  public prop Title string { get -> title; init -> title = value ?? "" }
   /// Gets the initial absolute directory or full file path on desktop; include a filename for a save suggestion.
-  public prop InitialPath string { get; init; }
+  public prop InitialPath string { get -> initialPath; init -> initialPath = value ?? "" }
   /// Gets the suggested filename for save dialogs across desktop, Android, and browser hosts.
-  public prop SuggestedName string { get; init; }
+  public prop SuggestedName string { get -> suggestedName; init -> suggestedName = value ?? "" }
   /// Gets whether open-file and folder dialogs may select multiple entries; save dialogs reject true.
   public prop Multiple bool { get; init; }
   /// Gets up to 64 filters; folder dialogs reject nonempty filters.
-  public prop Filters IReadOnlyList[FileDialogFilter] { get; init; }
+  public prop Filters IReadOnlyList[FileDialogFilter] { get -> filters; init -> filters = value ?? Array.Empty[FileDialogFilter]() }
 
   /// Creates options with native defaults and single selection.
-  public init() {
-    Title = ""
-    InitialPath = ""
-    SuggestedName = ""
-    Filters = Array.Empty[FileDialogFilter]()
-  }
+  public init() { }
 
   /// Creates options with explicit hints.
   public init(title string = "", initialPath string = "", multiple bool = false,
     filters IReadOnlyList[FileDialogFilter]? = nil, suggestedName string = "") {
-    Title = title ?? ""
-    InitialPath = initialPath ?? ""
-    SuggestedName = suggestedName ?? ""
+    Title = title
+    InitialPath = initialPath
+    SuggestedName = suggestedName
     Multiple = multiple
     Filters = filters ?? Array.Empty[FileDialogFilter]()
   }

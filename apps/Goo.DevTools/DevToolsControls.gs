@@ -195,13 +195,15 @@ internal class DevToolsTooltipCell : Cell[DevToolsTooltipProps] {
             OnPointerEnter: (_ PointerEvent) -> {
                 if !hovered {
                     hovered = true
-                    Rebuild()
+                } else {
+                    SkipRebuild()
                 }
             },
             OnPointerLeave: (_ PointerEvent) -> {
                 if hovered {
                     hovered = false
-                    Rebuild()
+                } else {
+                    SkipRebuild()
                 }
             },
             Children: children,
@@ -307,7 +309,7 @@ internal class DevToolsSelectCell : Cell[DevToolsSelectProps] {
                     },
                     OnClick: () -> {
                         isOpen = false
-                        Props.OnSelect(itemId)
+                        Dispatch(Props.OnSelect, itemId)
                     },
                     Text{
                         Content: item.Label,
@@ -424,7 +426,7 @@ internal class DevToolsSplitPane : Cell[DevToolsSplitProps] {
                 OnPointerMove: (e PointerEvent) -> {
                     if dragging && e.PointerId == pointerId {
                         let next = Math.Max(Props.MinimumFirst, startValue + e.WindowPosition.X - startX)
-                        Props.OnChange(next)
+                        Dispatch(Props.OnChange, next)
                     }
                 },
                 OnPointerUp: (e PointerEvent) -> {
@@ -442,7 +444,7 @@ internal class DevToolsSplitPane : Cell[DevToolsSplitProps] {
                 OnKeyDown: (e KeyEvent) -> {
                     if e.Key == Key.Left || e.Key == Key.Right {
                         let delta = e.Key == Key.Left ? -16.0 : 16.0
-                        Props.OnChange(Math.Max(Props.MinimumFirst, current + delta))
+                        Dispatch(Props.OnChange, Math.Max(Props.MinimumFirst, current + delta))
                         return true
                     }
                     return false
@@ -669,7 +671,7 @@ internal class DevToolsTreeCell : Cell[DevToolsTreeProps] {
                             Role: AccessibilityRole.Button,
                             Name: row.Expanded ? "Collapse" : "Expand",
                         },
-                        OnClick: () -> onExpand(id, !row.Expanded),
+                        OnClick: () -> Dispatch(onExpand, id, !row.Expanded),
                         DevToolsIcons.Create(
                             row.Expanded ? "chevron_down" : "chevron_right",
                             10.0,
@@ -695,7 +697,7 @@ internal class DevToolsTreeCell : Cell[DevToolsTreeProps] {
                         Expanded: row.HasChildren ? row.Expanded : nil,
                         Level: row.Depth + 1,
                     },
-                    OnClick: () -> onSelect(id),
+                    OnClick: () -> Dispatch(onSelect, id),
                     toggle,
                     Container{Width: 0, MinWidth: 0, FlexGrow: 1.0, OverflowX: Overflow.Hidden, renderContent(row)},
                 }
@@ -727,23 +729,23 @@ internal class DevToolsTreeCell : Cell[DevToolsTreeProps] {
         }
         if e.Key == Key.Down {
             let next = index < 0 ? 0 : Math.Min(rows.Count - 1, index + 1)
-            Props.OnSelect(rows[next].Node.Id)
+            Dispatch(Props.OnSelect, rows[next].Node.Id)
             return true
         }
         if e.Key == Key.Up {
             let prev = index < 0 ? 0 : Math.Max(0, index - 1)
-            Props.OnSelect(rows[prev].Node.Id)
+            Dispatch(Props.OnSelect, rows[prev].Node.Id)
             return true
         }
         if index >= 0 && (e.Key == Key.Right || e.Key == Key.Left) {
             let row = rows[index]
             if row.HasChildren {
                 if e.Key == Key.Right && !row.Expanded {
-                    Props.OnExpandedChange(row.Node.Id, true)
+                    Dispatch(Props.OnExpandedChange, row.Node.Id, true)
                     return true
                 }
                 if e.Key == Key.Left && row.Expanded {
-                    Props.OnExpandedChange(row.Node.Id, false)
+                    Dispatch(Props.OnExpandedChange, row.Node.Id, false)
                     return true
                 }
             }

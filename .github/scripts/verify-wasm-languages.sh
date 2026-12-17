@@ -171,7 +171,7 @@ type Counter() =
                 Padding = Edges(Length.Px 12.0),
                 BorderRadius = Length.Px 10.0,
                 BackgroundColor = (if count % 2 = 0 then Color.Rgb(54, 100, 224) else Color.Rgb(45, 185, 125)),
-                OnClick = Callback(Action(fun () -> count <- count + 1))
+                OnClick = Action(fun () -> count <- count + 1)
             )
         btn.Add(Text(Content = "Increment F#", Color = Color.White))
         col.Add(btn)
@@ -298,7 +298,7 @@ Public NotInheritable Class Counter
                     .Padding = 12,
                     .BorderRadius = 10,
                     .BackgroundColor = bg,
-                    .OnClick = New Callback(New Action(AddressOf Increment)),
+                    .OnClick = New Action(AddressOf Increment),
                     .Children = New List(Of Blob) From {New Text With {.Content = "Increment VB", .Color = Color.White}}
                 }
             }

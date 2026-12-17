@@ -48,24 +48,25 @@ internal shared class CallbackDispatch {
     }
   }
 
+  internal func Invoke[T1 any, T2 any](callback Action[T1, T2]?, first T1, second T2, fallbackOwner Cell?) {
+    guard let handler = callback else { return }
+    let owner = ResolveOwner(handler, fallbackOwner)
+    let previous = owner?.BeginCallbackScope()
+    var completed = false
+    try {
+      handler(first, second)
+      completed = true
+    } finally {
+      owner?.EndCallbackScope(previous, completed)
+    }
+  }
+
   internal func InvokeAsync(callback Func[Task]?, fallbackOwner Cell?) {
     guard let handler = callback else { return }
     let owner = ResolveOwner(handler, fallbackOwner)
     let generation = owner?.CallbackGenerationSnapshot ?? 0L
     let window = owner?.ContextWindow ?? ContextEnvironment.Current.Window ?? Window.Current
-    let previous = if let activeOwner = owner {
-      activeOwner.BeginCallbackScope()
-    } else {
-      SynchronizationContext.Current
-    }
-    var callbackCtx WindowCallbackContext?
-    if owner != nil {
-      callbackCtx = SynchronizationContext.Current as WindowCallbackContext?
-    } else if let hostWindow = window {
-      let ctx = hostWindow.CallbackContext().ForHost(previous)
-      SynchronizationContext.SetSynchronizationContext(ctx)
-      callbackCtx = ctx
-    }
+    let previous = beginAsyncScope(owner, window, out var callbackCtx)
     var task Task?
     try {
       task = handler()
@@ -77,6 +78,54 @@ internal shared class CallbackDispatch {
       dispatchAsyncError(error, owner)
       return
     }
+    completeAsync(owner, window, generation, previous, callbackCtx, task)
+  }
+
+  internal func InvokeAsync[T any](callback Func[T, Task]?, value T, fallbackOwner Cell?) {
+    guard let handler = callback else { return }
+    let owner = ResolveOwner(handler, fallbackOwner)
+    let generation = owner?.CallbackGenerationSnapshot ?? 0L
+    let window = owner?.ContextWindow ?? ContextEnvironment.Current.Window ?? Window.Current
+    let previous = beginAsyncScope(owner, window, out var callbackCtx)
+    var task Task?
+    try {
+      task = handler(value)
+    } catch (_ OperationCanceledException) {
+      endAsyncScope(owner, previous, false)
+      return
+    } catch (error Exception) {
+      endAsyncScope(owner, previous, false)
+      dispatchAsyncError(error, owner)
+      return
+    }
+    completeAsync(owner, window, generation, previous, callbackCtx, task)
+  }
+
+  private func beginAsyncScope(owner Cell?, window Window?, out callbackCtx WindowCallbackContext?) SynchronizationContext? {
+    let previous = if let activeOwner = owner {
+      activeOwner.BeginCallbackScope()
+    } else {
+      SynchronizationContext.Current
+    }
+    callbackCtx = nil
+    if owner != nil {
+      callbackCtx = SynchronizationContext.Current as WindowCallbackContext?
+    } else if let hostWindow = window {
+      let ctx = hostWindow.CallbackContext().ForHost(previous)
+      SynchronizationContext.SetSynchronizationContext(ctx)
+      callbackCtx = ctx
+    }
+    return previous
+  }
+
+  private func completeAsync(
+    owner Cell?,
+    window Window?,
+    generation int64,
+    previous SynchronizationContext?,
+    callbackCtx WindowCallbackContext?,
+    task Task?
+  ) {
     let syncOk = task == nil || (!task.IsFaulted && !task.IsCanceled)
     endAsyncScope(owner, previous, syncOk)
     let running = task

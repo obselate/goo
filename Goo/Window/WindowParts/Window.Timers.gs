@@ -133,7 +133,7 @@ public partial class Window {
             throw ArgumentNullException("action")
         }
         if !Double.IsFinite(milliseconds) || milliseconds < 0.0 || (repeating && milliseconds == 0.0) {
-            throw ArgumentOutOfRangeException("milliseconds")
+            throw ArgumentOutOfRangeException(repeating ? "interval" : "delay")
         }
     }
 

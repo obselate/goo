@@ -129,6 +129,13 @@ public class Column : Element, IEnumerable[Blob] {
     SetChildrenSpan(children)
   }
 
+  /// Initializes a vertical flex container with ordered children.
+  /// @param children The ordered child blobs.
+  public init(children ...Blob) : base(BlobKind.Container) {
+    initSharedEntries(Column.defaultEntries)
+    if !Object.ReferenceEquals(children, nil) { SetChildrenSpan(children.AsSpan()) }
+  }
+
   /// Adds a child to the end of the ordered child collection.
   public func Add(child Blob) { Children.Add(child) }
 

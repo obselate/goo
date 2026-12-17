@@ -1217,6 +1217,7 @@ jobs:
           NUGET_PACKAGES: ${{ runner.temp }}/goo-interop-packages
         run: |
           for project in samples/interop/CSharp/CSharp.csproj \
+                         samples/interop/FSharp/FSharp.fsproj \
                          samples/interop/VisualBasic/VisualBasic.vbproj; do
             dotnet restore "$project" --configfile samples/interop/NuGet.Config
             dotnet build "$project" -c Release --no-restore -m:4

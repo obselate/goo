@@ -66,32 +66,32 @@ internal enum NotificationStatus {
 
 /// Configures the platform's notification identity and channel without requesting permission.
 public class NotificationOptions {
+    private var activationScheme string = ""
+    private var channelId string = ""
+    private var channelName string = ""
+    private var smallIconResource string = ""
+
     /// Gets the installer-registered private Windows protocol used with --goo-notification.
-    public prop ActivationScheme string { get; init; }
+    public prop ActivationScheme string { get -> activationScheme; init -> activationScheme = value ?? "" }
 
     /// Gets the stable Android notification channel ID. Other platforms ignore this value.
-    public prop ChannelId string { get; init; }
+    public prop ChannelId string { get -> channelId; init -> channelId = value ?? "" }
 
     /// Gets the user-visible Android channel name. Other platforms ignore this value.
-    public prop ChannelName string { get; init; }
+    public prop ChannelName string { get -> channelName; init -> channelName = value ?? "" }
 
     /// Gets an Android drawable resource name for the required small icon. Other platforms ignore it.
-    public prop SmallIconResource string { get; init; }
+    public prop SmallIconResource string { get -> smallIconResource; init -> smallIconResource = value ?? "" }
 
     /// Creates empty options. Set the fields required by the target platform.
-    public init() {
-        ActivationScheme = ""
-        ChannelId = ""
-        ChannelName = ""
-        SmallIconResource = ""
-    }
+    public init() { }
 
     /// Creates notification options with explicit platform values.
     public init(activationScheme string = "", channelId string = "", channelName string = "", smallIconResource string = "") {
-        ActivationScheme = activationScheme ?? ""
-        ChannelId = channelId ?? ""
-        ChannelName = channelName ?? ""
-        SmallIconResource = smallIconResource ?? ""
+        ActivationScheme = activationScheme
+        ChannelId = channelId
+        ChannelName = channelName
+        SmallIconResource = smallIconResource
     }
 }
 

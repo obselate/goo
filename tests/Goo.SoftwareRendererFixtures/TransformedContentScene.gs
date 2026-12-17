@@ -17,10 +17,10 @@ class TransformedContentScene : Cell {
     let body = Style{ FontSize: 11, Color: ink }
     let specimens = List[Blob]()
     for t in []Transform{ Rotation(5), Rotation(30), Rotation(90), Rotation(180), skew, Transform{ ScaleX: 1.5, ScaleY: 0.7 } } {
-      specimens.Add(Text{ BasedOn: body, Content: "Rotated line", Transform: t })
-      specimens.Add(Text{ BasedOn: body, Content: "Pack my box with five dozen liquor jugs", Width: Length.Percent(70), Transform: t })
-      specimens.Add(Text{ BasedOn: body, Content: "Underlined", TextDecoration: TextDecoration.Underline, Transform: t })
-      specimens.Add(Text{ BasedOn: body, Content: "Shadow", FontSize: 15, FontWeight: 700,
+      specimens.Add(Text{ Style: body, Content: "Rotated line", Transform: t })
+      specimens.Add(Text{ Style: body, Content: "Pack my box with five dozen liquor jugs", Width: Length.Percent(70), Transform: t })
+      specimens.Add(Text{ Style: body, Content: "Underlined", TextDecoration: TextDecoration.Underline, Transform: t })
+      specimens.Add(Text{ Style: body, Content: "Shadow", FontSize: 15, FontWeight: 700,
         TextShadow: TextShadow{ OffsetX: 1, OffsetY: 2, Blur: 2, Color: Theme.Overlay }, Transform: t })
     }
     for t in []Transform{ Rotation(5), Rotation(30), skew, combined } {
@@ -53,7 +53,7 @@ class TransformedContentScene : Cell {
       specimens.Add(Container{ Width: Length.Percent(70), Height: Length.Percent(60), Overflow: Overflow.Hidden, BorderRadius: Theme.CardRadius,
         BackgroundColor: Theme.Muted, Transform: t,
         Image{ Source: gauge, Fit: ContentFit.Cover, Width: Length.Percent(100), Height: Length.Percent(70) },
-        Text{ BasedOn: body, Content: "Clipped caption text" } })
+        Text{ Style: body, Content: "Clipped caption text" } })
     }
     for child in []Transform{ Rotation(-30), Transform{ ScaleX: 0.6, ScaleY: 1.3 } } {
       specimens.Add(Container{ Width: Length.Percent(60), Height: Length.Percent(50), Padding: Theme.CardInset, BackgroundColor: Theme.Accent, Transform: Rotation(30),

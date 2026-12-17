@@ -18,7 +18,7 @@ internal class RenderCommandPage : Cell {
         let style = appearance.ReadOrDefault() ?? Style{}
         return Container{
             FlexGrow: 1,
-            Text{BasedOn: style, Content: "Registered font: WWW iii 0123"},
+            Text{Style: style, Content: "Registered font: WWW iii 0123"},
         }
     }
 }

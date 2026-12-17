@@ -249,13 +249,11 @@ public shared class Application {
     internal func EndDispatcherSession() {
         var source CancellationTokenSource?
         lock dispatchGate {
-            if shuttingDown {
-                postedWork.Clear()
-                Volatile.Write(ref pendingPostedWork, 0)
-                source = shutdownSource
-                shutdownSource = nil
-                shuttingDown = false
-            }
+            postedWork.Clear()
+            Volatile.Write(ref pendingPostedWork, 0)
+            source = shutdownSource
+            shutdownSource = nil
+            shuttingDown = false
         }
         source?.Cancel()
         source?.Dispose()

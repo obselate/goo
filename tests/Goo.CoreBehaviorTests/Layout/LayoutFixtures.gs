@@ -537,7 +537,7 @@ public class LayoutFixtures {
                         Width: 300,
                         Height: 300,
                         AlignItems: AlignItems.Start,
-                        Container{BasedOn: declaration, FlexShrink: 0, Container{Width: 80, Height: 24}}
+                        Container{Style: declaration, FlexShrink: 0, Container{Width: 80, Height: 24}}
                     }
                 )
                 Layout().Calculate(root, 300.0F, 300.0F)
@@ -3129,7 +3129,7 @@ public class LayoutFixtures {
                         "\u65E5\u672C\u8A9E"
                     } {
                         let window = Window{
-                            Root: LayoutTextFixtureCell(Text{BasedOn: style, Content: label}, start),
+                            Root: LayoutTextFixtureCell(Text{Style: style, Content: label}, start),
                             Size: LayoutSize(float64(600) / float64(scale), float64(100) / float64(scale)),
                             UiScale: scale
                         }

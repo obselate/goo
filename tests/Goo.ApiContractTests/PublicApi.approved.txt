@@ -68,17 +68,23 @@ ctor|Goo.Audio.SoundStreamSource|public|(sampleRate:System.Int32,channels:System
 ctor|Goo.BoxShadow|public|()
 ctor|Goo.BoxShadow|public|(offsetX:System.Double,offsetY:System.Double,blur:System.Double,color:Goo.Color,spread:System.Double=0,inset:System.Boolean=false)
 ctor|Goo.Button|public|()
+ctor|Goo.Button|public|(children:System.ReadOnlySpan`1<Goo.Blob>)
 ctor|Goo.Button|public|(onClick:System.Action?)
 ctor|Goo.Button|public|(onClick:System.Action?,children:System.ReadOnlySpan`1<Goo.Blob>)
+ctor|Goo.Button|public|(onClick:System.Action?,params children:Goo.Blob[])
 ctor|Goo.Button|public|(onClickAsync:System.Func`1<System.Threading.Tasks.Task>?)
 ctor|Goo.Button|public|(onClickAsync:System.Func`1<System.Threading.Tasks.Task>?,children:System.ReadOnlySpan`1<Goo.Blob>)
+ctor|Goo.Button|public|(onClickAsync:System.Func`1<System.Threading.Tasks.Task>?,params children:Goo.Blob[])
+ctor|Goo.Button|public|(params children:Goo.Blob[])
 ctor|Goo.Cell`1|protected|()
 ctor|Goo.Cell|protected|()
 ctor|Goo.Color|public|(R:System.Byte,G:System.Byte,B:System.Byte,A:System.Byte=255)
 ctor|Goo.Column|public|()
 ctor|Goo.Column|public|(children:System.ReadOnlySpan`1<Goo.Blob>)
+ctor|Goo.Column|public|(params children:Goo.Blob[])
 ctor|Goo.Container|public|()
 ctor|Goo.Container|public|(children:System.ReadOnlySpan`1<Goo.Blob>)
+ctor|Goo.Container|public|(params children:Goo.Blob[])
 ctor|Goo.Context`1|public|()
 ctor|Goo.Context`1|public|(defaultValue:!0?)
 ctor|Goo.Dock|public|()
@@ -94,9 +100,13 @@ ctor|Goo.Edges`1|public|(top:!0?,horizontal:!0?,bottom:!0?)
 ctor|Goo.Edges`1|public|(top:!0?,right:!0?,bottom:!0?,left:!0?)
 ctor|Goo.Edges`1|public|(vertical:!0?,horizontal:!0?)
 ctor|Goo.Edges|public|(all:Goo.Length)
+ctor|Goo.Edges|public|(all:System.Double)
 ctor|Goo.Edges|public|(top:Goo.Length,horizontal:Goo.Length,bottom:Goo.Length)
 ctor|Goo.Edges|public|(top:Goo.Length,right:Goo.Length,bottom:Goo.Length,left:Goo.Length)
+ctor|Goo.Edges|public|(top:System.Double,horizontal:System.Double,bottom:System.Double)
+ctor|Goo.Edges|public|(top:System.Double,right:System.Double,bottom:System.Double,left:System.Double)
 ctor|Goo.Edges|public|(vertical:Goo.Length,horizontal:Goo.Length)
+ctor|Goo.Edges|public|(vertical:System.Double,horizontal:System.Double)
 ctor|Goo.ElementHandle|public|()
 ctor|Goo.ElementRect|public|()
 ctor|Goo.ElementRect|public|(x:System.Double,y:System.Double,width:System.Double,height:System.Double)
@@ -168,6 +178,7 @@ ctor|Goo.PopupWindow|public|(owner:Goo.PopupWindow,root:Goo.Cell,kind:Goo.PopupK
 ctor|Goo.PopupWindow|public|(owner:Goo.Window,root:Goo.Cell,kind:Goo.PopupKind=Menu)
 ctor|Goo.Portal|public|()
 ctor|Goo.Portal|public|(children:System.ReadOnlySpan`1<Goo.Blob>)
+ctor|Goo.Portal|public|(params children:Goo.Blob[])
 ctor|Goo.PressGestureEvent|public|(phase:Goo.GesturePhase,position:Goo.Point,windowPosition:Goo.Point,reason:Goo.GestureCancelReason)
 ctor|Goo.RadialGradient|public|(centerX:System.Double,centerY:System.Double,radius:System.Double,colors:System.ReadOnlySpan`1<Goo.Color>)
 ctor|Goo.RadialGradient|public|(centerX:System.Double,centerY:System.Double,radius:System.Double,params colors:Goo.Color[])
@@ -182,6 +193,7 @@ ctor|Goo.RichTextFragment|public|(text:System.String)
 ctor|Goo.RichTextFragment|public|(text:System.String,styles:System.Collections.Generic.IReadOnlyList`1<Goo.TextStyleRange>)
 ctor|Goo.Row|public|()
 ctor|Goo.Row|public|(children:System.ReadOnlySpan`1<Goo.Blob>)
+ctor|Goo.Row|public|(params children:Goo.Blob[])
 ctor|Goo.Scrollbar|public|()
 ctor|Goo.Scrollbar|public|(basedOn:Goo.Scrollbar)
 ctor|Goo.ShaderData|public|(bytes:System.Byte[])
@@ -1091,6 +1103,11 @@ method|Goo.Cell`1|ShouldRebuild|virtual|protected|generic:|(previous:!0?,next:!0
 method|Goo.Cell|After|instance|protected|generic:|(delay:System.TimeSpan,action:System.Action)->Goo.WindowTimer
 method|Goo.Cell|Animate|instance|protected|generic:TValue[attrs:0,constraints:]|(initial:!!0?,onChange:System.Action`1<!!0?>?=null,converter:Goo.MotionConverter`1<!!0?>?=null)->Goo.Anim`1<!!0?>
 method|Goo.Cell|Build|virtual|protected|generic:|()->Goo.Blob
+method|Goo.Cell|DispatchAsync|instance|protected|generic:T[attrs:0,constraints:]|(callback:System.Func`2<!!0?,System.Threading.Tasks.Task>?,value:!!0?)->System.Void
+method|Goo.Cell|DispatchAsync|instance|protected|generic:|(callback:System.Func`1<System.Threading.Tasks.Task>?)->System.Void
+method|Goo.Cell|Dispatch|instance|protected|generic:T1[attrs:0,constraints:];T2[attrs:0,constraints:]|(callback:System.Action`2<!!0?,!!1?>?,first:!!0?,second:!!1?)->System.Void
+method|Goo.Cell|Dispatch|instance|protected|generic:T[attrs:0,constraints:]|(callback:System.Action`1<!!0?>?,value:!!0?)->System.Void
+method|Goo.Cell|Dispatch|instance|protected|generic:|(callback:System.Action?)->System.Void
 method|Goo.Cell|Every|instance|protected|generic:|(interval:System.TimeSpan,action:System.Action)->Goo.WindowTimer
 method|Goo.Cell|Latest|instance|protected|generic:|(name:System.String)->System.Threading.CancellationToken
 method|Goo.Cell|Mounted|virtual|protected|generic:|()->System.Void
@@ -1192,9 +1209,11 @@ method|Goo.Edges|Equals|instance|public|generic:|(other:Goo.Edges)->System.Boole
 method|Goo.Edges|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.Edges|GetHashCode|virtual|public|generic:|()->System.Int32
 method|Goo.Edges|Horizontal|static|public|generic:|(value:Goo.Length)->Goo.Edges
+method|Goo.Edges|Horizontal|static|public|generic:|(value:System.Double)->Goo.Edges
 method|Goo.Edges|Only|static|public|generic:|(top:System.Nullable`1<Goo.Length>=null,right:System.Nullable`1<Goo.Length>=null,bottom:System.Nullable`1<Goo.Length>=null,left:System.Nullable`1<Goo.Length>=null)->Goo.Edges
 method|Goo.Edges|ToString|virtual|public|generic:|()->System.String
 method|Goo.Edges|Vertical|static|public|generic:|(value:Goo.Length)->Goo.Edges
+method|Goo.Edges|Vertical|static|public|generic:|(value:System.Double)->Goo.Edges
 method|Goo.Edges|op_Equality|static|public|generic:|(left:Goo.Edges,right:Goo.Edges)->System.Boolean
 method|Goo.Edges|op_Implicit|static|public|generic:|(value:Goo.Length)->Goo.Edges
 method|Goo.Edges|op_Implicit|static|public|generic:|(value:System.Double)->Goo.Edges
@@ -2219,7 +2238,6 @@ property|Goo.Element|BackgroundColor|System.Nullable`1<Goo.Color>|virtual|get:pu
 property|Goo.Element|BackgroundGradient|Goo.Gradient?|virtual|get:public,set:public|index:()
 property|Goo.Element|BackgroundImageFit|System.Nullable`1<Goo.ContentFit>|virtual|get:public,set:public|index:()
 property|Goo.Element|BackgroundImageSource|Goo.ImageSource?|virtual|get:public,set:public|index:()
-property|Goo.Element|BasedOn|Goo.Style?|virtual|get:public,set:public|index:()
 property|Goo.Element|BlendMode|System.Nullable`1<Goo.BlendMode>|instance|get:public,set:public|index:()
 property|Goo.Element|BorderBottomLeftRadius|System.Nullable`1<Goo.Length>|virtual|get:public,set:public|index:()
 property|Goo.Element|BorderBottomRightRadius|System.Nullable`1<Goo.Length>|virtual|get:public,set:public|index:()
@@ -2310,6 +2328,7 @@ property|Goo.Element|Position|System.Nullable`1<Goo.PositionType>|instance|get:p
 property|Goo.Element|Right|System.Nullable`1<Goo.Length>|instance|get:public,set:public|index:()
 property|Goo.Element|Shader|Goo.Shader?|instance|get:public,set:public|index:()
 property|Goo.Element|Start|System.Nullable`1<Goo.Length>|instance|get:public,set:public|index:()
+property|Goo.Element|Style|Goo.Style?|instance|get:public,set:public|index:()
 property|Goo.Element|TabStop|System.Boolean|instance|get:public,set:public|index:()
 property|Goo.Element|TextAlign|System.Nullable`1<Goo.TextAlign>|instance|get:public,set:public|index:()
 property|Goo.Element|TextDecoration|System.Nullable`1<Goo.TextDecoration>|instance|get:public,set:public|index:()

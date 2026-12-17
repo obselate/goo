@@ -321,6 +321,46 @@ public open class Cell {
     skipCallbackRebuild = true
   }
 
+  private func dispatchOwner() Cell -> PropsOwner ?? mountedOwner ?? this
+
+  /// Invokes an upward callback under the mounting owner's callback and auto-rebuild scope.
+  /// @param callback The optional callback supplied via props.
+  protected func Dispatch(callback Action?) {
+    CallbackDispatch.Invoke(callback, dispatchOwner())
+  }
+
+  /// Invokes a one-argument upward callback under the mounting owner's callback and auto-rebuild scope.
+  /// @typeparam T The callback argument type.
+  /// @param callback The optional callback supplied via props.
+  /// @param value The argument passed to callback.
+  protected func Dispatch[T any](callback Action[T]?, value T) {
+    CallbackDispatch.Invoke(callback, value, dispatchOwner())
+  }
+
+  /// Invokes a two-argument upward callback under the mounting owner's callback and auto-rebuild scope.
+  /// @typeparam T1 The first callback argument type.
+  /// @typeparam T2 The second callback argument type.
+  /// @param callback The optional callback supplied via props.
+  /// @param first The first argument passed to callback.
+  /// @param second The second argument passed to callback.
+  protected func Dispatch[T1 any, T2 any](callback Action[T1, T2]?, first T1, second T2) {
+    CallbackDispatch.Invoke(callback, first, second, dispatchOwner())
+  }
+
+  /// Invokes an asynchronous upward callback under the mounting owner's callback, rebuild, and error-boundary scope.
+  /// @param callback The optional asynchronous callback supplied via props.
+  protected func DispatchAsync(callback Func[Task]?) {
+    CallbackDispatch.InvokeAsync(callback, dispatchOwner())
+  }
+
+  /// Invokes a one-argument asynchronous upward callback under the mounting owner's callback, rebuild, and error-boundary scope.
+  /// @typeparam T The callback argument type.
+  /// @param callback The optional asynchronous callback supplied via props.
+  /// @param value The argument passed to callback.
+  protected func DispatchAsync[T any](callback Func[T, Task]?, value T) {
+    CallbackDispatch.InvokeAsync(callback, value, dispatchOwner())
+  }
+
   internal func ReportAsyncError(error Exception) {
     if TryDispatchError(error, this) { return }
     System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw()

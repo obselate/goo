@@ -447,7 +447,7 @@ public abstract class Element : Blob {
   }
 
   /// Gets or sets the base style whose declarations apply beneath this element's own declarations.
-  public open prop BasedOn Style? {
+  public prop Style Style? {
     get -> styleStorage.BasedOn
     set {
       styleStorage.SetBasedOn(value)

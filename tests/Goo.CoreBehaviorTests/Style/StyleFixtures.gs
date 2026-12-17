@@ -682,7 +682,7 @@ public class StyleFixtures {
         || node.Right.Value != 0.0F || node.Bottom.Value != 0.0F {
             return false
         }
-        reconciler.Diff(node, Container{BasedOn: Style{Inset: Edges(1, 2, 3, 4)}, Top: 5, Inset: Edges{Left: 6}})
+        reconciler.Diff(node, Container{Style: Style{Inset: Edges(1, 2, 3, 4)}, Top: 5, Inset: Edges{Left: 6}})
         return node.Top.Value == 5.0F && node.Right.Value == 2.0F
         && node.Bottom.Value == 3.0F && node.Left.Value == 6.0F
     }
@@ -1327,7 +1327,7 @@ public class StyleFixtures {
         let uniformOverride = reconciler.Mount(Container{Padding: Edges(4){.Top: 6}})
         let percent = reconciler.Mount(Container{Padding: Length.Percent(10)})
         let edgeValue = Edges(4){.Top: 6}
-        let partial = reconciler.Mount(Container{BasedOn: Style{Padding: 5}, Padding: Edges{Left: Length.Percent(10)},})
+        let partial = reconciler.Mount(Container{Style: Style{Padding: 5}, Padding: Edges{Left: Length.Percent(10)},})
         var invalidPadding = false
         var invalidMargin = false
         try {
@@ -1364,16 +1364,16 @@ public class StyleFixtures {
         let red = Color.Rgb(255, 0, 0)
         let gradient = LinearGradient(Color.Black, Color.White)
         let baseStyle = Style{Padding: Edges(4){.Left: 6}, BackgroundColor: red, BackgroundGradient: gradient,}
-        let baseLater = Container{Padding: Edges{Left: 9}, BasedOn: baseStyle}
+        let baseLater = Container{Padding: Edges{Left: 9}, Style: baseStyle}
         let derivedStyle = Style{BasedOn: baseStyle, Padding: Edges{Left: 9}, BackgroundGradient: nil,}
-        let localLater = Container{BasedOn: derivedStyle, Padding: Edges{Top: 8}}
+        let localLater = Container{Style: derivedStyle, Padding: Edges{Top: 8}}
         baseStyle.storage.PushLength(StyleField.PaddingLeft, Length{Unit: LengthUnit.Px, Value: 99})
 
         let reconciler = Reconciler{Res: Resolver{}}
         let baseLaterNode = reconciler.Mount(baseLater)
         let localLaterNode = reconciler.Mount(localLater)
         if baseLaterNode.PaddingLeft.Value != 9.0F
-        || baseLater.BasedOn != baseStyle
+        || baseLater.Style != baseStyle
         || derivedStyle.BasedOn != baseStyle
         || localLaterNode.PaddingLeft.Value != 9.0F
         || localLaterNode.PaddingTop.Value != 8.0F
@@ -1384,7 +1384,7 @@ public class StyleFixtures {
 
         let resolver = Resolver{}
         let stateNode = Reconciler{Res: resolver}.Mount(
-            Container{BasedOn: baseStyle, HoverStyle: Style{BackgroundGradient: nil},}
+            Container{Style: baseStyle, HoverStyle: Style{BackgroundGradient: nil},}
         )
         if stateNode.BackgroundGradient == nil {
             return false
@@ -1858,7 +1858,7 @@ public class StyleFixtures {
 
         let edgeThenShorthand = Reconciler{Res: Resolver{}}.Mount(
             Container{
-                BasedOn: Style{BorderWidth: Edges{Left: 5}, BorderColor: Edges[Color]{Top: green}},
+                Style: Style{BorderWidth: Edges{Left: 5}, BorderColor: Edges[Color]{Top: green}},
                 BorderWidth: 2,
                 BorderColor: red,
             }
@@ -2108,7 +2108,7 @@ public class StyleFixtures {
         let resolver = Resolver{}
         let root = Reconciler{Res: resolver}.Mount(
             Container(){
-                .BasedOn: Style{TextTrimming: TextTrimming.Ellipsis},
+                .Style: Style{TextTrimming: TextTrimming.Ellipsis},
                 .TextWrap: TextWrap.NoWrap,
                 .TransitionDuration: TimeSpan.FromMilliseconds(100.0),
                 .HoverStyle: Style{TextWrap: TextWrap.Wrap, TextTrimming: TextTrimming.None},
@@ -2161,7 +2161,7 @@ public class StyleFixtures {
             return false
         }
 
-        let parent = Reconciler{Res: Resolver{}}.Mount(Container(){.BasedOn: Style{TextMaxLines: 1}, Text{Content: "one\ntwo"},})
+        let parent = Reconciler{Res: Resolver{}}.Mount(Container(){.Style: Style{TextMaxLines: 1}, Text{Content: "one\ntwo"},})
         if parent.TextMaxLines != 1 || parent.Children[0].TextMaxLines != 0 {
             return false
         }
@@ -3086,7 +3086,7 @@ internal class WindowColorPairCell : Cell {
         return Container(){
             .Handle: Target,
             .Width: Length.Percent(100),
-            .BasedOn: Explicit ? Style{Color: Color.Rgb(0, 255, 0)} : nil,
+            .Style: Explicit ? Style{Color: Color.Rgb(0, 255, 0)} : nil,
             Text{Content: "plain"},
             Portal(){Text{Content: "portal"}},
             Text{Content: "authored", Color: Color.Rgb(255, 0, 0)},

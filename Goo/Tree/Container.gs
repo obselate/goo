@@ -139,6 +139,12 @@ public class Container : Element, IEnumerable[Blob] {
     SetChildrenSpan(children)
   }
 
+  /// Initializes a container with ordered children.
+  /// @param children The ordered child blobs.
+  public init(children ...Blob) : base(BlobKind.Container) {
+    if !Object.ReferenceEquals(children, nil) { SetChildrenSpan(children.AsSpan()) }
+  }
+
   /// Adds a child to the end of the ordered child collection.
   public func Add(child Blob) { Children.Add(child) }
 

@@ -1002,7 +1002,7 @@ public class ThemeFixtures {
             if textNode.Content != "ok" { return false }
             let entry = Reconciler{Res: Resolver{}}.Mount(
                 Container(){
-                    .BasedOn: Style{CaretColor: Color.Rgb(10, 200, 30)},
+                    .Style: Style{CaretColor: Color.Rgb(10, 200, 30)},
                     TextEntry{Color: Color.Rgb(20, 20, 20)},
                     TextEntry{Color: Color.Rgb(20, 20, 20), CaretColor: Color.Rgb(250, 40, 40)},
                 }

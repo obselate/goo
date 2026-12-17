@@ -200,6 +200,12 @@ public class Portal : Element, IEnumerable[Blob] {
     SetChildrenSpan(children)
   }
 
+  /// Initializes a portal with ordered children.
+  /// @param children The ordered child blobs.
+  public init(children ...Blob) : base(BlobKind.Portal) {
+    if !Object.ReferenceEquals(children, nil) { SetChildrenSpan(children.AsSpan()) }
+  }
+
   /// Adds a child to the end of the ordered child collection.
   public func Add(child Blob) { Children.Add(child) }
 

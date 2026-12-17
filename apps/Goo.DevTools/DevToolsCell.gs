@@ -261,7 +261,6 @@ class DevToolsCell : Cell {
                 session.SelectedWindowId,
                 (id string) -> {
                     session.SelectWindow(id)
-                    Rebuild()
                 },
                 "Window",
                 136.0
@@ -273,7 +272,6 @@ class DevToolsCell : Cell {
                     session.Inspecting ? "Stop" : "Pick element",
                     () -> {
                         session.ToggleInspect()
-                        Rebuild()
                     },
                     key: "inspect-toggle",
                     leading: DevToolsIcons.Create("arrow_selector_tool", 16.0),
@@ -299,7 +297,6 @@ class DevToolsCell : Cell {
                     (value string) -> {
                         session.SetQuery(value)
                         collapsed.Clear()
-                        Rebuild()
                     },
                     "Filter key, Cell, type, text",
                     "Find element",

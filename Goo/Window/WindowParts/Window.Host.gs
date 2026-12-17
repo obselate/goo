@@ -124,7 +124,7 @@ public partial class Window {
 
   internal func requireUiThread(operation string) {
     if uiThreadBound && Environment.CurrentManagedThreadId != ownerThreadId {
-      throw InvalidOperationException("$operation ran on thread ${Environment.CurrentManagedThreadId} instead of window owner thread $ownerThreadId: use Window.Post to change Cell state and call Rebuild on the UI thread (Goo best practices rule 7).")
+      throw InvalidOperationException("$operation ran on thread ${Environment.CurrentManagedThreadId} instead of window owner thread $ownerThreadId: use Cell.Post, State.Post, or Application.Post to run work on the UI thread.")
     }
   }
 

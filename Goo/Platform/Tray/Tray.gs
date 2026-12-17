@@ -19,27 +19,28 @@ public enum TrayStatus {
 
 /// Describes tray icon images, tooltip, and menu. Create and Update copy pixels and menu before returning.
 public class TrayOptions {
+    private var tooltip string = ""
+    private var menu IReadOnlyList[MenuItem] = Array.Empty[MenuItem]()
+
     /// Gets one or more icon sizes (1 to 512 pixels per side). The first entry is the primary icon.
     public prop Icons IReadOnlyList[ImageSource] { get; init; }
 
     /// Gets the tooltip, with at most 127 UTF-16 units and no NUL characters. Hosts may hide it.
-    public prop Tooltip string { get; init; }
+    public prop Tooltip string { get -> tooltip; init -> tooltip = value ?? "" }
 
     /// Gets the native menu. Include an Open command because some hosts consume primary clicks.
-    public prop Menu IReadOnlyList[MenuItem] { get; init; }
+    public prop Menu IReadOnlyList[MenuItem] { get -> menu; init -> menu = value ?? Array.Empty[MenuItem]() }
 
     /// Creates empty options. Set Icons before use.
     public init() {
         Icons = Array.Empty[ImageSource]()
-        Tooltip = ""
-        Menu = Array.Empty[MenuItem]()
     }
 
     /// Creates tray options from a single ImageSource.
     public init(icon ImageSource, tooltip string = "", menu IReadOnlyList[MenuItem]? = nil) {
         if Object.ReferenceEquals(icon, nil) { throw ArgumentNullException("icon") }
         Icons = []ImageSource{ icon }
-        Tooltip = tooltip ?? ""
+        Tooltip = tooltip
         Menu = menu ?? Array.Empty[MenuItem]()
     }
 
@@ -47,7 +48,7 @@ public class TrayOptions {
     public init(icons IReadOnlyList[ImageSource], tooltip string = "", menu IReadOnlyList[MenuItem]? = nil) {
         if Object.ReferenceEquals(icons, nil) { throw ArgumentNullException("icons") }
         Icons = icons
-        Tooltip = tooltip ?? ""
+        Tooltip = tooltip
         Menu = menu ?? Array.Empty[MenuItem]()
     }
 }

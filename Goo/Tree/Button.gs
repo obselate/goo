@@ -112,6 +112,20 @@ public class Button : Element, IEnumerable[Blob] {
     Focusable = true
   }
 
+  /// Initializes a focusable button with ordered children.
+  /// @param children The ordered child blobs.
+  public init(@ParamCollection children ReadOnlySpan[Blob]) : base(BlobKind.Button) {
+    Focusable = true
+    SetChildrenSpan(children)
+  }
+
+  /// Initializes a focusable button with ordered children.
+  /// @param children The ordered child blobs.
+  public init(children ...Blob) : base(BlobKind.Button) {
+    Focusable = true
+    if !Object.ReferenceEquals(children, nil) { SetChildrenSpan(children.AsSpan()) }
+  }
+
   /// Initializes a focusable button with a click handler.
   public init(onClick Action?) : base(BlobKind.Button) {
     Focusable = true
@@ -133,6 +147,15 @@ public class Button : Element, IEnumerable[Blob] {
     SetChildrenSpan(children)
   }
 
+  /// Initializes a focusable button with a click handler and ordered children.
+  /// @param onClick The click handler.
+  /// @param children The ordered child blobs.
+  public init(onClick Action?, children ...Blob) : base(BlobKind.Button) {
+    Focusable = true
+    OnClick = onClick
+    if !Object.ReferenceEquals(children, nil) { SetChildrenSpan(children.AsSpan()) }
+  }
+
   /// Initializes a focusable button with a tracked asynchronous click handler and ordered children.
   /// @param onClickAsync The asynchronous click handler.
   /// @param children The ordered child blobs.
@@ -140,6 +163,15 @@ public class Button : Element, IEnumerable[Blob] {
     Focusable = true
     OnClickAsync = onClickAsync
     SetChildrenSpan(children)
+  }
+
+  /// Initializes a focusable button with a tracked asynchronous click handler and ordered children.
+  /// @param onClickAsync The asynchronous click handler.
+  /// @param children The ordered child blobs.
+  public init(onClickAsync Func[Task]?, children ...Blob) : base(BlobKind.Button) {
+    Focusable = true
+    OnClickAsync = onClickAsync
+    if !Object.ReferenceEquals(children, nil) { SetChildrenSpan(children.AsSpan()) }
   }
 
   /// Adds a child to the end of the ordered child collection.

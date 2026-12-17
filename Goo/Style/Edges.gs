@@ -30,10 +30,19 @@ public struct Edges : IEquatable[Edges] {
   /// @param all length for every edge
   public init(all Length) { inner = Edges[Length](all) }
 
+  /// Applies one pixel length to every edge.
+  /// @param all pixel length for every edge
+  public init(all float64) { inner = Edges[Length](Length.Px(all)) }
+
   /// Applies one length vertically and another horizontally.
   /// @param vertical top and bottom length
   /// @param horizontal right and left length
   public init(vertical Length, horizontal Length) { inner = Edges[Length](vertical, horizontal) }
+
+  /// Applies one pixel length vertically and another horizontally.
+  /// @param vertical top and bottom pixel length
+  /// @param horizontal right and left pixel length
+  public init(vertical float64, horizontal float64) { inner = Edges[Length](Length.Px(vertical), Length.Px(horizontal)) }
 
   /// Applies top, horizontal, and bottom lengths.
   /// @param top top length
@@ -41,12 +50,29 @@ public struct Edges : IEquatable[Edges] {
   /// @param bottom bottom length
   public init(top Length, horizontal Length, bottom Length) { inner = Edges[Length](top, horizontal, bottom) }
 
+  /// Applies top, horizontal, and bottom pixel lengths.
+  /// @param top top pixel length
+  /// @param horizontal right and left pixel length
+  /// @param bottom bottom pixel length
+  public init(top float64, horizontal float64, bottom float64) {
+    inner = Edges[Length](Length.Px(top), Length.Px(horizontal), Length.Px(bottom))
+  }
+
   /// Applies top, right, bottom, and left lengths in CSS order.
   /// @param top top length
   /// @param right right length
   /// @param bottom bottom length
   /// @param left left length
   public init(top Length, right Length, bottom Length, left Length) { inner = Edges[Length](top, right, bottom, left) }
+
+  /// Applies top, right, bottom, and left pixel lengths in CSS order.
+  /// @param top top pixel length
+  /// @param right right pixel length
+  /// @param bottom bottom pixel length
+  /// @param left left pixel length
+  public init(top float64, right float64, bottom float64, left float64) {
+    inner = Edges[Length](Length.Px(top), Length.Px(right), Length.Px(bottom), Length.Px(left))
+  }
 
   /// Deconstructs this edge set into top, right, bottom, and left lengths.
   public func Deconstruct(out top Length, out right Length, out bottom Length, out left Length) {
@@ -85,10 +111,20 @@ public struct Edges : IEquatable[Edges] {
     /// @returns An edge set with left and right set.
     public func Horizontal(value Length) Edges -> Edges(Edges[Length].Horizontal(value))
 
+    /// Applies one pixel length to the left and right edges, leaving top and bottom unset.
+    /// @param value The horizontal edge length in pixels.
+    /// @returns An edge set with left and right set.
+    public func Horizontal(value float64) Edges -> Edges(Edges[Length].Horizontal(Length.Px(value)))
+
     /// Applies one length to the top and bottom edges, leaving left and right unset.
     /// @param value The vertical edge length.
     /// @returns An edge set with top and bottom set.
     public func Vertical(value Length) Edges -> Edges(Edges[Length].Vertical(value))
+
+    /// Applies one pixel length to the top and bottom edges, leaving left and right unset.
+    /// @param value The vertical edge length in pixels.
+    /// @returns An edge set with top and bottom set.
+    public func Vertical(value float64) Edges -> Edges(Edges[Length].Vertical(Length.Px(value)))
 
     /// Sets only the specified edges, leaving omitted edges unset.
     /// @param top Optional top length.
