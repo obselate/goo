@@ -157,7 +157,6 @@ public class TextEditorController : IDisposable {
   private var onCommand Func[TextCommand, bool]?
   private var undoGroup object?
   private var undoCommand TextCommandKind
-  private var applyingDocumentEdit bool
   private var replacingSelection bool
   private var disposed bool
   private var mountedEditor object?
@@ -323,13 +322,11 @@ public class TextEditorController : IDisposable {
     }
     let finalStyles = spliceTextStyles(layer.GetStyles(), replaced, text, fragmentRelativeStyles)
     breakUndoGroup()
-    applyingDocumentEdit = true
     replacingSelection = true
     try {
       layer.ApplyTransaction([]TextChange{ TextChange{ Range: replaced, InsertedText: text } }, finalStyles)
     } finally {
       replacingSelection = false
-      applyingDocumentEdit = false
     }
     finishCaretEdit(replaced.Start + text.Length)
     return true
@@ -433,9 +430,7 @@ public class TextEditorController : IDisposable {
   }
 
   private func commitControllerTransaction(changes []TextChange, group object) {
-    applyingDocumentEdit = true
-    try { document.ApplyControllerTransaction(changes, group) }
-    finally { applyingDocumentEdit = false }
+    document.ApplyControllerTransaction(changes, group)
   }
 
   private func finishCaretEdit(offset int32) {
@@ -572,10 +567,7 @@ public class TextEditorController : IDisposable {
 
   private func historyStep(redo bool) bool {
     breakUndoGroup()
-    applyingDocumentEdit = true
-    var result = false
-    try { result = redo ? document.Redo() : document.Undo() }
-    finally { applyingDocumentEdit = false }
+    let result = redo ? document.Redo() : document.Undo()
     if result { changed() }
     return result
   }
@@ -711,12 +703,10 @@ public class TextEditorController : IDisposable {
       }
     }
     let group = beginEditGroup(kind)
-    applyingDocumentEdit = true
     replacingSelection = true
     try { document.ApplyControllerTransaction([]TextChange{ actual }, group) }
     finally {
       replacingSelection = false
-      applyingDocumentEdit = false
     }
     finishCaretEdit(actual.Range.Start + actual.InsertedText.Length)
   }

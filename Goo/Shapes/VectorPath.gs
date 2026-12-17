@@ -943,47 +943,6 @@ public struct VectorPath : IEquatable[VectorPath], ISpanParsable[VectorPath] {
             }
         }
 
-        internal func CreateNormalized(
-            quadratics[]PathQuadratic,
-            contours[]PathContour,
-            viewBoxX float64,
-            viewBoxY float64,
-            viewBoxWidth float64,
-            viewBoxHeight float64,
-            curveSource VectorPathData? = nil
-        ) VectorPath {
-            validateNormalized(quadratics, contours, viewBoxX, viewBoxY, viewBoxWidth, viewBoxHeight)
-            let storedWidth = viewBoxWidth == 1.0 ? 0.0 : viewBoxWidth
-            let storedHeight = viewBoxHeight == 1.0 ? 0.0 : viewBoxHeight
-            if quadratics.Length == 0 && contours.Length == 0 && viewBoxX == 0.0 && viewBoxY == 0.0
-            && storedWidth == 0.0 && storedHeight == 0.0 {
-                return VectorPath{}
-            }
-            let hash = normalizedHash(quadratics, contours, viewBoxX, viewBoxY, storedWidth, storedHeight)
-            var closed = false
-            var contourIndex int32 = 0
-            while contourIndex < contours.Length {
-                if contours[contourIndex].Closed {
-                    closed = true
-                }
-                contourIndex++
-            }
-            return VectorPath{
-                payload: VectorPathData(
-                    []VectorPathCommand{},
-                    hash,
-                    closed,
-                    viewBoxX,
-                    viewBoxY,
-                    storedWidth,
-                    storedHeight,
-                    quadratics,
-                    contours,
-                    curveSource
-                ),
-            }
-        }
-
         internal func CreateNormalizedTrusted(
             quadratics[]PathQuadratic,
             contours[]PathContour,
@@ -1033,53 +992,6 @@ public struct VectorPath : IEquatable[VectorPath], ISpanParsable[VectorPath] {
             return VectorPath{payload: VectorPathData(owner, viewBoxX, viewBoxY, storedWidth, storedHeight),}
         }
 
-        private func validateNormalized(
-            quadratics[]PathQuadratic,
-            contours[]PathContour,
-            viewBoxX float64,
-            viewBoxY float64,
-            viewBoxWidth float64,
-            viewBoxHeight float64
-        ) {
-            validateNormalizedViewBox(viewBoxX, viewBoxY, viewBoxWidth, viewBoxHeight)
-            var curveIndex int32 = 0
-            while curveIndex < quadratics.Length {
-                let curve = quadratics[curveIndex]
-                if !finite(curve.X0) || !finite(curve.Y0) || !finite(curve.CX)
-                || !finite(curve.CY) || !finite(curve.X1) || !finite(curve.Y1) {
-                    throw ArgumentOutOfRangeException("quadratics")
-                }
-                curveIndex++
-            }
-            var contourIndex int32 = 0
-            while contourIndex < contours.Length {
-                let contour = contours[contourIndex]
-                if contour.Start < 0 || contour.End < contour.Start || contour.End > quadratics.Length
-                || (contour.Closed && contour.End == contour.Start) {
-                    throw ArgumentOutOfRangeException("contours")
-                }
-                if contour.End > contour.Start {
-                    let first = quadratics[contour.Start]
-                    var currentIndex = contour.Start + 1
-                    while currentIndex < contour.End {
-                        let previous = quadratics[currentIndex - 1]
-                        let current = quadratics[currentIndex]
-                        if current.X0 != previous.X1 || current.Y0 != previous.Y1 {
-                            throw ArgumentException("quadratic contour is not connected", "contours")
-                        }
-                        currentIndex++
-                    }
-                    if contour.Closed {
-                        let last = quadratics[contour.End - 1]
-                        if last.X1 != first.X0 || last.Y1 != first.Y0 {
-                            throw ArgumentException("closed quadratic contour is not closed", "contours")
-                        }
-                    }
-                }
-                contourIndex++
-            }
-        }
-
         private func validateNormalizedViewBox(
             viewBoxX float64,
             viewBoxY float64,
@@ -1094,8 +1006,6 @@ public struct VectorPath : IEquatable[VectorPath], ISpanParsable[VectorPath] {
 
         private func finite(value float64) bool -> !Double.IsNaN(value) && !Double.IsInfinity(value)
 
-        private func finite(value float32) bool -> !Single.IsNaN(value) && !Single.IsInfinity(value)
-
         private func contentHash(
             commands[]VectorPathCommand,
             viewBoxX float64,
@@ -1103,7 +1013,7 @@ public struct VectorPath : IEquatable[VectorPath], ISpanParsable[VectorPath] {
             storedWidth float64,
             storedHeight float64
         ) uint64 {
-            var h = uint64(1469598103934665603)
+            var h = 14695981039346656037uL
             h = hashDouble(h, viewBoxX)
             h = hashDouble(h, viewBoxY)
             h = hashDouble(h, storedWidth)
@@ -1134,7 +1044,7 @@ public struct VectorPath : IEquatable[VectorPath], ISpanParsable[VectorPath] {
             storedWidth float64,
             storedHeight float64
         ) uint64 {
-            var h = uint64(1469598103934665603)
+            var h = 14695981039346656037uL
             h = hashDouble(h, viewBoxX)
             h = hashDouble(h, viewBoxY)
             h = hashDouble(h, storedWidth)

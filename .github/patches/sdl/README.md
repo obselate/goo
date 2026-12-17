@@ -1,4 +1,4 @@
-# Goo SDL 3.4.0 Linux patches
+# Goo SDL 3.4.22 patches
 
 ```sh
 .github/scripts/build-sdl-linux-x64.sh /absolute/path/to/libSDL3.so
@@ -6,33 +6,40 @@ dotnet build path/to/App.gsproj -c Release \
   -p:GooLinuxSdlPath=/absolute/path/to/libSDL3.so
 ```
 
-The builder applies these patches to checksum-pinned SDL with no fuzz. Review backports when upgrading SDL. Release payloads use the Ubuntu 18.04 environment and glibc 2.27 baseline. A newer-host build is for local checks only. System SDL does not include Goo's patches. Windows and macOS payloads are unchanged.
+```sh
+.github/scripts/build-sdl-macos-arm64.sh /absolute/path/to/libSDL3.dylib
+dotnet build path/to/App.gsproj -c Release \
+  -p:GooMacOsSdlPath=/absolute/path/to/libSDL3.dylib
+```
+
+The build scripts apply these patches to checksum-pinned SDL `3.4.22` with `--fuzz=0`. Review backports when upgrading SDL. Linux release payloads use the Ubuntu 18.04 environment and glibc 2.27 baseline, and macOS release payloads target arm64 with deployment target `14.0`. A newer-host build is for local checks only. System SDL does not include Goo's patches. Windows payloads use stock SDL `3.4.22` without patches.
+
+## Linux Wayland patches
 
 | Patch | Purpose | Check |
 | --- | --- | --- |
-| `event-wakeup-race.patch` | Arm wakeup before the final queue check | `tests/NativeWindow/test_sdl_wakeup.py` |
 | `wayland-wakeup-pipe.patch` | Wake blocked display reads and flushes with a local pipe | `test_sdl_wakeup_pipe.py` |
 | `wayland-window-interactions.patch` | Custom-titlebar maximize/restore and resize exposure | `test_sdl_wayland.py` |
 | `wayland-drop-mime-priority.patch` | Prefer file URI and portal transfers to text fallback | `test_sdl_drop.py` |
-| `wayland-no-pointer-cursor.patch` | Guard touch-only and virtual seats, upstream `79b40ad3975431cbab09f29ad90b5aef469131d8` | `test_sdl_no_pointer.py` |
 | `wayland-data-transfer.patch` | MIME drag sources and owned drop captures | `test_sdl_drop.py` |
-| `wayland-disconnect.patch` | Report compositor disconnect without unsafe cleanup | `test_sdl_disconnect.py` |
-| `portal-dialog-lifetime.patch` | Own portal dialog request lifetime | Native file-dialog checks |
-| `wayland-foreign-parent.patch` | Import owned xdg-foreign-v2 parents | `Goo.CoreBehaviorTests` |
-| `wayland-popup-grab.patch` | Bind popup placement and grabs to the originating input serial | `test_sdl_popup_handlers.py` |
+| `wayland-popup-grab.patch` | Bind popup placement and grabs to the originating input serial | `test_sdl_wayland.py` |
 | `static-no-dynapi.patch` | Disable dynamic API indirection for static SDL | Static NativeAOT package checks |
 | `wayland-secondary-startup.patch` | Allow secondary-process activation forwarding | AppHost checks |
-| `wayland-activation-token.patch` | Preserve Wayland activation-token routing | AppHost checks |
-| `wayland-clipboard-replacement.patch` | Keep clipboard data when a cleared selection is replaced, upstream `01997ebebde6a57af1506956764732554c2b85b0` | `Goo.HostChecks wayland-clipboard` |
-| `wayland-selection-serial.patch` | Publish a selection set before input with the latest serial, upstream `7063546818de5fcd78ac7afe0b8404b753a95ab6` | `Goo.HostChecks wayland-clipboard` |
-| `wayland-resize-border.patch` | Outside resize border and shadow for undecorated toplevels: `Goo_SetWindowResizeBorder`, xdg window geometry excludes it | Idle resize qualification |
-| `wayland-begin-interaction.patch` | `Goo_BeginWindowInteraction` starts `xdg_toplevel.move` or `resize` with the latest pointer, touch or key serial | Manual KWin check |
+| `wayland-resize-border.patch` | Outside resize hit area for undecorated toplevels via `Goo_SetWindowResizeBorder` using transparent 1x1 `wp_viewport` border strips without a square shadow | Idle resize qualification |
+| `wayland-vulkan-frame.patch` | Expose `Goo_WaitWaylandVulkanFrame` for compositor frame pacing | `test_sdl_wayland.py` |
+| `wayland-begin-interaction.patch` | `Goo_BeginWindowInteraction` starts `xdg_toplevel.move` or `resize` with the latest pointer, touch or key serial | `test_sdl_wayland.py` |
 
-Python check names without a prefix are under `tests/NativeWindow`. The build script owns patch order and automatic native checks.
+## macOS Cocoa patches
 
-## Foreign parents and popups
+| Patch | Purpose | Check |
+| --- | --- | --- |
+| `cocoa-open-documents.patch` | Forward Finder open-document Apple events to Goo | macOS AppHost checks |
+| `cocoa-programmatic-resize.patch` | Synchronize programmatic window resize metrics and Metal surface bounds | macOS host checks |
+| `cocoa-data-transfer.patch` | Expose `Goo_*Data*` drag and drop transfer entrypoints on Cocoa | `build-sdl-macos-arm64.sh` symbol check |
 
-`Goo_SetForeignParent(SDL_Window *, const char *bare_handle, Uint8 modal)` imports an xdg-foreign-v2 parent. Hidden windows apply it before the first shell commit. Hide releases the import, show restores it, and destruction releases it. Null or empty handles clear it. Invalid or revoked handles clear parenting and modal state. Unsupported backends, protocols, malformed handles and non-toplevel windows return false. True means queued or applied, not compositor validation. Modal state uses xdg-dialog-v1 when available.
+Python check names without a prefix are under `tests/NativeWindow`. `test_sdl_wakeup.py` and `test_sdl_no_pointer.py` also run during Linux builds to guard upstream SDL `3.4.22` fixes against regressions. The build scripts own patch order and automatic native checks.
+
+## Popups
 
 Popup checks require an input serial from the originating seat. Missing input or removed seats fail rather than opening an ungrabbed menu. Tooltips stay ungrabbed.
 

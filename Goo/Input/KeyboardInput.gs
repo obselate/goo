@@ -7,7 +7,6 @@ import System.Diagnostics
 internal class KeyboardInput {
   private let focus FocusManager
   private let queue InputEventQueue
-  private let releases Dictionary[Key, PendingKeyRelease] = Dictionary[Key, PendingKeyRelease]()
   private var heldTargetMount NodeMount
   private prop heldTarget Node? {
     get -> heldTargetMount.Current
@@ -35,14 +34,8 @@ internal class KeyboardInput {
   private var compositionCommitPending bool
   private var compositionFocusGeneration int64
 
-  internal func RetainsInteraction(root Node) bool {
-    if FocusScopes.Contains(root, heldTarget) || FocusScopes.Contains(root, pressedButton) { return true }
-    for release in releases.Values {
-      if FocusScopes.Contains(root, release.Target.Current)
-        || FocusScopes.Contains(root, release.Owner.Current) { return true }
-    }
-    return false
-  }
+  internal func RetainsInteraction(root Node) bool ->
+    FocusScopes.Contains(root, heldTarget) || FocusScopes.Contains(root, pressedButton)
 
   internal init(focus FocusManager, queue InputEventQueue) {
     this.focus = focus
@@ -156,7 +149,6 @@ internal class KeyboardInput {
       } finally {
         if e.Key == suppressedTextKey { suppressedTextKey = Key.Unknown }
         if e.Key == pressedKey { EndPress(root, resolver, pressedButton, false) }
-        releases.Remove(e.Key)
         StopKeyRepeat(e.Key)
       }
     }
@@ -243,7 +235,6 @@ internal class KeyboardInput {
   }
 
   internal func Reset(resolver Resolver) {
-    releases.Clear()
     resetRepeat()
     suppressedTextKey = Key.Unknown
     compositionActive = false
@@ -253,17 +244,6 @@ internal class KeyboardInput {
 
   internal func AfterTreeUpdated(resolver Resolver) {
     ClearStalePress(resolver)
-    if releases.Count > 0 {
-      let stale = List[Key]()
-      for item in releases {
-        let target = item.Value.Target.Current
-        if target == nil || target != focus.FocusedNode() || item.Value.Generation != focus.Generation
-          || !canReceiveInput(target) {
-          stale.Add(item.Key)
-        }
-      }
-      for key in stale { releases.Remove(key) }
-    }
     guard let focused = focus.FocusedNode() else {
       resetRepeat()
       return
@@ -598,11 +578,4 @@ internal data struct KeyboardDispatchResult {
   internal var Handled bool
   internal var Repeat bool
   internal var SuppressTextInput bool
-}
-
-internal data struct PendingKeyRelease {
-  internal var Target NodeMount
-  internal var Generation int64
-  internal var Owner NodeMount
-  internal var Action Action
 }

@@ -52,7 +52,7 @@ internal sealed class SoftwareImageScene : ImageScene {
     public func BindingStateKey(source ImageSourceBinding?) uint64 {
         guard let binding = source else { return 0uL }
         let prime = 1099511628211uL
-        var key = (1469598103934665603uL ^ uint64(BitConverter.DoubleToInt64Bits(binding.PixelsPerUnit))) * prime
+        var key = (14695981039346656037uL ^ uint64(BitConverter.DoubleToInt64Bits(binding.PixelsPerUnit))) * prime
         if let token = binding.CurrentToken() {
             key = (key ^ token.Version) * prime
             key = (key ^ (token.Lease.IsComplete ? 1uL : 0uL)) * prime

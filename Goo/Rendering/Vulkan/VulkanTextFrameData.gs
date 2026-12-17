@@ -39,36 +39,6 @@ internal data struct VulkanTextFrameStats {
   var TotalPrepared uint64
 }
 
-internal class VulkanTextResidentRangeMatcher {
-  shared {
-    internal func MatchesCandidate(
-      historyIds []uint64,
-      historyVersions []uint64,
-      historyFirstInstances []int32,
-      historyRecordCounts []int32,
-      historyClipChains []int32,
-      historySegmentCount int32,
-      candidateId uint64,
-      candidateVersion uint64,
-      candFirst int32,
-      candidateRecordCount int32,
-      candidateClipChain int32,
-      ref historyIndex int32) bool {
-        while historyIndex < historySegmentCount && historyFirstInstances[historyIndex] < candFirst {
-          historyIndex = historyIndex + 1
-        }
-        if historyIndex >= historySegmentCount {
-          return false
-        }
-        return historyFirstInstances[historyIndex] == candFirst
-          && historyIds[historyIndex] == candidateId
-          && historyVersions[historyIndex] == candidateVersion
-          && historyRecordCounts[historyIndex] == candidateRecordCount
-          && historyClipChains[historyIndex] == candidateClipChain
-      }
-  }
-}
-
 private struct TextSegmentKey : IEquatable[TextSegmentKey] {
   internal let SegmentId uint64
   internal let Occurrence int32

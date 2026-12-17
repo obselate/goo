@@ -553,7 +553,7 @@ internal class AccessibilityManager {
   }
 
   private func buttonName(n Node, view RetainedAccessibilityNode) string {
-    let fingerprint = buttonNameFingerprint(n, uint64(1469598103934665603), false)
+    let fingerprint = buttonNameFingerprint(n, 14695981039346656037uL, false)
     if view.HasCachedButtonName && view.CachedButtonNameGeneration == n.MountGeneration
       && view.CachedButtonNameHash == fingerprint {
       return view.CachedButtonName

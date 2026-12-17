@@ -196,34 +196,6 @@ internal partial class Layout {
         }
     }
 
-    internal func resolveSubtreeLengths(node Node, width float32, height float32) {
-        if !LengthDeclarations.Active {
-            return
-        }
-        resolveSubtreeLengthsWalk(node, width, height)
-    }
-
-    private func resolveSubtreeLengthsWalk(node Node, width float32, height float32) {
-        if let state = LengthDeclarations.Get(node) {
-            for entry in state.Values {
-                if entry.Field == StyleField.FontSize {
-                    resolveLength(state, entry, width, height)
-                }
-            }
-            for entry in state.Values {
-                if entry.Field != StyleField.FontSize
-                && entry.Value.Unit != LengthUnit.MinContent
-                && entry.Value.Unit != LengthUnit.MaxContent {
-                    resolveLength(state, entry, width, height)
-                }
-            }
-        }
-        let children = node.Children
-        for i in 0 ... children.Count {
-            resolveSubtreeLengthsWalk(children[i], width, height)
-        }
-    }
-
     internal func resolveLengths(root Node, width float32, height float32) {
         if !LengthDeclarations.Active {
             lengthNodes?.Clear()

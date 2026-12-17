@@ -200,11 +200,6 @@ internal partial class InputCoordinator {
     finally { resolver.Flush() }
   }
 
-  internal func BeginPress(resolver Resolver, target Node) bool -> keyboard.BeginPress(resolver, target)
-
-  internal func EndPress(root Node?, resolver Resolver, target Node, activate bool) bool ->
-    keyboard.EndPress(root, resolver, target, activate)
-
   internal func BeginFocusScope(owner Window, root Node, scopeRoot Node, options FocusScopeOptions) FocusScope {
     if disposed {
       throw ObjectDisposedException("InputCoordinator")

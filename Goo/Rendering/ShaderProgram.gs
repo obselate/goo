@@ -22,7 +22,6 @@ internal sealed class ShaderProgram {
   private let vulkanSpirv []uint8
   private let vulkanSpirvDigest []uint8
   private let webGpuWgsl string
-  private let webGpuWgslDigest []uint8
   private let programId uint64
   private let sourceIndependent bool
   internal let ReplacesBackdrop bool
@@ -129,7 +128,6 @@ internal sealed class ShaderProgram {
     vulkanSpirv = spirvBytes
     vulkanSpirvDigest = SHA256.HashData(spirvBytes)
     webGpuWgsl = wgslText
-    webGpuWgslDigest = SHA256.HashData(wgslBytes)
     sourceIndependent = (flags & FlagSourceIndependent) != 0u
     let effectiveReplaces = replacesBackdropOverride ?? ((flags & FlagReplacesBackdrop) != 0u)
     ReplacesBackdrop = effectiveReplaces
@@ -145,7 +143,6 @@ internal sealed class ShaderProgram {
   internal prop VulkanSpirv []uint8 { get -> vulkanSpirv }
   internal prop VulkanSpirvDigest []uint8 { get -> vulkanSpirvDigest }
   internal prop WebGpuWgsl string { get -> webGpuWgsl }
-  internal prop WebGpuWgslDigest []uint8 { get -> webGpuWgslDigest }
 
   private func readWord(bytes []uint8, offset int32) uint32 -> uint32(bytes[offset])
     | (uint32(bytes[offset + 1]) << 8)

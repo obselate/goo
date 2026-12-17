@@ -225,7 +225,6 @@ internal struct WindowNotifications {
   private event occlusionChanged Action[WindowOcclusion]
   private event preferencesChanged Action[PlatformPreferences]
   private event presentationAccepted Action[WindowPresentationAccepted]
-  private event captureCompleted Action
   private event displayChanged Action
 
   internal func AddStateChanged(callback Action[WindowState]) { stateChanged += callback }
@@ -265,16 +264,13 @@ internal struct WindowNotifications {
   internal func AddPresentationAccepted(callback Action[WindowPresentationAccepted]) { presentationAccepted += callback }
   internal func RemovePresentationAccepted(callback Action[WindowPresentationAccepted]) { presentationAccepted -= callback }
   internal func RaisePresentationAccepted(value WindowPresentationAccepted) { presentationAccepted?.Invoke(value) }
-  internal func AddCaptureCompleted(callback Action) { captureCompleted += callback }
-  internal func RemoveCaptureCompleted(callback Action) { captureCompleted -= callback }
-  internal func RaiseCaptureCompleted() { captureCompleted?.Invoke() }
   internal func AddDisplayChanged(callback Action) { displayChanged += callback }
   internal func RemoveDisplayChanged(callback Action) { displayChanged -= callback }
   internal func RaiseDisplayChanged() { displayChanged?.Invoke() }
 }
 
 /// Hosts a Goo tree on one process-wide UI thread.
-/// After Open or Attach, only Post and RequestClose are safe from another thread.
+/// After Open or Attach, only RequestClose is safe from another thread. Use Application.Post or Application.InvokeAsync to marshal work to the UI thread.
 /// Each instance has one lifetime. Create a new Window after closing.
 /// State, IsFocused, Size, Metrics, UiScale, PixelScale, Preferences and Modifiers track reads in Build and retained builders.
 /// Other mutable window getters keep automatic callback rebuilding.
@@ -958,8 +954,8 @@ public partial class Window {
     } else { failure.Error }
     if owner == WindowCaptureOwner.ThemeTransition {
       completePendingThemeOverlayCapture()
-    } else if notify && !completePendingCaptureAsync() {
-      notifications.RaiseCaptureCompleted()
+    } else if notify {
+      completePendingCaptureAsync()
     }
   }
 

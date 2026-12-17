@@ -625,8 +625,8 @@ public partial class Window {
       if advanceCapture() {
         if captureOwner == WindowCaptureOwner.ThemeTransition {
           completePendingThemeOverlayCapture()
-        } else if !completePendingCaptureAsync() {
-          notifications.RaiseCaptureCompleted()
+        } else {
+          completePendingCaptureAsync()
         }
         if !IsOpen {
           if profiling { profiler.EndFrame(frameProfile, rendered) }

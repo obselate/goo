@@ -112,23 +112,6 @@ public partial class Window {
     return result
   }
 
-  internal func BeginElementPress(n Node) bool {
-    requireUiThread("ElementHandle.BeginPress")
-    FlushDeferredVirtualization()
-    if IsInputBlocked { return false }
-    let result = input.BeginPress(resolver, n)
-    if result { markDirtyAndRender() }
-    return result
-  }
-
-  internal func EndElementPress(n Node, activate bool) bool {
-    requireUiThread("ElementHandle.EndPress")
-    FlushDeferredVirtualization()
-    let result = input.EndPress(node, resolver, n, activate && !IsInputBlocked)
-    if result { markDirtyAndRender() }
-    return result
-  }
-
   internal func BeginFocusScope(n Node, options FocusScopeOptions) FocusScope {
     requireUiThread("ElementHandle.BeginFocusScope")
     FlushDeferredVirtualization()

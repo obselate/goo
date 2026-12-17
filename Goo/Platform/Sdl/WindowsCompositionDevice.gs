@@ -361,12 +361,10 @@ internal unsafe sealed class WindowsCompositionDevice {
       Release(Device)
       Release(Factory)
       let failed = contentResult < 0 || rootResult < 0 || commitResult < 0 || waitResult < 0
-      if verifyDetach && (failed || VulkanDiagnostics.Enabled) {
-        let result = "DirectComposition detach d3d=hardware-adapter hwnd=${Hwnd} SetContent=0x${contentResult.ToString("x8")}"
+      if verifyDetach && failed {
+        detachFailure = "DirectComposition detach d3d=hardware-adapter hwnd=${Hwnd} SetContent=0x${contentResult.ToString("x8")}"
           + " SetRoot=0x${rootResult.ToString("x8")} Commit=0x${commitResult.ToString("x8")}"
           + " WaitForCommitCompletion=0x${waitResult.ToString("x8")}"
-        Console.Error.WriteLine(result)
-        if failed { detachFailure = result }
       }
     }
   }

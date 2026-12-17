@@ -42,9 +42,9 @@ internal sealed class CellTypeMetadata {
     private func analyze(
       @DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods) type Type
     ) CellTypeMetadata {
-      let mounted = type.GetMethod("Mounted", BindingFlags.Instance | BindingFlags.NonPublic)
-      let unmounting = type.GetMethod("Unmounting", BindingFlags.Instance | BindingFlags.NonPublic)
-      let onError = type.GetMethod("OnError", BindingFlags.Instance | BindingFlags.NonPublic)
+      let mounted = type.GetMethod("Mounted", BindingFlags.Instance | BindingFlags.NonPublic, nil, Type.EmptyTypes, nil)
+      let unmounting = type.GetMethod("Unmounting", BindingFlags.Instance | BindingFlags.NonPublic, nil, Type.EmptyTypes, nil)
+      let onError = type.GetMethod("OnError", BindingFlags.Instance | BindingFlags.NonPublic, nil, []Type{ typeof(Exception), typeof(Cell) }, nil)
       let overridesMounted = mounted != nil && mounted.DeclaringType != typeof(Cell)
       let overridesUnmounting = unmounting != nil && unmounting.DeclaringType != typeof(Cell)
       let overridesOnError = onError != nil && onError.DeclaringType != typeof(Cell)
@@ -54,7 +54,7 @@ internal sealed class CellTypeMetadata {
 }
 
 /// Defines a stateful Goo component.
-/// Rebuilds happen on mount, State or Context changes, unequal Component props, tracked Anim ticks, UI callback completion, or Rebuild calls.
+/// Rebuilds happen on mount, State or Context changes, unequal View or Cell<T> props, tracked Anim ticks, UI callback completion, or Rebuild calls.
 @DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)
 public open class Cell {
   private let rebuildGate object

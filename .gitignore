@@ -78,8 +78,6 @@
 /samples/*
 !/samples/interop/
 !/samples/interop/**
-!/samples/StarlingCeption/
-!/samples/StarlingCeption/**
 
 !/tests/
 /tests/*

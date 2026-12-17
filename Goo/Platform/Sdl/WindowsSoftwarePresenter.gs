@@ -69,7 +69,6 @@ internal sealed class WindowsSoftwarePresenter : SoftwarePresenter {
     private var bitmapWidth int32
     private var bitmapHeight int32
     private var resetSurface bool
-    private var layeredError int32
     private var disposed bool
 
     internal init(hwnd nint, transparent bool, expose Action) {
@@ -180,13 +179,7 @@ internal sealed class WindowsSoftwarePresenter : SoftwarePresenter {
             Flags: 10u,
             Dirty: nativeFrame || recreated ? nint(0) : layeredScratch + nint(DirtyOffset),
         }
-        if UpdateLayeredWindowIndirect(window, in frame) != 0 { return true }
-        let error = Marshal.GetLastPInvokeError()
-        if error != layeredError && VulkanDiagnostics.Enabled {
-            Console.Error.WriteLine("Win32 software presentation: UpdateLayeredWindowIndirect hwnd=$window error=$error")
-        }
-        layeredError = error
-        return false
+        return UpdateLayeredWindowIndirect(window, in frame) != 0
     }
 
     private func EnsureBitmap(width int32, height int32) bool {
