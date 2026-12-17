@@ -466,7 +466,7 @@ public open class Theme : Style {
     set {
       CheckMutable()
       if let v = value && !(v is WindowBackdrop.Opaque or WindowBackdrop.Transparent
-        or WindowBackdrop.Blurred) { throw ArgumentOutOfRangeException("Backdrop") }
+        or WindowBackdrop.Blurred or WindowBackdrop.Mica) { throw ArgumentOutOfRangeException("Backdrop") }
       backdrop = value
     }
   }

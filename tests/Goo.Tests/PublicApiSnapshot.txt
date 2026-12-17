@@ -959,6 +959,7 @@ enum|Goo.VectorEffect|None|0
 enum|Goo.Visibility|Hidden|1
 enum|Goo.Visibility|Visible|0
 enum|Goo.WindowBackdrop|Blurred|2
+enum|Goo.WindowBackdrop|Mica|3
 enum|Goo.WindowBackdrop|Opaque|0
 enum|Goo.WindowBackdrop|Transparent|1
 enum|Goo.WindowCapabilities|Focusability|4
@@ -1002,6 +1003,7 @@ event|Goo.WindowInput|KeyPressed|System.Action`2<Goo.Key,Goo.KeyModifiers>|insta
 event|Goo.WindowInput|PreviewKeyPressed|System.Func`3<Goo.Key,Goo.KeyModifiers,System.Boolean>|instance|add:public,remove:public
 event|Goo.Window|DisplayChanged|System.Action|instance|add:public,remove:public
 event|Goo.Window|FocusChanged|System.Action`1<System.Boolean>|instance|add:public,remove:public
+event|Goo.Window|FramePresented|System.Action|instance|add:public,remove:public
 event|Goo.Window|MenuActivated|System.Action`1<System.String>|instance|add:public,remove:public
 event|Goo.Window|MetricsChanged|System.Action`1<Goo.WindowMetrics>|instance|add:public,remove:public
 event|Goo.Window|OcclusionChanged|System.Action`1<Goo.WindowOcclusion>|instance|add:public,remove:public

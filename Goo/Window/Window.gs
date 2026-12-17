@@ -168,6 +168,7 @@ internal struct WindowNotifications {
   internal var OcclusionChanged Action[WindowOcclusion]?
   internal var PreferencesChanged Action[PlatformPreferences]?
   internal var PresentationAccepted Action[WindowPresentationAccepted]?
+  internal var FramePresented Action?
   internal var DisplayChanged Action?
   internal prop KeyPressedCallbacks Action[Key, KeyModifiers]? { get -> KeyPressed }
 
@@ -584,6 +585,11 @@ public partial class Window {
   internal event PresentationAccepted Action[WindowPresentationAccepted] {
     add { wire("Window.PresentationAccepted", ref notifications.PresentationAccepted, value, true) }
     remove { wire("Window.PresentationAccepted", ref notifications.PresentationAccepted, value, false) }
+  }
+  /// Occurs on the window UI thread after a rendered frame is accepted for presentation.
+  public event FramePresented Action {
+    add { wire("Window.FramePresented", ref notifications.FramePresented, value, true) }
+    remove { wire("Window.FramePresented", ref notifications.FramePresented, value, false) }
   }
 
   /// Gets clipboard services for this window's UI thread.

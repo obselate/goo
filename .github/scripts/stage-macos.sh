@@ -90,14 +90,32 @@ while IFS= read -r -d '' source; do
   install -m0644 "$source" "$destination"
 done < <(find "$publish" -type f -print0)
 
+add_rpath_if_needed() {
+  local bin="$1"
+  if otool -L "$bin" | grep -Fq '@rpath/' && ! otool -l "$bin" | grep -A2 LC_RPATH | grep -Fq '@executable_path'; then
+    install_name_tool -add_rpath @executable_path "$bin"
+  fi
+}
+
 if [[ "$rid" == "universal" ]]; then
-  lipo -create "$publish/$executable" "$publish_x64/$executable" -output "$macos/$executable"
+  install -m0755 "$publish/$executable" "$macos/$executable.arm64"
+  install -m0755 "$publish_x64/$executable" "$macos/$executable.x64"
+  add_rpath_if_needed "$macos/$executable.arm64"
+  add_rpath_if_needed "$macos/$executable.x64"
+  lipo -create "$macos/$executable.arm64" "$macos/$executable.x64" -output "$macos/$executable"
+  rm -f "$macos/$executable.arm64" "$macos/$executable.x64"
   for dylib in "$macos"/*.dylib; do
     name="$(basename -- "$dylib")"
     if [[ -f "$publish_x64/$name" ]]; then
       lipo -create "$publish/$name" "$publish_x64/$name" -output "$dylib"
     fi
   done
+  while IFS= read -r -d '' x64_dylib; do
+    name="$(basename -- "$x64_dylib")"
+    if [[ ! -f "$macos/$name" ]]; then
+      install -m0755 "$x64_dylib" "$macos/$name"
+    fi
+  done < <(find "$publish_x64" -maxdepth 1 -type f -name '*.dylib' -print0)
 fi
 
 while IFS= read -r -d '' resource; do
@@ -110,8 +128,8 @@ for library in "$macos"/*.dylib; do
   chmod 0755 "$library"
 done
 
-if ! otool -l "$macos/$executable" | grep -A2 LC_RPATH | grep -Fq '@executable_path'; then
-  install_name_tool -add_rpath @executable_path "$macos/$executable"
+if [[ "$rid" != "universal" ]]; then
+  add_rpath_if_needed "$macos/$executable"
 fi
 
 case "$rid" in
@@ -122,9 +140,20 @@ case "$rid" in
 esac
 
 for bin in "$macos/$executable" "$macos"/*.dylib; do
+  name="$(basename -- "$bin")"
+  bin_expected="$expected_archs"
+  if [[ "$rid" == "universal" && "$name" != "$executable" ]]; then
+    if [[ "$name" == "libSDL3.dylib" || "$name" == "libgoo-harfbuzz.dylib" || "$name" == "libgoo-harfbuzz-gpu.dylib" ]]; then
+      bin_expected="arm64 x86_64"
+    elif [[ -f "$publish/$name" && ! -f "$publish_x64/$name" ]]; then
+      bin_expected="arm64"
+    elif [[ ! -f "$publish/$name" && -f "$publish_x64/$name" ]]; then
+      bin_expected="x86_64"
+    fi
+  fi
   actual="$(lipo -archs "$bin" | tr ' ' '\n' | LC_ALL=C sort | paste -sd ' ' -)"
-  [[ "$actual" == "$expected_archs" ]] || {
-    printf '%s arch mismatch: got "%s", expected "%s"\n' "$bin" "$actual" "$expected_archs" >&2
+  [[ "$actual" == "$bin_expected" ]] || {
+    printf '%s arch mismatch: got "%s", expected "%s"\n' "$bin" "$actual" "$bin_expected" >&2
     exit 1
   }
   codesign --force --sign "$identity" --timestamp=none "$bin"

@@ -335,7 +335,7 @@ public partial class Window {
     }
     let bd = nextEff?.Backdrop ?? WindowBackdrop.Opaque
     let canBlur = sdl != nil ? (sdl!!.Transparent && IsTransparent) : (!IsOpen || IsTransparent)
-    let fallbackOpaqueBg = bd == WindowBackdrop.Blurred && !canBlur
+    let fallbackOpaqueBg = (bd is WindowBackdrop.Blurred or WindowBackdrop.Mica) && !canBlur
     let nextBd = fallbackOpaqueBg ? WindowBackdrop.Opaque : bd
     if backdrop != nextBd { Backdrop = nextBd }
     var targetBg = nextEff?.BackgroundColor ?? Color.White

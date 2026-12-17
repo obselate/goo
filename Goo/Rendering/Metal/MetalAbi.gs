@@ -9,7 +9,7 @@ internal enum MtlPixelFormat {
   RGBA8UnormSrgb = 71;
   BGRA8Unorm = 80;
   BGRA8UnormSrgb = 81;
-  RGBA16Sint = 113;
+  RGBA16Sint = 114;
   RGBA16Float = 115;
 }
 

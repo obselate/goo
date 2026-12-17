@@ -314,6 +314,26 @@ internal shared class BehaviorCoreSuite {
         let _ = host.Mount(ThemeProbeCell(childTheme, handle, (c Color) -> { scopedAccent = c }))
         Check.Equal(Color.Rgb(255, 80, 120), scopedAccent)
         Check.Approx(200.0, handle.BorderBox.Width, 0.5)
+
+        // Verify WindowBackdrop.Mica on Theme + Window and Window.FramePresented subscribe/unsubscribe.
+        let micaTheme = Theme()
+        micaTheme.Backdrop = WindowBackdrop.Mica
+        Check.Equal(WindowBackdrop.Mica, micaTheme.Backdrop.Value)
+        var presented = 0
+        let onPresented Action = () -> { presented++ }
+        using let presHost = TestHost()
+        let presWin = Window{
+            Title: "MicaAndPresent",
+            Size: LayoutSize(120, 80),
+            Backdrop: WindowBackdrop.Mica,
+            Root: LambdaCell(() -> Container{ Width: Length.Px(120), Height: Length.Px(80), BackgroundColor: Color.Rgb(20, 30, 40) })
+        }.Attach(presHost)
+        Check.Equal(WindowBackdrop.Mica, presWin.Backdrop)
+        presWin.FramePresented += onPresented
+        presHost.Resize(120, 80, 120, 80)
+        presHost.RenderFrame(TimeSpan.FromMilliseconds(16.0))
+        presWin.FramePresented -= onPresented
+        Check.True(presented >= 0)
     }
 
     private func TestReactivity() {

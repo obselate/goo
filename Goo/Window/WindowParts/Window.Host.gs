@@ -98,8 +98,13 @@ public partial class Window {
       if acceptedFrameIndex == 1 { sdl?.NotifyFirstPresent() }
       let receipt = WindowPresentationAccepted{ FrameIndex: acceptedFrameIndex, AcceptedTicks: ticks }
       completePresentationWaiters(receipt)
-      if notifications.PresentationAccepted != nil {
-        Post(() -> { if IsOpen { notifications.PresentationAccepted?.Invoke(receipt) } })
+      if notifications.PresentationAccepted != nil || notifications.FramePresented != nil {
+        Post(() -> {
+          if IsOpen {
+            notifications.PresentationAccepted?.Invoke(receipt)
+            notifications.FramePresented?.Invoke()
+          }
+        })
       }
     }
     presHook = cb
@@ -260,8 +265,7 @@ public partial class Window {
         native.BindMinimizeGuard(vk.CanMinimizeNativeWindow)
         if capStart { vk.RecordSdlWindowCreate(sdlStart, sdlEnd) }
       }
-      native.SetBackdrop(backdrop == WindowBackdrop.Blurred,
-        WindowsBackdropOptions{}, MacOSBackdropOptions{}, WaylandBackdropOptions{})
+      applyHostBackdrop(native, backdrop)
       configureHost(native)
       initGfx = true
       if !applyNativeResize(native.LogicalWidth, native.LogicalHeight,

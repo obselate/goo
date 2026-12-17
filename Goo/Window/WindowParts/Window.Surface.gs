@@ -15,6 +15,8 @@ public enum WindowBackdrop {
   Transparent;
   /// Requests per-pixel transparency with native compositor blur behind the window.
   Blurred;
+  /// Requests per-pixel transparency with native wallpaper-tinted material behind the window.
+  Mica;
 }
 
 internal enum WindowsBackdropMaterial { Acrylic; Automatic; Mica; MicaAlt }
@@ -326,7 +328,16 @@ public partial class Window {
     requestRender()
   }
 
-  /// Gets or sets the window surface compositing mode. Transparent and Blurred request per-pixel alpha at Open.
+  internal func applyHostBackdrop(target SdlHost, mode WindowBackdrop) {
+    let active = (mode is WindowBackdrop.Blurred or WindowBackdrop.Mica) && target.Transparent
+    let winMat = mode == WindowBackdrop.Mica ? WindowsBackdropMaterial.Mica : WindowsBackdropMaterial.Acrylic
+    let macMat = mode == WindowBackdrop.Mica
+      ? MacOSBackdropMaterial.WindowBackground : MacOSBackdropMaterial.UnderWindowBackground
+    target.SetBackdrop(active, WindowsBackdropOptions{ Material: winMat },
+      MacOSBackdropOptions{ Material: macMat, State: MacOSBackdropState.Active }, WaylandBackdropOptions{})
+  }
+
+  /// Gets or sets the window surface compositing mode. Transparent, Blurred, and Mica request per-pixel alpha at Open.
   /// Native policy controls blur appearance. Unsupported hosts or opaque surfaces fall back to BackdropFallbackColor.
   public prop Backdrop WindowBackdrop {
     get -> backdrop
@@ -334,8 +345,7 @@ public partial class Window {
       requireUiThread("Window.Backdrop")
       WinSubRange(Enum.IsDefined[WindowBackdrop](v), "value")
       if backdrop == v { return }
-      sdl?.SetBackdrop(v == WindowBackdrop.Blurred && sdl!!.Transparent,
-        WindowsBackdropOptions{}, MacOSBackdropOptions{}, WaylandBackdropOptions{})
+      if let s = sdl { applyHostBackdrop(s, v) }
       backdrop = v
       requestRender()
     }
@@ -344,7 +354,8 @@ public partial class Window {
   /// Reports whether the open native host accepts blur and advertises support.
   /// The compositor can still vary or suppress its material according to system policy.
   public prop BackdropAvailable bool {
-    get -> IsTransparent && backdrop == WindowBackdrop.Blurred && sdl?.BackdropAvailable == true
+    get -> IsTransparent && (backdrop is WindowBackdrop.Blurred or WindowBackdrop.Mica)
+      && sdl?.BackdropAvailable == true
   }
 
   /// Gets or sets the opaque window background used when requested blur is unavailable.
@@ -361,7 +372,8 @@ public partial class Window {
   }
 
   private prop RenderBackground Color {
-    get -> backdrop == WindowBackdrop.Blurred && !BackdropAvailable ? backdropFallbackColor
+    get -> (backdrop is WindowBackdrop.Blurred or WindowBackdrop.Mica) && !BackdropAvailable
+      ? backdropFallbackColor
       : (backdrop == WindowBackdrop.Opaque && IsTransparent && Background.A < uint8(255)
         ? Background.WithOpacity(1.0) : Background)
   }
