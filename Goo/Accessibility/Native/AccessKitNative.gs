@@ -1,28 +1,31 @@
 package Goo.Embedding
 
-import Goo
-
 import System
+import System.Collections.Concurrent
 import System.Runtime.InteropServices
+import System.Text
 
 // AccessKit C 0.23.0 uses a 64-bit ABI in the shipped x64/arm64 runtimes.
 @StructLayout(LayoutKind.Sequential)
 internal struct AccessKitRect {
-  public var X0 float64
-  public var Y0 float64
-  public var X1 float64
-  public var Y1 float64
+    public var X0 float64
+    public var Y0 float64
+    public var X1 float64
+    public var Y1 float64
 }
+
 @StructLayout(LayoutKind.Sequential)
 internal struct AccessKitTextPosition {
-  public var Node uint64
-  public var CharacterIndex uint64
+    public var Node uint64
+    public var CharacterIndex uint64
 }
+
 @StructLayout(LayoutKind.Sequential)
 internal struct AccessKitTextSelection {
-  public var Anchor AccessKitTextPosition
-  public var Focus AccessKitTextPosition
+    public var Anchor AccessKitTextPosition
+    public var Focus AccessKitTextPosition
 }
+
 @UnmanagedFunctionPointer(CallingConvention.Cdecl)
 internal delegate AccessKitActivation(data nint) nint;
 @UnmanagedFunctionPointer(CallingConvention.Cdecl)
@@ -30,170 +33,68 @@ internal delegate AccessKitAction(request nint, data nint);
 @UnmanagedFunctionPointer(CallingConvention.Cdecl)
 internal delegate AccessKitDeactivation(data nint);
 
-internal class AccessKitNative {
-  shared {
+internal unsafe shared class AccessKitNative {
     internal const Library string = "goo-accesskit-0.23"
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_scroll_x", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetScrollX(node nint, value float64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_scroll_x_min", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetScrollXMin(node nint, value float64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_scroll_x_max", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetScrollXMax(node nint, value float64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_scroll_y", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetScrollY(node nint, value float64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_scroll_y_min", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetScrollYMin(node nint, value float64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_scroll_y_max", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetScrollYMax(node nint, value float64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_new", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeNew(role uint8) nint;
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_free", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeFree(node nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_add_action", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeAddAction(node nint, action uint8);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_push_child", CallingConvention: CallingConvention.Cdecl)
-    internal func NodePushChild(node nint, id uint64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_push_labelled_by", CallingConvention: CallingConvention.Cdecl)
-    internal func NodePushLabelledBy(node nint, id uint64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_push_described_by", CallingConvention: CallingConvention.Cdecl)
-    internal func NodePushDescribedBy(node nint, id uint64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_push_controlled", CallingConvention: CallingConvention.Cdecl)
-    internal func NodePushControlled(node nint, id uint64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_push_owned", CallingConvention: CallingConvention.Cdecl)
-    internal func NodePushOwned(node nint, id uint64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_push_flow_to", CallingConvention: CallingConvention.Cdecl)
-    internal func NodePushFlowTo(node nint, id uint64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_active_descendant", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetActiveDescendant(node nint, id uint64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_error_message", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetErrorMessage(node nint, id uint64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_label_with_length", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetLabel(node nint, value nint, length uint64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_description_with_length", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetDescription(node nint, value nint, length uint64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_value_with_length", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetValue(node nint, value nint, length uint64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_role_description_with_length", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetRoleDescription(node nint, value nint, length uint64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_disabled", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetDisabled(node nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_hidden", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetHidden(node nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_read_only", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetReadOnly(node nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_required", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetRequired(node nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_busy", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetBusy(node nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_modal", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetModal(node nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_multiselectable", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetMultiselectable(node nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_live_atomic", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetLiveAtomic(node nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_selected", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetSelected(node nint, value uint8);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_expanded", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetExpanded(node nint, value uint8);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_invalid", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetInvalid(node nint, value uint8);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_toggled", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetToggled(node nint, value uint8);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_live", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetLive(node nint, value uint8);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_orientation", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetOrientation(node nint, value uint8);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_has_popup", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetHasPopup(node nint, value uint8);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_text_direction", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetTextDirection(node nint, value uint8);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_numeric_value", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetNumericValue(node nint, value float64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_min_numeric_value", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetMinNumericValue(node nint, value float64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_max_numeric_value", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetMaxNumericValue(node nint, value float64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_level", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetLevel(node nint, value uint64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_position_in_set", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetPositionInSet(node nint, value nuint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_size_of_set", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetSizeOfSet(node nint, value nuint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_row_index", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetRowIndex(node nint, value nuint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_column_index", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetColumnIndex(node nint, value nuint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_row_count", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetRowCount(node nint, value nuint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_column_count", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetColumnCount(node nint, value nuint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_bounds", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetBounds(node nint, value AccessKitRect);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_text_selection", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetTextSelection(node nint, value AccessKitTextSelection);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_character_lengths", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetCharacterLengths(node nint, length uint64, values nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_word_starts", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetWordStarts(node nint, length uint64, values nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_character_positions", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetCharacterPositions(node nint, length uint64, values nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_set_character_widths", CallingConvention: CallingConvention.Cdecl)
-    internal func NodeSetCharacterWidths(node nint, length uint64, values nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_custom_action_new", CallingConvention: CallingConvention.Cdecl)
-    internal func CustomActionNew(id int32) nint;
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_custom_action_free", CallingConvention: CallingConvention.Cdecl)
-    internal func CustomActionFree(action nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_custom_action_set_description_with_length", CallingConvention: CallingConvention.Cdecl)
-    internal func CustomActionSetDescription(action nint, value nint, length uint64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_node_push_custom_action", CallingConvention: CallingConvention.Cdecl)
-    internal func NodePushCustomAction(node nint, action nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_tree_info_new", CallingConvention: CallingConvention.Cdecl)
-    internal func TreeInfoNew(root uint64) nint;
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_tree_info_free", CallingConvention: CallingConvention.Cdecl)
-    internal func TreeInfoFree(info nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_tree_info_set_toolkit_name_with_length", CallingConvention: CallingConvention.Cdecl)
-    internal func TreeInfoSetToolkitName(info nint, value nint, length uint64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_tree_info_set_toolkit_version_with_length", CallingConvention: CallingConvention.Cdecl)
-    internal func TreeInfoSetToolkitVersion(info nint, value nint, length uint64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_tree_update_with_focus", CallingConvention: CallingConvention.Cdecl)
-    internal func TreeUpdateNew(focus uint64) nint;
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_tree_update_free", CallingConvention: CallingConvention.Cdecl)
-    internal func TreeUpdateFree(update nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_tree_update_push_node", CallingConvention: CallingConvention.Cdecl)
-    internal func TreeUpdatePushNode(update nint, id uint64, node nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_tree_update_set_tree_info", CallingConvention: CallingConvention.Cdecl)
-    internal func TreeUpdateSetTreeInfo(update nint, info nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_tree_update_set_focus", CallingConvention: CallingConvention.Cdecl)
-    internal func TreeUpdateSetFocus(update nint, focus uint64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_action_request_free", CallingConvention: CallingConvention.Cdecl)
-    internal func ActionRequestFree(request nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_unix_adapter_new", CallingConvention: CallingConvention.Cdecl)
-    internal func UnixNew(activation nint, activationData nint, action nint, actionData nint, deactivation nint, deactivationData nint) nint;
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_unix_adapter_free", CallingConvention: CallingConvention.Cdecl)
-    internal func UnixFree(adapter nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_unix_adapter_update_if_active", CallingConvention: CallingConvention.Cdecl)
-    internal func UnixUpdate(adapter nint, factory nint, data nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_unix_adapter_update_window_focus_state", CallingConvention: CallingConvention.Cdecl)
-    internal func UnixFocus(adapter nint, focused uint8);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_macos_subclassing_adapter_for_window", CallingConvention: CallingConvention.Cdecl)
-    internal func MacNew(window nint, activation nint, activationData nint, action nint, actionData nint) nint;
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_macos_subclassing_adapter_free", CallingConvention: CallingConvention.Cdecl)
-    internal func MacFree(adapter nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_macos_subclassing_adapter_update_if_active", CallingConvention: CallingConvention.Cdecl)
-    internal func MacUpdate(adapter nint, factory nint, data nint) nint;
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_macos_subclassing_adapter_update_view_focus_state", CallingConvention: CallingConvention.Cdecl)
-    internal func MacFocus(adapter nint, focused uint8) nint;
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_macos_queued_events_raise", CallingConvention: CallingConvention.Cdecl)
-    internal func MacRaise(events nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_macos_add_focus_forwarder_to_window_class_with_length", CallingConvention: CallingConvention.Cdecl)
-    internal func MacFocusForwarder(name nint, length uint64);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_windows_subclassing_adapter_new", CallingConvention: CallingConvention.Cdecl)
-    internal func WindowsNew(window nint, activation nint, activationData nint, action nint, actionData nint) nint;
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_windows_subclassing_adapter_free", CallingConvention: CallingConvention.Cdecl)
-    internal func WindowsFree(adapter nint);
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_windows_subclassing_adapter_update_if_active", CallingConvention: CallingConvention.Cdecl)
-    internal func WindowsUpdate(adapter nint, factory nint, data nint) nint;
-    @DllImport("goo-accesskit-0.23", EntryPoint: "accesskit_windows_queued_events_raise", CallingConvention: CallingConvention.Cdecl)
-    internal func WindowsRaise(events nint);
-  }
+    private let gate object = Object()
+    private let syms ConcurrentDictionary[string, nint] =
+        ConcurrentDictionary[string, nint](StringComparer.Ordinal)
+    private var lib nint
+
+    internal func TryLoad() bool {
+        lock gate {
+            return lib != nint(0)
+                || NativeLibrary.TryLoad(Library, typeof(AccessKitNative).Assembly, nil, out lib)
+        }
+    }
+
+    internal func Sym(k string) nint {
+        return syms.GetOrAdd(k, (n string) -> {
+            if !TryLoad() { lib = NativeLibrary.Load(Library, typeof(AccessKitNative).Assembly, nil) }
+            return NativeLibrary.GetExport(lib, "accesskit_" + n)
+        })
+    }
+
+    internal func TreeUpdateFree(u nint) -> akCall("tree_update_free", u)
+    internal func MacFocusForwarder(name nint, len uint64) ->
+        akU64("macos_add_focus_forwarder_to_window_class_with_length", name, len)
+}
+
+private func sym(k string) nint -> AccessKitNative.Sym(k)
+
+internal unsafe func akCall(k string, a nint) -> cast[unmanaged[Cdecl](nint) -> void](sym(k))(a)
+internal unsafe func akPtr(k string, a nint, b nint) -> cast[unmanaged[Cdecl](nint, nint) -> void](sym(k))(a, b)
+internal unsafe func akU8(k string, a nint, v uint8) -> cast[unmanaged[Cdecl](nint, uint8) -> void](sym(k))(a, v)
+internal unsafe func akU64(k string, a nint, v uint64) ->
+    cast[unmanaged[Cdecl](nint, uint64) -> void](sym(k))(a, v)
+internal unsafe func akNu(k string, a nint, v nuint) -> cast[unmanaged[Cdecl](nint, nuint) -> void](sym(k))(a, v)
+internal unsafe func akF64(k string, a nint, v float64) ->
+    cast[unmanaged[Cdecl](nint, float64) -> void](sym(k))(a, v)
+internal unsafe func akBuf(k string, a nint, len uint64, p nint) ->
+    cast[unmanaged[Cdecl](nint, uint64, nint) -> void](sym(k))(a, len, p)
+internal unsafe func akNewU8(k string, v uint8) nint -> cast[unmanaged[Cdecl](uint8) -> nint](sym(k))(v)
+internal unsafe func akNewI32(k string, v int32) nint -> cast[unmanaged[Cdecl](int32) -> nint](sym(k))(v)
+internal unsafe func akNewU64(k string, v uint64) nint -> cast[unmanaged[Cdecl](uint64) -> nint](sym(k))(v)
+internal unsafe func akRect(n nint, r AccessKitRect) ->
+    cast[unmanaged[Cdecl](nint, AccessKitRect) -> void](sym("node_set_bounds"))(n, r)
+internal unsafe func akSel(n nint, s AccessKitTextSelection) ->
+    cast[unmanaged[Cdecl](nint, AccessKitTextSelection) -> void](sym("node_set_text_selection"))(n, s)
+internal unsafe func akUnixUpd(a nint, f nint, d nint) ->
+    cast[unmanaged[Cdecl](nint, nint, nint) -> void](sym("unix_adapter_update_if_active"))(a, f, d)
+internal unsafe func akSubUpd(k string, a nint, f nint, d nint) nint ->
+    cast[unmanaged[Cdecl](nint, nint, nint) -> nint](sym(k))(a, f, d)
+internal unsafe func akMacFocus(a nint, v uint8) nint ->
+    cast[unmanaged[Cdecl](nint, uint8) -> nint](sym("macos_subclassing_adapter_update_view_focus_state"))(a, v)
+internal unsafe func akUnixNew(a nint, ad nint, b nint, bd nint, c nint, cd nint) nint ->
+    cast[unmanaged[Cdecl](nint, nint, nint, nint, nint, nint) -> nint](
+        sym("unix_adapter_new"))(a, ad, b, bd, c, cd)
+internal unsafe func akSubNew(k string, w nint, a nint, ad nint, b nint, bd nint) nint ->
+    cast[unmanaged[Cdecl](nint, nint, nint, nint, nint) -> nint](sym(k))(w, a, ad, b, bd)
+
+internal unsafe func akStr(t nint, k string, text string, allowEmpty bool = false) {
+    if text.Length == 0 && !allowEmpty { return }
+    let p = Marshal.StringToCoTaskMemUTF8(text)
+    try {
+        let fn = cast[unmanaged[Cdecl](nint, nint, uint64) -> void](sym(k + "_with_length"))
+        fn(t, p, uint64(Encoding.UTF8.GetByteCount(text)))
+    } finally { Marshal.FreeCoTaskMem(p) }
 }

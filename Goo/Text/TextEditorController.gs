@@ -28,16 +28,18 @@ public enum TextCommandKind {
 /// Describes an operation with a Kind, optional Text, ExtendSelection flag, and optional Position.
 public struct TextCommand : IEquatable[TextCommand] {
   /// Gets or initializes the command kind.
-  public prop Kind TextCommandKind { get; init; }
+  public prop Kind TextCommandKind { get; init }
   /// Gets or initializes the optional text payload. Nil on Paste reads from the system clipboard.
-  public prop Text string? { get; init; }
+  public prop Text string? { get; init }
   /// Gets or initializes whether navigation extends the selection.
-  public prop ExtendSelection bool { get; init; }
+  public prop ExtendSelection bool { get; init }
   /// Gets or initializes the optional target text position.
-  public prop Position TextPosition? { get; init; }
+  public prop Position TextPosition? { get; init }
 
   /// Initializes a text command.
-  public init(kind TextCommandKind, text string? = nil, extendSelection bool = false, position TextPosition? = nil) {
+  public init(
+    kind TextCommandKind, text string? = nil, extendSelection bool = false, position TextPosition? = nil
+  ) {
     Kind = kind
     Text = text
     ExtendSelection = extendSelection
@@ -47,18 +49,17 @@ public struct TextCommand : IEquatable[TextCommand] {
   /// Initializes a command without inserted text.
   public init(kind TextCommandKind, extendSelection bool) {
     Kind = kind
-    Text = nil
     ExtendSelection = extendSelection
-    Position = nil
   }
 
   /// Reports whether this command equals another.
   public func Equals(other TextCommand) bool ->
     Kind == other.Kind && String.Equals(Text, other.Text, StringComparison.Ordinal)
-      && ExtendSelection == other.ExtendSelection && EqualityComparer[TextPosition?].Default.Equals(Position, other.Position)
+      && ExtendSelection == other.ExtendSelection
+      && EqualityComparer[TextPosition?].Default.Equals(Position, other.Position)
 
   /// Reports whether this command equals another object.
-  public override func Equals(obj object?) bool -> if obj is TextCommand other { Equals(other) } else { false }
+  public override func Equals(obj object?) bool -> obj is TextCommand other && Equals(other)
 
   /// Returns a hash code consistent with value equality.
   public override func GetHashCode() int32 -> HashCode.Combine(int32(Kind), Text, ExtendSelection, Position)
@@ -67,16 +68,14 @@ public struct TextCommand : IEquatable[TextCommand] {
     /// Creates an Insert command for the specified text.
     public func Insert(text string) TextCommand {
       ArgumentNullException.ThrowIfNull(text)
-      return TextCommand(TextCommandKind.Insert, text, false, nil)
+      return TextCommand(TextCommandKind.Insert, text)
     }
 
     /// Creates a Paste command that reads from the system clipboard.
-    public func PasteFromClipboard() TextCommand ->
-      TextCommand(TextCommandKind.Paste, nil, false, nil)
+    public func PasteFromClipboard() TextCommand -> TextCommand(TextCommandKind.Paste)
 
     /// Creates a PastePlainText command that pastes unformatted plain text from the system clipboard.
-    public func PastePlainText() TextCommand ->
-      TextCommand(TextCommandKind.PastePlainText, nil, false, nil)
+    public func PastePlainText() TextCommand -> TextCommand(TextCommandKind.PastePlainText)
   }
 }
 
@@ -90,14 +89,14 @@ public func (left TextCommand) operator != (right TextCommand) bool -> !left.Equ
 public struct TextComposition : IEquatable[TextComposition] {
   private var text string?
   /// Gets or initializes the document preedit range.
-  public prop Range TextRange { get; init; }
+  public prop Range TextRange { get; init }
   /// Gets or initializes the preedit text.
   public prop Text string { get -> text ?? ""; init -> text = value }
   /// Gets or initializes the UTF-16 selection start within Text.
-  public prop SelectionStart int32 { get; init; }
+  public prop SelectionStart int32 { get; init }
   /// Gets or initializes the UTF-16 selection length within Text.
-  public prop SelectionLength int32 { get; init; }
-  internal prop EffectiveSelection TextSelection? { get; init; }
+  public prop SelectionLength int32 { get; init }
+  internal prop EffectiveSelection TextSelection? { get; init }
 
   /// Initializes a text composition.
   public init(textRange TextRange, text string, selectionStart int32, selectionLength int32) {
@@ -114,7 +113,7 @@ public struct TextComposition : IEquatable[TextComposition] {
       && EqualityComparer[TextSelection?].Default.Equals(EffectiveSelection, other.EffectiveSelection)
 
   /// Reports whether this composition equals another object.
-  public override func Equals(obj object?) bool -> if obj is TextComposition other { Equals(other) } else { false }
+  public override func Equals(obj object?) bool -> obj is TextComposition other && Equals(other)
 
   /// Returns a hash code consistent with value equality.
   public override func GetHashCode() int32 ->
@@ -127,178 +126,158 @@ public func (left TextComposition) operator == (right TextComposition) bool -> l
 /// Reports whether two text compositions differ.
 public func (left TextComposition) operator != (right TextComposition) bool -> !left.Equals(right)
 
-internal data struct TextEditorScrollRequest {
-  internal var X float64
-  internal var Y float64
-  internal var Reveal TextPosition?
-}
+internal data struct TextEditorScrollRequest(
+  X float64 = 0.0, Y float64 = 0.0, Reveal TextPosition? = nil)
 
 /// Owns editing state and semantic commands for one text document view.
 public class TextEditorController : IDisposable {
-  shared {
-    private const HeadlessPageLines int32 = 10
-  }
-
-  private let document TextDocument
-  private var selection TextSelection = TextSelection{
-    Anchor: TextPosition{ Offset: 0, Affinity: TextAffinity.Upstream },
-    Active: TextPosition{ Offset: 0, Affinity: TextAffinity.Upstream },
-  }
-  private var composition TextComposition?
-  private var desiredHorizontalPosition float64
-  private var hasDesiredHorizontalPosition bool
-  private var scrollTargetX float64
-  private var scrollTargetY float64
+  private var sel TextSelection
+  private var comp TextComposition?
+  private var scrollX float64
+  private var scrollY float64
   private var focused bool
   private var overwrite bool
   private var useTabs bool = true
-  private var indentWidth int32 = 4
-  private var tabWidth int32 = 4
-  private var onCommand Func[TextCommand, bool]?
+  private var indentW int32 = 4
+  private var tabW int32 = 4
   private var undoGroup object?
-  private var undoCommand TextCommandKind
-  private var replacingSelection bool
+  private var undoCmd TextCommandKind
+  private var replacing bool
   private var disposed bool
-  private var mountedEditor object?
-  private var graphemeScalars List[UnicodeGraphemeScalar]?
-  private var graphemeStarts List[int32]?
+  private var mounted object?
+  private let gScalars List[UnicodeGraphemeScalar] = List[UnicodeGraphemeScalar]()
+  private let gStarts List[int32] = List[int32]()
 
   internal var Changed Action?
   internal var Submitted Action?
   internal var ScrollRequest TextEditorScrollRequest?
 
   /// Creates a controller owning a new document initialized with initialText.
-  public convenience init(initialText string = "") {
-    init(TextDocument(initialText ?? ""))
-  }
+  public convenience init(initialText string = "") { init(TextDocument(initialText ?? "")) }
 
   /// Creates a controller for one document.
   /// @param document The document edited by this controller.
   public init(document TextDocument) {
-    if document == nil { throw ArgumentNullException("document") }
-    this.document = document
-    document.Committed += onDocumentChanged
+    ArgumentNullException.ThrowIfNull(document)
+    Document = document
+    let z = TextPosition(0, TextAffinity.Upstream)
+    sel = TextSelection(z, z)
+    Document.Committed += onDocChanged
   }
 
-  private func setOption[T](ref field T, value T) {
+  private func notify(breakGroup bool = false) {
+    if breakGroup { undoGroup = nil }
+    Changed?.Invoke()
+  }
+
+  private func setOpt[T](ref field T, value T) {
     if EqualityComparer[T].Default.Equals(field, value) { return }
     field = value
-    breakUndoGroup()
-    changed()
+    notify(true)
+  }
+
+  private func setPos(ref field int32, value int32, name string) {
+    if value <= 0 { throw ArgumentOutOfRangeException(name) }
+    setOpt(&field, value)
   }
 
   /// Gets the document edited by this controller.
-  public prop Document TextDocument { get -> document }
+  public prop Document TextDocument { get; }
   /// Gets or sets the current selection.
-  public prop Selection TextSelection { get -> selection set(v) -> setSelection(v, true) }
-  internal prop DesiredHorizontalPosition float64? { get -> hasDesiredHorizontalPosition ? desiredHorizontalPosition : nil }
+  public prop Selection TextSelection { get -> sel; set(v) -> setSel(v, true) }
+  internal prop DesiredHorizontalPosition float64? { get; private set }
   /// Gets the horizontal scroll target in logical pixels.
-  public prop ScrollTargetX float64 { get -> scrollTargetX }
+  public prop ScrollTargetX float64 { get -> scrollX }
   /// Gets the vertical scroll target in logical pixels.
-  public prop ScrollTargetY float64 { get -> scrollTargetY }
+  public prop ScrollTargetY float64 { get -> scrollY }
   /// Gets whether this controller owns editor focus.
   public prop IsFocused bool { get -> focused }
   /// Gets the transient IME composition, or nil when none is active.
-  public prop Composition TextComposition? { get -> composition }
+  public prop Composition TextComposition? { get -> comp }
   /// Gets or sets whether typed text overwrites following grapheme clusters.
-  public prop Overwrite bool { get -> overwrite set(v) -> setOption(&overwrite, v) }
+  public prop Overwrite bool { get -> overwrite; set(v) -> setOpt(&overwrite, v) }
   /// Gets or sets whether indentation inserts tabs instead of spaces.
-  public prop UseTabs bool { get -> useTabs set(v) -> setOption(&useTabs, v) }
+  public prop UseTabs bool { get -> useTabs; set(v) -> setOpt(&useTabs, v) }
   /// Gets or sets the number of columns in one indentation level.
-  public prop IndentWidth int32 {
-    get -> indentWidth
-    set(v) {
-      if v <= 0 { throw ArgumentOutOfRangeException("IndentWidth") }
-      setOption(&indentWidth, v)
-    }
-  }
+  public prop IndentWidth int32 { get -> indentW; set(v) -> setPos(&indentW, v, "IndentWidth") }
   /// Gets or sets the number of columns between displayed tab stops.
-  public prop TabWidth int32 {
-    get -> tabWidth
-    set(v) {
-      if v <= 0 { throw ArgumentOutOfRangeException("TabWidth") }
-      setOption(&tabWidth, v)
-    }
-  }
+  public prop TabWidth int32 { get -> tabW; set(v) -> setPos(&tabW, v, "TabWidth") }
   /// Gets or sets the interceptor called before every semantic command.
   /// Return true to handle the command and skip default behavior, or false to run default handling.
-  public prop OnCommand Func[TextCommand, bool]? { get -> onCommand set(v) -> onCommand = v }
+  public prop OnCommand Func[TextCommand, bool]? { get; set }
 
   /// Dispatches and performs a semantic text-editor command. MoveLeft and MoveRight use visual
   /// order while mounted and logical document order otherwise. Text edits snap the caret downstream
   /// to a grapheme boundary.
   /// @param command The command to dispatch.
   /// @returns True when default handling ran.
-  public func Execute(command TextCommand) bool -> beginCommand(command) && ExecuteIntercepted(command)
+  public func Execute(command TextCommand) bool -> beginCmd(command) && ExecuteIntercepted(command)
 
-  internal func InterceptPaste(command TextCommand) bool ->
-    onCommand?.Invoke(command) != true
+  internal func InterceptPaste(command TextCommand) bool -> OnCommand?.Invoke(command) != true
 
   internal func ExecuteIntercepted(command TextCommand) bool -> switch command.Kind {
-    case TextCommandKind.Insert: insertDefault(command.Text ?? "", TextCommandKind.Insert)
-    case TextCommandKind.DeleteBackward: deleteDefault(false, false)
-    case TextCommandKind.DeleteForward: deleteDefault(true, false)
-    case TextCommandKind.DeleteWordBackward: deleteDefault(false, true)
-    case TextCommandKind.DeleteWordForward: deleteDefault(true, true)
-    case TextCommandKind.MoveLeft: moveHorizontal(-1, command.ExtendSelection)
-    case TextCommandKind.MoveRight: moveHorizontal(1, command.ExtendSelection)
-    case TextCommandKind.MoveUp: moveVertical(-1, command.ExtendSelection)
-    case TextCommandKind.MoveDown: moveVertical(1, command.ExtendSelection)
-    case TextCommandKind.MoveWordLeft: moveWord(-1, command.ExtendSelection)
-    case TextCommandKind.MoveWordRight: moveWord(1, command.ExtendSelection)
+    case TextCommandKind.Insert: insert(command.Text ?? "", TextCommandKind.Insert)
+    case TextCommandKind.DeleteBackward: del(false, false)
+    case TextCommandKind.DeleteForward: del(true, false)
+    case TextCommandKind.DeleteWordBackward: del(false, true)
+    case TextCommandKind.DeleteWordForward: del(true, true)
+    case TextCommandKind.MoveLeft: moveHoriz(-1, command.ExtendSelection, false)
+    case TextCommandKind.MoveRight: moveHoriz(1, command.ExtendSelection, false)
+    case TextCommandKind.MoveUp: moveVert(-1, command.ExtendSelection)
+    case TextCommandKind.MoveDown: moveVert(1, command.ExtendSelection)
+    case TextCommandKind.MoveWordLeft: moveHoriz(-1, command.ExtendSelection, true)
+    case TextCommandKind.MoveWordRight: moveHoriz(1, command.ExtendSelection, true)
     case TextCommandKind.MoveLineStart: moveLineEdge(false, command.ExtendSelection)
     case TextCommandKind.MoveLineEnd: moveLineEdge(true, command.ExtendSelection)
-    case TextCommandKind.MoveDocumentStart: placeSelection(0, TextAffinity.Upstream, command.ExtendSelection, false)
-    case TextCommandKind.MoveDocumentEnd: placeSelection(document.Length, TextAffinity.Downstream, command.ExtendSelection, false)
-    case TextCommandKind.PageUp: moveVertical(-1, command.ExtendSelection, true)
-    case TextCommandKind.PageDown: moveVertical(1, command.ExtendSelection, true)
-    case TextCommandKind.SelectAll: selectAllDefault()
+    case TextCommandKind.MoveDocumentStart: place(0, TextAffinity.Upstream, command.ExtendSelection, false)
+    case TextCommandKind.MoveDocumentEnd:
+      place(Document.Length, TextAffinity.Downstream, command.ExtendSelection, false)
+    case TextCommandKind.PageUp: moveVert(-1, command.ExtendSelection, true)
+    case TextCommandKind.PageDown: moveVert(1, command.ExtendSelection, true)
+    case TextCommandKind.SelectAll:
+      done(() -> setSel(TextSelection(TextPosition(0, TextAffinity.Upstream),
+        TextPosition(Document.Length, TextAffinity.Downstream)), true))
     case TextCommandKind.SelectWord: selectUnit(command, false)
     case TextCommandKind.SelectLine: selectUnit(command, true)
     case TextCommandKind.InsertTab:
-      selectedRange().Length == 0
-        ? insertDefault(tabInsertion(selection.Active.Offset), TextCommandKind.InsertTab)
-        : indentDefault(false)
+      selRange().Length == 0 ? insert(tabText(sel.Active.Offset), TextCommandKind.InsertTab) : indent(false)
     case TextCommandKind.Copy: true
-    case TextCommandKind.Cut: cutDefault()
-    case TextCommandKind.Paste, TextCommandKind.PastePlainText: insertDefault(command.Text ?? "", command.Kind)
-    case TextCommandKind.Undo: historyStep(false)
-    case TextCommandKind.Redo: historyStep(true)
-    case TextCommandKind.Indent: indentDefault(false)
-    case TextCommandKind.Outdent: indentDefault(true)
-    case TextCommandKind.Submit: submitDefault()
-    case TextCommandKind.ToggleOverwrite: toggleOverwriteDefault()
-    case TextCommandKind.BeginComposition: beginCompositionDefault()
-    case TextCommandKind.UpdateComposition: updateCompositionDefault(command.Text ?? "", 0, 0)
-    case TextCommandKind.CommitComposition: commitCompositionDefault(String.IsNullOrEmpty(command.Text) ? nil : command.Text)
-    case TextCommandKind.CancelComposition: cancelCompositionDefault()
+    case TextCommandKind.Cut: done(() -> { let _ = cutSel() })
+    case TextCommandKind.Paste, TextCommandKind.PastePlainText: insert(command.Text ?? "", command.Kind)
+    case TextCommandKind.Undo: history(false)
+    case TextCommandKind.Redo: history(true)
+    case TextCommandKind.Indent: indent(false)
+    case TextCommandKind.Outdent: indent(true)
+    case TextCommandKind.Submit: done(() -> { Submitted?.Invoke() })
+    case TextCommandKind.ToggleOverwrite: done(() -> { Overwrite = !Overwrite })
+    case TextCommandKind.BeginComposition: beginComp()
+    case TextCommandKind.UpdateComposition: updateComp(command.Text ?? "", 0, 0)
+    case TextCommandKind.CommitComposition: commitComp(String.IsNullOrEmpty(command.Text) ? nil : command.Text)
+    case TextCommandKind.CancelComposition: done(() -> {
+      if comp != nil {
+        comp = nil
+        notify(true)
+      }
+    })
     case TextCommandKind.CancelEdit: false
     case _: throw ArgumentOutOfRangeException("command")
   }
 
-  private func submitDefault() bool {
-    Submitted?.Invoke()
-    return true
-  }
-
-  private func toggleOverwriteDefault() bool {
-    Overwrite = !Overwrite
-    return true
-  }
-
   /// Gets the selected text after command interception.
   /// @returns The selected text, or an empty string when canceled.
-  public func Copy() string -> CopySelection(TextCommand{ Kind: TextCommandKind.Copy })
+  public func Copy() string -> CopySelection(TextCommand(TextCommandKind.Copy))
 
   internal func CopySelection(command TextCommand) string ->
-    if !beginCommand(command) { "" } else { selectedText() }
+    beginCmd(command) ? Document.GetText(selRange()) : ""
 
   /// Gets and deletes the selected text after command interception.
   /// @returns The deleted text, or an empty string when canceled.
-  public func Cut() string {
-    if !beginCommand(TextCommand{ Kind: TextCommandKind.Cut }) { return "" }
-    let copied = selectedText()
-    cutDefault()
+  public func Cut() string -> beginCmd(TextCommand(TextCommandKind.Cut)) ? cutSel() : ""
+
+  private func cutSel() string {
+    let r = selRange()
+    let copied = Document.GetText(r)
+    if r.Length != 0 { applyChange(TextCommandKind.Cut, TextChange(r, "")) }
     return copied
   }
 
@@ -308,717 +287,451 @@ public class TextEditorController : IDisposable {
   /// @param text The replacement source text.
   /// @param fragmentRelativeStyles The replacement's inline styles, measured from zero.
   /// @returns True when the Paste interceptor allowed the edit.
-  public func ReplaceSelection(layer TextPresentationLayer, text string,
-    fragmentRelativeStyles IReadOnlyList[TextStyleRange]) bool {
-    if layer == nil { throw ArgumentNullException("layer") }
-    if layer.Document != document { throw ArgumentException("The layer belongs to another document", "layer") }
-    if fragmentRelativeStyles == nil { throw ArgumentNullException("fragmentRelativeStyles") }
+  public func ReplaceSelection(
+    layer TextPresentationLayer, text string, fragmentRelativeStyles IReadOnlyList[TextStyleRange]
+  ) bool {
+    ArgumentNullException.ThrowIfNull(layer)
+    if layer.Document != Document { throw ArgumentException("The layer belongs to another document", "layer") }
+    ArgumentNullException.ThrowIfNull(fragmentRelativeStyles)
     validateUtf16Text(text, "text")
-    if !beginCommand(TextCommand{ Kind: TextCommandKind.Paste, Text: text }) { return false }
-    let selected = selectedRange()
-    var replaced = overwrite && selected.Length == 0 ? overwriteRange(text) : selected
-    if replaced.Length != 0 {
-      if let mounted = mountedEditor as Node? { replaced = TextEditorLayouts.ExpandAtomicRange(mounted, replaced) }
-    }
-    let finalStyles = spliceTextStyles(layer.GetStyles(), replaced, text, fragmentRelativeStyles)
-    breakUndoGroup()
-    replacingSelection = true
-    try {
-      layer.ApplyTransaction([]TextChange{ TextChange{ Range: replaced, InsertedText: text } }, finalStyles)
-    } finally {
-      replacingSelection = false
-    }
-    finishCaretEdit(replaced.Start + text.Length)
+    if !beginCmd(TextCommand(TextCommandKind.Paste, text)) { return false }
+    let r = selRange()
+    let replaced = expandAtomic(overwrite && r.Length == 0 ? overwriteRange(text) : r)
+    let styles = spliceTextStyles(layer.GetStyles(), replaced, text, fragmentRelativeStyles)
+    undoGroup = nil
+    runReplacing(() -> { layer.ApplyTransaction([]TextChange{TextChange(replaced, text)}, styles) })
+    finishCaret(replaced.Start + text.Length)
     return true
   }
 
   internal func UpdateComposition(text string, selectionStart int32, selectionLength int32) bool ->
-    beginCommand(TextCommand{ Kind: TextCommandKind.UpdateComposition, Text: text })
-      && updateCompositionDefault(text, selectionStart, selectionLength)
+    beginCmd(TextCommand(TextCommandKind.UpdateComposition, text))
+      && updateComp(text, selectionStart, selectionLength)
 
   internal func CommitComposition() bool ->
-    beginCommand(TextCommand{ Kind: TextCommandKind.CommitComposition }) && commitCompositionDefault(nil)
+    beginCmd(TextCommand(TextCommandKind.CommitComposition)) && commitComp(nil)
 
   internal func CommitComposition(text string) bool ->
-    beginCommand(TextCommand{ Kind: TextCommandKind.CommitComposition, Text: text }) && commitCompositionDefault(text)
+    beginCmd(TextCommand(TextCommandKind.CommitComposition, text)) && commitComp(text)
 
   internal func Focus() {
     if focused { return }
     focused = true
-    changed()
+    notify()
   }
 
   internal func Blur() {
-    if !focused && composition == nil { return }
+    if !focused && comp == nil { return }
     focused = false
-    composition = nil
-    breakUndoGroup()
-    changed()
+    comp = nil
+    notify(true)
   }
 
   /// Requests a logical scroll target. The mounted editor retains the request until lines near the target are measured, then clamps against the measured extent.
   /// @param x The non-negative horizontal target.
   /// @param y The non-negative vertical target.
   public func ScrollTo(x float64, y float64) {
-    if Double.IsNaN(x) || Double.IsInfinity(x) || x < 0.0 { throw ArgumentOutOfRangeException("x") }
-    if Double.IsNaN(y) || Double.IsInfinity(y) || y < 0.0 { throw ArgumentOutOfRangeException("y") }
-    ScrollRequest = TextEditorScrollRequest{ X: x, Y: y }
+    if !Double.IsFinite(x) || x < 0.0 { throw ArgumentOutOfRangeException("x") }
+    if !Double.IsFinite(y) || y < 0.0 { throw ArgumentOutOfRangeException("y") }
+    ScrollRequest = TextEditorScrollRequest{X: x, Y: y}
     SetScrollTarget(x, y)
   }
 
   internal func SetScrollTarget(x float64, y float64) {
-    if scrollTargetX == x && scrollTargetY == y { return }
-    scrollTargetX = x
-    scrollTargetY = y
-    changed()
+    if scrollX == x && scrollY == y { return }
+    scrollX = x
+    scrollY = y
+    notify()
   }
 
   /// Creates an undo boundary without ending an active group.
-  public func BreakUndoGroup() -> breakUndoGroup()
+  public func BreakUndoGroup() -> undoGroup = nil
 
   /// Releases document subscriptions held by this controller.
   public func Dispose() {
     if disposed { return }
     disposed = true
     undoGroup = nil
-    document.Committed -= onDocumentChanged
-    mountedEditor = nil
+    Document.Committed -= onDocChanged
+    mounted = nil
   }
 
   internal func Attach(editor object) {
     if disposed { throw ObjectDisposedException("TextEditorController") }
-    if mountedEditor != nil && mountedEditor != editor {
+    if mounted != nil && mounted != editor {
       throw InvalidOperationException("A TextEditorController can mount only one editor")
     }
-    mountedEditor = editor
+    mounted = editor
   }
 
   internal func Detach(editor object) {
-    if mountedEditor != editor { return }
-    mountedEditor = nil
+    if mounted != editor { return }
+    mounted = nil
     Blur()
   }
 
   internal func SetEffectiveCompositionSelection(value TextSelection) {
-    guard let current = composition else { return }
-    composition = TextComposition{
-      Range: current.Range, Text: current.Text, SelectionStart: current.SelectionStart,
-      SelectionLength: current.SelectionLength, EffectiveSelection: value,
-    }
-    changed()
+    guard let c = comp else { return }
+    comp = makeComp(c.Range, c.Text, c.SelectionStart, c.SelectionLength, value)
+    notify()
   }
 
   internal func SetPlatformCompositionRange(value TextRange) bool {
-    let text = document.GetText(value)
-    if !beginCommand(TextCommand{ Kind: TextCommandKind.UpdateComposition, Text: text }) { return false }
-    composition = TextComposition{
-      Range: value, Text: text, SelectionStart: 0, SelectionLength: value.Length,
-      EffectiveSelection: selection,
-    }
-    breakUndoGroup()
-    changed()
+    let text = Document.GetText(value)
+    if !beginCmd(TextCommand(TextCommandKind.UpdateComposition, text)) { return false }
+    comp = makeComp(value, text, 0, value.Length, sel)
+    notify(true)
     return true
   }
 
   internal func ApplyPlatformCompositionDeletion(changes []TextChange) bool {
-    if !beginCommand(TextCommand{ Kind: TextCommandKind.DeleteBackward }) { return false }
-    commitControllerTransaction(changes, beginEditGroup(TextCommandKind.DeleteBackward))
-    hasDesiredHorizontalPosition = false
+    if !beginCmd(TextCommand(TextCommandKind.DeleteBackward)) { return false }
+    Document.ApplyControllerTransaction(changes, editGroup(TextCommandKind.DeleteBackward))
+    DesiredHorizontalPosition = nil
     followCaret()
-    changed()
+    notify()
     return true
   }
 
-  private func commitControllerTransaction(changes []TextChange, group object) {
-    document.ApplyControllerTransaction(changes, group)
+  private func done(action () -> void) bool {
+    action()
+    return true
   }
 
-  private func finishCaretEdit(offset int32) {
-    let caret = SnapPosition(TextPosition{ Offset: offset, Affinity: TextAffinity.Downstream })
-    selection = TextSelection{ Anchor: caret, Active: caret }
-    composition = nil
-    hasDesiredHorizontalPosition = false
+  private func docText() string -> Document.SnapshotRoot().Text
+  private func lineRange(off int32) TextRange -> Document.GetLineRange(Document.GetLineIndex(off))
+  private func gStartsOf(s string) List[int32] -> UnicodeGraphemes.Starts(s, gScalars, gStarts)
+  private func gBound(s string, off int32) bool -> UnicodeGraphemes.IsBoundary(s, off, gScalars, gStarts)
+
+  private func makeComp(
+    r TextRange, text string, start int32, len int32, eff TextSelection?
+  ) TextComposition -> TextComposition{
+    Range: r, Text: text, SelectionStart: start, SelectionLength: len, EffectiveSelection: eff,
+  }
+
+  private func expandAtomic(r TextRange) TextRange ->
+    if let node = mounted as Node? && r.Length != 0 { TextEditorLayouts.ExpandAtomicRange(node, r) } else { r }
+
+  private func runReplacing(action () -> void) {
+    replacing = true
+    try { action() } finally { replacing = false }
+  }
+
+  private func finishCaret(offset int32) {
+    let caret = SnapPosition(TextPosition(offset, TextAffinity.Downstream))
+    sel = TextSelection(caret, caret)
+    comp = nil
+    DesiredHorizontalPosition = nil
     followCaret()
-    changed()
+    notify()
   }
 
-  private func beginCommand(command TextCommand) bool {
-    validateCommand(command)
-    return onCommand?.Invoke(command) != true
-  }
-
-  private func validateCommand(command TextCommand) {
-    if int32(command.Kind) < int32(TextCommandKind.Insert) || int32(command.Kind) > int32(TextCommandKind.PastePlainText) {
+  private func beginCmd(cmd TextCommand) bool {
+    if int32(cmd.Kind) < int32(TextCommandKind.Insert)
+      || int32(cmd.Kind) > int32(TextCommandKind.PastePlainText) {
       throw ArgumentOutOfRangeException("command")
     }
-    if (command.Kind == TextCommandKind.Insert
-      || command.Kind == TextCommandKind.UpdateComposition) && command.Text == nil {
+    if (cmd.Kind is TextCommandKind.Insert or TextCommandKind.UpdateComposition) && cmd.Text == nil {
       throw ArgumentNullException("command")
     }
+    return OnCommand?.Invoke(cmd) != true
   }
 
-  private func insertDefault(text string, kind TextCommandKind) bool {
-    if text == nil { throw ArgumentNullException("text") }
-    if text.Length == 0 { return true }
-    let textRange = selectedRange()
-    let replace = overwrite && textRange.Length == 0 ? overwriteRange(text) : textRange
-    applyTextChange(kind, TextChange{ Range: replace, InsertedText: text })
+  private func insert(text string, kind TextCommandKind) bool {
+    ArgumentNullException.ThrowIfNull(text)
+    if text.Length != 0 {
+      let r = selRange()
+      applyChange(kind, TextChange(overwrite && r.Length == 0 ? overwriteRange(text) : r, text))
+    }
     return true
   }
 
-  private func deleteDefault(forward bool, word bool) bool {
+  private func del(forward bool, word bool) bool {
     let kind = if forward { word ? TextCommandKind.DeleteWordForward : TextCommandKind.DeleteForward }
       else { word ? TextCommandKind.DeleteWordBackward : TextCommandKind.DeleteBackward }
-    let textRange = selectedRange()
-    if textRange.Length != 0 {
-      applyTextChange(kind, TextChange{ Range: textRange, InsertedText: "" })
+    let r = selRange()
+    if r.Length != 0 {
+      applyChange(kind, TextChange(r, ""))
       return true
     }
-    let active = selection.Active.Offset
-    let edge = if forward { word ? nextWord(active) : nextDocumentElement(active) }
-      else { word ? previousWord(active) : previousDocumentElement(active) }
-    if edge == active { return true }
-    let deleteRange = forward
-      ? TextRange{ Start: active, Length: edge - active }
-      : TextRange{ Start: edge, Length: active - edge }
-    applyTextChange(kind, TextChange{ Range: deleteRange, InsertedText: "" })
+    let cur = sel.Active.Offset
+    let edge = word ? stepWord(cur, forward) : stepElem(cur, forward)
+    if edge != cur {
+      applyChange(kind, TextChange(forward ? TextRange(cur, edge - cur) : TextRange(edge, cur - edge), ""))
+    }
     return true
   }
 
-  private func moveHorizontal(direction int32, extend bool) bool {
-    if let collapsed = collapseToEdgeIfNotExtending(direction, extend) { return collapsed }
-    if let mounted = mountedEditor as Node? {
-      if let target = TextEditorLayouts.MoveHorizontal(mounted, selection.Active, direction) {
-        return placeSelection(target.Offset, target.Affinity, extend, false)
+  private func moveHoriz(dir int32, extend bool, word bool) bool {
+    let (aff, r) = (dir < 0 ? TextAffinity.Upstream : TextAffinity.Downstream, selRange())
+    if r.Length != 0 && !extend { return place(dir < 0 ? r.Start : r.End, aff, false, false) }
+    if !word {
+      if let node = mounted as Node?,
+        let target = TextEditorLayouts.MoveHorizontal(node, sel.Active, dir) {
+        return place(target.Offset, target.Affinity, extend, false)
       }
     }
-    let target = direction < 0
-      ? previousDocumentElement(selection.Active.Offset) : nextDocumentElement(selection.Active.Offset)
-    return placeSelection(target, direction < 0 ? TextAffinity.Upstream : TextAffinity.Downstream, extend, false)
+    return place(word ? stepWord(sel.Active.Offset, dir > 0) : stepElem(sel.Active.Offset, dir > 0),
+      aff, extend, false)
   }
 
-  private func moveWord(direction int32, extend bool) bool {
-    if let collapsed = collapseToEdgeIfNotExtending(direction, extend) { return collapsed }
-    let target = direction < 0 ? previousWord(selection.Active.Offset) : nextWord(selection.Active.Offset)
-    return placeSelection(target, direction < 0 ? TextAffinity.Upstream : TextAffinity.Downstream, extend, false)
-  }
-
-  private func collapseToEdgeIfNotExtending(direction int32, extend bool) bool? {
-    let textRange = selectedRange()
-    if textRange.Length != 0 && !extend {
-      return placeSelection(direction < 0 ? textRange.Start : textRange.Start + textRange.Length,
-        direction < 0 ? TextAffinity.Upstream : TextAffinity.Downstream, false, false)
-    }
-    return nil
-  }
-
-  private func moveVertical(lines int32, extend bool, page bool = false) bool {
-    if let mounted = mountedEditor as Node? {
-      let contentLeft = TextEditorLayouts.TextLeft(mounted) - mounted.Rect.X
-      if !hasDesiredHorizontalPosition {
-        let rect = TextEditorLayouts.CaretRect(mounted, selection.Active)
-        desiredHorizontalPosition = float64(rect.X - contentLeft + float32(scrollTargetX))
-        hasDesiredHorizontalPosition = true
-      }
-      if let target = TextEditorLayouts.MoveVertical(mounted, selection.Active,
-        float32(desiredHorizontalPosition), lines, page) {
-        return placeSelection(target.Offset, target.Affinity, extend, true)
+  private func moveVert(lines int32, extend bool, page bool = false) bool {
+    if let node = mounted as Node? {
+      let left = TextEditorLayouts.TextLeft(node) - node.Rect.X
+      let dx = DesiredHorizontalPosition ??
+        float64(TextEditorLayouts.CaretRect(node, sel.Active).X - left + float32(scrollX))
+      DesiredHorizontalPosition = dx
+      if let target = TextEditorLayouts.MoveVertical(node, sel.Active, float32(dx), lines, page) {
+        return place(target.Offset, target.Affinity, extend, true)
       }
     }
-    let delta = page ? lines * HeadlessPageLines : lines
-    let current = document.GetLineIndex(selection.Active.Offset)
-    let target = Math.Clamp(current + delta, 0, document.LineCount - 1)
-    if !hasDesiredHorizontalPosition {
-      desiredHorizontalPosition = lineColumn(current, selection.Active.Offset)
-      hasDesiredHorizontalPosition = true
+    let cur = Document.GetLineIndex(sel.Active.Offset)
+    let target = Math.Clamp(cur + (page ? lines * 10 : lines), 0, Document.LineCount - 1)
+    let dx = DesiredHorizontalPosition ?? {
+      let r = Document.GetLineRange(cur)
+      let i = gStartsOf(Document.GetText(r)).BinarySearch(sel.Active.Offset - r.Start)
+      let col = float64(i >= 0 ? i : ~i)
+      DesiredHorizontalPosition = col
+      col
     }
-    return placeSelection(offsetAtColumn(target, desiredHorizontalPosition), TextAffinity.Downstream, extend, true)
+    let (tr, idx) = (Document.GetLineRange(target), int32(dx))
+    var off = tr.Start
+    if idx > 0 {
+      let starts = gStartsOf(Document.GetText(tr))
+      if starts.Count > 0 { off = idx >= starts.Count ? tr.End : tr.Start + starts[idx] }
+    }
+    return place(off, TextAffinity.Downstream, extend, true)
   }
 
   private func moveLineEdge(end bool, extend bool) bool {
-    let lineRange = document.GetLineRange(document.GetLineIndex(selection.Active.Offset))
-    return placeSelection(end ? lineRange.Start + lineRange.Length : lineRange.Start,
-      end ? TextAffinity.Downstream : TextAffinity.Upstream, extend, false)
-  }
-
-  private func selectAllDefault() bool {
-    setSelection(TextSelection{
-      Anchor: TextPosition{ Offset: 0, Affinity: TextAffinity.Upstream },
-      Active: TextPosition{ Offset: document.Length, Affinity: TextAffinity.Downstream },
-    }, true)
-    return true
+    let r = lineRange(sel.Active.Offset)
+    return place(end ? r.End : r.Start, end ? TextAffinity.Downstream : TextAffinity.Upstream, extend, false)
   }
 
   private func selectUnit(command TextCommand, line bool) bool {
-    let position = normalizePosition(command.Position ?? selection.Active)
-    let textRange = line ? TextSelectionRanges.Line(document, position.Offset)
-      : TextSelectionRanges.Word(document, position.Offset)
-    let origin = command.ExtendSelection ? TextRange{ Start: selection.Anchor.Offset, Length: 0 } : textRange
-    setSelection(TextSelectionRanges.Extend(origin, textRange), true)
+    let pos = normalizePos(command.Position ?? sel.Active)
+    let r = line ? TextSelectionRanges.Line(Document, pos.Offset)
+      : TextSelectionRanges.Word(Document, pos.Offset)
+    setSel(TextSelectionRanges.Extend(command.ExtendSelection ? TextRange(sel.Anchor.Offset, 0) : r, r), true)
     return true
   }
 
-  private func cutDefault() bool {
-    let textRange = selectedRange()
-    if textRange.Length == 0 { return true }
-    applyTextChange(TextCommandKind.Cut, TextChange{ Range: textRange, InsertedText: "" })
-    return true
+  private func history(redo bool) bool {
+    undoGroup = nil
+    let ok = redo ? Document.Redo() : Document.Undo()
+    if ok { notify() }
+    return ok
   }
 
-  private func historyStep(redo bool) bool {
-    breakUndoGroup()
-    let result = redo ? document.Redo() : document.Undo()
-    if result { changed() }
-    return result
-  }
-
-  private func indentDefault(outdent bool) bool {
-    let textRange = selectedRange()
-    let first = document.GetLineIndex(textRange.Start)
-    var last = document.GetLineIndex(textRange.Start + textRange.Length)
-    if textRange.Length != 0 && last > first && document.GetLineRange(last).Start == textRange.Start + textRange.Length {
-      last--
-    }
-    let changes = List[TextChange]()
-    let indentation = useTabs ? "\t" : String(' ', indentWidth)
-    for line in first ... last + 1 {
-      let lineRange = document.GetLineRange(line)
-      if !outdent {
-        changes.Add(TextChange{ Range: TextRange{ Start: lineRange.Start, Length: 0 }, InsertedText: indentation })
-      } else {
-        let count = indentationRemoval(document.GetLineText(line))
-        if count != 0 {
-          changes.Add(TextChange{ Range: TextRange{ Start: lineRange.Start, Length: count }, InsertedText: "" })
+  private func indent(outdent bool) bool {
+    let r = selRange()
+    let first = Document.GetLineIndex(r.Start)
+    var last = Document.GetLineIndex(r.End)
+    if r.Length != 0 && last > first && Document.GetLineRange(last).Start == r.End { last-- }
+    let (changes, pad) = (List[TextChange](), useTabs ? "\t" : String(' ', indentW))
+    for line in first ... (last + 1) {
+      let lr = Document.GetLineRange(line)
+      if !outdent { changes.Add(TextChange(TextRange(lr.Start, 0), pad)) } else {
+        let lt = Document.GetLineText(line)
+        var (n, col) = (0, 0)
+        while n < lt.Length && col < indentW && (lt[n] is ' ' or '\t') {
+          col += lt[n++] == ' ' ? 1 : tabW - col % tabW
         }
+        if n != 0 { changes.Add(TextChange(TextRange(lr.Start, n), "")) }
       }
     }
     if changes.Count == 0 { return true }
-    let committed = outdent && mountedEditor != nil ? expandAtomicDeletions(changes) : changes.ToArray()
-    commitControllerTransaction(committed, beginEditGroup(outdent ? TextCommandKind.Outdent : TextCommandKind.Indent))
-    changed()
+    let committed = if let node = mounted as Node? && outdent {
+      let exp = List[TextChange]()
+      for c in changes {
+        let er = TextEditorLayouts.ExpandAtomicRange(node, c.Range)
+        if exp.Count != 0 && er.Start <= exp[^1].Range.End {
+          let prev = exp[^1].Range
+          exp[^1] = TextChange(TextRange(prev.Start, Math.Max(er.End, prev.End) - prev.Start), "")
+        } else { exp.Add(TextChange(er, "")) }
+      }
+      exp.ToArray()
+    } else { changes.ToArray() }
+    Document.ApplyControllerTransaction(
+      committed, editGroup(outdent ? TextCommandKind.Outdent : TextCommandKind.Indent))
+    notify()
     return true
   }
 
-  private func tabInsertion(offset int32) string {
+  private func tabText(offset int32) string {
     if useTabs { return "\t" }
-    let line = document.GetLineRange(document.GetLineIndex(offset))
-    let text = document.GetText(TextRange{ Start: line.Start, Length: offset - line.Start })
-    var column int32 = 0
-    if Ascii.IsValid(text.AsSpan()) {
-      var prevCr = false
-      for i in 0 ... text.Length {
-        let ch = text[i]
-        if !(prevCr && ch == '\n') {
-          column = ch == '\t' ? column + tabWidth - column % tabWidth : column + 1
-        }
-        prevCr = ch == '\r'
-      }
-    } else {
-      let starts = graphemeStartsFor(text)
-      for i in 0 ... starts.Count {
-        column = text[starts[i]] == '\t' ? column + tabWidth - column % tabWidth : column + 1
-      }
-    }
-    return String(' ', indentWidth - column % indentWidth)
+    let line = lineRange(offset)
+    let text = Document.GetText(TextRange(line.Start, offset - line.Start))
+    var col = 0
+    for s in gStartsOf(text) { col = text[s] == '\t' ? col + tabW - col % tabW : col + 1 }
+    return String(' ', indentW - col % indentW)
   }
 
-  private func indentationRemoval(text string) int32 {
-    var count int32 = 0
-    var column int32 = 0
-    while count < text.Length && column < indentWidth {
-      if text[count] == ' ' { column++ }
-      else if text[count] == '\t' { column = column + tabWidth - column % tabWidth }
-      else { break }
-      count++
+  private func beginComp() bool {
+    if comp == nil {
+      comp = TextComposition(selRange(), "", 0, 0)
+      notify(true)
     }
-    return count
-  }
-
-  private func expandAtomicDeletions(changes List[TextChange]) []TextChange {
-    guard let mounted = mountedEditor as Node else { return changes.ToArray() }
-    let result = List[TextChange]()
-    for change in changes {
-      let textRange = TextEditorLayouts.ExpandAtomicRange(mounted, change.Range)
-      if result.Count != 0 {
-        let index = result.Count - 1
-        let previous = result[index]
-        let previousEnd = previous.Range.Start + previous.Range.Length
-        if textRange.Start <= previousEnd {
-          let end = Math.Max(textRange.Start + textRange.Length, previousEnd)
-          result[index] = TextChange{ Range: TextRange{ Start: previous.Range.Start, Length: end - previous.Range.Start }, InsertedText: "" }
-          continue
-        }
-      }
-      result.Add(TextChange{ Range: textRange, InsertedText: "" })
-    }
-    return result.ToArray()
-  }
-
-  private func beginCompositionDefault() bool {
-    if composition != nil { return true }
-    breakUndoGroup()
-    composition = TextComposition{ Range: selectedRange(), Text: "", SelectionStart: 0, SelectionLength: 0 }
-    changed()
     return true
   }
 
-  private func updateCompositionDefault(text string, selectionStart int32, selectionLength int32) bool {
-    if text == nil { throw ArgumentNullException("text") }
-    if selectionStart < 0 || selectionLength < 0 || selectionStart > text.Length - selectionLength {
+  private func updateComp(text string, start int32, len int32) bool {
+    ArgumentNullException.ThrowIfNull(text)
+    if start < 0 || len < 0 || start > text.Length - len {
       throw ArgumentOutOfRangeException("selectionStart")
     }
-    let selectionEnd = selectionStart + selectionLength
-    if !wellFormedUtf16(text) || !graphemeBoundary(text, selectionStart) || !graphemeBoundary(text, selectionEnd) {
+    if CoreSubTextUtf16Error(text) != nil || !gBound(text, start) || !gBound(text, start + len) {
       throw ArgumentException("Composition selection must use grapheme boundaries", "selectionStart")
     }
-    if composition == nil { beginCompositionDefault() }
-    composition = TextComposition{
-      Range: composition!!.Range, Text: text,
-      SelectionStart: selectionStart, SelectionLength: selectionLength,
-    }
-    changed()
+    if comp == nil { beginComp() }
+    comp = TextComposition(comp?.Range ?? selRange(), text, start, len)
+    notify()
     return true
   }
 
-  private func commitCompositionDefault(text string?) bool {
-    let textRange = if let current = composition { current.Range } else { selectedRange() }
-    let committed = text ?? composition?.Text ?? ""
-    applyTextChange(TextCommandKind.CommitComposition, TextChange{ Range: textRange, InsertedText: committed })
+  private func commitComp(text string?) bool {
+    applyChange(TextCommandKind.CommitComposition,
+      TextChange(comp?.Range ?? selRange(), text ?? comp?.Text ?? ""))
     return true
   }
 
-  private func cancelCompositionDefault() bool {
-    if composition == nil { return true }
-    composition = nil
-    breakUndoGroup()
-    changed()
-    return true
+  private func applyChange(kind TextCommandKind, change TextChange) {
+    let actual = TextChange(expandAtomic(change.Range), change.InsertedText)
+    let group = editGroup(kind)
+    runReplacing(() -> { Document.ApplyControllerTransaction([]TextChange{actual}, group) })
+    finishCaret(actual.Range.Start + actual.InsertedText.Length)
   }
 
-  private func applyTextChange(kind TextCommandKind, change TextChange) {
-    var actual = change
-    if change.Range.Length != 0 {
-      if let mounted = mountedEditor as Node? {
-        actual = TextChange{ Range: TextEditorLayouts.ExpandAtomicRange(mounted, change.Range), InsertedText: change.InsertedText }
-      }
-    }
-    let group = beginEditGroup(kind)
-    replacingSelection = true
-    try { document.ApplyControllerTransaction([]TextChange{ actual }, group) }
-    finally {
-      replacingSelection = false
-    }
-    finishCaretEdit(actual.Range.Start + actual.InsertedText.Length)
-  }
-
-  private func beginEditGroup(kind TextCommandKind) object {
-    if !coalescesEdit(kind) {
-      breakUndoGroup()
+  private func editGroup(kind TextCommandKind) object {
+    if kind is not (TextCommandKind.Insert or TextCommandKind.DeleteBackward
+      or TextCommandKind.DeleteForward or TextCommandKind.DeleteWordBackward
+      or TextCommandKind.DeleteWordForward) {
+      undoGroup = nil
       return Object()
     }
-    if undoGroup == nil || undoCommand != kind { undoGroup = Object() }
-    undoCommand = kind
-    return undoGroup!!
+    let g = undoCmd == kind ? (undoGroup ?? Object()) : Object()
+    undoGroup = g
+    undoCmd = kind
+    return g
   }
 
-  private func coalescesEdit(kind TextCommandKind) bool ->
-    kind == TextCommandKind.Insert || kind == TextCommandKind.DeleteBackward
-      || kind == TextCommandKind.DeleteForward || kind == TextCommandKind.DeleteWordBackward
-      || kind == TextCommandKind.DeleteWordForward
-
-  private func breakUndoGroup() {
-    undoGroup = nil
-    undoCommand = TextCommandKind.Insert
-  }
-
-  private func placeSelection(offset int32, affinity TextAffinity, extend bool, preserveDesired bool) bool {
-    let active = normalizePosition(TextPosition{ Offset: offset, Affinity: affinity })
-    let next = TextSelection{ Anchor: extend ? selection.Anchor : active, Active: active }
-    if sameSelection(selection, next) { return true }
-    selection = next
-    if !preserveDesired { hasDesiredHorizontalPosition = false }
-    breakUndoGroup()
-    followCaret()
-    changed()
+  private func place(offset int32, affinity TextAffinity, extend bool, keepDesired bool) bool {
+    let active = TextPosition(offset, affinity)
+    setSel(TextSelection(extend ? sel.Anchor : active, active), true, keepDesired)
     return true
   }
 
-  private func setSelection(value TextSelection, breakUndo bool) {
-    let next = TextSelection{ Anchor: normalizePosition(value.Anchor), Active: normalizePosition(value.Active) }
-    if sameSelection(selection, next) { return }
-    selection = next
-    hasDesiredHorizontalPosition = false
-    if breakUndo { breakUndoGroup() }
+  private func setSel(value TextSelection, breakGroup bool, keepDesired bool = false) {
+    let next = TextSelection(normalizePos(value.Anchor), normalizePos(value.Active))
+    if sel == next { return }
+    sel = next
+    if !keepDesired { DesiredHorizontalPosition = nil }
     followCaret()
-    changed()
+    notify(breakGroup)
   }
 
-  private func normalizePosition(position TextPosition) TextPosition {
-    if position.Affinity != TextAffinity.Downstream && position.Affinity != TextAffinity.Upstream {
+  private func normalizePos(pos TextPosition) TextPosition {
+    if pos.Affinity is not (TextAffinity.Downstream or TextAffinity.Upstream) {
       throw ArgumentOutOfRangeException("position")
     }
-    if !documentGraphemeBoundary(position.Offset) {
+    if !isDocBoundary(pos.Offset) {
       throw ArgumentException("Position must be at a grapheme boundary", "position")
     }
-    return position
+    return pos
   }
 
-  private func onDocumentChanged(change TextDocumentChange) {
-    if replacingSelection { return }
-    selection = TextSelection{
-      Anchor: SnapPosition(rebaseTextPosition(selection.Anchor, change.Changes)),
-      Active: SnapPosition(rebaseTextPosition(selection.Active, change.Changes)),
-    }
-    if let current = composition {
-      let nextRange = rebaseTextRange(current.Range, change.Changes)
-      let effective TextSelection? = if let selected = current.EffectiveSelection {
-        TextSelection{
-          Anchor: rebaseCompositionPosition(selected.Anchor, current, nextRange, change.Changes),
-          Active: rebaseCompositionPosition(selected.Active, current, nextRange, change.Changes),
-        }
+  private func onDocChanged(change TextDocumentChange) {
+    if replacing { return }
+    sel = TextSelection(
+      SnapPosition(rebaseTextPosition(sel.Anchor, change.Changes)),
+      SnapPosition(rebaseTextPosition(sel.Active, change.Changes)))
+    if let cur = comp {
+      let nr = rebaseTextRange(cur.Range, change.Changes)
+      let eff TextSelection? = if let s = cur.EffectiveSelection {
+        TextSelection(rebaseCompPos(s.Anchor, cur, nr, change.Changes),
+          rebaseCompPos(s.Active, cur, nr, change.Changes))
       } else { nil }
-      composition = TextComposition{
-        Range: nextRange, Text: current.Text, SelectionStart: current.SelectionStart,
-        SelectionLength: current.SelectionLength, EffectiveSelection: effective,
-      }
+      comp = makeComp(nr, cur.Text, cur.SelectionStart, cur.SelectionLength, eff)
     }
-    breakUndoGroup()
-    changed()
+    notify(true)
   }
 
-  private func rebaseCompositionPosition(position TextPosition, current TextComposition,
-    nextRange TextRange, changes IReadOnlyList[TextChange]) TextPosition {
-    let start = current.Range.Start
-    let end = start + current.Text.Length
-    if position.Offset >= start && position.Offset <= end {
-      return TextPosition{ Offset: nextRange.Start + position.Offset - start, Affinity: position.Affinity }
+  private func rebaseCompPos(
+    pos TextPosition, cur TextComposition, nr TextRange, changes IReadOnlyList[TextChange]
+  ) TextPosition {
+    let start = cur.Range.Start
+    if pos.Offset >= start && pos.Offset <= start + cur.Text.Length {
+      return TextPosition(nr.Start + pos.Offset - start, pos.Affinity)
     }
-    let sourceOffset = position.Offset < start ? position.Offset : position.Offset - current.Text.Length + current.Range.Length
-    let source = SnapPosition(rebaseTextPosition(TextPosition{ Offset: sourceOffset, Affinity: position.Affinity }, changes))
-    let nextEnd = nextRange.Start + nextRange.Length
-    var offset = source.Offset
-    if offset > nextEnd || (offset == nextEnd && (nextRange.Length > 0 || source.Affinity == TextAffinity.Downstream)) {
-      offset = offset - nextRange.Length + current.Text.Length
-    } else if offset > nextRange.Start {
-      offset = source.Affinity == TextAffinity.Upstream ? nextRange.Start : nextRange.Start + current.Text.Length
+    let srcOff = pos.Offset < start ? pos.Offset : pos.Offset - cur.Text.Length + cur.Range.Length
+    let src = SnapPosition(rebaseTextPosition(TextPosition(srcOff, pos.Affinity), changes))
+    var off = src.Offset
+    if off > nr.End || (off == nr.End && (nr.Length > 0 || src.Affinity == TextAffinity.Downstream)) {
+      off = off - nr.Length + cur.Text.Length
+    } else if off > nr.Start {
+      off = src.Affinity == TextAffinity.Upstream ? nr.Start : nr.Start + cur.Text.Length
     }
-    return TextPosition{ Offset: offset, Affinity: source.Affinity }
+    return TextPosition(off, src.Affinity)
   }
 
-  private func selectedRange() TextRange {
-    let a = selection.Anchor.Offset
-    let b = selection.Active.Offset
-    return TextRange{ Start: Math.Min(a, b), Length: Math.Abs(a - b) }
-  }
+  private func selRange() TextRange ->
+    TextRange(Math.Min(sel.Anchor.Offset, sel.Active.Offset), Math.Abs(sel.Anchor.Offset - sel.Active.Offset))
 
-  internal func SnapPosition(position TextPosition) TextPosition {
-    let root = document.SnapshotRoot()
-    let split = position.Offset > 0 && position.Offset < document.Length
-      && Char.IsHighSurrogate(textCharAt(root, position.Offset - 1))
-      && Char.IsLowSurrogate(textCharAt(root, position.Offset))
-    if !split && documentGraphemeBoundary(position.Offset) { return position }
-    let offset = position.Affinity == TextAffinity.Upstream
-      ? previousDocumentElement(position.Offset + (split ? 1 : 0))
-      : nextDocumentElement(position.Offset - (split ? 1 : 0))
-    return TextPosition{ Offset: offset, Affinity: position.Affinity }
-  }
-
-  private func selectedText() string -> document.GetText(selectedRange())
-
-  private func ensureGraphemeScratch() (List[UnicodeGraphemeScalar], List[int32]) {
-    let scalars = graphemeScalars ?? List[UnicodeGraphemeScalar]()
-    graphemeScalars = scalars
-    let starts = graphemeStarts ?? List[int32]()
-    graphemeStarts = starts
-    return (scalars, starts)
-  }
-
-  private func graphemeStartsFor(text string) List[int32] {
-    let scratch = ensureGraphemeScratch()
-    return UnicodeGraphemes.Starts(text, scratch.Item1, scratch.Item2)
+  internal func SnapPosition(pos TextPosition) TextPosition {
+    let split = isSplitSurrogate(docText(), pos.Offset)
+    if !split && isDocBoundary(pos.Offset) { return pos }
+    let up = pos.Affinity == TextAffinity.Upstream
+    return TextPosition(stepElem(pos.Offset + (split ? (up ? 1 : -1) : 0), !up), pos.Affinity)
   }
 
   private func overwriteRange(text string) TextRange {
-    var end = selection.Active.Offset
-    let scratch = ensureGraphemeScratch()
-    let count = UnicodeGraphemes.Count(text, scratch.Item1, scratch.Item2)
-    for _ in 0 ... count { end = nextDocumentElement(end) }
-    return TextRange{ Start: selection.Active.Offset, Length: end - selection.Active.Offset }
+    var end = sel.Active.Offset
+    for _ in 0 ... UnicodeGraphemes.Count(text, gScalars, gStarts) { end = stepElem(end, true) }
+    return TextRange(sel.Active.Offset, end - sel.Active.Offset)
   }
 
-  private func documentGraphemeBoundary(offset int32) bool {
-    validateTextOffset(document.SnapshotRoot(), offset)
-    if offset == 0 || offset == document.Length { return true }
-    if safeWordWindowBoundary(offset) { return true }
-    var window int32 = 256
-    while true {
-      let start = wordWindowStart(offset, window)
-      if start >= 0 {
-        var end = Math.Min(offset + 16, document.Length)
-        if end < document.Length && Char.IsLowSurrogate(textCharAt(document.SnapshotRoot(), end)) { end-- }
-        return graphemeBoundary(document.GetText(TextRange{ Start: start, Length: end - start }), offset - start)
-      }
-      if window >= offset { return false }
-      window = growWordWindow(window, offset)
+  private func isDocBoundary(offset int32) bool {
+    let root = Document.SnapshotRoot()
+    validateTextOffset(root, offset)
+    let txt = root.Text
+    if offset == 0 || offset == txt.Length { return true }
+    let (l, r) = (txt[offset - 1], txt[offset])
+    if l <= '\u007F' && r <= '\u007F' { return !(l == '\r' && r == '\n') }
+    let line = lineRange(offset)
+    return offset <= line.End && gBound(Document.GetText(line), offset - line.Start)
+  }
+
+  private func stepElem(offset int32, forward bool) int32 {
+    let len = Document.Length
+    if forward ? offset >= len : offset <= 0 { return forward ? len : 0 }
+    let line = Document.GetLineIndex(offset)
+    let r = Document.GetLineRange(line)
+    if forward {
+      return offset < r.End
+        ? r.Start + UnicodeGraphemes.Next(Document.GetText(r), offset - r.Start, gScalars, gStarts)
+        : (line + 1 < Document.LineCount ? Document.GetLineRange(line + 1).Start : len)
     }
+    if offset > r.End { return r.End }
+    return offset > r.Start
+      ? r.Start + UnicodeGraphemes.Previous(Document.GetText(r), offset - r.Start, gScalars, gStarts)
+      : (line == 0 ? 0 : Document.GetLineRange(line - 1).End)
   }
 
-  private func previousDocumentElement(offset int32) int32 {
-    if offset <= 0 { return 0 }
-    let root = document.SnapshotRoot()
-    let curr = textCharAt(root, offset - 1)
-    if curr <= '\u007F' {
-      if curr == '\n' && offset >= 2 && textCharAt(root, offset - 2) == '\r' { return offset - 2 }
-      if offset == 1 || textCharAt(root, offset - 2) <= '\u007F' { return offset - 1 }
-    }
-    let line = document.GetLineIndex(offset)
-    let textRange = document.GetLineRange(line)
-    let end = textRange.Start + textRange.Length
-    if offset > end { return end }
-    if offset > textRange.Start {
-      let scratch = ensureGraphemeScratch()
-      return textRange.Start + UnicodeGraphemes.Previous(document.GetText(textRange), offset - textRange.Start, scratch.Item1, scratch.Item2)
-    }
-    if line == 0 { return 0 }
-    let prior = document.GetLineRange(line - 1)
-    return prior.Start + prior.Length
-  }
-
-  private func nextDocumentElement(offset int32) int32 {
-    let len = document.Length
-    if offset >= len { return len }
-    let root = document.SnapshotRoot()
-    let curr = textCharAt(root, offset)
-    if curr <= '\u007F' {
-      if curr == '\r' { return offset + 1 < len && textCharAt(root, offset + 1) == '\n' ? offset + 2 : offset + 1 }
-      if curr == '\n' || offset + 1 == len || textCharAt(root, offset + 1) <= '\u007F' { return offset + 1 }
-    }
-    let line = document.GetLineIndex(offset)
-    let textRange = document.GetLineRange(line)
-    let end = textRange.Start + textRange.Length
-    if offset < end {
-      let scratch = ensureGraphemeScratch()
-      return textRange.Start + UnicodeGraphemes.Next(document.GetText(textRange), offset - textRange.Start, scratch.Item1, scratch.Item2)
-    }
-    return if line + 1 < document.LineCount { document.GetLineRange(line + 1).Start } else { len }
-  }
-
-  private func lineColumn(line int32, offset int32) float64 {
-    let lineRange = document.GetLineRange(line)
-    let text = document.GetText(lineRange)
-    let local = offset - lineRange.Start
-    var count int32 = 0
-    let starts = graphemeStartsFor(text)
-    for i in 0 ... starts.Count {
-      if starts[i] >= local { break }
-      count++
-    }
-    return float64(count)
-  }
-
-  private func offsetAtColumn(line int32, column float64) int32 {
-    let lineRange = document.GetLineRange(line)
-    let index = int32(column)
-    if index <= 0 { return lineRange.Start }
-    let starts = graphemeStartsFor(document.GetText(lineRange))
-    if starts.Count == 0 { return lineRange.Start }
-    return if index >= starts.Count { lineRange.Start + lineRange.Length } else { lineRange.Start + starts[index] }
-  }
-
-  private func graphemeBoundary(text string, offset int32) bool {
-    let scratch = ensureGraphemeScratch()
-    return UnicodeGraphemes.IsBoundary(text, offset, scratch.Item1, scratch.Item2)
-  }
-
-  private func wellFormedUtf16(text string) bool {
-    var i int32 = 0
-    while i < text.Length {
-      if Char.IsHighSurrogate(text[i]) {
-        if i + 1 >= text.Length || !Char.IsLowSurrogate(text[i + 1]) { return false }
-        i = i + 2
-      } else {
-        if Char.IsLowSurrogate(text[i]) { return false }
-        i++
+  private func stepWord(offset int32, forward bool) int32 {
+    let txt = docText()
+    var pos = offset
+    for wantWord in []bool{false, true} {
+      while true {
+        let next = stepElem(pos, forward)
+        if next == pos { return pos }
+        if TextSelectionRanges.IsWord(txt, forward ? pos : next) != wantWord { break }
+        pos = next
       }
     }
-    return true
+    return pos
   }
-
-  private func previousWord(offset int32) int32 {
-    var window int32 = 256
-    while true {
-      let start = wordWindowStart(offset, window)
-      if start >= 0 {
-        let text = document.GetText(TextRange{ Start: start, Length: offset - start })
-        let local = previousWordInText(text, text.Length)
-        if start == 0 || local > 0 { return start + local }
-      }
-      if window >= offset { return 0 }
-      window = growWordWindow(window, offset)
-    }
-  }
-
-  private func nextWord(offset int32) int32 {
-    var window int32 = 256
-    let remaining = document.Length - offset
-    while true {
-      var end = offset + (window < remaining ? window : remaining)
-      if end < document.Length && Char.IsLowSurrogate(textCharAt(document.SnapshotRoot(), end)) { end-- }
-      let text = document.GetText(TextRange{ Start: offset, Length: end - offset })
-      let local = nextWordInText(text, 0)
-      if end == document.Length || local < text.Length { return offset + local }
-      if window >= remaining { return document.Length }
-      window = growWordWindow(window, remaining)
-    }
-  }
-
-  private func wordWindowStart(offset int32, window int32) int32 {
-    var start = offset - window
-    if start <= 0 { return 0 }
-    if Char.IsLowSurrogate(textCharAt(document.SnapshotRoot(), start)) { start-- }
-    var candidate = start
-    while candidate < offset {
-      if safeWordWindowBoundary(candidate) { return candidate }
-      candidate++
-    }
-    return -1
-  }
-
-  private func safeWordWindowBoundary(offset int32) bool {
-    let root = document.SnapshotRoot()
-    let left = textCharAt(root, offset - 1)
-    let right = textCharAt(root, offset)
-    return left <= '\u007F' && right <= '\u007F' && !(left == '\r' && right == '\n')
-  }
-
-  private func growWordWindow(window int32, limit int32) int32 ->
-    if window >= limit { limit } else { window > limit / 2 ? limit : window * 2 }
-
-  private func previousWordInText(text string, offset int32) int32 {
-    let starts = graphemeStartsFor(text)
-    var i = starts.Count
-    while i > 0 && starts[i - 1] >= offset { i-- }
-    while i > 0 && !TextSelectionRanges.IsWord(text, starts[i - 1]) { i-- }
-    while i > 0 && TextSelectionRanges.IsWord(text, starts[i - 1]) { i-- }
-    return i < starts.Count ? starts[i] : 0
-  }
-
-  private func nextWordInText(text string, offset int32) int32 {
-    let starts = graphemeStartsFor(text)
-    var i int32 = 0
-    while i < starts.Count && starts[i] < offset { i++ }
-    while i < starts.Count && !TextSelectionRanges.IsWord(text, starts[i]) { i++ }
-    while i < starts.Count && TextSelectionRanges.IsWord(text, starts[i]) { i++ }
-    return i < starts.Count ? starts[i] : text.Length
-  }
-
-  private func sameSelection(left TextSelection, right TextSelection) bool ->
-    left.Anchor.Offset == right.Anchor.Offset && left.Anchor.Affinity == right.Anchor.Affinity
-      && left.Active.Offset == right.Active.Offset && left.Active.Affinity == right.Active.Affinity
-
-  private func changed() { Changed?.Invoke() }
 
   private func followCaret() {
-    if let mounted = mountedEditor as Node? { TextEditorLayouts.FollowCaret(mounted, selection.Active) }
+    if let node = mounted as Node? { TextEditorLayouts.FollowCaret(node, sel.Active) }
   }
 }

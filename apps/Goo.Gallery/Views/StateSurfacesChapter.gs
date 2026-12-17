@@ -4,19 +4,20 @@ import Goo
 import System
 import System.Collections.Generic
 
-internal sealed class StateSurfacesChapter : IEquatable[StateSurfacesChapter] {
-    internal var Compact bool
-    internal var Active bool
-
-    public func Equals(other StateSurfacesChapter?) bool ->
-    other != nil && Compact == other.Compact && Active == other.Active
-
-    public override func Equals(obj object?) bool -> Equals(obj as StateSurfacesChapter?)
-
-    public override func GetHashCode() int32 -> HashCode.Combine(Compact, Active)
-}
+internal data struct StateSurfacesChapter(Compact bool, Active bool) {}
 
 class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
+    shared {
+        let MagnetShadows[]BoxShadow = []BoxShadow{
+            BoxShadow{OffsetY: 7, Blur: 10, Spread: -2, Color: rgba(0, 0, 0, 115)},
+            BoxShadow{OffsetY: 1, Blur: 2, Color: rgba(255, 255, 255, 100), Inset: true},
+        }
+        private let MagnetPalette[]Color = []Color{
+            rgb(238, 72, 69), rgb(250, 196, 54), rgb(52, 143, 211),
+            rgb(69, 178, 112), rgb(237, 120, 48), rgb(151, 91, 190),
+        }
+    }
+
     protected override func PropsChanged(previous StateSurfacesChapter) {
         Compact = Props.Compact
         setActiveState(Props.Active)
@@ -26,37 +27,27 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
     public var Compact bool
     internal prop Active bool {
         get -> active
-        set {
-            if setActiveState(value) {
-                Rebuild()
-            }
-        }
+        set { if setActiveState(value) { Rebuild() } }
     }
 
     private func setActiveState(value bool) bool {
-        if active == value {
-            return false
-        }
+        if active == value { return false }
         active = value
-        if active {
-            resumeAct(activeAct)
-        } else {
-            pauseAct(activeAct)
-        }
+        if active { resumeAct(activeAct) } else { pauseAct(activeAct) }
         return true
     }
 
-    private let phrase string
-    private let letters List[GallerySurfaceLetter]
-    private let alphabet GalleryHandAlphabet
-    private let stageHandle ElementHandle
+    private let phrase string = "State across surface"
+    private let letters List[GallerySurfaceLetter] = List[GallerySurfaceLetter]()
+    private let alphabet GalleryHandAlphabet = GalleryHandAlphabet()
+    private let stageHandle ElementHandle = ElementHandle{}
     private let actProgress Anim[float64]
     private let restoreProgress Anim[float64]
     private let drawerProgress Anim[float64]
     private let inkProgress Anim[float64]
     private let cipherProgress Anim[float64]
-    private let cipherSteps List[GalleryCipherStep]
-    private let cipherTexts List[string]
+    private let cipherSteps List[GalleryCipherStep] = List[GalleryCipherStep]()
+    private let cipherTexts List[string] = List[string]()
     private var active bool
     private var activeAct int32
     private var restoring bool
@@ -64,422 +55,142 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
     private var drawerRound int32
     private var inkStarted bool
     private var cipherStarted bool
-    private var dragId int32
+    private var dragId int32 = -1
     private var dragOffset Point
 
-    shared {
-        let MagnetShadows[]BoxShadow = []BoxShadow{
-            BoxShadow{
-                OffsetX: 0.0,
-                OffsetY: 7.0,
-                Blur: 10.0,
-                Spread: -2.0,
-                Color: Color.Rgba(0, 0, 0, 115),
-                Inset: false
-            },
-            BoxShadow{
-                OffsetX: 0.0,
-                OffsetY: 1.0,
-                Blur: 2.0,
-                Spread: 0.0,
-                Color: Color.Rgba(255, 255, 255, 100),
-                Inset: true
-            },
-        }
-    }
-
     public init() {
-        phrase = "State across surface"
-        Compact = false
-        active = false
-        activeAct = 0
-        restoring = false
-        drawerDropping = false
-        drawerRound = 0
-        inkStarted = false
-        cipherStarted = false
-        dragId = -1
-        dragOffset = Point{}
-        alphabet = GalleryHandAlphabet()
-        stageHandle = ElementHandle{}
         actProgress = Animate(1.0)
         restoreProgress = Animate(0.0)
         drawerProgress = Animate(0.0)
         inkProgress = Animate(0.0)
         cipherProgress = Animate(0.0)
-        letters = List[GallerySurfaceLetter]()
-        var sourceIndex int32 = 0
-        var letterId int32 = 0
-        while sourceIndex < phrase.Length {
-            let character = phrase[sourceIndex]
-            if character != ' ' {
-                let x = 0.08 + float64((letterId * 37 + 11) % 83) / 100.0
-                let y = 0.57 + float64((letterId * 23 + 3) % 13) / 100.0
-                let rotation = -18.0 + float64((letterId * 31 + 7) % 37)
-                letters.Add(GallerySurfaceLetter(letterId, sourceIndex, character, Point{X: x, Y: y}, rotation))
-                letterId = letterId + 1
+        var id int32
+        for si in 0 ... phrase.Length {
+            let ch = phrase[si]
+            if ch != ' ' {
+                letters.Add(GallerySurfaceLetter(id, si, ch, Point{
+                    X: 0.08 + float64((id * 37 + 11) % 83) / 100.0,
+                    Y: 0.57 + float64((id * 23 + 3) % 13) / 100.0,
+                }, -18.0 + float64((id * 31 + 7) % 37)))
+                id++
             }
-            sourceIndex = sourceIndex + 1
         }
-        cipherSteps = List[GalleryCipherStep]()
-        cipherTexts = List[string]()
-        buildCipher()
-    }
-
-    private func cipherSlots(permutation[]int32)[]int32 {
-        let slots = [18]int32{}
-        var slot int32 = 0
-        while slot < 18 {
-            slots[permutation[slot]] = slot
-            slot = slot + 1
+        let perm = [18]int32{}
+        for i in 0 ... 18 { perm[i] = (i * 7 + 5) % 18 }
+        let slotsOf = () -> {
+            let s = [18]int32{}
+            for slot in 0 ... 18 { s[perm[slot]] = slot }
+            return s
         }
-        return slots
-    }
-
-    private func recordCipher(permutation[]int32) {
-        var slot int32 = 0
-        var text = ""
-        while slot < 18 {
-            let letterId = permutation[slot]
-            text = text + letters[letterId].Character.ToString()
-            if slot == 4 || slot == 10 {
-                text = text + " "
+        let recText = () -> {
+            var text = ""
+            for slot in 0 ... 18 {
+                text += letters[perm[slot]].Character.ToString()
+                if slot == 4 || slot == 10 { text += " " }
             }
-            slot = slot + 1
+            cipherTexts.Add(text)
         }
-        cipherTexts.Add(text)
-    }
-
-    private func buildCipher() {
-        let permutation = [18]int32{}
-        var index int32 = 0
-        while index < 18 {
-            permutation[index] = (index * 7 + 5) % 18
-            index = index + 1
-        }
-        recordCipher(permutation)
-        var source int32 = 1
-        while source < 18 {
-            let movingId = permutation[source]
-            var destination = source
-            while destination > 0 && permutation[destination - 1] > movingId {
-                destination = destination - 1
-            }
-            if destination != source {
-                let before = cipherSlots(permutation)
-                var slot = source
-                while slot > destination {
-                    permutation[slot] = permutation[slot - 1]
-                    slot = slot - 1
+        recText()
+        for src in 1 ... 18 {
+            let movingId = perm[src]
+            var dst = src
+            while dst > 0 && perm[dst - 1] > movingId { dst-- }
+            if dst != src {
+                let before = slotsOf()
+                var slot = src
+                while slot > dst {
+                    perm[slot] = perm[slot - 1]
+                    slot--
                 }
-                permutation[destination] = movingId
-                let after = cipherSlots(permutation)
-                cipherSteps.Add(GalleryCipherStep(before, after, movingId, source, destination))
-                recordCipher(permutation)
+                perm[dst] = movingId
+                cipherSteps.Add(GalleryCipherStep(before, slotsOf(), movingId, src, dst))
+                recText()
             }
-            source = source + 1
         }
     }
 
-    private func sourceX(sourceIndex int32) float64 ->
-    0.08 + float64(sourceIndex) * 0.84 / float64(phrase.Length - 1)
+    private func sourceX(i int32) float64 -> 0.08 + float64(i) * 0.84 / float64(phrase.Length - 1)
+    private func cipherX(slot int32) float64 -> sourceX(slot < 5 ? slot : (slot < 11 ? slot + 1 : slot + 2))
+    private func stagger(p float64, idx int32, spread float64) float64 ->
+        Math.Clamp((p - float64(idx) * spread / float64(letters.Count - 1)) / (1.0 - spread), 0.0, 1.0)
 
-    private func cipherX(slot int32) float64 {
-        let sourceSlot = if slot < 5 {
-            slot
-        } else {
-            if slot < 11 {
-                slot + 1
-            } else {
-                slot + 2
-            }
-        }
-        return sourceX(sourceSlot)
-    }
-
-    private func fridgeTarget(letter GallerySurfaceLetter) Point ->
-    Point{X: sourceX(letter.SourceIndex), Y: 0.34}
-
-    private func inkTarget(letter GallerySurfaceLetter) Point ->
-    Point{X: sourceX(letter.SourceIndex), Y: 0.46}
-
-    private func cipherTarget(letter GallerySurfaceLetter) Point {
-        if cipherSteps.Count == 0 {
-            return Point{X: sourceX(letter.SourceIndex), Y: 0.38}
-        }
+    private func cipherTarget(l GallerySurfaceLetter) Point {
+        if cipherSteps.Count == 0 { return Point{X: sourceX(l.SourceIndex), Y: 0.38} }
         let scaled = cipherProgress.Value * float64(cipherSteps.Count)
-        var stepIndex = int32(Math.Floor(scaled))
-        var local = scaled - float64(stepIndex)
-        if stepIndex >= cipherSteps.Count {
-            stepIndex = cipherSteps.Count - 1
-            local = 1.0
-        }
-        let step = cipherSteps[stepIndex]
-        if letter.Id == step.MovingId {
-            let eased = local * local * (3.0 - 2.0 * local)
+        let idx = Math.Min(int32(Math.Floor(scaled)), cipherSteps.Count - 1)
+        let local = idx == cipherSteps.Count - 1 && scaled >= float64(cipherSteps.Count) ? 1.0 : scaled - float64(idx)
+        let st = cipherSteps[idx]
+        if l.Id == st.MovingId {
+            let e = GalleryTheme.Smooth(local)
             return Point{
-                X: cipherX(step.FromSlot)
-                + (cipherX(step.ToSlot) - cipherX(step.FromSlot)) * eased,
-                Y: 0.38 + Math.Sin(eased * Math.PI) * 0.22,
+                X: GalleryTheme.Lerp(cipherX(st.FromSlot), cipherX(st.ToSlot), e),
+                Y: 0.38 + Math.Sin(e * Math.PI) * 0.22,
             }
         }
-        let shift = Math.Clamp((local - 0.28) / 0.44, 0.0, 1.0)
-        let eased = shift * shift * (3.0 - 2.0 * shift)
-        let fromSlot = step.BeforeSlots[letter.Id]
-        let toSlot = step.AfterSlots[letter.Id]
-        return Point{X: cipherX(fromSlot) + (cipherX(toSlot) - cipherX(fromSlot)) * eased, Y: 0.38,}
+        let e = GalleryTheme.Smooth(Math.Clamp((local - 0.28) / 0.44, 0.0, 1.0))
+        return Point{X: GalleryTheme.Lerp(cipherX(st.BeforeSlots[l.Id]), cipherX(st.AfterSlots[l.Id]), e), Y: 0.38}
     }
 
-    private func restoreLocal(letter GallerySurfaceLetter) float64 {
-        let delay = float64(letter.Id) * 0.38 / float64(letters.Count - 1)
-        return Math.Clamp((restoreProgress.Value - delay) / 0.62, 0.0, 1.0)
-    }
-
-    private func drawerLocal(letter GallerySurfaceLetter) float64 {
-        let delay = float64(letter.DrawerRank) * 0.42 / float64(letters.Count - 1)
-        return Math.Clamp((drawerProgress.Value - delay) / 0.58, 0.0, 1.0)
-    }
-
-    private func fridgePosition(letter GallerySurfaceLetter) Point {
+    private func fridgePos(l GallerySurfaceLetter) Point {
         if restoring {
-            let local = restoreLocal(letter)
-            let eased = 1.0 - Math.Pow(1.0 - local, 3.0)
-            + Math.Sin(local * Math.PI) * 0.08 * (1.0 - local)
-            let target = fridgeTarget(letter)
-            return Point{
-                X: letter.RestoreFrom.X + (target.X - letter.RestoreFrom.X) * eased,
-                Y: letter.RestoreFrom.Y + (target.Y - letter.RestoreFrom.Y) * eased,
-            }
+            let loc = stagger(restoreProgress.Value, l.Id, 0.38)
+            let eased = 1.0 - Math.Pow(1.0 - loc, 3.0) + Math.Sin(loc * Math.PI) * 0.08 * (1.0 - loc)
+            return GalleryTheme.LerpPt(l.RestoreFrom, Point{X: sourceX(l.SourceIndex), Y: 0.34}, eased)
         }
         if drawerDropping {
-            let local = drawerLocal(letter)
-            let lateral = local * local * (3.0 - 2.0 * local)
-            let fall = local * local
+            let loc = stagger(drawerProgress.Value, l.DrawerRank, 0.42)
             return Point{
-                X: letter.RestoreFrom.X
-                + (letter.DrawerTarget.X - letter.RestoreFrom.X) * lateral,
-                Y: letter.RestoreFrom.Y
-                + (letter.DrawerTarget.Y - letter.RestoreFrom.Y) * fall,
+                X: GalleryTheme.Lerp(l.RestoreFrom.X, l.DrawerTarget.X, GalleryTheme.Smooth(loc)),
+                Y: GalleryTheme.Lerp(l.RestoreFrom.Y, l.DrawerTarget.Y, loc * loc),
             }
         }
-        return letter.Magnet
+        return l.Magnet
     }
 
-    private func fridgeRotation(letter GallerySurfaceLetter) float64 {
-        if restoring {
-            let local = restoreLocal(letter)
-            let eased = local * local * (3.0 - 2.0 * local)
-            return letter.RestoreRotation * (1.0 - eased)
-        }
-        if drawerDropping {
-            let local = drawerLocal(letter)
-            let eased = local * local * (3.0 - 2.0 * local)
-            return letter.RestoreRotation
-            + (letter.DrawerRotation - letter.RestoreRotation) * eased
-        }
-        return letter.MagnetRotation
-    }
+    private func fridgeRot(l GallerySurfaceLetter) float64 ->
+        restoring ? l.RestoreRotation * (1.0 - GalleryTheme.Smooth(stagger(restoreProgress.Value, l.Id, 0.38)))
+        : drawerDropping ? GalleryTheme.Lerp(l.RestoreRotation, l.DrawerRotation,
+            GalleryTheme.Smooth(stagger(drawerProgress.Value, l.DrawerRank, 0.42)))
+        : l.MagnetRotation
 
-    private func actPosition(letter GallerySurfaceLetter, act int32) Point {
-        if act == 0 {
-            return fridgePosition(letter)
-        }
-        if act == 1 {
-            return inkTarget(letter)
-        }
-        return cipherTarget(letter)
-    }
+    private func ease() float64 -> GalleryTheme.Smooth(Math.Clamp(actProgress.Value, 0.0, 1.0))
 
-    private func actRotation(letter GallerySurfaceLetter, act int32) float64 {
-        if act == 0 {
-            return fridgeRotation(letter)
-        }
-        if act == 1 {
-            return -2.0 + float64(letter.Id % 5)
-        }
-        return 0.0
-    }
-
-    private func actScale(act int32) float64 {
-        if act == 0 {
-            return 1.0
-        }
-        if act == 1 {
-            return 1.08
-        }
-        return 0.92
-    }
-
-    private func transitionEase() float64 {
-        let value = Math.Clamp(actProgress.Value, 0.0, 1.0)
-        return value * value * (3.0 - 2.0 * value)
-    }
-
-    private func displayPosition(letter GallerySurfaceLetter) Point {
-        let target = actPosition(letter, activeAct)
-        let eased = transitionEase()
-        return Point{
-            X: letter.TransitionFrom.X + (target.X - letter.TransitionFrom.X) * eased,
-            Y: letter.TransitionFrom.Y + (target.Y - letter.TransitionFrom.Y) * eased,
-        }
-    }
-
-    private func displayRotation(letter GallerySurfaceLetter) float64 {
-        let target = actRotation(letter, activeAct)
-        let eased = transitionEase()
-        return letter.TransitionRotation + (target - letter.TransitionRotation) * eased
-    }
-
-    private func displayScale(letter GallerySurfaceLetter) float64 {
-        let target = actScale(activeAct)
-        let eased = transitionEase()
-        return letter.TransitionScale + (target - letter.TransitionScale) * eased
-    }
-
-    private func syncFridgeMotion() {
-        if restoring && restoreProgress.Value >= 0.9999 {
-            var index int32 = 0
-            while index < letters.Count {
-                letters[index].Magnet = fridgeTarget(letters[index])
-                letters[index].MagnetRotation = 0.0
-                index = index + 1
-            }
-            restoring = false
-        }
-        if drawerDropping && drawerProgress.Value >= 0.9999 {
-            var index int32 = 0
-            while index < letters.Count {
-                letters[index].Magnet = letters[index].DrawerTarget
-                letters[index].MagnetRotation = letters[index].DrawerRotation
-                index = index + 1
-            }
-            drawerDropping = false
-        }
-    }
+    private func dispPos(l GallerySurfaceLetter) Point -> GalleryTheme.LerpPt(
+        l.TransitionFrom,
+        activeAct == 0 ? fridgePos(l)
+            : (activeAct == 1 ? Point{X: sourceX(l.SourceIndex), Y: 0.46} : cipherTarget(l)),
+        ease()
+    )
+    private func dispRot(l GallerySurfaceLetter) float64 -> GalleryTheme.Lerp(l.TransitionRotation,
+        activeAct == 0 ? fridgeRot(l) : (activeAct == 1 ? -2.0 + float64(l.Id % 5) : 0.0), ease())
+    private func dispScale(l GallerySurfaceLetter) float64 ->
+        GalleryTheme.Lerp(l.TransitionScale, activeAct == 0 ? 1.0 : (activeAct == 1 ? 1.08 : 0.92), ease())
 
     private func pauseAct(act int32) {
-        if act == 0 && restoring {
-            restoreProgress.Set(restoreProgress.Value)
-        } else if act == 0 && drawerDropping {
-            drawerProgress.Set(drawerProgress.Value)
-        } else if act == 1 && inkStarted && inkProgress.Value < 1.0 {
-            inkProgress.Set(inkProgress.Value)
-        } else if act == 2 && cipherStarted && cipherProgress.Value < 1.0 {
-            cipherProgress.Set(cipherProgress.Value)
-        }
+        if act == 0 && restoring { restoreProgress.Set(restoreProgress.Value) }
+        else if act == 0 && drawerDropping { drawerProgress.Set(drawerProgress.Value) }
+        else if act == 1 && inkStarted && inkProgress.Value < 1.0 { inkProgress.Set(inkProgress.Value) }
+        else if act == 2 && cipherStarted && cipherProgress.Value < 1.0 { cipherProgress.Set(cipherProgress.Value) }
     }
 
     private func resumeAct(act int32) {
-        if !active {
-            return
-        }
-        if act == 0 && restoring {
-            restoreProgress.To(1.0, GalleryRestoreSpec)
-        } else if act == 0 && drawerDropping {
-            drawerProgress.To(1.0, GalleryRestoreSpec)
-        } else if act == 1 {
+        if !active { return }
+        if act == 0 && restoring { restoreProgress.To(1.0, GalleryRestoreSpec) }
+        else if act == 0 && drawerDropping { drawerProgress.To(1.0, GalleryRestoreSpec) }
+        else if act == 1 {
             inkStarted = true
-            if inkProgress.Value < 1.0 {
-                inkProgress.To(1.0, GalleryPerformanceSpec)
-            }
+            if inkProgress.Value < 1.0 { inkProgress.To(1.0, GalleryPerformanceSpec) }
         } else if act == 2 {
             cipherStarted = true
-            if cipherProgress.Value < 1.0 {
-                cipherProgress.To(1.0, GalleryPerformanceSpec)
-            }
+            if cipherProgress.Value < 1.0 { cipherProgress.To(1.0, GalleryPerformanceSpec) }
         }
     }
 
-    private func switchAct(next int32) {
-        if next == activeAct {
-            return
-        }
-        syncFridgeMotion()
-        var index int32 = 0
-        while index < letters.Count {
-            let letter = letters[index]
-            letter.TransitionFrom = displayPosition(letter)
-            letter.TransitionRotation = displayRotation(letter)
-            letter.TransitionScale = displayScale(letter)
-            index = index + 1
-        }
-        pauseAct(activeAct)
-        dragId = -1
-        activeAct = next
-        actProgress.Set(0.0)
-        actProgress.To(1.0, GalleryActTransitionSpec)
-        resumeAct(activeAct)
-        Rebuild()
-    }
-
-    private func restoreMagnets() {
-        cancelFridgeMotion()
-        var index int32 = 0
-        while index < letters.Count {
-            letters[index].RestoreFrom = letters[index].Magnet
-            letters[index].RestoreRotation = letters[index].MagnetRotation
-            index = index + 1
-        }
-        restoring = true
-        restoreProgress.Set(0.0)
-        if active {
-            restoreProgress.To(1.0, GalleryRestoreSpec)
-        }
-        Rebuild()
-    }
-
-    private func drawerMagnets() {
-        cancelFridgeMotion()
-        drawerRound = drawerRound + 1
-        let order = [18]int32{}
-        var index int32 = 0
-        while index < order.Length {
-            order[index] = index
-            index = index + 1
-        }
-        index = order.Length - 1
-        while index > 0 {
-            let swapIndex = (drawerRound * 97 + index * 53 + 11) % (index + 1)
-            let swap = order[index]
-            order[index] = order[swapIndex]
-            order[swapIndex] = swap
-            index = index - 1
-        }
-        var rank int32 = 0
-        while rank < order.Length {
-            let letter = letters[order[rank]]
-            letter.RestoreFrom = letter.Magnet
-            letter.RestoreRotation = letter.MagnetRotation
-            letter.DrawerRank = rank
-            let column = rank % 9
-            let row = rank / 9
-            let jitter = float64((drawerRound * 19 + rank * 23) % 5 - 2) / 250.0
-            letter.DrawerTarget = Point{
-                X: 0.10 + float64(column) * 0.10 + jitter,
-                Y: 0.79 + float64(row) * 0.095
-                + float64((drawerRound * 13 + rank * 7) % 3) / 300.0,
-            }
-            letter.DrawerRotation = -20.0
-            + float64((drawerRound * 29 + rank * 31) % 41)
-            rank = rank + 1
-        }
-        drawerDropping = true
-        drawerProgress.Set(0.0)
-        if active {
-            drawerProgress.To(1.0, GalleryRestoreSpec)
-        }
-        Rebuild()
-    }
-
-    private func cancelFridgeMotion() {
-        if !restoring && !drawerDropping {
-            return
-        }
-        var index int32 = 0
-        while index < letters.Count {
-            letters[index].Magnet = fridgePosition(letters[index])
-            letters[index].MagnetRotation = fridgeRotation(letters[index])
-            index = index + 1
+    private func cancelFridge() {
+        if !restoring && !drawerDropping { return }
+        for l in letters {
+            l.Magnet = fridgePos(l)
+            l.MagnetRotation = fridgeRot(l)
         }
         restoreProgress.Set(restoreProgress.Value)
         drawerProgress.Set(drawerProgress.Value)
@@ -487,635 +198,326 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
         drawerDropping = false
     }
 
-    private func replayInk() {
-        inkStarted = true
-        inkProgress.Set(0.0)
-        if active && activeAct == 1 {
-            inkProgress.To(1.0, GalleryPerformanceSpec)
-        }
+    private func clampStage(x float64, y float64) Point ->
+        Point{X: Math.Clamp(x, 0.035, 0.965), Y: Math.Clamp(y, 0.05, 0.95)}
+
+    private func stagePoint(pos Point) Point {
+        let b = stageHandle.BorderBox
+        return clampStage((pos.X - b.X) / Math.Max(b.Width, 1.0), (pos.Y - b.Y) / Math.Max(b.Height, 1.0))
+    }
+
+    private func moveMagnet(l GallerySurfaceLetter, x float64, y float64) {
+        cancelFridge()
+        l.Magnet = clampStage(x, y)
         Rebuild()
     }
 
-    private func replayCipher() {
-        cipherStarted = true
-        cipherProgress.Set(0.0)
-        if active && activeAct == 2 {
-            cipherProgress.To(1.0, GalleryPerformanceSpec)
-        }
-        Rebuild()
-    }
-
-    private func stagePoint(windowPosition Point) Point {
-        let bounds = stageHandle.BorderBox
-        let width = Math.Max(bounds.Width, 1.0)
-        let height = Math.Max(bounds.Height, 1.0)
-        return Point{
-            X: Math.Clamp((windowPosition.X - bounds.X) / width, 0.035, 0.965),
-            Y: Math.Clamp((windowPosition.Y - bounds.Y) / height, 0.05, 0.95),
-        }
-    }
-
-    private func beginMagnetDrag(letter GallerySurfaceLetter, event DragStartEvent) DragData? {
-        if activeAct != 0 {
-            return nil
-        }
-        cancelFridgeMotion()
-        let pointer = stagePoint(event.WindowPosition)
-        dragId = letter.Id
-        dragOffset = Point{X: letter.Magnet.X - pointer.X, Y: letter.Magnet.Y - pointer.Y}
-        Rebuild()
-        return DragData(letter, DragEffect.Move)
-    }
-
-    private func dragMagnet(letter GallerySurfaceLetter, event DragEvent) {
-        if activeAct != 0 || dragId != letter.Id {
-            return
-        }
-        let pointer = stagePoint(event.WindowPosition)
-        letter.Magnet = Point{
-            X: Math.Clamp(pointer.X + dragOffset.X, 0.035, 0.965),
-            Y: Math.Clamp(pointer.Y + dragOffset.Y, 0.05, 0.95),
-        }
-        Rebuild()
-    }
-
-    private func endMagnetDrag(letter GallerySurfaceLetter, event DragEndEvent) {
-        if dragId != letter.Id {
-            return
-        }
-        dragId = -1
-        Rebuild()
-    }
-
-    private func queryMagnetDrop(event DragEvent) DragEffect {
-        if event.Data.Value is GallerySurfaceLetter {
-            return DragEffect.Move
-        }
-        return DragEffect.None
-    }
-
-    private func changeMagnetDrop(event DragEvent) {
-        if event.Kind == DragEventKind.Leave {
-            return
-        }
-        let payload = event.Data.Value
-        if payload is GallerySurfaceLetter {
-            dragMagnet(payload, event)
-        }
-    }
-
-    private func moveMagnet(letter GallerySurfaceLetter, x float64, y float64) {
-        cancelFridgeMotion()
-        letter.Magnet = Point{X: Math.Clamp(x, 0.035, 0.965), Y: Math.Clamp(y, 0.05, 0.95),}
-        Rebuild()
-    }
-
-    private func nudgeMagnet(letter GallerySurfaceLetter, event KeyEvent) bool {
-        if activeAct != 0 {
-            return false
-        }
-        let dx = if event.Key == Key.Left {
-            -0.02
-        } else {
-            if event.Key == Key.Right {
-                0.02
-            } else {
-                0.0
-            }
-        }
-        let dy = if event.Key == Key.Up {
-            -0.02
-        } else {
-            if event.Key == Key.Down {
-                0.02
-            } else {
-                0.0
-            }
-        }
-        if dx == 0.0 && dy == 0.0 {
-            return false
-        }
-        event.PreventDefault()
-        event.StopPropagation()
-        moveMagnet(letter, letter.Magnet.X + dx, letter.Magnet.Y + dy)
-        return true
-    }
-
-    private func moveMagnetAccessible(letter GallerySurfaceLetter, request AccessibilityActionRequest) bool {
-        if activeAct != 0 {
-            return false
-        }
-        if request.Action == AccessibilityAction.Increment {
-            moveMagnet(letter, letter.Magnet.X + 0.02, letter.Magnet.Y)
-            return true
-        }
-        if request.Action == AccessibilityAction.Decrement {
-            moveMagnet(letter, letter.Magnet.X - 0.02, letter.Magnet.Y)
-            return true
-        }
-        if request.Action == AccessibilityAction.Scroll {
-            moveMagnet(letter, request.ScrollX, request.ScrollY)
-            return true
-        }
-        return false
-    }
-
-    private func magnetColor(index int32) Color {
-        let palette = index % 6
-        if palette == 0 {
-            return Color.Rgb(238, 72, 69)
-        }
-        if palette == 1 {
-            return Color.Rgb(250, 196, 54)
-        }
-        if palette == 2 {
-            return Color.Rgb(52, 143, 211)
-        }
-        if palette == 3 {
-            return Color.Rgb(69, 178, 112)
-        }
-        if palette == 4 {
-            return Color.Rgb(237, 120, 48)
-        }
-        return Color.Rgb(151, 91, 190)
-    }
-
-    private func magnetFace(letter GallerySurfaceLetter, size float64) Blob -> Container{
-        Width: size,
-        Height: size,
-        AlignItems: AlignItems.Center,
-        JustifyContent: JustifyContent.Center,
-        BackgroundColor: magnetColor(letter.Id),
-        BorderRadius: size * 0.28,
-        BorderWidth: 1,
-        BorderColor: Color.Rgba(255, 255, 255, 100),
-        BoxShadows: MagnetShadows,
-        Text{
-            Content: letter.Character.ToString(),
-            FontSize: size * 0.60,
-            FontWeight: 900,
-            Color: Color.Rgb(31, 31, 35),
-            TextShadows: []TextShadow{
-                TextShadow{OffsetX: 0.0, OffsetY: 1.0, Blur: 0.0, Color: Color.Rgba(255, 255, 255, 135)},
+    private func inkFace(l GallerySurfaceLetter, size float64) Blob {
+        let glyph = alphabet.Glyph(l.Character)
+        let prog = Math.Clamp(inkProgress.Value * float64(letters.Count) - float64(l.Id), 0.0, 1.0)
+        let pen = glyph.Pen(prog)
+        let inkChar = (left float64, top float64, op float64) -> Container{
+            Position: PositionType.Absolute, Left: left, Top: top, Width: size, Height: size * 1.35, Opacity: op,
+            AlignItems: AlignItems.Center, JustifyContent: JustifyContent.Center,
+            Text{
+                Content: l.Character.ToString(), FontSize: size * 1.02,
+                FontWeight: 520, LineHeight: 1.0, Color: rgb(29, 37, 46),
             },
-        },
-    }
-
-    private func inkLocal(letter GallerySurfaceLetter) float64 ->
-    Math.Clamp(inkProgress.Value * float64(letters.Count) - float64(letter.Id), 0.0, 1.0)
-
-    private func inkCharacter(
-        letter GallerySurfaceLetter,
-        size float64,
-        left float64,
-        top float64,
-        opacity float64
-    ) Blob -> Container{
-        Position: PositionType.Absolute,
-        Left: left,
-        Top: top,
-        Width: size,
-        Height: size * 1.35,
-        Opacity: opacity,
-        AlignItems: AlignItems.Center,
-        JustifyContent: JustifyContent.Center,
-        Text{
-            Content: letter.Character.ToString(),
-            FontSize: size * 1.02,
-            FontWeight: 520,
-            LineHeight: 1.0,
-            Color: Color.Rgb(29, 37, 46),
-        },
-    }
-
-    private func inkFace(letter GallerySurfaceLetter, size float64) Blob {
-        let glyph = alphabet.Glyph(letter.Character)
-        let progress = inkLocal(letter)
-        let pen = glyph.Pen(progress)
-        let children = List[Blob]()
-        if progress > 0.0 {
-            let reveal = glyph.Reveal(progress)
-            children.Add(inkCharacter(letter, size, 0.0, 0.0, reveal * reveal * reveal))
-            if progress < 1.0 {
-                let patchWidth = size * 0.46
-                let patchHeight = size * 0.46
-                let visible = int32(Math.Ceiling(progress * 10.0))
-                var sampleIndex int32 = 1
-                while sampleIndex <= visible {
-                    let sample = Math.Min(float64(sampleIndex) / 10.0, progress)
-                    let track = glyph.Pen(sample)
-                    children.Add(
-                        Container{
-                            Position: PositionType.Absolute,
-                            Left: Length.Percent(track.X),
-                            Top: Length.Percent(track.Y),
-                            Width: patchWidth,
-                            Height: patchHeight,
-                            OverflowX: Overflow.Hidden,
-                            OverflowY: Overflow.Hidden,
-                            Transform: Transform{TranslateX: -patchWidth * 0.5, TranslateY: -patchHeight * 0.5,},
-                            inkCharacter(
-                                letter,
-                                size,
-                                patchWidth * 0.5 - track.X * size / 100.0,
-                                patchHeight * 0.5 - track.Y * size * 1.35 / 100.0,
-                                1.0
-                            ),
-                        }
-                    )
-                    sampleIndex = sampleIndex + 1
+        }
+        let items = List[Blob]()
+        if prog > 0.0 {
+            let rev = glyph.Reveal(prog)
+            items.Add(inkChar(0, 0, rev * rev * rev))
+            if prog < 1.0 {
+                let patch = size * 0.46
+                for s in 1 ... (int32(Math.Ceiling(prog * 10.0)) + 1) {
+                    let tr = glyph.Pen(Math.Min(float64(s) / 10.0, prog))
+                    items.Add(Container{
+                        Position: PositionType.Absolute, Left: pct(tr.X), Top: pct(tr.Y),
+                        Width: patch, Height: patch, Overflow: Overflow.Hidden,
+                        Transform: Transform{TranslateX: -patch * 0.5, TranslateY: -patch * 0.5},
+                        inkChar(patch * 0.5 - tr.X * size / 100.0, patch * 0.5 - tr.Y * size * 1.35 / 100.0, 1),
+                    })
                 }
             }
         }
-        if progress > 0.0 && progress < 1.0 && activeAct == 1 {
-            children.Add(
-                Container{
-                    Position: PositionType.Absolute,
-                    Left: Length.Percent(pen.X),
-                    Top: Length.Percent(pen.Y),
-                    Width: 7,
-                    Height: 7,
-                    BorderRadius: 3.5,
-                    BackgroundColor: Color.Rgb(54, 66, 78),
-                    Transform: Transform{TranslateX: -3.5, TranslateY: -3.5},
-                }
-            )
+        if prog > 0.0 && prog < 1.0 && activeAct == 1 {
+            items.Add(Container{
+                Position: PositionType.Absolute, Left: pct(pen.X), Top: pct(pen.Y), Width: 7, Height: 7,
+                BorderRadius: 3.5, BackgroundColor: rgb(54, 66, 78),
+                Transform: Transform{TranslateX: -3.5, TranslateY: -3.5},
+            })
         }
-        return Container{Width: size, Height: size * 1.35, Position: PositionType.Relative, Children: children,}
+        return Container{Width: size, Height: size * 1.35, Position: PositionType.Relative, Children: items}
     }
 
-    private func cipherFace(letter GallerySurfaceLetter, size float64) Blob -> Container{
-        Width: size,
-        Height: size,
-        AlignItems: AlignItems.Center,
-        JustifyContent: JustifyContent.Center,
-        BackgroundColor: Color.Rgba(21, 36, 34, 215),
-        BorderWidth: 1,
-        BorderColor: Color.Rgba(112, 230, 174, 100),
-        Text{
-            Content: letter.Character.ToString(),
-            FontSize: size * 0.70,
-            FontWeight: 700,
-            Color: Color.Rgb(146, 246, 192),
-        },
-    }
-
-    private func letterBlob(letter GallerySurfaceLetter) Blob {
-        let position = displayPosition(letter)
-        let size = if Compact {
-            33.0
-        } else {
-            43.0
-        }
-        let content = if activeAct == 0 {
-            magnetFace(letter, size)
-        } else {
-            if activeAct == 1 {
-                inkFace(letter, size)
-            } else {
-                cipherFace(letter, size * 0.82)
-            }
+    private func letterBlob(l GallerySurfaceLetter) Blob {
+        let pos = dispPos(l)
+        let size = Compact ? 33.0 : 43.0
+        let face Blob = if activeAct == 0 {
+            let box = centerBox(size, size, MagnetPalette[l.Id % 6], Text{
+                Content: l.Character.ToString(), FontSize: size * 0.60, FontWeight: 900, Color: rgb(31, 31, 35),
+                TextShadows: []TextShadow{TextShadow{OffsetY: 1, Color: rgba(255, 255, 255, 135)}},
+            }, r: size * 0.28, border: rgba(255, 255, 255, 100))
+            box.BoxShadows = MagnetShadows
+            box
+        } else if activeAct == 1 { inkFace(l, size) } else {
+            centerBox(size * 0.82, size * 0.82, rgba(21, 36, 34, 215),
+                GalleryTheme.Txt(l.Character.ToString(), size * 0.574, rgb(146, 246, 192), 700),
+                border: rgba(112, 230, 174, 100))
         }
         return Container{
-            Key: "surface-letter-" + letter.Id.ToString(),
-            Position: PositionType.Absolute,
-            Left: Length.Percent(position.X * 100.0),
-            Top: Length.Percent(position.Y * 100.0),
-            Width: size,
-            Height: if activeAct == 1 {
-                size * 1.35
-            } else {
-                size
-            },
-            Focusable: activeAct == 0,
-            Cursor: if activeAct == 0 {
-                Cursor.Move
-            } else {
-                Cursor.Default
-            },
+            Key: "surface-letter-${l.Id}", Position: PositionType.Absolute, Left: pct(pos.X * 100.0),
+            Top: pct(pos.Y * 100.0), Width: size, Height: activeAct == 1 ? size * 1.35 : size,
+            Focusable: activeAct == 0, Cursor: activeAct == 0 ? Cursor.Move : Cursor.Default,
             Accessibility: Accessibility{
-                Role: AccessibilityRole.Button,
-                Name: "Letter " + letter.Character.ToString(),
+                Role: AccessibilityRole.Button, Name: "Letter ${l.Character}",
                 Actions: []AccessibilityAction{
-                    AccessibilityAction.Increment,
-                    AccessibilityAction.Decrement,
-                    AccessibilityAction.Scroll,
+                    AccessibilityAction.Increment, AccessibilityAction.Decrement, AccessibilityAction.Scroll,
                 },
-                OnAction: (request AccessibilityActionRequest) ->
-                moveMagnetAccessible(letter, request),
+                OnAction: (req AccessibilityActionRequest) -> {
+                    if activeAct != 0 { return false }
+                    switch req.Action {
+                        case AccessibilityAction.Increment: moveMagnet(l, l.Magnet.X + 0.02, l.Magnet.Y)
+                        case AccessibilityAction.Decrement: moveMagnet(l, l.Magnet.X - 0.02, l.Magnet.Y)
+                        case AccessibilityAction.Scroll: moveMagnet(l, req.ScrollX, req.ScrollY)
+                        default: { return false }
+                    }
+                    return true
+                },
             },
             Transform: Transform{
-                TranslateX: -size * 0.5,
-                TranslateY: -size * 0.5,
-                Rotate: displayRotation(letter),
-                Scale: displayScale(letter),
+                TranslateX: -size * 0.5, TranslateY: -size * 0.5, Rotate: dispRot(l), Scale: dispScale(l),
             },
             DragSource: DragSource(
-                (event DragStartEvent) -> beginMagnetDrag(letter, event),
-                (event DragEndEvent) -> endMagnetDrag(letter, event)
-            ),
-            OnKeyDown: (event KeyEvent) -> nudgeMagnet(letter, event),
-            content,
-        }
-    }
-
-    private func fridgeSurface() Blob -> Container{
-        Key: "act-surface",
-        Position: PositionType.Absolute,
-        Left: 0,
-        Top: 0,
-        Right: 0,
-        Bottom: 0,
-        DropTarget: DropTarget(
-            (event DragEvent) -> queryMagnetDrop(event),
-            (event DragEvent) -> changeMagnetDrop(event)
-        ),
-        TransitionDuration: TimeSpan.FromMilliseconds(250.0),
-        BackgroundColor: Color.Rgb(91, 70, 54),
-        Container{
-            Position: PositionType.Absolute,
-            Left: Length.Percent(3),
-            Top: Length.Percent(3),
-            Width: Length.Percent(94),
-            Height: Length.Percent(61),
-            BackgroundGradient: LinearGradient(Color.Rgb(235, 236, 229), Color.Rgb(190, 198, 198)),
-            BorderRadius: 18,
-            BorderWidth: 2,
-            BorderColor: Color.Rgb(159, 168, 169),
-            BoxShadows: []BoxShadow{
-                BoxShadow{
-                    OffsetX: 0.0,
-                    OffsetY: 10.0,
-                    Blur: 22.0,
-                    Spread: -4.0,
-                    Color: Color.Rgba(0, 0, 0, 100),
-                    Inset: false
+                (e DragStartEvent) -> {
+                    if activeAct != 0 { return nil }
+                    cancelFridge()
+                    let p = stagePoint(e.WindowPosition)
+                    dragId = l.Id
+                    dragOffset = Point{X: l.Magnet.X - p.X, Y: l.Magnet.Y - p.Y}
+                    Rebuild()
+                    return DragData(l, DragEffect.Move)
                 },
-            },
-        },
-        Container{
-            Position: PositionType.Absolute,
-            Left: 0,
-            Right: 0,
-            Bottom: 0,
-            Height: Length.Percent(34),
-            BackgroundGradient: LinearGradient(90.0, Color.Rgb(116, 86, 62), Color.Rgb(73, 54, 43)),
-            BorderWidth: Edges{Top: 2},
-            BorderColor: Color.Rgba(35, 25, 20, 120),
-        },
-        Container{
-            Position: PositionType.Absolute,
-            Left: Length.Percent(5),
-            Right: Length.Percent(5),
-            Bottom: Length.Percent(4),
-            Height: Length.Percent(27),
-            BackgroundGradient: LinearGradient(90.0, Color.Rgb(77, 55, 43), Color.Rgb(42, 31, 27)),
-            BorderWidth: 2,
-            BorderColor: Color.Rgba(31, 22, 19, 180),
-            BoxShadows: []BoxShadow{
-                BoxShadow{
-                    OffsetX: 0.0,
-                    OffsetY: 7.0,
-                    Blur: 12.0,
-                    Spread: -3.0,
-                    Color: Color.Rgba(0, 0, 0, 130),
-                    Inset: true
-                },
-            },
-            Container{
-                Position: PositionType.Absolute,
-                Left: Length.Percent(44),
-                Top: 9,
-                Width: Length.Percent(12),
-                Height: 5,
-                BackgroundColor: Color.Rgba(205, 183, 151, 120),
-            },
-        },
-    }
-
-    private func inkSurface() Blob -> Container{
-        Key: "act-surface",
-        Position: PositionType.Absolute,
-        Left: 0,
-        Top: 0,
-        Right: 0,
-        Bottom: 0,
-        TransitionDuration: TimeSpan.FromMilliseconds(250.0),
-        BackgroundColor: Color.Rgb(224, 217, 198),
-        Container{
-            Position: PositionType.Absolute,
-            Left: Length.Percent(6),
-            Top: Length.Percent(7),
-            Width: Length.Percent(88),
-            Height: Length.Percent(86),
-            BackgroundColor: Color.Rgb(244, 239, 221),
-            BorderWidth: 1,
-            BorderColor: Color.Rgb(197, 188, 165),
-            BoxShadows: []BoxShadow{
-                BoxShadow{
-                    OffsetX: 0.0,
-                    OffsetY: 8.0,
-                    Blur: 18.0,
-                    Spread: -4.0,
-                    Color: Color.Rgba(38, 31, 24, 80),
-                    Inset: false
-                },
-            },
-            Container{
-                Position: PositionType.Absolute,
-                Left: Length.Percent(7),
-                Top: 0,
-                Bottom: 0,
-                Width: 1,
-                BackgroundColor: Color.Rgba(190, 75, 67, 100),
-            },
-            Container{
-                Position: PositionType.Absolute,
-                Left: 0,
-                Right: 0,
-                Top: Length.Percent(62),
-                Height: 1,
-                BackgroundColor: Color.Rgba(90, 126, 156, 80),
-            },
-        },
-    }
-
-    private func cipherHistory() Blob {
-        let rows = List[Blob]()
-        let scaled = cipherProgress.Value * float64(cipherTexts.Count - 1)
-        let current = Math.Min(int32(Math.Floor(scaled)), cipherTexts.Count - 1)
-        let first = Math.Max(0, current - 4)
-        var index = first
-        while index < current {
-            let distance = current - index
-            rows.Add(
-                Text{
-                    Key: "cipher-history-" + index.ToString(),
-                    Content: cipherTexts[index],
-                    FontSize: if Compact {
-                        13
-                    } else {
-                        16
-                    },
-                    FontWeight: 600,
-                    LetterSpacing: 2,
-                    Color: Color.Rgba(111, 218, 166, uint8(35 + (5 - distance) * 18)),
+                (_ DragEndEvent) -> {
+                    if dragId == l.Id {
+                        dragId = -1
+                        Rebuild()
+                    }
                 }
-            )
-            index = index + 1
-        }
-        return Container{
-            Position: PositionType.Absolute,
-            Left: Length.Percent(8),
-            Right: Length.Percent(8),
-            Bottom: Length.Percent(9),
-            Height: 122,
-            FlexDirection: FlexDirection.Column,
-            Gap: 6,
-            Children: rows,
+            ),
+            OnKeyDown: (e KeyEvent) -> {
+                if activeAct != 0 { return false }
+                let dx = e.Key == Key.Left ? -0.02 : (e.Key == Key.Right ? 0.02 : 0.0)
+                let dy = e.Key == Key.Up ? -0.02 : (e.Key == Key.Down ? 0.02 : 0.0)
+                if dx == 0.0 && dy == 0.0 { return false }
+                e.PreventDefault()
+                e.StopPropagation()
+                moveMagnet(l, l.Magnet.X + dx, l.Magnet.Y + dy)
+                return true
+            },
+            face,
         }
     }
 
-    private func cipherSurface() Blob -> Container{
-        Key: "act-surface",
-        Position: PositionType.Absolute,
-        Left: 0,
-        Top: 0,
-        Right: 0,
-        Bottom: 0,
-        TransitionDuration: TimeSpan.FromMilliseconds(250.0),
-        BackgroundColor: Color.Rgb(9, 18, 18),
-        BorderWidth: 1,
-        BorderColor: Color.Rgb(39, 73, 64),
-        Container{
-            Position: PositionType.Absolute,
-            Left: Length.Percent(7),
-            Right: Length.Percent(7),
-            Top: Length.Percent(21),
-            Height: 1,
-            BackgroundColor: Color.Rgba(105, 219, 165, 55),
-        },
-        Container{
-            Position: PositionType.Absolute,
-            Left: Length.Percent(7),
-            Right: Length.Percent(7),
-            Top: Length.Percent(57),
-            Height: 1,
-            BackgroundColor: Color.Rgba(105, 219, 165, 35),
-        },
-        cipherHistory(),
-    }
-
-    private func stageSurface() Blob {
+    private func buildSurface() Container {
+        let mk = (bg Color, items List[Blob], border Color?, drop DropTarget?) -> {
+            let c = absFill(bg, items, key: "act-surface")
+            c.DropTarget = drop
+            c.TransitionDuration = TimeSpan.FromMilliseconds(250)
+            if let b = border {
+                c.BorderWidth = 1
+                c.BorderColor = b
+            }
+            return c
+        }
         if activeAct == 0 {
-            return fridgeSurface()
+            return mk(rgb(91, 70, 54), List[Blob](){
+                Container{
+                    Position: PositionType.Absolute, Left: pct(3), Top: pct(3), Width: pct(94), Height: pct(61),
+                    BackgroundGradient: LinearGradient(rgb(235, 236, 229), rgb(190, 198, 198)),
+                    BorderRadius: 18, BorderWidth: 2, BorderColor: rgb(159, 168, 169),
+                    BoxShadows: []BoxShadow{BoxShadow{OffsetY: 10, Blur: 22, Spread: -4, Color: rgba(0, 0, 0, 100)}},
+                },
+                Container{
+                    Position: PositionType.Absolute, Left: 0, Right: 0, Bottom: 0, Height: pct(34),
+                    BackgroundGradient: LinearGradient(90, rgb(116, 86, 62), rgb(73, 54, 43)),
+                    BorderWidth: Edges{Top: 2}, BorderColor: rgba(35, 25, 20, 120),
+                },
+                Container{
+                    Position: PositionType.Absolute, Left: pct(5), Right: pct(5), Bottom: pct(4), Height: pct(27),
+                    BackgroundGradient: LinearGradient(90, rgb(77, 55, 43), rgb(42, 31, 27)), BorderWidth: 2,
+                    BorderColor: rgba(31, 22, 19, 180),
+                    BoxShadows: []BoxShadow{
+                        BoxShadow{OffsetY: 7, Blur: 12, Spread: -3, Color: rgba(0, 0, 0, 130), Inset: true},
+                    },
+                    Container{
+                        Position: PositionType.Absolute, Left: pct(44), Top: 9, Width: pct(12), Height: 5,
+                        BackgroundColor: rgba(205, 183, 151, 120),
+                    },
+                },
+            }, nil, DropTarget(
+                (e DragEvent) -> e.Data.Value is GallerySurfaceLetter ? DragEffect.Move : DragEffect.None,
+                (e DragEvent) -> {
+                    if e.Kind != DragEventKind.Leave {
+                        if let l = e.Data.Value as GallerySurfaceLetter? {
+                            if activeAct == 0 && dragId == l.Id {
+                                let p = stagePoint(e.WindowPosition)
+                                l.Magnet = clampStage(p.X + dragOffset.X, p.Y + dragOffset.Y)
+                                Rebuild()
+                            }
+                        }
+                    }
+                }
+            ))
         }
         if activeAct == 1 {
-            return inkSurface()
+            return mk(rgb(224, 217, 198), List[Blob](){
+                Container{
+                    Position: PositionType.Absolute, Left: pct(6), Top: pct(7), Width: pct(88), Height: pct(86),
+                    BackgroundColor: rgb(244, 239, 221), BorderWidth: 1, BorderColor: rgb(197, 188, 165),
+                    BoxShadows: []BoxShadow{BoxShadow{OffsetY: 8, Blur: 18, Spread: -4, Color: rgba(38, 31, 24, 80)}},
+                    Container{Position: PositionType.Absolute, Left: pct(7), Top: 0, Bottom: 0, Width: 1,
+                        BackgroundColor: rgba(190, 75, 67, 100)},
+                    Container{Position: PositionType.Absolute, Left: 0, Right: 0, Top: pct(62), Height: 1,
+                        BackgroundColor: rgba(90, 126, 156, 80)},
+                },
+            }, nil, nil)
         }
-        return cipherSurface()
+        let rows = List[Blob]()
+        let maxIdx = cipherTexts.Count - 1
+        let cur = Math.Min(int32(Math.Floor(cipherProgress.Value * float64(maxIdx))), maxIdx)
+        for i in Math.Max(0, cur - 4) ... cur {
+            rows.Add(Text{
+                Key: "cipher-history-$i", Content: cipherTexts[i], FontSize: Compact ? 13 : 16, FontWeight: 600,
+                LetterSpacing: 2, Color: rgba(111, 218, 166, uint8(35 + (5 - (cur - i)) * 18)),
+            })
+        }
+        let rule = (topPct float64, a uint8) -> Container{
+            Position: PositionType.Absolute, Left: pct(7), Right: pct(7), Top: pct(topPct),
+            Height: 1, BackgroundColor: rgba(105, 219, 165, a),
+        }
+        return mk(rgb(9, 18, 18), List[Blob](){
+            rule(21, 55), rule(57, 35),
+            Column{Position: PositionType.Absolute, Left: pct(8), Right: pct(8), Bottom: pct(9),
+                Height: 122, Gap: 6, Children: rows},
+        }, rgb(39, 73, 64), nil)
     }
 
-    private func actButton(label string, act int32) Blob -> Button{
-        Padding: 10,
-        BackgroundColor: if activeAct == act {
-            GalleryTheme.Ink
-        } else {
-            GalleryTheme.SurfaceRaised
-        },
-        BorderWidth: 1,
-        BorderColor: if activeAct == act {
-            GalleryTheme.Ink
-        } else {
-            GalleryTheme.Border
-        },
-        BorderRadius: 8,
-        TransitionDuration: TimeSpan.FromMilliseconds(100.0),
-        HoverStyle: Style{
-            BackgroundColor: if activeAct == act {
-                GalleryTheme.Ink
-            } else {
-                GalleryTheme.Border
+    private func syncFridge() {
+        if restoring && restoreProgress.Value >= 0.9999 {
+            for l in letters {
+                l.Magnet = Point{X: sourceX(l.SourceIndex), Y: 0.34}
+                l.MagnetRotation = 0.0
             }
-        },
-        FocusStyle: Style{OutlineWidth: 1, OutlineColor: GalleryTheme.BorderStrong},
-        Accessibility: Accessibility{Role: AccessibilityRole.Button, Name: label,},
-        OnClick: () -> switchAct(act),
-        Text{
-            Content: label,
-            FontSize: 13,
-            FontWeight: 700,
-            Color: if activeAct == act {
-                GalleryTheme.Background
-            } else {
-                GalleryTheme.Ink
-            },
-        },
-    }
-
-    private func controls() Blob {
-        let children = List[Blob]()
-        children.Add(actButton("Fridge", 0))
-        children.Add(actButton("Ink", 1))
-        children.Add(actButton("Cipher", 2))
-        if activeAct == 0 {
-            children.Add(GalleryTheme.GhostButton("Restore", () -> restoreMagnets()))
-            children.Add(GalleryTheme.GhostButton("Drawer", () -> drawerMagnets()))
-        } else if activeAct == 1 {
-            children.Add(GalleryTheme.GhostButton("Replay", () -> replayInk()))
-        } else {
-            children.Add(GalleryTheme.GhostButton("Replay", () -> replayCipher()))
+            restoring = false
         }
-        return Container{
-            Width: Length.Percent(100),
-            FlexDirection: FlexDirection.Row,
-            FlexWrap: FlexWrap.Wrap,
-            Gap: 8,
-            Children: children,
+        if drawerDropping && drawerProgress.Value >= 0.9999 {
+            for l in letters {
+                l.Magnet = l.DrawerTarget
+                l.MagnetRotation = l.DrawerRotation
+            }
+            drawerDropping = false
         }
-    }
-
-    private func stage() Blob {
-        let children = List[Blob]()
-        children.Add(stageSurface())
-        var index int32 = 0
-        while index < letters.Count {
-            children.Add(letterBlob(letters[index]))
-            index = index + 1
-        }
-        return Container{
-            Handle: stageHandle,
-            Width: Length.Percent(100),
-            FlexGrow: 1.0,
-            FlexShrink: 1.0,
-            MinWidth: 0,
-            MinHeight: 0,
-            Position: PositionType.Relative,
-            BackgroundColor: GalleryTheme.SurfaceRaised,
-            BorderWidth: 1,
-            BorderColor: GalleryTheme.BorderStrong,
-            Children: children,
-        }
-    }
-
-    private func content() Blob -> Container{
-        Width: Length.Percent(100),
-        FlexGrow: 1.0,
-        FlexShrink: 1.0,
-        MinWidth: 0,
-        MinHeight: 0,
-        FlexDirection: FlexDirection.Column,
-        Gap: 10,
-        controls(),
-        stage(),
     }
 
     protected override func Build() Blob {
-        syncFridgeMotion()
+        syncFridge()
+        let actNames = "Fridge Ink Cipher".Split(' ')
+        let ctrls = List[Blob]()
+        for i in 0 ... 3 {
+            let act = i
+            let on = activeAct == act
+            let btn = GalleryTheme.ClickBtn(
+                on ? GalleryTheme.Ink : GalleryTheme.SurfaceRaised, on ? GalleryTheme.Ink : GalleryTheme.Border,
+                () -> {
+                    if act == activeAct { return }
+                    syncFridge()
+                    for l in letters {
+                        l.TransitionFrom = dispPos(l)
+                        l.TransitionRotation = dispRot(l)
+                        l.TransitionScale = dispScale(l)
+                    }
+                    pauseAct(activeAct)
+                    dragId = -1
+                    activeAct = act
+                    actProgress.Set(0.0)
+                    actProgress.To(1.0, GalleryActTransitionSpec)
+                    resumeAct(activeAct)
+                    Rebuild()
+                },
+                GalleryTheme.Txt(actNames[act], 13, on ? GalleryTheme.Background : GalleryTheme.Ink, 700),
+                border: on ? GalleryTheme.Ink : GalleryTheme.Border, focusColor: GalleryTheme.BorderStrong,
+                radius: 8, pad: 10
+            )
+            btn.Accessibility = Accessibility{Role: AccessibilityRole.Button, Name: actNames[act]}
+            ctrls.Add(btn)
+        }
+        if activeAct == 0 {
+            ctrls.Add(GalleryTheme.GhostButton("Restore", () -> {
+                cancelFridge()
+                for l in letters {
+                    l.RestoreFrom = l.Magnet
+                    l.RestoreRotation = l.MagnetRotation
+                }
+                restoring = true
+                restoreProgress.Set(0.0)
+                if active { restoreProgress.To(1.0, GalleryRestoreSpec) }
+                Rebuild()
+            }))
+            ctrls.Add(GalleryTheme.GhostButton("Drawer", () -> {
+                cancelFridge()
+                drawerRound++
+                let order = [18]int32{}
+                for i in 0 ... 18 { order[i] = i }
+                var i = 17
+                while i > 0 {
+                    let j = (drawerRound * 97 + i * 53 + 11) % (i + 1)
+                    let tmp = order[i]
+                    order[i] = order[j]
+                    order[j] = tmp
+                    i--
+                }
+                for rank in 0 ... 18 {
+                    let l = letters[order[rank]]
+                    l.RestoreFrom = l.Magnet
+                    l.RestoreRotation = l.MagnetRotation
+                    l.DrawerRank = rank
+                    l.DrawerTarget = Point{
+                        X: 0.10 + float64(rank % 9) * 0.10 + float64((drawerRound * 19 + rank * 23) % 5 - 2) / 250.0,
+                        Y: 0.79 + float64(rank / 9) * 0.095 + float64((drawerRound * 13 + rank * 7) % 3) / 300.0,
+                    }
+                    l.DrawerRotation = -20.0 + float64((drawerRound * 29 + rank * 31) % 41)
+                }
+                drawerDropping = true
+                drawerProgress.Set(0.0)
+                if active { drawerProgress.To(1.0, GalleryRestoreSpec) }
+                Rebuild()
+            }))
+        } else {
+            let act = activeAct
+            ctrls.Add(GalleryTheme.GhostButton("Replay", () -> {
+                let prog = act == 1 ? inkProgress : cipherProgress
+                if act == 1 { inkStarted = true } else { cipherStarted = true }
+                prog.Set(0.0)
+                if active && activeAct == act { prog.To(1.0, GalleryPerformanceSpec) }
+                Rebuild()
+            }))
+        }
+        let stageItems = List[Blob](){buildSurface()}
+        for l in letters { stageItems.Add(letterBlob(l)) }
         return GallerySpecimen(
             "One State, Many Surfaces",
             "Drag the magnets, replay the ink, or watch the same retained phrase solve itself.",
-            content()
+            Column{
+                Width: pct(100), FlexGrow: 1, FlexShrink: 1, MinWidth: 0, MinHeight: 0, Gap: 10,
+                Row{Width: pct(100), FlexWrap: FlexWrap.Wrap, Gap: 8, Children: ctrls},
+                Container{
+                    Handle: stageHandle, Width: pct(100), FlexGrow: 1, FlexShrink: 1, MinWidth: 0, MinHeight: 0,
+                    Position: PositionType.Relative, BackgroundColor: GalleryTheme.SurfaceRaised,
+                    BorderWidth: 1, BorderColor: GalleryTheme.BorderStrong, Children: stageItems,
+                },
+            }
         )
     }
 }

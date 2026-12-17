@@ -9,853 +9,429 @@ import System.Diagnostics
 import System.IO
 import System.Linq
 import System.Reflection
-import System.Runtime.InteropServices
 import System.Text.Json
 import System.Text.Json.Nodes
 import System.Threading.Tasks
 
-shared class Verify {
-    func Check(ok bool, detail object) {
-        if !ok {
-            throw InvalidOperationException(detail.ToString() ?? "")
+internal class Verify {
+    let C McpClient
+    let Root string
+    let Out string
+    const SS string = "StarterSample"
+    const Srd string = "sectionRead"
+    const Ssr string = "sectionSearch"
+
+    init(c McpClient, root string, outDir string) {
+        C = c
+        Root = root
+        Out = outDir
+    }
+
+    shared {
+        func Ok(ok bool, d object) { if !ok { throw InvalidOperationException(d.ToString() ?? "") } }
+        func Hit0(r JsonObject) JsonNode -> r["results"]!![0]!!
+        func Arr(n JsonNode, k string) JsonArray -> n[k]!!.AsArray()
+        func Added(s JsonObject) JsonArray -> Arr(s, "added")
+        func Res(o JsonObject) JsonArray -> Arr(o, "results")
+        func Ser(v object) string -> JsonSerializer.Serialize(v)
+        func Keys(n JsonNode, k string) IEnumerable[string] -> Obj(n, k).Select(x -> x.Key).Order()
+        func Data(r CallToolResult) JsonObject ->
+            ParseObj(r.StructuredContent?.GetRawText() ?? TextContentBlock(r.Content[0]).Text)
+        func EntryDll() string -> Assembly.GetEntryAssembly()!!.Location
+        func MkP(p string) { Directory.CreateDirectory(DirOf(p)) }
+        func Wf(p string, s string) { File.WriteAllText(p, s) }
+        func Del(p string) { File.Delete(p) }
+        func Cp(a string, b string) { File.Copy(a, b) }
+        func Fl(o JsonObject, k string) string -> S(o["files"]!!, k)
+        func Sec(r JsonObject) string -> S(Hit0(r), "section")
+        func Sid(n JsonNode?) string -> S(n, "section_id")
+        func Txt(n JsonNode?) string -> S(n, "text")
+        func Pth(n JsonNode?) string -> S(n, "path")
+        func HasAll(s string, toks string) bool -> toks.Split('|').All(s.Contains)
+
+        func BuildParams(name string, t JsonObject? = nil) CallToolRequestParams {
+            let req = Fixture(name)
+            let args = Obj(req, "arguments")
+            if t != nil { for kv in t { if !args.ContainsKey(kv.Key) { args[kv.Key] = Dc(kv.Value) } } }
+            return JsonSerializer.Deserialize[CallToolRequestParams](req)
+        }
+
+        async func Call(c McpClient, n string, t JsonObject? = nil, rej bool = false) CallToolResult {
+            let res = await c.CallToolAsync(BuildParams(n, t))
+            Ok((res.IsError == true) == rej, "$n: ${Ser(res)}")
+            return res
+        }
+
+        async func Rd(c McpClient, n string, t JsonObject? = nil) JsonObject -> Data(await Call(c, n, t))
+
+        async func Client(root string, rt string, src string? = nil) McpClient {
+            let env = Dictionary[string, string?](){["GOO_DEVTOOLS_DIR"] = rt}
+            if src != nil { env["GOO_SOURCE_ROOT"] = src }
+            let o = Activator.CreateInstance[StdioClientTransportOptions]()
+            o.Command = "dotnet"
+            o.Arguments = List[string](){EntryDll(), "mcp", "--plugin-root", root}
+            o.EnvironmentVariables = env
+            return await McpClient.CreateAsync(StdioClientTransport(o))
+        }
+
+        func Merge(t JsonObject, add JsonObject) JsonObject -> Put(t.DeepClone().AsObject(), add)
+
+        async func Run(root string) {
+            Ok(!OperatingSystem.IsLinux() || Env("GOO_HEADLESS_WAYLAND") == "1",
+                "Run under .github/scripts/with-headless-wayland.sh with a private XDG_CACHE_HOME.")
+            let out = Directory.CreateTempSubdirectory("goo-agent-e2e-").FullName
+            try {
+                Console.WriteLine("Evidence: $out")
+                let (app, rt) = (Join(out, "app"), Join(out, "app/.goo/devtools"))
+                Directory.CreateDirectory(rt)
+                await using let c = await Client(root, Join(out, "unused-runtime"))
+                let v = Verify(c, root, out)
+                let tools = await c.ListToolsAsync(ListToolsRequestParams())
+                Ok(JsonNode.DeepEquals(JsonSerializer.SerializeToNode(tools.Tools),
+                    JsonSerializer.SerializeToNode(ToolDefinitions)), "Tool contracts differ")
+                v.Wr("tools.json", Ser(tools.Tools))
+                await v.Docs()
+                let co = await v.Checkout()
+                await v.Starter(app, co)
+                await v.Live(app, rt, false)
+                await v.Live(app, rt, true)
+                let res = J("tools", Strings(tools.Tools.Select(x -> x.Name).Order()))
+                for k in Split("passed fullSnapshots stableNodeIds projectLocalDiscovery " +
+                    "inputPermission clickPointerKeyboard capture") { res[k] = true }
+                v.Wr("result.json", Js(res))
+                Console.WriteLine(Js(res))
+            } finally { Directory.Delete(out, true) }
         }
     }
 
-    func Data(result CallToolResult) JsonObject -> JsonNode.Parse(
-        result.StructuredContent?.GetRawText() ?? TextContentBlock(result.Content[0]).Text
-    )!!.AsObject()
+    func OutP(n string) string -> Join(Out, n)
+    func Wr(name string, text string) -> Wf(OutP(name), text)
+    func Wb(name string, data[]byte) { File.WriteAllBytes(OutP(name), data) }
+    func Go(n string, t JsonObject? = nil, rej bool = false) Task[CallToolResult] -> Call(C, n, t, rej)
+    func Read(n string, t JsonObject? = nil) Task[JsonObject] -> Rd(C, n, t)
+    func HasText(snap JsonObject, s string) bool -> Added(snap).Any(x -> S(x, "content") == s)
 
-    async func Call(client McpClient, name string, target JsonObject? = nil, rejected bool = false) CallToolResult {
-        let request = Fixture(name)
-        let args = request["arguments"]!!.AsObject()
-        if target != nil {
-            for item in target {
-                if !args.ContainsKey(item.Key) {
-                    args[item.Key] = item.Value?.DeepClone()
-                }
-            }
+    async func Docs() {
+        let ctx = await Go("context")
+        Wr("context.json", Ser(ctx))
+        let b = Data(ctx)
+        let prov = b["provenance"]!!
+        Ok(S(prov, "kind") == "bundle" && B(b["preflight"]!!["configuration"]!!, "configured") &&
+            S(prov, "bundleHash").Length == 64 && prov["files"] == nil, b)
+        let docs = StrArr(b["documents"]!!).ToHashSet(OrdCmp)
+        let req = Split("docs/guides/cell.md docs/migration-0.33.md docs/tutorials/drawing-a-gauge.md " +
+            "docs/wasm.md api/Goo.xml api/Goo.Audio.xml api/Goo.Wasm.xml " +
+            "${TmplRoot}Program.gs ${TmplRoot}CSharp/Program.cs ${TmplRoot}Wasm/CSharp/Program.cs")
+        Ok(req.All(docs.Contains) && S(prov, "compilerVersion") ==
+            S(ParseFile(Join(Root, "../../global.json"))["msbuild-sdks"]!!, "Gsharp.NET.Sdk"), b)
+        let sr = await Go("cellSearch")
+        let s = Data(sr)
+        Ok(sr.StructuredContent == nil && sr.Content.Count == 1 && S(s, "mode") == "ranked" &&
+            (Pth(Hit0(s)) is "docs/guides/cell.md" or "api/Goo.xml"), s)
+        let miss = await Read("missingSearch")
+        Ok(S(miss, "mode") == "none" && I(miss, "total") == 0 && Res(miss).Count == 0, miss)
+        await Go("cellRead")
+        for (q, p, toks, noUn) in [](string, string, string, bool){
+            ("Text.Measure", "api/Goo.xml", "Text.Measure|Measure(|returns:", false),
+            ("Application.GraphicsUnavailable", "api/Goo.xml", "event GraphicsUnavailable", true),
+            ("BrowserWindowHost.Configure", "api/Goo.Wasm.xml", "Configure(", true)
+        } {
+            let ms = await Read(Ssr, J("query", q))
+            let hit = Hit0(ms)
+            Ok(Pth(hit) == p && S(hit, "section") == q, ms)
+            let rd = await Read(Srd, J2("path", p, "section_id", Sid(hit)))
+            let txt = Txt(rd)
+            Ok(B(rd, "complete") && HasAll(txt, toks) &&
+                (!noUn || !txt.Contains("Declaration unavailable")) &&
+                (q != "Text.Measure" || S(rd, "sha256").Length == 64), rd)
         }
-        let result = await client.CallToolAsync(JsonSerializer.Deserialize[CallToolRequestParams](request))
-        Check((result.IsError == true) == rejected, name + ": " + JsonSerializer.Serialize(result))
-        return result
+        await Go("outsideRead", rej: true)
     }
 
-    async func Read(client McpClient, name string, target JsonObject? = nil) JsonObject -> Data(
-        await Call(client, name, target)
-    )
-
-    async func Client(root string, runtime string, source string? = nil) McpClient {
-        let environment = Dictionary[string, string?](){["GOO_DEVTOOLS_DIR"] = runtime}
-        if source != nil {
-            environment["GOO_SOURCE_ROOT"] = source
-        }
-        let transportOptions = Activator.CreateInstance[StdioClientTransportOptions]()
-        transportOptions.Command = "dotnet"
-        transportOptions.Arguments = List[string](){Assembly.GetEntryAssembly()!!.Location, "mcp", "--plugin-root", root}
-        transportOptions.EnvironmentVariables = environment
-        return await McpClient.CreateAsync(StdioClientTransport(transportOptions))
-    }
-
-    async func Run(root string) {
-        if OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("GOO_HEADLESS_WAYLAND") != "1" {
-            throw InvalidOperationException(
-                "Run under .github/scripts/with-headless-wayland.sh with a private XDG_CACHE_HOME."
-            )
-        }
-        let output = Directory.CreateTempSubdirectory("goo-agent-e2e-").FullName
-        try {
-            Console.WriteLine("Evidence: " + output)
-            let app = Path.Combine(output, "app")
-            let runtime = Path.Combine(app, ".goo/devtools")
-            Directory.CreateDirectory(runtime)
-            await using let client = await Client(root, Path.Combine(output, "unused-runtime"))
-            let tools = await client.ListToolsAsync(ListToolsRequestParams())
-            Check(
-                JsonNode.DeepEquals(
-                    JsonSerializer.SerializeToNode(tools.Tools),
-                    JsonSerializer.SerializeToNode(ToolDefinitions)
-                ),
-                "Tool contracts differ"
-            )
-            File.WriteAllText(Path.Combine(output, "tools.json"), JsonSerializer.Serialize(tools.Tools))
-            await Documents(client, root, output)
-            let checkout = await Checkout(client, output)
-            await Starter(client, root, output, app, checkout)
-            await Live(client, output, app, runtime, false)
-            await Live(client, output, app, runtime, true)
-            let result = JsonObject(){
-                ["passed"] = true,
-                ["tools"] = Strings(tools.Tools.Select(x -> x.Name).Order()),
-                ["fullSnapshots"] = true,
-                ["stableNodeIds"] = true,
-                ["projectLocalDiscovery"] = true,
-                ["inputPermission"] = true,
-                ["clickPointerKeyboard"] = true,
-                ["capture"] = true
-            }
-            File.WriteAllText(Path.Combine(output, "result.json"), result.ToJsonString())
-            Console.WriteLine(result.ToJsonString())
-        } finally {
-            Directory.Delete(output, true)
-        }
-    }
-
-    async func Documents(client McpClient, root string, output string) {
-        let context = await Call(client, "context")
-        File.WriteAllText(Path.Combine(output, "context.json"), JsonSerializer.Serialize(context))
-        let bundled = Data(context)
-        let provenance = bundled["provenance"]!!
-        Check(S(provenance, "kind") == "bundle", bundled)
-        Check(B(bundled["preflight"]!!["configuration"]!!, "configured"), bundled)
-        Check(S(provenance, "bundleHash").Length == 64 && provenance["files"] == nil, "Bundle identity differs")
-        let docs = bundled["documents"]!!.AsArray().Select(x -> x!!.GetValue[string]()).ToHashSet(StringComparer.Ordinal)
-        Check(
-            docs.Contains("docs/guides/cell.md") && docs.Contains("docs/migration-0.33.md") && docs.Contains(
-                "docs/tutorials/drawing-a-gauge.md"
-            ) &&
-                docs.Contains("api/Goo.xml") && docs.Contains("api/Goo.Audio.xml") && docs.Contains("api/Goo.Wasm.xml") &&
-                docs.Contains("docs/wasm.md") && docs.Contains(
-                "templates/Goo.Templates/content/Program.gs"
-            ) &&
-                docs.Contains("templates/Goo.Templates/content/CSharp/Program.cs") &&
-                docs.Contains("templates/Goo.Templates/content/Wasm/CSharp/Program.cs"),
-            bundled
-        )
-        let configuration = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "../../global.json")))!!
-        Check(S(provenance, "compilerVersion") == S(configuration["msbuild-sdks"]!!, "Gsharp.NET.Sdk"), provenance)
-        let searchResult = await Call(client, "cellSearch")
-        let search = Data(searchResult)
-        Check(
-            searchResult.StructuredContent == nil && searchResult.Content.Count == 1 && S(search, "mode") == "ranked",
-            search
-        )
-        let first = search["results"]!![0]!!
-        Check(S(first, "path") == "docs/guides/cell.md" || S(first, "path") == "api/Goo.xml", search)
-        let missing = await Read(client, "missingSearch")
-        Check(
-            S(missing, "mode") == "none" && I(missing, "total") == 0 && missing["results"]!!.AsArray().Count == 0,
-            missing
-        )
-        await Call(client, "cellRead")
-        let memberSearch = await Read(client, "sectionSearch", JsonObject(){["query"] = "Text.Measure"})
-        let member = memberSearch["results"]!![0]!!
-        Check(S(member, "path") == "api/Goo.xml" && S(member, "section") == "Text.Measure", memberSearch)
-        let memberRead = await Read(
-            client,
-            "sectionRead",
-            JsonObject(){["path"] = S(member, "path"), ["section_id"] = S(member, "section_id")}
-        )
-        Check(
-            B(memberRead, "complete") && S(memberRead, "text").Contains("Text.Measure") && S(
-                memberRead,
-                "text"
-            ).Contains("Measure(") && S(memberRead, "text").Contains("returns:"),
-            memberRead
-        )
-        Check(S(memberRead, "sha256").Length == 64, memberRead)
-        let eventSearch = await Read(
-            client,
-            "sectionSearch",
-            JsonObject(){["query"] = "Application.GraphicsUnavailable"}
-        )
-        let eventMember = eventSearch["results"]!![0]!!
-        Check(
-            S(eventMember, "path") == "api/Goo.xml" && S(eventMember, "section") == "Application.GraphicsUnavailable",
-            eventSearch
-        )
-        let eventRead = await Read(
-            client,
-            "sectionRead",
-            JsonObject(){["path"] = S(eventMember, "path"), ["section_id"] = S(eventMember, "section_id")}
-        )
-        Check(
-            B(eventRead, "complete") && S(eventRead, "text").Contains("event GraphicsUnavailable") && !S(
-                eventRead,
-                "text"
-            ).Contains("Declaration unavailable"),
-            eventRead
-        )
-        let wasmSearch = await Read(
-            client,
-            "sectionSearch",
-            JsonObject(){["query"] = "BrowserWindowHost.Configure"}
-        )
-        let wasmMember = wasmSearch["results"]!![0]!!
-        Check(
-            S(wasmMember, "path") == "api/Goo.Wasm.xml" && S(wasmMember, "section") == "BrowserWindowHost.Configure",
-            wasmSearch
-        )
-        let wasmRead = await Read(
-            client,
-            "sectionRead",
-            JsonObject(){["path"] = S(wasmMember, "path"), ["section_id"] = S(wasmMember, "section_id")}
-        )
-        Check(
-            B(wasmRead, "complete") && S(wasmRead, "text").Contains("Configure(") && !S(
-                wasmRead,
-                "text"
-            ).Contains("Declaration unavailable"),
-            wasmRead
-        )
-        await Call(client, "outsideRead", rejected: true)
-    }
-
-    async func Checkout(client McpClient, output string) string {
-        let checkout = Path.Combine(output, "checkout")
-        let repository = JsonObject(){["repository"] = checkout}
-        Directory.CreateDirectory(Path.Combine(checkout, "Goo"))
-        File.WriteAllText(Path.Combine(checkout, "Goo/Goo.gsproj"), "")
-        Directory.CreateDirectory(Path.Combine(checkout, "docs/api"))
-        let fresh = Path.Combine(checkout, "docs/api/new-api.md")
-        File.WriteAllText(fresh, "# Newly added API\n\nHeaderOnlyCheck\n\n## Sample\n\nAgentFreshDocument\n")
-        let current = await Read(client, "context", repository)
-        Check(JsonNode.DeepEquals(current["documents"], Strings([]string{"docs/api/new-api.md"})), current)
-        Check(S(current["provenance"]!!, "kind") == "checkout", current)
-        let header = await Read(
-            client,
-            "sectionSearch",
-            JsonObject(){["repository"] = checkout, ["query"] = "HeaderOnlyCheck"}
-        )
-        Check(S(header["results"]!![0]!!, "section") == "# Newly added API", header)
-        let imageGuide = Path.Combine(checkout, "docs/images.md")
-        File.WriteAllText(imageGuide, "# Images\n\nImageHeaderCheck\n")
-        let imageContext = await Read(client, "context", repository)
-        Check(imageContext["documents"]!!.AsArray().Any(x -> x!!.GetValue[string]() == "docs/images.md"), imageContext)
-        Check(
-            S(
-                await Read(client, "sectionRead", JsonObject(){["repository"] = checkout, ["path"] = "docs/images.md"}),
-                "text"
-            ).Contains("ImageHeaderCheck"),
-            imageContext
-        )
-        File.Delete(imageGuide)
-        let found = await Read(client, "freshSearch", repository)
-        Check(S(found["results"]!![0]!!, "path") == "docs/api/new-api.md", found)
-        Check(
-            S(await Read(client, "freshRead", repository), "text").Contains("AgentFreshDocument"),
-            "Fresh read failed"
-        )
-        File.Delete(fresh)
-        let deleted = await Read(client, "deletedSearch", repository)
-        Check(deleted["results"]!!.AsArray().All(x -> S(x, "path") != "docs/api/new-api.md"), deleted)
-        File.WriteAllText(fresh, "# Straße\n\nﬃ Σς\n\n")
-        let unicode = await Read(client, "unicodeSearch", repository)
-        Check(I(unicode, "total") == 1, unicode)
-        let lines = await Read(client, "freshRead", repository)
-        Check(I(lines, "totalLines") == 4, lines)
-        File.WriteAllText(
-            fresh,
-            "# Sample\n\n## `Provider`\n\nProvider for values. TypeOnlyNeedle\n\n### `Value`\n\nField summary.\n\n## Clip\n\n" +
-                String('a', 500) +
-                " DelayedSnippetTerm."
-        )
-        let typeOnly = await Read(
-            client,
-            "sectionSearch",
-            JsonObject(){["repository"] = checkout, ["query"] = "TypeOnlyNeedle"}
-        )
-        Check(
-            S(typeOnly["results"]!![0]!!, "section") == "## `Provider`" && typeOnly["results"]!!.AsArray().All(
-                x -> S(x, "path") != "docs/api/new-api.md" || S(x, "section") != "### `Value`"
-            ),
-            typeOnly
-        )
-        let clipped = await Read(
-            client,
-            "sectionSearch",
-            JsonObject(){["repository"] = checkout, ["query"] = "DelayedSnippetTerm"}
-        )
-        let excerpt = S(clipped["results"]!![0]!!, "excerpt")
-        Check(excerpt.Contains("DelayedSnippetTerm") && excerpt.Length <= 600, clipped)
-        File.Delete(fresh)
-        File.WriteAllText(
-            fresh,
-            "# Sample\n\n## Type\n\n### Row\n\nArrange a row.\n\n### Throw\n\nThrow an exception.\n\n### Long\n\n" +
-                String('x', 5000)
-        )
-        Directory.CreateDirectory(Path.Combine(checkout, "obj"))
-        File.WriteAllText(
-            Path.Combine(checkout, "obj/project.assets.json"),
-            "{\"libraries\":{},\"packageFolders\":{},\"targets\":{}}"
-        )
-        let row = await Read(
-            client,
-            "sectionSearch",
-            JsonObject(){["repository"] = checkout, ["project"] = checkout, ["query"] = "row"}
-        )
-        Check(
-            S(row["results"]!![0]!!, "section") == "### Row" && row["results"]!!.AsArray().All(
-                x -> S(x, "section") != "### Throw" && S(x, "section") != "## Type"
-            ),
-            row
-        )
-        let rowId = S(row["results"]!![0]!!, "section_id")
-        let bounded = await Read(
-            client,
-            "sectionRead",
-            JsonObject(){["repository"] = checkout, ["path"] = "docs/api/new-api.md", ["line"] = 13, ["max_bytes"] = 64}
-        )
-        Check(
-            !B(bounded, "complete") && I(bounded, "bytes") <= 64 && I(bounded["continuation"]!!, "offset") > 0,
-            bounded
-        )
-        let continued = await Read(
-            client,
-            "sectionRead",
-            JsonObject(){
-                ["repository"] = checkout,
-                ["path"] = "docs/api/new-api.md",
-                ["section_id"] = S(bounded, "section_id"),
-                ["offset"] = I(bounded["continuation"]!!, "offset")
-            }
-        )
-        Check(S(continued, "text").StartsWith("x"), continued)
-        let lineRange = await Read(
-            client,
-            "sectionRead",
-            JsonObject(){
-                ["repository"] = checkout,
-                ["path"] = "docs/api/new-api.md",
-                ["line"] = 1,
-                ["count"] = 13,
-                ["max_bytes"] = 64
-            }
-        )
-        Check(!B(lineRange, "complete") && I(lineRange, "endLine") == 13, lineRange)
-        let rangeEnd = await Read(
-            client,
-            "sectionRead",
-            Merge(
-                JsonObject(){["repository"] = checkout, ["path"] = "docs/api/new-api.md"},
-                lineRange["continuation"]!!.AsObject()
-            )
-        )
-        Check(
-            B(rangeEnd, "complete") && S(lineRange, "text") + S(rangeEnd, "text") == string.Join(
-                "\n",
-                Lines(File.ReadAllText(fresh)).Take(13)
-            ),
-            rangeEnd
-        )
-        File.WriteAllText(fresh, "# Changed\n\nNo row definition.\n")
-        await Call(
-            client,
-            "sectionRead",
-            JsonObject(){["repository"] = checkout, ["path"] = "docs/api/new-api.md", ["section_id"] = rowId},
-            true
-        )
-        File.Delete(fresh)
-        File.WriteAllText(
-            fresh,
-            "# Sample\n\n## `TransferSession`\n\nA retained transfer session.\n\n### `BeginTransfer()`\n\nBegin a transfer. Call EndTransfer to end the transfer session. EndTransfer closes the transfer session.\n\n### `EndTransfer()`\n\nEnd the transfer.\n"
-        )
-        let ending = await Read(
-            client,
-            "sectionSearch",
-            JsonObject(){["repository"] = checkout, ["project"] = checkout, ["query"] = "end transfer session"}
-        )
-        Check(S(ending["results"]!![0]!!, "section") == "### `EndTransfer()`", ending)
-        let guide = Path.Combine(checkout, "docs/api/transfer-guide.md")
-        File.WriteAllText(
-            guide,
-            "# Transfer guide\n\n## Manage retained sessions\n\nBegin transfer sessions to start retained work. End transfer sessions to close retained work. An end transfer session call completes the retained transfer session.\n"
-        )
-        for query in[]string{"end transfer session", "begin transfer session"} {
-            let matching = await Read(
-                client,
-                "sectionSearch",
-                JsonObject(){["repository"] = checkout, ["project"] = checkout, ["query"] = query}
-            )
-            Check(
-                S(matching["results"]!![0]!!, "section") == (
-                    if query.StartsWith("end") {
-                        "### `EndTransfer()`"
-                    } else {
-                        "### `BeginTransfer()`"
-                    }
-                ),
-                matching
-            )
-        }
-        File.WriteAllText(
-            fresh,
-            "# Sample\n\n## `DrawingSession`\n\nA retained drawing buffer.\n\n### `Begin()`\n\nBegin drawing. Call End to end the drawing buffer. End closes the drawing buffer.\n\n### `End()`\n\nEnd drawing.\n"
-        )
-        let scoped = await Read(
-            client,
-            "sectionSearch",
-            JsonObject(){["repository"] = checkout, ["project"] = checkout, ["query"] = "end drawing buffer"}
-        )
-        Check(S(scoped["results"]!![0]!!, "section") == "### `End()`", scoped)
-        File.Delete(guide)
-        File.Delete(fresh)
-        let packageRoot = Path.Combine(output, "packages")
-        let packagePath = Path.Combine(packageRoot, "goo.widgets/1.0.0/lib/net10.0/Goo.Widgets.xml")
-        Directory.CreateDirectory(Path.GetDirectoryName(packagePath)!!)
-        File.WriteAllText(
-            packagePath,
-            "<doc><members><member name=\"M:Goo.DevTools.Cli.CliApplication.RunAsync(System.String[])\"><summary>Run the declaration check.</summary><param name=\"args\">Arguments to parse.</param><returns>The exit code.</returns><exception cref=\"T:System.ArgumentException\">Invalid arguments.</exception><seealso cref=\"T:System.String\" /></member></members></doc>"
-        )
-        File.Copy(Assembly.GetEntryAssembly()!!.Location, Path.ChangeExtension(packagePath, ".dll"))
-        let assets = JsonObject(){
-            ["libraries"] = JsonObject(){["Goo.Widgets/1.0.0"] = JsonObject(){["path"] = "goo.widgets/1.0.0"}},
-            ["packageFolders"] = JsonObject(){[packageRoot + Path.DirectorySeparatorChar] = JsonObject()},
-            ["targets"] = JsonObject(){
-                ["net10.0"] = JsonObject(){
-                    ["Goo.Widgets/1.0.0"] = JsonObject(){
-                        ["compile"] = JsonObject(){["lib/net10.0/Goo.Widgets.dll"] = JsonObject()}
-                    }
-                }
-            }
-        }
-        File.WriteAllText(Path.Combine(checkout, "obj/project.assets.json"), assets.ToJsonString())
-        let packageSearch = await Read(
-            client,
-            "sectionSearch",
-            JsonObject(){["repository"] = checkout, ["project"] = checkout, ["query"] = "CliApplication.RunAsync"}
-        )
-        let packageHit = packageSearch["results"]!![0]!!
-        Check(
-            S(packageHit, "path").StartsWith("packages/Goo.Widgets/1.0.0/") &&
-                S(packageSearch["packages"]!!, "Goo.Animations") == "unavailable",
-            packageSearch
-        )
-        let packageRead = await Read(
-            client,
-            "sectionRead",
-            JsonObject(){
-                ["repository"] = checkout,
-                ["project"] = checkout,
-                ["path"] = S(packageHit, "path"),
-                ["section_id"] = S(packageHit, "section_id")
-            }
-        )
-        Check(
-            B(packageRead, "complete") && S(packageRead, "text").Contains("shared RunAsync(args []string)") && S(
-                packageRead,
-                "text"
-            ).Contains("Task[int32]") && S(packageRead, "text").Contains("Arguments to parse.") && S(
-                packageRead,
-                "text"
-            ).Contains("exception T:System.ArgumentException") && S(packageRead, "text").Contains(
-                "seealso T:System.String"
-            ) &&
-                S(packageRead, "sha256") == Hash(File.ReadAllBytes(packagePath)),
-            packageRead
-        )
+    async func Checkout() string {
+        let (co, rel) = (OutP("checkout"), "docs/api/new-api.md")
+        let (repo, fresh, img) = (J("repository", co), Join(co, rel), Join(co, "docs/images.md"))
+        let srch = (q string, p bool) -> Read(Ssr, p ? J3("repository", co, "query", q, "project", co)
+            : J2("repository", co, "query", q))
+        let rd = (p string, ex JsonObject? = nil) -> Read(Srd, Merge(J2("repository", co, "path", p), ex ?? JO()))
+        let rr = (n string) -> Read(n, repo)
+        let okSec = async (q string, p bool, exp string) -> Ok(Sec(await srch(q, p)) == exp, q)
+        for d in Split("Goo docs/api obj") { Directory.CreateDirectory(Join(co, d)) }
+        Wf(Join(co, "Goo/Goo.gsproj"), "")
+        Wf(fresh, "# Newly added API\n\nHeaderOnlyCheck\n\n## Sample\n\nAgentFreshDocument\n")
+        let cur = await rr("context")
+        Ok(JsonNode.DeepEquals(cur["documents"], Strings([]string{rel})) &&
+            S(cur["provenance"]!!, "kind") == "checkout", cur)
+        await okSec("HeaderOnlyCheck", false, "# Newly added API")
+        Wf(img, "# Images\n\nImageHeaderCheck\n")
+        Ok(StrArr((await rr("context"))["documents"]!!).Contains("docs/images.md") &&
+            Txt(await rd("docs/images.md")).Contains("ImageHeaderCheck"), "img")
+        Del(img)
+        Ok(Pth(Hit0(await rr("freshSearch"))) == rel &&
+            Txt(await rr("freshRead")).Contains("AgentFreshDocument"), "fresh")
+        Del(fresh)
+        Ok(Res(await rr("deletedSearch")).All(x -> Pth(x) != rel), "deleted")
+        Wf(fresh, "# Straße\n\nﬃ Σς\n\n")
+        Ok(I(await rr("unicodeSearch"), "total") == 1 && I(await rr("freshRead"), "totalLines") == 4, "uni")
+        Wf(fresh, "# Sample\n\n## `Provider`\n\nProvider for values. TypeOnlyNeedle\n\n" +
+            "### `Value`\n\nField summary.\n\n## Clip\n\n${String('a', 500)} DelayedSnippetTerm.")
+        let to = await srch("TypeOnlyNeedle", false)
+        Ok(Sec(to) == "## `Provider`" &&
+            Res(to).All(x -> Pth(x) != rel || S(x, "section") != "### `Value`"), to)
+        let ex = S(Hit0(await srch("DelayedSnippetTerm", false)), "excerpt")
+        Ok(ex.Contains("DelayedSnippetTerm") && ex.Length <= 600, ex)
+        Wf(fresh, "# Sample\n\n## Type\n\n### Row\n\nArrange a row.\n\n" +
+            "### Throw\n\nThrow an exception.\n\n### Long\n\n" + String('x', 5000))
+        Wf(Join(co, "obj/project.assets.json"), "{\"libraries\":{},\"packageFolders\":{},\"targets\":{}}")
+        let row = await srch("row", true)
+        Ok(Sec(row) == "### Row" &&
+            Res(row).All(x -> S(x, "section") is not ("### Throw" or "## Type")), row)
+        let bnd = await rd(rel, J2("line", 13, "max_bytes", 64))
+        let off = I(bnd["continuation"]!!, "offset")
+        Ok(!B(bnd, "complete") && I(bnd, "bytes") <= 64 && off > 0, bnd)
+        let cont = await rd(rel, J2("section_id", Sid(bnd), "offset", off))
+        Ok(Txt(cont).StartsWith("x"), cont)
+        let lr = await rd(rel, J3("line", 1, "count", 13, "max_bytes", 64))
+        let lrEnd = await rd(rel, Obj(lr, "continuation"))
+        Ok(!B(lr, "complete") && I(lr, "endLine") == 13 && B(lrEnd, "complete") &&
+            Txt(lr) + Txt(lrEnd) == Jn("\n", Lines(File.ReadAllText(fresh)).Take(13)), lrEnd)
+        Wf(fresh, "# Changed\n\nNo row definition.\n")
+        await Go(Srd, J3("repository", co, "path", rel, "section_id", Sid(Hit0(row))), true)
+        let sesDoc = (cls string, obj string, beg string, end string, noun string) ->
+            "# Sample\n\n## `$cls`\n\nA retained $obj.\n\n### `$beg()`\n\nBegin $noun. " +
+            "Call $end to end the $obj. $end closes the $obj.\n\n### `$end()`\n\nEnd $noun.\n"
+        Wf(fresh, sesDoc("TransferSession", "transfer session", "BeginTransfer", "EndTransfer", "a transfer"))
+        await okSec("end transfer session", true, "### `EndTransfer()`")
+        let guide = Join(co, "docs/api/transfer-guide.md")
+        Wf(guide, "# Transfer guide\n\n## Manage retained sessions\n\n" +
+            "Begin transfer sessions to start retained work. End transfer sessions to close retained work. " +
+            "An end transfer session call completes the retained transfer session.\n")
+        await okSec("end transfer session", true, "### `EndTransfer()`")
+        await okSec("begin transfer session", true, "### `BeginTransfer()`")
+        Wf(fresh, sesDoc("DrawingSession", "drawing buffer", "Begin", "End", "drawing"))
+        await okSec("end drawing buffer", true, "### `End()`")
+        Del(guide)
+        Del(fresh)
+        const gw = "Goo.Widgets/1.0.0"
+        let (pkgRoot, pkgPath) = (OutP("packages"),
+            OutP("packages/goo.widgets/1.0.0/lib/net10.0/Goo.Widgets.xml"))
+        MkP(pkgPath)
+        Wf(pkgPath, "<doc><members><member name=\"M:Goo.DevTools.Cli.CliApplication." +
+            "RunAsync(System.String[])\"><summary>Run the declaration check.</summary>" +
+            "<param name=\"args\">Arguments to parse.</param><returns>The exit code.</returns>" +
+            "<exception cref=\"T:System.ArgumentException\">Invalid arguments.</exception>" +
+            "<seealso cref=\"T:System.String\" /></member></members></doc>")
+        Cp(EntryDll(), ChExt(pkgPath, ".dll"))
+        Wf(Join(co, "obj/project.assets.json"), Js(J3(
+            "libraries", J(gw, J("path", "goo.widgets/1.0.0")),
+            "packageFolders", J(pkgRoot + Path.DirectorySeparatorChar, JO()),
+            "targets", J("net10.0", J(gw, J("compile", J("lib/net10.0/Goo.Widgets.dll", JO())))))))
+        let ps = await srch("CliApplication.RunAsync", true)
+        let hit = Hit0(ps)
+        Ok(Pth(hit).StartsWith("packages/$gw/") && S(ps["packages"]!!, "Goo.Animations") == Unavail, ps)
+        let pr = await rd(Pth(hit), J2("project", co, "section_id", Sid(hit)))
+        Ok(B(pr, "complete") && S(pr, "sha256") == Hash(RdB(pkgPath)) && HasAll(Txt(pr),
+            "shared RunAsync(args []string)|Task[int32]|Arguments to parse.|" +
+            "exception T:System.ArgumentException|seealso T:System.String"), pr)
         if !OperatingSystem.IsWindows() {
-            let outside = Path.Combine(output, "outside.md")
-            File.WriteAllText(outside, "Outside selected root")
-            File.CreateSymbolicLink(fresh, outside)
-            await Call(client, "freshRead", repository, true)
-            File.Delete(fresh)
+            let ext = OutP("outside.md")
+            Wf(ext, "Outside selected root")
+            File.CreateSymbolicLink(fresh, ext)
+            await Go("freshRead", repo, true)
+            Del(fresh)
         }
-        return checkout
+        return co
     }
 
-    async func Starter(client McpClient, root string, output string, app string, checkout string) {
-        let starter = await Read(client, "starter")
-        let wasmCs = await Read(
-            client,
-            "starterQuery",
-            JsonObject(){["name"] = "WasmSample", ["target"] = "wasm", ["language"] = "csharp"}
-        )
-        Check(
-            S(wasmCs, "build") == "dotnet publish WasmSample.csproj -c Release --nologo -warnaserror" &&
-                S(wasmCs["files"]!!, "WasmSample.csproj").Contains("Goo.Wasm") &&
-                S(wasmCs["files"]!!, "wwwroot/index.html").Contains("WasmSample") &&
-                S(wasmCs["files"]!!, "wwwroot/main.js").Contains("startGooApp"),
-            wasmCs
-        )
-        let wasmGs = await Read(
-            client,
-            "starterQuery",
-            JsonObject(){["name"] = "WasmGsharpSample", ["target"] = "wasm", ["language"] = "gsharp"}
-        )
-        Check(
-            S(wasmGs["files"]!!, "WasmGsharpSample.gsproj").Contains(";Microsoft.NET.Sdk.WebAssembly") &&
-                S(wasmGs["files"]!!, "WasmGsharpSample.gsproj").Contains("Goo.Wasm") &&
-                wasmGs["files"]!!["global.json"] != nil,
-            wasmGs
-        )
-        Check(S(starter, "run") == "goo dev", starter)
-        Check(S(starter, "build") == "dotnet build StarterSample.gsproj -c Release --nologo -warnaserror", starter)
-        Check(S(starter, "lint") == "unavailable", starter)
-        let provenance = starter["provenance"]!!
-        Check(
-            provenance["sourceFiles"]!!
-                .AsObject()
-                .Select(x -> x.Key)
-                .Order()
-                .SequenceEqual(
-                []string{
-                    "templates/Goo.Templates/content/.gitignore",
-                    "templates/Goo.Templates/content/GooStarter.gsproj",
-                    "templates/Goo.Templates/content/Program.gs",
-                    "templates/Goo.Templates/content/global.json.in"
-                }
-            ),
-            starter
-        )
-        Check(
-            provenance["generatedFiles"]!!
-                .AsObject()
-                .Select(x -> x.Key)
-                .Order()
-                .SequenceEqual([]string{".gitignore", "Program.gs", "StarterSample.gsproj", "global.json"}),
-            starter
-        )
-        File.Copy(Path.Combine(root, "../../global.json"), Path.Combine(checkout, "global.json"))
-        for source in provenance["sourceFiles"]!!.AsObject() {
-            let path = Path.Combine(checkout, source.Key)
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!!)
-            File.Copy(Path.Combine(root, "../../", source.Key), path)
+    async func Starter(app string, co string) {
+        let s = await Read("starter")
+        let wasmQ = (n string, l string) -> Read("starterQuery", J3("name", n, "target", "wasm", "language", l))
+        let wCs = await wasmQ("WasmSample", "csharp")
+        Ok(S(wCs, "build") == "dotnet publish WasmSample.csproj$BldFlags" &&
+            Fl(wCs, "WasmSample.csproj").Contains("Goo.Wasm") &&
+            Fl(wCs, "wwwroot/index.html").Contains("WasmSample") &&
+            Fl(wCs, "wwwroot/main.js").Contains("startGooApp"), wCs)
+        let wGs = await wasmQ("WasmGsharpSample", "gsharp")
+        let wProj = Fl(wGs, "WasmGsharpSample.gsproj")
+        Ok(wProj.Contains(";Microsoft.NET.Sdk.WebAssembly") && wProj.Contains("Goo.Wasm") &&
+            wGs["files"]!!["global.json"] != nil, wGs)
+        let prov = s["provenance"]!!
+        Ok(S(s, "run") == "goo dev" && S(s, "lint") == Unavail &&
+            S(s, "build") == "dotnet build $SS.gsproj$BldFlags" &&
+            Keys(prov, "sourceFiles").SequenceEqual(
+                Split(".gitignore GooStarter.gsproj Program.gs global.json.in").Select(x -> TmplRoot + x)) &&
+            Keys(prov, "generatedFiles").SequenceEqual(
+                Split(".gitignore Program.gs $SS.gsproj global.json")), s)
+        Cp(Join(Root, "../../global.json"), Join(co, "global.json"))
+        for src in Obj(prov, "sourceFiles") {
+            let p = Join(co, src.Key)
+            MkP(p)
+            Cp(Join(Root, "../../" + src.Key), p)
         }
-        let untrusted = await Read(client, "starter", JsonObject(){["repository"] = checkout})
-        Check(S(untrusted, "lint") == "unavailable" && S(untrusted, "build") == S(starter, "build"), untrusted)
+        let chkUn = (t JsonObject) -> Ok(S(t, "lint") == Unavail && S(t, "build") == S(s, "build"), t)
+        chkUn(await Read("starter", J("repository", co)))
         {
-            await using let configured = await Client(root, Path.Combine(output, "unused-runtime"), checkout)
-            for explicitSource in[]bool{false, true} {
-                let args = JsonObject()
-                if explicitSource {
-                    args["repository"] = checkout
-                }
-                let trusted = await Read(configured, "starter", args)
-                Check(S(trusted, "lint") == "unavailable", trusted)
-                Check(S(trusted, "build") == S(starter, "build"), trusted)
-            }
+            await using let cfg = await Client(Root, OutP("unused-runtime"), co)
+            for exp in []bool{false, true} { chkUn(await Rd(cfg, "starter", exp ? J("repository", co) : JO())) }
         }
-        let starterProject = S(starter["files"]!!, "StarterSample.gsproj")
-        Check(
-            starterProject.Contains("<OutputType>WinExe</OutputType>") && starterProject.Contains(
-                "<TargetFramework>net10.0</TargetFramework>"
-            ),
-            starter
-        )
-        for file in starter["files"]!!.AsObject() {
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(app, file.Key))!!)
-            File.WriteAllText(Path.Combine(app, file.Key), file.Value.GetValue[string]())
+        for (tfm, dir, log, o) in [](string, string, string, JsonObject){
+            ("net10.0", app, "build.log", s),
+            ("net11.0", OutP("app-net11"), "build-net11.log",
+                await Read("starter", J("framework", "net11.0")))
+        } {
+            let sp = Fl(o, "$SS.gsproj")
+            Ok(sp.Contains("<OutputType>WinExe</OutputType>") &&
+                sp.Contains("<TargetFramework>$tfm</TargetFramework>"), o)
+            BuildStarter(dir, log, "$SS.gsproj", false, o)
         }
-        let build = Execute(
-            []string{
-                "dotnet",
-                "build",
-                Path.Combine(app, "StarterSample.gsproj"),
-                "-c",
-                "Release",
-                "--nologo",
-                "-warnaserror",
-                "-m:4"
-            },
-            180
-        )
-        File.WriteAllText(Path.Combine(output, "build.log"), build.Output + build.Error)
-        Check(build.Code == 0, build.Output + build.Error)
-        let starter11 = await Read(client, "starter", JsonObject(){["framework"] = "net11.0"})
-        let starter11Project = S(starter11["files"]!!, "StarterSample.gsproj")
-        Check(
-            starter11Project.Contains("<OutputType>WinExe</OutputType>") && starter11Project.Contains(
-                "<TargetFramework>net11.0</TargetFramework>"
-            ),
-            starter11
-        )
-        let app11 = Path.Combine(output, "app-net11")
-        for file in starter11["files"]!!.AsObject() {
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(app11, file.Key))!!)
-            File.WriteAllText(Path.Combine(app11, file.Key), file.Value.GetValue[string]())
-        }
-        let build11 = Execute(
-            []string{
-                "dotnet",
-                "build",
-                Path.Combine(app11, "StarterSample.gsproj"),
-                "-c",
-                "Release",
-                "--nologo",
-                "-warnaserror",
-                "-m:4"
-            },
-            180
-        )
-        File.WriteAllText(Path.Combine(output, "build-net11.log"), build11.Output + build11.Error)
-        Check(build11.Code == 0, build11.Output + build11.Error)
-        let defaultStarter = await Read(client, "starterLanguage")
-        Check(S(defaultStarter, "language") == "csharp", defaultStarter)
-        Check(
-            S(defaultStarter, "build") == "dotnet build StarterSample.csproj -c Release --nologo -warnaserror",
-            defaultStarter
-        )
-        Check(S(defaultStarter, "run") == "goo dev", defaultStarter)
-        BuildStarterLanguage(output, "csharp", "StarterSample.csproj", false, defaultStarter)
-        for lang in[]string{"fsharp", "vb", "powershell"} {
-            let langStarter = await Read(client, "starterLanguage", JsonObject(){["language"] = lang})
-            Check(S(langStarter, "language") == lang, langStarter)
-            let projectFile = switch lang {
-                case "fsharp": "StarterSample.fsproj"
-                case "vb": "StarterSample.vbproj"
-                default: "StarterSample.csproj"
-            }
-            BuildStarterLanguage(output, lang, projectFile, lang == "powershell", langStarter)
+        for (lang, ext, def) in [](string, string, bool){
+            ("csharp", ".csproj", true), ("fsharp", ".fsproj", false),
+            ("vb", ".vbproj", false), ("powershell", ".csproj", false)
+        } {
+            let proj = "$SS$ext"
+            let ls = await Read("starterLanguage", def ? nil : J("language", lang))
+            Ok(S(ls, "language") == lang && (!def || (S(ls, "run") == "goo dev" &&
+                S(ls, "build") == "dotnet build $proj$BldFlags")), ls)
+            BuildStarter(OutP("app-$lang"), "build-$lang.log", proj, lang == "powershell", ls)
         }
     }
 
-    func BuildStarterLanguage(output string, lang string, projectFile string, needsRid bool, starter JsonObject) {
-        let dir = Path.Combine(output, "app-" + lang)
-        for file in starter["files"]!!.AsObject() {
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(dir, file.Key))!!)
-            File.WriteAllText(Path.Combine(dir, file.Key), file.Value.GetValue[string]())
+    func BuildStarter(dir string, log string, proj string, rid bool, s JsonObject) {
+        for f in Obj(s, "files") {
+            let p = Join(dir, f.Key)
+            MkP(p)
+            Wf(p, Str(f.Value))
         }
         let args = List[string](){
-            "dotnet",
-            "build",
-            Path.Combine(dir, projectFile),
-            "-c",
-            "Release",
-            "--nologo",
-            "-warnaserror",
-            "-m:4"
+            "dotnet", "build", Join(dir, proj), "-c", "Release", "--nologo", "-warnaserror", "-m:4"
         }
-        if needsRid {
-            let arm64 = RuntimeInformation.OSArchitecture == Architecture.Arm64
-            let rid = if OperatingSystem.IsWindows() {
-                if arm64 {
-                    "win-arm64"
-                } else {
-                    "win-x64"
-                }
-            } else if OperatingSystem.IsMacOS() {
-                "osx-arm64"
-            } else if arm64 {
-                "linux-arm64"
-            } else {
-                "linux-x64"
-            }
-            args.Add("-r")
-            args.Add(rid)
-        }
-        let build = Execute(args.ToArray(), 180)
-        File.WriteAllText(Path.Combine(output, "build-" + lang + ".log"), build.Output + build.Error)
-        Check(build.Code == 0, lang + ": " + build.Output + build.Error)
+        if rid { args.AddRange([]string{"-r", CurrentRid()}) }
+        let b = Execute(args, 180)
+        Wr(log, b.Output + b.Error)
+        Ok(b.Code == 0, "$log: ${b.Output}${b.Error}")
     }
 
-    async func Live(client McpClient, output string, app string, runtime string, enabled bool) {
-        let label = if enabled {
-            "input-enabled"
-        } else {
-            "inspection-only"
-        }
-        let start = ProcessStartInfo("dotnet"){
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false
-        }
-        start.ArgumentList.Add(Path.Combine(app, "bin/Release/net10.0/StarterSample.dll"))
-        start.Environment["GOO_DEVTOOLS"] = "1"
-        start.Environment["GOO_DEVTOOLS_INPUT"] = if enabled {
-            "1"
-        } else {
-            "0"
-        }
-        start.Environment["GOO_DEVTOOLS_DIR"] = runtime
-        using let process = Process.Start(start)!!
-        let stdout = process.StandardOutput.ReadToEndAsync()
-        let stderr = process.StandardError.ReadToEndAsync()
-        let target = JsonObject(){["pid"] = process.Id, ["project"] = app}
-        try {
-            let clock = Stopwatch.StartNew()
-            var targets = JsonArray()
-            while clock.Elapsed.TotalSeconds < 30 {
-                Check(!process.HasExited, "Starter exited before discovery")
-                let discovered = await Read(client, "targets", target)
-                targets = discovered["targets"]!!.AsArray()
-                if targets.Count != 0 {
-                    break
-                }
-                await Task.Delay(250)
-            }
-            Check(targets.Count == 1 && S(targets[0]!!, "window") != "", targets)
-            target["window"] = S(targets[0]!!, "window")
-            let before = await ReadySnapshot(client, process, target)
-            let again = await Snapshot(client, target)
-            let nodes = before["added"]!!.AsArray()
-            Check(
-                nodes.Count > 0 &&
-                    nodes
-                    .Select(x -> I(x, "id"))
-                    .Order()
-                    .SequenceEqual(again["added"]!!.AsArray().Select(x -> I(x, "id")).Order()),
-                "Node IDs changed"
-            )
-            Check(nodes.Any(x -> S(x, "content") == "Count: 0"), before)
-            let button = I(nodes.First(x -> S(x, "kind") == "Button"), "id")
-            await Observe(client, target, button, output, label)
-            File.WriteAllText(Path.Combine(output, label + "-before.json"), before.ToJsonString())
-            let selected = Merge(target, JsonObject(){["node_id"] = button})
-            if enabled {
-                await EnabledInput(client, target, selected, output)
-            } else {
-                let error = await Call(client, "click", selected, true)
-                Check(
-                    JsonSerializer.Serialize(error).Contains("does not permit input"),
-                    JsonSerializer.Serialize(error)
-                )
-                let unchanged = await Snapshot(client, target)
-                Check(unchanged["added"]!!.AsArray().Any(x -> S(x, "content") == "Count: 0"), unchanged)
-            }
-        } finally {
-            if !process.HasExited {
-                process.Kill(entireProcessTree: true)
-            }
-            await process.WaitForExitAsync()
-            File.WriteAllText(Path.Combine(output, label + ".log"), await stdout + await stderr)
-        }
-        let dead = await Read(client, "targets", target)
-        Check(dead["targets"]!!.AsArray().Count == 0, dead)
-        Console.WriteLine(label + " passed")
-    }
-
-    async func EnabledInput(client McpClient, target JsonObject, selected JsonObject, output string) {
-        await Diagnostics(client, target, selected)
-        await Call(client, "invalidPid", selected, true)
-        let stale = await Call(client, "staleInput", target, true)
-        Check(JsonSerializer.Serialize(stale).Contains("stale-target"), JsonSerializer.Serialize(stale))
-        await Call(client, "unknownInput", target, true)
-        await Call(client, "invalidKey", target, true)
-        let beforePng = await Capture(client, target)
-        File.WriteAllBytes(Path.Combine(output, "before.png"), beforePng)
-        for event_ in[]string{"click", "pointer.down", "pointer.up", "key.down", "key.up"} {
-            let applied = await Read(
-                client,
-                event_,
-                if event_.StartsWith("key.") {
-                    target
-                } else {
-                    selected
-                }
-            )
-            Check(B(applied, "ok") && B(applied["payload"]!!, "applied"), applied)
-            if event_ == "pointer.down" {
-                await Call(client, "invalidKey", target, true)
-            }
-        }
-        var after = await Snapshot(client, target)
-        Check(after["added"]!!.AsArray().Any(x -> S(x, "content") == "Count: 3"), after)
-        Check(
-            after["added"]!!.AsArray().Any(x -> I(x, "id") == I(selected, "node_id") && S(x, "kind") == "Button"),
-            "Button ID changed"
-        )
-        await Call(client, "pointer.cancel", target)
-        await Call(client, "reset", target)
-        after = await Snapshot(client, target)
-        Check(!after["added"]!!.AsArray().Any(x -> B(x, "focused") || B(x, "pressed")), "Input reset failed")
-        File.WriteAllText(Path.Combine(output, "after.json"), after.ToJsonString())
-        let afterPng = await Capture(client, target)
-        Check(!afterPng.SequenceEqual(beforePng), "Capture did not change after input")
-        File.WriteAllBytes(Path.Combine(output, "after.png"), afterPng)
-    }
-
-    async func ReadySnapshot(client McpClient, process Process, target JsonObject) JsonObject {
-        let clock = Stopwatch.StartNew()
-        var last string = ""
-        while clock.Elapsed.TotalSeconds < 20 {
-            Check(!process.HasExited, "Starter exited before first snapshot")
-            let request = Fixture("snapshot")
-            let args = request["arguments"]!!.AsObject()
-            for item in target {
-                if !args.ContainsKey(item.Key) {
-                    args[item.Key] = item.Value?.DeepClone()
-                }
-            }
-            let result = await client.CallToolAsync(JsonSerializer.Deserialize[CallToolRequestParams](request))
-            if result.IsError != true {
-                let parsed = Data(result)
-                Check(B(parsed, "ok") && B(parsed["payload"]!!, "full"), parsed)
-                return parsed["payload"]!!.AsObject()
-            }
-            last = JsonSerializer.Serialize(result)
-            let detail = Data(result)
-            if S(detail, "code") != "timeout" {
-                Check(false, "snapshot: " + last)
-            }
+    async func Poll(proc Process, sec double, exitMsg string, step() -> Task[JsonNode?]) JsonNode {
+        let clk = Stopwatch.StartNew()
+        while clk.Elapsed.TotalSeconds < sec {
+            Ok(!proc.HasExited, exitMsg)
+            if let r = await step() { return r }
             await Task.Delay(250)
         }
-        Check(false, "snapshot timed out waiting for first frame: " + last)
-        return JsonObject()
+        Ok(false, "$exitMsg (timed out)")
+        return JO()
     }
 
-    async func Snapshot(client McpClient, target JsonObject) JsonObject {
-        let result = await Read(client, "snapshot", target)
-        Check(B(result, "ok") && B(result["payload"]!!, "full"), result)
-        return result["payload"]!!.AsObject()
-    }
-
-    async func Observe(client McpClient, target JsonObject, button int64, output string, label string) {
-        let capabilities = await Read(client, "capabilities", target)
-        Check(capabilities["runtime"]!!["capabilities"] is JsonArray, capabilities)
-        let compact = await Read(client, "compact", target)
-        Check(I(compact, "matchedCount") == 1 && S(compact, "outcome") == "matched", compact)
-        Check(I(compact["nodes"]!![0]!!, "id") == button, compact)
-        let handle = S(compact["nodes"]!![0]!!, "target")
-        Check(handle != "", compact)
-        File.WriteAllText(Path.Combine(output, label + "-compact.json"), compact.ToJsonString())
-        for wait in[]string{"exists", "missing", "timeout"} {
-            let observed = await Read(client, wait, target)
-            Check(
-                S(observed, "outcome") == if wait == "timeout" {
-                    "timeout"
-                } else {
-                    "matched"
-                },
-                observed
-            )
-            if wait == "missing" {
-                Check(I(observed, "matchedCount") == 0, observed)
+    async func Live(app string, rt string, enabled bool) {
+        let lbl = enabled ? "input-enabled" : "inspection-only"
+        let psi = ProcessStartInfo("dotnet"){
+            RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false
+        }
+        psi.ArgumentList.Add(Join(app, "bin/Release/net10.0/$SS.dll"))
+        psi.Environment["GOO_DEVTOOLS"] = "1"
+        psi.Environment["GOO_DEVTOOLS_INPUT"] = enabled ? "1" : "0"
+        psi.Environment["GOO_DEVTOOLS_DIR"] = rt
+        using let proc = Process.Start(psi)!!
+        let (o, e) = (proc.StandardOutput.ReadToEndAsync(), proc.StandardError.ReadToEndAsync())
+        let t = J2("pid", proc.Id, "project", app)
+        try {
+            let ts = (await Poll(proc, 30, "Starter exited before discovery", async () -> {
+                let a = Arr(await Read("targets", t), "targets")
+                return a.Count != 0 ? a : nil
+            })).AsArray()
+            Ok(ts.Count == 1 && S(ts[0]!!, "window") != "", ts)
+            t["window"] = S(ts[0]!!, "window")
+            let (before, again) = (await ReadySnap(proc, t), await Snap(t))
+            let nodes = Added(before)
+            Ok(nodes.Count > 0 && nodes.Select(x -> I(x, "id")).Order()
+                .SequenceEqual(Added(again).Select(x -> I(x, "id")).Order()) &&
+                HasText(before, "Count: 0"), before)
+            let btn = I(nodes.First(x -> S(x, "kind") == "Button"), "id")
+            await Observe(t, btn, lbl)
+            Wr("$lbl-before.json", Js(before))
+            let sel = Merge(t, J("node_id", btn))
+            if enabled { await EnabledInput(t, sel) }
+            else {
+                let err = Ser(await Go("click", sel, true))
+                Ok(err.Contains("does not permit input") && HasText(await Snap(t), "Count: 0"), err)
             }
+        } finally {
+            if !proc.HasExited { proc.Kill(entireProcessTree: true) }
+            await proc.WaitForExitAsync()
+            Wr("$lbl.log", await o + await e)
         }
-        let subtree = await Read(client, "subtree", Merge(target, JsonObject(){["subtree"] = handle}))
-        Check(subtree["nodes"]!!.AsArray().Any(x -> I(x, "id") == button), subtree)
-        for name in[]string{
-            "invalidFields",
-            "unknownSubtree",
-            "timeoutWithoutWait",
-            "sequenceWithoutWait",
-            "oversizedPage"
-        } {
-            await Call(client, name, target, true)
+        Ok(Arr(await Read("targets", t), "targets").Count == 0, "dead target")
+        Console.WriteLine("$lbl passed")
+    }
+
+    async func EnabledInput(t JsonObject, sel JsonObject) {
+        for (n, tgt, rej) in [](string, JsonObject, bool){
+            ("inspectEnter", t, false), ("inspectSelect", sel, false), ("inspectClear", t, false),
+            ("inspectExit", t, false), ("inspectEnter", sel, true), ("inspectMixed", sel, true),
+            ("overrideWidth", sel, false), ("resetWidth", sel, false), ("resetAll", sel, false),
+            ("invalidProperty", sel, true), ("invalidPid", sel, true),
+            ("overrideWithoutSelector", t, true), ("unknownInput", t, true), ("invalidKey", t, true)
+        } { await Go(n, tgt, rej) }
+        let stale = Ser(await Go("staleInput", t, true))
+        Ok(stale.Contains("stale-target"), stale)
+        let beforePng = await Capture(t)
+        Wb("before.png", beforePng)
+        for ev in Split("click pointer.down pointer.up key.down key.up") {
+            let ap = await Read(ev, ev.StartsWith("key.") ? t : sel)
+            Ok(B(ap, "ok") && B(ap["payload"]!!, "applied"), ap)
+            if ev == "pointer.down" { await Go("invalidKey", t, true) }
+        }
+        var after = await Snap(t)
+        Ok(HasText(after, "Count: 3") &&
+            Added(after).Any(x -> I(x, "id") == I(sel, "node_id") && S(x, "kind") == "Button"), after)
+        for n in Split("pointer.cancel reset") { await Go(n, t) }
+        after = await Snap(t)
+        Ok(!Added(after).Any(x -> B(x, "focused") || B(x, "pressed")), "Input reset failed")
+        Wr("after.json", Js(after))
+        let afterPng = await Capture(t)
+        Ok(!afterPng.SequenceEqual(beforePng), "Capture did not change after input")
+        Wb("after.png", afterPng)
+    }
+
+    func FullPayload(p JsonObject) JsonObject {
+        Ok(B(p, "ok") && B(p["payload"]!!, "full"), p)
+        return Obj(p, "payload")
+    }
+
+    async func ReadySnap(proc Process, t JsonObject) JsonObject ->
+        (await Poll(proc, 20, "Starter exited before first snapshot", async () -> {
+            let res = await C.CallToolAsync(BuildParams("snapshot", t))
+            if res.IsError != true { return FullPayload(Data(res)) }
+            Ok(S(Data(res), "code") == "timeout", "snapshot: ${Ser(res)}")
+            return nil
+        })).AsObject()
+
+    async func Snap(t JsonObject) JsonObject -> FullPayload(await Read("snapshot", t))
+
+    async func Observe(t JsonObject, btn int64, lbl string) {
+        Ok((await Read("capabilities", t))["runtime"]!!["capabilities"] is JsonArray, "caps")
+        let cmp = await Read("compact", t)
+        let n0 = cmp["nodes"]!![0]!!
+        let handle = S(n0, "target")
+        Ok(I(cmp, "matchedCount") == 1 && S(cmp, "outcome") == "matched" && I(n0, "id") == btn &&
+            handle != "", cmp)
+        Wr("$lbl-compact.json", Js(cmp))
+        for w in Split("exists missing timeout") {
+            let obs = await Read(w, t)
+            Ok(S(obs, "outcome") == (w == "timeout" ? "timeout" : "matched") &&
+                (w != "missing" || I(obs, "matchedCount") == 0), obs)
+        }
+        let sub = await Read("subtree", Merge(t, J("subtree", handle)))
+        Ok(Arr(sub, "nodes").Any(x -> I(x, "id") == btn), sub)
+        for n in Split("invalidFields unknownSubtree timeoutWithoutWait sequenceWithoutWait oversizedPage") {
+            await Go(n, t, true)
         }
     }
 
-    async func Diagnostics(client McpClient, target JsonObject, selected JsonObject) {
-        await Call(client, "inspectEnter", target)
-        await Call(client, "inspectSelect", selected)
-        for name in[]string{"inspectClear", "inspectExit"} {
-            await Call(client, name, target)
-        }
-        await Call(client, "inspectEnter", selected, true)
-        await Call(client, "inspectMixed", selected, true)
-        for name in[]string{"overrideWidth", "resetWidth", "resetAll"} {
-            await Call(client, name, selected)
-        }
-        await Call(client, "invalidProperty", selected, true)
-        await Call(client, "overrideWithoutSelector", target, true)
-    }
-
-    async func Capture(client McpClient, target JsonObject)[]byte {
-        let result = await Call(client, "capture", target)
-        let image = result.Content.OfType[ImageContentBlock]().Single()
-        let pixels = image.DecodedData.ToArray()
-        Check(
-            image.MimeType == "image/png" && pixels.Take(8).SequenceEqual([]byte{137, 80, 78, 71, 13, 10, 26, 10}),
-            "Capture is not PNG"
-        )
-        return pixels
-    }
-
-    func Merge(target JsonObject, additions JsonObject) JsonObject {
-        let result = target.DeepClone().AsObject()
-        for item in additions {
-            result[item.Key] = item.Value?.DeepClone()
-        }
-        return result
+    async func Capture(t JsonObject)[]byte {
+        let img = (await Go("capture", t)).Content.OfType[ImageContentBlock]().Single()
+        let px = img.DecodedData.ToArray()
+        Ok(img.MimeType == "image/png" && px.Take(8).SequenceEqual(PngMagic), "Capture is not PNG")
+        return px
     }
 }

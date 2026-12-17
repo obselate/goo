@@ -13,8 +13,10 @@ internal static partial class BrowserInterop
         string canvas,
         [JSMarshalAs<JSType.Array<JSType.String>>] string[] shaders,
         [JSMarshalAs<JSType.Function<JSType.Number>>] Action<double> frame,
-        [JSMarshalAs<JSType.Function<JSType.Number, JSType.Number, JSType.Number>>] Action<double, double, double> resize,
-        [JSMarshalAs<JSType.Function<JSType.Number, JSType.Number, JSType.Number>>] Action<int, double, double> spatial,
+        [JSMarshalAs<JSType.Function<JSType.Number, JSType.Number, JSType.Number>>]
+        Action<double, double, double> resize,
+        [JSMarshalAs<JSType.Function<JSType.Number, JSType.Number, JSType.Number>>]
+        Action<int, double, double> spatial,
         [JSMarshalAs<JSType.Function<JSType.Number, JSType.String, JSType.Number>>] Action<int, string, int> text);
 
     [JSImport("schedule", "goo-wasm")]

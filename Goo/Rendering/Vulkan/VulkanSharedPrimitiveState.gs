@@ -7,832 +7,583 @@ import System.Runtime.CompilerServices
 import System.Runtime.InteropServices
 import System.Threading
 
-internal unsafe class VulkanNativeHandleDestroyer {
-  shared {
-    internal func DestroyPipeline(
-      device VkDevice,
-      destroyPipeline unmanaged[Cdecl](VkDevice, VkPipeline, *VkAllocationCallbacks) -> void,
-      objectAccounting VulkanObjectAccounting?,
-      ref pipeline VkPipeline) {
-        if pipeline == VkPipeline.Null { return }
-        destroyPipeline(device, pipeline, nil)
-        if let recorder = FrameRecorder.Current {
-          recorder.Resource(FrameResourceKind.Pipeline,
-            recorder.NativeResource(FrameResourceKind.Pipeline, uint64(device), pipeline.Raw, remove: true),
-            VulkanDiagnosticEventIds.PipelineDestroy, "pipeline.destroy", device: uint64(device))
-        }
-        objectAccounting?.Release()
-        pipeline = VkPipeline.Null
-      }
-
-    internal func DestroyPipelineLayout(
-      device VkDevice,
-      destroyPipelineLayout unmanaged[Cdecl](VkDevice, VkPipelineLayout, *VkAllocationCallbacks) -> void,
-      objectAccounting VulkanObjectAccounting?,
-      ref layout VkPipelineLayout) {
-        if layout == VkPipelineLayout.Null { return }
-        destroyPipelineLayout(device, layout, nil)
-        objectAccounting?.Release()
-        layout = VkPipelineLayout.Null
-      }
-
-    internal func DestroyDescriptorSetLayout(
-      device VkDevice,
-      destroyDescriptorSetLayout unmanaged[Cdecl](VkDevice, VkDescriptorSetLayout, *VkAllocationCallbacks) -> void,
-      objectAccounting VulkanObjectAccounting?,
-      ref layout VkDescriptorSetLayout) {
-        if layout == VkDescriptorSetLayout.Null { return }
-        destroyDescriptorSetLayout(device, layout, nil)
-        objectAccounting?.Release()
-        layout = VkDescriptorSetLayout.Null
-      }
-
-    internal func DestroyShaderModule(
-      device VkDevice,
-      destroyShaderModule unmanaged[Cdecl](VkDevice, VkShaderModule, *VkAllocationCallbacks) -> void,
-      objectAccounting VulkanObjectAccounting?,
-      ref module VkShaderModule) {
-        if module == VkShaderModule.Null { return }
-        destroyShaderModule(device, module, nil)
-        if let recorder = FrameRecorder.Current {
-          recorder.Resource(FrameResourceKind.Shader,
-            recorder.NativeResource(FrameResourceKind.Shader, uint64(device), module.Raw, remove: true),
-            VulkanDiagnosticEventIds.PipelineDestroy, "shader.destroy", device: uint64(device))
-        }
-        objectAccounting?.Release()
-        module = VkShaderModule.Null
-      }
+internal func vkDestroyTraced[H any](
+  dev VkDevice, kind FrameResourceKind, src string, acc VulkanObjectAccounting?,
+  ref h H, zero H, raw uint64, destroy Action[H]) {
+  if EqualityComparer[H].Default.Equals(h, zero) { return }
+  let stale = h
+  h = zero
+  destroy(stale)
+  if let rec = FrameRecorder.Current {
+    let id = rec.NativeResource(kind, uint64(dev), raw, remove: true)
+    rec.Resource(kind, id, VulkanDiagnosticEventIds.PipelineDestroy, src, device: uint64(dev))
   }
+  acc?.Release()
 }
 
 internal enum VulkanShaderId {
-  AnalyticVert;
-  ShaderEffectVert;
-  BatchedUiVert;
-  BatchedUiFrag;
-  BatchedUiFastFrag;
-  BlendFrag;
-  BackdropBlurFrag;
-  PathVert;
-  PathFrag;
-  PathStrokeFrag;
-  TextVert;
-  TextFrag;
-  TextFastFrag;
-  TextPaintFrag;
-  BackdropMipComp;
-}
-
-internal enum VulkanDescriptorLayoutId {
-  Text;
-  Primitive;
-  RecordBuffer;
-  Clip;
-  EffectData;
-  BackdropMipSampled;
-  BackdropMipStorage;
-  Stroke;
+  AnalyticVert; ShaderEffectVert; BatchedUiVert; BatchedUiFrag; BatchedUiFastFrag;
+  BlendFrag; BackdropBlurFrag; PathVert; PathFrag; PathStrokeFrag;
+  TextVert; TextFrag; TextFastFrag; TextPaintFrag; BackdropMipComp;
 }
 
 internal enum VulkanPipelineLayoutId {
-  Primitive;
-  Blend;
-  ShaderEffect;
-  BackdropBlur;
-  BackdropMip;
-  Text;
+  Primitive; Blend; ShaderEffect; BackdropBlur; BackdropMip; Text;
 }
 
 internal enum VulkanBuiltInPipeline {
-  TextFast;
-  BatchedUiFast;
-  Text;
-  BatchedUi;
-  Blend;
-  BlendReplace;
-  BackdropBlur;
-  Path;
-  PathStroke;
-  TextPaint;
+  TextFast; BatchedUiFast; Text; BatchedUi; Blend;
+  BlendReplace; BackdropBlur; Path; PathStroke; TextPaint;
 }
 
 internal data struct VulkanGraphicsPipelineSpec(
-  Vertex VulkanShaderId,
-  Fragment VulkanShaderId,
-  Layout VulkanPipelineLayoutId,
-  TriangleStrip bool,
-  BlendEnabled bool,
-  Warmup bool
-) { }
+  Vertex VulkanShaderId, Fragment VulkanShaderId, Layout VulkanPipelineLayoutId, TriangleStrip bool,
+  BlendEnabled bool = true, Warmup bool = true)
 
 internal struct VulkanPipelineSlot {
   internal var Handle VkPipeline
   internal var Creating bool
 }
 
-internal data struct VulkanRetiredPipelineEntry(
-  Pipeline VkPipeline,
-  RetireSerial uint64
-) { }
+internal data struct VulkanRetiredPipelineEntry(Pipeline VkPipeline, RetireSerial uint64)
 
-internal sealed class VulkanShaderEffectPipelineEntry {
-  internal let Owner VulkanSharedPrimitiveFormatState
-  internal let Digest []uint8
-  internal let Spirv []uint8
-  internal let ReplacesBackdrop bool
-  internal var Pinned bool
+internal sealed class VulkanShaderEffectPipelineEntry(
+  owner VulkanSharedPrimitiveFormatState, digest []uint8, spirv []uint8,
+  replacesBackdrop bool, pinned bool) {
+  internal let Owner VulkanSharedPrimitiveFormatState = owner
+  internal let Digest []uint8 = digest
+  internal let Spirv []uint8 = spirv
+  internal let ReplacesBackdrop bool = replacesBackdrop
+  internal var Pinned bool = pinned
   internal var Pipeline VkPipeline
   internal var LastUseSerial uint64
   internal var AccessTick uint64
   internal var Creating bool
   internal var Evicted bool
+}
 
-  internal init(
-    owner VulkanSharedPrimitiveFormatState,
-    digest []uint8,
-    spirv []uint8,
-    replacesBackdrop bool,
-    pinned bool
-  ) {
-    Owner = owner
-    Digest = digest
-    Spirv = spirv
-    ReplacesBackdrop = replacesBackdrop
-    Pinned = pinned
-  }
+private func profilePipe(rec FrameRecorder, devId uint64, h VkPipeline) {
+  if h == VkPipeline.Null { return }
+  let id = rec.NativeResource(FrameResourceKind.Pipeline, devId, h.Raw)
+  rec.Resource(FrameResourceKind.Pipeline, id, VulkanDiagnosticEventIds.PipelineCreate, "pipeline", device: devId, baseline: true)
 }
 
 internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposable {
-  private const UnpinnedShaderEffectCapacity int32 = 64
-  private const InitialShaderEffectCapacity int32 = 16
-  private const InitialRetiredPipelineCapacity int32 = 8
-  private const BuiltInPipelineCount int32 = 10
+  private const UnpinnedCap int32 = 64
 
   shared {
-    private let PipelineSpecs []VulkanGraphicsPipelineSpec = []VulkanGraphicsPipelineSpec{
-      VulkanGraphicsPipelineSpec(VulkanShaderId.TextVert, VulkanShaderId.TextFastFrag, VulkanPipelineLayoutId.Text, false, true, true),
-      VulkanGraphicsPipelineSpec(VulkanShaderId.BatchedUiVert, VulkanShaderId.BatchedUiFastFrag, VulkanPipelineLayoutId.Primitive, true, true, true),
-      VulkanGraphicsPipelineSpec(VulkanShaderId.TextVert, VulkanShaderId.TextFrag, VulkanPipelineLayoutId.Text, false, true, true),
-      VulkanGraphicsPipelineSpec(VulkanShaderId.BatchedUiVert, VulkanShaderId.BatchedUiFrag, VulkanPipelineLayoutId.Primitive, true, true, true),
-      VulkanGraphicsPipelineSpec(VulkanShaderId.AnalyticVert, VulkanShaderId.BlendFrag, VulkanPipelineLayoutId.Blend, true, true, true),
-      VulkanGraphicsPipelineSpec(VulkanShaderId.AnalyticVert, VulkanShaderId.BlendFrag, VulkanPipelineLayoutId.Blend, true, false, true),
-      VulkanGraphicsPipelineSpec(VulkanShaderId.AnalyticVert, VulkanShaderId.BackdropBlurFrag, VulkanPipelineLayoutId.BackdropBlur, true, false, true),
-      VulkanGraphicsPipelineSpec(VulkanShaderId.PathVert, VulkanShaderId.PathFrag, VulkanPipelineLayoutId.Primitive, true, true, true),
+    private let Specs []VulkanGraphicsPipelineSpec = []VulkanGraphicsPipelineSpec{
+      VulkanGraphicsPipelineSpec(VulkanShaderId.TextVert, VulkanShaderId.TextFastFrag, VulkanPipelineLayoutId.Text, false),
+      VulkanGraphicsPipelineSpec(VulkanShaderId.BatchedUiVert, VulkanShaderId.BatchedUiFastFrag, VulkanPipelineLayoutId.Primitive, true),
+      VulkanGraphicsPipelineSpec(VulkanShaderId.TextVert, VulkanShaderId.TextFrag, VulkanPipelineLayoutId.Text, false),
+      VulkanGraphicsPipelineSpec(VulkanShaderId.BatchedUiVert, VulkanShaderId.BatchedUiFrag, VulkanPipelineLayoutId.Primitive, true),
+      VulkanGraphicsPipelineSpec(VulkanShaderId.AnalyticVert, VulkanShaderId.BlendFrag, VulkanPipelineLayoutId.Blend, true),
+      VulkanGraphicsPipelineSpec(VulkanShaderId.AnalyticVert, VulkanShaderId.BlendFrag, VulkanPipelineLayoutId.Blend, true, false),
+      VulkanGraphicsPipelineSpec(VulkanShaderId.AnalyticVert, VulkanShaderId.BackdropBlurFrag, VulkanPipelineLayoutId.BackdropBlur, true, false),
+      VulkanGraphicsPipelineSpec(VulkanShaderId.PathVert, VulkanShaderId.PathFrag, VulkanPipelineLayoutId.Primitive, true),
       VulkanGraphicsPipelineSpec(VulkanShaderId.PathVert, VulkanShaderId.PathStrokeFrag, VulkanPipelineLayoutId.Primitive, true, true, false),
-      VulkanGraphicsPipelineSpec(VulkanShaderId.TextVert, VulkanShaderId.TextPaintFrag, VulkanPipelineLayoutId.Text, false, true, true),
+      VulkanGraphicsPipelineSpec(VulkanShaderId.TextVert, VulkanShaderId.TextPaintFrag, VulkanPipelineLayoutId.Text, false),
     }
 
     internal let FullColorWriteMask uint32 =
-      uint32(VkConstants.VK_COLOR_COMPONENT_R_BIT)
-      | uint32(VkConstants.VK_COLOR_COMPONENT_G_BIT)
-      | uint32(VkConstants.VK_COLOR_COMPONENT_B_BIT)
-      | uint32(VkConstants.VK_COLOR_COMPONENT_A_BIT)
+      uint32(VkConstants.VK_COLOR_COMPONENT_R_BIT) | uint32(VkConstants.VK_COLOR_COMPONENT_G_BIT)
+      | uint32(VkConstants.VK_COLOR_COMPONENT_B_BIT) | uint32(VkConstants.VK_COLOR_COMPONENT_A_BIT)
   }
 
   private let owner VulkanSharedPrimitiveState
   private let format VkFormat
   private let isRgba bool
   private let pipelineGate object = Object()
-  private let shaderEffectPipelines List[VulkanShaderEffectPipelineEntry] = List[VulkanShaderEffectPipelineEntry](InitialShaderEffectCapacity)
-  private let retiredPipelines List[VulkanRetiredPipelineEntry] = List[VulkanRetiredPipelineEntry](InitialRetiredPipelineCapacity)
-  private let slots []VulkanPipelineSlot = [BuiltInPipelineCount]VulkanPipelineSlot
-  private var activePipelineCreations int32
-  private var preparationStopped int32
-  private var nextAccessTick uint64
-  private var shaderEffectReadyCount int32
+  private let shaderEffectPipelines List[VulkanShaderEffectPipelineEntry] =
+    List[VulkanShaderEffectPipelineEntry](16)
+  private let retired List[VulkanRetiredPipelineEntry] = List[VulkanRetiredPipelineEntry](8)
+  private let slots []VulkanPipelineSlot = [10]VulkanPipelineSlot
+  private var creating int32
+  private var prepStopped int32
+  private var nextTick uint64
   private var disposed bool
 
   internal prop Format VkFormat { get -> format }
-  internal prop PipelineLayout VkPipelineLayout { get -> owner.Layout(VulkanPipelineLayoutId.Primitive) }
-  internal prop BlendPipelineLayout VkPipelineLayout { get -> owner.Layout(VulkanPipelineLayoutId.Blend) }
-  internal prop ShaderEffectPipelineLayout VkPipelineLayout { get -> owner.Layout(VulkanPipelineLayoutId.ShaderEffect) }
-  internal prop BackdropBlurPipelineLayout VkPipelineLayout { get -> owner.Layout(VulkanPipelineLayoutId.BackdropBlur) }
-  internal prop TextPipelineLayout VkPipelineLayout { get -> owner.Layout(VulkanPipelineLayoutId.Text) }
-
-  internal prop BatchedUiPipeline VkPipeline { get -> ResolvePipeline(VulkanBuiltInPipeline.BatchedUi) }
-  internal prop BatchedUiFastPipeline VkPipeline { get -> ResolvePipeline(VulkanBuiltInPipeline.BatchedUiFast) }
-  internal prop BlendPipeline VkPipeline { get -> ResolvePipeline(VulkanBuiltInPipeline.Blend) }
-  internal prop BlendReplacePipeline VkPipeline { get -> ResolvePipeline(VulkanBuiltInPipeline.BlendReplace) }
-  internal prop BackdropBlurPipeline VkPipeline { get -> ResolvePipeline(VulkanBuiltInPipeline.BackdropBlur) }
-  internal prop PathPipeline VkPipeline { get -> ResolvePipeline(VulkanBuiltInPipeline.Path) }
-  internal prop PathStrokePipeline VkPipeline { get -> ResolvePipeline(VulkanBuiltInPipeline.PathStroke) }
-  internal prop TextPipeline VkPipeline { get -> ResolvePipeline(VulkanBuiltInPipeline.Text) }
-  internal prop TextFastPipeline VkPipeline { get -> ResolvePipeline(VulkanBuiltInPipeline.TextFast) }
-  internal prop TextPaintPipeline VkPipeline { get -> ResolvePipeline(VulkanBuiltInPipeline.TextPaint) }
-
+  internal func Pipe(kind VulkanBuiltInPipeline) VkPipeline -> ResolvePipeline(kind)
+  internal func Layout(id VulkanPipelineLayoutId) VkPipelineLayout -> owner.Layout(id)
   internal func PeekPipeline(kind VulkanBuiltInPipeline) VkPipeline ->
     VkPipeline(Volatile.Read(in Unsafe.As[VkPipeline, uint64](ref slots[int32(kind)].Handle)))
-
-  internal prop RetiredPipelineCount int32 {
-    get {
-      lock (pipelineGate) { return retiredPipelines.Count }
-    }
-  }
+  internal prop RetiredPipelineCount int32 { get { lock pipelineGate { return retired.Count } } }
 
   internal init(owner VulkanSharedPrimitiveState, targetFormat VkFormat) {
-    if targetFormat != VkConstants.VK_FORMAT_R8G8B8A8_UNORM
-      && targetFormat != VkConstants.VK_FORMAT_B8G8R8A8_UNORM {
-      throw ArgumentException("Vulkan primitive pipeline requires a UNORM RGBA target", "targetFormat")
+    if targetFormat != VkConstants.VK_FORMAT_R8G8B8A8_UNORM && targetFormat != VkConstants.VK_FORMAT_B8G8R8A8_UNORM {
+      throw ArgumentException("Vulkan primitive pipeline requires UNORM RGBA", "targetFormat")
     }
     this.owner = owner
     format = targetFormat
     isRgba = targetFormat == VkConstants.VK_FORMAT_R8G8B8A8_UNORM
   }
 
-  internal func ProfileResources(recorder FrameRecorder) {
+  internal func ProfileResources(rec FrameRecorder) {
     let devId = uint64(owner.Device)
     lock pipelineGate {
-      for i in 0 ... slots.Length {
-        let handle = slots[i].Handle
-        if handle == VkPipeline.Null { continue }
-        recorder.Resource(FrameResourceKind.Pipeline,
-          recorder.NativeResource(FrameResourceKind.Pipeline, devId, handle.Raw),
-          VulkanDiagnosticEventIds.PipelineCreate, "pipeline", device: devId, baseline: true)
-      }
-      for entry in shaderEffectPipelines {
-        recorder.Resource(FrameResourceKind.Pipeline,
-          recorder.NativeResource(FrameResourceKind.Pipeline, devId, entry.Pipeline.Raw),
-          VulkanDiagnosticEventIds.PipelineCreate, "pipeline", device: devId, baseline: true)
-      }
+      for i in 0 ... slots.Length { profilePipe(rec, devId, slots[i].Handle) }
+      for e in shaderEffectPipelines { profilePipe(rec, devId, e.Pipeline) }
     }
   }
 
-  internal func StopPreparation() {
-    Volatile.Write(ref preparationStopped, 1)
-  }
+  internal func StopPreparation() -> Volatile.Write(ref prepStopped, 1)
 
   internal func MaterializePipelines() {
-    for i in 0 ... PipelineSpecs.Length {
-      if Volatile.Read(in preparationStopped) != 0 { return }
-      if PipelineSpecs[i].Warmup {
-        let _ = ResolvePipeline(VulkanBuiltInPipeline(i))
-      }
+    for i in 0 ... Specs.Length {
+      if Volatile.Read(in prepStopped) != 0 { return }
+      if Specs[i].Warmup { let _ = ResolvePipeline(VulkanBuiltInPipeline(i)) }
+    }
+  }
+
+  private func DestroyPipe(ref p VkPipeline) {
+    let (dev, vk) = (owner.Device, owner.Dispatch)
+    vkDestroyTraced(dev, FrameResourceKind.Pipeline, "pipeline.destroy", owner.ObjectAccounting,
+      ref p, VkPipeline.Null, p.Raw, (x) -> { vk.vkDestroyPipeline(dev, x, nil) })
+  }
+
+  private func FinishCreate(onLocked Action) {
+    lock pipelineGate {
+      onLocked()
+      creating--
+      Monitor.PulseAll(pipelineGate)
     }
   }
 
   private func ResolvePipeline(kind VulkanBuiltInPipeline) VkPipeline {
-    let slotIndex = int32(kind)
-    let existing = VkPipeline(Volatile.Read(in Unsafe.As[VkPipeline, uint64](ref slots[slotIndex].Handle)))
-    if !existing.IsNull { return existing }
-    lock (pipelineGate) {
-      while slots[slotIndex].Creating { Monitor.Wait(pipelineGate) }
-      if disposed { throw ObjectDisposedException("VulkanSharedPrimitiveFormatState") }
-      if !slots[slotIndex].Handle.IsNull { return slots[slotIndex].Handle }
-      slots[slotIndex].Creating = true
-      activePipelineCreations++
+    let idx = int32(kind)
+    let cur = PeekPipeline(kind)
+    if !cur.IsNull { return cur }
+    lock pipelineGate {
+      while slots[idx].Creating { Monitor.Wait(pipelineGate) }
+      ObjectDisposedException.ThrowIf(disposed, "VulkanSharedPrimitiveFormatState")
+      if !slots[idx].Handle.IsNull { return slots[idx].Handle }
+      slots[idx].Creating = true
+      creating++
     }
-    var created VkPipeline
+    var pipe VkPipeline
     try {
-      let spec = PipelineSpecs[slotIndex]
-      let topology = if spec.TriangleStrip {
-        VkConstants.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP
-      } else {
-        VkConstants.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST
-      }
-      created = VulkanPipelineFactory.CreateGraphics(
+      let s = Specs[idx]
+      let topo = s.TriangleStrip
+        ? VkConstants.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP : VkConstants.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST
+      pipe = VulkanPipelineFactory.CreateGraphics(
         owner.Device, owner.Dispatch, owner.PipelineCache, owner.ObjectAccounting,
-        owner.ResolveShaderModule(spec.Vertex), owner.ResolveShaderModule(spec.Fragment),
-        owner.Layout(spec.Layout), format, topology, spec.BlendEnabled, FullColorWriteMask, nil)
-      return created
+        owner.ResolveShaderModule(s.Vertex), owner.ResolveShaderModule(s.Fragment),
+        owner.Layout(s.Layout), format, topo, s.BlendEnabled, FullColorWriteMask, nil)
+      return pipe
     } finally {
-      lock (pipelineGate) {
-        Volatile.Write(ref Unsafe.As[VkPipeline, uint64](ref slots[slotIndex].Handle), created.Raw)
-        slots[slotIndex].Creating = false
-        activePipelineCreations--
-        Monitor.PulseAll(pipelineGate)
-      }
+      FinishCreate(() -> {
+        Volatile.Write(ref Unsafe.As[VkPipeline, uint64](ref slots[idx].Handle), pipe.Raw)
+        slots[idx].Creating = false
+      })
     }
   }
 
-  private func CachedEntry(program ShaderProgram) VulkanShaderEffectPipelineEntry? ->
-    if isRgba { program.CachedRgbaPipelineEntry } else { program.CachedBgraPipelineEntry }
+  private func GetCached(p ShaderProgram) VulkanShaderEffectPipelineEntry? ->
+    isRgba ? p.CachedRgbaPipelineEntry : p.CachedBgraPipelineEntry
 
-  private func SetCachedEntry(program ShaderProgram, entry VulkanShaderEffectPipelineEntry?) {
-    if isRgba {
-      program.CachedRgbaPipelineEntry = entry
-    } else {
-      program.CachedBgraPipelineEntry = entry
-    }
+  private func SetCached(p ShaderProgram, e VulkanShaderEffectPipelineEntry?) {
+    if isRgba { p.CachedRgbaPipelineEntry = e } else { p.CachedBgraPipelineEntry = e }
   }
 
-  private func TouchEntry(entry VulkanShaderEffectPipelineEntry, inFlightSerial uint64, pinned bool) {
-    nextAccessTick++
-    entry.AccessTick = nextAccessTick
-    if pinned { entry.Pinned = true }
-    if inFlightSerial > entry.LastUseSerial { entry.LastUseSerial = inFlightSerial }
+  private func Touch(e VulkanShaderEffectPipelineEntry, serial uint64, pinned bool) {
+    nextTick++
+    e.AccessTick = nextTick
+    if pinned { e.Pinned = true }
+    if serial > e.LastUseSerial { e.LastUseSerial = serial }
   }
 
   internal func ResolveShaderEffectPipeline(
-    effect Shader,
-    inFlightSerial uint64 = 0uL,
-    pinned bool = false
-  ) VkPipeline -> ResolveShaderEffectPipeline(effect.Program, inFlightSerial, pinned)
+    effect Shader, serial uint64 = 0uL, pinned bool = false) VkPipeline ->
+    ResolveShaderEffectPipeline(effect.Program, serial, pinned)
 
   internal func ResolveShaderEffectPipeline(
-    program ShaderProgram,
-    inFlightSerial uint64 = 0uL,
-    pinned bool = false
-  ) VkPipeline {
-    if disposed { throw ObjectDisposedException("VulkanSharedPrimitiveFormatState") }
-    let effectivePinned = pinned || program.IsBuiltIn
-    lock (pipelineGate) {
-      if let existing = CachedEntry(program) && Object.ReferenceEquals(existing.Owner, this) {
-        if !existing.Evicted && !existing.Creating && existing.Pipeline != VkPipeline.Null {
-          TouchEntry(existing, inFlightSerial, effectivePinned)
-          return existing.Pipeline
-        }
-        if existing.Evicted { SetCachedEntry(program, nil) }
-      }
-    }
-    let (entry, create) = ReserveShaderEffectPipeline(program, inFlightSerial, effectivePinned)
-    if !create { return entry.Pipeline }
-    var created VkPipeline
+    program ShaderProgram, serial uint64 = 0uL, pinned bool = false) VkPipeline {
+    ObjectDisposedException.ThrowIf(disposed, "VulkanSharedPrimitiveFormatState")
+    let (entry, make) = ReserveEffect(program, serial, pinned || program.IsBuiltIn)
+    if !make { return entry.Pipeline }
+    var pipe VkPipeline
+    let (dev, vk) = (owner.Device, owner.Dispatch)
     try {
-      created = CreateShaderEffectPipeline(entry)
-      return created
+      var frag = VulkanPipelineFactory.CreateShaderModule(
+        dev, vk, owner.ObjectAccounting, entry.Spirv, "shader effect")
+      try {
+        pipe = VulkanPipelineFactory.CreateGraphics(
+          dev, vk, owner.PipelineCache, owner.ObjectAccounting,
+          owner.ResolveShaderModule(VulkanShaderId.ShaderEffectVert), frag, Layout(VulkanPipelineLayoutId.ShaderEffect), format,
+          VkConstants.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, !entry.ReplacesBackdrop, FullColorWriteMask, nil)
+      } finally {
+        vkDestroyTraced(dev, FrameResourceKind.Shader, "shader.destroy", owner.ObjectAccounting,
+          ref frag, VkShaderModule.Null, frag.Raw, (x) -> { vk.vkDestroyShaderModule(dev, x, nil) })
+      }
+      return pipe
     } finally {
-      lock (pipelineGate) {
+      FinishCreate(() -> {
         entry.Creating = false
-        if created != VkPipeline.Null {
-          entry.Pipeline = created
-          shaderEffectReadyCount++
-          SetCachedEntry(program, entry)
-        } else {
-          shaderEffectPipelines.Remove(entry)
-        }
-        activePipelineCreations--
-        Monitor.PulseAll(pipelineGate)
+        if pipe != VkPipeline.Null {
+          entry.Pipeline = pipe
+          SetCached(program, entry)
+        } else { shaderEffectPipelines.Remove(entry) }
+      })
+    }
+  }
+
+  internal func StampShaderEffectSubmission(progs List[ShaderProgram], serial uint64) {
+    if disposed || serial == 0uL || progs.Count == 0 { return }
+    lock pipelineGate {
+      for p in progs {
+        if let e = GetCached(p) && Object.ReferenceEquals(e.Owner, this) && !e.Evicted
+          && serial > e.LastUseSerial { e.LastUseSerial = serial }
       }
     }
   }
 
-  internal func StampShaderEffectSubmission(programs List[ShaderProgram], submissionSerial uint64) {
-    if disposed || submissionSerial == 0uL || programs.Count == 0 { return }
-    lock (pipelineGate) {
-      for program in programs {
-        if let entry = CachedEntry(program) && Object.ReferenceEquals(entry.Owner, this) && !entry.Evicted {
-          if submissionSerial > entry.LastUseSerial { entry.LastUseSerial = submissionSerial }
+  internal func CollectRetiredPipelines(doneSerial uint64) {
+    lock pipelineGate {
+      var i = retired.Count - 1
+      while i >= 0 {
+        let e = retired[i]
+        if e.RetireSerial <= doneSerial {
+          var p = e.Pipeline
+          retired.RemoveAt(i)
+          DestroyPipe(ref p)
         }
+        i--
       }
     }
   }
 
-  internal func CollectRetiredPipelines(completedSubmissionSerial uint64) {
-    lock (pipelineGate) {
-      var index = retiredPipelines.Count - 1
-      while index >= 0 {
-        let entry = retiredPipelines[index]
-        if entry.RetireSerial <= completedSubmissionSerial {
-          var pipeline = entry.Pipeline
-          retiredPipelines.RemoveAt(index)
-          VulkanNativeHandleDestroyer.DestroyPipeline(
-            owner.Device, owner.Dispatch.vkDestroyPipeline, owner.ObjectAccounting, ref pipeline)
-        }
-        index--
-      }
-    }
-  }
-
-  private func ReserveShaderEffectPipeline(
-    program ShaderProgram,
-    inFlightSerial uint64,
-    pinned bool
-  ) (VulkanShaderEffectPipelineEntry, bool) {
-    let spirv = program.VulkanSpirv
-    let digest = program.VulkanSpirvDigest
-    let replacesBackdrop = program.ReplacesBackdrop
-    lock (pipelineGate) {
+  private func ReserveEffect(
+    prog ShaderProgram, serial uint64, pinned bool) (VulkanShaderEffectPipelineEntry, bool) {
+    let (spirv, dig, rep) = (prog.VulkanSpirv, prog.VulkanSpirvDigest, prog.ReplacesBackdrop)
+    lock pipelineGate {
       while true {
-        if disposed { throw ObjectDisposedException("VulkanSharedPrimitiveFormatState") }
-        if let cached = CachedEntry(program) && Object.ReferenceEquals(cached.Owner, this) {
-          if cached.Evicted {
-            SetCachedEntry(program, nil)
-          } else if cached.Creating || cached.Pipeline == VkPipeline.Null {
-            Monitor.Wait(pipelineGate)
-            continue
-          } else {
-            TouchEntry(cached, inFlightSerial, pinned)
-            return (cached, false)
+        ObjectDisposedException.ThrowIf(disposed, "VulkanSharedPrimitiveFormatState")
+        var hit VulkanShaderEffectPipelineEntry?
+        if let c = GetCached(prog) && Object.ReferenceEquals(c.Owner, this) {
+          if c.Evicted { SetCached(prog, nil) } else { hit = c }
+        }
+        if hit == nil {
+          for e in shaderEffectPipelines {
+            if e.ReplacesBackdrop == rep
+              && MemoryExtensions.SequenceEqual[uint8](e.Digest.AsSpan(), dig.AsSpan())
+              && MemoryExtensions.SequenceEqual[uint8](e.Spirv.AsSpan(), spirv.AsSpan()) {
+              hit = e
+              break
+            }
           }
         }
-        var matched VulkanShaderEffectPipelineEntry?
-        for entry in shaderEffectPipelines {
-          if entry.ReplacesBackdrop == replacesBackdrop
-            && BytesEqual(entry.Digest, digest) && BytesEqual(entry.Spirv, spirv) {
-            matched = entry
-            break
-          }
-        }
-        if let entry = matched {
-          if entry.Creating || entry.Pipeline == VkPipeline.Null {
+        if let e = hit {
+          if e.Creating || e.Pipeline == VkPipeline.Null {
             Monitor.Wait(pipelineGate)
             continue
           }
-          TouchEntry(entry, inFlightSerial, pinned)
-          SetCachedEntry(program, entry)
-          return (entry, false)
+          Touch(e, serial, pinned)
+          SetCached(prog, e)
+          return (e, false)
         }
-        if !pinned && !TryEvictUnpinnedIfFull() {
+        if !pinned && !TryEvictUnpinned() {
           Monitor.Wait(pipelineGate)
           continue
         }
-        let created = VulkanShaderEffectPipelineEntry(this, digest, spirv, replacesBackdrop, pinned)
+        let created = VulkanShaderEffectPipelineEntry(this, dig, spirv, rep, pinned)
         created.Creating = true
-        TouchEntry(created, inFlightSerial, pinned)
+        Touch(created, serial, pinned)
         shaderEffectPipelines.Add(created)
-        activePipelineCreations++
+        creating++
         return (created, true)
       }
     }
   }
 
-  private func TryEvictUnpinnedIfFull() bool {
-    var unpinnedCount int32 = 0
-    var lruIndex int32 = -1
-    var lowestTick = uint64.MaxValue
-    for idx in 0 ... shaderEffectPipelines.Count {
-      let candidate = shaderEffectPipelines[idx]
-      if candidate.Pinned { continue }
-      unpinnedCount++
-      if !candidate.Creating && candidate.Pipeline != VkPipeline.Null && candidate.AccessTick <= lowestTick {
-        lowestTick = candidate.AccessTick
-        lruIndex = idx
+  private func TryEvictUnpinned() bool {
+    var (count, lru, low) = (0, -1, uint64.MaxValue)
+    for i in 0 ... shaderEffectPipelines.Count {
+      let c = shaderEffectPipelines[i]
+      if c.Pinned { continue }
+      count++
+      if !c.Creating && c.Pipeline != VkPipeline.Null && c.AccessTick <= low {
+        low = c.AccessTick
+        lru = i
       }
     }
-    if unpinnedCount < UnpinnedShaderEffectCapacity { return true }
-    if lruIndex < 0 { return false }
-    let evicted = shaderEffectPipelines[lruIndex]
-    evicted.Evicted = true
-    shaderEffectPipelines.RemoveAt(lruIndex)
-    retiredPipelines.Add(VulkanRetiredPipelineEntry(evicted.Pipeline, evicted.LastUseSerial))
-    shaderEffectReadyCount--
+    if count < UnpinnedCap { return true }
+    if lru < 0 { return false }
+    let e = shaderEffectPipelines[lru]
+    e.Evicted = true
+    shaderEffectPipelines.RemoveAt(lru)
+    retired.Add(VulkanRetiredPipelineEntry(e.Pipeline, e.LastUseSerial))
     return true
   }
 
-  private func CreateShaderEffectPipeline(entry VulkanShaderEffectPipelineEntry) VkPipeline {
-    var fragmentModule = VulkanPipelineFactory.CreateShaderModule(
-      owner.Device, owner.Dispatch, owner.ObjectAccounting, entry.Spirv, "shader effect")
-    try {
-      return VulkanPipelineFactory.CreateGraphics(
-        owner.Device, owner.Dispatch, owner.PipelineCache, owner.ObjectAccounting,
-        owner.ResolveShaderModule(VulkanShaderId.ShaderEffectVert), fragmentModule,
-        ShaderEffectPipelineLayout, format, VkConstants.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP,
-        !entry.ReplacesBackdrop, FullColorWriteMask, vertexSpecialization: nil)
-    } finally {
-      VulkanNativeHandleDestroyer.DestroyShaderModule(
-        owner.Device, owner.Dispatch.vkDestroyShaderModule, owner.ObjectAccounting, ref fragmentModule)
-    }
-  }
-
-  private func BytesEqual(left []uint8, right []uint8) bool ->
-    MemoryExtensions.SequenceEqual[uint8](left.AsSpan(), right.AsSpan())
-
   public func Dispose() {
-    lock (pipelineGate) {
+    lock pipelineGate {
       if disposed { return }
       disposed = true
-      while activePipelineCreations != 0 { Monitor.Wait(pipelineGate) }
-      DestroyPipelines()
-    }
-  }
-
-  private func DestroyPipelines() {
-    let dev = owner.Device
-    let destroy = owner.Dispatch.vkDestroyPipeline
-    let accounting = owner.ObjectAccounting
-    for retired in retiredPipelines {
-      var pipeline = retired.Pipeline
-      VulkanNativeHandleDestroyer.DestroyPipeline(dev, destroy, accounting, ref pipeline)
-    }
-    retiredPipelines.Clear()
-    for entry in shaderEffectPipelines {
-      entry.Evicted = true
-      if entry.Pipeline != VkPipeline.Null {
-        var pipeline = entry.Pipeline
-        VulkanNativeHandleDestroyer.DestroyPipeline(dev, destroy, accounting, ref pipeline)
-        entry.Pipeline = VkPipeline.Null
+      while creating != 0 { Monitor.Wait(pipelineGate) }
+      for r in retired {
+        var p = r.Pipeline
+        DestroyPipe(ref p)
       }
-    }
-    shaderEffectPipelines.Clear()
-    shaderEffectReadyCount = 0
-    for i in 0 ... slots.Length {
-      VulkanNativeHandleDestroyer.DestroyPipeline(dev, destroy, accounting, ref slots[i].Handle)
+      retired.Clear()
+      for e in shaderEffectPipelines {
+        e.Evicted = true
+        DestroyPipe(ref e.Pipeline)
+      }
+      shaderEffectPipelines.Clear()
+      for i in 0 ... slots.Length { DestroyPipe(ref slots[i].Handle) }
     }
   }
 }
 
 internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
-  private const FormatCapacity int32 = 2
-  private const ShaderModuleCount int32 = 15
-  private const DescriptorLayoutCount int32 = 8
-  private const PipelineLayoutCount int32 = 6
   internal const ShaderEffectPushConstantBytes uint32 = 128u
 
   shared {
     private let ShaderFiles []string = []string{
-      "analytic.vert.spv",
-      "shader_effect.vert.spv",
-      "batched_ui.vert.spv",
-      "batched_ui.frag.spv",
-      "batched_ui_fast.frag.spv",
-      "analytic_blend.frag.spv",
-      "backdrop_blur.frag.spv",
-      "path_band.vert.spv",
-      "path_band.frag.spv",
-      "path_stroke.frag.spv",
-      "hb_gpu.vert.spv",
-      "hb_gpu_draw.frag.spv",
-      "hb_gpu_draw_fast.frag.spv",
-      "hb_gpu_paint.frag.spv",
+      "analytic.vert.spv", "shader_effect.vert.spv", "batched_ui.vert.spv", "batched_ui.frag.spv",
+      "batched_ui_fast.frag.spv", "analytic_blend.frag.spv", "backdrop_blur.frag.spv",
+      "path_band.vert.spv", "path_band.frag.spv", "path_stroke.frag.spv", "hb_gpu.vert.spv",
+      "hb_gpu_draw.frag.spv", "hb_gpu_draw_fast.frag.spv", "hb_gpu_paint.frag.spv",
       "backdrop_mip.comp.spv",
     }
   }
 
-  private let device VkDevice
-  private let dispatch VkDeviceDispatch
-  private let pipelineCache VulkanPipelineCache
-  private let imageResources VulkanImageResources
-  private let objectAccounting VulkanObjectAccounting?
-  private let generation uint64
-  private let formatStates []VulkanSharedPrimitiveFormatState? = [FormatCapacity]VulkanSharedPrimitiveFormatState?
-  private let modules []VkShaderModule = [ShaderModuleCount]VkShaderModule
-  private let descriptorLayouts []VkDescriptorSetLayout = [DescriptorLayoutCount]VkDescriptorSetLayout
-  private let pipelineLayouts []VkPipelineLayout = [PipelineLayoutCount]VkPipelineLayout
-  private let lazyResourceGate object = Object()
-  private var backdropMipPipeline VkPipeline
+  private let dev VkDevice
+  private let vk VkDeviceDispatch
+  private let cache VulkanPipelineCache
+  private let images VulkanImageResources
+  private let acc VulkanObjectAccounting?
+  private let gen uint64
+  private let formatStates []VulkanSharedPrimitiveFormatState? = [2]VulkanSharedPrimitiveFormatState?
+  private let modules []VkShaderModule = [15]VkShaderModule
+  private let descLayouts []VkDescriptorSetLayout = [8]VkDescriptorSetLayout
+  private let pipeLayouts []VkPipelineLayout = [6]VkPipelineLayout
+  private let lazyGate object = Object()
+  private var mipPipe VkPipeline
   private var preparationThread Thread?
-  private var preparationStopped int32
-  private var materializePrimitivesOnPrepare bool
+  private var prepStopped int32
+  private var prepMaterialize bool
   private var disposed bool
-  private var profileTraceId string?
-  private var profileBaseline int64 = -1L
+  private var traceId string?
+  private var traceBase int64 = -1L
 
-  internal prop Device VkDevice { get -> device }
-  internal prop Dispatch VkDeviceDispatch { get -> dispatch }
-  internal prop PipelineCache VulkanPipelineCache { get -> pipelineCache }
-  internal prop ObjectAccounting VulkanObjectAccounting? { get -> objectAccounting }
-  internal prop Generation uint64 { get -> generation }
-  internal prop PipelineLayout VkPipelineLayout { get -> Layout(VulkanPipelineLayoutId.Primitive) }
-  internal prop BackdropMipSampledDescriptorSetLayout VkDescriptorSetLayout { get -> DescriptorLayout(VulkanDescriptorLayoutId.BackdropMipSampled) }
-  internal prop BackdropMipStorageDescriptorSetLayout VkDescriptorSetLayout { get -> DescriptorLayout(VulkanDescriptorLayoutId.BackdropMipStorage) }
-  internal prop BackdropMipPipelineLayout VkPipelineLayout { get -> Layout(VulkanPipelineLayoutId.BackdropMip) }
-  internal prop PrimitiveDescriptorSetLayout VkDescriptorSetLayout { get -> DescriptorLayout(VulkanDescriptorLayoutId.Primitive) }
-  internal prop RecordBufferDescriptorSetLayout VkDescriptorSetLayout { get -> DescriptorLayout(VulkanDescriptorLayoutId.RecordBuffer) }
-  internal prop EffectDataDescriptorSetLayout VkDescriptorSetLayout { get -> DescriptorLayout(VulkanDescriptorLayoutId.EffectData) }
-  internal prop TextDescriptorSetLayout VkDescriptorSetLayout { get -> DescriptorLayout(VulkanDescriptorLayoutId.Text) }
-  internal prop ClipDescriptorSetLayout VkDescriptorSetLayout { get -> DescriptorLayout(VulkanDescriptorLayoutId.Clip) }
+  internal prop Device VkDevice { get -> dev }
+  internal prop Dispatch VkDeviceDispatch { get -> vk }
+  internal prop PipelineCache VulkanPipelineCache { get -> cache }
+  internal prop ObjectAccounting VulkanObjectAccounting? { get -> acc }
+  internal prop Generation uint64 { get -> gen }
+  internal prop PipelineLayout VkPipelineLayout { get -> pipeLayouts[0] }
+  internal prop BackdropMipPipelineLayout VkPipelineLayout { get -> pipeLayouts[4] }
+  internal prop TextDescriptorSetLayout VkDescriptorSetLayout { get -> descLayouts[0] }
+  internal prop PrimitiveDescriptorSetLayout VkDescriptorSetLayout { get -> descLayouts[1] }
+  internal prop RecordBufferDescriptorSetLayout VkDescriptorSetLayout { get -> descLayouts[2] }
+  internal prop ClipDescriptorSetLayout VkDescriptorSetLayout { get -> descLayouts[3] }
+  internal prop EffectDataDescriptorSetLayout VkDescriptorSetLayout { get -> descLayouts[4] }
+  internal prop BackdropMipSampledDescriptorSetLayout VkDescriptorSetLayout { get -> descLayouts[5] }
+  internal prop BackdropMipStorageDescriptorSetLayout VkDescriptorSetLayout { get -> descLayouts[6] }
   internal prop StrokeDescriptorSetLayout VkDescriptorSetLayout {
     get {
       EnsureOpen()
-      return DescriptorLayout(VulkanDescriptorLayoutId.Stroke)
+      return descLayouts[7]
     }
   }
 
   internal prop BackdropMipPipeline VkPipeline {
     get {
-      lock (lazyResourceGate) {
+      lock lazyGate {
         EnsureOpen()
-        if backdropMipPipeline == VkPipeline.Null {
-          backdropMipPipeline = VulkanPipelineFactory.CreateCompute(
-            device, dispatch, pipelineCache, objectAccounting,
-            ResolveShaderModule(VulkanShaderId.BackdropMipComp),
-            Layout(VulkanPipelineLayoutId.BackdropMip))
-          profileTraceId = nil
+        if mipPipe == VkPipeline.Null {
+          mipPipe = VulkanPipelineFactory.CreateCompute(
+            dev, vk, cache, acc, ResolveShaderModule(VulkanShaderId.BackdropMipComp), pipeLayouts[4])
+          traceId = nil
         }
-        return backdropMipPipeline
+        return mipPipe
       }
     }
   }
 
-  internal func Layout(id VulkanPipelineLayoutId) VkPipelineLayout -> pipelineLayouts[int32(id)]
-  private func DescriptorLayout(id VulkanDescriptorLayoutId) VkDescriptorSetLayout -> descriptorLayouts[int32(id)]
+  internal func Layout(id VulkanPipelineLayoutId) VkPipelineLayout -> pipeLayouts[int32(id)]
 
   internal func ResolveShaderModule(id VulkanShaderId) VkShaderModule {
     let idx = int32(id)
-    let existing = VkShaderModule(Volatile.Read(in Unsafe.As[VkShaderModule, uint64](ref modules[idx])))
-    if existing != VkShaderModule.Null { return existing }
-    lock (lazyResourceGate) {
+    let cur = VkShaderModule(Volatile.Read(in Unsafe.As[VkShaderModule, uint64](ref modules[idx])))
+    if cur != VkShaderModule.Null { return cur }
+    lock lazyGate {
       EnsureOpen()
       if modules[idx] == VkShaderModule.Null {
         let file = ShaderFiles[idx]
-        let created = CreateShaderModule(LoadShaderCode(file), file)
-        Volatile.Write(ref Unsafe.As[VkShaderModule, uint64](ref modules[idx]), created.Raw)
-        profileTraceId = nil
+        let code = VulkanShaderAssets.Read(file)
+        if code.Length == 0 || (code.Length & 3) != 0 {
+          throw InvalidDataException("Invalid SPIR-V artifact: " + file)
+        }
+        let mod = VulkanPipelineFactory.CreateShaderModule(dev, vk, acc, code, file)
+        Volatile.Write(ref Unsafe.As[VkShaderModule, uint64](ref modules[idx]), mod.Raw)
+        traceId = nil
       }
       return modules[idx]
     }
   }
 
-  internal func ProfileResources(recorder FrameRecorder) {
-    if profileTraceId == recorder.TraceId && profileBaseline == recorder.BaselineVersion { return }
-    profileTraceId = recorder.TraceId
-    profileBaseline = recorder.BaselineVersion
-    let devId = uint64(device)
-    for i in 0 ... modules.Length {
-      let module = modules[i]
-      if module == VkShaderModule.Null { continue }
-      recorder.Resource(FrameResourceKind.Shader,
-        recorder.NativeResource(FrameResourceKind.Shader, devId, module.Raw),
-        VulkanDiagnosticEventIds.ResourceCreate, "shader.module", device: devId, baseline: true)
+  internal func ProfileResources(rec FrameRecorder) {
+    if traceId == rec.TraceId && traceBase == rec.BaselineVersion { return }
+    traceId = rec.TraceId
+    traceBase = rec.BaselineVersion
+    let devId = uint64(dev)
+    for mod in modules {
+      if mod == VkShaderModule.Null { continue }
+      let id = rec.NativeResource(FrameResourceKind.Shader, devId, mod.Raw)
+      rec.Resource(FrameResourceKind.Shader, id, VulkanDiagnosticEventIds.ResourceCreate, "shader.module", device: devId, baseline: true)
     }
-    if backdropMipPipeline != VkPipeline.Null {
-      recorder.Resource(FrameResourceKind.Pipeline,
-        recorder.NativeResource(FrameResourceKind.Pipeline, devId, backdropMipPipeline.Raw),
-        VulkanDiagnosticEventIds.PipelineCreate, "pipeline", device: devId, baseline: true)
-    }
-    for state in formatStates { state?.ProfileResources(recorder) }
+    profilePipe(rec, devId, mipPipe)
+    for s in formatStates { s?.ProfileResources(rec) }
   }
 
   internal init(
-    nativeDevice VkDevice,
-    nativeDispatch VkDeviceDispatch,
-    nativePipelineCache VulkanPipelineCache,
-    nativeImageResources VulkanImageResources,
-    nativeGeneration uint64,
-    nativeObjectAccounting VulkanObjectAccounting?) {
-      if nativeDevice == VkDevice.Null { throw ArgumentException("Vulkan device is null", "nativeDevice") }
-      if nativeImageResources == nil { throw ArgumentNullException("nativeImageResources") }
-      if nativePipelineCache == nil { throw ArgumentNullException("nativePipelineCache") }
-      if nativeGeneration == 0uL || nativeImageResources.Generation != nativeGeneration {
-        throw ArgumentOutOfRangeException("nativeGeneration")
-      }
-      device = nativeDevice
-      dispatch = nativeDispatch
-      pipelineCache = nativePipelineCache
-      imageResources = nativeImageResources
-      objectAccounting = nativeObjectAccounting
-      generation = nativeGeneration
-      try {
-        CreateDescriptorSetLayouts()
-        CreatePipelineLayouts()
-      } catch (error Exception) {
-        Dispose()
-        rethrow
-      }
+    nativeDevice VkDevice, nativeDispatch VkDeviceDispatch,
+    nativePipelineCache VulkanPipelineCache, nativeImageResources VulkanImageResources,
+    nativeGeneration uint64, nativeObjectAccounting VulkanObjectAccounting?) {
+    if nativeDevice == VkDevice.Null { throw ArgumentException("Vulkan device is null") }
+    vkNotNull(nativeImageResources != nil && nativePipelineCache != nil, "nativeResources")
+    vkRng(nativeGeneration != 0uL && nativeImageResources.Generation == nativeGeneration,
+      "nativeGeneration")
+    dev = nativeDevice
+    vk = nativeDispatch
+    cache = nativePipelineCache
+    images = nativeImageResources
+    acc = nativeObjectAccounting
+    gen = nativeGeneration
+    try { CreateLayouts() } catch (_ Exception) {
+      Dispose()
+      rethrow
     }
-
-  private func CreateDescriptorSetLayouts() {
-    let vert = uint32(VkConstants.VK_SHADER_STAGE_VERTEX_BIT)
-    let frag = uint32(VkConstants.VK_SHADER_STAGE_FRAGMENT_BIT)
-    let vertFrag = vert | frag
-    let comp = uint32(VkConstants.VK_SHADER_STAGE_COMPUTE_BIT)
-    descriptorLayouts[int32(VulkanDescriptorLayoutId.Text)] = VulkanDescriptorFactory.CreateSingleBindingLayout(
-      device, dispatch, objectAccounting, VkConstants.VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, frag)
-    descriptorLayouts[int32(VulkanDescriptorLayoutId.Primitive)] = VulkanDescriptorFactory.CreateLayout(
-      device, dispatch, objectAccounting, ReadOnlySpan[VulkanDescriptorBindingSpec]([]VulkanDescriptorBindingSpec{
-        VulkanDescriptorBindingSpec(VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, vertFrag),
-        VulkanDescriptorBindingSpec(VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, vert),
-        VulkanDescriptorBindingSpec(VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, vert),
-      }))
-    descriptorLayouts[int32(VulkanDescriptorLayoutId.RecordBuffer)] = VulkanDescriptorFactory.CreateSingleBindingLayout(
-      device, dispatch, objectAccounting, VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, vertFrag)
-    descriptorLayouts[int32(VulkanDescriptorLayoutId.Clip)] = VulkanDescriptorFactory.CreateLayout(
-      device, dispatch, objectAccounting, ReadOnlySpan[VulkanDescriptorBindingSpec]([]VulkanDescriptorBindingSpec{
-        VulkanDescriptorBindingSpec(VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, frag),
-        VulkanDescriptorBindingSpec(VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, frag),
-      }))
-    descriptorLayouts[int32(VulkanDescriptorLayoutId.EffectData)] = VulkanDescriptorFactory.CreateSingleBindingLayout(
-      device, dispatch, objectAccounting, VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, frag)
-    descriptorLayouts[int32(VulkanDescriptorLayoutId.BackdropMipSampled)] = VulkanDescriptorFactory.CreateSingleBindingLayout(
-      device, dispatch, objectAccounting, VkConstants.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, comp)
-    descriptorLayouts[int32(VulkanDescriptorLayoutId.BackdropMipStorage)] = VulkanDescriptorFactory.CreateSingleBindingLayout(
-      device, dispatch, objectAccounting, VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, comp)
-    descriptorLayouts[int32(VulkanDescriptorLayoutId.Stroke)] = VulkanDescriptorFactory.CreateSingleBindingLayout(
-      device, dispatch, objectAccounting, VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, frag)
   }
 
-  private func CreatePipelineLayouts() {
-    let sampled = imageResources.DescriptorSetLayout
-    if sampled == VkDescriptorSetLayout.Null {
-      throw InvalidOperationException("Vulkan sampled image descriptor layout is unavailable")
+  private func CreateLayouts() {
+    let v = uint32(VkConstants.VK_SHADER_STAGE_VERTEX_BIT)
+    let f = uint32(VkConstants.VK_SHADER_STAGE_FRAGMENT_BIT)
+    let c = uint32(VkConstants.VK_SHADER_STAGE_COMPUTE_BIT)
+    let ssbo = VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
+    for s in [](int32, VkDescriptorType, uint32){
+      (0, VkConstants.VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, f), (2, ssbo, v | f), (4, ssbo, f), (7, ssbo, f),
+      (5, VkConstants.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, c), (6, VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, c),
+    } {
+      descLayouts[s.Item1] =
+        VulkanDescriptorFactory.CreateSingleBindingLayout(dev, vk, acc, s.Item2, s.Item3)
     }
-    let clip = DescriptorLayout(VulkanDescriptorLayoutId.Clip)
-    let primitive = DescriptorLayout(VulkanDescriptorLayoutId.Primitive)
-    let recordBuffer = DescriptorLayout(VulkanDescriptorLayoutId.RecordBuffer)
-    let effectData = DescriptorLayout(VulkanDescriptorLayoutId.EffectData)
-    let stroke = DescriptorLayout(VulkanDescriptorLayoutId.Stroke)
-    let text = DescriptorLayout(VulkanDescriptorLayoutId.Text)
-    let mipSampled = DescriptorLayout(VulkanDescriptorLayoutId.BackdropMipSampled)
-    let mipStorage = DescriptorLayout(VulkanDescriptorLayoutId.BackdropMipStorage)
-    let frag = uint32(VkConstants.VK_SHADER_STAGE_FRAGMENT_BIT)
-    let vert = uint32(VkConstants.VK_SHADER_STAGE_VERTEX_BIT)
-    let comp = uint32(VkConstants.VK_SHADER_STAGE_COMPUTE_BIT)
-
-    pipelineLayouts[int32(VulkanPipelineLayoutId.Primitive)] = VulkanPipelineFactory.CreateLayout(
-      device, dispatch, objectAccounting, ReadOnlySpan[VkDescriptorSetLayout]([]VkDescriptorSetLayout{sampled, clip, primitive, stroke}),
-      vert, uint32(Unsafe.SizeOf[BatchedPrimitivePassConstants]()))
-    pipelineLayouts[int32(VulkanPipelineLayoutId.Blend)] = VulkanPipelineFactory.CreateLayout(
-      device, dispatch, objectAccounting, ReadOnlySpan[VkDescriptorSetLayout]([]VkDescriptorSetLayout{sampled, sampled, recordBuffer, clip}))
-    pipelineLayouts[int32(VulkanPipelineLayoutId.ShaderEffect)] = VulkanPipelineFactory.CreateLayout(
-      device, dispatch, objectAccounting, ReadOnlySpan[VkDescriptorSetLayout]([]VkDescriptorSetLayout{sampled, sampled, effectData, recordBuffer}),
-      frag, ShaderEffectPushConstantBytes)
-    pipelineLayouts[int32(VulkanPipelineLayoutId.BackdropBlur)] = VulkanPipelineFactory.CreateLayout(
-      device, dispatch, objectAccounting, ReadOnlySpan[VkDescriptorSetLayout]([]VkDescriptorSetLayout{sampled, clip, recordBuffer}),
-      frag, uint32(Unsafe.SizeOf[BackdropBlurPushConstants]()))
-    pipelineLayouts[int32(VulkanPipelineLayoutId.BackdropMip)] = VulkanPipelineFactory.CreateLayout(
-      device, dispatch, objectAccounting, ReadOnlySpan[VkDescriptorSetLayout]([]VkDescriptorSetLayout{mipSampled, mipStorage}),
-      comp, uint32(Unsafe.SizeOf[BackdropMipPushConstants]()))
-    pipelineLayouts[int32(VulkanPipelineLayoutId.Text)] = VulkanPipelineFactory.CreateLayout(
-      device, dispatch, objectAccounting, ReadOnlySpan[VkDescriptorSetLayout]([]VkDescriptorSetLayout{text, clip, recordBuffer}),
-      vert, uint32(Unsafe.SizeOf[HbGpuTextFrameConstants]()))
+    for m in [](int32, []VulkanDescriptorBindingSpec){
+      (1, []VulkanDescriptorBindingSpec{
+        VulkanDescriptorBindingSpec(ssbo, v | f), VulkanDescriptorBindingSpec(ssbo, v),
+        VulkanDescriptorBindingSpec(ssbo, v),
+      }),
+      (3, []VulkanDescriptorBindingSpec{
+        VulkanDescriptorBindingSpec(ssbo, f), VulkanDescriptorBindingSpec(ssbo, f),
+      }),
+    } {
+      descLayouts[m.Item1] = VulkanDescriptorFactory.CreateLayout(
+        dev, vk, acc, ReadOnlySpan[VulkanDescriptorBindingSpec](m.Item2))
+    }
+    let samp = images.DescriptorSetLayout
+    vkCheck(samp != VkDescriptorSetLayout.Null, "Vulkan sampled image descriptor layout unavailable")
+    let d = descLayouts
+    for p in [](VulkanPipelineLayoutId, []VkDescriptorSetLayout, uint32, uint32){
+      (VulkanPipelineLayoutId.Primitive, []VkDescriptorSetLayout{samp, d[3], d[1], d[7]},
+        v, uint32(Unsafe.SizeOf[BatchedPrimitivePassConstants]())),
+      (VulkanPipelineLayoutId.Blend, []VkDescriptorSetLayout{samp, samp, d[2], d[3]}, 0u, 0u),
+      (VulkanPipelineLayoutId.ShaderEffect, []VkDescriptorSetLayout{samp, samp, d[4], d[2]}, f, ShaderEffectPushConstantBytes),
+      (VulkanPipelineLayoutId.BackdropBlur, []VkDescriptorSetLayout{samp, d[3], d[2]},
+        f, uint32(Unsafe.SizeOf[BackdropBlurPushConstants]())),
+      (VulkanPipelineLayoutId.BackdropMip, []VkDescriptorSetLayout{d[5], d[6]},
+        c, uint32(Unsafe.SizeOf[BackdropMipPushConstants]())),
+      (VulkanPipelineLayoutId.Text, []VkDescriptorSetLayout{d[0], d[3], d[2]},
+        v, uint32(Unsafe.SizeOf[HbGpuTextFrameConstants]())),
+    } {
+      pipeLayouts[int32(p.Item1)] = VulkanPipelineFactory.CreateLayout(
+        dev, vk, acc, ReadOnlySpan[VkDescriptorSetLayout](p.Item2), p.Item3, p.Item4)
+    }
   }
 
-  internal func Collect(completedSubmissionSerial uint64) {
-    if disposed { return }
-    for state in formatStates { state?.CollectRetiredPipelines(completedSubmissionSerial) }
+  internal func Collect(doneSerial uint64) {
+    if !disposed { for s in formatStates { s?.CollectRetiredPipelines(doneSerial) } }
   }
 
-  internal func PipelinesFor(targetFormat VkFormat) VulkanSharedPrimitiveFormatState {
+  internal func PipelinesFor(fmt VkFormat) VulkanSharedPrimitiveFormatState {
     EnsureOpen()
-    let slot = if targetFormat == VkConstants.VK_FORMAT_R8G8B8A8_UNORM { 0 }
-      else if targetFormat == VkConstants.VK_FORMAT_B8G8R8A8_UNORM { 1 }
-      else { throw ArgumentException("Vulkan primitive pipeline requires a UNORM RGBA target", "targetFormat") }
-    if let existing = formatStates[slot] { return existing }
-    let created = VulkanSharedPrimitiveFormatState(this, targetFormat)
+    let slot = if fmt == VkConstants.VK_FORMAT_R8G8B8A8_UNORM { 0 }
+      else if fmt == VkConstants.VK_FORMAT_B8G8R8A8_UNORM { 1 }
+      else { throw ArgumentException("Vulkan primitive pipeline requires UNORM RGBA", "targetFormat") }
+    if let cur = formatStates[slot] { return cur }
+    let created = VulkanSharedPrimitiveFormatState(this, fmt)
     formatStates[slot] = created
     return created
   }
 
-  internal func PreparePipelinesAfterPresent(materializePrimitives bool, activeFormat VkFormat) {
+  internal func PreparePipelinesAfterPresent(materialize bool, fmt VkFormat) {
     EnsureOpen()
     if preparationThread != nil { return }
-    materializePrimitivesOnPrepare = materializePrimitives
-    let _ = PipelinesFor(activeFormat)
-    let worker = Thread(() -> { PreparePipelines() })
-    worker.IsBackground = true
-    worker.Priority = ThreadPriority.BelowNormal
-    preparationThread = worker
-    worker.Start()
+    prepMaterialize = materialize
+    let _ = PipelinesFor(fmt)
+    let t = Thread(() -> { PreparePipelines() })
+    t.IsBackground = true
+    t.Priority = ThreadPriority.BelowNormal
+    preparationThread = t
+    t.Start()
   }
 
   private func PreparePipelines() {
-    try {
-      if materializePrimitivesOnPrepare {
-        for state in formatStates {
-          if Volatile.Read(in preparationStopped) != 0 { return }
-          state?.MaterializePipelines()
+    vkIgnore(() -> {
+      if prepMaterialize {
+        for s in formatStates {
+          if Volatile.Read(in prepStopped) != 0 { return }
+          s?.MaterializePipelines()
         }
       }
-      if Volatile.Read(in preparationStopped) != 0 { return }
-      pipelineCache.Persist()
+      if Volatile.Read(in prepStopped) != 0 { return }
+      cache.Persist()
       if OperatingSystem.IsLinux() {
-        let program = NativeLibrary.GetMainProgramHandle()
-        if NativeLibrary.TryGetExport(program, "gnu_get_libc_version", out _)
-          && NativeLibrary.TryGetExport(program, "malloc_trim", out var address) {
-          let nullable = address as (unmanaged[Cdecl](nuint) -> int32)?
-          if nullable != nil {
-            let trim = nullable
-            let _ = trim(nuint(0))
-          }
+        let prog = NativeLibrary.GetMainProgramHandle()
+        if NativeLibrary.TryGetExport(prog, "gnu_get_libc_version", out _)
+          && NativeLibrary.TryGetExport(prog, "malloc_trim", out var addr) {
+          if let trim = addr as (unmanaged[Cdecl](nuint) -> int32)? { let _ = trim(nuint(0)) }
         }
       }
-    } catch (error Exception) { }
+    })
   }
-
-  private func LoadShaderCode(fileName string) []uint8 {
-    let code = VulkanShaderAssets.Read(fileName)
-    if code.Length == 0 || (code.Length & 3) != 0 {
-      throw InvalidDataException("Invalid SPIR-V artifact: " + fileName)
-    }
-    return code
-  }
-
-  private func CreateShaderModule(code []uint8, fileName string) VkShaderModule ->
-    VulkanPipelineFactory.CreateShaderModule(device, dispatch, objectAccounting, code, fileName)
 
   internal func StopPipelinePreparation() {
-    Volatile.Write(ref preparationStopped, 1)
-    for state in formatStates { state?.StopPreparation() }
+    Volatile.Write(ref prepStopped, 1)
+    for s in formatStates { s?.StopPreparation() }
     preparationThread?.Join()
+  }
+
+  private func DestroyArr[H any](arr []H, zero H, destroy Action[H]) {
+    for i in 0 ... arr.Length {
+      if EqualityComparer[H].Default.Equals(arr[i], zero) { continue }
+      destroy(arr[i])
+      acc?.Release()
+      arr[i] = zero
+    }
   }
 
   public func Dispose() {
     if disposed { return }
     StopPipelinePreparation()
     disposed = true
-    for index in 0 ... formatStates.Length {
-      if let state = formatStates[index] {
-        state.Dispose()
-        formatStates[index] = nil
-      }
+    for i in 0 ... formatStates.Length {
+      formatStates[i]?.Dispose()
+      formatStates[i] = nil
     }
-    VulkanNativeHandleDestroyer.DestroyPipeline(
-      device, dispatch.vkDestroyPipeline, objectAccounting, ref backdropMipPipeline)
-    for index in 0 ... pipelineLayouts.Length {
-      VulkanNativeHandleDestroyer.DestroyPipelineLayout(
-        device, dispatch.vkDestroyPipelineLayout, objectAccounting, ref pipelineLayouts[index])
-    }
-    for index in 0 ... descriptorLayouts.Length {
-      VulkanNativeHandleDestroyer.DestroyDescriptorSetLayout(
-        device, dispatch.vkDestroyDescriptorSetLayout, objectAccounting, ref descriptorLayouts[index])
-    }
-    for index in 0 ... modules.Length {
-      VulkanNativeHandleDestroyer.DestroyShaderModule(
-        device, dispatch.vkDestroyShaderModule, objectAccounting, ref modules[index])
+    vkDestroyTraced(dev, FrameResourceKind.Pipeline, "pipeline.destroy", acc,
+      ref mipPipe, VkPipeline.Null, mipPipe.Raw, (x) -> { vk.vkDestroyPipeline(dev, x, nil) })
+    DestroyArr(pipeLayouts, VkPipelineLayout.Null, (x) -> { vk.vkDestroyPipelineLayout(dev, x, nil) })
+    DestroyArr(descLayouts, VkDescriptorSetLayout.Null,
+      (x) -> { vk.vkDestroyDescriptorSetLayout(dev, x, nil) })
+    for i in 0 ... modules.Length {
+      vkDestroyTraced(dev, FrameResourceKind.Shader, "shader.destroy", acc,
+        ref modules[i], VkShaderModule.Null, modules[i].Raw,
+        (x) -> { vk.vkDestroyShaderModule(dev, x, nil) })
     }
   }
 
-  private func EnsureOpen() {
-    if disposed { throw ObjectDisposedException("VulkanSharedPrimitiveState") }
-  }
+  private func EnsureOpen() -> ObjectDisposedException.ThrowIf(disposed, "VulkanSharedPrimitiveState")
 }

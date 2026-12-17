@@ -127,736 +127,190 @@ internal type VkSwapchainCreateFlagsKHR = VkFlags
 internal type VkSystemAllocationScope = int32
 internal type VkVertexInputRate = int32
 
+
 @StructLayout(LayoutKind.Sequential)
-internal struct VkBuffer : IEquatable[VkBuffer] {
-    internal let Raw uint64
-
-    internal init(raw uint64) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == 0uL
-    }
-
-    shared {
-        internal let Null VkBuffer = VkBuffer(0uL)
-    }
-
-    public func Equals(other VkBuffer) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkBuffer && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkBuffer(Raw uint64) {
+  internal prop IsNull bool { get -> Raw == 0uL }
+  shared { internal let Null VkBuffer = VkBuffer(0uL) }
 }
-
-internal func (left VkBuffer) operator == (right VkBuffer) bool -> left.Raw == right.Raw
-internal func (left VkBuffer) operator != (right VkBuffer) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkBuffer) uint64 -> value.Raw
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkBufferView : IEquatable[VkBufferView] {
-    internal let Raw uint64
-
-    internal init(raw uint64) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == 0uL
-    }
-
-    shared {
-        internal let Null VkBufferView = VkBufferView(0uL)
-    }
-
-    public func Equals(other VkBufferView) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkBufferView && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkBufferView(Raw uint64) {
+  internal prop IsNull bool { get -> Raw == 0uL }
+  shared { internal let Null VkBufferView = VkBufferView(0uL) }
 }
-
-internal func (left VkBufferView) operator == (right VkBufferView) bool -> left.Raw == right.Raw
-internal func (left VkBufferView) operator != (right VkBufferView) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkBufferView) uint64 -> value.Raw
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkCommandBuffer : IEquatable[VkCommandBuffer] {
-    internal let Raw nint
-
-    internal init(raw nint) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == nint(0)
-    }
-
-    shared {
-        internal let Null VkCommandBuffer = VkCommandBuffer(nint(0))
-    }
-
-    public func Equals(other VkCommandBuffer) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkCommandBuffer && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkCommandBuffer(Raw nint) {
+  internal prop IsNull bool { get -> Raw == nint(0) }
+  shared { internal let Null VkCommandBuffer = VkCommandBuffer(nint(0)) }
 }
-
-internal func (left VkCommandBuffer) operator == (right VkCommandBuffer) bool -> left.Raw == right.Raw
-internal func (left VkCommandBuffer) operator != (right VkCommandBuffer) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkCommandBuffer) nint -> value.Raw
 internal func operator explicit(value VkCommandBuffer) uint64 -> uint64(value.Raw)
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkCommandPool : IEquatable[VkCommandPool] {
-    internal let Raw uint64
-
-    internal init(raw uint64) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == 0uL
-    }
-
-    shared {
-        internal let Null VkCommandPool = VkCommandPool(0uL)
-    }
-
-    public func Equals(other VkCommandPool) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkCommandPool && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkCommandPool(Raw uint64) {
+  internal prop IsNull bool { get -> Raw == 0uL }
+  shared { internal let Null VkCommandPool = VkCommandPool(0uL) }
 }
-
-internal func (left VkCommandPool) operator == (right VkCommandPool) bool -> left.Raw == right.Raw
-internal func (left VkCommandPool) operator != (right VkCommandPool) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkCommandPool) uint64 -> value.Raw
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkDebugUtilsMessengerEXT : IEquatable[VkDebugUtilsMessengerEXT] {
-    internal let Raw uint64
-
-    internal init(raw uint64) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == 0uL
-    }
-
-    shared {
-        internal let Null VkDebugUtilsMessengerEXT = VkDebugUtilsMessengerEXT(0uL)
-    }
-
-    public func Equals(other VkDebugUtilsMessengerEXT) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkDebugUtilsMessengerEXT && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkDebugUtilsMessengerEXT(Raw uint64) {
+  internal prop IsNull bool { get -> Raw == 0uL }
+  shared { internal let Null VkDebugUtilsMessengerEXT = VkDebugUtilsMessengerEXT(0uL) }
 }
-
-internal func (left VkDebugUtilsMessengerEXT) operator == (right VkDebugUtilsMessengerEXT) bool -> left.Raw == right.Raw
-internal func (left VkDebugUtilsMessengerEXT) operator != (right VkDebugUtilsMessengerEXT) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkDebugUtilsMessengerEXT) uint64 -> value.Raw
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkDescriptorPool : IEquatable[VkDescriptorPool] {
-    internal let Raw uint64
-
-    internal init(raw uint64) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == 0uL
-    }
-
-    shared {
-        internal let Null VkDescriptorPool = VkDescriptorPool(0uL)
-    }
-
-    public func Equals(other VkDescriptorPool) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkDescriptorPool && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkDescriptorPool(Raw uint64) {
+  internal prop IsNull bool { get -> Raw == 0uL }
+  shared { internal let Null VkDescriptorPool = VkDescriptorPool(0uL) }
 }
-
-internal func (left VkDescriptorPool) operator == (right VkDescriptorPool) bool -> left.Raw == right.Raw
-internal func (left VkDescriptorPool) operator != (right VkDescriptorPool) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkDescriptorPool) uint64 -> value.Raw
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkDescriptorSet : IEquatable[VkDescriptorSet] {
-    internal let Raw uint64
-
-    internal init(raw uint64) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == 0uL
-    }
-
-    shared {
-        internal let Null VkDescriptorSet = VkDescriptorSet(0uL)
-    }
-
-    public func Equals(other VkDescriptorSet) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkDescriptorSet && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkDescriptorSet(Raw uint64) {
+  internal prop IsNull bool { get -> Raw == 0uL }
+  shared { internal let Null VkDescriptorSet = VkDescriptorSet(0uL) }
 }
-
-internal func (left VkDescriptorSet) operator == (right VkDescriptorSet) bool -> left.Raw == right.Raw
-internal func (left VkDescriptorSet) operator != (right VkDescriptorSet) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkDescriptorSet) uint64 -> value.Raw
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkDescriptorSetLayout : IEquatable[VkDescriptorSetLayout] {
-    internal let Raw uint64
-
-    internal init(raw uint64) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == 0uL
-    }
-
-    shared {
-        internal let Null VkDescriptorSetLayout = VkDescriptorSetLayout(0uL)
-    }
-
-    public func Equals(other VkDescriptorSetLayout) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkDescriptorSetLayout && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkDescriptorSetLayout(Raw uint64) {
+  internal prop IsNull bool { get -> Raw == 0uL }
+  shared { internal let Null VkDescriptorSetLayout = VkDescriptorSetLayout(0uL) }
 }
-
-internal func (left VkDescriptorSetLayout) operator == (right VkDescriptorSetLayout) bool -> left.Raw == right.Raw
-internal func (left VkDescriptorSetLayout) operator != (right VkDescriptorSetLayout) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkDescriptorSetLayout) uint64 -> value.Raw
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkDevice : IEquatable[VkDevice] {
-    internal let Raw nint
-
-    internal init(raw nint) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == nint(0)
-    }
-
-    shared {
-        internal let Null VkDevice = VkDevice(nint(0))
-    }
-
-    public func Equals(other VkDevice) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkDevice && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkDevice(Raw nint) {
+  internal prop IsNull bool { get -> Raw == nint(0) }
+  shared { internal let Null VkDevice = VkDevice(nint(0)) }
 }
-
-internal func (left VkDevice) operator == (right VkDevice) bool -> left.Raw == right.Raw
-internal func (left VkDevice) operator != (right VkDevice) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkDevice) nint -> value.Raw
 internal func operator explicit(value VkDevice) uint64 -> uint64(value.Raw)
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkDeviceMemory : IEquatable[VkDeviceMemory] {
-    internal let Raw uint64
-
-    internal init(raw uint64) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == 0uL
-    }
-
-    shared {
-        internal let Null VkDeviceMemory = VkDeviceMemory(0uL)
-    }
-
-    public func Equals(other VkDeviceMemory) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkDeviceMemory && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkDeviceMemory(Raw uint64) {
+  internal prop IsNull bool { get -> Raw == 0uL }
+  shared { internal let Null VkDeviceMemory = VkDeviceMemory(0uL) }
 }
-
-internal func (left VkDeviceMemory) operator == (right VkDeviceMemory) bool -> left.Raw == right.Raw
-internal func (left VkDeviceMemory) operator != (right VkDeviceMemory) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkDeviceMemory) uint64 -> value.Raw
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkFence : IEquatable[VkFence] {
-    internal let Raw uint64
-
-    internal init(raw uint64) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == 0uL
-    }
-
-    shared {
-        internal let Null VkFence = VkFence(0uL)
-    }
-
-    public func Equals(other VkFence) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkFence && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkFence(Raw uint64) {
+  internal prop IsNull bool { get -> Raw == 0uL }
+  shared { internal let Null VkFence = VkFence(0uL) }
 }
-
-internal func (left VkFence) operator == (right VkFence) bool -> left.Raw == right.Raw
-internal func (left VkFence) operator != (right VkFence) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkFence) uint64 -> value.Raw
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkFramebuffer : IEquatable[VkFramebuffer] {
-    internal let Raw uint64
-
-    internal init(raw uint64) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == 0uL
-    }
-
-    shared {
-        internal let Null VkFramebuffer = VkFramebuffer(0uL)
-    }
-
-    public func Equals(other VkFramebuffer) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkFramebuffer && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkImage(Raw uint64) {
+  internal prop IsNull bool { get -> Raw == 0uL }
+  shared { internal let Null VkImage = VkImage(0uL) }
 }
-
-internal func (left VkFramebuffer) operator == (right VkFramebuffer) bool -> left.Raw == right.Raw
-internal func (left VkFramebuffer) operator != (right VkFramebuffer) bool -> left.Raw != right.Raw
-internal func operator explicit(value VkFramebuffer) uint64 -> value.Raw
-
-@StructLayout(LayoutKind.Sequential)
-internal struct VkImage : IEquatable[VkImage] {
-    internal let Raw uint64
-
-    internal init(raw uint64) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == 0uL
-    }
-
-    shared {
-        internal let Null VkImage = VkImage(0uL)
-    }
-
-    public func Equals(other VkImage) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkImage && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
-}
-
-internal func (left VkImage) operator == (right VkImage) bool -> left.Raw == right.Raw
-internal func (left VkImage) operator != (right VkImage) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkImage) uint64 -> value.Raw
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkImageView : IEquatable[VkImageView] {
-    internal let Raw uint64
-
-    internal init(raw uint64) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == 0uL
-    }
-
-    shared {
-        internal let Null VkImageView = VkImageView(0uL)
-    }
-
-    public func Equals(other VkImageView) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkImageView && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkImageView(Raw uint64) {
+  internal prop IsNull bool { get -> Raw == 0uL }
+  shared { internal let Null VkImageView = VkImageView(0uL) }
 }
-
-internal func (left VkImageView) operator == (right VkImageView) bool -> left.Raw == right.Raw
-internal func (left VkImageView) operator != (right VkImageView) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkImageView) uint64 -> value.Raw
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkInstance : IEquatable[VkInstance] {
-    internal let Raw nint
-
-    internal init(raw nint) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == nint(0)
-    }
-
-    shared {
-        internal let Null VkInstance = VkInstance(nint(0))
-    }
-
-    public func Equals(other VkInstance) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkInstance && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkInstance(Raw nint) {
+  internal prop IsNull bool { get -> Raw == nint(0) }
+  shared { internal let Null VkInstance = VkInstance(nint(0)) }
 }
-
-internal func (left VkInstance) operator == (right VkInstance) bool -> left.Raw == right.Raw
-internal func (left VkInstance) operator != (right VkInstance) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkInstance) nint -> value.Raw
 internal func operator explicit(value VkInstance) uint64 -> uint64(value.Raw)
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkPhysicalDevice : IEquatable[VkPhysicalDevice] {
-    internal let Raw nint
-
-    internal init(raw nint) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == nint(0)
-    }
-
-    shared {
-        internal let Null VkPhysicalDevice = VkPhysicalDevice(nint(0))
-    }
-
-    public func Equals(other VkPhysicalDevice) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkPhysicalDevice && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkPhysicalDevice(Raw nint) {
+  internal prop IsNull bool { get -> Raw == nint(0) }
+  shared { internal let Null VkPhysicalDevice = VkPhysicalDevice(nint(0)) }
 }
-
-internal func (left VkPhysicalDevice) operator == (right VkPhysicalDevice) bool -> left.Raw == right.Raw
-internal func (left VkPhysicalDevice) operator != (right VkPhysicalDevice) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkPhysicalDevice) nint -> value.Raw
 internal func operator explicit(value VkPhysicalDevice) uint64 -> uint64(value.Raw)
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkPipeline : IEquatable[VkPipeline] {
-    internal let Raw uint64
-
-    internal init(raw uint64) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == 0uL
-    }
-
-    shared {
-        internal let Null VkPipeline = VkPipeline(0uL)
-    }
-
-    public func Equals(other VkPipeline) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkPipeline && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkPipeline(Raw uint64) {
+  internal prop IsNull bool { get -> Raw == 0uL }
+  shared { internal let Null VkPipeline = VkPipeline(0uL) }
 }
-
-internal func (left VkPipeline) operator == (right VkPipeline) bool -> left.Raw == right.Raw
-internal func (left VkPipeline) operator != (right VkPipeline) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkPipeline) uint64 -> value.Raw
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkPipelineCache : IEquatable[VkPipelineCache] {
-    internal let Raw uint64
-
-    internal init(raw uint64) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == 0uL
-    }
-
-    shared {
-        internal let Null VkPipelineCache = VkPipelineCache(0uL)
-    }
-
-    public func Equals(other VkPipelineCache) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkPipelineCache && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkPipelineCache(Raw uint64) {
+  internal prop IsNull bool { get -> Raw == 0uL }
+  shared { internal let Null VkPipelineCache = VkPipelineCache(0uL) }
 }
-
-internal func (left VkPipelineCache) operator == (right VkPipelineCache) bool -> left.Raw == right.Raw
-internal func (left VkPipelineCache) operator != (right VkPipelineCache) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkPipelineCache) uint64 -> value.Raw
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkPipelineLayout : IEquatable[VkPipelineLayout] {
-    internal let Raw uint64
-
-    internal init(raw uint64) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == 0uL
-    }
-
-    shared {
-        internal let Null VkPipelineLayout = VkPipelineLayout(0uL)
-    }
-
-    public func Equals(other VkPipelineLayout) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkPipelineLayout && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkPipelineLayout(Raw uint64) {
+  internal prop IsNull bool { get -> Raw == 0uL }
+  shared { internal let Null VkPipelineLayout = VkPipelineLayout(0uL) }
 }
-
-internal func (left VkPipelineLayout) operator == (right VkPipelineLayout) bool -> left.Raw == right.Raw
-internal func (left VkPipelineLayout) operator != (right VkPipelineLayout) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkPipelineLayout) uint64 -> value.Raw
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkQueryPool : IEquatable[VkQueryPool] {
-    internal let Raw uint64
-
-    internal init(raw uint64) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == 0uL
-    }
-
-    shared {
-        internal let Null VkQueryPool = VkQueryPool(0uL)
-    }
-
-    public func Equals(other VkQueryPool) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkQueryPool && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkQueryPool(Raw uint64) {
+  internal prop IsNull bool { get -> Raw == 0uL }
+  shared { internal let Null VkQueryPool = VkQueryPool(0uL) }
 }
-
-internal func (left VkQueryPool) operator == (right VkQueryPool) bool -> left.Raw == right.Raw
-internal func (left VkQueryPool) operator != (right VkQueryPool) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkQueryPool) uint64 -> value.Raw
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkQueue : IEquatable[VkQueue] {
-    internal let Raw nint
-
-    internal init(raw nint) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == nint(0)
-    }
-
-    shared {
-        internal let Null VkQueue = VkQueue(nint(0))
-    }
-
-    public func Equals(other VkQueue) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkQueue && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkQueue(Raw nint) {
+  internal prop IsNull bool { get -> Raw == nint(0) }
+  shared { internal let Null VkQueue = VkQueue(nint(0)) }
 }
-
-internal func (left VkQueue) operator == (right VkQueue) bool -> left.Raw == right.Raw
-internal func (left VkQueue) operator != (right VkQueue) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkQueue) nint -> value.Raw
 internal func operator explicit(value VkQueue) uint64 -> uint64(value.Raw)
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkRenderPass : IEquatable[VkRenderPass] {
-    internal let Raw uint64
-
-    internal init(raw uint64) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == 0uL
-    }
-
-    shared {
-        internal let Null VkRenderPass = VkRenderPass(0uL)
-    }
-
-    public func Equals(other VkRenderPass) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkRenderPass && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkRenderPass(Raw uint64) {
+  internal prop IsNull bool { get -> Raw == 0uL }
+  shared { internal let Null VkRenderPass = VkRenderPass(0uL) }
 }
-
-internal func (left VkRenderPass) operator == (right VkRenderPass) bool -> left.Raw == right.Raw
-internal func (left VkRenderPass) operator != (right VkRenderPass) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkRenderPass) uint64 -> value.Raw
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkSampler : IEquatable[VkSampler] {
-    internal let Raw uint64
-
-    internal init(raw uint64) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == 0uL
-    }
-
-    shared {
-        internal let Null VkSampler = VkSampler(0uL)
-    }
-
-    public func Equals(other VkSampler) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkSampler && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkSampler(Raw uint64) {
+  internal prop IsNull bool { get -> Raw == 0uL }
+  shared { internal let Null VkSampler = VkSampler(0uL) }
 }
-
-internal func (left VkSampler) operator == (right VkSampler) bool -> left.Raw == right.Raw
-internal func (left VkSampler) operator != (right VkSampler) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkSampler) uint64 -> value.Raw
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkSemaphore : IEquatable[VkSemaphore] {
-    internal let Raw uint64
-
-    internal init(raw uint64) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == 0uL
-    }
-
-    shared {
-        internal let Null VkSemaphore = VkSemaphore(0uL)
-    }
-
-    public func Equals(other VkSemaphore) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkSemaphore && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkSemaphore(Raw uint64) {
+  internal prop IsNull bool { get -> Raw == 0uL }
+  shared { internal let Null VkSemaphore = VkSemaphore(0uL) }
 }
-
-internal func (left VkSemaphore) operator == (right VkSemaphore) bool -> left.Raw == right.Raw
-internal func (left VkSemaphore) operator != (right VkSemaphore) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkSemaphore) uint64 -> value.Raw
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkShaderModule : IEquatable[VkShaderModule] {
-    internal let Raw uint64
-
-    internal init(raw uint64) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == 0uL
-    }
-
-    shared {
-        internal let Null VkShaderModule = VkShaderModule(0uL)
-    }
-
-    public func Equals(other VkShaderModule) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkShaderModule && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkShaderModule(Raw uint64) {
+  internal prop IsNull bool { get -> Raw == 0uL }
+  shared { internal let Null VkShaderModule = VkShaderModule(0uL) }
 }
-
-internal func (left VkShaderModule) operator == (right VkShaderModule) bool -> left.Raw == right.Raw
-internal func (left VkShaderModule) operator != (right VkShaderModule) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkShaderModule) uint64 -> value.Raw
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkSurfaceKHR : IEquatable[VkSurfaceKHR] {
-    internal let Raw uint64
-
-    internal init(raw uint64) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == 0uL
-    }
-
-    shared {
-        internal let Null VkSurfaceKHR = VkSurfaceKHR(0uL)
-    }
-
-    public func Equals(other VkSurfaceKHR) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkSurfaceKHR && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkSurfaceKHR(Raw uint64) {
+  internal prop IsNull bool { get -> Raw == 0uL }
+  shared { internal let Null VkSurfaceKHR = VkSurfaceKHR(0uL) }
 }
-
-internal func (left VkSurfaceKHR) operator == (right VkSurfaceKHR) bool -> left.Raw == right.Raw
-internal func (left VkSurfaceKHR) operator != (right VkSurfaceKHR) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkSurfaceKHR) uint64 -> value.Raw
 
 @StructLayout(LayoutKind.Sequential)
-internal struct VkSwapchainKHR : IEquatable[VkSwapchainKHR] {
-    internal let Raw uint64
-
-    internal init(raw uint64) {
-        Raw = raw
-    }
-
-    internal prop IsNull bool {
-        get -> Raw == 0uL
-    }
-
-    shared {
-        internal let Null VkSwapchainKHR = VkSwapchainKHR(0uL)
-    }
-
-    public func Equals(other VkSwapchainKHR) bool -> Raw == other.Raw
-
-    public override func Equals(other object?) bool -> other is VkSwapchainKHR && Equals(other)
-
-    public override func GetHashCode() int32 -> Raw.GetHashCode()
+internal data struct VkSwapchainKHR(Raw uint64) {
+  internal prop IsNull bool { get -> Raw == 0uL }
+  shared { internal let Null VkSwapchainKHR = VkSwapchainKHR(0uL) }
 }
-
-internal func (left VkSwapchainKHR) operator == (right VkSwapchainKHR) bool -> left.Raw == right.Raw
-internal func (left VkSwapchainKHR) operator != (right VkSwapchainKHR) bool -> left.Raw != right.Raw
 internal func operator explicit(value VkSwapchainKHR) uint64 -> value.Raw

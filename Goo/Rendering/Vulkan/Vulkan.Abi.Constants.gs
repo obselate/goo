@@ -106,7 +106,6 @@ internal class VkConstants {
         const VK_IMAGE_USAGE_TRANSFER_DST_BIT VkImageUsageFlagBits = 2
         const VK_IMAGE_USAGE_TRANSFER_SRC_BIT VkImageUsageFlagBits = 1
         const VK_IMAGE_VIEW_TYPE_2D VkImageViewType = 1
-        const VK_IMAGE_VIEW_TYPE_2D_ARRAY VkImageViewType = 5
         const VK_INCOMPLETE VkResult = 5
         const VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR VkInstanceCreateFlagBits = 1
         const VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME string = "VK_KHR_get_surface_capabilities2"
@@ -140,7 +139,6 @@ internal class VkConstants {
         const VK_PIPELINE_STAGE_2_COPY_BIT VkPipelineStageFlagBits2 = 4294967296L
         const VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT VkPipelineStageFlagBits2 = 128L
         const VK_PIPELINE_STAGE_2_HOST_BIT VkPipelineStageFlagBits2 = 16384L
-        const VK_PIPELINE_STAGE_2_NONE VkPipelineStageFlagBits2 = 0L
         const VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT VkPipelineStageFlagBits2 = 1L
         const VK_PIPELINE_STAGE_2_TRANSFER_BIT VkPipelineStageFlagBits2 = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT
         const VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT VkPipelineStageFlagBits2 = 8L
@@ -153,7 +151,6 @@ internal class VkConstants {
         const VK_QUERY_RESULT_64_BIT VkQueryResultFlagBits = 1
         const VK_QUERY_TYPE_TIMESTAMP VkQueryType = 2
         const VK_QUEUE_COMPUTE_BIT VkQueueFlagBits = 2
-        const VK_QUEUE_FAMILY_FOREIGN_EXT uint32 = 4294967293u
         const VK_QUEUE_FAMILY_IGNORED uint32 = 4294967295u
         const VK_QUEUE_GRAPHICS_BIT VkQueueFlagBits = 1
         const VK_RESOLVE_MODE_NONE VkResolveModeFlagBits = 0

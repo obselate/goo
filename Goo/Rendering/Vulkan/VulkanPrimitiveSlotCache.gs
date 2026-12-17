@@ -2,10 +2,125 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Numerics
+import System.Runtime.InteropServices
 
-internal struct VulkanSlotFreeRange {
-  internal var FirstSlot int32
-  internal var Count int32
+@StructLayout(LayoutKind.Explicit, Size = 128)
+internal struct VulkanShaderEffectPushConstants {
+  @FieldOffset(0) var Parameter0 Vector4
+  @FieldOffset(16) var Parameter1 Vector4
+  @FieldOffset(32) var Parameter2 Vector4
+  @FieldOffset(48) var Parameter3 Vector4
+  @FieldOffset(64) var Parameter4 Vector4
+  @FieldOffset(80) var Parameter5 Vector4
+  @FieldOffset(96) var Parameter6 Vector4
+  @FieldOffset(112) var Parameter7 Vector4
+}
+
+internal unsafe struct PrimitiveTransform {
+  var A float32
+  var B float32
+  var C float32
+  var D float32
+  var TX float32
+  var TY float32
+}
+
+internal struct PrimitiveClip {
+  var Left int32
+  var Top int32
+  var Right int32
+  var Bottom int32
+}
+
+internal struct PackedPrimitiveColor {
+  var Rgb uint32
+  var Alpha uint32
+}
+
+internal data struct VulkanPrimitiveRecordResult {
+  var drawCallCount uint64
+  var pipelineChangeCount uint64
+  var descriptorChangeCount uint64
+}
+
+internal struct DescriptorBindCache {
+  var Bound bool
+  var Layout VkPipelineLayout
+  var Slot int32
+  internal func Matches(layout VkPipelineLayout, slot int32) bool -> Bound && Layout == layout && Slot == slot
+  internal func Set(layout VkPipelineLayout, slot int32) {
+    Bound = true
+    Layout = layout
+    Slot = slot
+  }
+  internal func Reset() {
+    Bound = false
+    Layout = VkPipelineLayout.Null
+    Slot = -1
+  }
+}
+
+internal unsafe struct ResolvedTransformEntry {
+  var World PrimitiveTransform
+  var Content PrimitiveTransform
+  var Scroll ScrollTranslation
+  var ScrollKey uint64
+  var Stamp uint64
+}
+
+internal struct HoistedLayerSlot {
+  var Recorded bool
+  var Target VulkanOffscreenLayerTarget?
+  var Record LayerRecord
+}
+
+internal struct OccluderEntry {
+  var Rect PrimitiveClip
+  var DrawIdx int32
+  var Seg int32
+}
+
+internal struct RectClipCacheEntry {
+  var Pixels PrimitiveClip
+  var Depth int32
+  var Stamp int32
+}
+
+internal struct DrawRangeEntry {
+  var OrderStart uint32
+  var DirectStart int32
+}
+
+internal unsafe struct RendererTargetView {
+  var OriginX float32
+  var OriginY float32
+  var DitherX float32
+  var DitherY float32
+  var Extent VkExtent2D
+  var PhysExtent VkExtent2D
+  var ForceZeroScissor bool
+}
+
+internal struct VulkanLayerRenderState {
+  var Record LayerRecord
+  var Target VulkanOffscreenLayerTarget?
+  var BackdropTarget VulkanOffscreenLayerTarget?
+  var ParentTarget VulkanOffscreenLayerTarget?
+  var ParentView RendererTargetView
+  var ParentClipDepth int32
+  var ClipSnapOffset int32
+  var TimestampHandle int32
+}
+
+internal data struct VulkanSlotFreeRange(FirstSlot int32, Count int32)
+internal data struct RetainedChunkKey(OwnerId uint64, SubOrdinal int32)
+
+private func popLast[T](list List[T]) T {
+  let i = list.Count - 1
+  let v = list[i]
+  list.RemoveAt(i)
+  return v
 }
 
 internal sealed class VulkanSlotRangeAllocator {
@@ -14,50 +129,35 @@ internal sealed class VulkanSlotRangeAllocator {
   internal var CommittedHighWater int32
 
   internal func Allocate(count int32, maxSlots uint64) int32 {
-    if count <= 0 { throw ArgumentOutOfRangeException("count") }
+    vkRng(count > 0, "count")
     for i in 0 ... freeRanges.Count {
-      let freeRange = freeRanges[i]
-      if freeRange.Count >= count {
-        let assigned = freeRange.FirstSlot
-        if freeRange.Count == count {
-          freeRanges.RemoveAt(i)
-        } else {
-          freeRanges[i] = VulkanSlotFreeRange{ FirstSlot: freeRange.FirstSlot + count, Count: freeRange.Count - count }
-        }
-        return assigned
-      }
+      let r = freeRanges[i]
+      if r.Count < count { continue }
+      if r.Count == count { freeRanges.RemoveAt(i) }
+      else { freeRanges[i] = VulkanSlotFreeRange(r.FirstSlot + count, r.Count - count) }
+      return r.FirstSlot
     }
-    if uint64(count) > maxSlots - uint64(HighWater) {
-      throw ArgumentOutOfRangeException("slot range capacity")
-    }
-    let assigned = HighWater
+    vkRng(uint64(count) <= maxSlots - uint64(HighWater), "slot range capacity")
+    let slot = HighWater
     HighWater += count
-    return assigned
+    return slot
+  }
+
+  private func MergeNext(i int32) {
+    if i < 0 || i + 1 >= freeRanges.Count { return }
+    let (a, b) = (freeRanges[i], freeRanges[i + 1])
+    if a.FirstSlot + a.Count != b.FirstSlot { return }
+    freeRanges[i] = VulkanSlotFreeRange(a.FirstSlot, a.Count + b.Count)
+    freeRanges.RemoveAt(i + 1)
   }
 
   internal func Free(first int32, count int32) {
     if count <= 0 { return }
-    var insertAt = 0
-    while insertAt < freeRanges.Count && freeRanges[insertAt].FirstSlot < first {
-      insertAt++
-    }
-    freeRanges.Insert(insertAt, VulkanSlotFreeRange{ FirstSlot: first, Count: count })
-    if insertAt + 1 < freeRanges.Count {
-      let current = freeRanges[insertAt]
-      let next = freeRanges[insertAt + 1]
-      if current.FirstSlot + current.Count == next.FirstSlot {
-        freeRanges[insertAt] = VulkanSlotFreeRange{ FirstSlot: current.FirstSlot, Count: current.Count + next.Count }
-        freeRanges.RemoveAt(insertAt + 1)
-      }
-    }
-    if insertAt > 0 {
-      let prev = freeRanges[insertAt - 1]
-      let current = freeRanges[insertAt]
-      if prev.FirstSlot + prev.Count == current.FirstSlot {
-        freeRanges[insertAt - 1] = VulkanSlotFreeRange{ FirstSlot: prev.FirstSlot, Count: prev.Count + current.Count }
-        freeRanges.RemoveAt(insertAt)
-      }
-    }
+    var at = 0
+    while at < freeRanges.Count && freeRanges[at].FirstSlot < first { at++ }
+    freeRanges.Insert(at, VulkanSlotFreeRange(first, count))
+    MergeNext(at)
+    MergeNext(at - 1)
     while freeRanges.Count > 0 {
       let last = freeRanges[freeRanges.Count - 1]
       if last.FirstSlot + last.Count != HighWater { break }
@@ -66,29 +166,11 @@ internal sealed class VulkanSlotRangeAllocator {
     }
   }
 
-  internal func Reset(initialHighWater int32 = 0) {
+  internal func Reset(initHw int32 = 0) {
     freeRanges.Clear()
-    HighWater = initialHighWater
+    HighWater = initHw
     CommittedHighWater = 0
   }
-}
-
-internal struct RetainedChunkKey : IEquatable[RetainedChunkKey] {
-  internal let OwnerId uint64
-  internal let SubOrdinal int32
-
-  internal init(ownerId uint64, subOrdinal int32) {
-    OwnerId = ownerId
-    SubOrdinal = subOrdinal
-  }
-
-  public func Equals(other RetainedChunkKey) bool ->
-    OwnerId == other.OwnerId && SubOrdinal == other.SubOrdinal
-
-  public override func Equals(obj object?) bool ->
-    if let other = obj as RetainedChunkKey? { Equals(other) } else { false }
-
-  public override func GetHashCode() int32 -> HashCode.Combine(OwnerId, SubOrdinal)
 }
 
 internal sealed class RetainedChunkEntry {
@@ -119,104 +201,80 @@ internal sealed class VulkanTransformSlotTable {
   private let entries Dictionary[uint64, TransformSlotEntry] = Dictionary[uint64, TransformSlotEntry](16)
   private let freeSlots List[uint32] = List[uint32](16)
   private let staleKeys List[uint64] = List[uint64](16)
-  private let stagedEntries List[TransformSlotEntry] = List[TransformSlotEntry](16)
-  private let pooledEntries List[TransformSlotEntry] = List[TransformSlotEntry](16)
+  private let staged List[TransformSlotEntry] = List[TransformSlotEntry](16)
+  private let pool List[TransformSlotEntry] = List[TransformSlotEntry](16)
   internal var HighWater uint32 = 1u
-  internal var CommittedHighWater uint32 = 0u
+  internal var CommittedHighWater uint32
   internal var IdentityCommitted bool
 
-  internal func Resolve(scrollOwnerKey uint64, scrollX float32, scrollY float32,
-    stamp uint64, out needsUpload bool) uint32 {
-      if scrollOwnerKey == 0uL {
-        needsUpload = false
-        return 0u
-      }
-      if !entries.TryGetValue(scrollOwnerKey, out var entry) {
-        let slot = if freeSlots.Count > 0 {
-          let last = freeSlots.Count - 1
-          let reused = freeSlots[last]
-          freeSlots.RemoveAt(last)
-          reused
-        } else {
-          let next = HighWater
-          HighWater++
-          next
-        }
-        entry = if pooledEntries.Count > 0 {
-          let last = pooledEntries.Count - 1
-          let reused = pooledEntries[last]
-          pooledEntries.RemoveAt(last)
-          reused.Slot = slot
-          reused.Committed = false
-          reused.Staged = false
-          reused
-        } else {
-          TransformSlotEntry{ Slot: slot }
-        }
-        entries[scrollOwnerKey] = entry
-      }
-      entry.FrameStamp = stamp
-      if entry.Staged && entry.StagedScrollX == scrollX && entry.StagedScrollY == scrollY {
-        needsUpload = false
-        return entry.Slot
-      }
-      if !entry.Committed || entry.CommittedScrollX != scrollX || entry.CommittedScrollY != scrollY {
-        entry.StagedScrollX = scrollX
-        entry.StagedScrollY = scrollY
-        if !entry.Staged {
-          entry.Staged = true
-          stagedEntries.Add(entry)
-        }
-        needsUpload = true
-      } else {
-        needsUpload = false
-      }
-      return entry.Slot
+  internal func Resolve(
+    key uint64, sx float32, sy float32, stamp uint64, out needsUpload bool) uint32 {
+    if key == 0uL {
+      needsUpload = false
+      return 0u
     }
+    if !entries.TryGetValue(key, out var e) {
+      let slot = freeSlots.Count > 0 ? popLast(freeSlots) : HighWater
+      if slot == HighWater { HighWater++ }
+      e = pool.Count > 0 ? popLast(pool) : TransformSlotEntry{}
+      e.Slot = slot
+      e.Committed = false
+      e.Staged = false
+      entries[key] = e
+    }
+    e.FrameStamp = stamp
+    if e.Staged && e.StagedScrollX == sx && e.StagedScrollY == sy {
+      needsUpload = false
+      return e.Slot
+    }
+    needsUpload = !e.Committed || e.CommittedScrollX != sx || e.CommittedScrollY != sy
+    if needsUpload {
+      e.StagedScrollX = sx
+      e.StagedScrollY = sy
+      if !e.Staged {
+        e.Staged = true
+        staged.Add(e)
+      }
+    }
+    return e.Slot
+  }
 
   internal func ReclaimUnused(stamp uint64) {
     staleKeys.Clear()
-    for pair in entries {
-      if pair.Value.FrameStamp != stamp {
-        staleKeys.Add(pair.Key)
-      }
-    }
-    for key in staleKeys {
-      let entry = entries[key]
-      entries.Remove(key)
-      freeSlots.Add(entry.Slot)
-      if pooledEntries.Count < 64 { pooledEntries.Add(entry) }
+    for p in entries { if p.Value.FrameStamp != stamp { staleKeys.Add(p.Key) } }
+    for k in staleKeys {
+      let e = entries[k]
+      entries.Remove(k)
+      freeSlots.Add(e.Slot)
+      if pool.Count < 64 { pool.Add(e) }
     }
     staleKeys.Clear()
   }
 
   internal func Commit() {
-    for entry in stagedEntries {
-      if entry.Staged {
-        entry.CommittedScrollX = entry.StagedScrollX
-        entry.CommittedScrollY = entry.StagedScrollY
-        entry.Committed = true
-        entry.Staged = false
-      }
+    for e in staged {
+      if !e.Staged { continue }
+      e.CommittedScrollX = e.StagedScrollX
+      e.CommittedScrollY = e.StagedScrollY
+      e.Committed = true
+      e.Staged = false
     }
-    stagedEntries.Clear()
+    staged.Clear()
     IdentityCommitted = true
     CommittedHighWater = HighWater
   }
 
   internal func Abort() {
-    for entry in stagedEntries {
-      entry.Staged = false
-    }
-    stagedEntries.Clear()
+    for e in staged { e.Staged = false }
+    staged.Clear()
   }
 
   internal func Reset() {
     entries.Clear()
     freeSlots.Clear()
     staleKeys.Clear()
-    stagedEntries.Clear()
-    pooledEntries.Clear()
+    staged.Clear()
+    pool.Clear()
     HighWater = 1u
     CommittedHighWater = 0u
     IdentityCommitted = false
@@ -229,171 +287,130 @@ internal unsafe struct StagedSlotRecord {
 }
 
 internal unsafe sealed class VulkanPrimitiveChunkCache {
-  private let allocator VulkanSlotRangeAllocator = VulkanSlotRangeAllocator()
-  private let entries Dictionary[RetainedChunkKey, RetainedChunkEntry] = Dictionary[RetainedChunkKey, RetainedChunkEntry](16)
+  private let alloc VulkanSlotRangeAllocator = VulkanSlotRangeAllocator()
+  private let entries Dictionary[RetainedChunkKey, RetainedChunkEntry] =
+    Dictionary[RetainedChunkKey, RetainedChunkEntry](16)
   private let staleKeys List[RetainedChunkKey] = List[RetainedChunkKey](16)
-  private let stagedChunks List[RetainedChunkEntry] = List[RetainedChunkEntry](16)
-  private let pooledEntries List[RetainedChunkEntry] = List[RetainedChunkEntry](16)
+  private let staged List[RetainedChunkEntry] = List[RetainedChunkEntry](16)
+  private let pool List[RetainedChunkEntry] = List[RetainedChunkEntry](16)
   private var stagedSlots []StagedSlotRecord = [64]StagedSlotRecord
   private var stagedSlotCount int32
-  private var residentMirror []VulkanPrimitiveGpuRecord = [64]VulkanPrimitiveGpuRecord
-  private var slotCommitted []bool = [64]bool
+  private var mirror []VulkanPrimitiveGpuRecord = [64]VulkanPrimitiveGpuRecord
+  private var committed []bool = [64]bool
 
-  internal prop HighWater int32 { get -> allocator.HighWater }
-  internal prop CommittedHighWater int32 { get -> allocator.CommittedHighWater }
+  internal prop HighWater int32 { get -> alloc.HighWater }
+  internal prop CommittedHighWater int32 { get -> alloc.CommittedHighWater }
 
-  internal func TryGet(key RetainedChunkKey, out entry RetainedChunkEntry?) bool {
-    if entries.TryGetValue(key, out var found) {
-      entry = found
-      return true
-    }
-    entry = nil
-    return false
-  }
+  internal func TryGet(key RetainedChunkKey, out entry RetainedChunkEntry?) bool ->
+    entries.TryGetValue(key, out entry)
 
-  internal func AcquireChunk(key RetainedChunkKey, recordCount int32, maxSlots uint64, stamp uint64) RetainedChunkEntry {
-    if entries.TryGetValue(key, out var existing) {
-      if existing.RecordCount != recordCount {
-        FreeSlotRange(existing.FirstSlot, existing.RecordCount)
-        existing.FirstSlot = allocator.Allocate(recordCount, maxSlots)
-        existing.RecordCount = recordCount
-        existing.CommittedDigest = 0uL
+  internal func AcquireChunk(
+    key RetainedChunkKey, count int32, maxSlots uint64, stamp uint64) RetainedChunkEntry {
+    if entries.TryGetValue(key, out var cur) {
+      if cur.RecordCount != count {
+        FreeRange(cur.FirstSlot, cur.RecordCount)
+        cur.FirstSlot = alloc.Allocate(count, maxSlots)
+        cur.RecordCount = count
+        cur.CommittedDigest = 0uL
       }
-      existing.FrameStamp = stamp
-      return existing
+      cur.FrameStamp = stamp
+      return cur
     }
-    let assigned = allocator.Allocate(recordCount, maxSlots)
-    let created = if pooledEntries.Count > 0 {
-      let last = pooledEntries.Count - 1
-      let reused = pooledEntries[last]
-      pooledEntries.RemoveAt(last)
-      reused.FirstSlot = assigned
-      reused.RecordCount = recordCount
-      reused.CommittedDigest = 0uL
-      reused.StagedDigest = 0uL
-      reused.Staged = false
-      reused.FastEligible = false
-      reused.FrameStamp = stamp
-      reused.HasAuxiliary = false
-      reused
-    } else {
-      RetainedChunkEntry{
-        FirstSlot: assigned,
-        RecordCount: recordCount,
-        FrameStamp: stamp,
-      }
-    }
-    entries[key] = created
-    return created
+    let first = alloc.Allocate(count, maxSlots)
+    let e = pool.Count > 0 ? popLast(pool) : RetainedChunkEntry{}
+    e.FirstSlot = first
+    e.RecordCount = count
+    e.CommittedDigest = 0uL
+    e.StagedDigest = 0uL
+    e.Staged = false
+    e.FastEligible = false
+    e.FrameStamp = stamp
+    e.HasAuxiliary = false
+    entries[key] = e
+    return e
   }
 
   internal func RemoveChunk(key RetainedChunkKey) {
-    if entries.TryGetValue(key, out var existing) {
-      entries.Remove(key)
-      FreeSlotRange(existing.FirstSlot, existing.RecordCount)
-      if pooledEntries.Count < 64 { pooledEntries.Add(existing) }
+    if !entries.TryGetValue(key, out var cur) { return }
+    entries.Remove(key)
+    FreeRange(cur.FirstSlot, cur.RecordCount)
+    if pool.Count < 64 { pool.Add(cur) }
+  }
+
+  internal func MarkChunkStaged(e RetainedChunkEntry, digest uint64, fast bool) {
+    e.StagedDigest = digest
+    e.FastEligible = fast
+    if !e.Staged {
+      e.Staged = true
+      staged.Add(e)
     }
   }
 
-  internal func MarkChunkStaged(entry RetainedChunkEntry, digest uint64, fastEligible bool) {
-    entry.StagedDigest = digest
-    entry.FastEligible = fastEligible
-    if !entry.Staged {
-      entry.Staged = true
-      stagedChunks.Add(entry)
-    }
-  }
-
-  internal func MatchesCommittedSlot(slotIndex int32, ref candidate VulkanPrimitiveGpuRecord) bool {
-    if slotIndex < 0 || slotIndex >= slotCommitted.Length || !slotCommitted[slotIndex] {
-      return false
-    }
-    fixed aPtr *VulkanPrimitiveGpuRecord = residentMirror {
-      let left = *uint64(aPtr + slotIndex)
-      let right = *uint64(&candidate)
-      for i in 0 ... 16 {
-        if left[i] != right[i] { return false }
-      }
+  internal func MatchesCommittedSlot(slot int32, ref cand VulkanPrimitiveGpuRecord) bool {
+    if slot < 0 || slot >= committed.Length || !committed[slot] { return false }
+    fixed p *VulkanPrimitiveGpuRecord = mirror {
+      let a = *uint64(p + slot)
+      let b = *uint64(&cand)
+      for i in 0 ... 16 { if a[i] != b[i] { return false } }
     }
     return true
   }
 
-  internal func RecordStagedSlot(slotIndex int32, ref record VulkanPrimitiveGpuRecord) {
-    if stagedSlotCount >= stagedSlots.Length {
-      stagedSlots = GrowArray(stagedSlots, stagedSlots.Length, stagedSlotCount + 1, 64)
-    }
-    stagedSlots[stagedSlotCount] = StagedSlotRecord{ SlotIndex: slotIndex, Record: record }
+  internal func RecordStagedSlot(slot int32, ref rec VulkanPrimitiveGpuRecord) {
+    vkGrow(ref stagedSlots, stagedSlots.Length, stagedSlotCount + 1, 64)
+    stagedSlots[stagedSlotCount] = StagedSlotRecord{ SlotIndex: slot, Record: rec }
     stagedSlotCount++
   }
 
   internal func ReclaimUnused(stamp uint64) {
     staleKeys.Clear()
-    for pair in entries {
-      if pair.Value.FrameStamp != stamp {
-        staleKeys.Add(pair.Key)
-      }
-    }
-    for key in staleKeys {
-      let entry = entries[key]
-      entries.Remove(key)
-      FreeSlotRange(entry.FirstSlot, entry.RecordCount)
-      if pooledEntries.Count < 64 { pooledEntries.Add(entry) }
-    }
+    for p in entries { if p.Value.FrameStamp != stamp { staleKeys.Add(p.Key) } }
+    for k in staleKeys { RemoveChunk(k) }
     staleKeys.Clear()
   }
 
   internal func Commit() {
-    if allocator.HighWater > residentMirror.Length {
-      let next = Math.Max(allocator.HighWater, Math.Max(64, residentMirror.Length * 2))
-      let nextMirror = [next]VulkanPrimitiveGpuRecord
-      let nextCommitted = [next]bool
-      Array.Copy(residentMirror, nextMirror, residentMirror.Length)
-      Array.Copy(slotCommitted, nextCommitted, slotCommitted.Length)
-      residentMirror = nextMirror
-      slotCommitted = nextCommitted
+    if alloc.HighWater > mirror.Length {
+      let next = Math.Max(alloc.HighWater, Math.Max(64, mirror.Length * 2))
+      vkGrow(ref mirror, mirror.Length, next, 64)
+      vkGrow(ref committed, committed.Length, next, 64)
     }
     for i in 0 ... stagedSlotCount {
-      let item = stagedSlots[i]
-      if item.SlotIndex >= 0 && item.SlotIndex < residentMirror.Length {
-        residentMirror[item.SlotIndex] = item.Record
-        slotCommitted[item.SlotIndex] = true
+      let s = stagedSlots[i]
+      if s.SlotIndex >= 0 && s.SlotIndex < mirror.Length {
+        mirror[s.SlotIndex] = s.Record
+        committed[s.SlotIndex] = true
       }
     }
     stagedSlotCount = 0
-    for chunk in stagedChunks {
-      if chunk.Staged {
-        chunk.CommittedDigest = chunk.StagedDigest
-        chunk.Staged = false
-      }
+    for c in staged {
+      if !c.Staged { continue }
+      c.CommittedDigest = c.StagedDigest
+      c.Staged = false
     }
-    stagedChunks.Clear()
-    allocator.CommittedHighWater = allocator.HighWater
+    staged.Clear()
+    alloc.CommittedHighWater = alloc.HighWater
   }
 
   internal func Abort() {
     stagedSlotCount = 0
-    for chunk in stagedChunks {
-      chunk.Staged = false
-    }
-    stagedChunks.Clear()
+    for c in staged { c.Staged = false }
+    staged.Clear()
   }
 
   internal func Reset() {
     entries.Clear()
     staleKeys.Clear()
-    stagedChunks.Clear()
-    pooledEntries.Clear()
+    staged.Clear()
+    pool.Clear()
     stagedSlotCount = 0
-    Array.Clear(slotCommitted, 0, slotCommitted.Length)
-    allocator.Reset(0)
+    Array.Clear(committed, 0, committed.Length)
+    alloc.Reset(0)
   }
 
-  private func FreeSlotRange(first int32, count int32) {
-    if count <= 0 { return }
-    let end = Math.Min(first + count, slotCommitted.Length)
-    for i in first ... end {
-      slotCommitted[i] = false
-    }
-    allocator.Free(first, count)
+  private func FreeRange(first int32, count int32) {
+    let end = Math.Min(first + count, committed.Length)
+    for i in first ... end { committed[i] = false }
+    alloc.Free(first, count)
   }
 }

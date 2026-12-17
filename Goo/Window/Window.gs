@@ -3,143 +3,98 @@ package Goo
 import Goo.Embedding
 import System
 import System.Collections.Generic
+import System.Diagnostics
 import System.IO
 import System.Numerics
+import System.Runtime.ExceptionServices
 import System.Threading
 import System.Threading.Tasks
 
+internal func WinSubCheck(cond bool, msg string) { if !cond { throw InvalidOperationException(msg) } }
+internal func WinSubArg(cond bool, p string, msg string) { if !cond { throw ArgumentException(msg, p) } }
+internal func WinSubRange(cond bool, p string, msg string? = nil) {
+  if !cond { throw msg != nil ? ArgumentOutOfRangeException(p, msg) : ArgumentOutOfRangeException(p) }
+}
+internal func WinSubCapStr(s string?, max int32) string ->
+  s == nil ? "" : (s.Length > max ? s.Substring(0, max) : s)
+
+internal struct WinSubOriginScope : IDisposable {
+  private let prev LayoutCause
+  internal init(cause LayoutCause) {
+    prev = LayoutOrigin.Current
+    LayoutOrigin.Current = cause
+  }
+  public func Dispose() -> LayoutOrigin.Current = prev
+}
+
 /// Identifies the requested state of a window.
 public enum WindowState { Normal; Minimized; Maximized; Fullscreen }
-
-/// Controls how Application.Run schedules frames that have visual demand.
 internal enum WindowFramePacing { Display; Uncapped }
-
-/// Identifies input received by a window before routing.
-internal enum WindowInputKind {
-  /// A pointer button or contact was pressed.
-  PointerDown;
-  /// A wheel event was received.
-  Wheel;
-  /// A physical key was pressed.
-  KeyDown;
-}
-
+internal enum WindowInputKind { PointerDown; Wheel; KeyDown }
 /// Identifies the selected Vulkan physical device type.
-public enum RenderingDeviceKind {
-  /// No rendering device is available.
-  Unknown;
-  /// An integrated GPU.
-  IntegratedGpu;
-  /// A discrete GPU.
-  DiscreteGpu;
-  /// A virtual GPU.
-  VirtualGpu;
-  /// A CPU renderer, including llvmpipe and lavapipe.
-  Cpu;
-  /// A device with another Vulkan physical device type.
-  Other;
-}
+public enum RenderingDeviceKind { Unknown; IntegratedGpu; DiscreteGpu; VirtualGpu; Cpu; Other }
 
 /// Describes the selected rendering device.
 public struct RenderingDeviceInfo : IEquatable[RenderingDeviceInfo] {
-  private var kind RenderingDeviceKind
   private var name string?
-
   /// Gets the selected physical device type, or Unknown when unavailable.
-  public prop Kind RenderingDeviceKind{ get -> kind init -> kind = value }
+  public prop Kind RenderingDeviceKind { get; init; }
   /// Gets the selected device name, or an empty string when unavailable.
-  public prop Name string{ get -> name ?? "" init -> name = value }
-
+  public prop Name string { get -> name ?? "" init -> name = value }
   /// Reports whether this device info equals another.
   public func Equals(other RenderingDeviceInfo) bool ->
-    kind == other.kind && String.Equals(Name, other.Name, StringComparison.Ordinal)
-
+    Kind == other.Kind && String.Equals(Name, other.Name, StringComparison.Ordinal)
   /// Reports whether this device info equals another object.
-  public override func Equals(obj object?) bool -> if obj is RenderingDeviceInfo other { Equals(other) } else { false }
-
+  public override func Equals(obj object?) bool -> obj is RenderingDeviceInfo o ? Equals(o) : false
   /// Returns a hash code consistent with value equality.
-  public override func GetHashCode() int32 -> HashCode.Combine(int32(kind), Name)
+  public override func GetHashCode() int32 -> HashCode.Combine(int32(Kind), Name)
 }
 
 /// Reports whether two rendering device infos are equal.
 public func (left RenderingDeviceInfo) operator == (right RenderingDeviceInfo) bool -> left.Equals(right)
-
 /// Reports whether two rendering device infos differ.
 public func (left RenderingDeviceInfo) operator != (right RenderingDeviceInfo) bool -> !left.Equals(right)
 
 /// Reports observed occlusion, not visibility or focus.
-public enum WindowOcclusion {
-  /// The host has not reported occlusion or does not support it.
-  Unknown;
-  /// The host reports that the window is not occluded.
-  Unoccluded;
-  /// The host reports that the window is occluded.
-  Occluded;
-}
+public enum WindowOcclusion { Unknown; Unoccluded; Occluded }
 
-/// Reports a successful queue-present handoff, not display scanout.
 internal data struct WindowPresentationAccepted {
-  private var frameIndex uint64
-  private var acceptedTicks int64
-
-  internal prop FrameIndex uint64{ get -> frameIndex init -> frameIndex = value }
-  internal prop AcceptedTicks int64{ get -> acceptedTicks init -> acceptedTicks = value }
+  internal prop FrameIndex uint64 { get; init; }
+  internal prop AcceptedTicks int64 { get; init; }
 }
 
 /// Owns RGBA8, sRGB, premultiplied pixels copied from a completed scene capture.
 public class WindowCapture {
-  private let pixels []uint8
-  private let width int32
-  private let height int32
-  private let rowBytes int32
-  private let isDegraded bool
-
   /// Gets the captured width in pixels.
-  public prop Width int32 { get -> width }
+  public prop Width int32 { get; }
   /// Gets the captured height in pixels.
-  public prop Height int32 { get -> height }
+  public prop Height int32 { get; }
   /// Gets the row stride in bytes.
-  public prop RowBytes int32 { get -> rowBytes }
+  public prop RowBytes int32 { get; }
   /// Gets the caller-owned, top-left-origin RGBA8 pixel array.
-  public prop Pixels []uint8 { get -> pixels }
+  public prop Pixels []uint8 { get; }
   /// Reports whether offscreen layer resolution was reduced under GPU memory pressure.
-  public prop IsDegraded bool { get -> isDegraded }
+  public prop IsDegraded bool { get; }
 
   internal init(result WindowReadbackResult, reusable WindowCapture? = nil) {
-    width = checked(int32(result.Width))
-    height = checked(int32(result.Height))
-    rowBytes = checked(int32(result.RowBytes))
-    isDegraded = result.LayerResolutionShift > 0
-    let reuse = reusable?.Pixels
-    pixels = if let vk = result as VulkanReadbackResult? {
-      vk.OwnedPixels
-    } else if reuse != nil && uint64(reuse.Length) == uint64(result.RowBytes) * uint64(result.Height) {
-      reuse
-    } else {
-      result.Pixels
-    }
-  }
-
-  internal init(result VulkanReadbackResult) {
-    width = checked(int32(result.Width))
-    height = checked(int32(result.Height))
-    rowBytes = checked(int32(result.RowBytes))
-    isDegraded = result.LayerResolutionShift > 0
-    pixels = result.OwnedPixels
+    Width = checked(int32(result.Width))
+    Height = checked(int32(result.Height))
+    RowBytes = checked(int32(result.RowBytes))
+    IsDegraded = result.LayerResolutionShift > 0
+    let r = reusable?.Pixels
+    let exp = uint64(result.RowBytes) * uint64(result.Height)
+    Pixels = (result as VulkanReadbackResult?)?.OwnedPixels
+      ?? (r != nil && uint64(r.Length) == exp ? r : result.Pixels)
   }
 
   /// Copies the captured pixels into an owned immutable ImageSource.
   /// @returns A new ImageSource containing the captured premultiplied RGBA8 pixels.
   public func ToImageSource() ImageSource {
-    let tightRow = width * 4
-    if rowBytes == tightRow {
-      return ImageSource(width, height, ReadOnlySpan[uint8](pixels, 0, tightRow * height))
-    }
-    let packed = [tightRow * height]uint8
-    for row in 0 ... height {
-      Array.Copy(pixels, row * rowBytes, packed, row * tightRow, tightRow)
-    }
-    return ImageSource.Adopt(width, height, packed)
+    let row = Width * 4
+    if RowBytes == row { return ImageSource(Width, Height, ReadOnlySpan[uint8](Pixels, 0, row * Height)) }
+    let packed = [row * Height]uint8
+    for r in 0 ... Height { Array.Copy(Pixels, r * RowBytes, packed, r * row, row) }
+    return ImageSource.Adopt(Width, Height, packed)
   }
 
   /// Encodes this capture as a straight-RGBA PNG byte array.
@@ -153,15 +108,14 @@ public class WindowCapture {
   /// Writes this capture as a straight-RGBA PNG directly to the destination stream without closing it.
   /// @param stream The writable destination stream.
   public func SavePng(stream Stream) {
-    if Object.ReferenceEquals(stream, nil) { throw ArgumentNullException("stream") }
-    ImageSource.WritePng(stream, width, height,
-      ReadOnlySpan[uint8](pixels), true, Int32.MaxValue, rowBytes)
+    ArgumentNullException.ThrowIfNull(stream, "stream")
+    ImageSource.WritePng(stream, Width, Height, ReadOnlySpan[uint8](Pixels), true, Int32.MaxValue, RowBytes)
   }
 
-  /// Saves this capture as a straight-RGBA PNG file at the given local path.
+  /// Writes this capture as a straight-RGBA PNG directly to the destination file path.
   /// @param path The destination file path.
   public func SavePng(path string) {
-    if String.IsNullOrWhiteSpace(path) { throw ArgumentException("A destination path is required", "path") }
+    WinSubArg(!String.IsNullOrWhiteSpace(path), "path", "A destination path is required")
     using let file = File.Create(path)
     SavePng(file)
   }
@@ -171,102 +125,81 @@ internal enum WindowCaptureOwner { None; Public; Diagnostics; ThemeTransition }
 
 /// Describes one stable window size and display-scale snapshot.
 public struct WindowMetrics : IEquatable[WindowMetrics] {
-  private var width int32
-  private var height int32
-  private var framebufferWidth int32
-  private var framebufferHeight int32
-  private var displayScaleX float64
-  private var displayScaleY float64
   private var uiScale float64
-
   /// Gets the reported native logical width.
-  public prop NativeWidth int32{ get -> width init -> width = value }
+  public prop NativeWidth int32 { get; init; }
   /// Gets the reported native logical height.
-  public prop NativeHeight int32{ get -> height init -> height = value }
+  public prop NativeHeight int32 { get; init; }
   /// Gets the reported framebuffer width.
-  public prop FramebufferWidth int32{ get -> framebufferWidth init -> framebufferWidth = value }
+  public prop FramebufferWidth int32 { get; init; }
   /// Gets the reported framebuffer height.
-  public prop FramebufferHeight int32{ get -> framebufferHeight init -> framebufferHeight = value }
+  public prop FramebufferHeight int32 { get; init; }
   /// Gets the horizontal framebuffer-to-logical scale.
-  public prop DisplayScaleX float64{ get -> displayScaleX init -> displayScaleX = value }
+  public prop DisplayScaleX float64 { get; init; }
   /// Gets the vertical framebuffer-to-logical scale.
-  public prop DisplayScaleY float64{ get -> displayScaleY init -> displayScaleY = value }
+  public prop DisplayScaleY float64 { get; init; }
   /// Gets the retained UI scale. A default snapshot uses 1.
-  public prop UiScale float64{ get -> uiScale == 0.0F ? 1.0F : uiScale init -> uiScale = value }
-
+  public prop UiScale float64 { get -> uiScale == 0.0F ? 1.0F : uiScale init -> uiScale = value }
   /// Reports whether these window metrics equal another snapshot.
   public func Equals(other WindowMetrics) bool ->
-    width == other.width && height == other.height
-      && framebufferWidth == other.framebufferWidth && framebufferHeight == other.framebufferHeight
-      && displayScaleX.Equals(other.displayScaleX) && displayScaleY.Equals(other.displayScaleY)
+    NativeWidth == other.NativeWidth && NativeHeight == other.NativeHeight
+      && FramebufferWidth == other.FramebufferWidth && FramebufferHeight == other.FramebufferHeight
+      && DisplayScaleX.Equals(other.DisplayScaleX) && DisplayScaleY.Equals(other.DisplayScaleY)
       && UiScale.Equals(other.UiScale)
-
   /// Reports whether these window metrics equal another object.
-  public override func Equals(obj object?) bool -> if obj is WindowMetrics other { Equals(other) } else { false }
-
+  public override func Equals(obj object?) bool -> obj is WindowMetrics o ? Equals(o) : false
   /// Returns a hash code consistent with value equality.
-  public override func GetHashCode() int32 ->
-    HashCode.Combine(width, height, framebufferWidth, framebufferHeight, displayScaleX, displayScaleY, UiScale)
+  public override func GetHashCode() int32 -> HashCode.Combine(NativeWidth, NativeHeight,
+    FramebufferWidth, FramebufferHeight, DisplayScaleX, DisplayScaleY, UiScale)
 }
 
 /// Reports whether two window metric snapshots are equal.
 public func (left WindowMetrics) operator == (right WindowMetrics) bool -> left.Equals(right)
-
 /// Reports whether two window metric snapshots differ.
 public func (left WindowMetrics) operator != (right WindowMetrics) bool -> !left.Equals(right)
 
 internal struct WindowNotifications {
-  private event stateChanged Action[WindowState]
-  private event keyPressed Action[Key, KeyModifiers]
-  private event inputActivity Action[WindowInputKind]
-  private event previewKeyPressed Func[Key, KeyModifiers, bool]
-  private event focusChanged Action[bool]
-  private event visibilityChanged Action[bool]
-  private event occlusionChanged Action[WindowOcclusion]
-  private event preferencesChanged Action[PlatformPreferences]
-  private event presentationAccepted Action[WindowPresentationAccepted]
-  private event displayChanged Action
+  internal var StateChanged Action[WindowState]?
+  internal var KeyPressed Action[Key, KeyModifiers]?
+  internal var InputActivity Action[WindowInputKind]?
+  internal var PreviewKeyPressed Func[Key, KeyModifiers, bool]?
+  internal var FocusChanged Action[bool]?
+  internal var VisibilityChanged Action[bool]?
+  internal var OcclusionChanged Action[WindowOcclusion]?
+  internal var PreferencesChanged Action[PlatformPreferences]?
+  internal var PresentationAccepted Action[WindowPresentationAccepted]?
+  internal var DisplayChanged Action?
+  internal prop KeyPressedCallbacks Action[Key, KeyModifiers]? { get -> KeyPressed }
 
-  internal func AddStateChanged(callback Action[WindowState]) { stateChanged += callback }
-  internal func RemoveStateChanged(callback Action[WindowState]) { stateChanged -= callback }
-  internal func RaiseStateChanged(value WindowState) { stateChanged?.Invoke(value) }
-
-  internal func AddKeyPressed(callback Action[Key, KeyModifiers]) { keyPressed += callback }
-  internal func RemoveKeyPressed(callback Action[Key, KeyModifiers]) { keyPressed -= callback }
-  internal prop KeyPressedCallbacks Action[Key, KeyModifiers]? { get -> keyPressed }
-
-  internal func AddInputActivity(callback Action[WindowInputKind]) { inputActivity += callback }
-  internal func RemoveInputActivity(callback Action[WindowInputKind]) { inputActivity -= callback }
-  internal func RaiseInputActivity(kind WindowInputKind) { inputActivity?.Invoke(kind) }
-
-  internal func AddPreviewKeyPressed(callback Func[Key, KeyModifiers, bool]) { previewKeyPressed += callback }
-  internal func RemovePreviewKeyPressed(callback Func[Key, KeyModifiers, bool]) { previewKeyPressed -= callback }
   internal func PreviewKeyPress(key Key, modifiers KeyModifiers) bool {
-    for handler in Delegate.EnumerateInvocationList[Func[Key, KeyModifiers, bool]](previewKeyPressed) {
-      if handler(key, modifiers) { return true }
+    for h in Delegate.EnumerateInvocationList[Func[Key, KeyModifiers, bool]](PreviewKeyPressed) {
+      if h(key, modifiers) { return true }
     }
     return false
   }
+}
 
-  internal func AddFocusChanged(callback Action[bool]) { focusChanged += callback }
-  internal func RemoveFocusChanged(callback Action[bool]) { focusChanged -= callback }
-  internal func RaiseFocusChanged(value bool) { focusChanged?.Invoke(value) }
-  internal func AddVisibilityChanged(callback Action[bool]) { visibilityChanged += callback }
-  internal func RemoveVisibilityChanged(callback Action[bool]) { visibilityChanged -= callback }
-  internal func RaiseVisibilityChanged(value bool) { visibilityChanged?.Invoke(value) }
-  internal func AddOcclusionChanged(callback Action[WindowOcclusion]) { occlusionChanged += callback }
-  internal func RemoveOcclusionChanged(callback Action[WindowOcclusion]) { occlusionChanged -= callback }
-  internal func RaiseOcclusionChanged(value WindowOcclusion) { occlusionChanged?.Invoke(value) }
-  internal func AddPreferencesChanged(callback Action[PlatformPreferences]) { preferencesChanged += callback }
-  internal func RemovePreferencesChanged(callback Action[PlatformPreferences]) { preferencesChanged -= callback }
-  internal func RaisePreferencesChanged(value PlatformPreferences) { preferencesChanged?.Invoke(value) }
-  internal prop HasPresentationAcceptedCallbacks bool{ get -> presentationAccepted != nil }
-  internal func AddPresentationAccepted(callback Action[WindowPresentationAccepted]) { presentationAccepted += callback }
-  internal func RemovePresentationAccepted(callback Action[WindowPresentationAccepted]) { presentationAccepted -= callback }
-  internal func RaisePresentationAccepted(value WindowPresentationAccepted) { presentationAccepted?.Invoke(value) }
-  internal func AddDisplayChanged(callback Action) { displayChanged += callback }
-  internal func RemoveDisplayChanged(callback Action) { displayChanged -= callback }
-  internal func RaiseDisplayChanged() { displayChanged?.Invoke() }
+private struct WinSubCapture {
+  internal var Owner WindowCaptureOwner
+  internal var Pending bool
+  internal var LossPending bool
+  internal var Status WindowReadbackPollStatus
+  internal var Reusable WindowCapture?
+  internal var TerminalFailure Exception?
+  internal var Completion TaskCompletionSource[WindowCapture?]?
+  internal var Cancellation CancellationTokenRegistration
+  internal var AsyncOwned bool
+}
+
+private data struct WinSubPendingSize(LW int32, LH int32, FbW int32, FbH int32)
+
+private struct WinSubHooks {
+  internal var Installed bool
+  internal var PaintResource Action?
+  internal var ShaderEffect Action?
+  internal var ImageCompletion ((Node, object) -> void)?
+  internal var RetainedInvalidation Action[ReconcileEffects]?
+  internal var Cell Action[Cell]?
 }
 
 /// Hosts a Goo tree on one process-wide UI thread.
@@ -275,27 +208,221 @@ internal struct WindowNotifications {
 /// State, IsFocused, Size, Metrics, UiScale, PixelScale, Preferences and Modifiers track reads in Build and retained builders.
 /// Other mutable window getters keep automatic callback rebuilding.
 public partial class Window {
+  private const FullReconcileEffects ReconcileEffects = ReconcileEffects.Layout
+    | ReconcileEffects.Paint | ReconcileEffects.Input | ReconcileEffects.Accessibility
+  private const CapNone = WindowCaptureOwner.None
+  private const CapPub = WindowCaptureOwner.Public
+  private const CapDiag = WindowCaptureOwner.Diagnostics
+  private const CapTheme = WindowCaptureOwner.ThemeTransition
+  private const CapReqOk = WindowReadbackRequestStatus.Accepted
+  private const CapReqNotReady = WindowReadbackRequestStatus.NotReady
+  private const CapReqBusy = WindowReadbackRequestStatus.Busy
+  private const CapReqFailed = WindowReadbackRequestStatus.Failed
+  private const CapReqLost = WindowReadbackRequestStatus.DeviceLost
+  private const CapNotReady = WindowReadbackPollStatus.NotReady
+  private const CapDone = WindowReadbackPollStatus.Complete
+  private const CapFailed = WindowReadbackPollStatus.Failed
+  private const CapLost = WindowReadbackPollStatus.DeviceLost
+
   internal var metricState WindowMetricSubscription?
+  private var clipboard WindowClipboard?
+  private var isFocused bool
+  private var node Node?
+  private let portalRoot Node = Node{ Kind: NodeKind.Container, HitTestSelf: false }
+  private var dirty bool = true
+  private var pendingReconcileEffects ReconcileEffects = ReconcileEffects.None
+  private var pendingRebuild int32
+  private var paintResDirty int32
+  private let retGate object = Object()
+  private var retEffects ReconcileEffects = ReconcileEffects.None
+  private var pendingRetainedInvalidation int32
+  private var retAccept bool = true
+  private let imgGate object = Object()
+  private let imgQueue List[WinSubImageWork] = List[WinSubImageWork]()
+  private let imgBatch List[WinSubImageWork] = List[WinSubImageWork]()
+  private var imgAccept bool = true
+  private var pendingImageCompletion int32
+  private let cellQueueGate object = Object()
+  private let pendingCells List[WinSubDirtyCell] = List[WinSubDirtyCell]()
+  private let deferredCells List[WinSubDirtyCell] = List[WinSubDirtyCell]()
+  private let cellBatch List[WinSubDirtyCell] = List[WinSubDirtyCell]()
+  private let fiberBatch List[WinSubDirtyFiber] = List[WinSubDirtyFiber]()
+  private let childDiffScratch ChildDiffScratch = ChildDiffScratch()
+  private var cellTransactionActive bool
+  private var renderDirty bool = true
+  private var forceRenderSubmission bool
+  private var hooks WinSubHooks
+  private var layout Layout = Layout()
+  private var resolver Resolver
+  private let profiler FrameProfiler = FrameProfiler()
+  private let motionPump MotionPump
+  private var timeS float64
+  private var input InputCoordinator
+  private var diagnosticsSession DevToolsSession?
+  private var accessibility AccessibilityManager?
+  private var host WindowHost?
+  private var windowTarget WindowRenderTarget?
+  private var dpi Vector2 = Vector2(1.0F, 1.0F)
+  private var pendingMetrics bool
+  private var framebufferWidth int32
+  private var framebufferHeight int32
+  private var state WindowState
+  private var vsync bool = true
+  private var framePacing WindowFramePacing = WindowFramePacing.Display
+  private var flushMetrics bool
+  private var flushMetricsTid int32
+  private var acceptedFrameIndex uint64
+  private var presHook Action[int64]?
+  private var capture WinSubCapture
+  private var captureCancelled int32
+  private var title string = ""
+  private var background Color = Color.White
+  private var foreground Color = Color.Black
+  private var foregroundPending bool
+  private var root Cell?
+  private var icon ImageSource?
+  private var width int32
+  private var height int32
+  private var x int32
+  private var y int32
+  private var positionSet bool
+  private var decorated bool = true
+  private var resizable bool = true
+  private var resizeBand float64 = 8.0
+  private var closeRequested int32
+  private var postedActions Queue[WinSubPostedWork]?
+  private var pendingPostedActions int32
+  private var acceptingPosts bool = true
+  private var uiThreadBound bool
+  private var notifications WindowNotifications
+  private var onClosing (() -> bool)?
 
+  shared {
+    @ThreadStatic private var currentWindow Window?
+    internal prop Current Window? { get -> currentWindow }
+    internal func EnterCurrent(window Window?) Window? {
+      let prev = currentWindow
+      currentWindow = window
+      return prev
+    }
+    internal func ExitCurrent(previous Window?) -> currentWindow = previous
+  }
+
+  /// Creates a window with default configuration.
+  public init() {
+    resolver = Resolver{ Owner: this }
+    profiler.ReportExtra = () -> {
+      if let s = vkTarget?.FormatLayerPromotionProfile() { Console.WriteLine(s) }
+    }
+    motionPump = MotionPump(this)
+    motionPump.Wake = requestReconcile
+    motionPump.PaintWake = () -> enqueueRetainedInvalidation(ReconcileEffects.Paint)
+    input = InputCoordinator(this)
+  }
+
+  private prop sdl SdlHost? { get -> host as SdlHost? }
+  private prop openHost WindowHost? { get -> IsOpen && host?.IsClosing != true ? host : nil }
+  private prop openSdl SdlHost? { get -> openHost as SdlHost? }
+  private prop vkTarget VulkanWindowTarget? { get -> windowTarget as VulkanWindowTarget? }
+  private prop swTarget SoftwareWindowTarget? { get -> windowTarget as SoftwareWindowTarget? }
+  private prop queuePending bool { get -> windowTarget?.QueueWorkPending == true }
+  private prop hostClosing bool { get -> host?.IsClosing == true }
+  private func nowTicks() float64 -> float64(Stopwatch.GetTimestamp())
+  private func ticksSec() float64 -> float64(Stopwatch.Frequency)
+  private prop isDesktopOs bool {
+    get -> OperatingSystem.IsLinux() || OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+  }
+  private func hasCap(n WindowHost, c WindowCapabilities) bool ->
+    (n.Capabilities & c) != WindowCapabilities.None
+  internal func wakeHost() -> host?.Wake()
+  private func track[T any](ref d WindowDependency[T]?, v T) T -> TrackWindowValue(&d, v)
+
+  private func ui[T any](op string, value T) T {
+    requireUiThread(op)
+    return value
+  }
+
+  private func setUi[T any](op string, ref field T, value T) bool {
+    requireUiThread(op)
+    if EqualityComparer[T].Default.Equals(field, value) { return false }
+    field = value
+    return true
+  }
+
+  private func setField[T any](op string, ref field T, value T) {
+    requireUiThread(op)
+    field = value
+  }
+
+  private func setFinite(op string, ref field float64, v float64, min float64,
+    inc bool = true, max float64 = Double.PositiveInfinity) {
+    requireUiThread(op)
+    WinSubRange(Double.IsFinite(v) && (inc ? v >= min : v > min) && v <= max, "value")
+    field = v
+  }
+
+  private func setInit[T any](op string, ref field T, value T, msg string? = nil) {
+    requireBeforeOpen(op, msg ?? "$op must be configured before Open")
+    field = value
+  }
+
+  private func requireBeforeOpen(op string, msg string) {
+    requireUiThread(op)
+    WinSubCheck(!IsOpen && host == nil, msg)
+  }
+
+  private func wire[T class](op string, ref slot T?, h T?, add bool) {
+    requireUiThread(op)
+    slot = (add ? Delegate.Combine(slot as Delegate?, h as Delegate?)
+      : Delegate.Remove(slot as Delegate?, h as Delegate?)) as T?
+  }
+
+  private func wakeRender() {
+    requestRender()
+    host?.Wake()
+  }
+
+  private func dirtyRender() {
+    requestReconcile()
+    wakeRender()
+  }
+
+  private func cleanAll(ref err Exception?, actions ...Action) { for a in actions { runCleanup(ref err, a) } }
+
+  private func setPos(op string, ref field int32, v int32) {
+    requireUiThread(op)
+    positionSet = true
+    if field == v { return }
+    field = v
+    host?.SetPosition(x, y)
+  }
+
+  private func setBorder(isDec bool, v bool) {
+    requireUiThread(isDec ? "Window.Decorated" : "Window.Resizable")
+    if (isDec ? decorated : resizable) == v { return }
+    host?.SetBorder(isDec ? v : decorated, isDec ? resizable : v)
+    if isDec { decorated = v } else { resizable = v }
+  }
+
+  /// Reports whether the window is open.
+  public prop IsOpen bool { get; private set; }
+  internal prop Tree Node? { get -> node }
+  internal prop DiagnosticsSession DevToolsSession? { get -> diagnosticsSession }
+  internal prop PaintMotionPump MotionPump { get -> motionPump }
+  internal prop ContainerFocusNodes HashSet[Node] { get -> input.ContainerFocusNodes }
+  internal func LayerPromotionReasonsFor(node Node) VulkanLayerPromotionReasons ->
+    vkTarget?.LayerPromotionReasons(node) ?? VulkanLayerPromotionReasons.None
   /// Gets the selected rendering device, or Unknown with an empty name before Open or when unavailable.
-  public prop RenderingDevice RenderingDeviceInfo{
-    get -> (windowTarget as VulkanWindowTarget?)?.RenderingDevice
-      ?? (windowTarget as SoftwareWindowTarget?)?.RenderingDevice ?? default(RenderingDeviceInfo)
+  public prop RenderingDevice RenderingDeviceInfo {
+    get -> vkTarget?.RenderingDevice ?? swTarget?.RenderingDevice ?? default(RenderingDeviceInfo)
   }
-
-  /// Reports whether the active renderer draws custom Slang shaders. False before a renderer is selected.
+  /// Reports whether the active renderer draws custom Slang shaders.
   public prop SupportsShaders bool { get -> windowTarget?.SupportsShaders ?? false }
-
   /// Gets or sets the window clear color. The default is white.
-  public prop Background Color{
-    get -> background
-    set(v) -> SetColors(v, foreground)
-  }
+  public prop Background Color { get -> background set(v) -> SetColors(v, foreground) }
   /// Gets or sets the inherited root text color. The default is black.
-  public prop Foreground Color{
-    get -> foreground
-    set(v) -> SetColors(background, v)
-  }
+  public prop Foreground Color { get -> foreground set(v) -> SetColors(background, v) }
+
   /// Sets the clear and inherited root text colors together on the owner thread.
   /// Explicit element colors take precedence over the inherited foreground.
   /// @param background The window clear color.
@@ -304,129 +431,68 @@ public partial class Window {
   public func SetColors(background Color, foreground Color) {
     requireUiThread("Window.SetColors")
     if this.background == background && this.foreground == foreground { return }
-    let foregroundChanged = this.foreground != foreground
+    if this.foreground != foreground && node != nil { foregroundPending = true }
     this.background = background
     this.foreground = foreground
-    if foregroundChanged && node != nil {
-      foregroundPending = true
-    }
-    requestRender()
-    host?.Wake()
-  }
-  shared {
-    @ThreadStatic
-    private var currentWindow Window?
-
-    /// Gets the active Window on the current UI thread during Build, lifecycle, input, or frame execution.
-    internal prop Current Window? { get -> currentWindow }
-
-    internal func EnterCurrent(window Window?) Window? {
-      let previous = currentWindow
-      currentWindow = window
-      return previous
-    }
-
-    internal func ExitCurrent(previous Window?) {
-      currentWindow = previous
-    }
+    wakeRender()
   }
 
   /// Gets the root cell.
-  public prop Root Cell? {
-    get -> root
-    init(value) {
-      requireUiThread("Window.Root")
-      if IsOpen || host != nil { throw InvalidOperationException("Window.Root must be configured before Open") }
-      root = value
-    }
-  }
+  public prop Root Cell? { get -> root init -> setInit("Window.Root", ref root, value) }
   /// Configures the native window icon before Open.
   /// The icon must be non-disposed with dimensions from 1 to 1024 pixels per side.
-  public prop Icon ImageSource? {
-    get -> icon
-    init(value) {
-      requireUiThread("Window.Icon")
-      if IsOpen || host != nil { throw InvalidOperationException("Window.Icon must be configured before Open") }
-      icon = value
-    }
-  }
-  /// Reports whether the window is open.
-  public prop IsOpen bool{ get -> isOpen; private set -> isOpen = value }
-  private var isOpen bool
-  internal prop Tree Node? { get -> node }
-  internal prop DiagnosticsSession DevToolsSession? { get -> diagnosticsSession }
+  public prop Icon ImageSource? { get -> icon init -> setInit("Window.Icon", ref icon, value) }
+
   /// Gets or sets per-window GPU presentation synchronization.
   /// True selects FIFO. False prefers Immediate, then Mailbox, then FIFO on every device.
   /// Application.Run pacing is controlled separately by FramePacing.
-  public prop VSync bool{
+  public prop VSync bool {
     get -> vsync
     set(v) {
-      requireUiThread("Window.VSync")
-      if vsync == v {
-        return
-      }
-      vsync = v
-      if let native = host {
-        native.SetVSync(v)
-      }
+      if !setUi("Window.VSync", ref vsync, v) { return }
+      host?.SetVSync(v)
       windowTarget?.SetVSync(v)
     }
   }
 
-  /// Gets or sets the frame pacing used by Application.Run. Uncapped still honors
-  /// GPU queue readiness and the selected presentation mode.
-  internal prop FramePacing WindowFramePacing{
+  internal prop FramePacing WindowFramePacing {
     get -> framePacing
     set(v) {
       requireUiThread("Window.FramePacing")
-      if v != WindowFramePacing.Display && v != WindowFramePacing.Uncapped {
-        throw ArgumentOutOfRangeException("v")
-      }
+      WinSubRange(v == WindowFramePacing.Display || v == WindowFramePacing.Uncapped, "v")
       if framePacing == v { return }
       framePacing = v
       host?.Wake()
     }
   }
 
-  /// Reports whether the native target has pending GPU submit or present work.
-  internal prop QueueWorkPending bool{
-    get {
-      requireUiThread("Window.QueueWorkPending")
-      return windowTarget?.QueueWorkPending == true
-    }
-  }
+  internal prop QueueWorkPending bool { get -> ui("Window.QueueWorkPending", queuePending) }
 
   /// Gets or sets the window title.
-  public prop Title string{
+  public prop Title string {
     get -> title
     set(v) {
-      requireUiThread("Window.Title")
-      if title == v {
-        return
+      if !setUi("Window.Title", ref title, v) { return }
+      host?.SetTitle(v)
+      if let a = accessibility?.Adapter as NativeAccessibilityAdapter? {
+        RequestNativeAccessibilityDelivery(a)
       }
-      title = v
-      if let native = host {
-        native.SetTitle(v)
-      }
-      if let adapter = accessibility?.Adapter as NativeAccessibilityAdapter? { RequestNativeAccessibilityDelivery(adapter) }
     }
   }
 
   /// Gets or sets the client size in layout units. Native assignments multiply by UiScale and round once.
   /// The native host's observed size is authoritative after Open.
-  public prop Size LayoutSize{
-    get -> TrackWindowValue(&trackedSize, CurrentSize)
-    set(value) {
+  public prop Size LayoutSize {
+    get -> TrackWindowValue(&tracked.Size, CurrentSize)
+    set(v) {
       requireUiThread("Window.Size")
-      if !Double.IsFinite(value.Width) || !Double.IsFinite(value.Height) || value.Width < 0.0 || value.Height < 0.0 {
-        throw ArgumentOutOfRangeException("value")
-      }
-      if CurrentSize == value { return }
-      if host == nil {
-        requestedSize = value
-      } else {
-        width = scaledSize(value.Width)
-        height = scaledSize(value.Height)
+      WinSubRange(Double.IsFinite(v.Width) && Double.IsFinite(v.Height)
+        && v.Width >= 0.0 && v.Height >= 0.0, "value")
+      if CurrentSize == v { return }
+      if host == nil { requestedSize = v }
+      else {
+        width = scaledSize(v.Width)
+        height = scaledSize(v.Height)
         pushSize()
       }
       MetricSubscriptions.MarkWindowDirty(this)
@@ -439,663 +505,327 @@ public partial class Window {
       float64(host?.LogicalHeight ?? height) / NativeScale)
   }
 
-  private func nativeLogicalSize(raw int32) int32 -> DisplayScale.UnscaledLogicalSize(raw, EffectiveContentScale)
-
-  internal prop NativeLogicalWidth int32{ get -> nativeLogicalSize(host?.LogicalWidth ?? width) }
-
-  internal prop NativeLogicalHeight int32{ get -> nativeLogicalSize(host?.LogicalHeight ?? height) }
+  internal prop NativeLogicalWidth int32 {
+    get -> DisplayScale.UnscaledLogicalSize(host?.LogicalWidth ?? width, EffectiveContentScale)
+  }
+  internal prop NativeLogicalHeight int32 {
+    get -> DisplayScale.UnscaledLogicalSize(host?.LogicalHeight ?? height, EffectiveContentScale)
+  }
 
   /// Gets the observed native logical size, framebuffer size, display scale, and UiScale.
   /// Reads in Build and retained builders track window metric changes.
   public prop Metrics WindowMetrics {
-    get {
-      requireUiThread("Window.Metrics")
-      return TrackWindowValue(&trackedMetrics, CurrentWindowMetrics())
-    }
+    get -> ui("Window.Metrics", TrackWindowValue(&tracked.Metrics, CurrentWindowMetrics()))
   }
 
   /// Gets or sets the requested horizontal position.
-  public prop X int32{
-    get -> x
-    set(v) {
-      requireUiThread("Window.X")
-      positionSet = true
-      if x == v {
-        return
-      }
-      x = v
-      pushPosition()
-    }
-  }
-
+  public prop X int32 { get -> x set(v) -> setPos("Window.X", ref x, v) }
   /// Gets or sets the requested vertical position.
-  public prop Y int32{
-    get -> y
-    set(v) {
-      requireUiThread("Window.Y")
-      positionSet = true
-      if y == v {
-        return
-      }
-      y = v
-      pushPosition()
-    }
-  }
+  public prop Y int32 { get -> y set(v) -> setPos("Window.Y", ref y, v) }
 
   /// Gets or sets the window state.
-  public prop State WindowState{
-    get -> TrackWindowValue(&trackedState, state)
+  public prop State WindowState {
+    get -> TrackWindowValue(&tracked.State, state)
     set(v) {
-      requireUiThread("Window.State")
-      if state == v {
-        return
-      }
-      if let native = host {
-        native.SetState(v)
-      }
-      state = v
-      trackedState?.Sync(v)
+      if !setUi("Window.State", ref state, v) { return }
+      host?.SetState(v)
+      tracked.State?.Sync(v)
     }
   }
 
-  /// Reports whether the window presents with per-pixel alpha.
-  /// False until the presentation surface is ready.
   internal prop IsTransparent bool {
-    get -> (windowTarget as VulkanWindowTarget?)?.IsTransparent
-      ?? ((windowTarget as SoftwareWindowTarget?)?.SupportsPerPixelAlpha == true)
+    get -> vkTarget?.IsTransparent ?? (swTarget?.SupportsPerPixelAlpha ?? false)
   }
-
   /// Gets or sets whether the system draws window decorations.
-  public prop Decorated bool{
-    get -> decorated
-    set(v) {
-      requireUiThread("Window.Decorated")
-      if decorated == v {
-        return
-      }
-      if let native = host {
-        native.SetBorder(v, resizable)
-      }
-      decorated = v
-    }
-  }
-
+  public prop Decorated bool { get -> decorated set(v) -> setBorder(true, v) }
   /// Gets or sets whether the user can resize the window.
-  public prop Resizable bool{
-    get -> resizable
-    set(v) {
-      requireUiThread("Window.Resizable")
-      if resizable == v {
-        return
-      }
-      if let native = host {
-        native.SetBorder(decorated, v)
-      }
-      resizable = v
-    }
-  }
-
+  public prop Resizable bool { get -> resizable set(v) -> setBorder(false, v) }
   /// Gets or sets the undecorated edge resize band inside the window, in logical pixels multiplied by UiScale. The default is 8.
   /// Windows and Wayland with the Goo SDL build resize from an outside border and from inside corner squares of ResizeBand size.
   /// macOS uses the AppKit resize area instead.
   /// Where an inside edge band is used, controls with OnClick and scrollbars take the pointer in that band. Corners extend max(2 * ResizeBand, 16) along each edge.
-  public prop ResizeBand float64{
-    get -> resizeBand
-    set(v) {
-      requireUiThread("Window.ResizeBand")
-      if !Double.IsFinite(v) || v < 0.0F {
-        throw ArgumentOutOfRangeException("value")
-      }
-      resizeBand = v
-    }
-  }
+  public prop ResizeBand float64 { get -> resizeBand
+    set(v) -> setFinite("Window.ResizeBand", ref resizeBand, v, 0.0) }
 
   /// Reports whether the window holds native input focus.
-  public prop IsFocused bool{
-    get -> TrackWindowValue(&trackedFocus, isFocused)
-    private set(value) {
-      isFocused = value
-      trackedFocus?.Sync(value)
+  public prop IsFocused bool {
+    get -> TrackWindowValue(&tracked.Focus, isFocused)
+    private set(v) {
+      isFocused = v
+      tracked.Focus?.Sync(v)
     }
   }
-
-  private var isFocused bool
 
   /// Occurs after the native window reports a new window state.
-  public event StateChanged Action[WindowState]{
-    add{
-      requireUiThread("Window.StateChanged")
-      notifications.AddStateChanged(value)
-    }
-    remove{
-      requireUiThread("Window.StateChanged")
-      notifications.RemoveStateChanged(value)
-    }
+  public event StateChanged Action[WindowState] {
+    add { wire("Window.StateChanged", ref notifications.StateChanged, value, true) }
+    remove { wire("Window.StateChanged", ref notifications.StateChanged, value, false) }
   }
-  /// Occurs once per received pointer down, wheel, or key down before routing, including consumed and modal input.
-  /// Callbacks run on the window UI thread without invalidating Cells.
-  internal event InputActivity Action[WindowInputKind]{
-    add{
-      requireUiThread("Window.InputActivity")
-      notifications.AddInputActivity(value)
-    }
-    remove{
-      requireUiThread("Window.InputActivity")
-      notifications.RemoveInputActivity(value)
-    }
+  internal event InputActivity Action[WindowInputKind] {
+    add { wire("Window.InputActivity", ref notifications.InputActivity, value, true) }
+    remove { wire("Window.InputActivity", ref notifications.InputActivity, value, false) }
   }
   /// Gets or sets the close-request handler. Return false to veto closure.
   /// OS termination bypasses this handler.
   /// Accepted requests do not invoke the handler again while teardown finishes.
-  public prop OnClosing(() -> bool)? {
-    get -> onClosing
-    set(v) {
-      requireUiThread("Window.OnClosing")
-      onClosing = v
-    }
-  }
+  public prop OnClosing (() -> bool)? { get -> onClosing
+    set(v) -> setField("Window.OnClosing", ref onClosing, v) }
   /// Occurs after the native window focus state changes.
-  public event FocusChanged Action[bool]{
-    add{
-      requireUiThread("Window.FocusChanged")
-      notifications.AddFocusChanged(value)
-    }
-    remove{
-      requireUiThread("Window.FocusChanged")
-      notifications.RemoveFocusChanged(value)
-    }
+  public event FocusChanged Action[bool] {
+    add { wire("Window.FocusChanged", ref notifications.FocusChanged, value, true) }
+    remove { wire("Window.FocusChanged", ref notifications.FocusChanged, value, false) }
   }
-
   /// Occurs after the native window reports a new stable size or display scale.
   /// Callbacks run on the window UI thread after native metrics and layout settle.
-  public event MetricsChanged Action[WindowMetrics]{
-    add{ MetricSubscriptions.AddWindow(this, value) }
-    remove{ MetricSubscriptions.RemoveWindow(this, value) }
+  public event MetricsChanged Action[WindowMetrics] {
+    add { MetricSubscriptions.AddWindow(this, value) }
+    remove { MetricSubscriptions.RemoveWindow(this, value) }
   }
-
-  /// Occurs on the UI thread through the posted-action queue after Vulkan
-  /// accepts a present request.
-  /// Acceptance does not establish a display scanout time.
-  internal event PresentationAccepted Action[WindowPresentationAccepted]{
-    add{
-      requireUiThread("Window.PresentationAccepted")
-      notifications.AddPresentationAccepted(value)
-    }
-    remove{
-      requireUiThread("Window.PresentationAccepted")
-      notifications.RemovePresentationAccepted(value)
-    }
+  internal event PresentationAccepted Action[WindowPresentationAccepted] {
+    add { wire("Window.PresentationAccepted", ref notifications.PresentationAccepted, value, true) }
+    remove { wire("Window.PresentationAccepted", ref notifications.PresentationAccepted, value, false) }
   }
 
   /// Gets clipboard services for this window's UI thread.
   public prop Clipboard WindowClipboard { get -> clipboard ??= WindowClipboard(this) }
-  private var clipboard WindowClipboard?
-
   /// Reports whether programmatic window movement is available.
-  public prop CanMove bool{
-    get {
-      requireUiThread("Window.CanMove")
-      return if let native = host { native.CanMove } else { false }
-    }
-  }
-
-  private var node Node?
-  private let portalRoot Node
-  private var dirty bool
-  private var pendingReconcileEffects ReconcileEffects
-  private var pendingRebuild int32
-  private var pendingPaintResourceInvalidation int32
-  private let retainedInvalidationGate object
-  private var pendingRetainedEffects ReconcileEffects
-  private var pendingRetainedInvalidation int32
-  private var acceptingRetainedInvalidations bool
-  private let imageCompletionGate object
-  private let pendingImageCompletions List[ImageCompletionWork]
-  private let imageCompletionBatch List[ImageCompletionWork]
-  private var acceptingImageCompletions bool
-  private var pendingImageCompletion int32
-  private let cellQueueGate object
-  private let pendingCells List[DirtyCellSubmission]
-  private let deferredCells List[DirtyCellSubmission]
-  private let cellBatch List[DirtyCellSubmission]
-  private let fiberBatch List[DirtyFiber]
-  private let childDiffScratch ChildDiffScratch
-  private var cellTransactionActive bool
-  private var renderDirty bool
-  private var presentRequired bool
-  private var forceRenderSubmission bool
-  private var memoryPressureWaiting bool
-  private var hookInstalled bool
-  private var paintResourceHook Action?
-  private var shaderEffectInvalidatedHook Action?
-  private var imageCompletionHook((Node, object) -> void)?
-  private var retainedInvalidationHook Action[ReconcileEffects]?
-  private var cellHook Action[Cell]?
-  private var layout Layout
-  private var resolver Resolver
-  private let profiler FrameProfiler
-  private let motionPump MotionPump
-  internal prop PaintMotionPump MotionPump { get -> motionPump }
-  internal func LayerPromotionReasonsFor(node Node) VulkanLayerPromotionReasons ->
-    (windowTarget as VulkanWindowTarget?)?.LayerPromotionReasons(node) ?? VulkanLayerPromotionReasons.None
-  private func wakePaintMotion() { enqueueRetainedInvalidation(ReconcileEffects.Paint) }
-  private var timeS float64
-
-  private var input InputCoordinator
-  internal prop ContainerFocusNodes HashSet[Node] { get -> input.ContainerFocusNodes }
-  private var diagnosticsSession DevToolsSession?
-  private var accessibility AccessibilityManager?
-  private var host WindowHost?
-  private var windowTarget WindowRenderTarget?
-  private var dpi Vector2
-
-  private var pendingMetrics bool
-  private var pendingLogicalWidth int32
-  private var pendingLogicalHeight int32
-  private var pendingFramebufferWidth int32
-  private var pendingFramebufferHeight int32
-  private var framebufferWidth int32
-  private var framebufferHeight int32
-
-  private var state WindowState
-  private var vsync bool
-  private var framePacing WindowFramePacing
-  private var flushingMetricsBeforeRender bool
-  private var metricsFlushThreadId int32
-  private var acceptedFrameIndex uint64
-  private var presentationAcceptedHook Action[int64]?
-  private var captureOwner WindowCaptureOwner
-  private var capturePending bool
-  private var captureLossPending bool
-  private var captureStatus WindowReadbackPollStatus
-  private var reusableCapture WindowCapture?
-  private var terminalCaptureFailure Exception?
-  private var captureCompletion TaskCompletionSource[WindowCapture?]?
-  private var captureCancellation CancellationTokenRegistration
-  private var captureCancelled int32
-  private var captureAsyncOwned bool
-  private var title string
-  private var background Color
-  private var foreground Color
-  private var foregroundPending bool
-  private var root Cell?
-  private var icon ImageSource?
-  private var width int32
-  private var height int32
-  private var x int32
-  private var y int32
-  private var positionSet bool
-  private var decorated bool
-  private var resizable bool
-  private var resizeBand float64
-  private var closeRequested int32
-  private var postedActions Queue[WindowPostedWork]?
-  private var pendingPostedActions int32
-  private var acceptingPosts bool
-  private var uiThreadBound bool
-  private var notifications WindowNotifications
-  private var onClosing(() -> bool)?
-
-  /// Creates a window with default configuration.
-  public init() {
-    title = ""
-    background = Color.White
-    foreground = Color.Black
-    vsync = true
-    framePacing = WindowFramePacing.Display
-    decorated = true
-    resizable = true
-    resizeBand = 8.0F
-    acceptingPosts = true
-    dirty = true
-    retainedInvalidationGate = Object()
-    pendingRetainedEffects = ReconcileEffects.None
-    acceptingRetainedInvalidations = true
-    imageCompletionGate = Object()
-    pendingImageCompletions = List[ImageCompletionWork]()
-    imageCompletionBatch = List[ImageCompletionWork]()
-    acceptingImageCompletions = true
-    pendingReconcileEffects = ReconcileEffects.None
-    renderDirty = true
-    cellQueueGate = Object()
-    pendingCells = List[DirtyCellSubmission]()
-    deferredCells = List[DirtyCellSubmission]()
-    cellBatch = List[DirtyCellSubmission]()
-    fiberBatch = List[DirtyFiber]()
-    childDiffScratch = ChildDiffScratch()
-    portalRoot = Node{Kind: NodeKind.Container, HitTestSelf: false}
-    layout = Layout()
-    resolver = Resolver{Owner: this}
-    profiler = FrameProfiler()
-    profiler.ReportExtra = () -> {
-      if let target = windowTarget as VulkanWindowTarget? {
-        Console.WriteLine(target.FormatLayerPromotionProfile())
-      }
-    }
-    motionPump = MotionPump(this)
-    motionPump.Wake = requestReconcile
-    motionPump.PaintWake = wakePaintMotion
-
-    input = InputCoordinator(this)
-
-    dpi = Vector2(1.0F, 1.0F)
-  }
+  public prop CanMove bool { get -> ui("Window.CanMove", host?.CanMove == true) }
 
   internal func AttachDiagnostics(allowInput bool = false) DevToolsSession {
     requireUiThread("Window.AttachDiagnostics")
-    if let current = DiagnosticsSession {
-      if allowInput { current.EnableInput() }
-      return current
+    if let cur = DiagnosticsSession {
+      if allowInput { cur.EnableInput() }
+      return cur
     }
     let session = DevToolsSession(this, allowInput)
     diagnosticsSession = session
     resolver.DebugOverrides = session.OverrideStore
     input.SetDiagnostics(
-      func(root Node?, kind PointerEventKind, x float32, y float32, button PointerButton) bool {
-        if let current = DiagnosticsSession { return current.PointerEvent(root, kind, x, y, button) }
-        return false
-      },
-      func(key Key, modifiers KeyModifiers) bool {
-        if let current = DiagnosticsSession { return current.KeyEvent(key) }
-        return false
-      })
+      (r Node?, k PointerEventKind, px float32, py float32, b PointerButton) ->
+        DiagnosticsSession?.PointerEvent(r, k, px, py, b) == true,
+      (k Key, _ KeyModifiers) -> DiagnosticsSession?.KeyEvent(k) == true)
     DevTools.Register(session)
-    requestRender()
-    host?.Wake()
+    wakeRender()
     return session
   }
 
   internal func ClearDiagnostics(session DevToolsSession) {
-    if DiagnosticsSession != session {
-      return
-    }
+    if DiagnosticsSession != session { return }
     diagnosticsSession = nil
-    if captureOwner == WindowCaptureOwner.Diagnostics {
-      captureOwner = WindowCaptureOwner.None
-      capturePending = false
-      captureStatus = WindowReadbackPollStatus.NotReady
-    }
+    if capture.Owner == CapDiag { resetCapture() }
     resolver.DebugOverrides = nil
     input.SetDiagnostics(nil, nil)
     requestRender()
   }
 
-  internal func RequestDiagnosticsFrame() {
-    requestRender()
-    host?.Wake()
-  }
-
-  internal func SetDiagnosticsInputActive(active bool) {
-    input.DiagnosticsInputActive = active
-  }
-
+  internal func RequestDiagnosticsFrame() -> wakeRender()
+  internal func SetDiagnosticsInputActive(active bool) -> input.DiagnosticsInputActive = active
   internal func ResetInputForDiagnostics() {
     input.Reset(node, resolver)
     if !IsFocused { input.FocusLost(node, resolver) }
   }
 
-  /// Starts an asynchronous capture of this window and returns a Task that resolves on completion.
-  /// Must be called on the UI thread while the window loop is running.
-  /// @param cancellation Cancels the returned task if triggered before capture completes.
-  /// @param reusable Previous capture pixels to reuse when dimensions match.
-  /// @returns Owned pixels on success, or nil when cancelled, busy, not ready, unsupported, or failed.
-  public func CaptureAsync(
-    cancellation CancellationToken = default(CancellationToken),
-    reusable WindowCapture? = nil) Task[WindowCapture?] {
-      requireUiThread("Window.CaptureAsync")
-      if cancellation.IsCancellationRequested || Closed.IsCancellationRequested {
-        return Task.FromResult[WindowCapture?](nil)
-      }
-      if !IsOpen {
-        return Task.FromResult[WindowCapture?](nil)
-      }
-      if embeddedHost != nil {
-        return Task.FromResult[WindowCapture?](nil)
-      }
-      if captureOwner != WindowCaptureOwner.None || captureCompletion != nil {
-        return Task.FromResult[WindowCapture?](nil)
-      }
-      let status = requestCaptureInternal(reusable)
-      if status != WindowReadbackRequestStatus.Accepted {
-        return Task.FromResult[WindowCapture?](nil)
-      }
-      let completion = TaskCompletionSource[WindowCapture?](TaskCreationOptions.RunContinuationsAsynchronously)
-      captureCompletion = completion
-      captureAsyncOwned = true
-      Interlocked.Exchange(&captureCancelled, 0)
-      if cancellation.CanBeCanceled {
-        captureCancellation = cancellation.Register(() -> {
-          Interlocked.Exchange(&captureCancelled, 1)
-          Post(() -> { cancelPendingCaptureAsync() })
-        })
-      }
-      requestRender()
-      host?.Wake()
-      return completion.Task
+  private func resetCapture(full bool = false) {
+    capture.Owner = CapNone
+    capture.Pending = false
+    capture.LossPending = false
+    capture.Status = CapNotReady
+    if full {
+      capture.Reusable = nil
+      capture.TerminalFailure = nil
     }
-
-  private func cancelPendingCaptureAsync() {
-    guard let completion = captureCompletion else { return }
-    captureCompletion = nil
-    captureCancellation.Dispose()
-    captureCancellation = default(CancellationTokenRegistration)
-    completion.TrySetResult(nil)
   }
 
-  private func completePendingCaptureAsync() bool {
-    if !captureAsyncOwned { return false }
-    captureAsyncOwned = false
-    let completion = captureCompletion
-    captureCompletion = nil
-    captureCancellation.Dispose()
-    captureCancellation = default(CancellationTokenRegistration)
-    if completion == nil || Interlocked.CompareExchange(&captureCancelled, 0, 0) != 0 {
-      try { let _ = pollCaptureInternal() } catch (_ Exception) { }
-      completion?.TrySetResult(nil)
-      return true
+  private func cancelPendingCaptureAsync() {
+    let tcs = capture.Completion
+    capture.Completion = nil
+    capture.Cancellation.Dispose()
+    capture.Cancellation = default(CancellationTokenRegistration)
+    tcs?.TrySetResult(nil)
+  }
+
+  /// Starts an asynchronous capture of this window and returns a Task that resolves on completion.
+  public func CaptureAsync(cancellation CancellationToken = default(CancellationToken),
+    reusable WindowCapture? = nil) Task[WindowCapture?] {
+    requireUiThread("Window.CaptureAsync")
+    if cancellation.IsCancellationRequested || Closed.IsCancellationRequested || !IsOpen
+      || embeddedHost != nil || capture.Owner != CapNone || capture.Completion != nil
+      || requestCaptureInternal(reusable) != CapReqOk { return Task.FromResult[WindowCapture?](nil) }
+    let tcs = TaskCompletionSource[WindowCapture?](TaskCreationOptions.RunContinuationsAsynchronously)
+    capture.Completion = tcs
+    capture.AsyncOwned = true
+    Interlocked.Exchange(&captureCancelled, 0)
+    if cancellation.CanBeCanceled {
+      capture.Cancellation = cancellation.Register(() -> {
+        Interlocked.Exchange(&captureCancelled, 1)
+        Post(cancelPendingCaptureAsync)
+      })
     }
-    try {
-      let captured = pollCaptureInternal()
-      completion.TrySetResult(captured)
-    } catch (_ Exception) {
-      completion.TrySetResult(nil)
-    }
-    return true
+    wakeRender()
+    return tcs.Task
+  }
+
+  private func completePendingCaptureAsync() {
+    if !capture.AsyncOwned { return }
+    capture.AsyncOwned = false
+    let tcs = capture.Completion
+    capture.Completion = nil
+    capture.Cancellation.Dispose()
+    capture.Cancellation = default(CancellationTokenRegistration)
+    var res WindowCapture?
+    try { res = pollCaptureInternal() } catch (_ Exception) { }
+    tcs?.TrySetResult(Volatile.Read(&captureCancelled) != 0 ? nil : res)
   }
 
   internal func requestCaptureInternal(reusable WindowCapture?) WindowReadbackRequestStatus {
     requireUiThread("Window.CaptureAsync")
-    if !IsOpen { return WindowReadbackRequestStatus.NotReady }
-    if embeddedHost != nil { return WindowReadbackRequestStatus.Failed }
-    if GraphicsFailure?.SharedRuntime == true { return WindowReadbackRequestStatus.DeviceLost }
-    guard let target = windowTarget else { return WindowReadbackRequestStatus.NotReady }
-    if captureOwner != WindowCaptureOwner.None { return WindowReadbackRequestStatus.Busy }
-    reusableCapture = reusable
-    let status = startCapture(target, WindowCaptureOwner.Public)
-    if status != WindowReadbackRequestStatus.Accepted {
-      reusableCapture = nil
-    }
-    return status
+    if !IsOpen { return CapReqNotReady }
+    if embeddedHost != nil { return CapReqFailed }
+    if GraphicsFailure?.SharedRuntime == true { return CapReqLost }
+    guard let target = windowTarget else { return CapReqNotReady }
+    if capture.Owner != CapNone { return CapReqBusy }
+    capture.Reusable = reusable
+    let s = startCapture(target, CapPub)
+    if s != CapReqOk { capture.Reusable = nil }
+    return s
   }
 
   private func startCapture(target WindowRenderTarget, owner WindowCaptureOwner) WindowReadbackRequestStatus {
-    if let failure = GraphicsFailure {
-      return failure.SharedRuntime ? WindowReadbackRequestStatus.DeviceLost : WindowReadbackRequestStatus.Failed
-    }
+    if let f = GraphicsFailure { return f.SharedRuntime ? CapReqLost : CapReqFailed }
     FlushDeferredVirtualization()
-    if windowTarget != target { return WindowReadbackRequestStatus.NotReady }
-    if target.PollCapture() == WindowReadbackPollStatus.Complete { target.TakeCaptureResult() }
+    if windowTarget != target { return CapReqNotReady }
+    if target.PollCapture() == CapDone { target.TakeCaptureResult() }
     flushForeground()
-    let status = target.RequestCapture(node, portalRoot, RenderBackground, RenderScale, reusableCapture?.Pixels)
-    if target is SoftwareWindowTarget && status == WindowReadbackRequestStatus.NotReady
-      && (framebufferWidth <= 0 || framebufferHeight <= 0) {
-      return WindowReadbackRequestStatus.NotReady
-    }
-    capturePending = status == WindowReadbackRequestStatus.Busy || status == WindowReadbackRequestStatus.NotReady
-    if status == WindowReadbackRequestStatus.Accepted || capturePending {
-      captureOwner = owner
-      captureLossPending = false
-      captureStatus = WindowReadbackPollStatus.NotReady
-      return WindowReadbackRequestStatus.Accepted
-    }
-    return status
+    let s = target.RequestCapture(node, portalRoot, RenderBackground, RenderScale, capture.Reusable?.Pixels)
+    if target is SoftwareWindowTarget && s == CapReqNotReady
+      && (framebufferWidth <= 0 || framebufferHeight <= 0) { return CapReqNotReady }
+    capture.Pending = s == CapReqBusy || s == CapReqNotReady
+    if s != CapReqOk && !capture.Pending { return s }
+    capture.Owner = owner
+    capture.LossPending = false
+    capture.Status = CapNotReady
+    return CapReqOk
   }
 
   internal func CompleteGraphicsFailureCapture(failure VulkanTerminalFailure) {
-    if captureOwner == WindowCaptureOwner.None { return }
-    let owner = captureOwner
-    let notify = owner == WindowCaptureOwner.Public && captureStatus == WindowReadbackPollStatus.NotReady
-    capturePending = false
-    captureLossPending = false
-    captureStatus = failure.SharedRuntime ? WindowReadbackPollStatus.DeviceLost : WindowReadbackPollStatus.Failed
-    reusableCapture = nil
-    terminalCaptureFailure = if failure.SharedRuntime {
-      GraphicsUnavailableException("Window capture failed: Vulkan device lost", failure.Error)
-    } else { failure.Error }
-    if owner == WindowCaptureOwner.ThemeTransition {
-      completePendingThemeOverlayCapture()
-    } else if notify {
-      completePendingCaptureAsync()
-    }
+    if capture.Owner == CapNone { return }
+    let (owner, notify) = (capture.Owner, capture.Owner == CapPub && capture.Status == CapNotReady)
+    capture.Pending = false
+    capture.LossPending = false
+    capture.Status = failure.SharedRuntime ? CapLost : CapFailed
+    capture.Reusable = nil
+    capture.TerminalFailure = failure.SharedRuntime
+      ? GraphicsUnavailableException("Window capture failed: Vulkan device lost", failure.Error)
+      : failure.Error
+    if owner == CapTheme { completePendingThemeOverlayCapture() }
+    else if notify { completePendingCaptureAsync() }
   }
 
-  internal func SchedulerHasPendingPublicCapture() bool ->
-    (captureOwner == WindowCaptureOwner.Public || captureOwner == WindowCaptureOwner.ThemeTransition)
-      && captureStatus == WindowReadbackPollStatus.NotReady
-      && (!capturePending || windowTarget?.QueueWorkPending != true && (IsVisible || firstShowPending()))
+  private prop isPublicOrThemeCapture bool { get -> capture.Owner == CapPub || capture.Owner == CapTheme }
+  private func hasPendingPublicCapture() bool ->
+    isPublicOrThemeCapture && capture.Status == CapNotReady
+      && (!capture.Pending || (!queuePending && (IsVisible || firstShowPending())))
 
   private func advanceCapture() bool {
     guard let target = windowTarget else { return false }
-    if capturePending && !target.QueueWorkPending {
-      let requested = startCapture(target, captureOwner)
-      if requested != WindowReadbackRequestStatus.Accepted {
-        capturePending = false
-        captureStatus = if requested == WindowReadbackRequestStatus.DeviceLost { resolveCaptureLoss() }
-          else { WindowReadbackPollStatus.Failed }
-        return (captureOwner == WindowCaptureOwner.Public || captureOwner == WindowCaptureOwner.ThemeTransition)
-          && captureStatus != WindowReadbackPollStatus.NotReady
+    if capture.Pending && !target.QueueWorkPending {
+      let req = startCapture(target, capture.Owner)
+      if req != CapReqOk {
+        capture.Pending = false
+        capture.Status = req == CapReqLost ? resolveCaptureLoss() : CapFailed
+        return isPublicOrThemeCapture && capture.Status != CapNotReady
       }
     }
-    if (captureOwner != WindowCaptureOwner.Public && captureOwner != WindowCaptureOwner.ThemeTransition)
-      || capturePending || captureStatus != WindowReadbackPollStatus.NotReady { return false }
-    captureStatus = pollCaptureStatus(target)
-    return captureStatus != WindowReadbackPollStatus.NotReady
-  }
-
-  private func pollCaptureStatus(target WindowRenderTarget) WindowReadbackPollStatus {
-    let status = captureLossPending ? WindowReadbackPollStatus.DeviceLost : target.PollCapture()
-    return status == WindowReadbackPollStatus.DeviceLost ? resolveCaptureLoss() : status
+    if !isPublicOrThemeCapture || capture.Pending || capture.Status != CapNotReady { return false }
+    let s = capture.LossPending ? CapLost : target.PollCapture()
+    capture.Status = s == CapLost ? resolveCaptureLoss() : s
+    return capture.Status != CapNotReady
   }
 
   private func resolveCaptureLoss() WindowReadbackPollStatus {
-    let target = windowTarget as VulkanWindowTarget?
-    if target?.RecoveryRuntime()?.Runtime.DeviceLost == true {
+    if vkTarget?.RecoveryRuntime()?.Runtime.DeviceLost == true {
       VulkanDeviceRecoveryCoordinator.Recover(VkConstants.VK_ERROR_DEVICE_LOST)
     }
-    captureLossPending = GraphicsFailure != nil || target?.RecoveryRuntime()?.Runtime.DeviceLost == true
-    return captureLossPending ? WindowReadbackPollStatus.NotReady : WindowReadbackPollStatus.DeviceLost
+    capture.LossPending = GraphicsFailure != nil || vkTarget?.RecoveryRuntime()?.Runtime.DeviceLost == true
+    return capture.LossPending ? CapNotReady : CapLost
   }
 
-  private func takeThemeTransitionCapture() WindowCapture? {
-    if captureOwner != WindowCaptureOwner.ThemeTransition || capturePending { return nil }
+  private func throwCaptureFailure() {
+    if capture.Status != CapFailed && capture.Status != CapLost { return }
+    let err = capture.TerminalFailure ?? windowTarget?.CaptureFailure
+      ?? InvalidOperationException(capture.Status == CapLost
+        ? "Window capture failed: Vulkan device lost" : "Goo capture readback failed")
+    resetCapture(true)
+    ExceptionDispatchInfo.Capture(err).Throw()
+  }
+
+  private func takeCapture(owner WindowCaptureOwner, throwOnFail bool) WindowCapture? {
+    if capture.Owner != owner || capture.Pending { return nil }
     guard let target = windowTarget else {
-      captureOwner = WindowCaptureOwner.None
-      captureStatus = WindowReadbackPollStatus.NotReady
-      terminalCaptureFailure = nil
+      resetCapture(true)
       return nil
     }
-    if captureStatus == WindowReadbackPollStatus.NotReady { captureStatus = pollCaptureStatus(target) }
-    if captureStatus == WindowReadbackPollStatus.NotReady { return nil }
-    let failed = captureStatus == WindowReadbackPollStatus.Failed || captureStatus == WindowReadbackPollStatus.DeviceLost
-    captureStatus = WindowReadbackPollStatus.NotReady
-    captureOwner = WindowCaptureOwner.None
-    terminalCaptureFailure = nil
-    if failed { return nil }
-    guard let result = target.TakeCaptureResult() else { return nil }
-    return WindowCapture(result, nil)
+    if capture.Status == CapNotReady {
+      let s = capture.LossPending ? CapLost : target.PollCapture()
+      capture.Status = s == CapLost ? resolveCaptureLoss() : s
+    }
+    if capture.Status == CapNotReady { return nil }
+    if throwOnFail { throwCaptureFailure() }
+    let (ok, reusable) = (capture.Status == CapDone, owner == CapPub ? capture.Reusable : nil)
+    resetCapture(true)
+    if !ok { return nil }
+    guard let res = target.TakeCaptureResult() else {
+      if throwOnFail { throw InvalidOperationException("Goo capture result was unavailable") }
+      return nil
+    }
+    return WindowCapture(res, reusable)
   }
 
-  private func takeCaptureFailure() {
-    if captureStatus != WindowReadbackPollStatus.Failed && captureStatus != WindowReadbackPollStatus.DeviceLost { return }
-    let deviceLost = captureStatus == WindowReadbackPollStatus.DeviceLost
-    captureStatus = WindowReadbackPollStatus.NotReady
-    captureOwner = WindowCaptureOwner.None
-    reusableCapture = nil
-    let failure = terminalCaptureFailure ?? windowTarget?.CaptureFailure ?? (if deviceLost {
-      InvalidOperationException("Window capture failed: Vulkan device lost")
-    } else { InvalidOperationException("Goo capture readback failed") })
-    terminalCaptureFailure = nil
-    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw()
-  }
+  private func takeThemeTransitionCapture() WindowCapture? -> takeCapture(CapTheme, false)
 
   internal func pollCaptureInternal() WindowCapture? {
     requireUiThread("Window.CaptureAsync")
-    if captureOwner != WindowCaptureOwner.Public || capturePending { return nil }
-    guard let target = windowTarget else {
-      captureOwner = WindowCaptureOwner.None
-      reusableCapture = nil
-      return nil
-    }
-    if captureStatus == WindowReadbackPollStatus.NotReady { captureStatus = pollCaptureStatus(target) }
-    if captureStatus == WindowReadbackPollStatus.NotReady { return nil }
-    takeCaptureFailure()
-    captureOwner = WindowCaptureOwner.None
-    let reusable = reusableCapture
-    reusableCapture = nil
-    guard let result = target.TakeCaptureResult() else {
-      throw InvalidOperationException("Goo capture result was unavailable")
-    }
-    return WindowCapture(result, reusable)
+    return takeCapture(CapPub, true)
   }
 
   internal func RequestDiagnosticsCapture() WindowReadbackRequestStatus {
-    if hotReloadRebuildPending {
+    if hostState.HotReloadPending {
       host?.Wake()
-      return WindowReadbackRequestStatus.NotReady
+      return CapReqNotReady
     }
-    if captureOwner != WindowCaptureOwner.None { return WindowReadbackRequestStatus.Busy }
-    guard let target = windowTarget else { return WindowReadbackRequestStatus.NotReady }
-    let status = startCapture(target, WindowCaptureOwner.Diagnostics)
-    if status == WindowReadbackRequestStatus.Failed {
-      System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(target.CaptureFailure ?? InvalidOperationException("Goo capture readback failed")).Throw()
+    if capture.Owner != CapNone { return CapReqBusy }
+    guard let target = windowTarget else { return CapReqNotReady }
+    let s = startCapture(target, CapDiag)
+    if s == CapReqFailed {
+      ExceptionDispatchInfo.Capture(
+        target.CaptureFailure ?? InvalidOperationException("Goo capture readback failed")).Throw()
     }
-    return status
+    return s
   }
 
   internal func PollDiagnosticsCapture() WindowReadbackResult? {
-    if captureOwner != WindowCaptureOwner.Diagnostics { return nil }
-    takeCaptureFailure()
+    if capture.Owner != CapDiag { return nil }
+    throwCaptureFailure()
     guard let target = windowTarget else { return nil }
-    let result = target.PollCapture()
-    if result == WindowReadbackPollStatus.NotReady { return nil }
-    captureOwner = WindowCaptureOwner.None
-    if result == WindowReadbackPollStatus.Failed || result == WindowReadbackPollStatus.DeviceLost {
-      captureStatus = result
-      takeCaptureFailure()
+    let res = target.PollCapture()
+    if res == CapNotReady { return nil }
+    capture.Owner = CapNone
+    if res != CapDone {
+      capture.Status = res
+      throwCaptureFailure()
     }
-    guard let capture = target.TakeCaptureResult() else {
-      throw InvalidOperationException("Goo capture result was unavailable")
-    }
-    return capture
+    return target.TakeCaptureResult() ?? throw InvalidOperationException("Goo capture result was unavailable")
   }
 
   internal func RequestDiagnosticsRebuild() {
-    if let cell = Root {
-      cell.RequestHotReloadRebuild()
-    }
-    requestReconcile()
-    requestRender()
-    host?.Wake()
+    Root?.RequestHotReloadRebuild()
+    dirtyRender()
   }
-
-  internal func InvalidateDiagnosticsOverride(n Node) {
-    resolver.Invalidate(n, false)
-  }
-
+  internal func InvalidateDiagnosticsOverride(n Node) -> resolver.Invalidate(n, false)
   internal func CompleteDiagnosticsOverrideReset(n Node, fields IEnumerable[StyleField]) {
-    for field in fields {
-      if inheritable(field) { resolver.PropagateDebugInheritance(n, field) }
-      resolver.RecordDebugResolvedChange(field)
+    for f in fields {
+      if inheritable(f) { resolver.PropagateDebugInheritance(n, f) }
+      resolver.RecordDebugResolvedChange(f)
     }
   }
 }

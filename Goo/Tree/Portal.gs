@@ -8,188 +8,81 @@ import System.Runtime.CompilerServices
 /// Specifies the preferred side and alignment of an anchored Portal before
 /// automatic edge flipping and viewport containment.
 public enum PortalPlacement {
-  BottomStart; Bottom; BottomEnd;
-  TopStart; Top; TopEnd;
-  RightStart; Right; RightEnd;
-  LeftStart; Left; LeftEnd;
+  BottomStart;
+  Bottom;
+  BottomEnd;
+  TopStart;
+  Top;
+  TopEnd;
+  RightStart;
+  Right;
+  RightEnd;
+  LeftStart;
+  Left;
+  LeftEnd;
 }
 
-internal func validPortalPlacement(value PortalPlacement) bool {
-  let ordinal = int32(value)
-  return ordinal >= 0 && ordinal <= int32(PortalPlacement.LeftEnd)
-}
+internal func validPortalPlacement(value PortalPlacement) bool ->
+  int32(value) >= 0 && int32(value) <= int32(PortalPlacement.LeftEnd)
 
 /// Presents a logical child subtree in the window overlay while retaining declaration-site ownership.
 public class Portal : Element, IEnumerable[Blob] {
-  private var declarationAnchor ElementHandle?
-  private var declarationPlacement PortalPlacement
-  private var declarationAnchorRect ElementRect?
-  private var declarationCollisionBounds ElementRect?
-  private var declarationHideWhenAnchorClipped bool
-  private var declarationFocusScope FocusScopeOptions?
-  private var declarationOnDismiss Action[PopupDismissReason]?
+  private var anchor ElementHandle?
+  private var placement PortalPlacement
+  private var anchorRect ElementRect?
+  private var collisionBounds ElementRect?
+  private var hideWhenClipped bool
+  private var focusScope FocusScopeOptions?
+  private var onDismiss Action[PopupDismissReason]?
 
   internal override func coreBlob() { }
 
   /// Gets or sets the mutable child list. Read-only lists supplied during initialization are copied.
-  public prop Children IList[Blob] {
-    get -> GetChildren()
-    set -> SetChildren(value)
-  }
-
+  public prop Children IList[Blob] { get -> GetChildren() set -> SetChildren(value) }
   /// Gets or sets the optional retained measure/arrange policy. Nil uses flex layout.
-  public prop Layout LayoutAlgorithm? {
-    get -> CustomLayouts.BlobValue(this)
-    set {
-      CheckMutable()
-      CustomLayouts.SetBlobValue(this, value)
-    }
-  }
-
+  public prop Layout LayoutAlgorithm? { get -> elLayout set -> elLayout = value }
   /// Overrides whether this portal participates in pointer hit testing.
-  public prop HitTestSelf bool {
-    get -> AuthoredHitTestSelf
-    set -> AuthoredHitTestSelf = value
-  }
+  public prop HitTestSelf bool { get -> AuthoredHitTestSelf set -> AuthoredHitTestSelf = value }
 
   /// Gets or sets the gap between rows and columns.
-  public prop Gap Length? { get -> styleStorage.GetLength(StyleField.Gap); set {
-    styleStorage.SetLength(StyleField.Gap, value, "Gap", false, true, false)
-    onEntriesMutated()
-  } }
+  public prop Gap Length? { get -> elGap set -> elGap = value }
   /// Gets or sets the gap between rows.
-  public prop RowGap Length? { get -> styleStorage.GetLength(StyleField.RowGap); set {
-    styleStorage.SetLength(StyleField.RowGap, value, "RowGap", false, true, false)
-    onEntriesMutated()
-  } }
+  public prop RowGap Length? { get -> elRowGap set -> elRowGap = value }
   /// Gets or sets the gap between columns.
-  public prop ColumnGap Length? { get -> styleStorage.GetLength(StyleField.ColumnGap); set {
-    styleStorage.SetLength(StyleField.ColumnGap, value, "ColumnGap", false, true, false)
-    onEntriesMutated()
-  } }
+  public prop ColumnGap Length? { get -> elColGap set -> elColGap = value }
   /// Gets or sets the main-axis direction.
-  public prop FlexDirection FlexDirection? {
-    get -> if let o = styleStorage.GetEnumOrdinal(StyleField.FlexDirection) { FlexDirection(o) } else { nil }
-    set {
-      styleStorage.SetEnum(StyleField.FlexDirection, if let v = value { int32(v) } else { nil }, int32(FlexDirection.RowReverse), "FlexDirection")
-      onEntriesMutated()
-    }
-  }
+  public prop FlexDirection FlexDirection? { get -> elFlexDir set -> elFlexDir = value }
   /// Gets or sets whether items wrap onto multiple lines.
-  public prop FlexWrap FlexWrap? {
-    get -> if let o = styleStorage.GetEnumOrdinal(StyleField.FlexWrap) { FlexWrap(o) } else { nil }
-    set {
-      styleStorage.SetEnum(StyleField.FlexWrap, if let v = value { int32(v) } else { nil }, int32(FlexWrap.WrapReverse), "FlexWrap")
-      onEntriesMutated()
-    }
-  }
+  public prop FlexWrap FlexWrap? { get -> elFlexWrap set -> elFlexWrap = value }
   /// Gets or sets main-axis item distribution.
-  public prop JustifyContent JustifyContent? {
-    get -> if let o = styleStorage.GetEnumOrdinal(StyleField.JustifyContent) { JustifyContent(o) } else { nil }
-    set {
-      styleStorage.SetEnum(StyleField.JustifyContent, if let v = value { int32(v) } else { nil }, int32(JustifyContent.SpaceEvenly), "JustifyContent")
-      onEntriesMutated()
-    }
-  }
+  public prop JustifyContent JustifyContent? { get -> elJustify set -> elJustify = value }
   /// Gets or sets cross-axis alignment for child items.
-  public prop AlignItems AlignItems? {
-    get -> if let o = styleStorage.GetEnumOrdinal(StyleField.AlignItems) { AlignItems(o) } else { nil }
-    set {
-      styleStorage.SetEnum(StyleField.AlignItems, if let v = value { int32(v) } else { nil }, int32(AlignItems.Baseline), "AlignItems")
-      onEntriesMutated()
-    }
-  }
+  public prop AlignItems AlignItems? { get -> elAlignItems set -> elAlignItems = value }
   /// Gets or sets cross-axis line distribution.
-  public prop AlignContent AlignContent? {
-    get -> if let o = styleStorage.GetEnumOrdinal(StyleField.AlignContent) { AlignContent(o) } else { nil }
-    set {
-      styleStorage.SetEnum(StyleField.AlignContent, if let v = value { int32(v) } else { nil }, int32(AlignContent.SpaceAround), "AlignContent")
-      onEntriesMutated()
-    }
-  }
+  public prop AlignContent AlignContent? { get -> elAlignContent set -> elAlignContent = value }
   /// Gets or sets scrollbar presentation on both axes.
-  public prop Scrollbar Scrollbar? { get -> styleStorage.GetScrollbarPair(); set {
-    styleStorage.SetScrollbarPair(value)
-    onEntriesMutated()
-  } }
+  public prop Scrollbar Scrollbar? { get -> elScroll set -> elScroll = value }
   /// Gets or sets horizontal scrollbar presentation.
-  public prop ScrollbarX Scrollbar? { get -> styleStorage.GetScrollbar(StyleField.ScrollbarX); set {
-    styleStorage.SetScrollbar(StyleField.ScrollbarX, value)
-    onEntriesMutated()
-  } }
+  public prop ScrollbarX Scrollbar? { get -> elScrollX set -> elScrollX = value }
   /// Gets or sets vertical scrollbar presentation.
-  public prop ScrollbarY Scrollbar? { get -> styleStorage.GetScrollbar(StyleField.ScrollbarY); set {
-    styleStorage.SetScrollbar(StyleField.ScrollbarY, value)
-    onEntriesMutated()
-  } }
+  public prop ScrollbarY Scrollbar? { get -> elScrollY set -> elScrollY = value }
   /// Gets or sets the full-window scrim color for Portal.
-  public prop Scrim Color? { get -> styleStorage.GetColor(StyleField.Scrim); set {
-    styleStorage.SetColor(StyleField.Scrim, value)
-    onEntriesMutated()
-  } }
+  public prop Scrim Color? { get -> getColor(StyleField.Scrim) set -> setColor(StyleField.Scrim, value) }
 
   /// Gets or sets the mounted anchor handle.
-  public prop Anchor ElementHandle? {
-    get -> declarationAnchor
-    set {
-      CheckMutable()
-      declarationAnchor = value
-    }
-  }
-
+  public prop Anchor ElementHandle? { get -> anchor set -> setMut(&anchor, value) }
   /// Gets or sets the preferred side and alignment. Defaults to BottomStart.
-  public prop Placement PortalPlacement {
-    get -> declarationPlacement
-    set {
-      CheckMutable()
-      declarationPlacement = value
-    }
-  }
-
+  public prop Placement PortalPlacement { get -> placement set -> setMut(&placement, value) }
   /// Gets or sets a rectangle within Anchor's local border-box coordinates.
-  public prop AnchorRect ElementRect? {
-    get -> declarationAnchorRect
-    set {
-      CheckMutable()
-      declarationAnchorRect = value
-    }
-  }
-
+  public prop AnchorRect ElementRect? { get -> anchorRect set -> setMut(&anchorRect, value) }
   /// Gets or sets collision bounds in window logical coordinates.
-  public prop CollisionBounds ElementRect? {
-    get -> declarationCollisionBounds
-    set {
-      CheckMutable()
-      declarationCollisionBounds = value
-    }
-  }
-
+  public prop CollisionBounds ElementRect? { get -> collisionBounds set -> setMut(&collisionBounds, value) }
   /// Gets or sets whether presentation hides when AnchorRect is fully clipped by the anchor's ancestors.
-  public prop HideWhenAnchorClipped bool {
-    get -> declarationHideWhenAnchorClipped
-    set {
-      CheckMutable()
-      declarationHideWhenAnchorClipped = value
-    }
-  }
-
+  public prop HideWhenAnchorClipped bool { get -> hideWhenClipped set -> setMut(&hideWhenClipped, value) }
   /// Gets or sets the focus scope options.
-  public prop FocusScope FocusScopeOptions? {
-    get -> declarationFocusScope
-    set {
-      CheckMutable()
-      declarationFocusScope = value
-    }
-  }
-
+  public prop FocusScope FocusScopeOptions? { get -> focusScope set -> setMut(&focusScope, value) }
   /// Gets or sets the dismiss callback for Escape or outside presses.
-  public prop OnDismiss Action[PopupDismissReason]? {
-    get -> declarationOnDismiss
-    set {
-      CheckMutable()
-      declarationOnDismiss = value
-    }
-  }
+  public prop OnDismiss Action[PopupDismissReason]? { get -> onDismiss set -> setMut(&onDismiss, value) }
 
   /// Initializes an empty portal.
   public init() : base(BlobKind.Portal) { }
@@ -211,7 +104,6 @@ public class Portal : Element, IEnumerable[Blob] {
 
   /// Returns a value-type enumerator over the ordered children.
   public func GetEnumerator() ArraySegment[Blob].Enumerator -> GetChildEnumerator()
-
   func (IEnumerable[Blob]) GetEnumerator() IEnumerator[Blob] -> GetChildEnumerator()
   func (IEnumerable) GetEnumerator() IEnumerator -> GetChildEnumerator()
 }
@@ -226,19 +118,14 @@ internal class Portals {
   shared {
     internal let DefaultScopeOptions FocusScopeOptions = FocusScopeOptions()
 
-    internal func State(n Node) PortalState? -> n.PortalRuntimeState
+    internal func State(n Node) PortalState? -> n.po?.State
 
     internal func Configure(n Node, options FocusScopeOptions?, dismiss Action[PopupDismissReason]?,
       scrim Node?) {
-      if options == nil && dismiss == nil && scrim == nil && n.PortalRuntimeState == nil { return }
-      var state = n.PortalRuntimeState
-      if state == nil {
-        state = PortalState()
-        n.PortalRuntimeState = state
-      }
-      if let value = options {
-        state.Scope?.Update(value)
-      } else {
+      if options == nil && dismiss == nil && scrim == nil && n.po?.State == nil { return }
+      let state = n.ensurePortalState().State ??= PortalState()
+      if let value = options { state.Scope?.Update(value) }
+      else {
         state.Scope?.Dispose()
         state.Scope = nil
       }
@@ -248,25 +135,28 @@ internal class Portals {
         if let old = state.Scrim { NodeLifecycle.DisposeTree(old) }
         state.Scrim = scrim
       }
-      if options == nil && dismiss == nil && scrim == nil { n.PortalRuntimeState = nil }
+      if options == nil && dismiss == nil && scrim == nil {
+        if let p = n.po { p.State = nil }
+      }
     }
 
     internal func SyncScrim(n Node, color Color?, modal bool, context ContextFrame?) ReconcileEffects {
-      let needsScrim = color != nil || modal
-      var state = n.PortalRuntimeState
+      var state = n.po?.State
       let existing = state?.Scrim
-      if !needsScrim {
+      if color == nil && !modal {
         guard let old = existing else { return ReconcileEffects.None }
         NodeLifecycle.DisposeTree(old)
-        state!!.Scrim = nil
-        if state!!.Options == nil && state!!.Dismiss == nil { n.PortalRuntimeState = nil }
+        if let st = state {
+          st.Scrim = nil
+          if st.Options == nil && st.Dismiss == nil { if let p = n.po { p.State = nil } }
+        }
         return ReconcileEffects.Structure | ReconcileEffects.Layout | ReconcileEffects.Paint | ReconcileEffects.Input
       }
       let targetColor = color ?? Color.Transparent
       if let scrim = existing {
         var eff = ReconcileEffects.None
         if context != nil { scrim.Context = context }
-        if scrim.BackgroundColor != targetColor {
+        if !scrim.BackgroundColor.ContentEquals(targetColor) {
           scrim.BackgroundColor = targetColor
           scrim.BumpScenePaintVersion()
           eff = eff | ReconcileEffects.Paint
@@ -277,27 +167,23 @@ internal class Portals {
         }
         return eff
       }
-      if state == nil {
-        state = PortalState()
-        n.PortalRuntimeState = state
+      state ??= PortalState()
+      n.ensurePortalState().State = state
+      let pct = NodeLength{ Unit: LengthUnit.Percent, Value: 100.0F }
+      state.Scrim = Node{
+        Kind: NodeKind.Container, IsPortal: true, HitTestSelf: true, Focusable: false, TabStop: false,
+        Width: pct, Height: pct, BackgroundColor: targetColor, ZIndex: n.ZIndex, Context: context ?? n.Context,
       }
-      let created = Node{ Kind: NodeKind.Container, IsPortal: true, HitTestSelf: true, Focusable: false, TabStop: false }
-      created.Width = NodeLength{ Unit: LengthUnit.Percent, Value: 100.0F }
-      created.Height = NodeLength{ Unit: LengthUnit.Percent, Value: 100.0F }
-      created.BackgroundColor = targetColor
-      created.ZIndex = n.ZIndex
-      created.Context = context ?? n.Context
-      state.Scrim = created
-      return ReconcileEffects.Structure | ReconcileEffects.Layout | ReconcileEffects.Paint
-        | ReconcileEffects.Input | ReconcileEffects.Accessibility
+      return ReconcileEffects.Structure | ReconcileEffects.Layout | ReconcileEffects.Paint | ReconcileEffects.Input | ReconcileEffects.Accessibility
     }
 
     internal func Dismiss(root Node?, reason PopupDismissReason, x float32 = 0.0F, y float32 = 0.0F) bool {
       guard let tree = root, let overlay = Overlay(tree) else { return false }
       let target = reason == PopupDismissReason.OutsideInteraction ? hitTopmost(tree, x, y) : nil
       let children = Stacking.Children(overlay)
-      for var i = children.Count - 1; i >= 0; i-- {
-        let portal = children[i]
+      var i = children.Count - 1
+      while i >= 0 {
+        let portal = children[i--]
         guard let state = State(portal) else { continue }
         if !Presented(portal, true) || !FocusScopes.Allows(tree, portal) { continue }
         if reason == PopupDismissReason.OutsideInteraction && target != state.Scrim
@@ -313,34 +199,34 @@ internal class Portals {
     }
 
     internal func Remove(n Node) {
-      if !n.HasPortalState { return }
-      n.PortalOverlayRoot = nil
-      n.PortalOverlay = nil
-      n.PortalSourceRoot = nil
-      if let state = n.PortalRuntimeState {
+      guard let p = n.po else { return }
+      p.OverlayRoot = nil
+      p.Overlay = nil
+      p.SourceRoot = nil
+      if let state = p.State {
         state.Scope?.Dispose()
         if let scrim = state.Scrim { NodeLifecycle.DisposeTree(scrim) }
-        n.PortalRuntimeState = nil
+        p.State = nil
       }
     }
 
     internal func Sync(root Node?, overlayRoot Node, extraPortal Node? = nil) {
-      if let source = overlayRoot.PortalSourceRoot {
-        source.PortalOverlay = nil
-        overlayRoot.PortalSourceRoot = nil
+      if let p = overlayRoot.po, let source = p.SourceRoot {
+        if let sp = source.po { sp.Overlay = nil }
+        p.SourceRoot = nil
       }
       for i in 0 ... overlayRoot.Children.Count {
-        overlayRoot.Children[i].PortalOverlayRoot = nil
+        if let cp = overlayRoot.Children[i].po { cp.OverlayRoot = nil }
       }
       overlayRoot.ClearChildren()
       if let current = root {
-        current.PortalOverlay = overlayRoot
-        overlayRoot.PortalSourceRoot = current
+        current.ensurePortalState().Overlay = overlayRoot
+        overlayRoot.ensurePortalState().SourceRoot = current
         Collect(current, overlayRoot)
       }
       if let extra = extraPortal {
         overlayRoot.AddChild(extra)
-        extra.PortalOverlayRoot = overlayRoot
+        extra.ensurePortalState().OverlayRoot = overlayRoot
       }
       Stacking.InvalidateStructure(overlayRoot)
     }
@@ -353,36 +239,29 @@ internal class Portals {
           overlayRoot.AddChild(scrim)
         }
         overlayRoot.AddChild(node)
-        node.PortalOverlayRoot = overlayRoot
+        node.ensurePortalState().OverlayRoot = overlayRoot
       }
-      for i in 0 ... node.Children.Count {
-        Collect(node.Children[i], overlayRoot)
-      }
+      for i in 0 ... node.Children.Count { Collect(node.Children[i], overlayRoot) }
     }
 
     internal func InvalidateStacking(node Node) {
-      if let root = node.PortalOverlayRoot {
-        Stacking.InvalidateStructure(root)
-      }
+      if let root = node.po?.OverlayRoot { Stacking.InvalidateStructure(root) }
     }
 
-    internal func Overlay(root Node) Node? -> root.PortalOverlay
+    internal func Overlay(root Node) Node? -> root.po?.Overlay
 
     internal func Presented(node Node, requireEnabled bool = false) bool {
-      var current = node
+      var cur = node
       while true {
-        if current.Retired || current.PaintInputHidden || requireEnabled && current.Disabled { return false }
-        guard let parent = current.Parent else { return true }
-        current = parent
+        if cur.Retired || cur.PaintInputHidden || requireEnabled && cur.Disabled { return false }
+        guard let p = cur.Parent else { return true }
+        cur = p
       }
     }
 
     internal func SourceChildCount(node Node) int32 {
-      let children = node.Children
       var count int32
-      for index in 0 ... children.Count {
-        if !children[index].IsPortal { count++ }
-      }
+      for i in 0 ... node.Children.Count { if !node.Children[i].IsPortal { count++ } }
       return count
     }
   }

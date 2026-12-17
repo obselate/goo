@@ -8,68 +8,56 @@ internal class ScrollMomentum : Simulation {
   internal var VelocityX float32
   internal var VelocityY float32
 
-  internal init(x float32, y float32, velocityX float32, velocityY float32) {
-    X = x
-    Y = y
-    VelocityX = velocityX
-    VelocityY = velocityY
-  }
-
-  public override func Position(elapsed TimeSpan) float64 ->
-  (1.0 - Math.Exp(-Math.Max(0.0, elapsed.TotalSeconds) * 8.0)) / 8.0
+  public override func Position(elapsed TimeSpan) float64 -> (1.0 - Velocity(elapsed)) / 8.0
 
   public override func Velocity(elapsed TimeSpan) float64 ->
-  Math.Exp(-Math.Max(0.0, elapsed.TotalSeconds) * 8.0)
+    Math.Exp(-Math.Max(0.0, elapsed.TotalSeconds) * 8.0)
 
   public override func Done(elapsed TimeSpan) bool ->
-  float64(Math.Max(Math.Abs(VelocityX), Math.Abs(VelocityY))) * Velocity(elapsed) < 5.0
+    float64(Math.Max(Math.Abs(VelocityX), Math.Abs(VelocityY))) * Velocity(elapsed) < 5.0
 }
 
 internal partial class ScrollState {
   shared {
     internal func StartMomentum(n Node, velocityX float32, velocityY float32) {
-      let state = ScrollActivityStates.For(n)
-      let motion = ScrollMomentum(n.ScrollX, n.ScrollY, velocityX, velocityY)
-      state.Momentum = motion.Done(TimeSpan.Zero) ? nil : motion
-      state.MomentumElapsed = 0.0
+      let s = ScrollActivityStates.For(n)
+      let m = ScrollMomentum{ X: n.ScrollX, Y: n.ScrollY, VelocityX: velocityX, VelocityY: velocityY }
+      s.Momentum = m.Done(TimeSpan.Zero) ? nil : m
+      s.MomentumElapsed = 0.0
     }
 
     internal func StopMomentum(n Node) {
-      if let state = ScrollActivityStates.TryGet(n) { state.Momentum = nil }
+      if let s = ScrollActivityStates.TryGet(n) { s.Momentum = nil }
     }
 
     internal func StopMomentumTree(root Node?) {
       guard let n = root else { return }
       StopMomentum(n)
-      let children = n.Children
-      for i in 0 ... children.Count { StopMomentumTree(children[i]) }
+      for i in 0 ... n.Children.Count { StopMomentumTree(n.Children[i]) }
+    }
+
+    private func clampAxis(cur float32, target float32, ref orig float32, ref vel float32) {
+      if cur == target { return }
+      orig = cur
+      vel = 0.0F
     }
 
     private func stepMomentum(n Node, dt float32, reducedMotion bool) bool {
-      guard let state = ScrollActivityStates.TryGet(n), let motion = state.Momentum else {
-        return false
-      }
+      guard let s = ScrollActivityStates.TryGet(n), let m = s.Momentum else { return false }
       if reducedMotion || n.Retired || !canReceiveInput(n) {
-        state.Momentum = nil
+        s.Momentum = nil
         return false
       }
-      state.MomentumElapsed = state.MomentumElapsed + float64(dt)
-      let elapsed = secondsToTimeSpan(state.MomentumElapsed)
-      let distance = float32(motion.Position(elapsed))
-      let x = motion.X + motion.VelocityX * distance
-      let y = motion.Y + motion.VelocityY * distance
+      s.MomentumElapsed += float64(dt)
+      let elapsed = secondsToTimeSpan(s.MomentumElapsed)
+      let dist = float32(m.Position(elapsed))
+      let x = m.X + m.VelocityX * dist
+      let y = m.Y + m.VelocityY * dist
       let changed = setTarget(n, x, y, true, true)
-      if n.ScrollX != x {
-        motion.X = n.ScrollX
-        motion.VelocityX = 0.0F
-      }
-      if n.ScrollY != y {
-        motion.Y = n.ScrollY
-        motion.VelocityY = 0.0F
-      }
-      if motion.Done(elapsed) { state.Momentum = nil }
+      clampAxis(n.ScrollX, x, ref m.X, ref m.VelocityX)
+      clampAxis(n.ScrollY, y, ref m.Y, ref m.VelocityY)
+      if m.Done(elapsed) { s.Momentum = nil }
       return changed
     }
-
   }
 }

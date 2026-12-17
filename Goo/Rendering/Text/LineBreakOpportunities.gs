@@ -3,13 +3,12 @@ package Goo
 import System
 import System.Collections.Generic
 import System.Text
-import System.Threading
 
 internal data struct LineBreakMap(Offsets []int32) {
   internal func CanBreak(utf16Offset int32) bool -> Array.BinarySearch(Offsets, utf16Offset) >= 0
 }
 
-internal enum TextLineBreakClass {
+internal enum TextSubLB {
   AI;
   AK;
   AL;
@@ -60,523 +59,170 @@ internal enum TextLineBreakClass {
   ZWJ;
 }
 
-internal enum TextLineBreakAction {
-  Prohibited;
-  Allowed;
-  Mandatory;
+private data struct LbScalar(End int32, Value int32, Original TextSubLB, Class TextSubLB,
+  Context uint8, JoinedToPrior bool) { }
+
+private func lbInSet(c TextSubLB, mask uint64) bool -> (mask & (1uL << int32(c))) != 0uL
+private func lbHasCtx(s LbScalar, flag uint8) bool -> (s.Context & flag) != uint8(0)
+private func lbIsEa(s LbScalar) bool -> lbHasCtx(s, UnicodeLineBreakContext.EastAsian)
+private func lbIsBrahmic(s LbScalar) bool ->
+  s.Class == TextSubLB.AK || s.Class == TextSubLB.AS || s.Value == 0x25CC
+
+private func lbPostCbMask(l TextSubLB) uint64 -> switch l {
+  case TextSubLB.BB: 0xFFFFFFFFFFFFuL
+  case TextSubLB.AL, TextSubLB.HL: 0x000D81600044uL
+  case TextSubLB.NU, TextSubLB.IS, TextSubLB.PO: 0x000081600044uL
+  case TextSubLB.PR: 0x00009DF98044uL
+  case TextSubLB.ID, TextSubLB.EB, TextSubLB.EM: 0x000481400040uL
+  case TextSubLB.JL: 0x000495580040uL
+  case TextSubLB.JV, TextSubLB.H2: 0x000499400040uL
+  case TextSubLB.JT, TextSubLB.H3: 0x000489400040uL
+  case TextSubLB.SY: 0x000081600040uL
+  case _: 0x000081400040uL
 }
 
-internal data struct TextLineBreakScalar(Start int32, End int32, Value int32,
-  Original TextLineBreakClass, Class TextLineBreakClass, Context uint8,
-  JoinedToPrior bool) { }
+private func buildLbAscii() []LbScalar {
+  let t = [128]LbScalar
+  for c in 0 ... 128 {
+    let o = UnicodeLineBreakData.Classify(c)
+    t[c] = LbScalar(0, c, o, lbResolveClass(o, c), UnicodeLineBreakContext.Classify(c), false)
+  }
+  return t
+}
+
+private func lbResolveClass(orig TextSubLB, value int32) TextSubLB -> switch orig {
+  case TextSubLB.AI, TextSubLB.SG, TextSubLB.XX: TextSubLB.AL
+  case TextSubLB.CJ: TextSubLB.NS
+  case TextSubLB.SA: (UnicodeLineBreakContext.Classify(value)
+    & UnicodeLineBreakContext.CombiningMark) != uint8(0) ? TextSubLB.CM : TextSubLB.AL
+  case _: orig
+}
+
+private func lbCanBreak(s List[LbScalar], li int32) bool {
+  let ri = li + 1
+  if ri >= s.Count { return true }
+  let (left, right) = (s[li], s[ri])
+  let (l, r) = (left.Class, right.Class)
+  if (l == TextSubLB.AL || l == TextSubLB.NU) && lbInSet(r, 0x030102422844uL) { return false }
+  if left.Original == TextSubLB.CR && right.Original == TextSubLB.LF { return false }
+  if lbInSet(left.Original, 0x000060004100uL) { return true }
+  if lbInSet(right.Original, 0x000060004100uL) || r == TextSubLB.SP || r == TextSubLB.ZW { return false }
+  var prior = li
+  while prior >= 0 && s[prior].Class == TextSubLB.SP { prior-- }
+  if prior >= 0 && s[prior].Class == TextSubLB.ZW { return true }
+  if left.Original == TextSubLB.ZWJ || right.JoinedToPrior || l == TextSubLB.WJ || r == TextSubLB.WJ
+    || l == TextSubLB.GL || (r == TextSubLB.GL && !lbInSet(l, 0x010000400040uL))
+    || lbInSet(r, 0x020000022800uL) || (prior >= 0 && s[prior].Class == TextSubLB.OP) { return false }
+  if prior >= 0 {
+    let qi = lbBaseIdx(s, prior)
+    if s[qi].Class == TextSubLB.QU && lbHasCtx(s[qi], UnicodeLineBreakContext.InitialQuote)
+      && (qi == 0 || lbInSet(s[lbBaseIdx(s, qi - 1)].Class, 0x411260044100uL)) { return false }
+  }
+  if r == TextSubLB.QU && lbHasCtx(right, UnicodeLineBreakContext.FinalQuote)
+    && (ri + 1 >= s.Count || lbInSet(s[ri + 1].Class, 0x531062066900uL)) { return false }
+  if (r == TextSubLB.IS && !(l == TextSubLB.SP && ri + 1 < s.Count && s[ri + 1].Class == TextSubLB.NU))
+    || (r == TextSubLB.NS && prior >= 0 && lbInSet(s[prior].Class, 0x2800uL))
+    || (r == TextSubLB.B2 && prior >= 0 && s[prior].Class == TextSubLB.B2) { return false }
+  if l == TextSubLB.SP { return true }
+  let bi = lbBaseIdx(s, li)
+  let bl = s[bi]
+  if (r == TextSubLB.QU && (!lbHasCtx(right, UnicodeLineBreakContext.InitialQuote)
+      || !lbIsEa(left) || ri + 1 >= s.Count || !lbIsEa(s[ri + 1])))
+    || (bl.Class == TextSubLB.QU && (!lbHasCtx(bl, UnicodeLineBreakContext.FinalQuote)
+      || !lbIsEa(right) || bi == 0 || !lbIsEa(s[lbBaseIdx(s, bi - 1)]))) { return false }
+  if l == TextSubLB.CB || r == TextSubLB.CB { return true }
+  if lbInSet(r, lbPostCbMask(l)) || lbIsNumPattern(s, li, l, r)
+    || (r == TextSubLB.AL && (bl.Class == TextSubLB.HY || bl.Value == 0x2010)
+      && (bi == 0 || lbInSet(s[lbBaseIdx(s, bi - 1)].Class, 0x410060044300uL)))
+    || (li >= 1 && r != TextSubLB.HL && s[li - 1].Class == TextSubLB.HL
+      && (l == TextSubLB.HY || (l == TextSubLB.BA && !lbIsEa(left))))
+    || (bl.Class == TextSubLB.AP && lbIsBrahmic(right))
+    || (lbIsBrahmic(bl) && (r == TextSubLB.VF || r == TextSubLB.VI))
+    || (l == TextSubLB.VI && lbIsBrahmic(right) && bi > 0 && lbIsBrahmic(s[lbBaseIdx(s, bi - 1)]))
+    || (lbIsBrahmic(bl) && lbIsBrahmic(right) && ri + 1 < s.Count && s[ri + 1].Class == TextSubLB.VF)
+    || (r == TextSubLB.OP && (lbInSet(l, 0x00200004uL) || l == TextSubLB.NU) && !lbIsEa(right))
+    || (l == TextSubLB.CP && (lbInSet(r, 0x00200004uL) || r == TextSubLB.NU) && !lbIsEa(left)) {
+    return false
+  }
+  if l == TextSubLB.RI && r == TextSubLB.RI {
+    var idx = li
+    var odd = false
+    while idx >= 0 && s[lbBaseIdx(s, idx)].Class == TextSubLB.RI {
+      odd = !odd
+      idx = lbBaseIdx(s, idx) - 1
+    }
+    if odd { return false }
+  }
+  return !(r == TextSubLB.EM && (l == TextSubLB.EB
+    || lbHasCtx(left, UnicodeLineBreakContext.ExtendedPictographicUnassigned)))
+}
+
+private func lbIsNumPattern(s List[LbScalar], li int32, l TextSubLB, r TextSubLB) bool {
+  if lbInSet(r, 0x000C00000000uL) || r == TextSubLB.NU {
+    if r == TextSubLB.NU && lbInSet(l, 0x000C02400000uL) { return true }
+    var c = r != TextSubLB.NU && lbInSet(l, 0x2800uL) ? li - 1 : li
+    while c >= 0 && lbInSet(s[c].Class, 0x020002000000uL) { c-- }
+    if c >= 0 && s[c].Class == TextSubLB.NU { return true }
+  }
+  let a = li + 2
+  return lbInSet(l, 0x000C00000000uL) && r == TextSubLB.OP
+    && ((a < s.Count && s[a].Class == TextSubLB.NU)
+      || (a + 1 < s.Count && s[a].Class == TextSubLB.IS && s[a + 1].Class == TextSubLB.NU))
+}
+
+private func lbBaseIdx(s List[LbScalar], i int32) int32 {
+  var c = i
+  while c > 0 && s[c].JoinedToPrior { c-- }
+  return c
+}
 
 internal class LineBreakOpportunities {
   shared {
-    private const RetainedScratchCapacity int32 = 8192
-    private const HyphenCodepoint int32 = 0x2010
-    private const DottedCircleCodepoint int32 = 0x25CC
-    private let AsciiOriginalClasses []TextLineBreakClass = [128]TextLineBreakClass
-    private let AsciiResolvedClasses []TextLineBreakClass = [128]TextLineBreakClass
-    private let AsciiContexts []uint8 = [128]uint8
-    private let asciiInitLock object = Object()
-    private var asciiInitialized int32
+    private let lbAsciiTable []LbScalar = buildLbAscii()
     @ThreadStatic
-    private var scratchScalars List[TextLineBreakScalar]?
-
-    private func EnsureAsciiTables() {
-      if Volatile.Read(in asciiInitialized) != 0 { return }
-      lock (asciiInitLock) {
-        if asciiInitialized != 0 { return }
-        for code in 0 ... 128 {
-          let original = UnicodeLineBreakData.Classify(code)
-          AsciiOriginalClasses[code] = original
-          AsciiResolvedClasses[code] = ResolveClass(original, code)
-          AsciiContexts[code] = UnicodeLineBreakContext.Classify(code)
-        }
-        Volatile.Write(ref asciiInitialized, 1)
-      }
-    }
+    private var scratch List[LbScalar]?
 
     internal func Resolve(text string) LineBreakMap {
-      if text == nil { throw ArgumentNullException("text") }
-      if text.Length == 0 {
-        let offsets = [1]int32
-        offsets[0] = 0
-        return LineBreakMap(offsets)
-      }
-      if Ascii.IsValid(text.AsSpan()) {
-        let scalars = PopulateAsciiScalars(text)
-        let offsets = List[int32](text.Length)
-        for i in 0 ... text.Length {
-          if IsAsciiBreakAllowed(scalars, i, text.Length) {
-            offsets.Add(i + 1)
-          }
-        }
-        return LineBreakMap(offsets.ToArray())
-      }
-      let scalars = DecodeScalars(text)
-      let offsets = List[int32](scalars.Count)
-      for i in 0 ... scalars.Count {
-        let action = ResolveBoundary(scalars, i)
-        let end = scalars[i].End
-        if action != TextLineBreakAction.Prohibited {
-          offsets.Add(end)
-        }
-      }
+      ArgumentNullException.ThrowIfNull(text)
+      if text.Length == 0 { return LineBreakMap([]int32{0}) }
+      let s = decode(text)
+      let offsets = List[int32](s.Count)
+      for i in 0 ... s.Count { if lbCanBreak(s, i) { offsets.Add(s[i].End) } }
       return LineBreakMap(offsets.ToArray())
     }
 
-    internal func FillFlags(text string, flags []uint8, bit uint8) {
+    internal func FillFlags(text string, flags []uint8, bitFlag uint8) {
       if text.Length == 0 { return }
+      let s = decode(text)
+      for i in 0 ... s.Count { if lbCanBreak(s, i) { flags[s[i].End] = flags[s[i].End] | bitFlag } }
+    }
+
+    private func decode(text string) List[LbScalar] {
+      let len = text.Length
+      let s = scratch ?? List[LbScalar](Math.Min(8192, Math.Max(64, len)))
+      scratch = s
+      s.Clear()
+      if len <= 8192 && s.Capacity < len { s.Capacity = len }
       if Ascii.IsValid(text.AsSpan()) {
-        let scalars = PopulateAsciiScalars(text)
-        for i in 0 ... text.Length {
-          if IsAsciiBreakAllowed(scalars, i, text.Length) {
-            flags[i + 1] = flags[i + 1] | bit
-          }
+        for i in 0 ... len {
+          let t = lbAsciiTable[int32(text[i])]
+          s.Add(LbScalar(i + 1, t.Value, t.Original, t.Class, t.Context, false))
         }
-        return
+        return s
       }
-      let scalars = DecodeScalars(text)
-      for i in 0 ... scalars.Count {
-        if ResolveBoundary(scalars, i) != TextLineBreakAction.Prohibited {
-          let end = scalars[i].End
-          flags[end] = flags[end] | bit
-        }
+      var cur = 0
+      while cur < len {
+        let _ = Rune.DecodeFromUtf16(text.AsSpan(cur, len - cur), out var rune, out var cons)
+        let orig = UnicodeLineBreakData.Classify(rune.Value)
+        let join = (orig == TextSubLB.CM || orig == TextSubLB.ZWJ) && s.Count != 0
+          && !lbInSet(s[s.Count - 1].Class, 0x410060004100uL)
+        let eff = join ? s[s.Count - 1].Class
+          : orig == TextSubLB.CM || orig == TextSubLB.ZWJ ? TextSubLB.AL : lbResolveClass(orig, rune.Value)
+        let ctx = join ? s[s.Count - 1].Context : UnicodeLineBreakContext.Classify(rune.Value)
+        s.Add(LbScalar(cur + cons, rune.Value, orig, eff, ctx, join))
+        cur += cons
       }
-    }
-
-    private func acquireScalarScratch(expected int32) List[TextLineBreakScalar] {
-      var scalars = scratchScalars
-      if scalars == nil {
-        scalars = List[TextLineBreakScalar](Math.Min(RetainedScratchCapacity, Math.Max(64, expected)))
-        scratchScalars = scalars
-      } else {
-        scalars.Clear()
-        if expected <= RetainedScratchCapacity && scalars.Capacity < expected {
-          scalars.Capacity = expected
-        }
-      }
-      return scalars
-    }
-
-    private func PopulateAsciiScalars(text string) List[TextLineBreakScalar] {
-      EnsureAsciiTables()
-      let scalars = acquireScalarScratch(text.Length)
-      for i in 0 ... text.Length {
-        let code = int32(text[i])
-        scalars.Add(TextLineBreakScalar(i, i + 1, code, AsciiOriginalClasses[code],
-          AsciiResolvedClasses[code], AsciiContexts[code], false))
-      }
-      return scalars
-    }
-
-    private func IsAsciiBreakAllowed(scalars List[TextLineBreakScalar], leftIndex int32, count int32) bool {
-      let left = scalars[leftIndex]
-      if leftIndex + 1 >= count {
-        return true
-      }
-      let right = scalars[leftIndex + 1]
-      if (left.Class == TextLineBreakClass.AL || left.Class == TextLineBreakClass.NU)
-        && (right.Class == TextLineBreakClass.AL || right.Class == TextLineBreakClass.NU
-          || right.Class == TextLineBreakClass.SP || right.Class == TextLineBreakClass.CL
-          || right.Class == TextLineBreakClass.CP || right.Class == TextLineBreakClass.EX
-          || right.Class == TextLineBreakClass.IS || right.Class == TextLineBreakClass.SY
-          || right.Class == TextLineBreakClass.HY || right.Class == TextLineBreakClass.BA) {
-            return false
-          }
-      return ResolveBoundary(scalars, leftIndex) != TextLineBreakAction.Prohibited
-    }
-
-    private func DecodeScalars(text string) List[TextLineBreakScalar] {
-      let scalars = acquireScalarScratch(text.Length)
-      var cursor int32 = 0
-      while cursor < text.Length {
-        let _ = Rune.DecodeFromUtf16(text.AsSpan(cursor, text.Length - cursor), out var rune,
-          out var consumed)
-        let original = UnicodeLineBreakData.Classify(rune.Value)
-        let resolved = ResolveClass(original, rune.Value)
-        var effective = resolved
-        var joined = false
-        if original == TextLineBreakClass.CM || original == TextLineBreakClass.ZWJ {
-          if scalars.Count != 0 {
-            let prior = scalars[scalars.Count - 1]
-            if CanExtend(prior.Class) {
-              effective = prior.Class
-              joined = true
-            }
-          }
-          if !joined { effective = TextLineBreakClass.AL }
-        }
-        let end = cursor + consumed
-        var context = UnicodeLineBreakContext.Classify(rune.Value)
-        if joined { context = scalars[scalars.Count - 1].Context }
-        scalars.Add(TextLineBreakScalar(cursor, end, rune.Value, original, effective,
-          context, joined))
-        cursor = end
-      }
-      return scalars
-    }
-
-    private func ResolveClass(original TextLineBreakClass, value int32) TextLineBreakClass {
-      if original == TextLineBreakClass.AI || original == TextLineBreakClass.SG
-        || original == TextLineBreakClass.XX{ return TextLineBreakClass.AL }
-      if original == TextLineBreakClass.CJ { return TextLineBreakClass.NS }
-      if original == TextLineBreakClass.SA {
-        return if HasContext(UnicodeLineBreakContext.Classify(value),
-          UnicodeLineBreakContext.CombiningMark) { TextLineBreakClass.CM }
-        else { TextLineBreakClass.AL }
-      }
-      return original
-    }
-
-    private func CanExtend(value TextLineBreakClass) bool -> value != TextLineBreakClass.BK && value != TextLineBreakClass.CR
-      && value != TextLineBreakClass.LF && value != TextLineBreakClass.NL
-      && value != TextLineBreakClass.SP && value != TextLineBreakClass.ZW
-
-    private func ResolveBoundary(scalars List[TextLineBreakScalar], leftIndex int32)
-    TextLineBreakAction{
-      let left = scalars[leftIndex]
-      let rightIndex = leftIndex + 1
-      if rightIndex >= scalars.Count {
-        return if IsHard(left.Original) { TextLineBreakAction.Mandatory }
-        else { TextLineBreakAction.Allowed }
-      }
-      let right = scalars[rightIndex]
-
-      if left.Original == TextLineBreakClass.CR && right.Original == TextLineBreakClass.LF {
-        return TextLineBreakAction.Prohibited
-      }
-      if IsHard(left.Original) { return TextLineBreakAction.Mandatory }
-      if IsHard(right.Original) { return TextLineBreakAction.Prohibited }
-
-      if right.Class == TextLineBreakClass.SP || right.Class == TextLineBreakClass.ZW {
-        return TextLineBreakAction.Prohibited
-      }
-      if HasZeroWidthBefore(scalars, leftIndex) { return TextLineBreakAction.Allowed }
-      if left.Original == TextLineBreakClass.ZWJ || right.JoinedToPrior {
-        return TextLineBreakAction.Prohibited
-      }
-      if left.Class == TextLineBreakClass.WJ || right.Class == TextLineBreakClass.WJ {
-        return TextLineBreakAction.Prohibited
-      }
-      if left.Class == TextLineBreakClass.GL { return TextLineBreakAction.Prohibited }
-      if right.Class == TextLineBreakClass.GL
-        && left.Class != TextLineBreakClass.SP
-        && left.Class != TextLineBreakClass.BA
-        && left.Class != TextLineBreakClass.HY{ return TextLineBreakAction.Prohibited }
-      if right.Class == TextLineBreakClass.CL || right.Class == TextLineBreakClass.CP
-        || right.Class == TextLineBreakClass.EX || right.Class == TextLineBreakClass.SY{
-          return TextLineBreakAction.Prohibited
-        }
-      if IsAfterOpeningWithSpaces(scalars, leftIndex) { return TextLineBreakAction.Prohibited }
-      if IsAfterInitialQuoteWithSpaces(scalars, leftIndex) {
-        return TextLineBreakAction.Prohibited
-      }
-      if IsBeforeFinalQuote(scalars, leftIndex, rightIndex, right) {
-        return TextLineBreakAction.Prohibited
-      }
-      if left.Class == TextLineBreakClass.SP && right.Class == TextLineBreakClass.IS
-        && rightIndex + 1 < scalars.Count
-        && scalars[rightIndex + 1].Class == TextLineBreakClass.NU{
-          return TextLineBreakAction.Allowed
-        }
-      if right.Class == TextLineBreakClass.IS { return TextLineBreakAction.Prohibited }
-      if IsBeforeNonstarterAfterClosing(scalars, leftIndex, right) {
-        return TextLineBreakAction.Prohibited
-      }
-      if IsWithinDoubleHyphen(scalars, leftIndex, right) {
-        return TextLineBreakAction.Prohibited
-      }
-      if left.Class == TextLineBreakClass.SP { return TextLineBreakAction.Allowed }
-      if right.Class == TextLineBreakClass.QU && !HasContext(right.Context,
-        UnicodeLineBreakContext.InitialQuote) {
-          return TextLineBreakAction.Prohibited
-        }
-      let baseLeft = scalars[BaseIndex(scalars, leftIndex)]
-      if baseLeft.Class == TextLineBreakClass.QU && !HasContext(baseLeft.Context,
-        UnicodeLineBreakContext.FinalQuote) {
-          return TextLineBreakAction.Prohibited
-        }
-      if IsQuoteAroundNonEastAsian(scalars, leftIndex, rightIndex, left, right) {
-        return TextLineBreakAction.Prohibited
-      }
-      if left.Class == TextLineBreakClass.CB || right.Class == TextLineBreakClass.CB {
-        return TextLineBreakAction.Allowed
-      }
-      if IsWordInitialHyphen(scalars, leftIndex, right) {
-        return TextLineBreakAction.Prohibited
-      }
-      if right.Class == TextLineBreakClass.BA || right.Class == TextLineBreakClass.HY
-        || right.Class == TextLineBreakClass.NS || left.Class == TextLineBreakClass.BB{
-          return TextLineBreakAction.Prohibited
-        }
-      if IsHebrewHyphenSequence(scalars, leftIndex, right) {
-        return TextLineBreakAction.Prohibited
-      }
-      if left.Class == TextLineBreakClass.SY && right.Class == TextLineBreakClass.HL {
-        return TextLineBreakAction.Prohibited
-      }
-      if right.Class == TextLineBreakClass.IN { return TextLineBreakAction.Prohibited }
-      if IsAlphabetic(left.Class) && right.Class == TextLineBreakClass.NU
-        || left.Class == TextLineBreakClass.NU && IsAlphabetic(right.Class) {
-          return TextLineBreakAction.Prohibited
-        }
-      if left.Class == TextLineBreakClass.PR && IsIdeographicOrEmoji(right.Class)
-        || IsIdeographicOrEmoji(left.Class) && right.Class == TextLineBreakClass.PO{
-          return TextLineBreakAction.Prohibited
-        }
-      if IsPrefixOrPostfix(left.Class) && IsAlphabetic(right.Class)
-        || IsAlphabetic(left.Class) && IsPrefixOrPostfix(right.Class) {
-          return TextLineBreakAction.Prohibited
-        }
-      if IsNumberPattern(scalars, leftIndex, right) { return TextLineBreakAction.Prohibited }
-      if IsHangulSequence(left.Class, right.Class) { return TextLineBreakAction.Prohibited }
-      if IsHangulNumberSequence(left.Class, right.Class) { return TextLineBreakAction.Prohibited }
-      if IsAlphabetic(left.Class) && IsAlphabetic(right.Class) {
-        return TextLineBreakAction.Prohibited
-      }
-      if IsBrahmicSequence(scalars, leftIndex, rightIndex, left, right) {
-        return TextLineBreakAction.Prohibited
-      }
-      if left.Class == TextLineBreakClass.IS && IsAlphabetic(right.Class) {
-        return TextLineBreakAction.Prohibited
-      }
-      if IsParenthesisSequence(left, right) { return TextLineBreakAction.Prohibited }
-      if IsRegionalIndicatorPair(scalars, leftIndex, right) {
-        return TextLineBreakAction.Prohibited
-      }
-      return if IsEmojiModifierSequence(left, right) { TextLineBreakAction.Prohibited } else { TextLineBreakAction.Allowed }
-    }
-
-    private func HasZeroWidthBefore(scalars List[TextLineBreakScalar], leftIndex int32) bool {
-      var index = leftIndex
-      while index >= 0 && scalars[index].Class == TextLineBreakClass.SP { index-- }
-      return index >= 0 && scalars[index].Class == TextLineBreakClass.ZW
-    }
-
-    private func IsAfterOpeningWithSpaces(scalars List[TextLineBreakScalar], leftIndex int32) bool {
-      let prior = PreviousNonSpace(scalars, leftIndex)
-      return prior >= 0 && scalars[prior].Class == TextLineBreakClass.OP
-    }
-
-    private func IsAfterInitialQuoteWithSpaces(scalars List[TextLineBreakScalar], leftIndex int32) bool {
-      var quoteIndex = leftIndex
-      if scalars[leftIndex].Class == TextLineBreakClass.SP {
-        quoteIndex = PreviousNonSpace(scalars, leftIndex)
-      }
-      if quoteIndex < 0 { return false }
-      quoteIndex = BaseIndex(scalars, quoteIndex)
-      let quote = scalars[quoteIndex]
-      if quote.Class != TextLineBreakClass.QU || !HasContext(quote.Context,
-        UnicodeLineBreakContext.InitialQuote) { return false }
-      let before = quoteIndex - 1
-      if before < 0 { return true }
-      let value = scalars[BaseIndex(scalars, before)].Class
-      return value == TextLineBreakClass.BK || value == TextLineBreakClass.CR
-        || value == TextLineBreakClass.LF || value == TextLineBreakClass.NL
-        || value == TextLineBreakClass.OP || value == TextLineBreakClass.QU
-        || value == TextLineBreakClass.GL || value == TextLineBreakClass.SP
-        || value == TextLineBreakClass.ZW
-    }
-
-    private func IsBeforeFinalQuote(scalars List[TextLineBreakScalar], leftIndex int32,
-      rightIndex int32, right TextLineBreakScalar) bool{
-        if right.Class != TextLineBreakClass.QU || !HasContext(right.Context,
-          UnicodeLineBreakContext.FinalQuote) { return false }
-        let after = rightIndex + 1
-        if after >= scalars.Count { return true }
-        let value = scalars[after].Class
-        return value == TextLineBreakClass.SP || value == TextLineBreakClass.GL
-          || value == TextLineBreakClass.WJ || value == TextLineBreakClass.CL
-          || value == TextLineBreakClass.QU || value == TextLineBreakClass.CP
-          || value == TextLineBreakClass.EX || value == TextLineBreakClass.IS
-          || value == TextLineBreakClass.SY || IsHard(value)
-          || value == TextLineBreakClass.ZW
-      }
-
-    private func IsBeforeNonstarterAfterClosing(scalars List[TextLineBreakScalar], leftIndex int32,
-      right TextLineBreakScalar) bool{
-        if right.Class != TextLineBreakClass.NS { return false }
-        let prior = PreviousNonSpace(scalars, leftIndex)
-        return prior >= 0 && (scalars[prior].Class == TextLineBreakClass.CL
-            || scalars[prior].Class == TextLineBreakClass.CP)
-      }
-
-    private func IsWithinDoubleHyphen(scalars List[TextLineBreakScalar], leftIndex int32,
-      right TextLineBreakScalar) bool{
-        if right.Class != TextLineBreakClass.B2 { return false }
-        let prior = PreviousNonSpace(scalars, leftIndex)
-        return prior >= 0 && scalars[prior].Class == TextLineBreakClass.B2
-      }
-
-    private func IsQuoteAroundNonEastAsian(scalars List[TextLineBreakScalar],
-      leftIndex int32, rightIndex int32, left TextLineBreakScalar,
-      right TextLineBreakScalar) bool{
-        if right.Class == TextLineBreakClass.QU {
-          if !IsEastAsian(left) { return true }
-          let after = rightIndex + 1
-          if after >= scalars.Count || !IsEastAsian(scalars[after]) { return true }
-        }
-        let baseLeftIndex = BaseIndex(scalars, leftIndex)
-        let baseLeft = scalars[baseLeftIndex]
-        if baseLeft.Class == TextLineBreakClass.QU {
-          if !IsEastAsian(right) { return true }
-          let before = baseLeftIndex - 1
-          if before < 0 || !IsEastAsian(scalars[BaseIndex(scalars, before)]) { return true }
-        }
-        return false
-      }
-
-    private func IsWordInitialHyphen(scalars List[TextLineBreakScalar], leftIndex int32,
-      right TextLineBreakScalar) bool{
-        if leftIndex < 0 || right.Class != TextLineBreakClass.AL { return false }
-        let baseIndex = BaseIndex(scalars, leftIndex)
-        let base = scalars[baseIndex]
-        if base.Class != TextLineBreakClass.HY && base.Value != HyphenCodepoint { return false }
-        let before = baseIndex - 1
-        if before < 0 { return true }
-        let value = scalars[BaseIndex(scalars, before)].Class
-        return value == TextLineBreakClass.BK || value == TextLineBreakClass.CR
-          || value == TextLineBreakClass.LF || value == TextLineBreakClass.NL
-          || value == TextLineBreakClass.SP || value == TextLineBreakClass.ZW
-          || value == TextLineBreakClass.CB || value == TextLineBreakClass.GL
-      }
-
-    private func IsHebrewHyphenSequence(scalars List[TextLineBreakScalar], leftIndex int32,
-      right TextLineBreakScalar) bool{
-        if leftIndex < 1 || right.Class == TextLineBreakClass.HL { return false }
-        let left = scalars[leftIndex]
-        let before = scalars[leftIndex - 1]
-        return before.Class == TextLineBreakClass.HL
-          && (left.Class == TextLineBreakClass.HY || left.Class == TextLineBreakClass.BA)
-          && (left.Class != TextLineBreakClass.BA || !IsEastAsian(left))
-      }
-
-    private func IsNumberPattern(scalars List[TextLineBreakScalar], leftIndex int32,
-      right TextLineBreakScalar) bool{
-        if right.Class == TextLineBreakClass.PO || right.Class == TextLineBreakClass.PR {
-          var cursor = leftIndex
-          if scalars[cursor].Class == TextLineBreakClass.CL
-            || scalars[cursor].Class == TextLineBreakClass.CP{ cursor-- }
-          while cursor >= 0 && (scalars[cursor].Class == TextLineBreakClass.SY
-              || scalars[cursor].Class == TextLineBreakClass.IS) { cursor-- }
-          if cursor >= 0 && scalars[cursor].Class == TextLineBreakClass.NU { return true }
-        }
-        if right.Class == TextLineBreakClass.NU {
-          let left = scalars[leftIndex].Class
-          if left == TextLineBreakClass.HY || left == TextLineBreakClass.IS
-            || left == TextLineBreakClass.PO
-            || left == TextLineBreakClass.PR{ return true }
-          var cursor = leftIndex
-          while cursor >= 0 && (scalars[cursor].Class == TextLineBreakClass.SY
-              || scalars[cursor].Class == TextLineBreakClass.IS) { cursor-- }
-          if cursor >= 0 && scalars[cursor].Class == TextLineBreakClass.NU { return true }
-        }
-        let left = scalars[leftIndex].Class
-        if (left == TextLineBreakClass.PO || left == TextLineBreakClass.PR)
-          && right.Class == TextLineBreakClass.OP{
-            let after = leftIndex + 2
-            if after < scalars.Count && scalars[after].Class == TextLineBreakClass.NU { return true }
-            if after + 1 < scalars.Count && scalars[after].Class == TextLineBreakClass.IS
-              && scalars[after + 1].Class == TextLineBreakClass.NU{ return true }
-          }
-        return false
-      }
-
-    private func IsHangulSequence(left TextLineBreakClass, right TextLineBreakClass) bool -> left == TextLineBreakClass.JL && (right == TextLineBreakClass.JL
-        || right == TextLineBreakClass.JV || right == TextLineBreakClass.H2
-        || right == TextLineBreakClass.H3)
-      || (left == TextLineBreakClass.JV || left == TextLineBreakClass.H2)
-      && (right == TextLineBreakClass.JV || right == TextLineBreakClass.JT)
-      || (left == TextLineBreakClass.JT || left == TextLineBreakClass.H3)
-      && right == TextLineBreakClass.JT
-
-    private func IsHangul(value TextLineBreakClass) bool ->
-      value == TextLineBreakClass.JL || value == TextLineBreakClass.JV
-        || value == TextLineBreakClass.JT || value == TextLineBreakClass.H2
-        || value == TextLineBreakClass.H3
-
-    private func IsHangulNumberSequence(left TextLineBreakClass, right TextLineBreakClass) bool ->
-      IsHangul(left) && right == TextLineBreakClass.PO
-        || left == TextLineBreakClass.PR && IsHangul(right)
-
-    private func IsBrahmicSequence(scalars List[TextLineBreakScalar], leftIndex int32,
-      rightIndex int32, left TextLineBreakScalar, right TextLineBreakScalar) bool {
-        let baseLeftIndex = BaseIndex(scalars, leftIndex)
-        let baseLeft = scalars[baseLeftIndex]
-        if baseLeft.Class == TextLineBreakClass.AP && IsBrahmicBase(right) { return true }
-        if IsBrahmicBase(baseLeft) && (right.Class == TextLineBreakClass.VF
-            || right.Class == TextLineBreakClass.VI) { return true }
-        if left.Class == TextLineBreakClass.VI && IsBrahmicBase(right)
-          && baseLeftIndex > 0 && IsBrahmicBase(scalars[BaseIndex(scalars, baseLeftIndex - 1)]) { return true }
-        return IsBrahmicBase(baseLeft) && IsBrahmicBase(right)
-          && rightIndex + 1 < scalars.Count
-          && scalars[rightIndex + 1].Class == TextLineBreakClass.VF
-      }
-
-    private func IsParenthesisSequence(left TextLineBreakScalar, right TextLineBreakScalar) bool {
-      if right.Class == TextLineBreakClass.OP && IsAlphabetic(left.Class)
-        || right.Class == TextLineBreakClass.OP && left.Class == TextLineBreakClass.NU{
-          return !IsEastAsian(right)
-        }
-      if left.Class == TextLineBreakClass.CP && (IsAlphabetic(right.Class)
-          || right.Class == TextLineBreakClass.NU) {
-            return !IsEastAsian(left)
-          }
-      return false
-    }
-
-    private func IsRegionalIndicatorPair(scalars List[TextLineBreakScalar], leftIndex int32,
-      right TextLineBreakScalar) bool{
-        if scalars[leftIndex].Class != TextLineBreakClass.RI
-          || right.Class != TextLineBreakClass.RI{ return false }
-        var index = leftIndex
-        var count int32 = 0
-        while index >= 0 {
-          index = BaseIndex(scalars, index)
-          if scalars[index].Class != TextLineBreakClass.RI { break }
-          count = count + 1
-          index--
-        }
-        return count % 2 != 0
-      }
-
-    private func IsEmojiModifierSequence(left TextLineBreakScalar,
-      right TextLineBreakScalar) bool{
-        if right.Class != TextLineBreakClass.EM { return false }
-        return left.Class == TextLineBreakClass.EB
-          || HasContext(left.Context, UnicodeLineBreakContext.ExtendedPictographicUnassigned)
-      }
-
-    private func IsBrahmicBase(value TextLineBreakScalar) bool ->
-      value.Class == TextLineBreakClass.AK || value.Class == TextLineBreakClass.AS
-        || value.Value == DottedCircleCodepoint
-
-    private func IsIdeographicOrEmoji(value TextLineBreakClass) bool -> value == TextLineBreakClass.ID || value == TextLineBreakClass.EB
-      || value == TextLineBreakClass.EM
-
-    private func IsPrefixOrPostfix(value TextLineBreakClass) bool -> value == TextLineBreakClass.PR || value == TextLineBreakClass.PO
-
-    private func IsAlphabetic(value TextLineBreakClass) bool -> value == TextLineBreakClass.AL || value == TextLineBreakClass.HL
-
-    private func IsHard(value TextLineBreakClass) bool -> value == TextLineBreakClass.BK || value == TextLineBreakClass.CR
-      || value == TextLineBreakClass.LF || value == TextLineBreakClass.NL
-
-    private func IsEastAsian(value TextLineBreakScalar) bool -> HasContext(value.Context, UnicodeLineBreakContext.EastAsian)
-
-    private func HasContext(value uint8, flag uint8) bool -> (value & flag) != uint8(0)
-
-    private func BaseIndex(scalars List[TextLineBreakScalar], index int32) int32 {
-      var cursor = index
-      while cursor > 0 && scalars[cursor].JoinedToPrior { cursor-- }
-      return cursor
-    }
-
-    private func PreviousNonSpace(scalars List[TextLineBreakScalar], index int32) int32 {
-      var cursor = index
-      while cursor >= 0 && scalars[cursor].Class == TextLineBreakClass.SP { cursor-- }
-      return cursor
+      return s
     }
   }
 }

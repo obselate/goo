@@ -3,135 +3,142 @@ package Goo
 import System
 import System.Collections.Generic
 import System.Globalization
-import System.Linq
 import System.Text
 
 /// Owns source text and persistent, fragment-relative UTF-16 style spans.
 public class RichTextFragment {
-    /// Creates an owned fragment. Every range must end on a UTF-16 boundary.
-    public init(text string, styles IReadOnlyList[TextStyleRange]) {
-        ArgumentNullException.ThrowIfNull(text)
-        ArgumentNullException.ThrowIfNull(styles)
-        if text.Length > RichInput.MaxText || styles.Count > RichInput.MaxStyles {
-            throw ArgumentOutOfRangeException(nameof(text))
-        }
-        RichInput.ValidateText(text)
-        let keys = HashSet[string](StringComparer.Ordinal)
-        let copy = [styles.Count]TextStyleRange
-        for index in 0 ... copy.Length {
-            let span = styles[index]
-            let spanKey = span.Key ?? ""
-            if string.IsNullOrEmpty(spanKey) || !keys.Add(spanKey) || span.Style == nil {
-                throw ArgumentException("Styles require unique keys and non-null declarations.", nameof(styles))
-            }
-            RichInput.ValidateRange(text, span.Range)
-            copy[index] = TextStyleRange(spanKey, span.Range, Style{BasedOn: span.Style})
-        }
-        Text = text
-        Styles = Array.AsReadOnly(copy)
+  /// Creates an owned fragment. Every range must end on a UTF-16 boundary.
+  public init(text string, styles IReadOnlyList[TextStyleRange]) {
+    ArgumentNullException.ThrowIfNull(text)
+    ArgumentNullException.ThrowIfNull(styles)
+    if text.Length > RichInput.MaxText || styles.Count > RichInput.MaxStyles {
+      throw ArgumentOutOfRangeException(nameof(text))
     }
-
-    /// Creates an owned plain-text fragment with no style spans.
-    /// @param text The Unicode source text.
-    public convenience init(text string) {
-        init(text, Array.Empty[TextStyleRange]())
+    RichInput.ValidateText(text)
+    let (keys, copy) = (HashSet[string](StringComparer.Ordinal), [styles.Count]TextStyleRange)
+    for i in 0 ... copy.Length {
+      let span = styles[i]
+      let key = span.Key ?? ""
+      if string.IsNullOrEmpty(key) || !keys.Add(key) || span.Style == nil {
+        throw ArgumentException("Styles require unique keys and non-null declarations.", nameof(styles))
+      }
+      RichInput.ValidateRange(text, span.Range)
+      copy[i] = TextStyleRange(key, span.Range, Style{BasedOn: span.Style})
     }
+    Text = text
+    Styles = Array.AsReadOnly(copy)
+  }
 
-    /// Gets immutable Unicode source text.
-    public prop Text string { get; }
+  /// Creates an owned plain-text fragment with no style spans.
+  /// @param text The Unicode source text.
+  public convenience init(text string) { init(text, Array.Empty[TextStyleRange]()) }
 
-    /// Gets owned persistent styles. Later spans override earlier declarations.
-    public prop Styles IReadOnlyList[TextStyleRange] { get; }
+  /// Gets immutable Unicode source text.
+  public prop Text string { get; }
 
-    shared {
-        private let emptyFragment RichTextFragment = RichTextFragment("", Array.Empty[TextStyleRange]())
-        /// Gets an immutable empty rich text fragment.
-        public prop Empty RichTextFragment { get -> emptyFragment }
-    }
+  /// Gets owned persistent styles. Later spans override earlier declarations.
+  public prop Styles IReadOnlyList[TextStyleRange] { get; }
+
+  shared {
+    private let emptyFragment RichTextFragment = RichTextFragment("", Array.Empty[TextStyleRange]())
+    /// Gets an immutable empty rich text fragment.
+    public prop Empty RichTextFragment { get -> emptyFragment }
+  }
 }
 
 internal shared class RichInput {
-    internal const MaxBytes int32 = 16777216
-    internal const MaxText int32 = 1048576
-    internal const MaxStyles int32 = 4096
-    internal const MaxDepth int32 = 64
-    internal let Utf8 UTF8Encoding = UTF8Encoding(false, true)
+  internal const MaxBytes int32 = 16777216
+  internal const MaxText int32 = 1048576
+  internal const MaxStyles int32 = 4096
+  internal const MaxDepth int32 = 64
+  internal let Utf8 UTF8Encoding = UTF8Encoding(false, true)
 
-    internal func ValidateText(text string) {
-        for var index = 0; index < text.Length; index++ {
-            let current = text[index]
-            if current == '\0' || char.IsLowSurrogate(current) {
-                throw FormatException("Text contains NUL or an unpaired surrogate.")
-            }
-            if char.IsHighSurrogate(current) && ((index += 1) == text.Length || !char.IsLowSurrogate(text[index])) {
-                throw FormatException("Text contains an unpaired surrogate.")
-            }
-        }
+  internal func Fmt(m string) FormatException -> FormatException(m)
+  internal func Unsup(m string) UnsupportedContentException -> UnsupportedContentException(m)
+
+  internal func WithDec(s TextStyleProperties, bit TextDecoration, on bool) TextStyleProperties {
+    let cur = s.TextDecoration ?? TextDecoration.None
+    return s with{ TextDecoration = on ? (cur | bit) : (cur & ~bit) }
+  }
+
+  internal func AppendRun(runs List[RichTextCodec.Run], start int32, len int32,
+    style TextStyleProperties, limit bool = false) {
+    if runs.Count > 0 && EqualityComparer[TextStyleProperties].Default.Equals(runs[^1].Style, style) {
+      runs[^1] = runs[^1] with{ Length = runs[^1].Length + len }
+      return
+    }
+    if limit && runs.Count == MaxStyles { throw RichLimitException() }
+    runs.Add(RichTextCodec.Run(start, len, style))
+  }
+
+  internal func ValidateText(text string) {
+    if text.Contains('\0') || CoreSubTextUtf16Error(text) != nil {
+      throw Fmt("Text contains NUL or an unpaired surrogate.")
+    }
+  }
+
+  internal func ValidateRange(text string, $range TextRange) {
+    if $range.Start < 0 || $range.Length < 0 || $range.Start > text.Length - $range.Length
+      || isSplitSurrogate(text, $range.Start) || isSplitSurrogate(text, $range.End) {
+      throw ArgumentOutOfRangeException(nameof($range))
+    }
+  }
+
+  internal func Merge(a TextStyleProperties, b TextStyleProperties) TextStyleProperties ->
+    TextStyleProperties{
+      FontFamily: b.FontFamily ?? a.FontFamily, FontSize: b.FontSize ?? a.FontSize,
+      FontWeight: b.FontWeight ?? a.FontWeight, FontStyle: b.FontStyle ?? a.FontStyle,
+      Color: b.Color ?? a.Color, TextDecoration: b.TextDecoration ?? a.TextDecoration,
+      BackgroundColor: b.BackgroundColor ?? a.BackgroundColor,
     }
 
-    internal func ValidateRange(text string, $range TextRange) {
-        let split = (position int32) -> position > 0 && position < text.Length && char.IsLowSurrogate(text[position])
-        if $range.Start < 0 || $range.Length < 0 || $range.Start > text.Length - $range.Length ||
-            split($range.Start) || split($range.Start + $range.Length) {
-            throw ArgumentOutOfRangeException(nameof($range))
-        }
+  internal func ValidateStyle(s TextStyleProperties) {
+    if s.FontFamily?.Length > 256 || s.FontFamily?.IndexOfAny([]char{'\0', ';', ',', '\r', '\n'}) >= 0
+      || (if let sz = s.FontSize { !float64.IsFinite(sz) || sz <= 0 || sz > 4096 } else { false })
+      || s.FontWeight < 1 || s.FontWeight > 1000
+      || (s.FontStyle != nil && s.FontStyle is not (FontStyle.Normal or FontStyle.Italic))
+      || s.Color?.A < uint8(255) || s.BackgroundColor?.A < uint8(255) {
+      throw Unsup("The inline style cannot round-trip through HTML and RTF.")
     }
+  }
 
-    internal func Merge(before TextStyleProperties, after TextStyleProperties) TextStyleProperties ->
-        TextStyleProperties{FontFamily: after.FontFamily ?? before.FontFamily, FontSize: after.FontSize ?? before.FontSize,
-            FontWeight: after.FontWeight ?? before.FontWeight, FontStyle: after.FontStyle ?? before.FontStyle,
-            Color: after.Color ?? before.Color, TextDecoration: after.TextDecoration ?? before.TextDecoration,
-            BackgroundColor: after.BackgroundColor ?? before.BackgroundColor}
-
-    internal func ValidateStyle(style TextStyleProperties) {
-        if style.FontFamily?.Length > 256 || style.FontFamily?.IndexOfAny([]char{'\0', ';', ',', '\r', '\n'}) >= 0 ||
-            (if let size = style.FontSize { !float64.IsFinite(size) || size <= 0 || size > 4096 } else { false }) ||
-            (if let weight = style.FontWeight { weight < 1 || weight > 1000 } else { false }) ||
-            (if let slant = style.FontStyle { slant != FontStyle.Normal && slant != FontStyle.Italic } else { false }) ||
-            (if let color = style.Color { color.A != uint8(255) } else { false }) ||
-            (if let bg = style.BackgroundColor { bg.A != uint8(255) } else { false }) {
-            throw UnsupportedContentException("The inline style cannot round-trip through HTML and RTF.")
-        }
+  internal class InlineStyle : Style {
+    internal init(v TextStyleProperties) {
+      if let f = v.FontFamily { FontFamily = f }
+      if let sz = v.FontSize { FontSize = sz }
+      if let w = v.FontWeight { FontWeight = w }
+      if let sl = v.FontStyle { FontStyle = sl }
+      if let c = v.Color { Color = c }
+      if let d = v.TextDecoration { TextDecoration = d }
+      if let bg = v.BackgroundColor { BackgroundColor = bg }
     }
-
-    internal class InlineStyle : Style {
-        internal init(value TextStyleProperties) {
-            if let family = value.FontFamily { FontFamily = family }
-            if let size = value.FontSize { FontSize = size }
-            if let weight = value.FontWeight { FontWeight = weight }
-            if let slant = value.FontStyle { FontStyle = slant }
-            if let color = value.Color { Color = color }
-            if let decoration = value.TextDecoration { TextDecoration = decoration }
-            if let bg = value.BackgroundColor { BackgroundColor = bg }
-        }
-    }
+  }
 }
 
 internal class UnsupportedContentException(message string) : FormatException(message) { }
 internal class RichLimitException : FormatException { }
 
 internal class FragmentBuilder {
-    private let text StringBuilder = StringBuilder()
-    private let runs List[(Start int32, Length int32, Style TextStyleProperties)] = List[(Start int32, Length int32, Style TextStyleProperties)]()
-    internal prop Length int32 -> text.Length
-    internal prop Last char -> if text.Length == 0 { '\0' } else { text[^1] }
+  private let text StringBuilder = StringBuilder()
+  private let runs List[RichTextCodec.Run] = List[RichTextCodec.Run]()
+  internal prop Length int32 -> text.Length
+  internal prop Last char -> text.Length == 0 ? '\0' : text[^1]
 
-    internal func Append(value string, style TextStyleProperties) {
-        if value.Length == 0 { return }
-        if value.Length > RichInput.MaxText - text.Length { throw RichLimitException() }
-        RichInput.ValidateStyle(style)
-        if runs.Count > 0 && EqualityComparer[TextStyleProperties].Default.Equals(runs[^1].Style, style) {
-            let last = runs[^1]
-            runs[^1] = (last.Start, last.Length + value.Length, style)
-        } else {
-            if runs.Count == RichInput.MaxStyles { throw RichLimitException() }
-            runs.Add((text.Length, value.Length, style))
-        }
-        text.Append(value)
+  internal func Append(value string, style TextStyleProperties) {
+    if value.Length == 0 { return }
+    if value.Length > RichInput.MaxText - text.Length { throw RichLimitException() }
+    RichInput.ValidateStyle(style)
+    RichInput.AppendRun(runs, text.Length, value.Length, style, true)
+    text.Append(value)
+  }
+
+  internal func Build() RichTextFragment {
+    let styles = [runs.Count]TextStyleRange
+    for i in 0 ... runs.Count {
+      let r = runs[i]
+      styles[i] = TextStyleRange(
+        i.ToString(CultureInfo.InvariantCulture), TextRange(r.Start, r.Length), RichInput.InlineStyle(r.Style))
     }
-
-    internal func Build() RichTextFragment -> RichTextFragment(text.ToString(), runs.Select(
-        (run (Start int32, Length int32, Style TextStyleProperties), index int32) ->
-            TextStyleRange(index.ToString(CultureInfo.InvariantCulture), TextRange(run.Start, run.Length),
-                RichInput.InlineStyle(run.Style))).ToArray())
+    return RichTextFragment(text.ToString(), styles)
+  }
 }

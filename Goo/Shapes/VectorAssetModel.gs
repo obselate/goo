@@ -2,205 +2,93 @@ package Goo
 
 import System
 import System.Collections.Generic
-import System.Collections.ObjectModel
 
 internal enum VectorTextAnchor { Start; Middle; End }
 internal enum VectorTextBaseline { Alphabetic; Central; Hanging }
 
-internal sealed class VectorTextSpan {
-  internal let Content string
-  internal let FontFamily string?
-  internal let FontSize float64
-  internal let FontWeight float64
-  internal let FontStyle FontStyle
-  internal let LetterSpacing float64
-  internal let Decoration TextDecoration
-  internal let Fill Paint?
-  internal let StrokeWidth float64
-  internal let StrokeColor Color
+internal sealed data class VectorTextSpan(
+  Content string, FontFamily string?, FontSize float64, FontWeight float64,
+  FontStyle FontStyle, LetterSpacing float64, Decoration TextDecoration,
+  Fill Paint?, StrokeWidth float64, StrokeColor Color
+) { }
 
-  internal init(
-    content string, fontFamily string?, fontSize float64, fontWeight float64,
-    fontStyle FontStyle, letterSpacing float64, decoration TextDecoration,
-    fill Paint?, strokeWidth float64, strokeColor Color
-  ) {
-    Content = content
-    FontFamily = fontFamily
-    FontSize = fontSize
-    FontWeight = fontWeight
-    FontStyle = fontStyle
-    LetterSpacing = letterSpacing
-    Decoration = decoration
-    Fill = fill
-    StrokeWidth = strokeWidth
-    StrokeColor = strokeColor
-  }
-}
-
-internal sealed class VectorText {
-  internal let X float64
-  internal let Y float64
-  internal let Anchor VectorTextAnchor
-  internal let Baseline VectorTextBaseline
-  internal let FontFamily string?
-  internal let FontSize float64
-  internal let FontWeight float64
-  internal let FontStyle FontStyle
-  internal let LetterSpacing float64
-  internal let Decoration TextDecoration
-  internal let Fill Paint?
-  internal let StrokeWidth float64
-  internal let StrokeColor Color
-  internal let Content string
-  internal let Spans ([]VectorTextSpan)?
-
-  internal init(
-    x float64, y float64, anchor VectorTextAnchor, baseline VectorTextBaseline,
-    fontFamily string?, fontSize float64, fontWeight float64, fontStyle FontStyle,
-    letterSpacing float64, decoration TextDecoration, fill Paint?,
-    strokeWidth float64, strokeColor Color, content string, spans ([]VectorTextSpan)?
-  ) {
-    X = x
-    Y = y
-    Anchor = anchor
-    Baseline = baseline
-    FontFamily = fontFamily
-    FontSize = fontSize
-    FontWeight = fontWeight
-    FontStyle = fontStyle
-    LetterSpacing = letterSpacing
-    Decoration = decoration
-    Fill = fill
-    StrokeWidth = strokeWidth
-    StrokeColor = strokeColor
-    Content = content
-    Spans = spans
-  }
-}
+internal sealed data class VectorText(
+  X float64, Y float64, Anchor VectorTextAnchor, Baseline VectorTextBaseline,
+  FontFamily string?, FontSize float64, FontWeight float64, FontStyle FontStyle,
+  LetterSpacing float64, Decoration TextDecoration, Fill Paint?,
+  StrokeWidth float64, StrokeColor Color, Content string, Spans ([]VectorTextSpan)?
+) { }
 
 internal struct VectorNodeStyle {
-  private var key string?
-  private var fill Paint?
-  private var stroke Stroke?
-  private var transform Transform
   private var opacityOffset float64
-  private var clipPath VectorPath = VectorPath.Empty
-  private var fillRule FillRule = FillRule.NonZero
-  private var clipFillRule FillRule = FillRule.NonZero
+  private var fillRule FillRule
+  private var clipFillRule FillRule
+  internal var clipPath VectorPath
 
-  internal prop Key string? { get -> key; init -> key = value }
-  internal prop Fill Paint? { get -> fill; init -> fill = value }
-  internal prop Stroke Stroke? { get -> stroke; init -> stroke = value }
-  internal prop Transform Transform { get -> transform; init -> transform = value }
+  internal prop Key string? { get; init }
+  internal prop Fill Paint? { get; init }
+  internal prop Stroke Stroke? { get; init }
+  internal prop Transform Transform { get; init }
+  internal prop ClipPath VectorPath { get -> clipPath; init -> clipPath = value }
   internal prop Opacity float64 {
     get -> 1.0 + opacityOffset
     init {
-      if !finiteVectorValue(value) || value < 0.0 || value > 1.0 {
-        throw ArgumentOutOfRangeException("opacity")
-      }
+      if !motionFiniteFloat32(value) || value < 0.0 || value > 1.0 { throw ArgumentOutOfRangeException("opacity") }
       opacityOffset = value - 1.0
     }
   }
-  internal prop ClipPath VectorPath {
-    get -> clipPath
-    init -> clipPath = value
-  }
-  internal prop FillRule FillRule {
-    get -> fillRule
-    init {
-      if !Enum.IsDefined(value) { throw ArgumentOutOfRangeException("FillRule") }
-      fillRule = value
-    }
-  }
+  internal prop FillRule FillRule { get -> fillRule; init -> fillRule = checkRule(value, "FillRule") }
   internal prop ClipPathFillRule FillRule {
-    get -> clipFillRule
-    init {
-      if !Enum.IsDefined(value) { throw ArgumentOutOfRangeException("ClipPathFillRule") }
-      clipFillRule = value
-    }
+    get -> clipFillRule; init -> clipFillRule = checkRule(value, "ClipPathFillRule")
   }
 
-  internal init() { }
+  private func checkRule(v FillRule, name string) FillRule ->
+    Enum.IsDefined(v) ? v : throw ArgumentOutOfRangeException(name)
 }
 
 internal class VectorNode {
-  private let key string?
-  private let path VectorPath
-  private let fill Paint?
-  private let stroke Stroke?
-  private let transform Transform
-  private let opacity float64
-  private let clipPath VectorPath
-  private let fillRule FillRule
-  private let clipFillRule FillRule
-  private let children IReadOnlyList[VectorNode]
+  internal let style VectorNodeStyle
+  internal prop Path VectorPath { get; }
+  internal prop Key string? { get -> style.Key }
+  internal prop Fill Paint? { get -> style.Fill }
+  internal prop Stroke Stroke? { get -> style.Stroke }
+  internal prop Transform Transform { get -> style.Transform }
+  internal prop Opacity float64 { get -> style.Opacity }
+  internal prop ClipPath VectorPath { get -> style.ClipPath }
+  internal prop FillRule FillRule { get -> style.FillRule }
+  internal prop ClipPathFillRule FillRule { get -> style.ClipPathFillRule }
+  internal prop Children IReadOnlyList[VectorNode] { get; }
   internal let LocalColor Color?
   internal let Text VectorText?
 
-  internal prop Path VectorPath { get -> path }
-  internal prop Key string? { get -> key }
-  internal prop Fill Paint? { get -> fill }
-  internal prop Stroke Stroke? { get -> stroke }
-  internal prop Transform Transform { get -> transform }
-  internal prop Opacity float64 { get -> opacity }
-  internal prop ClipPath VectorPath { get -> clipPath }
-  internal prop FillRule FillRule { get -> fillRule }
-  internal prop ClipPathFillRule FillRule { get -> clipFillRule }
-  internal prop Style VectorNodeStyle { get -> VectorNodeStyle {
-    Key: key,
-    Fill: fill,
-    Stroke: stroke,
-    Transform: transform,
-    Opacity: opacity,
-    ClipPath: clipPath,
-    FillRule: fillRule,
-    ClipPathFillRule: clipFillRule,
-  } }
-  internal prop Children IReadOnlyList[VectorNode] { get -> children }
-
-  internal convenience init(path VectorPath) {
-    init(path, VectorNodeStyle{}, []VectorNode{})
-  }
-
-  internal convenience init(path VectorPath, style VectorNodeStyle) {
+  internal convenience init(path VectorPath, style VectorNodeStyle = default(VectorNodeStyle)) {
     init(path, style, []VectorNode{})
   }
-
-  internal init(path VectorPath, style VectorNodeStyle, children []VectorNode) {
-    this.key = style.Key
-    this.path = path
-    this.fill = style.Fill
-    this.stroke = style.Stroke
-    this.transform = style.Transform
-    this.opacity = style.Opacity
-    this.clipPath = style.ClipPath
-    this.fillRule = style.FillRule
-    this.clipFillRule = style.ClipPathFillRule
-    this.children = copyVectorChildren(children)
-    LocalColor = nil
-    Text = nil
+  internal convenience init(children []VectorNode) {
+    init(VectorPath.Empty, default(VectorNodeStyle), children)
   }
 
   internal init(
     path VectorPath, style VectorNodeStyle, children []VectorNode,
-    localColor Color?, text VectorText?, trustedChildren bool = false
+    localColor Color? = nil, text VectorText? = nil, trustedChildren bool = false
   ) {
-    this.key = style.Key
-    this.path = path
-    this.fill = style.Fill
-    this.stroke = style.Stroke
-    this.transform = style.Transform
-    this.opacity = style.Opacity
-    this.clipPath = style.ClipPath
-    this.fillRule = style.FillRule
-    this.clipFillRule = style.ClipPathFillRule
-    this.children = trustedChildren ? Array.AsReadOnly(children) : copyVectorChildren(children)
+    this.style = style
+    Path = path
     LocalColor = localColor
     Text = text
-  }
-
-  internal convenience init(children []VectorNode) {
-    init(VectorPath.Empty, VectorNodeStyle{}, children)
+    if trustedChildren {
+      Children = Array.AsReadOnly(children)
+      return
+    }
+    if Object.ReferenceEquals(children, nil) { throw ArgumentNullException("children") }
+    let copy = [children.Length]VectorNode
+    for i in 0 ... children.Length {
+      if Object.ReferenceEquals(children[i], nil) {
+        throw ArgumentException("children cannot contain nil", "children")
+      }
+      copy[i] = children[i]
+    }
+    Children = Array.AsReadOnly(copy)
   }
 }
 
@@ -215,207 +103,121 @@ internal sealed class VectorAssetDocument {
   internal let FirstChildren []int32
   internal let ChildCounts []int32
   internal let Roots []int32
-  internal let ContourCount int32
-  internal let CurveCount int32
-  internal let PaintCount int32
-  internal let StrokeCount int32
-  internal let ClipCount int32
+  internal var ContourCount int32
+  internal var CurveCount int32
+  internal var PaintCount int32
+  internal var StrokeCount int32
+  internal var ClipCount int32
 
-  internal init(viewBoxX float64, viewBoxY float64, viewBoxWidth float64,
-    viewBoxHeight float64, roots []VectorNode, trustedNormalized bool = false) {
-      validateVectorViewBox(viewBoxX, viewBoxY, viewBoxWidth, viewBoxHeight)
-      if Object.ReferenceEquals(roots, nil) {
-        throw ArgumentNullException("roots")
-      }
-      let effectiveRoots []VectorNode = if trustedNormalized {
-        roots
-      } else {
-        for i in 0 ... roots.Length {
-          if Object.ReferenceEquals(roots[i], nil) {
-            throw ArgumentException("roots cannot contain nil", "roots")
-          }
-        }
-        let active = List[VectorNode]()
-        for i in 0 ... roots.Length {
-          validateVectorNodeGraph(roots[i], 0, active)
-        }
-        let normalized = [roots.Length]VectorNode
-        for i in 0 ... roots.Length {
-          normalized[i] = normalizeVectorNode(roots[i], viewBoxX, viewBoxY, viewBoxWidth, viewBoxHeight)
-        }
-        normalized
-      }
-      let nodes = List[VectorNode](effectiveRoots.Length)
-      let parents = List[int32](effectiveRoots.Length)
-      let firstChildren = List[int32](effectiveRoots.Length)
-      let childCounts = List[int32](effectiveRoots.Length)
-      let rootIndices = [effectiveRoots.Length]int32
-      for i in 0 ... effectiveRoots.Length {
-        rootIndices[i] = nodes.Count
-        nodes.Add(effectiveRoots[i])
-        parents.Add(-1)
-        firstChildren.Add(-1)
-        childCounts.Add(0)
-      }
-      var queueIndex int32 = 0
-      while queueIndex < nodes.Count {
-        let node = nodes[queueIndex]
-        let first = nodes.Count
-        let children = node.Children
-        for childIndex in 0 ... children.Count {
-          nodes.Add(children[childIndex])
-          parents.Add(queueIndex)
-          firstChildren.Add(-1)
-          childCounts.Add(0)
-        }
-        if children.Count > 0 {
-          firstChildren[queueIndex] = first
-          childCounts[queueIndex] = children.Count
-        }
-        queueIndex++
-      }
-      ViewBoxX = viewBoxX
-      ViewBoxY = viewBoxY
-      ViewBoxWidth = viewBoxWidth
-      ViewBoxHeight = viewBoxHeight
-      let nodeArray = nodes.ToArray()
-      Nodes = nodeArray
-      PublicNodes = Array.AsReadOnly(nodeArray)
-      Parents = parents.ToArray()
-      FirstChildren = firstChildren.ToArray()
-      ChildCounts = childCounts.ToArray()
-      Roots = rootIndices
-      var contours int32 = 0
-      var curves int32 = 0
-      var paints int32 = 0
-      var strokes int32 = 0
-      var clips int32 = 0
-      for node in nodeArray {
-        if node.Path.CommandCount != 0 {
-          if let data = node.Path.payload && data.NormalizedQuadratics != nil {
-            contours += data.NormalizedContourCount
-            curves += data.NormalizedQuadraticCount
-          } else {
-            let geometry = PathGeometry.For(node.Path)
-            contours += geometry.ContourCount
-            curves += geometry.QuadraticCount
-          }
-        }
-        if node.Fill != nil { paints++ }
-        if let currentStroke = node.Stroke {
-          paints++
-          strokes++
-          if currentStroke.Paint.Gradient != nil {
-            throw NotSupportedException("Gradient vector strokes are not supported")
-          }
-        }
-        if node.ClipPath.CommandCount != 0 { clips++ }
-      }
-      ContourCount = contours
-      CurveCount = curves
-      PaintCount = paints
-      StrokeCount = strokes
-      ClipCount = clips
+  internal init(
+    viewBoxX float64, viewBoxY float64, viewBoxWidth float64,
+    viewBoxHeight float64, roots []VectorNode, trustedNormalized bool = false
+  ) {
+    let chk = (v float64, pos bool, name string) -> {
+      if !motionFiniteFloat32(v) || (pos && v <= 0.0) { throw ArgumentOutOfRangeException(name) }
     }
+    chk(viewBoxX, false, "viewBoxX")
+    chk(viewBoxY, false, "viewBoxY")
+    chk(viewBoxWidth, true, "viewBoxWidth")
+    chk(viewBoxHeight, true, "viewBoxHeight")
+    if Object.ReferenceEquals(roots, nil) { throw ArgumentNullException("roots") }
+    ViewBoxX = viewBoxX
+    ViewBoxY = viewBoxY
+    ViewBoxWidth = viewBoxWidth
+    ViewBoxHeight = viewBoxHeight
+    var eff = roots
+    if !trustedNormalized {
+      let active = List[VectorNode]()
+      eff = [roots.Length]VectorNode
+      for i in 0 ... roots.Length {
+        if Object.ReferenceEquals(roots[i], nil) {
+          throw ArgumentException("roots cannot contain nil", "roots")
+        }
+        eff[i] = prepNode(roots[i], viewBoxWidth, viewBoxHeight, 0, active)
+      }
+    }
+    let nodes = List[VectorNode](eff)
+    Roots = [eff.Length]int32
+    for i in 0 ... eff.Length { Roots[i] = i }
+    var q = 0
+    while q < nodes.Count {
+      for c in nodes[q++].Children { nodes.Add(c) }
+    }
+    Nodes = nodes.ToArray()
+    PublicNodes = Array.AsReadOnly(Nodes)
+    Parents = [Nodes.Length]int32
+    FirstChildren = [Nodes.Length]int32
+    ChildCounts = [Nodes.Length]int32
+    Array.Fill(Parents, -1)
+    Array.Fill(FirstChildren, -1)
+    var next = eff.Length
+    for i in 0 ... Nodes.Length {
+      let n = Nodes[i]
+      let cnt = n.Children.Count
+      if cnt > 0 {
+        FirstChildren[i] = next
+        ChildCounts[i] = cnt
+        for k in 0 ... cnt { Parents[next + k] = i }
+        next += cnt
+      }
+      if n.Path.CommandCount != 0 {
+        if let d = n.Path.payload && d.NormalizedQuadratics != nil {
+          ContourCount += d.NormalizedOwner?.ContourCount ?? d.contours?.Length ?? 0
+          CurveCount += d.NormalizedOwner?.QuadraticCount ?? d.quads?.Length ?? 0
+        } else {
+          let g = PathGeometry.For(n.Path)
+          ContourCount += g.ContourCount
+          CurveCount += g.QuadraticCount
+        }
+      }
+      if n.Fill != nil { PaintCount++ }
+      if let s = n.Stroke {
+        PaintCount++
+        StrokeCount++
+        if s.Paint.Gradient != nil {
+          throw NotSupportedException("Gradient vector strokes are not supported")
+        }
+      }
+      if n.ClipPath.CommandCount != 0 { ClipCount++ }
+    }
+  }
 }
 
-internal func normalizeVectorNode(node VectorNode, viewBoxX float64,
-  viewBoxY float64, viewBoxWidth float64, viewBoxHeight float64) VectorNode {
-    let sourceChildren = node.Children
-    var anyChanged = false
-    let children = [sourceChildren.Count]VectorNode
-    for i in 0 ... sourceChildren.Count {
-      let child = sourceChildren[i]
-      let normalized = normalizeVectorNode(child, viewBoxX, viewBoxY, viewBoxWidth, viewBoxHeight)
-      children[i] = normalized
-      if !Object.ReferenceEquals(normalized, child) { anyChanged = true }
-    }
-    let nextPath = normalizeVectorPath(node.Path, viewBoxX, viewBoxY, viewBoxWidth, viewBoxHeight)
-    let nextClip = normalizeVectorPath(node.ClipPath, viewBoxX, viewBoxY, viewBoxWidth, viewBoxHeight)
-    if !anyChanged && Object.ReferenceEquals(nextPath.payload, node.Path.payload)
-      && Object.ReferenceEquals(nextClip.payload, node.ClipPath.payload) {
-      return node
-    }
-    let style = VectorNodeStyle{
-      Key: node.Key,
-      Fill: node.Fill,
-      Stroke: node.Stroke,
-      Transform: node.Transform,
-      Opacity: node.Opacity,
-      ClipPath: nextClip,
-      FillRule: node.FillRule,
-      ClipPathFillRule: node.ClipPathFillRule,
-    }
-    return VectorNode(nextPath, style, children, node.LocalColor, node.Text, trustedChildren: true)
-  }
-
-internal func normalizeVectorPath(path VectorPath, viewBoxX float64,
-  viewBoxY float64, viewBoxWidth float64, viewBoxHeight float64) VectorPath {
-    if path.CommandCount == 0 { return VectorPath.Empty }
-    if let payload = path.payload {
-      if let quads = payload.NormalizedQuadratics, let contours = payload.NormalizedContours {
-        if payload.CurveSource == nil && payload.NormalizedOwner == nil {
-          if path.ViewBoxX == 0.0 && path.ViewBoxY == 0.0
-            && path.ViewBoxWidth == viewBoxWidth && path.ViewBoxHeight == viewBoxHeight {
-            return path
-          }
-          return VectorPath.CreateNormalizedTrusted(quads, contours, 0.0, 0.0,
-            viewBoxWidth, viewBoxHeight, nil, payload.HasClosedContour)
-        }
-      }
-    }
-    let geometry = PathGeometry.For(path)
-    let quadratics = [geometry.QuadraticCount]PathQuadratic
-    if quadratics.Length > 0 { Array.Copy(geometry.Quadratics, quadratics, quadratics.Length) }
-    let contours = [geometry.ContourCount]PathContour
-    if contours.Length > 0 { Array.Copy(geometry.Contours, contours, contours.Length) }
-    return VectorPath.CreateNormalizedTrusted(quadratics, contours, 0.0, 0.0,
-      viewBoxWidth, viewBoxHeight, path.payload?.CurveSource ?? path.payload, geometry.HasClosedContour)
-  }
-
-internal func validateVectorNodeGraph(node VectorNode, depth int32,
-  active List[VectorNode]) {
-    if depth >= 1024 {
-      throw InvalidOperationException("Vector asset render depth exceeded")
-    }
-    if active.Contains(node) {
-      throw ArgumentException("Vector node graph contains a cycle", "roots")
-    }
-    active.Add(node)
-    for child in node.Children {
-      if Object.ReferenceEquals(child, nil) {
-        throw ArgumentException("children cannot contain nil", "children")
-      }
-      validateVectorNodeGraph(child, depth + 1, active)
-    }
-    active.RemoveAt(active.Count - 1)
-  }
-
-internal func copyVectorChildren(children []VectorNode) IReadOnlyList[VectorNode] {
-  if Object.ReferenceEquals(children, nil) {
-    throw ArgumentNullException("children")
-  }
-  let copy = [children.Length]VectorNode
-  for i in 0 ... children.Length {
-    let child = children[i]
-    if Object.ReferenceEquals(child, nil) {
+private func prepNode(
+  node VectorNode, vw float64, vh float64, depth int32, active List[VectorNode]
+) VectorNode {
+  if depth >= 1024 { throw InvalidOperationException("Vector asset render depth exceeded") }
+  if active.Contains(node) { throw ArgumentException("Vector node graph contains a cycle", "roots") }
+  active.Add(node)
+  let src = node.Children
+  var changed = false
+  let children = [src.Count]VectorNode
+  for i in 0 ... src.Count {
+    if Object.ReferenceEquals(src[i], nil) {
       throw ArgumentException("children cannot contain nil", "children")
     }
-    copy[i] = child
+    let norm = prepNode(src[i], vw, vh, depth + 1, active)
+    children[i] = norm
+    if !Object.ReferenceEquals(norm, src[i]) { changed = true }
   }
-  return Array.AsReadOnly(copy)
+  active.RemoveAt(active.Count - 1)
+  let (np, nc) = (normPath(node.Path, vw, vh), normPath(node.ClipPath, vw, vh))
+  if !changed && Object.ReferenceEquals(np.payload, node.Path.payload)
+    && Object.ReferenceEquals(nc.payload, node.ClipPath.payload) { return node }
+  var st = node.style
+  st.clipPath = nc
+  return VectorNode(np, st, children, node.LocalColor, node.Text, trustedChildren: true)
 }
 
-internal func finiteVectorValue(value float64) bool -> !Double.IsNaN(value) && !Double.IsInfinity(value)
-  && !Single.IsNaN(float32(value)) && !Single.IsInfinity(float32(value))
-
-internal func validateVectorViewBox(x float64, y float64, width float64, height float64) {
-  if !finiteVectorValue(x) { throw ArgumentOutOfRangeException("viewBoxX") }
-  if !finiteVectorValue(y) { throw ArgumentOutOfRangeException("viewBoxY") }
-  if !finiteVectorValue(width) || width <= 0.0 {
-    throw ArgumentOutOfRangeException("viewBoxWidth")
+private func normPath(path VectorPath, vw float64, vh float64) VectorPath {
+  if path.CommandCount == 0 { return VectorPath.Empty }
+  if let p = path.payload, let qs = p.NormalizedQuadratics, let cs = p.NormalizedContours
+    && p.CurveSource == nil && p.NormalizedOwner == nil {
+    return path.ViewBoxX == 0.0 && path.ViewBoxY == 0.0 && path.ViewBoxWidth == vw && path.ViewBoxHeight == vh
+      ? path : VectorPath.CreateNormalizedTrusted(qs, cs, 0.0, 0.0, vw, vh, nil, p.HasClosedContour)
   }
-  if !finiteVectorValue(height) || height <= 0.0 {
-    throw ArgumentOutOfRangeException("viewBoxHeight")
-  }
+  let g = PathGeometry.For(path)
+  return VectorPath.CreateNormalizedTrusted(
+    g.Quadratics.AsSpan(0, g.QuadraticCount).ToArray(), g.Contours.AsSpan(0, g.ContourCount).ToArray(),
+    0.0, 0.0, vw, vh, path.payload?.CurveSource ?? path.payload, g.HasClosedContour)
 }

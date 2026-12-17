@@ -4,86 +4,55 @@ import Microsoft.Win32
 import System
 import System.Collections.Generic
 import System.Diagnostics
+import System.Runtime.CompilerServices
 import System.Runtime.InteropServices
 
 @StructLayout(LayoutKind.Sequential)
 internal data struct WindowsRect(Left int32, Top int32, Right int32, Bottom int32) { }
 
 @StructLayout(LayoutKind.Sequential)
-private struct WindowsPoint {
-  internal var X int32
-  internal var Y int32
-}
+internal data struct WinContrast(Size uint32, Flags uint32 = 0u, Scheme nint = default(nint)) { }
 
 @StructLayout(LayoutKind.Sequential)
-internal struct WindowsMonitorInfo {
-  internal var Size uint32
-  internal var Monitor WindowsRect
-  internal var Work WindowsRect
-  internal var Flags uint32
-}
+internal data struct WindowsMonitorInfo(Size uint32 = 0u, Monitor WindowsRect = default(WindowsRect),
+  Work WindowsRect = default(WindowsRect), Flags uint32 = 0u) { }
 
 @StructLayout(LayoutKind.Sequential)
-internal struct WindowsAppBarData {
-  internal var Size uint32
-  internal var Window nint
-  internal var CallbackMessage uint32
-  internal var Edge uint32
-  internal var Rect WindowsRect
-  internal var Param nint
-}
+internal data struct WinAppBar(Size uint32, Window nint = default(nint), CallbackMessage uint32 = 0u,
+  Edge uint32 = 0u, Rect WindowsRect = default(WindowsRect), Param nint = default(nint)) { }
 
 @StructLayout(LayoutKind.Sequential)
-internal struct BackdropWindowsMargins {
-  internal var Left int32
-  internal var Right int32
-  internal var Top int32
-  internal var Bottom int32
-}
+internal data struct WinMargins(Left int32 = 0, Right int32 = 0, Top int32 = 0, Bottom int32 = 0) { }
 
 @StructLayout(LayoutKind.Sequential)
-internal struct BackdropWindowsBlurBehind {
-  internal var Flags uint32
-  internal var Enable int32
-  internal var Region nint
-  internal var TransitionOnMaximized int32
-}
+internal data struct WinBlurBehind(Flags uint32, Enable int32 = 0, Region nint = default(nint),
+  TransitionOnMaximized int32 = 0) { }
 
-@StructLayout(LayoutKind.Sequential)
-internal struct BackdropWindowsContrast {
-  internal var Size uint32
-  internal var Flags uint32
-  internal var Scheme nint
-}
+internal unsafe class WindowsBackdrop : NativeBackdrop {
+  private sealed class WinState {
+    internal var Fullscreen bool
+    internal var Decorated bool = true
+    internal var Transparent bool
+    internal var BackdropSheet bool
+    internal var EraseSub bool
+    internal var PendingW int32
+    internal var PendingH int32
+    internal var Host SdlHost?
+  }
 
-@UnmanagedFunctionPointer(CallingConvention.Winapi)
-internal delegate WindowsSubclassProc(window nint, message uint32, wparam nuint, lparam nint, id nuint, data nuint) nint;
-
-private struct WindowsBackdropWindowState {
-  internal var Fullscreen bool
-  internal var Decorated bool
-  internal var Transparent bool
-  internal var BackdropSheet bool
-  internal var EraseSubclassInstalled bool
-  internal var PendingClientWidth int32
-  internal var PendingClientHeight int32
-  internal var Host SdlHost?
-}
-
-internal class WindowsBackdrop : NativeBackdrop {
   private let window nint
   private var frameExtended bool
   private var available bool
   private var disposed bool
   private var nextRefresh int64
   private var options WindowsBackdropOptions
-  private var appliedMaterial int32 = -1
+  private var appliedMat int32 = -1
 
   internal init(window nint) {
     this.window = window
     if window == nint(0) { return }
-    SetTransparent(window, true)
-    SetBackdropSheet(window, true)
+    SetFlag(window, 1, true)
+    SetFlag(window, 2, true)
     SuppressTransparentErase(window)
     frameExtended = SyncFrameMargins(window)
   }
@@ -99,27 +68,24 @@ internal class WindowsBackdrop : NativeBackdrop {
     let now = Stopwatch.GetTimestamp()
     if now < nextRefresh { return available }
     nextRefresh = now + Stopwatch.Frequency
-    var contrast = BackdropWindowsContrast{Size: uint32(Marshal.SizeOf[BackdropWindowsContrast]())}
-    let highContrast = SystemParametersInfo(0x0042u, contrast.Size, ref contrast, 0u) != 0
-      && (contrast.Flags & 1u) != 0u
-    var transparency = true
+    var trans = true
     try {
-      let setting = Registry.GetValue("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "EnableTransparency", 1)
-      transparency = !Object.Equals(setting, 0)
-    } catch (error System.Security.SecurityException) { transparency = false }
-    catch (error UnauthorizedAccessException) { transparency = false }
-    let enabled = transparency && !highContrast
-    var material = switch options.Material {
+      let key = "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"
+      trans = !Object.Equals(Registry.GetValue(key, "EnableTransparency", 1), 0)
+    } catch (e Exception) when (e is System.Security.SecurityException || e is UnauthorizedAccessException) {
+      trans = false
+    }
+    let enabled = trans && ReadHighContrast() != true
+    let mat = !enabled ? 1 : switch options.Material {
       case WindowsBackdropMaterial.Automatic: 0
       case WindowsBackdropMaterial.Mica: 2
       case WindowsBackdropMaterial.MicaAlt: 4
       default: 3
     }
-    if !enabled { material = 1 }
-    if material != appliedMaterial {
-      let accepted = DwmSetWindowAttribute(window, 38u, ref material, 4u) >= 0
-      appliedMaterial = accepted ? material : -1
-      available = accepted && enabled
+    if mat != appliedMat {
+      let ok = DwmAttr(window, 38u, mat)
+      appliedMat = ok ? mat : -1
+      available = ok && enabled
     }
     return available
   }
@@ -128,651 +94,411 @@ internal class WindowsBackdrop : NativeBackdrop {
     if disposed { return }
     disposed = true
     if !frameExtended { return }
-    SetBackdropSheet(window, false)
-    var material = 1
-    DwmSetWindowAttribute(window, 38u, ref material, 4u)
+    SetFlag(window, 2, false)
+    DwmAttr(window, 38u, 1)
     SyncFrameMargins(window)
     available = false
   }
 
   shared {
-    internal func ComputeMaximizedWorkRect(monitor WindowsRect, work WindowsRect, autoHideEdges uint32) WindowsRect {
-      var left = work.Left
-      var top = work.Top
-      var right = work.Right
-      var bottom = work.Bottom
-      if (autoHideEdges & 1u) != 0u && work.Left == monitor.Left && left < right { left = left + 1 }
-      if (autoHideEdges & 2u) != 0u && work.Top == monitor.Top && top < bottom { top = top + 1 }
-      if (autoHideEdges & 4u) != 0u && work.Right == monitor.Right && right > left { right = right - 1 }
-      if (autoHideEdges & 8u) != 0u && work.Bottom == monitor.Bottom && bottom > top { bottom = bottom - 1 }
-      return WindowsRect(left, top, right, bottom)
+    private let gate Object = Object()
+    private let states Dictionary[nint, WinState] = Dictionary[nint, WinState]()
+    private var inLiveResize bool
+
+    internal func DwmAttr(w nint, a uint32, val int32) bool {
+      var v = val
+      return DwmSetWindowAttribute(w, a, ref v, 4u) >= 0
     }
 
-    internal func ComputeNormalTopResizeHit(winRect WindowsRect, sideInset int32, topBand int32,
-      cornerWidth int32, px int32, py int32) nint {
-      if topBand <= 0 || py < winRect.Top || py >= winRect.Top + topBand { return nint(0) }
-      let visibleLeft = winRect.Left + Math.Max(0, sideInset)
-      let visibleRight = winRect.Right - Math.Max(0, sideInset)
-      if px < visibleLeft || px >= visibleRight { return nint(0) }
-      if px < visibleLeft + cornerWidth { return nint(13) }
-      if px >= visibleRight - cornerWidth { return nint(14) }
-      return nint(12)
+    internal func ReadHighContrast() bool? {
+      let sz = uint32(Marshal.SizeOf[WinContrast]())
+      var c = WinContrast(sz)
+      return SystemParametersInfo(0x0042u, sz, ref c, 0u) != 0 ? (c.Flags & 1u) != 0u : nil
     }
 
-    internal func ResolveWindowStyle(style nint, decorated bool) nint {
-      if decorated { return style | nint(0x00C80000) }
-      if (style & nint(0x00040000)) != nint(0) {
-        return (style | nint(0x00C00000)) & ~nint(0x00080000)
+    internal func PackPt(p WinPt) nint -> nint((int64(p.Y & 0xffff) << 16) | int64(p.X & 0xffff))
+    internal func UnpackPt(v nint) WinPt ->
+      WinPt(int32(int16(int64(v) & 0xffffL)), int32(int16((int64(v) >> 16) & 0xffffL)))
+
+    private func StateOf(w nint, create bool = false) WinState? {
+      if w == nint(0) { return nil }
+      lock (gate) {
+        if states.TryGetValue(w, out var st) { return st }
+        if !create { return nil }
+        st = WinState()
+        states[w] = st
+        return st
       }
-      return style & ~nint(0x00C80000)
     }
 
-    internal func ComputeClientCompensatedOuterRect(
-      targetX int32, targetY int32, clientW int32, clientH int32,
-      windowRect WindowsRect, clientOriginX int32, clientOriginY int32,
-      clientRectW int32, clientRectH int32) WindowsRect {
-        let outerW = (windowRect.Right - windowRect.Left) - clientRectW + clientW
-        let outerH = (windowRect.Bottom - windowRect.Top) - clientRectH + clientH
-        let frameLeft = clientOriginX - windowRect.Left
-        let frameTop = clientOriginY - windowRect.Top
-        let left = targetX - frameLeft
-        let top = targetY - frameTop
-        return WindowsRect(left, top, left + outerW, top + outerH)
+    internal func SetFlag(w nint, which int32, v bool) {
+      if let st = StateOf(w, v) {
+        lock (gate) {
+          if which == 1 { st.Transparent = v }
+          else if which == 2 { st.BackdropSheet = v }
+          else { st.EraseSub = v }
+        }
       }
-
-    internal func SyncClientBounds(window nint, x int32, y int32, clientW int32, clientH int32) {
-      if window == nint(0) || clientW <= 0 || clientH <= 0 { return }
-      var winRect = default(WindowsRect)
-      var clientRect = default(WindowsRect)
-      var origin = WindowsPoint{}
-      if GetWindowRect(window, ref winRect) == 0 || GetClientRect(window, ref clientRect) == 0
-        || ClientToScreen(window, ref origin) == 0 { return }
-      let rect = ComputeClientCompensatedOuterRect(
-        x, y, clientW, clientH, winRect, origin.X, origin.Y,
-        clientRect.Right - clientRect.Left, clientRect.Bottom - clientRect.Top)
-      SetWindowPos(window, nint(0), rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top, 0x0014u)
     }
 
-    internal func SyncClientSize(window nint, clientW int32, clientH int32) {
-      if window == nint(0) || clientW <= 0 || clientH <= 0 { return }
-      var winRect = default(WindowsRect)
-      var clientRect = default(WindowsRect)
-      var origin = WindowsPoint{}
-      if GetWindowRect(window, ref winRect) == 0 || GetClientRect(window, ref clientRect) == 0
-        || ClientToScreen(window, ref origin) == 0 { return }
-      if clientRect.Right - clientRect.Left == clientW && clientRect.Bottom - clientRect.Top == clientH { return }
-      let rect = ComputeClientCompensatedOuterRect(
-        origin.X, origin.Y, clientW, clientH, winRect, origin.X, origin.Y,
-        clientRect.Right - clientRect.Left, clientRect.Bottom - clientRect.Top)
-      SetWindowPos(window, nint(0), 0, 0, rect.Right - rect.Left, rect.Bottom - rect.Top, 0x0016u)
+    internal func ComputeMaximizedWorkRect(mon WindowsRect, work WindowsRect, edges uint32) WindowsRect {
+      let l = (edges & 1u) != 0u && work.Left == mon.Left && work.Left < work.Right
+        ? work.Left + 1 : work.Left
+      let t = (edges & 2u) != 0u && work.Top == mon.Top && work.Top < work.Bottom ? work.Top + 1 : work.Top
+      let r = (edges & 4u) != 0u && work.Right == mon.Right && work.Right > l ? work.Right - 1 : work.Right
+      let b = (edges & 8u) != 0u && work.Bottom == mon.Bottom && work.Bottom > t
+        ? work.Bottom - 1 : work.Bottom
+      return WindowsRect(l, t, r, b)
     }
 
-    internal func SyncClientPosition(window nint, x int32, y int32) {
-      if window == nint(0) { return }
-      var winRect = default(WindowsRect)
-      var clientRect = default(WindowsRect)
-      var origin = WindowsPoint{}
-      if GetWindowRect(window, ref winRect) == 0 || GetClientRect(window, ref clientRect) == 0
-        || ClientToScreen(window, ref origin) == 0 { return }
-      let rect = ComputeClientCompensatedOuterRect(
-        x, y, clientRect.Right - clientRect.Left, clientRect.Bottom - clientRect.Top,
-        winRect, origin.X, origin.Y,
-        clientRect.Right - clientRect.Left, clientRect.Bottom - clientRect.Top)
-      SetWindowPos(window, nint(0), rect.Left, rect.Top, 0, 0, 0x0015u)
+    internal func ComputeNormalTopResizeHit(wr WindowsRect, sideInset int32, topBand int32,
+      cornerW int32, px int32, py int32) nint {
+      if topBand <= 0 || py < wr.Top || py >= wr.Top + topBand { return nint(0) }
+      let vl = wr.Left + Math.Max(0, sideInset)
+      let vr = wr.Right - Math.Max(0, sideInset)
+      if px < vl || px >= vr { return nint(0) }
+      return px < vl + cornerW ? nint(13) : (px >= vr - cornerW ? nint(14) : nint(12))
     }
 
-    internal func SetFrameTheme(window nint, theme SystemTheme) {
-      if window == nint(0) { return }
-      var dark = theme == SystemTheme.Dark ? 1 : 0
-      DwmSetWindowAttribute(window, 20u, ref dark, 4u)
+    internal func ResolveWindowStyle(style nint, decorated bool) nint ->
+      decorated ? style | nint(0x00C80000)
+        : ((style & nint(0x00040000)) != nint(0)
+          ? (style | nint(0x00C00000)) & ~nint(0x00080000) : style & ~nint(0x00C80000))
+
+    internal func ComputeClientCompensatedOuterRect(tx int32, ty int32, cw int32, ch int32,
+      wr WindowsRect, cx int32, cy int32, crw int32, crh int32) WindowsRect {
+      let l = tx - (cx - wr.Left)
+      let t = ty - (cy - wr.Top)
+      return WindowsRect(l, t, l + (wr.Right - wr.Left) - crw + cw, t + (wr.Bottom - wr.Top) - crh + ch)
     }
 
-    internal func SetCloaked(window nint, cloaked bool) bool {
-      if window == nint(0) { return false }
-      var value = cloaked ? 1 : 0
-      return DwmSetWindowAttribute(window, 13u, ref value, 4u) >= 0
+    internal func SyncClient(w nint, x int32, y int32, cw int32, ch int32, move bool, resize bool) {
+      if w == nint(0) || (resize && (cw <= 0 || ch <= 0)) { return }
+      var orig = WinPt()
+      if GetWindowRect(w, out var wr) == 0 || GetClientRect(w, out var cr) == 0
+        || WinApi.ClientToScreen(w, ref orig) == 0 { return }
+      let curW = cr.Right - cr.Left
+      let curH = cr.Bottom - cr.Top
+      if !move && curW == cw && curH == ch { return }
+      let r = ComputeClientCompensatedOuterRect(move ? x : orig.X, move ? y : orig.Y,
+        resize ? cw : curW, resize ? ch : curH, wr, orig.X, orig.Y, curW, curH)
+      let f = 0x0014u | (move ? 0u : 2u) | (resize ? 0u : 1u)
+      SetWindowPos(w, nint(0), move ? r.Left : 0, move ? r.Top : 0,
+        resize ? r.Right - r.Left : 0, resize ? r.Bottom - r.Top : 0, f)
     }
 
-    internal func UncloakAfterPresent(window nint) {
-      if window == nint(0) { return }
+    internal func SetFrameTheme(w nint, t SystemTheme) {
+      if w != nint(0) { DwmAttr(w, 20u, t == SystemTheme.Dark ? 1 : 0) }
+    }
+    internal func SetCloaked(w nint, v bool) bool -> w != nint(0) && DwmAttr(w, 13u, v ? 1 : 0)
+    internal func IsFullscreen(w nint) bool -> StateOf(w)?.Fullscreen == true
+    internal func ClearWindow(w nint) { if w != nint(0) { lock (gate) { states.Remove(w) } } }
+    internal func ShouldPreRenderClientResize(ow int32, oh int32, nw int32, nh int32) bool ->
+      nw > 0 && nh > 0 && nw >= ow && nh >= oh && (nw > ow || nh > oh)
+    internal func ApplyResizeNoCopyBitsFlags(f uint32) uint32 ->
+      (f & 0x0001u) == 0u || (f & 0x0020u) != 0u ? f | 0x0100u : f
+
+    internal func UncloakAfterPresent(w nint) {
+      if w == nint(0) { return }
       DwmFlush()
-      var value = 0
-      DwmSetWindowAttribute(window, 13u, ref value, 4u)
+      DwmAttr(w, 13u, 0)
     }
 
-    internal func SetTransparent(window nint, transparent bool) {
-      if window == nint(0) { return }
-      lock (stateGate) {
-        var state = ReadStateLocked(window)
-        state.Transparent = transparent
-        windowStates[window] = state
+    internal func SetFullscreen(w nint, fs bool, dec bool) {
+      guard let st = StateOf(w, true) else { return }
+      var wasFs = false
+      lock (gate) {
+        wasFs = st.Fullscreen
+        st.Fullscreen = fs
+        st.Decorated = dec
       }
+      ApplyFrame(w, fs, dec, !fs && wasFs)
     }
 
-    internal func SetBackdropSheet(window nint, enabled bool) {
-      if window == nint(0) { return }
-      lock (stateGate) {
-        var state = ReadStateLocked(window)
-        state.BackdropSheet = enabled
-        windowStates[window] = state
+    internal func SetCaption(w nint, dec bool) {
+      guard let st = StateOf(w, true) else { return }
+      var fs = false
+      lock (gate) {
+        st.Decorated = dec
+        fs = st.Fullscreen
       }
+      if !fs { ApplyFrame(w, false, dec, true) }
     }
 
-    internal func IsFullscreen(window nint) bool {
-      if window == nint(0) { return false }
-      lock (stateGate) {
-        return windowStates.TryGetValue(window, out var state) && state.Fullscreen
+    private func ApplyFrame(w nint, fs bool, dec bool, forcePos bool) {
+      DwmAttr(w, 33u, fs ? 1 : (dec ? 0 : (IsZoomed(w) != 0 ? 1 : 2)))
+      WinApi.Sub(w, nint(&CaptionMessage), nuint(1), nuint(0))
+      var changed = false
+      if !fs {
+        let style = WinApi.GetLong(w, -16)
+        let next = ResolveWindowStyle(style, dec)
+        changed = next != style
+        if changed { WinApi.SetLong(w, -16, next) }
       }
+      SyncFrameMargins(w)
+      if forcePos || changed { SetWindowPos(w, nint(0), 0, 0, 0, 0, 0x37u) }
     }
 
-    internal func ClearWindow(window nint) {
-      if window == nint(0) { return }
-      lock (stateGate) {
-        windowStates.Remove(window)
-      }
+    internal func EnsureFullscreenBounds(w nint) {
+      if w == nint(0) || !IsFullscreen(w) || IsZoomed(w) == 0 { return }
+      let style = WinApi.GetLong(w, -16)
+      if (style & nint(0x01000000)) != nint(0) { WinApi.SetLong(w, -16, style & ~nint(0x01000000)) }
+      let mon = WinApi.MonitorFromWindow(w, 2u)
+      var info = WindowsMonitorInfo{ Size: uint32(Marshal.SizeOf[WindowsMonitorInfo]()) }
+      if mon != nint(0) && GetMonitorInfo(mon, ref info) != 0 {
+        let m = info.Monitor
+        SetWindowPos(w, nint(0), m.Left, m.Top, m.Right - m.Left, m.Bottom - m.Top, 0x34u)
+      } else { SetWindowPos(w, nint(0), 0, 0, 0, 0, 0x37u) }
     }
 
-    internal func SetFullscreen(window nint, fullscreen bool, decorated bool) {
-      if window == nint(0) { return }
-      var wasFullscreen = false
-      lock (stateGate) {
-        var state = ReadStateLocked(window)
-        wasFullscreen = state.Fullscreen
-        state.Fullscreen = fullscreen
-        state.Decorated = decorated
-        windowStates[window] = state
-      }
-      if fullscreen {
-        var corner = 1
-        DwmSetWindowAttribute(window, 33u, ref corner, 4u)
-        EnsureCaptionSubclass(window)
-        SyncFrameMargins(window)
-      } else if wasFullscreen {
-        ApplyCaption(window, decorated)
-      } else {
-        var corner = CornerPreference(window, decorated)
-        DwmSetWindowAttribute(window, 33u, ref corner, 4u)
-        EnsureCaptionSubclass(window)
-        SyncFrameMargins(window)
-        let style = GetWindowLongPtr(window, -16)
-        let nextStyle = ResolveWindowStyle(style, decorated)
-        if nextStyle != style {
-          SetWindowLongPtr(window, -16, nextStyle)
-          SetWindowPos(window, nint(0), 0, 0, 0, 0, 0x37u)
-        }
-      }
+    internal func SetMaximizedCorner(w nint, max bool, dec bool) {
+      if w != nint(0) && !IsFullscreen(w) { DwmAttr(w, 33u, dec ? 0 : (max ? 1 : 2)) }
     }
 
-    internal func EnsureFullscreenBounds(window nint) {
-      if window == nint(0) || !IsFullscreen(window) || IsZoomed(window) == 0 { return }
-      let style = GetWindowLongPtr(window, -16)
-      if (style & nint(0x01000000)) != nint(0) {
-        SetWindowLongPtr(window, -16, style & ~nint(0x01000000))
-      }
-      let monitorHandle = MonitorFromWindow(window, 2u)
-      if monitorHandle != nint(0) {
-        var info = WindowsMonitorInfo{Size: uint32(Marshal.SizeOf[WindowsMonitorInfo]())}
-        if GetMonitorInfo(monitorHandle, ref info) != 0 {
-          SetWindowPos(
-            window,
-            nint(0),
-            info.Monitor.Left,
-            info.Monitor.Top,
-            info.Monitor.Right - info.Monitor.Left,
-            info.Monitor.Bottom - info.Monitor.Top,
-            0x34u
-          )
-          return
-        }
-      }
-      SetWindowPos(window, nint(0), 0, 0, 0, 0, 0x37u)
+    private func SyncFrameMargins(w nint) bool {
+      let st = StateOf(w)
+      let fs = st?.Fullscreen == true
+      let dec = st?.Decorated ?? true
+      var m = (st?.BackdropSheet == true || st?.Transparent == true) && !fs
+        ? WinMargins(-1, -1, -1, -1)
+        : (!fs && !dec && (WinApi.GetLong(w, -16) & nint(0x00040000)) != nint(0)
+          ? WinMargins(Top: 1) : WinMargins())
+      return DwmExtendFrameIntoClientArea(w, ref m) >= 0
     }
 
-    internal func SetMaximizedCorner(window nint, maximized bool, decorated bool) {
-      if window == nint(0) || IsFullscreen(window) { return }
-      var corner = if decorated { 0 } else if maximized { 1 } else { 2 }
-      DwmSetWindowAttribute(window, 33u, ref corner, 4u)
-    }
-
-    internal func SetCaption(window nint, decorated bool) {
-      if window == nint(0) { return }
-      var fullscreen = false
-      lock (stateGate) {
-        var state = ReadStateLocked(window)
-        state.Decorated = decorated
-        fullscreen = state.Fullscreen
-        windowStates[window] = state
-      }
-      if fullscreen { return }
-      ApplyCaption(window, decorated)
-    }
-
-    private func ApplyCaption(window nint, decorated bool) {
-      var corner = CornerPreference(window, decorated)
-      DwmSetWindowAttribute(window, 33u, ref corner, 4u)
-      EnsureCaptionSubclass(window)
-      let style = GetWindowLongPtr(window, -16)
-      let nextStyle = ResolveWindowStyle(style, decorated)
-      if nextStyle != style {
-        SetWindowLongPtr(window, -16, nextStyle)
-      }
-      SyncFrameMargins(window)
-      SetWindowPos(window, nint(0), 0, 0, 0, 0, 0x37u)
-    }
-
-    private func SyncFrameMargins(window nint) bool {
-      var state = WindowsBackdropWindowState{}
-      lock (stateGate) {
-        state = ReadStateLocked(window)
-      }
-      var margins = if (state.BackdropSheet || state.Transparent) && !state.Fullscreen {
-        BackdropWindowsMargins{Left: -1, Right: -1, Top: -1, Bottom: -1}
-      } else if !state.Fullscreen && !state.Decorated && (GetWindowLongPtr(window, -16) & nint(0x00040000)) != nint(0) {
-        BackdropWindowsMargins{Left: 0, Right: 0, Top: 1, Bottom: 0}
-      } else {
-        BackdropWindowsMargins{}
-      }
-      return DwmExtendFrameIntoClientArea(window, ref margins) >= 0
-    }
-
-    internal func RegisterHost(window nint, host SdlHost) bool {
-      if window == nint(0) { return false }
-      EnsureCaptionSubclass(window)
-      lock (stateGate) {
-        var state = ReadStateLocked(window)
-        state.Host = host
-        windowStates[window] = state
-      }
+    internal func RegisterHost(w nint, host SdlHost) bool {
+      guard let st = StateOf(w, true) else { return false }
+      WinApi.Sub(w, nint(&CaptionMessage), nuint(1), nuint(0))
+      lock (gate) { st.Host = host }
       return true
     }
 
-    internal func UnregisterHost(window nint, host SdlHost) {
-      if window == nint(0) { return }
-      lock (stateGate) {
-        if windowStates.TryGetValue(window, out var state) && Object.ReferenceEquals(state.Host, host) {
-          state.Host = nil
-          windowStates[window] = state
+    internal func UnregisterHost(w nint, host SdlHost) {
+      if let st = StateOf(w) { lock (gate) { if Object.ReferenceEquals(st.Host, host) { st.Host = nil } } }
+    }
+
+    internal func TryGetPendingClientSize(w nint, out cw int32, out ch int32) bool {
+      cw = 0
+      ch = 0
+      guard let st = StateOf(w) else { return false }
+      lock (gate) {
+        if st.PendingW <= 0 || st.PendingH <= 0 { return false }
+        cw = st.PendingW
+        ch = st.PendingH
+        return true
+      }
+    }
+
+    private func SetPendingSize(w nint, cw int32, ch int32) {
+      if let st = StateOf(w, cw > 0) {
+        lock (gate) {
+          st.PendingW = cw
+          st.PendingH = ch
         }
       }
     }
 
-    private func RegisteredHost(window nint) SdlHost? {
-      if window == nint(0) { return nil }
-      lock (stateGate) {
-        return if windowStates.TryGetValue(window, out var state) { state.Host } else { nil }
-      }
-    }
-
-    private func HasEraseSuppression(window nint) bool {
-      if window == nint(0) { return false }
-      lock (stateGate) {
-        return windowStates.TryGetValue(window, out var state) && state.EraseSubclassInstalled
-      }
-    }
-
-    private func EnsureCaptionSubclass(window nint) {
-      if captionAddress == nint(0) {
-        captionCallback = CaptionMessage
-        captionAddress = Marshal.GetFunctionPointerForDelegate(captionCallback!!)
-      }
-      SetWindowSubclass(window, captionAddress, nuint(1), nuint(0))
-    }
-
-    private func RemoveCaptionSubclass(window nint) {
-      if captionAddress != nint(0) {
-        RemoveWindowSubclass(window, captionAddress, nuint(1))
-      }
-    }
-
-    private func ReadStateLocked(window nint) WindowsBackdropWindowState ->
-      if windowStates.TryGetValue(window, out var existing) { existing } else { WindowsBackdropWindowState{Decorated: true} }
-
-    private func IsDecorated(window nint) bool {
-      if window == nint(0) { return true }
-      lock (stateGate) {
-        return ReadStateLocked(window).Decorated
-      }
-    }
-
-    private func IsTransparentWindow(window nint) bool {
-      if window == nint(0) { return false }
-      lock (stateGate) {
-        return windowStates.TryGetValue(window, out var state) && state.Transparent
-      }
-    }
-
-    private func HasBackdropSheet(window nint) bool {
-      if window == nint(0) { return false }
-      lock (stateGate) {
-        return windowStates.TryGetValue(window, out var state) && state.BackdropSheet
-      }
-    }
-
-    internal func TryGetPendingClientSize(window nint, out width int32, out height int32) bool {
-      width = 0
-      height = 0
-      if window == nint(0) { return false }
-      lock (stateGate) {
-        if windowStates.TryGetValue(window, out var state)
-          && state.PendingClientWidth > 0 && state.PendingClientHeight > 0 {
-          width = state.PendingClientWidth
-          height = state.PendingClientHeight
-          return true
-        }
-      }
-      return false
-    }
-
-    private func SetPendingClientSize(window nint, width int32, height int32) {
-      if window == nint(0) { return }
-      lock (stateGate) {
-        var state = ReadStateLocked(window)
-        state.PendingClientWidth = width
-        state.PendingClientHeight = height
-        windowStates[window] = state
-      }
-    }
-
-    private func ClearPendingClientSize(window nint) {
-      if window == nint(0) { return }
-      lock (stateGate) {
-        if windowStates.TryGetValue(window, out var state) {
-          state.PendingClientWidth = 0
-          state.PendingClientHeight = 0
-          windowStates[window] = state
-        }
-      }
-    }
-
-    internal func ShouldPreRenderClientResize(oldW int32, oldH int32, newW int32, newH int32) bool ->
-      newW > 0 && newH > 0 && newW >= oldW && newH >= oldH && (newW > oldW || newH > oldH)
-
-    private func PreRenderClientResizeIfNeeded(window nint, lparam nint) {
-      if !SdlRuntime.InEventPump || inSizeMoveTimer || !IsTransparentWindow(window) || IsIconic(window) != 0 {
+    private func PreRenderResize(w nint, lp nint) {
+      if !SdlRuntime.InEventPump || inLiveResize || StateOf(w)?.Transparent != true || IsIconic(w) != 0 {
         return
       }
-      let newW = Marshal.ReadInt32(lparam, 8) - Marshal.ReadInt32(lparam, 0)
-      let newH = Marshal.ReadInt32(lparam, 12) - Marshal.ReadInt32(lparam, 4)
-      if newW <= 0 || newH <= 0 { return }
-      var cur = default(WindowsRect)
-      if GetClientRect(window, ref cur) != 0 {
-        let oldW = cur.Right - cur.Left
-        let oldH = cur.Bottom - cur.Top
-        if !ShouldPreRenderClientResize(oldW, oldH, newW, newH) { return }
-      }
-      SetPendingClientSize(window, newW, newH)
+      let p = *int32(lp)
+      let nw = p[2] - p[0]
+      let nh = p[3] - p[1]
+      if nw <= 0 || nh <= 0 { return }
+      if GetClientRect(w, out var cur) != 0
+        && !ShouldPreRenderClientResize(cur.Right - cur.Left, cur.Bottom - cur.Top, nw, nh) { return }
+      SetPendingSize(w, nw, nh)
       try { ServiceLiveResizeGuarded() }
-      catch (_ Exception) {
-        ClearPendingClientSize(window)
+      catch {
+        SetPendingSize(w, 0, 0)
         rethrow
       }
     }
 
-    private func CornerPreference(window nint, decorated bool) int32 ->
-      if decorated { 0 } else if IsZoomed(window) != 0 { 1 } else { 2 }
+    private func SizingFrame(w nint) bool ->
+      (StateOf(w)?.Decorated ?? true) == false && (WinApi.GetLong(w, -16) & nint(0x00040000)) != nint(0)
 
-    private func SizingFrame(window nint) bool ->
-      !IsDecorated(window) && (GetWindowLongPtr(window, -16) & nint(0x00040000)) != nint(0)
+    private func Metric(i int32, dpi uint32) int32 ->
+      dpi != 0u ? GetSystemMetricsForDpi(i, dpi) : GetSystemMetrics(i)
 
-    private func GetAutoHideEdges(monitor WindowsRect) uint32 {
-      var stateData = WindowsAppBarData{Size: uint32(Marshal.SizeOf[WindowsAppBarData]())}
-      if (SHAppBarMessage(4u, ref stateData) & nuint(1u)) == nuint(0u) { return 0u }
+    private func TryMaxWorkRect(w nint, out mon WindowsRect, out adj WindowsRect) bool {
+      mon = default(WindowsRect)
+      adj = default(WindowsRect)
+      let h = WinApi.MonitorFromWindow(w, 2u)
+      var info = WindowsMonitorInfo{ Size: uint32(Marshal.SizeOf[WindowsMonitorInfo]()) }
+      if h == nint(0) || GetMonitorInfo(h, ref info) == 0 { return false }
+      let sz = uint32(Marshal.SizeOf[WinAppBar]())
+      var bar = WinAppBar(sz)
       var edges = 0u
-      for edge in 0 ... 4 {
-        var barData = WindowsAppBarData{
-          Size: uint32(Marshal.SizeOf[WindowsAppBarData]()),
-          Edge: uint32(edge),
-          Rect: monitor,
-        }
-        if SHAppBarMessage(0x0Bu, ref barData) != nuint(0u) {
-          edges = edges | (1u << edge)
+      if (SHAppBarMessage(4u, ref bar) & nuint(1u)) != nuint(0u) {
+        for e in 0 ... 4 {
+          bar = WinAppBar(sz, Edge: uint32(e), Rect: info.Monitor)
+          if SHAppBarMessage(0x0Bu, ref bar) != nuint(0u) { edges |= 1u << e }
         }
       }
-      return edges
-    }
-
-    private func TryGetMaximizedWorkRect(window nint, out monitor WindowsRect, out adjusted WindowsRect) bool {
-      let handle = MonitorFromWindow(window, 2u)
-      if handle == nint(0) {
-        monitor = default(WindowsRect)
-        adjusted = default(WindowsRect)
-        return false
-      }
-      var info = WindowsMonitorInfo{Size: uint32(Marshal.SizeOf[WindowsMonitorInfo]())}
-      if GetMonitorInfo(handle, ref info) == 0 {
-        monitor = default(WindowsRect)
-        adjusted = default(WindowsRect)
-        return false
-      }
-      monitor = info.Monitor
-      adjusted = ComputeMaximizedWorkRect(info.Monitor, info.Work, GetAutoHideEdges(info.Monitor))
+      mon = info.Monitor
+      adj = ComputeMaximizedWorkRect(info.Monitor, info.Work, edges)
       return true
     }
 
-    internal func ApplyResizeNoCopyBitsFlags(flags uint32) uint32 ->
-      if (flags & 0x0001u) == 0u || (flags & 0x0020u) != 0u { flags | 0x0100u } else { flags }
-
     private func ServiceLiveResizeGuarded() {
-      if !SdlRuntime.InEventPump || inSizeMoveTimer { return }
-      inSizeMoveTimer = true
+      if !SdlRuntime.InEventPump || inLiveResize { return }
+      inLiveResize = true
       try { Window.ServiceLiveResize() }
-      catch (error Exception) { SdlRuntime.CaptureCallbackException(error) }
-      finally { inSizeMoveTimer = false }
+      catch (err Exception) { SdlRuntime.CaptureCallbackException(err) }
+      finally { inLiveResize = false }
     }
 
-    private func CaptionMessage(window nint, message uint32, wparam nuint, lparam nint, id nuint, data nuint) nint {
-      if message == 0x82u {
-        ClearWindow(window)
-        RemoveCaptionSubclass(window)
-        return DefSubclassProc(window, message, wparam, lparam)
+    private func FillBlack(w nint, dc nint) {
+      if dc != nint(0) && GetClientRect(w, out var r) != 0 {
+        let br = GetStockObject(4)
+        if br != nint(0) { FillRect(dc, ref r, br) }
       }
-      let host = RegisteredHost(window)
-      if let activeHost = host {
-        if message == 0xA3u && wparam == nuint(2) && activeHost.TryHandleWindowsTitlebarDoubleClick(window, lparam) {
-          return nint(0)
+    }
+
+    private func ClearRedirection(w nint) {
+      let dc = GetDC(w)
+      if dc == nint(0) { return }
+      try { FillBlack(w, dc) } finally { ReleaseDC(w, dc) }
+    }
+
+    @UnmanagedCallersOnly(CallConvs: []Type{typeof(CallConvStdcall)})
+    private func CaptionMessage(w nint, msg uint32, wp nuint, lp nint, id nuint, data nuint) nint {
+      try {
+        if msg == 0x82u {
+          ClearWindow(w)
+          WinApi.Unsub(w, nint(&CaptionMessage), nuint(1))
+          return WinApi.DefSub(w, msg, wp, lp)
         }
-        if message == 0x2A2u || message == 0x2A3u || (message >= 0xA0u && message <= 0xA3u && wparam == nuint(9)) {
-          return activeHost.DispatchMaximizeButton(window, message, wparam, lparam)
-        }
-        if message == 0x7u || message == 0x8u
-          || message == 0x201u || message == 0x204u || message == 0x207u || message == 0x20Bu || message == 0x246u {
-          activeHost.ObserveWindowsFocusMessage(window, message)
-        }
-      }
-      let suppressErase = HasEraseSuppression(window)
-      if message == 0x0014u {
-        if suppressErase {
-          let dc = nint(wparam)
-          var rect = default(WindowsRect)
-          if dc != nint(0) && GetClientRect(window, ref rect) != 0 {
-            let brush = GetStockObject(4)
-            if brush != nint(0) { FillRect(dc, ref rect, brush) }
-          }
-          return nint(1)
-        }
-        if IsTransparentWindow(window) {
-          return DefSubclassProc(window, message, wparam, lparam)
-        }
-        return nint(1)
-      }
-      if message == 0x000Fu && suppressErase {
-        ClearRedirectionSurface(window)
-      }
-      if message == 0x0005u {
-        if wparam == nuint(1) || wparam == nuint(4) {
-          ClearPendingClientSize(window)
-          return DefSubclassProc(window, message, wparam, lparam)
-        }
-        let result = DefSubclassProc(window, message, wparam, lparam)
-        if suppressErase { ClearRedirectionSurface(window) }
-        ClearPendingClientSize(window)
-        ServiceLiveResizeGuarded()
-        return result
-      }
-      if message == 0x0232u {
-        ClearPendingClientSize(window)
-      }
-      if IsFullscreen(window) {
-        return DefSubclassProc(window, message, wparam, lparam)
-      }
-      if message == 0x7Cu && (wparam & nuint(0xffffffffu)) == nuint(0xfffffff0u) {
-        let style = nint(Marshal.ReadInt32(lparam, 4))
-        Marshal.WriteInt32(lparam, 4, int32(ResolveWindowStyle(style, IsDecorated(window))))
-      } else if message == 0x84u {
-        if SizingFrame(window) {
-          let hit = DefWindowProc(window, message, wparam, lparam)
-          if hit >= nint(10) && hit <= nint(17) { return hit }
-          if hit == nint(1) && IsZoomed(window) == 0 {
-            let px = int32(int16(int64(lparam) & 0xffffL))
-            let py = int32(int16((int64(lparam) >> 16) & 0xffffL))
-            var winRect = default(WindowsRect)
-            if GetWindowRect(window, ref winRect) != 0 {
-              let dpi = if OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393) { GetDpiForWindow(window) } else { 96u }
-              let effectiveDpi = dpi == 0u ? 96u : dpi
-              let frameX = if OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393) {
-                GetSystemMetricsForDpi(32, effectiveDpi) + GetSystemMetricsForDpi(92, effectiveDpi)
-              } else {
-                GetSystemMetrics(32) + GetSystemMetrics(92)
-              }
-              let topBand = Math.Max(4, if OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393) {
-                GetSystemMetricsForDpi(33, effectiveDpi)
-              } else {
-                GetSystemMetrics(33)
-              })
-              let cornerWidth = Math.Max(topBand * 2, int32(Math.Round(16.0 * float64(effectiveDpi) / 96.0)))
-              let topHit = ComputeNormalTopResizeHit(winRect, frameX, topBand, cornerWidth, px, py)
-              if topHit != nint(0) { return topHit }
-            }
-          }
-        }
-        if let activeHost = host {
-          return activeHost.DispatchMaximizeButton(window, message, wparam, lparam)
-        }
-      } else if message == 0x24u && lparam != nint(0) && SizingFrame(window) {
-        let result = DefSubclassProc(window, message, wparam, lparam)
-        if TryGetMaximizedWorkRect(window, out var monitor, out var adjusted) {
-          let maxWidth = adjusted.Right - adjusted.Left
-          let maxHeight = adjusted.Bottom - adjusted.Top
-          Marshal.WriteInt32(lparam, 8, maxWidth)
-          Marshal.WriteInt32(lparam, 12, maxHeight)
-          Marshal.WriteInt32(lparam, 16, adjusted.Left - monitor.Left)
-          Marshal.WriteInt32(lparam, 20, adjusted.Top - monitor.Top)
-          let maxTrackWidth = Marshal.ReadInt32(lparam, 32)
-          let maxTrackHeight = Marshal.ReadInt32(lparam, 36)
-          if maxTrackWidth < maxWidth { Marshal.WriteInt32(lparam, 32, maxWidth) }
-          if maxTrackHeight < maxHeight { Marshal.WriteInt32(lparam, 36, maxHeight) }
-          return nint(0)
-        }
-        return result
-      } else if message == 0x83u && lparam != nint(0) && SizingFrame(window) {
-        if IsZoomed(window) != 0 {
-          if TryGetMaximizedWorkRect(window, out var _, out var adjusted) {
-            Marshal.WriteInt32(lparam, 0, adjusted.Left)
-            Marshal.WriteInt32(lparam, 4, adjusted.Top)
-            Marshal.WriteInt32(lparam, 8, adjusted.Right)
-            Marshal.WriteInt32(lparam, 12, adjusted.Bottom)
-            if wparam != nuint(0) { PreRenderClientResizeIfNeeded(window, lparam) }
+        let st = StateOf(w)
+        if let host = st?.Host {
+          if msg == 0xA3u && wp == nuint(2) && host.TryHandleWindowsTitlebarDoubleClick(w, lp) {
             return nint(0)
           }
-        } else {
-          let originalTop = Marshal.ReadInt32(lparam, 4)
-          let result = DefSubclassProc(window, message, wparam, lparam)
-          Marshal.WriteInt32(lparam, 4, originalTop)
-          if wparam != nuint(0) { PreRenderClientResizeIfNeeded(window, lparam) }
-          return result
+          if msg == 0x2A2u || msg == 0x2A3u || (msg >= 0xA0u && msg <= 0xA3u && wp == nuint(9)) {
+            return host.DispatchMaximizeButton(w, msg, wp, lp)
+          }
+          if msg == 0x7u || msg == 0x8u || msg == 0x201u || msg == 0x204u
+            || msg == 0x207u || msg == 0x20Bu || msg == 0x246u { host.ObserveWindowsFocusMessage(w, msg) }
         }
-      } else if message == 0x83u && wparam != nuint(0) && lparam != nint(0) {
-        let result = DefSubclassProc(window, message, wparam, lparam)
-        PreRenderClientResizeIfNeeded(window, lparam)
-        return result
-      } else if message == 0x46u && lparam != nint(0) && !IsTransparentWindow(window) {
-        let flagsOffset = nint.Size * 2 + 16
-        let flags = uint32(Marshal.ReadInt32(lparam, flagsOffset))
-        let nextFlags = ApplyResizeNoCopyBitsFlags(flags)
-        if nextFlags != flags {
-          Marshal.WriteInt32(lparam, flagsOffset, int32(nextFlags))
+        let suppress = st?.EraseSub == true
+        if msg == 0x0014u {
+          if suppress {
+            FillBlack(w, nint(wp))
+            return nint(1)
+          }
+          return st?.Transparent == true ? WinApi.DefSub(w, msg, wp, lp) : nint(1)
         }
-      }
-      return DefSubclassProc(window, message, wparam, lparam)
+        if msg == 0x000Fu && suppress { ClearRedirection(w) }
+        if msg == 0x0005u {
+          if wp == nuint(1) || wp == nuint(4) {
+            SetPendingSize(w, 0, 0)
+            return WinApi.DefSub(w, msg, wp, lp)
+          }
+          let res = WinApi.DefSub(w, msg, wp, lp)
+          if suppress { ClearRedirection(w) }
+          SetPendingSize(w, 0, 0)
+          ServiceLiveResizeGuarded()
+          return res
+        }
+        if msg == 0x0232u { SetPendingSize(w, 0, 0) }
+        if st?.Fullscreen == true { return WinApi.DefSub(w, msg, wp, lp) }
+        let p = *int32(lp)
+        if msg == 0x7Cu && (wp & nuint(0xffffffffu)) == nuint(0xfffffff0u) {
+          p[1] = int32(ResolveWindowStyle(nint(p[1]), st?.Decorated ?? true))
+        } else if msg == 0x84u {
+          if SizingFrame(w) {
+            let hit = DefWindowProc(w, msg, wp, lp)
+            if hit >= nint(10) && hit <= nint(17) { return hit }
+            if hit == nint(1) && IsZoomed(w) == 0 && GetWindowRect(w, out var wr) != 0 {
+              let pt = UnpackPt(lp)
+              let d = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393) ? GetDpiForWindow(w) : 0u
+              let band = Math.Max(4, Metric(33, d))
+              let cw = Math.Max(band * 2, int32(Math.Round(16.0 * float64(d == 0u ? 96u : d) / 96.0)))
+              let top = ComputeNormalTopResizeHit(wr, Metric(32, d) + Metric(92, d), band, cw, pt.X, pt.Y)
+              if top != nint(0) { return top }
+            }
+          }
+          if let host = st?.Host { return host.DispatchMaximizeButton(w, msg, wp, lp) }
+        } else if msg == 0x24u && lp != nint(0) && SizingFrame(w) {
+          let res = WinApi.DefSub(w, msg, wp, lp)
+          if !TryMaxWorkRect(w, out var mon, out var adj) { return res }
+          let mw = adj.Right - adj.Left
+          let mh = adj.Bottom - adj.Top
+          p[2] = mw
+          p[3] = mh
+          p[4] = adj.Left - mon.Left
+          p[5] = adj.Top - mon.Top
+          if p[8] < mw { p[8] = mw }
+          if p[9] < mh { p[9] = mh }
+          return nint(0)
+        } else if msg == 0x83u && lp != nint(0) {
+          if SizingFrame(w) && IsZoomed(w) != 0 && TryMaxWorkRect(w, out var _, out var adj) {
+            p[0] = adj.Left
+            p[1] = adj.Top
+            p[2] = adj.Right
+            p[3] = adj.Bottom
+            if wp != nuint(0) { PreRenderResize(w, lp) }
+            return nint(0)
+          }
+          let origTop = p[1]
+          let res = WinApi.DefSub(w, msg, wp, lp)
+          if SizingFrame(w) { p[1] = origTop }
+          if wp != nuint(0) { PreRenderResize(w, lp) }
+          return res
+        } else if msg == 0x46u && lp != nint(0) && st?.Transparent != true {
+          let off = nint.Size * 2 + 16
+          let f = uint32(Marshal.ReadInt32(lp, off))
+          let nf = ApplyResizeNoCopyBitsFlags(f)
+          if nf != f { Marshal.WriteInt32(lp, off, int32(nf)) }
+        }
+      } catch (_ Exception) { }
+      return WinApi.DefSub(w, msg, wp, lp)
     }
 
-    private let stateGate Object = Object()
-    private let windowStates Dictionary[nint, WindowsBackdropWindowState] = Dictionary[nint, WindowsBackdropWindowState]()
-    private var captionCallback WindowsSubclassProc?
-    private var captionAddress nint
-    private var inSizeMoveTimer bool
-
-    internal func SuppressTransparentErase(window nint) {
-      if window == nint(0) { return }
-      var blur = BackdropWindowsBlurBehind{Flags: 1u, Enable: 0}
-      DwmEnableBlurBehindWindow(window, ref blur)
-      if !HasBackdropSheet(window) {
-        var material = 1
-        DwmSetWindowAttribute(window, 38u, ref material, 4u)
-      }
-      let _ = SyncFrameMargins(window)
-      SetClassLongPtr(window, -10, nint(0))
-      let classStyle = GetClassLongPtr(window, -26)
-      if (classStyle & nint(3)) != nint(0) {
-        SetClassLongPtr(window, -26, classStyle & ~nint(3))
-      }
-      EnsureCaptionSubclass(window)
-      lock (stateGate) {
-        var state = ReadStateLocked(window)
-        state.EraseSubclassInstalled = true
-        windowStates[window] = state
-      }
-      ClearRedirectionSurface(window)
+    internal func SuppressTransparentErase(w nint) {
+      if w == nint(0) { return }
+      var blur = WinBlurBehind(1u)
+      DwmEnableBlurBehindWindow(w, ref blur)
+      if StateOf(w)?.BackdropSheet != true { DwmAttr(w, 38u, 1) }
+      let _ = SyncFrameMargins(w)
+      SetClassLongPtr(w, -10, nint(0))
+      let cs = GetClassLongPtr(w, -26)
+      if (cs & nint(3)) != nint(0) { SetClassLongPtr(w, -26, cs & ~nint(3)) }
+      WinApi.Sub(w, nint(&CaptionMessage), nuint(1), nuint(0))
+      SetFlag(w, 3, true)
+      ClearRedirection(w)
     }
 
-    internal func RestoreTransparentErase(window nint) {
-      lock (stateGate) {
-        if !windowStates.TryGetValue(window, out var state) || !state.EraseSubclassInstalled { return }
-        state.EraseSubclassInstalled = false
-        windowStates[window] = state
-      }
-    }
-
-    private func ClearRedirectionSurface(window nint) {
-      var rect = default(WindowsRect)
-      if GetClientRect(window, ref rect) == 0 { return }
-      let dc = GetDC(window)
-      if dc == nint(0) { return }
-      try {
-        let brush = GetStockObject(4)
-        if brush != nint(0) { FillRect(dc, ref rect, brush) }
-      } finally { ReleaseDC(window, dc) }
-    }
-
-    @DllImport("user32.dll", EntryPoint: "GetClassLongPtrW") private func GetClassLongPtr(window nint, index int32) nint;
-    @DllImport("user32.dll", EntryPoint: "SetClassLongPtrW") private func SetClassLongPtr(window nint, index int32, value nint) nint;
-    @DllImport("gdi32.dll") private func GetStockObject(index int32) nint;
-    @DllImport("user32.dll") private func GetDC(window nint) nint;
-    @DllImport("user32.dll") private func ReleaseDC(window nint, dc nint) int32;
-    @DllImport("user32.dll") private func FillRect(dc nint, ref rect WindowsRect, brush nint) int32;
-    @DllImport("dwmapi.dll") private func DwmEnableBlurBehindWindow(window nint, ref blurBehind BackdropWindowsBlurBehind) int32;
-    @DllImport("dwmapi.dll") private func DwmSetWindowAttribute(window nint, attribute uint32, ref value int32, size uint32) int32;
-    @DllImport("dwmapi.dll") private func DwmExtendFrameIntoClientArea(window nint, ref margins BackdropWindowsMargins) int32;
-    @DllImport("dwmapi.dll") private func DwmFlush() int32;
-    @DllImport("comctl32.dll") private func SetWindowSubclass(window nint, callback nint, id nuint, data nuint) int32;
-    @DllImport("comctl32.dll") private func RemoveWindowSubclass(window nint, callback nint, id nuint) int32;
-    @DllImport("comctl32.dll") internal func DefSubclassProc(window nint, message uint32, wparam nuint, lparam nint) nint;
-    @DllImport("user32.dll", EntryPoint: "GetWindowLongPtrW") private func GetWindowLongPtr(window nint, index int32) nint;
-    @DllImport("user32.dll", EntryPoint: "SetWindowLongPtrW") private func SetWindowLongPtr(window nint, index int32, value nint) nint;
-    @DllImport("user32.dll") private func SetWindowPos(window nint, after nint, x int32, y int32, width int32, height int32, flags uint32) int32;
-    @DllImport("user32.dll", EntryPoint: "DefWindowProcW") private func DefWindowProc(window nint, message uint32, wparam nuint, lparam nint) nint;
-    @DllImport("user32.dll") private func IsZoomed(window nint) int32;
-    @DllImport("user32.dll") private func IsIconic(window nint) int32;
-    @DllImport("user32.dll") private func GetWindowRect(window nint, ref rect WindowsRect) int32;
-    @DllImport("user32.dll") private func GetClientRect(window nint, ref rect WindowsRect) int32;
-    @DllImport("user32.dll") private func ClientToScreen(window nint, ref point WindowsPoint) int32;
-    @DllImport("user32.dll") private func GetDpiForWindow(window nint) uint32;
-    @DllImport("user32.dll") private func GetSystemMetricsForDpi(index int32, dpi uint32) int32;
-    @DllImport("user32.dll") private func GetSystemMetrics(index int32) int32;
-    @DllImport("user32.dll") private func MonitorFromWindow(window nint, flags uint32) nint;
-    @DllImport("user32.dll", EntryPoint: "GetMonitorInfoW") private func GetMonitorInfo(monitor nint, ref info WindowsMonitorInfo) int32;
-    @DllImport("shell32.dll") private func SHAppBarMessage(message uint32, ref data WindowsAppBarData) nuint;
+    @DllImport("user32.dll") internal func GetDC(w nint) nint;
+    @DllImport("user32.dll") internal func ReleaseDC(w nint, dc nint) int32;
+    @DllImport("user32.dll") private func FillRect(dc nint, ref r WindowsRect, b nint) int32;
+    @DllImport("gdi32.dll") private func GetStockObject(i int32) nint;
+    @DllImport("user32.dll") internal func GetClientRect(w nint, out r WindowsRect) int32;
+    @DllImport("user32.dll") internal func GetWindowRect(w nint, out r WindowsRect) int32;
+    @DllImport("user32.dll") private func IsZoomed(w nint) int32;
+    @DllImport("user32.dll") private func IsIconic(w nint) int32;
+    @DllImport("user32.dll")
+    private func SetWindowPos(w nint, a nint, x int32, y int32, cx int32, cy int32, f uint32) int32;
+    @DllImport("user32.dll", EntryPoint: "DefWindowProcW")
+    internal func DefWindowProc(w nint, m uint32, wp nuint, lp nint) nint;
+    @DllImport("user32.dll", EntryPoint: "GetClassLongPtrW")
+    private func GetClassLongPtr(w nint, i int32) nint;
+    @DllImport("user32.dll", EntryPoint: "SetClassLongPtrW")
+    private func SetClassLongPtr(w nint, i int32, v nint) nint;
     @DllImport("user32.dll", EntryPoint: "SystemParametersInfoW")
-    private func SystemParametersInfo(action uint32, parameter uint32, ref value BackdropWindowsContrast, flags uint32) int32;
+    private func SystemParametersInfo(a uint32, p uint32, ref v WinContrast, f uint32) int32;
+    @DllImport("dwmapi.dll")
+    private func DwmSetWindowAttribute(w nint, a uint32, ref v int32, sz uint32) int32;
+    @DllImport("dwmapi.dll") private func DwmFlush() int32;
+    @DllImport("dwmapi.dll") private func DwmEnableBlurBehindWindow(w nint, ref b WinBlurBehind) int32;
+    @DllImport("dwmapi.dll") private func DwmExtendFrameIntoClientArea(w nint, ref m WinMargins) int32;
+    @DllImport("user32.dll") private func GetDpiForWindow(w nint) uint32;
+    @DllImport("user32.dll") private func GetSystemMetricsForDpi(i int32, dpi uint32) int32;
+    @DllImport("user32.dll") private func GetSystemMetrics(i int32) int32;
+    @DllImport("user32.dll", EntryPoint: "GetMonitorInfoW")
+    private func GetMonitorInfo(m nint, ref i WindowsMonitorInfo) int32;
+    @DllImport("shell32.dll") private func SHAppBarMessage(m uint32, ref d WinAppBar) nuint;
   }
 }

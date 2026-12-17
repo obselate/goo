@@ -13,41 +13,40 @@ internal enum VulkanDiagnosticTimestampStage {
 }
 
 internal struct VulkanDiagnosticTimestampContext {
-  var run uint64
-  var workload uint64
-  var process uint64
   var window uint64
   var frame uint64
-  var sample uint64
   var queue uint64
   var submission uint64
-  var fence uint64
   var completionSerial uint64
 }
 
-internal struct VulkanDiagnosticTimestampStageState {
-  var reset bool
+private struct TimestampStageState {
+  internal const FlagReset uint8 = 1u
+  internal const FlagSubmitted uint8 = 2u
+  internal const FlagResolved uint8 = 4u
+  internal const FlagUnavailable uint8 = 8u
+
+  var flags uint8
   var scopeCount int32
-  var droppedScopeCount int32
+  var dropped int32
   var beginMask uint64
   var endMask uint64
-  var submitted bool
-  var resolved bool
-  var unavailable bool
   var result VkResult
   var context VulkanDiagnosticTimestampContext
   var elapsedTicks uint64
-  var elapsedNanoseconds uint64
+  var elapsedNs uint64
+
+  internal prop Reset bool { get -> (flags & FlagReset) != 0u }
+  internal prop Pending bool { get -> (flags & (FlagSubmitted | FlagResolved | FlagUnavailable)) == FlagSubmitted }
+  internal prop Unavailable bool { get -> (flags & FlagUnavailable) != 0u }
 }
 
 internal unsafe sealed class VulkanDiagnosticTimestampState {
-  private const TimestampFrameSlotCount int32 = 2
-  private const TimestampStageCount int32 = 7
-  private const TimestampScopesPerStage int32 = 64
-  private const TimestampQueriesPerScope int32 = 2
-  private const TimestampQueriesPerStage int32 = TimestampScopesPerStage * TimestampQueriesPerScope
-  private const TimestampQueriesPerSlot int32 = TimestampStageCount * TimestampQueriesPerStage
-  private const TimestampQueryCount int32 = TimestampFrameSlotCount * TimestampQueriesPerSlot
+  private const SlotCount int32 = 2
+  private const StageCount int32 = 7
+  private const ScopesPerStage int32 = 64
+  private const QueriesPerStage int32 = 128
+  private const QueriesPerSlot int32 = 896
 
   shared {
     private let StageEventIds []uint64 = []uint64{
@@ -62,485 +61,420 @@ internal unsafe sealed class VulkanDiagnosticTimestampState {
     }
   }
 
-  private let timestampStages []VulkanDiagnosticTimestampStageState =
-    [TimestampFrameSlotCount * TimestampStageCount]VulkanDiagnosticTimestampStageState
-  private var timestampDevice VkDevice = VkDevice.Null
-  private var timestampDispatch VkDeviceDispatch = VkDeviceDispatch{}
-  private var timestampPool VkQueryPool = VkQueryPool.Null
-  private var timestampPoolCreated bool
-  private var timestampSupported bool
-  private var timestampValidBits uint32
-  private var timestampMask uint64
-  private var timestampPeriod float32
-  private var timestampLease VulkanSharedLease? = nil
+  private let stages []TimestampStageState = [SlotCount * StageCount]TimestampStageState
+  private var device VkDevice = VkDevice.Null
+  private var dispatch VkDeviceDispatch
+  private var pool VkQueryPool = VkQueryPool.Null
+  private var poolCreated bool
+  private var supported bool
+  private var validBits uint32
+  private var mask uint64
+  private var period float32
+  private var lease VulkanSharedLease? = nil
   private var traceRecorders ([]FrameRecorder?)?
   private var traceContexts ([]FrameTraceContext)?
   private let frameProfileEnabled bool = FrameProfiler.ConsoleEnabled
   private let diagnostics VulkanDiagnostics?
-  private let objectAccounting VulkanObjectAccounting?
+  private let accounting VulkanObjectAccounting?
 
   internal init(nativeDiagnostics VulkanDiagnostics?, nativeObjectAccounting VulkanObjectAccounting?) {
     diagnostics = nativeDiagnostics
-    objectAccounting = nativeObjectAccounting
+    accounting = nativeObjectAccounting
   }
 
-  internal prop TimestampQueriesSupported bool { get -> timestampSupported }
-  internal prop TimestampValidBits uint32 { get -> timestampValidBits }
-  internal prop TimestampPeriod float32 { get -> timestampPeriod }
-  internal prop HasLivePool bool { get -> timestampPoolCreated }
+  internal prop TimestampQueriesSupported bool { get -> supported }
+  internal prop TimestampValidBits uint32 { get -> validBits }
+  internal prop TimestampPeriod float32 { get -> period }
+  internal prop HasLivePool bool { get -> poolCreated }
 
   internal prop HasTraceRecorder bool {
     get {
-      if let recorders = traceRecorders {
-        for i in 0 ... TimestampFrameSlotCount {
-          if let recorder = recorders[i] && recorder.AcceptsGpu { return true }
-        }
+      if let recs = traceRecorders {
+        for r in recs { if let rec = r && rec.AcceptsGpu { return true } }
       }
       return false
     }
   }
 
+  private func ValidSlot(slot int32) bool -> slot >= 0 && slot < SlotCount
+  private func ValidStage(slot int32, sIdx int32) bool -> ValidSlot(slot) && sIdx >= 0 && sIdx < StageCount
+  private func FirstQuery(slot int32, sIdx int32, sc int32) uint32 ->
+    uint32(slot * QueriesPerSlot + sIdx * QueriesPerStage + sc * 2)
+
   internal func TraceSlot(slot int32, recorder FrameRecorder?, context FrameTraceContext) {
-    if !ValidTimestampSlot(slot) { return }
+    if !ValidSlot(slot) { return }
     if recorder != nil && traceRecorders == nil {
-      traceRecorders = [TimestampFrameSlotCount]FrameRecorder?
-      traceContexts = [TimestampFrameSlotCount]FrameTraceContext
+      traceRecorders = [SlotCount]FrameRecorder?
+      traceContexts = [SlotCount]FrameTraceContext
     }
-    if let recorders = traceRecorders, let contexts = traceContexts {
-      recorders[slot] = recorder
-      contexts[slot] = context
+    if let recs = traceRecorders {
+      recs[slot] = recorder
+      if let ctxs = traceContexts { ctxs[slot] = context }
     }
   }
 
-  internal func CreateTimestampQueryPool(nativeDevice VkDevice, nativeDispatch VkDeviceDispatch,
-    validBits uint32, period float32, sharedLease VulkanSharedLease) VkResult {
-      if timestampPoolCreated {
-        return nativeDevice == timestampDevice ? VkConstants.VK_SUCCESS : VkConstants.VK_ERROR_INITIALIZATION_FAILED
-      }
-      if sharedLease == nil || sharedLease.Runtime.Device != nativeDevice { return VkConstants.VK_ERROR_INITIALIZATION_FAILED }
-      timestampDevice = nativeDevice
-      timestampDispatch = nativeDispatch
-      timestampLease = sharedLease
-      timestampValidBits = validBits
-      timestampPeriod = period
-      timestampMask = VulkanTimestamp.BuildMask(validBits)
-      timestampSupported = nativeDevice != VkDevice.Null && validBits != 0u && validBits <= 64u && period > 0.0F
-      ResetTimestampRangeState()
-      if !timestampSupported || timestampDispatch.vkCreateQueryPool == nil
-        || timestampDispatch.vkDestroyQueryPool == nil || timestampDispatch.vkGetQueryPoolResults == nil
-        || timestampDispatch.vkCmdResetQueryPool == nil || timestampDispatch.vkCmdWriteTimestamp2 == nil {
-          timestampSupported = false
-          MarkAllTimestampRangesUnavailable()
-          return VkConstants.VK_NOT_READY
-        }
-      var createInfo = VkQueryPoolCreateInfo{
-        sType: VkConstants.VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
-        queryType: VkConstants.VK_QUERY_TYPE_TIMESTAMP, queryCount: uint32(TimestampQueryCount),
-      }
-      var createdPool VkQueryPool
-      let result = timestampDispatch.vkCreateQueryPool(timestampDevice, &createInfo, nil, &createdPool)
-      timestampPool = createdPool
-      if result != VkConstants.VK_SUCCESS || timestampPool == VkQueryPool.Null {
-        timestampPool = VkQueryPool.Null
-        timestampPoolCreated = false
-        timestampSupported = false
-        let failedResult = result == VkConstants.VK_SUCCESS ? VkConstants.VK_ERROR_INITIALIZATION_FAILED : result
-        MarkAllTimestampRangesUnavailable()
-        diagnostics?.RecordResult(VulkanDiagnosticEventIds.GpuTimestamp, int32(failedResult))
-        return failedResult
-      }
-      try { objectAccounting?.Allocate() } catch (_ Exception) {
-        timestampDispatch.vkDestroyQueryPool(timestampDevice, timestampPool, nil)
-        timestampPool = VkQueryPool.Null
-        timestampPoolCreated = false
-        rethrow
-      }
-      timestampPoolCreated = true
-      diagnostics?.RecordResult(VulkanDiagnosticEventIds.GpuTimestamp, int32(result))
-      return result
+  internal func CreateTimestampQueryPool(
+    nativeDevice VkDevice, nativeDispatch VkDeviceDispatch,
+    bits uint32, timestampPeriod float32, sharedLease VulkanSharedLease) VkResult {
+    if poolCreated {
+      return nativeDevice == device ? VkConstants.VK_SUCCESS : VkConstants.VK_ERROR_INITIALIZATION_FAILED
     }
-
-  internal func DestroyTimestampQueryPool() {
-    if !timestampPoolCreated {
-      timestampLease = nil
-      return
+    if sharedLease == nil || sharedLease.Runtime.Device != nativeDevice {
+      return VkConstants.VK_ERROR_INITIALIZATION_FAILED
     }
-    if !TimestampPoolComplete() || timestampPool == VkQueryPool.Null || timestampDispatch.vkDestroyQueryPool == nil { return }
-    timestampDispatch.vkDestroyQueryPool(timestampDevice, timestampPool, nil)
-    objectAccounting?.Release()
-    ResetPoolState(clearMeta: false)
+    device = nativeDevice
+    dispatch = nativeDispatch
+    lease = sharedLease
+    validBits = bits
+    period = timestampPeriod
+    mask = VulkanTimestamp.BuildMask(bits)
+    supported = nativeDevice != VkDevice.Null && bits != 0u && bits <= 64u && timestampPeriod > 0.0F
+      && dispatch.vkCreateQueryPool != nil && dispatch.vkDestroyQueryPool != nil
+      && dispatch.vkGetQueryPoolResults != nil && dispatch.vkCmdResetQueryPool != nil
+      && dispatch.vkCmdWriteTimestamp2 != nil
+    for s in 0 ... SlotCount { ClearSlot(s) }
+    if !supported {
+      for s in 0 ... SlotCount { MarkSlotUnavailable(s) }
+      return VkConstants.VK_NOT_READY
+    }
+    var info = VkQueryPoolCreateInfo{
+      sType: VkConstants.VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+      queryType: VkConstants.VK_QUERY_TYPE_TIMESTAMP, queryCount: uint32(SlotCount * QueriesPerSlot),
+    }
+    var created VkQueryPool
+    let r = dispatch.vkCreateQueryPool(device, &info, nil, &created)
+    pool = created
+    if r != VkConstants.VK_SUCCESS || pool == VkQueryPool.Null {
+      pool = VkQueryPool.Null
+      poolCreated = false
+      supported = false
+      let failed = r == VkConstants.VK_SUCCESS ? VkConstants.VK_ERROR_INITIALIZATION_FAILED : r
+      for s in 0 ... SlotCount { MarkSlotUnavailable(s) }
+      diagnostics?.RecordResult(VulkanDiagnosticEventIds.GpuTimestamp, int32(failed))
+      return failed
+    }
+    try { accounting?.Allocate() } catch (_ Exception) {
+      dispatch.vkDestroyQueryPool(device, pool, nil)
+      pool = VkQueryPool.Null
+      rethrow
+    }
+    poolCreated = true
+    diagnostics?.RecordResult(VulkanDiagnosticEventIds.GpuTimestamp, int32(r))
+    return r
   }
 
-  internal func ForceDestroyTimestampQueryPool() bool {
-    if !timestampPoolCreated {
-      timestampLease = nil
+  private func DestroyPoolCore(force bool) bool {
+    if !poolCreated {
+      lease = nil
       return true
     }
-    if timestampPool == VkQueryPool.Null {
-      ResetPoolState(clearMeta: true)
-      return true
+    if !force && (!PoolComplete() || pool == VkQueryPool.Null || dispatch.vkDestroyQueryPool == nil) {
+      return false
     }
-    if timestampDevice == VkDevice.Null || timestampDispatch.vkDestroyQueryPool == nil { return false }
-    timestampDispatch.vkDestroyQueryPool(timestampDevice, timestampPool, nil)
-    objectAccounting?.Release()
-    ResetPoolState(clearMeta: true)
+    if pool != VkQueryPool.Null {
+      if device == VkDevice.Null || dispatch.vkDestroyQueryPool == nil { return false }
+      dispatch.vkDestroyQueryPool(device, pool, nil)
+      accounting?.Release()
+    }
+    ResetPoolState(force)
     return true
   }
 
-  internal func AbandonTimestampQueryPool() -> ResetPoolState(clearMeta: true)
+  internal func DestroyTimestampQueryPool() { let _ = DestroyPoolCore(false) }
+  internal func ForceDestroyTimestampQueryPool() bool -> DestroyPoolCore(true)
+  internal func AbandonTimestampQueryPool() -> ResetPoolState(true)
 
   private func ResetPoolState(clearMeta bool) {
-    timestampPool = VkQueryPool.Null
-    timestampPoolCreated = false
-    timestampSupported = false
+    pool = VkQueryPool.Null
+    poolCreated = false
+    supported = false
     if clearMeta {
-      timestampValidBits = 0u
-      timestampMask = 0uL
-      timestampPeriod = 0.0F
+      validBits = 0u
+      mask = 0uL
+      period = 0.0F
     }
-    timestampDevice = VkDevice.Null
-    timestampDispatch = VkDeviceDispatch{}
-    timestampLease = nil
-    for slot in 0 ... TimestampFrameSlotCount { ClearTimestampSlot(slot) }
+    device = VkDevice.Null
+    dispatch = VkDeviceDispatch{}
+    lease = nil
+    for s in 0 ... SlotCount { ClearSlot(s) }
   }
 
-  private func TimestampPoolComplete() bool {
-    guard let lease = timestampLease else { return false }
-    var required uint64 = 0uL
-    for i in 0 ... timestampStages.Length {
-      let state = timestampStages[i]
-      if state.submitted && !state.resolved && !state.unavailable {
-        if state.context.completionSerial == 0uL { return false }
-        if state.context.completionSerial > required { required = state.context.completionSerial }
+  private func PoolComplete() bool {
+    guard let cur = lease else { return false }
+    var req = 0uL
+    for s in stages {
+      if s.Pending {
+        if s.context.completionSerial == 0uL { return false }
+        req = Math.Max(req, s.context.completionSerial)
       }
     }
-    return required == 0uL || lease.Runtime.PollGraphicsSubmission(required) == VkConstants.VK_SUCCESS
+    return req == 0uL || cur.Runtime.PollGraphicsSubmission(req) == VkConstants.VK_SUCCESS
   }
 
-  internal func ResetTimestampQueries(commandBuffer VkCommandBuffer, slot int32,
-    context VulkanDiagnosticTimestampContext) bool {
-      if !ValidTimestampSlot(slot) || commandBuffer == VkCommandBuffer.Null {
-        MarkTimestampSlotUnavailable(slot)
-        return false
-      }
-      if !timestampPoolCreated || !timestampSupported || timestampDispatch.vkCmdResetQueryPool == nil {
-        MarkTimestampSlotUnavailable(slot)
-        RecordTimestampControl(context, VkConstants.VK_NOT_READY, 0uL, 0uL)
-        return false
-      }
-      if TimestampSlotPending(slot) { return false }
-      ClearTimestampSlot(slot, reset: true)
-      let firstQuery = FirstTimestampQuery(slot, 0, 0)
-      timestampDispatch.vkCmdResetQueryPool(commandBuffer, timestampPool, firstQuery, uint32(TimestampQueriesPerSlot))
-      RecordTimestampControl(context, VkConstants.VK_SUCCESS, uint64(firstQuery), uint64(TimestampQueriesPerSlot))
-      return true
+  internal func ResetTimestampQueries(
+    cmd VkCommandBuffer, slot int32, ctx VulkanDiagnosticTimestampContext) bool {
+    if !ValidSlot(slot) || cmd == VkCommandBuffer.Null {
+      MarkSlotUnavailable(slot)
+      return false
     }
-
-  internal func BeginTimestampStage(commandBuffer VkCommandBuffer, slot int32,
-    stage VulkanDiagnosticTimestampStage, context VulkanDiagnosticTimestampContext) bool ->
-      BeginTimestampScope(commandBuffer, slot, stage, context) >= 0
-
-  internal func EndTimestampStage(commandBuffer VkCommandBuffer, slot int32,
-    stage VulkanDiagnosticTimestampStage, context VulkanDiagnosticTimestampContext) bool {
-      if !ValidTimestampSlot(slot) || !ValidTimestampStage(stage) { return false }
-      let count = timestampStages[slot * TimestampStageCount + int32(stage)].scopeCount
-      if count <= 0 { return false }
-      return EndTimestampScope(commandBuffer, TimestampScopeHandle(slot, stage, count - 1), context)
+    if !poolCreated || !supported || dispatch.vkCmdResetQueryPool == nil {
+      MarkSlotUnavailable(slot)
+      RecordControl(ctx, VkConstants.VK_NOT_READY, 0uL, 0uL)
+      return false
     }
+    for s in 0 ... StageCount { if stages[slot * StageCount + s].Pending { return false } }
+    ClearSlot(slot, reset: true)
+    let first = FirstQuery(slot, 0, 0)
+    dispatch.vkCmdResetQueryPool(cmd, pool, first, uint32(QueriesPerSlot))
+    RecordControl(ctx, VkConstants.VK_SUCCESS, uint64(first), uint64(QueriesPerSlot))
+    return true
+  }
 
-  internal func BeginTimestampScope(commandBuffer VkCommandBuffer, slot int32,
-    stage VulkanDiagnosticTimestampStage, context VulkanDiagnosticTimestampContext) int32 ->
-      BeginTimestampScope(commandBuffer, slot, stage, VkConstants.VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, context)
+  internal func BeginTimestampStage(
+    cmd VkCommandBuffer, slot int32, stage VulkanDiagnosticTimestampStage,
+    ctx VulkanDiagnosticTimestampContext) bool ->
+    BeginTimestampScope(cmd, slot, stage, VkConstants.VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, ctx) >= 0
 
-  internal func BeginTimestampScope(commandBuffer VkCommandBuffer, slot int32,
-    stage VulkanDiagnosticTimestampStage, pipelineStage VkPipelineStageFlags2,
-    context VulkanDiagnosticTimestampContext) int32 {
-      if !ValidTimestampSlot(slot) || !ValidTimestampStage(stage) || commandBuffer == VkCommandBuffer.Null
-        || !timestampPoolCreated || !timestampSupported || timestampDispatch.vkCmdWriteTimestamp2 == nil {
-          MarkTimestampStageUnavailable(slot, stage)
-          return -1
-        }
-      let stageIndex = slot * TimestampStageCount + int32(stage)
-      var stageState = timestampStages[stageIndex]
-      if !stageState.reset || stageState.unavailable {
-        MarkTimestampStageUnavailable(slot, stage)
-        return -1
-      }
-      if stageState.scopeCount >= TimestampScopesPerStage {
-        stageState.droppedScopeCount++
-        timestampStages[stageIndex] = stageState
-        RecordTimestampControl(context, VkConstants.VK_NOT_READY, uint64(int32(stage)), uint64(stageState.droppedScopeCount))
-        return -1
-      }
-      let scopeIndex = stageState.scopeCount
-      timestampDispatch.vkCmdWriteTimestamp2(commandBuffer, pipelineStage, timestampPool, FirstTimestampQuery(slot, int32(stage), scopeIndex))
-      stageState.beginMask |= 1uL << scopeIndex
-      stageState.scopeCount = scopeIndex + 1
-      stageState.context = context
-      stageState.result = VkConstants.VK_SUCCESS
-      timestampStages[stageIndex] = stageState
-      return TimestampScopeHandle(slot, stage, scopeIndex)
+  internal func EndTimestampStage(
+    cmd VkCommandBuffer, slot int32, stage VulkanDiagnosticTimestampStage,
+    ctx VulkanDiagnosticTimestampContext) bool {
+    let sIdx = int32(stage)
+    if !ValidStage(slot, sIdx) { return false }
+    let idx = slot * StageCount + sIdx
+    let count = stages[idx].scopeCount
+    return count > 0 && EndTimestampScope(
+      cmd, 1 + idx * ScopesPerStage + (count - 1), VkConstants.VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, ctx)
+  }
+
+  internal func BeginTimestampScope(
+    cmd VkCommandBuffer, slot int32, stage VulkanDiagnosticTimestampStage,
+    pipelineStage VkPipelineStageFlags2, ctx VulkanDiagnosticTimestampContext) int32 {
+    let sIdx = int32(stage)
+    if !ValidStage(slot, sIdx) || cmd == VkCommandBuffer.Null
+      || !poolCreated || !supported || dispatch.vkCmdWriteTimestamp2 == nil {
+      MarkStageUnavailable(slot, sIdx)
+      return -1
     }
-
-  internal func EndTimestampScope(commandBuffer VkCommandBuffer,
-    handle int32, context VulkanDiagnosticTimestampContext) bool ->
-      EndTimestampScope(commandBuffer, handle, VkConstants.VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, context)
-
-  internal func EndTimestampScope(commandBuffer VkCommandBuffer,
-    handle int32, pipelineStage VkPipelineStageFlags2,
-    context VulkanDiagnosticTimestampContext) bool {
-      if !ValidTimestampHandle(handle) || commandBuffer == VkCommandBuffer.Null
-        || !timestampPoolCreated || !timestampSupported || timestampDispatch.vkCmdWriteTimestamp2 == nil { return false }
-      let encoded = handle - 1
-      let scopeIndex = encoded % TimestampScopesPerStage
-      let stageOrdinal = encoded / TimestampScopesPerStage
-      let slot = stageOrdinal / TimestampStageCount
-      let stageIdx = stageOrdinal % TimestampStageCount
-      let stageIndex = slot * TimestampStageCount + stageIdx
-      var stageState = timestampStages[stageIndex]
-      let bit = 1uL << scopeIndex
-      if !stageState.reset || (stageState.beginMask & bit) == 0uL || (stageState.endMask & bit) != 0uL {
-        MarkTimestampStageUnavailable(slot, VulkanDiagnosticTimestampStage(stageIdx))
-        return false
-      }
-      timestampDispatch.vkCmdWriteTimestamp2(commandBuffer, pipelineStage, timestampPool, FirstTimestampQuery(slot, stageIdx, scopeIndex) + 1u)
-      stageState.endMask |= bit
-      stageState.context = context
-      stageState.result = VkConstants.VK_SUCCESS
-      timestampStages[stageIndex] = stageState
-      return true
+    let idx = slot * StageCount + sIdx
+    var st = stages[idx]
+    if !st.Reset || st.Unavailable {
+      MarkStageUnavailable(slot, sIdx)
+      return -1
     }
-
-  internal func EndTimestampScope(commandBuffer VkCommandBuffer,
-    stage VulkanDiagnosticTimestampStage, handle int32,
-    pipelineStage VkPipelineStageFlags2, context VulkanDiagnosticTimestampContext) bool {
-      if !ValidTimestampHandle(handle) || TimestampHandleStage(handle) != stage { return false }
-      return EndTimestampScope(commandBuffer, handle, pipelineStage, context)
+    if st.scopeCount >= ScopesPerStage {
+      st.dropped++
+      stages[idx] = st
+      RecordControl(ctx, VkConstants.VK_NOT_READY, uint64(sIdx), uint64(st.dropped))
+      return -1
     }
+    let sc = st.scopeCount
+    dispatch.vkCmdWriteTimestamp2(cmd, pipelineStage, pool, FirstQuery(slot, sIdx, sc))
+    st.beginMask |= 1uL << sc
+    st.scopeCount = sc + 1
+    st.context = ctx
+    st.result = VkConstants.VK_SUCCESS
+    stages[idx] = st
+    return 1 + idx * ScopesPerStage + sc
+  }
 
-  internal func SubmitTimestampSlot(slot int32, context VulkanDiagnosticTimestampContext) {
-    if !ValidTimestampSlot(slot) { return }
-    let traceRecorder = if let recorders = traceRecorders { recorders[slot] } else { nil }
-    var traceContext = if let contexts = traceContexts { contexts[slot] } else { FrameTraceContext{} }
-    traceContext.FrameId = context.frame
-    traceContext.SubmissionId = context.completionSerial
-    for stageIdx in 0 ... TimestampStageCount {
-      let stageRangeIndex = slot * TimestampStageCount + stageIdx
-      var stageState = timestampStages[stageRangeIndex]
-      if !stageState.reset || stageState.scopeCount == 0 { continue }
-      let expectedMask = stageState.scopeCount >= 64 ? uint64.MaxValue : (1uL << stageState.scopeCount) - 1uL
-      if !timestampPoolCreated || !timestampSupported || stageState.unavailable
-        || (stageState.beginMask & expectedMask) != expectedMask
-        || (stageState.endMask & expectedMask) != expectedMask {
-          stageState.unavailable = true
-          stageState.resolved = true
-          stageState.result = VkConstants.VK_NOT_READY
-          stageState.context = context
-          timestampStages[stageRangeIndex] = stageState
-          RecordTimestampStage(stageState, VulkanDiagnosticTimestampStage(stageIdx), slot)
-          continue
-        }
-      stageState.submitted = true
-      stageState.context = context
-      stageState.result = VkConstants.VK_SUCCESS
-      timestampStages[stageRangeIndex] = stageState
-      if let recorder = traceRecorder && recorder.AcceptsGpu {
-        recorder.AddGpuStage(traceContext, StageEventIds[stageIdx])
+  internal func EndTimestampScope(
+    cmd VkCommandBuffer, handle int32, pipelineStage VkPipelineStageFlags2,
+    ctx VulkanDiagnosticTimestampContext) bool {
+    if handle <= 0 || handle > SlotCount * StageCount * ScopesPerStage
+      || cmd == VkCommandBuffer.Null || !poolCreated || !supported || dispatch.vkCmdWriteTimestamp2 == nil {
+      return false
+    }
+    let enc = handle - 1
+    let sc = enc % ScopesPerStage
+    let idx = enc / ScopesPerStage
+    var st = stages[idx]
+    let bit = 1uL << sc
+    if !st.Reset || (st.beginMask & bit) == 0uL || (st.endMask & bit) != 0uL {
+      MarkStageUnavailable(idx / StageCount, idx % StageCount)
+      return false
+    }
+    dispatch.vkCmdWriteTimestamp2(
+      cmd, pipelineStage, pool, FirstQuery(idx / StageCount, idx % StageCount, sc) + 1u)
+    st.endMask |= bit
+    st.context = ctx
+    st.result = VkConstants.VK_SUCCESS
+    stages[idx] = st
+    return true
+  }
+
+  internal func SubmitTimestampSlot(slot int32, ctx VulkanDiagnosticTimestampContext) {
+    if !ValidSlot(slot) { return }
+    let rec = traceRecorders?[slot]
+    var tCtx = if let ctxs = traceContexts { ctxs[slot] } else { FrameTraceContext{} }
+    tCtx.FrameId = ctx.frame
+    tCtx.SubmissionId = ctx.completionSerial
+    for sIdx in 0 ... StageCount {
+      let idx = slot * StageCount + sIdx
+      var st = stages[idx]
+      if !st.Reset || st.scopeCount == 0 { continue }
+      let expected = st.scopeCount >= 64 ? uint64.MaxValue : (1uL << st.scopeCount) - 1uL
+      st.context = ctx
+      if !poolCreated || !supported || st.Unavailable
+        || (st.beginMask & expected) != expected || (st.endMask & expected) != expected {
+        FailStage(idx, st, VkConstants.VK_NOT_READY)
+        RecordStage(stages[idx], sIdx, slot)
+        continue
       }
+      st.flags |= TimestampStageState.FlagSubmitted
+      st.result = VkConstants.VK_SUCCESS
+      stages[idx] = st
+      if let r = rec && r.AcceptsGpu { r.AddGpuStage(tCtx, StageEventIds[sIdx]) }
     }
   }
 
-  internal func ResolveTimestampSlot(slot int32, context VulkanDiagnosticTimestampContext) VkResult {
-    if !ValidTimestampSlot(slot) { return VkConstants.VK_NOT_READY }
-    if !timestampPoolCreated || !timestampSupported || timestampDispatch.vkGetQueryPoolResults == nil {
+  internal func ResolveTimestampSlot(slot int32, ctx VulkanDiagnosticTimestampContext) VkResult {
+    if !ValidSlot(slot) || !poolCreated || !supported || dispatch.vkGetQueryPoolResults == nil {
       return VkConstants.VK_NOT_READY
     }
-    guard let lease = timestampLease else { return VkConstants.VK_NOT_READY }
-    var hasPendingStage = false
-    var completionSerial uint64 = 0uL
-    for stageIdx in 0 ... TimestampStageCount {
-      let state = timestampStages[slot * TimestampStageCount + stageIdx]
-      if state.submitted && !state.resolved && !state.unavailable {
-        hasPendingStage = true
-        if state.context.completionSerial > completionSerial { completionSerial = state.context.completionSerial }
+    guard let cur = lease else { return VkConstants.VK_NOT_READY }
+    var hasPending = false
+    var serial = 0uL
+    for sIdx in 0 ... StageCount {
+      let st = stages[slot * StageCount + sIdx]
+      if st.Pending {
+        hasPending = true
+        serial = Math.Max(serial, st.context.completionSerial)
       }
     }
-    if !hasPendingStage { return VkConstants.VK_SUCCESS }
-    if completionSerial == 0uL { return VkConstants.VK_NOT_READY }
-    let completionResult = lease.Runtime.PollGraphicsSubmission(completionSerial)
-    if completionResult != VkConstants.VK_SUCCESS {
-      if completionResult != VkConstants.VK_NOT_READY {
-        diagnostics?.RecordResult(VulkanDiagnosticEventIds.GpuTimestamp, int32(completionResult),
-          context.frame, context.queue, context.submission, context.fence)
+    if !hasPending { return VkConstants.VK_SUCCESS }
+    if serial == 0uL { return VkConstants.VK_NOT_READY }
+    let comp = cur.Runtime.PollGraphicsSubmission(serial)
+    if comp != VkConstants.VK_SUCCESS {
+      if comp != VkConstants.VK_NOT_READY {
+        diagnostics?.RecordResult(
+          VulkanDiagnosticEventIds.GpuTimestamp, int32(comp), ctx.frame, ctx.queue, ctx.submission, 0uL)
       }
-      return completionResult
+      return comp
     }
-    let values * uint64 = stackalloc[TimestampQueriesPerStage]uint64
-    var overallResult VkResult = VkConstants.VK_SUCCESS
-    for stageIdx in 0 ... TimestampStageCount {
-      let stageRangeIndex = slot * TimestampStageCount + stageIdx
-      var stageState = timestampStages[stageRangeIndex]
-      if !stageState.submitted || stageState.resolved || stageState.unavailable { continue }
-      let queryCount = stageState.scopeCount * TimestampQueriesPerScope
-      let result = timestampDispatch.vkGetQueryPoolResults(
-        timestampDevice, timestampPool, FirstTimestampQuery(slot, stageIdx, 0),
-        uint32(queryCount), nuint(queryCount * 8), *void(values), VkDeviceSize(8),
-        VkQueryResultFlags(uint32(VkConstants.VK_QUERY_RESULT_64_BIT)))
-      if result == VkConstants.VK_NOT_READY {
-        overallResult = result
-      } else if result != VkConstants.VK_SUCCESS {
-        stageState.unavailable = true
-        stageState.resolved = true
-        stageState.result = result
-        timestampStages[stageRangeIndex] = stageState
-        overallResult = result
-        RecordTimestampStage(stageState, VulkanDiagnosticTimestampStage(stageIdx), slot)
-        diagnostics?.RecordResult(VulkanDiagnosticEventIds.GpuTimestamp, int32(result),
-          context.frame, context.queue, context.submission, context.fence)
+    let vals *uint64 = stackalloc[QueriesPerStage]uint64
+    var overall = VkConstants.VK_SUCCESS
+    for sIdx in 0 ... StageCount {
+      let idx = slot * StageCount + sIdx
+      var st = stages[idx]
+      if !st.Pending { continue }
+      let qCount = st.scopeCount * 2
+      let r = dispatch.vkGetQueryPoolResults(
+        device, pool, FirstQuery(slot, sIdx, 0), uint32(qCount), nuint(qCount * 8), *void(vals),
+        VkDeviceSize(8), VkQueryResultFlags(uint32(VkConstants.VK_QUERY_RESULT_64_BIT)))
+      if r == VkConstants.VK_NOT_READY { overall = r }
+      else if r != VkConstants.VK_SUCCESS {
+        FailStage(idx, st, r)
+        overall = r
+        RecordStage(stages[idx], sIdx, slot)
+        diagnostics?.RecordResult(
+          VulkanDiagnosticEventIds.GpuTimestamp, int32(r), ctx.frame, ctx.queue, ctx.submission, 0uL)
       } else {
-        var totalTicks uint64 = 0uL
-        var totalNanoseconds uint64 = 0uL
-        for scopeIndex in 0 ... stageState.scopeCount {
-          let elapsedTicks = VulkanTimestamp.ElapsedTicks(
-            values[scopeIndex * TimestampQueriesPerScope],
-            values[scopeIndex * TimestampQueriesPerScope + 1],
-            timestampMask)
-          let elapsedNs = VulkanTimestamp.Nanoseconds(elapsedTicks, timestampPeriod)
-          totalTicks = SaturatingAddTimestamp(totalTicks, elapsedTicks)
-          totalNanoseconds = SaturatingAddTimestamp(totalNanoseconds, elapsedNs)
+        var ticks = 0uL
+        var ns = 0uL
+        for i in 0 ... st.scopeCount {
+          let t = VulkanTimestamp.ElapsedTicks(vals[i * 2], vals[i * 2 + 1], mask)
+          ticks = vkSatAdd(ticks, t)
+          ns = vkSatAdd(ns, VulkanTimestamp.Nanoseconds(t, period))
         }
-        stageState.elapsedTicks = totalTicks
-        stageState.elapsedNanoseconds = totalNanoseconds
-        stageState.resolved = true
-        stageState.result = result
-        timestampStages[stageRangeIndex] = stageState
-        RecordTimestampStage(stageState, VulkanDiagnosticTimestampStage(stageIdx), slot)
+        st.elapsedTicks = ticks
+        st.elapsedNs = ns
+        st.flags |= TimestampStageState.FlagResolved
+        st.result = r
+        stages[idx] = st
+        RecordStage(st, sIdx, slot)
       }
     }
-    if overallResult == VkConstants.VK_SUCCESS {
-      diagnostics?.RecordResult(VulkanDiagnosticEventIds.GpuTimestamp, int32(overallResult),
-        context.frame, context.queue, context.submission, context.fence)
+    if overall == VkConstants.VK_SUCCESS {
+      diagnostics?.RecordResult(
+        VulkanDiagnosticEventIds.GpuTimestamp, int32(overall), ctx.frame, ctx.queue, ctx.submission, 0uL)
     }
-    return overallResult
+    return overall
   }
 
-  private func ValidTimestampSlot(slot int32) bool -> slot >= 0 && slot < TimestampFrameSlotCount
-  private func ValidTimestampStage(stage VulkanDiagnosticTimestampStage) bool -> int32(stage) >= 0 && int32(stage) < TimestampStageCount
-  private func FirstTimestampQuery(slot int32, stageIndex int32, scopeIndex int32) uint32 ->
-    uint32(slot * TimestampQueriesPerSlot + stageIndex * TimestampQueriesPerStage + scopeIndex * TimestampQueriesPerScope)
-  private func TimestampScopeHandle(slot int32, stage VulkanDiagnosticTimestampStage, scopeIndex int32) int32 ->
-    1 + ((slot * TimestampStageCount + int32(stage)) * TimestampScopesPerStage) + scopeIndex
-  private func ValidTimestampHandle(handle int32) bool ->
-    handle > 0 && handle <= TimestampFrameSlotCount * TimestampStageCount * TimestampScopesPerStage
-  private func TimestampHandleStage(handle int32) VulkanDiagnosticTimestampStage ->
-    VulkanDiagnosticTimestampStage(((handle - 1) / TimestampScopesPerStage) % TimestampStageCount)
-  private func SaturatingAddTimestamp(left uint64, right uint64) uint64 ->
-    uint64.MaxValue - left < right ? uint64.MaxValue : left + right
-  private func ResetTimestampRangeState() { for slot in 0 ... TimestampFrameSlotCount { ClearTimestampSlot(slot) } }
-  private func MarkAllTimestampRangesUnavailable() { for slot in 0 ... TimestampFrameSlotCount { MarkTimestampSlotUnavailable(slot) } }
-
-  private func TimestampSlotPending(slot int32) bool {
-    if !ValidTimestampSlot(slot) { return false }
-    for stageIdx in 0 ... TimestampStageCount {
-      let state = timestampStages[slot * TimestampStageCount + stageIdx]
-      if state.submitted && !state.resolved && !state.unavailable { return true }
-    }
-    return false
+  private func FailStage(idx int32, st TimestampStageState, r VkResult) {
+    var s = st
+    s.flags |= TimestampStageState.FlagUnavailable | TimestampStageState.FlagResolved
+    s.result = r
+    stages[idx] = s
   }
 
-  private func ClearTimestampSlot(slot int32, reset bool = false) {
-    if let recorders = traceRecorders, let contexts = traceContexts {
-      recorders[slot] = nil
-      contexts[slot] = FrameTraceContext{}
-      if FrameRecorder.Current == nil && recorders[0] == nil && recorders[1] == nil {
+  private func ClearSlot(slot int32, reset bool = false) {
+    if let recs = traceRecorders {
+      recs[slot] = nil
+      if let ctxs = traceContexts { ctxs[slot] = FrameTraceContext{} }
+      if FrameRecorder.Current == nil && recs[0] == nil && recs[1] == nil {
         traceRecorders = nil
         traceContexts = nil
       }
     }
-    for stageIdx in 0 ... TimestampStageCount {
-      timestampStages[slot * TimestampStageCount + stageIdx] = VulkanDiagnosticTimestampStageState{
-        reset: reset, result: VkConstants.VK_SUCCESS,
-      }
+    let f = reset ? TimestampStageState.FlagReset : uint8(0u)
+    for s in 0 ... StageCount {
+      stages[slot * StageCount + s] = TimestampStageState{ flags: f, result: VkConstants.VK_SUCCESS }
     }
   }
 
-  private func MarkTimestampSlotUnavailable(slot int32) {
-    if !ValidTimestampSlot(slot) { return }
-    for stageIdx in 0 ... TimestampStageCount { MarkTimestampStageUnavailable(slot, VulkanDiagnosticTimestampStage(stageIdx)) }
+  private func MarkSlotUnavailable(slot int32) {
+    if ValidSlot(slot) { for s in 0 ... StageCount { MarkStageUnavailable(slot, s) } }
   }
 
-  private func MarkTimestampStageUnavailable(slot int32, stage VulkanDiagnosticTimestampStage) {
-    if !ValidTimestampSlot(slot) || !ValidTimestampStage(stage) { return }
-    let idx = slot * TimestampStageCount + int32(stage)
-    var state = timestampStages[idx]
-    if state.submitted && !state.resolved { return }
-    state.unavailable = true
-    state.resolved = true
-    state.result = VkConstants.VK_NOT_READY
-    timestampStages[idx] = state
+  private func MarkStageUnavailable(slot int32, sIdx int32) {
+    if !ValidStage(slot, sIdx) { return }
+    let idx = slot * StageCount + sIdx
+    let st = stages[idx]
+    if (st.flags & (TimestampStageState.FlagSubmitted | TimestampStageState.FlagResolved))
+      != TimestampStageState.FlagSubmitted { FailStage(idx, st, VkConstants.VK_NOT_READY) }
   }
 
-  private func RecordTimestampControl(context VulkanDiagnosticTimestampContext,
-    result VkResult, value0 uint64, value1 uint64) {
-      diagnostics?.Record(context.run, context.workload, context.process, context.window,
-        context.frame, context.sample, context.queue, context.submission, context.fence,
-        0uL, VulkanDiagnosticEventIds.GpuTimestamp, VulkanDiagnosticCategories.Timing,
-        0uL, result, value0, value1)
-    }
+  private func RecordControl(ctx VulkanDiagnosticTimestampContext, res VkResult, v0 uint64, v1 uint64) {
+    diagnostics?.RecordSimple(VulkanDiagnosticEventIds.GpuTimestamp, VulkanDiagnosticCategories.Timing,
+      res: int32(res), v0: v0, v1: v1, win: ctx.window, frame: ctx.frame, q: ctx.queue, sub: ctx.submission)
+  }
 
-  private func RecordTimestampStage(state VulkanDiagnosticTimestampStageState,
-    stage VulkanDiagnosticTimestampStage, slot int32) {
-      let stageIdx = int32(stage)
-      let eventId = StageEventIds[stageIdx]
-      let ctx = state.context
-      diagnostics?.Record(ctx.run, ctx.workload, ctx.process, ctx.window, ctx.frame, ctx.sample,
-        ctx.queue, ctx.submission, ctx.fence,
-        uint64(FirstTimestampQuery(slot, stageIdx, 0)), eventId,
-        VulkanDiagnosticCategories.Timing, 0uL, state.result,
-        state.elapsedTicks, state.elapsedNanoseconds)
-      let available = state.result == VkConstants.VK_SUCCESS && state.droppedScopeCount == 0
-      if frameProfileEnabled {
-        let elapsed = available ? state.elapsedNanoseconds.ToString() : "unavailable"
-        Console.WriteLine("[goo.profile.gpu] window=${ctx.window} frame=${ctx.frame} submission=${ctx.completionSerial} elapsed_ns=$elapsed available=$available stage=$stage scopes=${state.scopeCount} dropped=${state.droppedScopeCount}")
-      }
-      guard let recorders = traceRecorders, let contexts = traceContexts else { return }
-      guard let recorder = recorders[slot] else { return }
-      if !recorder.AcceptsGpu { return }
-      var traceContext = contexts[slot]
-      traceContext.FrameId = ctx.frame
-      traceContext.SubmissionId = ctx.completionSerial
-      recorder.CompleteGpuStage(FrameTraceRecord{
-        Kind: FrameTraceKind.Counter,
-        Ticks: System.Diagnostics.Stopwatch.GetTimestamp() - recorder.Origin,
-        Context: traceContext,
-        EventId: eventId, Category: VulkanDiagnosticCategories.Timing,
-        GpuElapsedNs: if available { state.elapsedNanoseconds } else { nil },
-        Value0: uint64(state.scopeCount), Value1: uint64(state.droppedScopeCount),
-        Name: StageTraceNames[stageIdx],
-        Source: "vulkan.timestamp.elapsed",
-        Validity: available ? "available" : "unavailable",
-        Unit: "ns", Result: int32(state.result),
-      })
+  private func RecordStage(st TimestampStageState, sIdx int32, slot int32) {
+    let evtId = StageEventIds[sIdx]
+    let ctx = st.context
+    diagnostics?.RecordSimple(evtId, VulkanDiagnosticCategories.Timing, res: int32(st.result),
+      v0: st.elapsedTicks, v1: st.elapsedNs, win: ctx.window, frame: ctx.frame, q: ctx.queue,
+      sub: ctx.submission, query: uint64(FirstQuery(slot, sIdx, 0)))
+    let avail = st.result == VkConstants.VK_SUCCESS && st.dropped == 0
+    if frameProfileEnabled {
+      let elapsed = avail ? st.elapsedNs.ToString() : "unavailable"
+      let stage = VulkanDiagnosticTimestampStage(sIdx)
+      Console.WriteLine(
+        "[goo.profile.gpu] window=${ctx.window} frame=${ctx.frame} submission=${ctx.completionSerial}"
+        + " elapsed_ns=$elapsed available=$avail stage=$stage scopes=${st.scopeCount} dropped=${st.dropped}")
     }
+    guard let recs = traceRecorders, let ctxs = traceContexts else { return }
+    guard let rec = recs[slot] else { return }
+    if !rec.AcceptsGpu { return }
+    var tCtx = ctxs[slot]
+    tCtx.FrameId = ctx.frame
+    tCtx.SubmissionId = ctx.completionSerial
+    rec.CompleteGpuStage(FrameTraceRecord{
+      Kind: FrameTraceKind.Counter, Ticks: System.Diagnostics.Stopwatch.GetTimestamp() - rec.Origin,
+      Context: tCtx, EventId: evtId, Category: VulkanDiagnosticCategories.Timing,
+      GpuElapsedNs: if avail { st.elapsedNs } else { nil },
+      Value0: uint64(st.scopeCount), Value1: uint64(st.dropped),
+      Name: StageTraceNames[sIdx], Source: "vulkan.timestamp.elapsed",
+      Validity: avail ? "available" : "unavailable", Unit: "ns", Result: int32(st.result),
+    })
+  }
 }
 
 internal class VulkanTimestamp {
   shared {
-    func BuildMask(validBits uint32) uint64 {
-      if validBits >= 64u { return uint64.MaxValue }
-      return validBits == 0u ? 0uL : (1uL << int32(validBits)) - 1uL
+    func BuildMask(validBits uint32) uint64 ->
+      validBits >= 64u ? uint64.MaxValue : (validBits == 0u ? 0uL : (1uL << int32(validBits)) - 1uL)
+
+    func ElapsedTicks(begin uint64, end uint64, mask uint64) uint64 {
+      let b = begin & mask
+      let e = end & mask
+      return e >= b ? e - b : (mask - b + 1uL) + e
     }
 
-    func ElapsedTicks(begin uint64, end uint64, timestampMask uint64) uint64 {
-      let maskedBegin = begin & timestampMask
-      let maskedEnd = end & timestampMask
-      return maskedEnd >= maskedBegin ? maskedEnd - maskedBegin : (timestampMask - maskedBegin + 1uL) + maskedEnd
-    }
-
-    func Nanoseconds(ticks uint64, timestampPeriod float32) uint64 {
-      if timestampPeriod <= 0.0F { return 0uL }
-      let scaled = float64(ticks) * float64(timestampPeriod)
-      if !Double.IsFinite(scaled) || scaled <= 0.0 { return 0uL }
+    func Nanoseconds(ticks uint64, period float32) uint64 {
+      if !Single.IsFinite(period) || period <= 0.0F { return 0uL }
+      let scaled = float64(ticks) * float64(period)
       return scaled >= float64(uint64.MaxValue) ? uint64.MaxValue : uint64(scaled)
     }
   }

@@ -15,27 +15,25 @@ public struct TextSpan : IEquatable[TextSpan] {
   private var onClickAsync Func[Task]?
 
   /// Gets or initializes the displayed text (never nil).
-  public prop Text string { get -> text ?? ""; init -> text = value ?? "" }
+  public prop Text string { get -> text ?? "" init -> text = value ?? "" }
   /// Gets or initializes the optional inline style applied to this span.
-  public prop Style Style? { get -> style; init -> style = value }
+  public prop Style Style? { get -> style init -> style = value }
   /// Gets or initializes the optional click handler invoked when this span is clicked or activated via keyboard.
-  public prop OnClick Action? { get -> onClick; init -> onClick = value }
+  public prop OnClick Action? { get -> onClick init -> onClick = value }
   /// Gets or initializes the optional asynchronous click handler invoked when this span is clicked or activated via keyboard.
-  public prop OnClickAsync Func[Task]? { get -> onClickAsync; init -> onClickAsync = value }
+  public prop OnClickAsync Func[Task]? { get -> onClickAsync init -> onClickAsync = value }
 
   /// Initializes a text span with text, an optional inline style, and an optional click handler.
   public init(text string?, style Style? = nil, onClick Action? = nil) {
     this.text = text ?? ""
     this.style = style
     this.onClick = onClick
-    this.onClickAsync = nil
   }
 
   /// Initializes a text span with text, an optional inline style, and an optional asynchronous click handler.
   public init(text string?, style Style?, onClickAsync Func[Task]?) {
     this.text = text ?? ""
     this.style = style
-    this.onClick = nil
     this.onClickAsync = onClickAsync
   }
 
@@ -76,48 +74,25 @@ public class Text : Element {
       TextLayouts.MeasureStandalone(text, style, maxWidth)
   }
 
-  private var declarationContent string
-  private var declarationSelectable bool
+  private var content string = ""
+  private var selectable bool
   internal var SvgTextMode uint8
 
   internal override func coreBlob() { }
 
   /// Gets or sets the displayed text.
-  public prop Content string {
-    get -> declarationContent
-    set {
-      CheckMutable()
-      declarationContent = value ?? ""
-    }
-  }
-
+  public prop Content string { get -> content set -> setMut(&content, value ?? "") }
   /// Gets or sets whether the text supports selection and copy without editing or a caret.
-  public prop Selectable bool {
-    get -> declarationSelectable
-    set {
-      CheckMutable()
-      declarationSelectable = value
-    }
-  }
+  public prop Selectable bool { get -> selectable set -> setMut(&selectable, value) }
 
   /// Gets or sets how overflowing static text is trimmed.
   public prop TextTrimming TextTrimming? {
-    get -> if let o = styleStorage.GetEnumOrdinal(StyleField.TextTrimming) { TextTrimming(o) } else { nil }
-    set {
-      styleStorage.SetEnum(StyleField.TextTrimming, if let v = value { int32(v) } else { nil }, int32(TextTrimming.Fade), "TextTrimming")
-      onEntriesMutated()
-    }
-  }
+    get -> getEnum[TextTrimming](StyleField.TextTrimming) set -> setEnum(StyleField.TextTrimming, value, 2) }
   /// Gets or sets the maximum visual lines in static Text.
-  public prop TextMaxLines int32? { get -> styleStorage.GetInt32(StyleField.TextMaxLines); set {
-    styleStorage.SetTextMaxLines(value)
-    onEntriesMutated()
-  } }
+  public prop TextMaxLines int32? {
+    get -> styleStorage.GetInt32(StyleField.TextMaxLines) set -> styleStorage.SetInt32(StyleField.TextMaxLines, value, true) }
   /// Gets or sets the selection highlight color for text elements.
-  public prop SelectionColor Color? { get -> styleStorage.GetColor(StyleField.SelectionColor); set {
-    styleStorage.SetColor(StyleField.SelectionColor, value)
-    onEntriesMutated()
-  } }
+  public prop SelectionColor Color? { get -> getColor(StyleField.SelectionColor) set -> setColor(StyleField.SelectionColor, value) }
 
   /// Gets or sets ordered passive inline styles in UTF-16 source offsets.
   /// A cluster uses the style at its logical start. Later ranges override earlier fields.
@@ -133,39 +108,34 @@ public class Text : Element {
   internal prop StyleRangeValues []?TextStyleRange {
     get -> HasPassiveTextRanges ? PassiveTextRangeBlobs.Values(this) : nil
   }
-
-  internal prop LinkSpans []?TextLinkSpan {
-    get -> Rare?.TextLinks
-  }
+  internal prop LinkSpans []?TextLinkSpan { get -> Rare?.TextLinks }
 
   /// Initializes a text element with empty content.
-  public init() : base(BlobKind.Text) {
-    declarationContent = ""
-  }
+  public init() : base(BlobKind.Text) { }
 
   /// Initializes a text element with the displayed content.
-  public init(content string?) : base(BlobKind.Text) {
-    declarationContent = content ?? ""
-  }
+  public init(content string?) : base(BlobKind.Text) { this.content = content ?? "" }
 
   /// Initializes text by concatenating plain and styled spans.
   public init(spans ...TextSpan) : base(BlobKind.Text) {
-    declarationContent = ""
     if !Object.ReferenceEquals(spans, nil) { initFromSpanSlice(spans.AsSpan()) }
   }
 
   /// Initializes text by concatenating plain and styled spans from a span without array allocation.
   /// @param spans The ordered text spans.
   public init(@ParamCollection spans ReadOnlySpan[TextSpan]) : base(BlobKind.Text) {
-    declarationContent = ""
     initFromSpanSlice(spans)
   }
 
   /// Initializes text by concatenating plain and styled spans from a list.
   public init(spans IReadOnlyList[TextSpan]) : base(BlobKind.Text) {
     if spans == nil { throw ArgumentNullException("spans") }
-    declarationContent = ""
-    initFromSpans(spans)
+    if spans is []TextSpan arr { initFromSpanSlice(arr.AsSpan()) }
+    else {
+      let copy = [spans.Count]TextSpan
+      for i in 0 ... spans.Count { copy[i] = spans[i] }
+      initFromSpanSlice(copy.AsSpan())
+    }
   }
 
   private func initFromSpanSlice(spans ReadOnlySpan[TextSpan]) {
@@ -178,7 +148,7 @@ public class Text : Element {
       if span.Style != nil { styleCount++ }
       if (span.OnClick != nil || span.OnClickAsync != nil) && span.Text.Length > 0 { linkCount++ }
     }
-    declarationContent = content.ToString()
+    this.content = content.ToString()
     if styleCount == 0 && linkCount == 0 { return }
     let ranges []?TextStyleRange = if styleCount > 0 { [styleCount]TextStyleRange } else { nil }
     let links []?TextLinkSpan = if linkCount > 0 { [linkCount]TextLinkSpan } else { nil }
@@ -192,47 +162,9 @@ public class Text : Element {
         styleArr[styleIndex] = TextStyleRange(TextRange(offset, text.Length), style)
         styleIndex++
       }
-      if text.Length > 0 && (span.OnClick != nil || span.OnClickAsync != nil) {
-        if let linkArr = links {
-          linkArr[linkIndex] = TextLinkSpan(TextRange(offset, text.Length), span.OnClick, span.OnClickAsync)
-          linkIndex++
-        }
-      }
-      offset += text.Length
-    }
-    if let styleArr = ranges { StyleRanges = styleArr }
-    if let linkArr = links { EnsureRare().TextLinks = linkArr }
-  }
-
-  private func initFromSpans(spans IReadOnlyList[TextSpan]) {
-    let content = StringBuilder()
-    var styleCount = 0
-    var linkCount = 0
-    for i in 0 ... spans.Count {
-      let span = spans[i]
-      content.Append(span.Text)
-      if span.Style != nil { styleCount++ }
-      if (span.OnClick != nil || span.OnClickAsync != nil) && span.Text.Length > 0 { linkCount++ }
-    }
-    declarationContent = content.ToString()
-    if styleCount == 0 && linkCount == 0 { return }
-    let ranges []?TextStyleRange = if styleCount > 0 { [styleCount]TextStyleRange } else { nil }
-    let links []?TextLinkSpan = if linkCount > 0 { [linkCount]TextLinkSpan } else { nil }
-    var styleIndex = 0
-    var linkIndex = 0
-    var offset = 0
-    for i in 0 ... spans.Count {
-      let span = spans[i]
-      let text = span.Text
-      if let style = span.Style, let styleArr = ranges {
-        styleArr[styleIndex] = TextStyleRange(TextRange(offset, text.Length), style)
-        styleIndex++
-      }
-      if text.Length > 0 && (span.OnClick != nil || span.OnClickAsync != nil) {
-        if let linkArr = links {
-          linkArr[linkIndex] = TextLinkSpan(TextRange(offset, text.Length), span.OnClick, span.OnClickAsync)
-          linkIndex++
-        }
+      if let linkArr = links && text.Length > 0 && (span.OnClick != nil || span.OnClickAsync != nil) {
+        linkArr[linkIndex] = TextLinkSpan(TextRange(offset, text.Length), span.OnClick, span.OnClickAsync)
+        linkIndex++
       }
       offset += text.Length
     }

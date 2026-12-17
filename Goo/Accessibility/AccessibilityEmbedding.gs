@@ -136,27 +136,27 @@ public interface AccessibilityTree {
 
 /// Hosts accessibility adapter attachment, semantic hit testing, and action routing for custom and embedded hosts.
 public shared class AccessibilityHost {
-  /// Gets the accessibility adapter attached to the window, if any.
-  public func GetAdapter(window Window) AccessibilityAdapter? {
-    if window == nil { throw ArgumentNullException("window") }
-    return window.AccessibilityAdapter
-  }
+    /// Gets the accessibility adapter attached to the window, if any.
+    public func GetAdapter(window Window) AccessibilityAdapter? {
+        ArgumentNullException.ThrowIfNull(window)
+        return window.AccessibilityAdapter
+    }
 
-  /// Attaches or detaches a custom accessibility adapter on the window's UI thread.
-  public func SetAdapter(window Window, adapter AccessibilityAdapter?) {
-    if window == nil { throw ArgumentNullException("window") }
-    window.AccessibilityAdapter = adapter
-  }
+    /// Attaches or detaches a custom accessibility adapter on the window's UI thread.
+    public func SetAdapter(window Window, adapter AccessibilityAdapter?) {
+        ArgumentNullException.ThrowIfNull(window)
+        window.AccessibilityAdapter = adapter
+    }
 
-  /// Finds the published semantic node at a point in window logical coordinates.
-  public func HitTest(window Window, x float64, y float64) AccessibilityId? {
-    if window == nil { throw ArgumentNullException("window") }
-    return window.AccessibilityHitTest(x, y)
-  }
+    /// Finds the published semantic node at a point in window logical coordinates.
+    public func HitTest(window Window, x float64, y float64) AccessibilityId? {
+        ArgumentNullException.ThrowIfNull(window)
+        return window.AccessibilityHitTest(x, y)
+    }
 
-  /// Routes one platform-neutral accessibility action to a mounted semantic node.
-  public func PerformAction(window Window, id AccessibilityId, request AccessibilityActionRequest) bool {
-    if window == nil { throw ArgumentNullException("window") }
-    return window.PerformAccessibilityAction(id, request)
-  }
+    /// Routes one platform-neutral accessibility action to a mounted semantic node.
+    public func PerformAction(window Window, id AccessibilityId, request AccessibilityActionRequest) bool {
+        ArgumentNullException.ThrowIfNull(window)
+        return window.PerformAccessibilityAction(id, request)
+    }
 }

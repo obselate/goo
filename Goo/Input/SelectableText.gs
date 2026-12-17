@@ -2,332 +2,256 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Numerics
 import System.Text
 
-internal class SelectableText {
-  shared {
-    internal func Set(n Node, anchor int32, caret int32) bool {
-      let nextAnchor = Math.Clamp(anchor, 0, n.Content.Length)
-      let nextCaret = Math.Clamp(caret, 0, n.Content.Length)
-      if n.Anchor != nextAnchor || n.Caret != nextCaret {
-        n.Anchor = nextAnchor
-        n.Caret = nextCaret
-        n.BumpScenePaintVersion()
-      }
-      return true
+internal shared class SelectableText {
+  internal func Set(n Node, anchor int32, caret int32) bool {
+    let (a, c) = (Math.Clamp(anchor, 0, n.Content.Length), Math.Clamp(caret, 0, n.Content.Length))
+    if n.Anchor != a || n.Caret != c {
+      n.Anchor = a
+      n.Caret = c
+      n.BumpScenePaintVersion()
     }
+    return true
+  }
 
-    internal func Line(n Node, offset int32) TextRange {
-      var start = Math.Clamp(offset, 0, n.Content.Length)
-      var end = start
-      while start > 0 && n.Content[start - 1] != '\n' { start-- }
-      while end < n.Content.Length && n.Content[end] != '\n' { end++ }
-      return TextRange(start, end - start)
+  internal func Line(n Node, offset int32) TextRange {
+    let cl = Math.Clamp(offset, 0, n.Content.Length)
+    var (s, e) = (cl, cl)
+    while s > 0 && n.Content[s - 1] != '\n' { s-- }
+    while e < n.Content.Length && n.Content[e] != '\n' { e++ }
+    return TextRange(s, e - s)
+  }
+
+  internal func ClickRange(n Node, offset int32, clicks int32) TextRange ->
+    clicks >= 3 ? Line(n, offset) : TextSelectionRanges.Word(n.Content, offset)
+
+  internal func Pointer(n Node, x float32, y float32, extend bool, clicks int32, origin TextRange?) bool {
+    TextGeometryQueries.Prepare(n)
+    if !TextGeometryQueries.PositionAt(n, inputSubPt(x, y), TextCoordinateSpace.Element, out var pos) {
+      return false
     }
+    n.CaretAffinity = pos.Affinity
+    if clicks < 2 { return Set(n, extend ? n.Anchor : pos.Offset, pos.Offset) }
+    let r = ClickRange(n, pos.Offset, clicks)
+    if !extend { return Set(n, r.Start, r.Start + r.Length) }
+    let sel = TextSelectionRanges.Extend(origin ?? TextRange(n.Anchor, 0), r)
+    return Set(n, sel.Anchor.Offset, sel.Active.Offset)
+  }
 
-    internal func Pointer(n Node, x float32, y float32, extend bool, clicks int32, origin TextRange?) bool {
+  internal func Execute(n Node, cmd TextCommand) bool {
+    let ext = cmd.ExtendSelection
+    if cmd.Kind == TextCommandKind.MoveUp || cmd.Kind == TextCommandKind.MoveDown
+      || cmd.Kind == TextCommandKind.PageUp || cmd.Kind == TextCommandKind.PageDown {
       TextGeometryQueries.Prepare(n)
-      if !TextGeometryQueries.PositionAt(n, Point{X: float64(x), Y: float64(y)}, TextCoordinateSpace.Element, out var position) { return false }
-      n.CaretAffinity = position.Affinity
-      if clicks >= 2 {
-        let selectedRange = clicks >= 3 ? Line(n, position.Offset) : TextSelectionRanges.Word(n.Content, position.Offset)
-        if extend {
-          let selected = TextSelectionRanges.Extend(origin ?? TextRange(n.Anchor, 0), selectedRange)
-          return Set(n, selected.Anchor.Offset, selected.Active.Offset)
-        }
-        return Set(n, selectedRange.Start, selectedRange.Start + selectedRange.Length)
-      }
-      return Set(n, extend ? n.Anchor : position.Offset, position.Offset)
+      if !TextGeometryQueries.CaretRect(n, TextPosition(n.Caret, n.CaretAffinity),
+        TextCoordinateSpace.Element, out var r) { return false }
+      let up = cmd.Kind == TextCommandKind.MoveUp || cmd.Kind == TextCommandKind.PageUp
+      let dy = cmd.Kind == TextCommandKind.PageUp || cmd.Kind == TextCommandKind.PageDown
+        ? float64(n.Rect.H) : r.Height
+      return Pointer(n, float32(r.X), float32(r.Y + r.Height * 0.5 + (up ? -dy : dy)), ext, 1, nil)
     }
-
-    internal func Execute(n Node, command TextCommand) bool {
-      let before = EditState{Text: n.Content, Anchor: n.Anchor, Caret: n.Caret}
-      let extend = command.ExtendSelection
-      var after = before
-      if command.Kind == TextCommandKind.MoveUp || command.Kind == TextCommandKind.MoveDown
-        || command.Kind == TextCommandKind.PageUp || command.Kind == TextCommandKind.PageDown {
-        TextGeometryQueries.Prepare(n)
-        if !TextGeometryQueries.CaretRect(n, TextPosition{Offset: n.Caret, Affinity: n.CaretAffinity}, TextCoordinateSpace.Element, out var rect) { return false }
-        let up = command.Kind == TextCommandKind.MoveUp || command.Kind == TextCommandKind.PageUp
-        let page = command.Kind == TextCommandKind.PageUp || command.Kind == TextCommandKind.PageDown
-        let delta = page ? float64(n.Rect.H) : rect.Height
-        return Pointer(n, float32(rect.X), float32(rect.Y + rect.Height * 0.5 + (up ? -delta : delta)), extend, 1, nil)
-      }
-      switch command.Kind {
-        case TextCommandKind.SelectAll { after = Edit.SelectAll(before) }
-        case TextCommandKind.MoveWordLeft { after = Edit.WordLeft(before, extend) }
-        case TextCommandKind.MoveWordRight { after = Edit.WordRight(before, extend) }
-        case TextCommandKind.MoveLeft { return Move(n, true, extend) }
-        case TextCommandKind.MoveRight { return Move(n, false, extend) }
-        case TextCommandKind.MoveDocumentStart { after = Edit.Home(before, extend) }
-        case TextCommandKind.MoveDocumentEnd { after = Edit.End(before, extend) }
-        case TextCommandKind.MoveLineStart { after.Caret = Line(n, n.Caret).Start }
-        case TextCommandKind.MoveLineEnd {
-          let line = Line(n, n.Caret)
-          after.Caret = line.Start + line.Length
-        }
-        case TextCommandKind.SelectWord { after = Edit.SelectWordAt(before, command.Position?.Offset ?? n.Caret) }
-        case TextCommandKind.SelectLine {
-          let line = Line(n, command.Position?.Offset ?? n.Caret)
-          return Set(n, line.Start, line.Start + line.Length)
-        }
-        case _ { return false }
-      }
-      if !extend && command.Kind != TextCommandKind.SelectAll && command.Kind != TextCommandKind.SelectWord { after.Anchor = after.Caret }
-      return Set(n, after.Anchor, after.Caret)
+    if cmd.Kind == TextCommandKind.MoveLeft || cmd.Kind == TextCommandKind.MoveRight {
+      let left = cmd.Kind == TextCommandKind.MoveLeft
+      let off = !ext && n.Anchor != n.Caret
+        ? (left ? Math.Min(n.Anchor, n.Caret) : Math.Max(n.Anchor, n.Caret))
+        : Edit.StepGrapheme(n.Content, n.Caret, left ? -1 : 1)
+      return Set(n, ext ? n.Anchor : off, off)
     }
-
-    internal func ScopeFor(tree Node, target Node) Node {
-      var boundary = FocusScopes.TraversalRoot(tree)
-      var current Node? = target
-      while let n = current {
-        if n == tree || n.IsPortal || n.FocusScopeBoundary {
-          boundary = n
-          break
-        }
-        current = n.Parent
-      }
-      var outermostScroll Node?
-      current = target
-      while let n = current {
-        if n.Kind != NodeKind.Editor
-          && (n.OverflowX == Overflow.Scroll || n.OverflowY == Overflow.Scroll || Virtualization.State(n) != nil) {
-          outermostScroll = n
-        }
-        if n == boundary { break }
-        current = n.Parent
-      }
-      return outermostScroll ?? boundary
+    let before = EditState{ Text: n.Content, Anchor: n.Anchor, Caret: n.Caret }
+    let line = Line(n, cmd.Kind == TextCommandKind.SelectLine ? (cmd.Position?.Offset ?? n.Caret) : n.Caret)
+    let res EditState? = switch cmd.Kind {
+      case TextCommandKind.SelectAll: Edit.SelectAll(before)
+      case TextCommandKind.MoveWordLeft: Edit.WordLeft(before, ext)
+      case TextCommandKind.MoveWordRight: Edit.WordRight(before, ext)
+      case TextCommandKind.MoveDocumentStart: Edit.Home(before, ext)
+      case TextCommandKind.MoveDocumentEnd: Edit.End(before, ext)
+      case TextCommandKind.MoveLineStart:
+        EditState{ Text: n.Content, Anchor: ext ? n.Anchor : line.Start, Caret: line.Start }
+      case TextCommandKind.MoveLineEnd:
+        EditState{ Text: n.Content, Anchor: ext ? n.Anchor : line.Start + line.Length,
+          Caret: line.Start + line.Length }
+      case TextCommandKind.SelectWord: Edit.SelectWordAt(before, cmd.Position?.Offset ?? n.Caret)
+      case TextCommandKind.SelectLine:
+        EditState{ Text: n.Content, Anchor: line.Start, Caret: line.Start + line.Length }
+      case _: nil
     }
+    return if let r = res { Set(n, r.Anchor, r.Caret) } else { false }
+  }
 
-    internal func GapScopeAt(tree Node, pressChain List[NodeMount], wy float32) Node? {
-      var leaf Node?
-      for var i = pressChain.Count; i > 0; i-- {
-        if let n = pressChain[i - 1].Current {
-          leaf = n
-          break
-        }
+  internal func ScopeFor(tree Node, target Node) Node {
+    var boundary = FocusScopes.TraversalRoot(tree)
+    var scroll Node?
+    var cur Node? = target
+    while let n = cur {
+      if inputSubIsScrollable(n) { scroll = n }
+      if n == tree || inputSubStopBoundary(n) {
+        boundary = n
+        break
       }
-      guard let start = leaf else { return nil }
-      let region = ScopeFor(tree, start)
-      let nodes = List[Node]()
+      cur = n.Parent
+    }
+    return scroll ?? boundary
+  }
+
+  internal func GapScopeAt(tree Node, pressChain List[NodeMount], wy float32) Node? {
+    for i in pressChain.Count ... 0 {
+      guard let leaf = pressChain[i - 1].Current else { continue }
+      let (region, nodes) = (ScopeFor(tree, leaf), List[Node]())
       CollectNodes(region, nodes)
-      if nodes.Count == 0 { return nil }
       for n in nodes {
-        if !visibleWindowBounds(region, n, out _, out var top, out _, out var bottom) { continue }
-        if wy >= top - 32.0F && wy <= bottom + 32.0F { return region }
+        if let b = visibleBounds(region, n) && wy >= b.Y - 32.0F && wy <= b.W + 32.0F { return region }
       }
       return nil
     }
+    return nil
+  }
 
-    internal func CollectNodes(region Node, destination List[Node]) {
-      destination.Clear()
-      collectRecursive(region, region, destination)
+  internal func CollectNodes(region Node, dst List[Node]) {
+    dst.Clear()
+    collect(region, region, dst)
+  }
+
+  private func collect(region Node, n Node, dst List[Node]) {
+    if n.Retired || n.Disabled || n.PaintInputState != 0 || n.PortalPlacementHidden
+      || (n != region && inputSubStopBoundary(n)) { return }
+    if n.Kind == NodeKind.Text && n.Selectable && canReceiveInput(n) { dst.Add(n) }
+    for child in n.Children { collect(region, child, dst) }
+  }
+
+  private func visibleBounds(region Node, n Node) Vector4? {
+    let bx = TransformGeometry.BoundsToWindow(n)
+    var (l, t, r, b) = (bx.X, bx.Y, bx.X + bx.W, bx.Y + bx.H)
+    var cur = n.Parent
+    while let anc = cur {
+      if anc.OverflowX != Overflow.Visible || anc.OverflowY != Overflow.Visible {
+        let ab = TransformGeometry.BoundsToWindow(anc)
+        if anc.OverflowX != Overflow.Visible {
+          l = MathF.Max(l, ab.X)
+          r = MathF.Min(r, ab.X + ab.W)
+        }
+        if anc.OverflowY != Overflow.Visible {
+          t = MathF.Max(t, ab.Y)
+          b = MathF.Min(b, ab.Y + ab.H)
+        }
+      }
+      if anc == region { break }
+      cur = anc.Parent
     }
+    return b > t && (bx.W > 0.0F ? r > l : r >= l) ? Vector4(l, t, r, b) : nil
+  }
 
-    private func collectRecursive(region Node, n Node, destination List[Node]) {
-      if n.Retired || n.Disabled || n.PaintInputState != 0 || n.PortalPlacementHidden { return }
-      if n != region && (n.IsPortal || n.FocusScopeBoundary) { return }
-      if n.Kind == NodeKind.Text && n.Selectable && canReceiveInput(n) {
-        destination.Add(n)
-      }
-      for i in 0 ... n.Children.Count {
-        collectRecursive(region, n.Children[i], destination)
+  internal func HitEndpoint(region Node, nodes List[Node], anchorIdx int32, wx float32, wy float32,
+    out hitIdx int32, out pos TextPosition) bool {
+    hitIdx = -1
+    pos = TextPosition{}
+    if nodes.Count == 0 { return false }
+    var (direct, band, above, below) = (-1, -1, -1, -1)
+    var (directBox, bandBox) = (Vector4.Zero, Vector4.Zero)
+    var (bandDx, aboveDy, belowDy) = (Single.MaxValue, Single.MaxValue, Single.MaxValue)
+    for i in 0 ... nodes.Count {
+      guard let box = visibleBounds(region, nodes[i]) else { continue }
+      if wy >= box.Y && wy <= box.W {
+        if wx >= box.X && wx <= box.Z {
+          direct = i
+          directBox = box
+        }
+        let dx = wx < box.X ? box.X - wx : wx > box.Z ? wx - box.Z : 0.0F
+        if dx < bandDx {
+          bandDx = dx
+          band = i
+          bandBox = box
+        }
+      } else if wy > box.W {
+        above = i
+        aboveDy = wy - box.W
+      } else if wy < box.Y && below < 0 {
+        below = i
+        belowDy = box.Y - wy
       }
     }
-
-    private func visibleWindowBounds(region Node, n Node, out left float32, out top float32,
-      out right float32, out bottom float32) bool {
-      let b = TransformGeometry.BoundsToWindow(n)
-      left = b.X
-      top = b.Y
-      right = b.X + b.W
-      bottom = b.Y + b.H
-      var current = n.Parent
-      while let anc = current {
-        if anc.OverflowX != Overflow.Visible || anc.OverflowY != Overflow.Visible {
-          let ab = TransformGeometry.BoundsToWindow(anc)
-          if anc.OverflowX != Overflow.Visible {
-            if ab.X > left { left = ab.X }
-            if ab.X + ab.W < right { right = ab.X + ab.W }
-          }
-          if anc.OverflowY != Overflow.Visible {
-            if ab.Y > top { top = ab.Y }
-            if ab.Y + ab.H < bottom { bottom = ab.Y + ab.H }
-          }
-        }
-        if anc == region { break }
-        current = anc.Parent
-      }
-      return bottom > top && (b.W > 0.0F ? right > left : right >= left)
-    }
-
-    internal func HitEndpoint(region Node, nodes List[Node], anchorIdx int32, wx float32, wy float32,
-      out hitIdx int32, out position TextPosition) bool {
-      hitIdx = -1
-      position = TextPosition{}
-      if nodes.Count == 0 { return false }
-      var directIdx = -1
-      var bandIdx = -1
-      var bandDx = Single.MaxValue
-      var lastAboveIdx = -1
-      var lastAboveDy = Single.MaxValue
-      var firstBelowIdx = -1
-      var firstBelowDy = Single.MaxValue
-      for i in 0 ... nodes.Count {
-        let n = nodes[i]
-        if !visibleWindowBounds(region, n, out var left, out var top, out var right, out var bottom) { continue }
-        if wx >= left && wx <= right && wy >= top && wy <= bottom {
-          directIdx = i
-        }
-        if wy >= top && wy <= bottom {
-          let dx = wx < left ? left - wx : (wx > right ? wx - right : 0.0F)
-          if dx < bandDx {
-            bandDx = dx
-            bandIdx = i
-          }
-        } else if wy > bottom {
-          lastAboveIdx = i
-          lastAboveDy = wy - bottom
-        } else if wy < top && firstBelowIdx < 0 {
-          firstBelowIdx = i
-          firstBelowDy = top - wy
-        }
-      }
-      let resolved = directIdx >= 0 ? directIdx : bandIdx
-      if resolved >= 0 {
-        hitIdx = resolved
-        let target = nodes[resolved]
-        var clampedX = wx
-        var clampedY = wy
-        if visibleWindowBounds(region, target, out var left, out var top, out var right, out var bottom) {
-          clampedX = Math.Clamp(wx, left, right)
-          let minY = top + 0.5F
-          let maxY = bottom - 0.5F
-          clampedY = minY <= maxY ? Math.Clamp(wy, minY, maxY) : (top + bottom) * 0.5F
-        }
-        let pt = TransformGeometry.WindowToNode(target, clampedX, clampedY)
-        TextGeometryQueries.Prepare(target)
-        if !pt.Valid || !TextGeometryQueries.PositionAt(target,
-          Point{X: float64(pt.X - target.Rect.X), Y: float64(pt.Y - target.Rect.Y)},
-          TextCoordinateSpace.Element, out position) {
-          position = TextPosition{Offset: 0, Affinity: TextAffinity.Downstream}
-        }
-        return true
-      }
-      if lastAboveIdx < 0 {
-        hitIdx = firstBelowIdx >= 0 ? firstBelowIdx : 0
-        position = TextPosition{Offset: 0, Affinity: TextAffinity.Downstream}
-        return true
-      }
-      if firstBelowIdx < 0 {
-        hitIdx = lastAboveIdx
-        position = TextPosition{Offset: nodes[hitIdx].Content.Length, Affinity: TextAffinity.Upstream}
-        return true
-      }
-      if anchorIdx >= 0 {
-        if anchorIdx <= lastAboveIdx {
-          hitIdx = lastAboveIdx
-          position = TextPosition{Offset: nodes[hitIdx].Content.Length, Affinity: TextAffinity.Upstream}
-        } else {
-          hitIdx = firstBelowIdx
-          position = TextPosition{Offset: 0, Affinity: TextAffinity.Downstream}
-        }
-        return true
-      }
-      if lastAboveDy <= firstBelowDy {
-        hitIdx = lastAboveIdx
-        position = TextPosition{Offset: nodes[hitIdx].Content.Length, Affinity: TextAffinity.Upstream}
-      } else {
-        hitIdx = firstBelowIdx
-        position = TextPosition{Offset: 0, Affinity: TextAffinity.Downstream}
+    let resolved = direct >= 0 ? direct : band
+    if resolved >= 0 {
+      hitIdx = resolved
+      let (target, box) = (nodes[resolved], direct >= 0 ? directBox : bandBox)
+      let cx = Math.Clamp(wx, box.X, box.Z)
+      let cy = box.Y + 0.5F <= box.W - 0.5F ? Math.Clamp(wy, box.Y + 0.5F, box.W - 0.5F)
+        : (box.Y + box.W) * 0.5F
+      TextGeometryQueries.Prepare(target)
+      if !inputSubLocalPt(target, cx, cy, out var local)
+        || !TextGeometryQueries.PositionAt(target, local, TextCoordinateSpace.Element, out pos) {
+        pos = TextPosition(0, TextAffinity.Downstream)
       }
       return true
     }
+    let pickAbove = above >= 0 && (below < 0 || (anchorIdx >= 0 ? anchorIdx <= above : aboveDy <= belowDy))
+    hitIdx = pickAbove ? above : below >= 0 ? below : 0
+    pos = pickAbove ? TextPosition(nodes[hitIdx].Content.Length, TextAffinity.Upstream)
+      : TextPosition(0, TextAffinity.Downstream)
+    return true
+  }
 
-    internal func SeparatorBetween(prev Node, curr Node) string {
-      let ancestors = List[Node]()
-      var cursor Node? = prev
-      while let n = cursor {
-        ancestors.Add(n)
-        cursor = n.Parent
-      }
-      cursor = curr
-      while let n = cursor {
-        if let parent = n.Parent {
-          var idx = -1
-          for i in 0 ... ancestors.Count {
-            if ancestors[i] == parent {
-              idx = i
-              break
-            }
-          }
-          if idx > 0 {
-            let prevBranch = ancestors[idx - 1]
-            if (parent.FlexDirection == FlexDirection.Row || parent.FlexDirection == FlexDirection.RowReverse)
-              && n.Rect.Y < prevBranch.Rect.Y + prevBranch.Rect.H - 0.5F
-              && prevBranch.Rect.Y < n.Rect.Y + n.Rect.H - 0.5F {
-              return "\t"
-            }
-            return "\n"
-          }
-        }
-        cursor = n.Parent
-      }
-      return "\n"
+  internal func SeparatorBetween(prev Node, curr Node) string {
+    let ancs = List[Node]()
+    var cur Node? = prev
+    while let n = cur {
+      ancs.Add(n)
+      cur = n.Parent
     }
-
-    private func Move(n Node, left bool, extend bool) bool {
-      if !extend && n.Anchor != n.Caret {
-        let offset = left ? Math.Min(n.Anchor, n.Caret) : Math.Max(n.Anchor, n.Caret)
-        return Set(n, offset, offset)
-      }
-      var offset = left ? 0 : n.Content.Length
-      for boundary in UnicodeGraphemes.Starts(n.Content) {
-        if left && boundary < n.Caret { offset = boundary }
-        if !left && boundary > n.Caret {
-          offset = boundary
-          break
+    cur = curr
+    while let n = cur {
+      if let p = n.Parent {
+        let idx = ancs.IndexOf(p)
+        if idx > 0 {
+          let pb = ancs[idx - 1]
+          let row = p.FlexDirection == FlexDirection.Row || p.FlexDirection == FlexDirection.RowReverse
+          let ov = n.Rect.Y < pb.Rect.Y + pb.Rect.H - 0.5F && pb.Rect.Y < n.Rect.Y + n.Rect.H - 0.5F
+          return row && ov ? "\t" : "\n"
         }
       }
-      return Set(n, extend ? n.Anchor : offset, offset)
+      cur = n.Parent
     }
+    return "\n"
   }
 }
 
 internal sealed class SelectableRangeState {
-  private var scopeMount NodeMount
-  private var anchorMount NodeMount
-  private var activeMount NodeMount
-  internal var AnchorOffset int32
-  internal var AnchorAffinity TextAffinity
-  internal var ActiveOffset int32
-  internal var ActiveAffinity TextAffinity
+  private var scopeM NodeMount
+  private var anchorM NodeMount
+  private var activeM NodeMount
+  private var anchorPos TextPosition
+  private var activePos TextPosition
   internal var OriginRange TextRange
   private let selectedMounts List[NodeMount] = List[NodeMount]()
-  private let scratchNodes List[Node] = List[Node]()
+  private let scratch List[Node] = List[Node]()
 
-  internal prop Scope Node? {
-    get -> scopeMount.Current
-    set -> scopeMount = NodeMount(value)
-  }
-
-  internal prop AnchorNode Node? {
-    get -> anchorMount.Current
-    set -> anchorMount = NodeMount(value)
-  }
-
-  internal prop ActiveNode Node? {
-    get -> activeMount.Current
-    set -> activeMount = NodeMount(value)
-  }
-
+  internal prop AnchorNode Node? { get -> anchorM.Current }
   internal prop IsMultiNode bool {
-    get -> Scope != nil && AnchorNode != nil && ActiveNode != nil && AnchorNode != ActiveNode
+    get -> scopeM.Current != nil && anchorM.Current != nil
+      && activeM.Current != nil && anchorM.Current != activeM.Current
+  }
+  internal prop HasSelection bool {
+    get -> scopeM.Current != nil && anchorM.Current != nil
+      && activeM.Current != nil && GetSelectedText().Length > 0
   }
 
-  internal prop HasSelection bool {
-    get -> Scope != nil && AnchorNode != nil && ActiveNode != nil && GetSelectedText().Length > 0
+  private func setEndpoints(sc Node, anchor Node, active Node, aPos TextPosition, cPos TextPosition) {
+    scopeM = NodeMount(sc)
+    anchorM = NodeMount(anchor)
+    activeM = NodeMount(active)
+    anchorPos = aPos
+    activePos = cPos
+  }
+
+  private func clearMounts(except Node? = nil) {
+    for m in selectedMounts {
+      if let n = m.Current && n != except && n.Selectable { SelectableText.Set(n, 0, 0) }
+    }
+    selectedMounts.Clear()
+    scopeM = NodeMount{}
+    anchorM = NodeMount{}
+    activeM = NodeMount{}
   }
 
   internal func TrackSingle(tree Node?, target Node) {
@@ -336,127 +260,67 @@ internal sealed class SelectableRangeState {
       Clear()
       return
     }
-    CollapseToFocused(target)
-    Scope = if let root = tree { SelectableText.ScopeFor(root, target) } else { target }
-    AnchorNode = target
-    ActiveNode = target
-    AnchorOffset = target.Anchor
-    ActiveOffset = target.Caret
-    AnchorAffinity = target.AnchorAffinity
-    ActiveAffinity = target.CaretAffinity
+    clearMounts(target)
+    setEndpoints(tree != nil ? SelectableText.ScopeFor(tree, target) : target, target, target,
+      TextPosition(target.Anchor, target.AnchorAffinity), TextPosition(target.Caret, target.CaretAffinity))
     selectedMounts.Add(NodeMount(target))
   }
 
   internal func Clear() {
-    for mount in selectedMounts {
-      if let n = mount.Current && n.Selectable {
-        SelectableText.Set(n, 0, 0)
-      }
-    }
-    selectedMounts.Clear()
-    Scope = nil
-    AnchorNode = nil
-    ActiveNode = nil
-    AnchorOffset = 0
-    ActiveOffset = 0
+    clearMounts()
+    anchorPos = TextPosition{}
+    activePos = TextPosition{}
     OriginRange = TextRange{}
   }
 
-  internal func CollapseToFocused(n Node) {
-    for mount in selectedMounts {
-      if let other = mount.Current && other != n && other.Selectable {
-        SelectableText.Set(other, 0, 0)
-      }
-    }
-    selectedMounts.Clear()
-    Scope = nil
-    AnchorNode = nil
-    ActiveNode = nil
-  }
+  internal func CollapseToFocused(n Node) -> clearMounts(n)
 
   internal func Prune(root Node?) {
-    if selectedMounts.Count == 0 && Scope == nil { return }
-    guard let tree = root else {
+    if selectedMounts.Count == 0 && scopeM.Current == nil { return }
+    guard let tree = root, let region = scopeM.Current, let a = anchorM.Current, let c = activeM.Current
+      && containsPath(tree, region) && containsPath(tree, a) && containsPath(tree, c) else {
       Clear()
       return
     }
-    guard let region = Scope, let anchor = AnchorNode, let active = ActiveNode else {
-      Clear()
-      return
-    }
-    if !containsPath(tree, region) || !containsPath(tree, anchor) || !containsPath(tree, active) {
-      Clear()
-      return
-    }
-    for var i = selectedMounts.Count - 1; i >= 0; i-- {
-      guard let n = selectedMounts[i].Current else {
-        selectedMounts.RemoveAt(i)
-        continue
-      }
-      if !containsPath(tree, n) {
-        selectedMounts.RemoveAt(i)
-      }
+    for i in selectedMounts.Count ... 0 {
+      if let n = selectedMounts[i - 1].Current && containsPath(tree, n) { continue }
+      selectedMounts.RemoveAt(i - 1)
     }
   }
 
   internal func RetainsInteraction(root Node) bool {
-    if FocusScopes.Contains(root, AnchorNode) || FocusScopes.Contains(root, ActiveNode) { return true }
-    for mount in selectedMounts {
-      if FocusScopes.Contains(root, mount.Current) { return true }
-    }
+    if FocusScopes.Contains(root, anchorM.Current) || FocusScopes.Contains(root, activeM.Current) { return true }
+    for m in selectedMounts { if FocusScopes.Contains(root, m.Current) { return true } }
     return false
   }
 
-  internal func BeginPress(tree Node, target Node, localX float32, localY float32,
-    extend bool, clicks int32) bool {
+  internal func BeginPress(tree Node, target Node, lx float32, ly float32, extend bool, clicks int32) bool {
     let region = SelectableText.ScopeFor(tree, target)
-    if extend && AnchorNode != nil && Scope == region {
-      let windowPoint = TransformGeometry.NodeToWindow(target, target.Rect.X + localX, target.Rect.Y + localY)
-      if windowPoint.Valid {
-        return ExtendAt(region, AnchorNode!!, windowPoint.X, windowPoint.Y, clicks)
-      }
+    if let anchor = anchorM.Current && extend && scopeM.Current == region {
+      let wp = TransformGeometry.NodeToWindow(target, target.Rect.X + lx, target.Rect.Y + ly)
+      if wp.Valid { return ExtendAt(region, anchor, wp.X, wp.Y, clicks) }
     }
     Clear()
-    if !SelectableText.Pointer(target, localX, localY, extend, clicks, nil) { return false }
-    Scope = region
-    AnchorNode = target
-    ActiveNode = target
-    AnchorOffset = target.Anchor
-    AnchorAffinity = target.AnchorAffinity
-    ActiveOffset = target.Caret
-    ActiveAffinity = target.CaretAffinity
-    OriginRange = TextRange(Math.Min(target.Anchor, target.Caret), Math.Abs(target.Caret - target.Anchor))
-    if target.Anchor != target.Caret {
-      selectedMounts.Add(NodeMount(target))
-    }
+    if !SelectableText.Pointer(target, lx, ly, extend, clicks, nil) { return false }
+    setEndpoints(region, target, target, TextPosition(target.Anchor, target.AnchorAffinity),
+      TextPosition(target.Caret, target.CaretAffinity))
+    OriginRange = inputSubSpan(target.Anchor, target.Caret)
+    if target.Anchor != target.Caret { selectedMounts.Add(NodeMount(target)) }
     return true
   }
 
-  internal func FindGapAnchor(region Node, pressX float32, pressY float32) Node? {
-    SelectableText.CollectNodes(region, scratchNodes)
-    if !SelectableText.HitEndpoint(region, scratchNodes, -1, pressX, pressY, out var hitIdx, out _) {
-      return nil
-    }
-    return scratchNodes[hitIdx]
+  internal func FindGapAnchor(region Node, px float32, py float32) Node? {
+    SelectableText.CollectNodes(region, scratch)
+    return SelectableText.HitEndpoint(region, scratch, -1, px, py, out var idx, out _) ? scratch[idx] : nil
   }
 
-  internal func StartFromGap(region Node, pressX float32, pressY float32, clicks int32) Node? {
-    SelectableText.CollectNodes(region, scratchNodes)
-    if !SelectableText.HitEndpoint(region, scratchNodes, -1, pressX, pressY, out var hitIdx, out var pos) {
-      return nil
-    }
+  internal func StartFromGap(region Node, px float32, py float32, clicks int32) Node? {
+    SelectableText.CollectNodes(region, scratch)
+    if !SelectableText.HitEndpoint(region, scratch, -1, px, py, out var idx, out var pos) { return nil }
     Clear()
-    let target = scratchNodes[hitIdx]
-    Scope = region
-    AnchorNode = target
-    ActiveNode = target
-    AnchorOffset = pos.Offset
-    AnchorAffinity = pos.Affinity
-    ActiveOffset = pos.Offset
-    ActiveAffinity = pos.Affinity
-    OriginRange = clicks >= 3 ? SelectableText.Line(target, pos.Offset)
-      : clicks == 2 ? TextSelectionRanges.Word(target.Content, pos.Offset)
-      : TextRange(pos.Offset, 0)
+    let target = scratch[idx]
+    setEndpoints(region, target, target, pos, pos)
+    OriginRange = clicks >= 2 ? SelectableText.ClickRange(target, pos.Offset, clicks) : TextRange(pos.Offset, 0)
     target.AnchorAffinity = pos.Affinity
     target.CaretAffinity = pos.Affinity
     SelectableText.Set(target, pos.Offset, pos.Offset)
@@ -464,78 +328,64 @@ internal sealed class SelectableRangeState {
   }
 
   internal func ExtendAt(region Node, anchor Node, wx float32, wy float32, clicks int32) bool {
-    SelectableText.CollectNodes(region, scratchNodes)
-    if scratchNodes.Count == 0 { return false }
-    if AnchorNode != anchor || Scope != region {
-      Scope = region
-      AnchorNode = anchor
-      AnchorOffset = anchor.Anchor
-      AnchorAffinity = anchor.AnchorAffinity
-      OriginRange = TextRange(Math.Min(anchor.Anchor, anchor.Caret), Math.Abs(anchor.Caret - anchor.Anchor))
+    SelectableText.CollectNodes(region, scratch)
+    if scratch.Count == 0 { return false }
+    if anchorM.Current != anchor || scopeM.Current != region {
+      scopeM = NodeMount(region)
+      anchorM = NodeMount(anchor)
+      anchorPos = TextPosition(anchor.Anchor, anchor.AnchorAffinity)
+      OriginRange = inputSubSpan(anchor.Anchor, anchor.Caret)
     }
-    let anchorIdx = scratchNodes.IndexOf(anchor)
-    if anchorIdx < 0 { return false }
-    if !SelectableText.HitEndpoint(region, scratchNodes, anchorIdx, wx, wy, out var hitIdx, out var pos) {
+    let aIdx = scratch.IndexOf(anchor)
+    if aIdx < 0 || !SelectableText.HitEndpoint(region, scratch, aIdx, wx, wy, out var hIdx, out var pos) {
       return false
     }
-    let changed = ActiveNode != scratchNodes[hitIdx] || ActiveOffset != pos.Offset || ActiveAffinity != pos.Affinity
-    ActiveNode = scratchNodes[hitIdx]
-    ActiveOffset = pos.Offset
-    ActiveAffinity = pos.Affinity
-    let applied = applyRange(scratchNodes, anchorIdx, hitIdx, clicks)
-    return changed || applied
+    let changed = activeM.Current != scratch[hIdx] || activePos != pos
+    activeM = NodeMount(scratch[hIdx])
+    activePos = pos
+    return applyRange(scratch, aIdx, hIdx, clicks) || changed
   }
 
-  internal func DragTo(region Node, wx float32, wy float32, clicks int32) bool {
-    guard let anchor = AnchorNode else { return false }
-    return ExtendAt(region, anchor, wx, wy, clicks)
-  }
+  internal func DragTo(region Node, wx float32, wy float32, clicks int32) bool ->
+    anchorM.Current != nil && ExtendAt(region, anchorM.Current!!, wx, wy, clicks)
 
   internal func SelectAllInScope(tree Node, focused Node) bool {
     let region = SelectableText.ScopeFor(tree, focused)
-    SelectableText.CollectNodes(region, scratchNodes)
-    if scratchNodes.Count <= 1 {
+    SelectableText.CollectNodes(region, scratch)
+    if scratch.Count <= 1 {
       Clear()
       return SelectableText.Set(focused, 0, focused.Content.Length)
     }
-    Scope = region
-    AnchorNode = scratchNodes[0]
-    AnchorOffset = 0
-    AnchorAffinity = TextAffinity.Downstream
-    let last = scratchNodes[scratchNodes.Count - 1]
-    ActiveNode = last
-    ActiveOffset = last.Content.Length
-    ActiveAffinity = TextAffinity.Upstream
+    let last = scratch[scratch.Count - 1]
+    setEndpoints(region, scratch[0], last, TextPosition(0, TextAffinity.Downstream),
+      TextPosition(last.Content.Length, TextAffinity.Upstream))
     OriginRange = TextRange(0, 0)
-    return applyRange(scratchNodes, 0, scratchNodes.Count - 1, 1)
+    return applyRange(scratch, 0, scratch.Count - 1, 1)
+  }
+
+  private func collectEndpoints(out aIdx int32, out cIdx int32) bool {
+    aIdx = -1
+    cIdx = -1
+    guard let region = scopeM.Current, let a = anchorM.Current, let c = activeM.Current else { return false }
+    SelectableText.CollectNodes(region, scratch)
+    aIdx = scratch.IndexOf(a)
+    cIdx = scratch.IndexOf(c)
+    return aIdx >= 0 && cIdx >= 0
   }
 
   internal func GetSelectedText() string {
-    guard let region = Scope, let anchor = AnchorNode, let active = ActiveNode else { return "" }
-    if anchor == active && anchor.Selectable {
-      let from = Math.Clamp(Math.Min(anchor.Anchor, anchor.Caret), 0, anchor.Content.Length)
-      let to = Math.Clamp(Math.Max(anchor.Anchor, anchor.Caret), 0, anchor.Content.Length)
-      return from == to ? "" : anchor.Content.Substring(from, to - from)
+    if let a = anchorM.Current && a == activeM.Current && a.Selectable {
+      return TextInput.SliceClamped(a.Content, a.Anchor, a.Caret)
     }
-    SelectableText.CollectNodes(region, scratchNodes)
-    let anchorIdx = scratchNodes.IndexOf(anchor)
-    let activeIdx = scratchNodes.IndexOf(active)
-    if anchorIdx < 0 || activeIdx < 0 { return "" }
-    let minIdx = Math.Min(anchorIdx, activeIdx)
-    let maxIdx = Math.Max(anchorIdx, activeIdx)
-    let sb = StringBuilder()
+    if !collectEndpoints(out var aIdx, out var cIdx) { return "" }
+    let (lo, hi, sb) = (Math.Min(aIdx, cIdx), Math.Max(aIdx, cIdx), StringBuilder())
     var prev Node?
-    for i in minIdx ... (maxIdx + 1) {
-      let n = scratchNodes[i]
-      let from = Math.Min(n.Anchor, n.Caret)
-      let to = Math.Max(n.Anchor, n.Caret)
-      if n.Content.Length > 0 && from == to && (i == minIdx || i == maxIdx) { continue }
-      if let p = prev {
-        sb.Append(SelectableText.SeparatorBetween(p, n))
-      }
-      if to > from {
-        sb.Append(n.Content, from, to - from)
-      }
+    for i in lo ... (hi + 1) {
+      let n = scratch[i]
+      let (from, to) = (Math.Min(n.Anchor, n.Caret), Math.Max(n.Anchor, n.Caret))
+      if n.Content.Length > 0 && from == to && (i == lo || i == hi) { continue }
+      if let p = prev { sb.Append(SelectableText.SeparatorBetween(p, n)) }
+      if to > from { sb.Append(n.Content, from, to - from) }
       prev = n
     }
     return sb.ToString()
@@ -543,93 +393,56 @@ internal sealed class SelectableRangeState {
 
   internal func SummarySelection() TextSelection {
     let text = GetSelectedText()
-    guard let region = Scope, let anchor = AnchorNode, let active = ActiveNode else {
-      return TextSelection{
-        Anchor: TextPosition{Offset: 0, Affinity: TextAffinity.Downstream},
-        Active: TextPosition{Offset: text.Length, Affinity: TextAffinity.Upstream},
-      }
-    }
-    SelectableText.CollectNodes(region, scratchNodes)
-    let anchorIdx = scratchNodes.IndexOf(anchor)
-    let activeIdx = scratchNodes.IndexOf(active)
-    let backward = anchorIdx >= 0 && activeIdx >= 0 && anchorIdx > activeIdx
+    let hasEnds = collectEndpoints(out var aIdx, out var cIdx)
+    let back = hasEnds && aIdx > cIdx
     return TextSelection{
-      Anchor: TextPosition{Offset: backward ? text.Length : 0, Affinity: AnchorAffinity},
-      Active: TextPosition{Offset: backward ? 0 : text.Length, Affinity: ActiveAffinity},
+      Anchor: TextPosition(back ? text.Length : 0, hasEnds ? anchorPos.Affinity : TextAffinity.Downstream),
+      Active: TextPosition(back ? 0 : text.Length, hasEnds ? activePos.Affinity : TextAffinity.Upstream),
     }
   }
 
-  private func applyRange(nodes List[Node], anchorIdx int32, activeIdx int32, clicks int32) bool {
-    let minIdx = Math.Min(anchorIdx, activeIdx)
-    let maxIdx = Math.Max(anchorIdx, activeIdx)
+  private func applyRange(nodes List[Node], aIdx int32, cIdx int32, clicks int32) bool {
+    let (lo, hi) = (Math.Min(aIdx, cIdx), Math.Max(aIdx, cIdx))
     var changed = false
-    for mount in selectedMounts {
-      guard let old = mount.Current else { continue }
+    for m in selectedMounts {
+      guard let old = m.Current else { continue }
       let idx = nodes.IndexOf(old)
-      if idx < minIdx || idx > maxIdx {
+      if idx < lo || idx > hi {
         if old.Anchor != 0 || old.Caret != 0 { changed = true }
         SelectableText.Set(old, 0, 0)
       }
     }
     selectedMounts.Clear()
-    if anchorIdx == activeIdx {
-      let n = nodes[anchorIdx]
-      let prevAnchor = n.Anchor
-      let prevCaret = n.Caret
+    if aIdx == cIdx {
+      let n = nodes[aIdx]
+      let (pa, pc) = (n.Anchor, n.Caret)
       if clicks >= 2 {
-        let targetRange = clicks >= 3 ? SelectableText.Line(n, ActiveOffset)
-          : TextSelectionRanges.Word(n.Content, ActiveOffset)
-        let selected = TextSelectionRanges.Extend(OriginRange, targetRange)
-        SelectableText.Set(n, selected.Anchor.Offset, selected.Active.Offset)
-      } else {
-        SelectableText.Set(n, AnchorOffset, ActiveOffset)
-      }
-      n.AnchorAffinity = AnchorAffinity
-      n.CaretAffinity = ActiveAffinity
+        let sel = TextSelectionRanges.Extend(OriginRange, SelectableText.ClickRange(n, activePos.Offset, clicks))
+        SelectableText.Set(n, sel.Anchor.Offset, sel.Active.Offset)
+      } else { SelectableText.Set(n, anchorPos.Offset, activePos.Offset) }
+      n.AnchorAffinity = anchorPos.Affinity
+      n.CaretAffinity = activePos.Affinity
       if n.Anchor != n.Caret { selectedMounts.Add(NodeMount(n)) }
-      return changed || n.Anchor != prevAnchor || n.Caret != prevCaret
+      return changed || n.Anchor != pa || n.Caret != pc
     }
-    if anchorIdx < activeIdx {
-      let first = nodes[anchorIdx]
-      let startOffset = clicks >= 2 ? OriginRange.Start : AnchorOffset
-      changed = setAndTrack(first, startOffset, first.Content.Length) || changed
-      for i in (anchorIdx + 1) ... activeIdx {
-        let mid = nodes[i]
-        changed = setAndTrack(mid, 0, mid.Content.Length) || changed
-      }
-      let last = nodes[activeIdx]
-      var endOffset = ActiveOffset
-      if clicks >= 2 {
-        let r = clicks >= 3 ? SelectableText.Line(last, ActiveOffset)
-          : TextSelectionRanges.Word(last.Content, ActiveOffset)
-        endOffset = r.Start + r.Length
-      }
-      changed = setAndTrack(last, 0, endOffset) || changed
-      return changed
+    let (fwd, first, last) = (aIdx < cIdx, nodes[lo], nodes[hi])
+    let edge = clicks >= 2 ? SelectableText.ClickRange(fwd ? last : first, activePos.Offset, clicks)
+      : TextRange(activePos.Offset, 0)
+    changed = setAndTrack(first, fwd ? (clicks >= 2 ? OriginRange.Start : anchorPos.Offset)
+      : first.Content.Length, fwd ? first.Content.Length : edge.Start) || changed
+    for i in (lo + 1) ... hi {
+      let len = nodes[i].Content.Length
+      changed = setAndTrack(nodes[i], fwd ? 0 : len, fwd ? len : 0) || changed
     }
-    let first = nodes[activeIdx]
-    var startOffset = ActiveOffset
-    if clicks >= 2 {
-      let r = clicks >= 3 ? SelectableText.Line(first, ActiveOffset)
-        : TextSelectionRanges.Word(first.Content, ActiveOffset)
-      startOffset = r.Start
-    }
-    changed = setAndTrack(first, first.Content.Length, startOffset) || changed
-    for i in (activeIdx + 1) ... anchorIdx {
-      let mid = nodes[i]
-      changed = setAndTrack(mid, mid.Content.Length, 0) || changed
-    }
-    let last = nodes[anchorIdx]
-    let endOffset = clicks >= 2 ? OriginRange.Start + OriginRange.Length : AnchorOffset
-    changed = setAndTrack(last, endOffset, 0) || changed
-    return changed
+    return setAndTrack(last, fwd ? 0 : (clicks >= 2 ? OriginRange.Start + OriginRange.Length
+      : anchorPos.Offset), fwd ? edge.Start + edge.Length : 0) || changed
   }
 
   private func setAndTrack(n Node, anchor int32, caret int32) bool {
-    let prevAnchor = n.Anchor
-    let prevCaret = n.Caret
+    let ch = n.Anchor != Math.Clamp(anchor, 0, n.Content.Length)
+      || n.Caret != Math.Clamp(caret, 0, n.Content.Length)
     SelectableText.Set(n, anchor, caret)
     selectedMounts.Add(NodeMount(n))
-    return n.Anchor != prevAnchor || n.Caret != prevCaret
+    return ch
   }
 }

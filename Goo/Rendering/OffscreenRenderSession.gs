@@ -6,21 +6,180 @@ import System.Runtime.InteropServices
 import System.Threading
 import System.Threading.Tasks
 
-private sealed class HeadlessOffscreenRequest {
-  internal let Root Cell
-  internal let Options OffscreenRenderOptions
-  internal let Cancellation CancellationToken
-  internal let Reusable WindowCapture?
-  internal let Completion TaskCompletionSource[OffscreenRenderResult]
+private data struct RenderSubSelState(Pref RendererPreference, Resolved bool, Sw bool, Reason string)
 
-  internal init(root Cell, options OffscreenRenderOptions, cancellation CancellationToken,
-    reusable WindowCapture?, completion TaskCompletionSource[OffscreenRenderResult]) {
-      Root = root
-      Options = options
-      Cancellation = cancellation
-      Reusable = reusable
-      Completion = completion
+internal class RendererSelection {
+  shared {
+    private let gate object = Object()
+    private var st RenderSubSelState = RenderSubSelState(RendererPreference.Automatic, false, false, "")
+
+    internal prop Preference RendererPreference {
+      get { lock gate { return st.Pref } }
+      set {
+        lock gate {
+          if st.Resolved {
+            throw InvalidOperationException(
+              "The renderer must be selected before the first window or offscreen session.")
+          }
+          st = st with { Pref = value }
+        }
+      }
     }
+
+    internal prop Software bool { get -> resolveState().Sw }
+    internal prop SoftwareReason string { get { lock gate { return st.Reason } } }
+    internal func Resolve() RendererPreference -> resolveState().Pref
+    internal func SelectSoftware(r string) { lock gate { st = st with { Sw = true, Reason = r } } }
+    internal func ResetForTest() {
+      lock gate { st = RenderSubSelState(RendererPreference.Automatic, false, false, "") }
+    }
+
+    private func resolveState() RenderSubSelState {
+      lock gate {
+        if !st.Resolved {
+          let isSw = st.Pref == RendererPreference.Software
+          st = RenderSubSelState(st.Pref, true, st.Sw || isSw,
+            isSw ? "software renderer selected" : st.Reason)
+        }
+        return st
+      }
+    }
+  }
+}
+
+internal enum OffscreenRenderStatus {
+  Success;
+  Busy;
+  NotReady;
+  Unsupported;
+  BudgetExceeded;
+  DeviceLost;
+  Cancelled;
+  Failed;
+}
+
+private func validDim(v float64) bool -> Double.IsFinite(v) && v > 0.0 && v < float64(Int32.MaxValue)
+private func checkRange(ok bool, name string) { if !ok { throw ArgumentOutOfRangeException(name) } }
+private func checkScaleBudget(scale float64, maxBytes int64) {
+  checkRange(Double.IsFinite(scale) && scale > 0.0, "scale")
+  checkRange(maxBytes > 0L, "maxBytes")
+}
+private func requireUnattached(root Cell) {
+  if root.contextWindow != nil {
+    throw InvalidOperationException(
+      "The Cell is attached to a window. Offscreen rendering requires an unattached Cell.")
+  }
+}
+private func offErr(s OffscreenRenderStatus, e string = "") OffscreenRenderResult ->
+  OffscreenRenderResult(s, nil, e)
+
+/// Specifies Size in layout units, PixelWidth, PixelHeight, Background, MaxBytes, and Settle convergence.
+public struct OffscreenRenderOptions : IEquatable[OffscreenRenderOptions] {
+  /// Default operation byte budget (128 MiB), sufficient for 4K UHD RGBA8 readback.
+  public const DefaultMaxBytes int64 = 134_217_728L
+  /// Gets the logical layout viewport size.
+  public prop Size LayoutSize { get; init; }
+  /// Gets the output pixel width.
+  public prop PixelWidth int32 { get; init; }
+  /// Gets the output pixel height.
+  public prop PixelHeight int32 { get; init; }
+  /// Gets the clear background color.
+  public prop Background Color { get; init; }
+  /// Gets the maximum operation byte budget.
+  public prop MaxBytes int64 { get; init; }
+  /// Gets whether offscreen preparation settles multi-pass layout, virtualization, and immediate Post work before capturing.
+  public prop Settle bool { get; init; }
+
+  shared {
+    /// Creates render options from explicit output pixel dimensions and a display scale.
+    public func FromPixels(pixelWidth int32, pixelHeight int32, scale float64 = 1.0,
+      background Color = default(Color), maxBytes int64 = DefaultMaxBytes,
+      settle bool = false) OffscreenRenderOptions {
+      checkRange(pixelWidth > 0, "pixelWidth")
+      checkRange(pixelHeight > 0, "pixelHeight")
+      checkScaleBudget(scale, maxBytes)
+      let (lw, lh) = (float64(pixelWidth) / scale, float64(pixelHeight) / scale)
+      checkRange(validDim(lw) && validDim(lh), "scale")
+      return OffscreenRenderOptions{ Size: LayoutSize(lw, lh), PixelWidth: pixelWidth,
+        PixelHeight: pixelHeight, Background: background, MaxBytes: maxBytes, Settle: settle }
+    }
+  }
+
+  /// Creates render options from a logical size and pixel scale.
+  public init(size LayoutSize, scale float64 = 1.0, background Color = default(Color),
+    maxBytes int64 = DefaultMaxBytes, settle bool = false) {
+    checkRange(validDim(size.Width) && validDim(size.Height), "size")
+    checkScaleBudget(scale, maxBytes)
+    let pw = Math.Round(size.Width * scale, MidpointRounding.AwayFromZero)
+    let ph = Math.Round(size.Height * scale, MidpointRounding.AwayFromZero)
+    let ok = (v float64) -> v >= 1.0 && v <= float64(Int32.MaxValue)
+    checkRange(ok(pw) && ok(ph), "scale")
+    Size = size
+    PixelWidth = int32(pw)
+    PixelHeight = int32(ph)
+    Background = background
+    MaxBytes = maxBytes
+    Settle = settle
+  }
+
+  /// Reports whether another options value matches this one.
+  public func Equals(other OffscreenRenderOptions) bool ->
+    Size == other.Size && PixelWidth == other.PixelWidth && PixelHeight == other.PixelHeight
+      && Background.ContentEquals(other.Background) && MaxBytes == other.MaxBytes && Settle == other.Settle
+
+  /// Reports whether an object is an equal options value.
+  public override func Equals(obj object?) bool ->
+    if obj is OffscreenRenderOptions o { Equals(o) } else { false }
+
+  /// Returns a hash code for this options value.
+  public override func GetHashCode() int32 ->
+    HashCode.Combine(Size, PixelWidth, PixelHeight, Background, MaxBytes, Settle)
+}
+
+/// Reports whether two offscreen render options are equal.
+public func (left OffscreenRenderOptions) operator == (right OffscreenRenderOptions) bool -> left.Equals(right)
+/// Reports whether two offscreen render options differ.
+public func (left OffscreenRenderOptions) operator != (right OffscreenRenderOptions) bool -> !left.Equals(right)
+
+internal data struct OffscreenRenderResult(Status OffscreenRenderStatus,
+  Capture WindowCapture?, Error string = "") {
+  internal prop IsSuccess bool { get -> Status == OffscreenRenderStatus.Success }
+}
+
+internal data struct OffscreenRenderSessionResult(Status OffscreenRenderStatus,
+  Session OffscreenRenderSession?, Error string = "") {
+  internal prop IsSuccess bool { get -> Status == OffscreenRenderStatus.Success }
+}
+
+private data struct HeadlessOffscreenRequest(Root Cell, Options OffscreenRenderOptions,
+  Cancellation CancellationToken, Reusable WindowCapture?,
+  Completion TaskCompletionSource[OffscreenRenderResult])
+
+internal func renderSoftwareOffscreen(root Cell, options OffscreenRenderOptions,
+  cancellation CancellationToken, closed CancellationToken, reusable WindowCapture?,
+  out skipped int32, renderWindow Window? = nil,
+  context SoftwareOffscreenContext? = nil) OffscreenRenderResult {
+  skipped = 0
+  requireUnattached(root)
+  let cancel = () -> cancellation.IsCancellationRequested || closed.IsCancellationRequested
+  if cancel() { return offErr(OffscreenRenderStatus.Cancelled) }
+  if uint64(options.PixelWidth) * uint64(options.PixelHeight)
+    > Math.Min(uint64(Array.MaxLength), uint64(options.MaxBytes)) / 4uL {
+    return offErr(OffscreenRenderStatus.BudgetExceeded)
+  }
+  let page = renderWindow ?? Window{ Root: root, Size: options.Size, Background: options.Background }
+  try {
+    page.PrepareOffscreenPage(options)
+    if cancel() { return offErr(OffscreenRenderStatus.Cancelled) }
+    let data = if let w = context { w.Render(page.Tree, options, out skipped) }
+      else { SoftwareOffscreenRenderer.Render(page.Tree, options, out skipped) }
+    if cancel() { return offErr(OffscreenRenderStatus.Cancelled) }
+    if let tgt = reusable?.Pixels && tgt.Length == data.Length { data.AsSpan().CopyTo(tgt.AsSpan()) }
+    return OffscreenRenderResult(OffscreenRenderStatus.Success,
+      WindowCapture(SoftwareReadbackResult(uint32(options.PixelWidth), uint32(options.PixelHeight), data),
+        reusable))
+  } catch (e Exception) { return offErr(OffscreenRenderStatus.Failed, e.Message) }
+  finally { page.Close() }
 }
 
 /// Holds a shared renderer alive without owning a native presentation surface.
@@ -31,12 +190,12 @@ public class OffscreenRenderSession : IDisposable {
   private let renderer VulkanOffscreenRenderer?
   private let closed CancellationToken
   private let threadId int32
-  private let ownerSyncContext SynchronizationContext?
-  private let sessionGate object = Object()
-  private var headlessQueue Queue[HeadlessOffscreenRequest]?
-  private var headlessPumpActive bool
-  private var softwareContext SoftwareOffscreenContext?
-  private var renderingSoftware bool
+  private let syncCtx SynchronizationContext?
+  private let gate object = Object()
+  private var queue Queue[HeadlessOffscreenRequest]?
+  private var pumpActive bool
+  private var swCtx SoftwareOffscreenContext?
+  private var swBusy bool
   private var closing bool
   private var disposed bool
   internal prop SkippedDraws int32 { get; private set; }
@@ -47,291 +206,222 @@ public class OffscreenRenderSession : IDisposable {
     /// Creates a renderer without a native window or presentation surface, or returns nil when creation fails.
     /// @returns A caller-owned offscreen render session, or nil on failure.
     public func Create() OffscreenRenderSession? -> CreateResult().Session
-
     /// Opens an offscreen render session sharing an open window's graphics device, or returns nil when closed or unsupported.
     /// @param window An open Goo window on its UI thread.
     /// @returns A caller-owned offscreen render session, or nil when unavailable.
-    public func Open(window Window) OffscreenRenderSession? {
-      if window == nil { throw ArgumentNullException("window") }
-      return window.CreateOffscreenSession()
-    }
-
+    public func Open(window Window) OffscreenRenderSession? ->
+      (window ?? throw ArgumentNullException("window")).CreateOffscreenSession()
     /// Renders a fresh, unattached cell using an open window's renderer without resizing or presenting that window.
-    /// @param window An open Goo window on its UI thread.
-    /// @param root The independent page content.
-    /// @param options The logical viewport, pixel size, background and memory limit.
-    /// @param cancellation Cancels the operation after in-flight GPU work is safe to release.
-    /// @param reusable Previous pixels to reuse when the output size matches.
-    /// @returns Owned pixels on success, or nil on cancellation, budget limit, device loss, or render failure.
     public func RenderAsync(window Window, root Cell, options OffscreenRenderOptions,
-      cancellation CancellationToken = default(CancellationToken), reusable WindowCapture? = nil) Task[WindowCapture?] {
-      if window == nil { throw ArgumentNullException("window") }
-      return window.RenderOffscreenAsync(root, options, cancellation, reusable)
-    }
+      cancellation CancellationToken = default(CancellationToken),
+      reusable WindowCapture? = nil) Task[WindowCapture?] ->
+      (window ?? throw ArgumentNullException("window")).RenderOffscreenAsync(
+        root, options, cancellation, reusable)
 
     internal func CreateResult() OffscreenRenderSessionResult {
+      let pref = RendererSelection.Resolve()
+      if RendererSelection.Software { return CreateSoftware(CancellationToken.None) }
       try {
-        let preference = RendererSelection.Resolve()
-        if RendererSelection.Software { return CreateSoftware(CancellationToken.None) }
-        try {
-          return OffscreenRenderSessionResult{
-            Status: OffscreenRenderStatus.Success,
-            Session: OffscreenRenderSession(VulkanOffscreenRenderer(), CancellationToken.None),
-            Error: "",
-          }
-        } catch (error Exception) when (preference == RendererPreference.Automatic
-          && !VulkanDrivers.ExplicitlyConfigured && !VulkanSharedRuntime.HasPublishedRuntime
-          && (error is GraphicsUnavailableException || error is InvalidOperationException
-            || error is PlatformNotSupportedException || error is ExternalException
-            || error is DllNotFoundException || error is EntryPointNotFoundException)) {
-          RendererSelection.SelectSoftware(error.Message)
-          return CreateSoftware(CancellationToken.None)
-        }
-      } catch (error Exception) {
-        return OffscreenRenderSessionResult{ Status: OffscreenRenderStatus.Failed, Error: error.Message }
+        return OffscreenRenderSessionResult(OffscreenRenderStatus.Success,
+          OffscreenRenderSession(VulkanOffscreenRenderer(), CancellationToken.None))
+      } catch (e Exception) when (pref == RendererPreference.Automatic
+        && !VulkanDrivers.ExplicitlyConfigured && !VulkanSharedRuntime.HasPublishedRuntime
+        && (e is GraphicsUnavailableException || e is InvalidOperationException
+          || e is PlatformNotSupportedException || e is ExternalException
+          || e is DllNotFoundException || e is EntryPointNotFoundException)) {
+        RendererSelection.SelectSoftware(e.Message)
+        return CreateSoftware(CancellationToken.None)
+      } catch (e Exception) {
+        return OffscreenRenderSessionResult(OffscreenRenderStatus.Failed, nil, e.Message)
       }
     }
 
     internal func CreateSoftware(closed CancellationToken) OffscreenRenderSessionResult ->
-      OffscreenRenderSessionResult{ Status: OffscreenRenderStatus.Success, Session: OffscreenRenderSession(nil, closed), Error: "" }
+      OffscreenRenderSessionResult(OffscreenRenderStatus.Success, OffscreenRenderSession(nil, closed))
 
-    internal func UnwrapCapture(task Task[OffscreenRenderResult]) Task[WindowCapture?] {
-      if task.IsCompletedSuccessfully {
-        return Task.FromResult[WindowCapture?](task.Result.Capture)
-      }
-      return UnwrapCaptureAsync(task)
-    }
+    internal func UnwrapCapture(task Task[OffscreenRenderResult]) Task[WindowCapture?] ->
+      task.IsCompletedSuccessfully ? Task.FromResult[WindowCapture?](task.Result.Capture) : unwrapAsync(task)
 
-    private async func UnwrapCaptureAsync(task Task[OffscreenRenderResult]) Task[WindowCapture?] {
-      let result = await task.ConfigureAwait(false)
-      return result.Capture
-    }
+    private async func unwrapAsync(task Task[OffscreenRenderResult]) Task[WindowCapture?] ->
+      (await task.ConfigureAwait(false)).Capture
   }
 
   internal init(renderer VulkanOffscreenRenderer?, closed CancellationToken) {
     this.renderer = renderer
     this.closed = closed
     threadId = Environment.CurrentManagedThreadId
-    ownerSyncContext = SynchronizationContext.Current
+    syncCtx = SynchronizationContext.Current
   }
 
   /// Gets the active graphics device for this session, or an empty value after disposal or device loss.
   public prop RenderingDevice RenderingDeviceInfo {
     get -> if disposed { default(RenderingDeviceInfo) }
       else if let active = renderer { active.RenderingDevice }
-      else { RenderingDeviceInfo{Kind: RenderingDeviceKind.Cpu, Name: "Goo software rasterizer"} }
+      else { RenderingDeviceInfo{ Kind: RenderingDeviceKind.Cpu, Name: "Goo software rasterizer" } }
   }
 
   /// Renders a fresh page at the logical-to-pixel render scale, including fractional scales.
-  /// The session remains usable without its source window's presentation surface.
-  /// @param root Independent, unattached page content.
-  /// @param options Logical viewport, output pixels, background and allocation limit.
-  /// @param cancellation Cancels after in-flight GPU work is safe to release.
-  /// @param reusable Previous pixels to reuse when the output size matches.
-  /// @returns Owned pixels on success, or nil on cancellation, budget limit, device loss, or render failure.
-  /// @exception InvalidOperationException when root is attached to a window.
   public func RenderAsync(root Cell, options OffscreenRenderOptions,
     cancellation CancellationToken = default(CancellationToken),
     reusable WindowCapture? = nil) Task[WindowCapture?] ->
     UnwrapCapture(RenderResultAsync(root, options, cancellation, reusable))
 
+  private func pollQueue(active VulkanOffscreenRenderer) {
+    VulkanDeviceRecoveryCoordinator.ServiceQueueCompletions(active)
+    active.PollQueueCompletion()
+  }
+
+  private func startRender(active VulkanOffscreenRenderer, root Cell, opt OffscreenRenderOptions,
+    ct CancellationToken, reuse WindowCapture?) Task[OffscreenRenderResult] ->
+    active.RenderOffscreenAsync(root, opt, ct, closed, reuse, RenderWindow)
+
+  private func errTask(s OffscreenRenderStatus) Task[OffscreenRenderResult] -> Task.FromResult(offErr(s))
+
   internal func RenderResultAsync(root Cell, options OffscreenRenderOptions,
     cancellation CancellationToken = default(CancellationToken),
     reusable WindowCapture? = nil) Task[OffscreenRenderResult] {
-      requireThread()
-      if root == nil { throw ArgumentNullException("root") }
-      if root.contextWindow != nil {
-        throw InvalidOperationException("The Cell is attached to a window. Offscreen rendering requires an unattached Cell.")
-      }
-      validateOffscreenOptions(options)
-      guard let active = renderer else {
-        if renderingSoftware {
-          return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Busy, Error: "" })
-        }
-        renderingSoftware = true
-        try {
-          let context = softwareContext ??= SoftwareOffscreenContext()
-          let result = renderSoftwareOffscreen(root, options, cancellation, closed, reusable, out var skipped, RenderWindow, context)
-          SkippedDraws = skipped
-          return Task.FromResult(result)
-        } finally { renderingSoftware = false }
-      }
-      if SourceWindow != nil {
-        let result = active.RenderOffscreenAsync(root, options, cancellation, closed, reusable, RenderWindow)
-        if !result.IsCompleted { SourceWindow?.RequestOffscreenService() }
-        return result
-      }
-      if cancellation.IsCancellationRequested || closed.IsCancellationRequested {
-        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Cancelled, Error: "" })
-      }
-      lock sessionGate {
-        if closing {
-          return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Cancelled, Error: "" })
-        }
-        let hasQueued = headlessQueue != nil && headlessQueue!!.Count > 0
-        if !active.HasActiveWork && !hasQueued {
-          let result = active.RenderOffscreenAsync(root, options, cancellation, closed, reusable, RenderWindow)
-          if !result.IsCompleted { EnsureHeadlessPumpLocked() }
-          return result
-        }
-        let completion = TaskCompletionSource[OffscreenRenderResult](TaskCreationOptions.RunContinuationsAsynchronously)
-        let queue = headlessQueue ?? Queue[HeadlessOffscreenRequest]()
-        headlessQueue = queue
-        queue.Enqueue(HeadlessOffscreenRequest(root, options, cancellation, reusable, completion))
-        EnsureHeadlessPumpLocked()
-        return completion.Task
-      }
+    requireThread()
+    ArgumentNullException.ThrowIfNull(root)
+    requireUnattached(root)
+    validateOffscreenOptions(options)
+    guard let active = renderer else {
+      if swBusy { return errTask(OffscreenRenderStatus.Busy) }
+      swBusy = true
+      try {
+        let r = renderSoftwareOffscreen(root, options, cancellation, closed, reusable,
+          out var skipped, RenderWindow, swCtx ??= SoftwareOffscreenContext())
+        SkippedDraws = skipped
+        return Task.FromResult(r)
+      } finally { swBusy = false }
     }
+    if SourceWindow != nil {
+      let r = startRender(active, root, options, cancellation, reusable)
+      if !r.IsCompleted { SourceWindow?.RequestOffscreenService() }
+      return r
+    }
+    if cancellation.IsCancellationRequested || closed.IsCancellationRequested {
+      return errTask(OffscreenRenderStatus.Cancelled)
+    }
+    lock gate {
+      if closing { return errTask(OffscreenRenderStatus.Cancelled) }
+      if !active.HasActiveWork && (queue?.Count ?? 0) == 0 {
+        let r = startRender(active, root, options, cancellation, reusable)
+        if !r.IsCompleted { ensurePumpLocked() }
+        return r
+      }
+      let tcs = TaskCompletionSource[OffscreenRenderResult](TaskCreationOptions.RunContinuationsAsynchronously)
+      (queue ??= Queue[HeadlessOffscreenRequest]()).Enqueue(
+        HeadlessOffscreenRequest(root, options, cancellation, reusable, tcs))
+      ensurePumpLocked()
+      return tcs.Task
+    }
+  }
 
   /// Services pending Vulkan work without presenting a native window. Has no work to do for software sessions.
   public func Service() {
     requireThread()
     guard let active = renderer else { return }
     if SourceWindow != nil {
-      VulkanDeviceRecoveryCoordinator.ServiceQueueCompletions(active)
-      active.PollQueueCompletion()
+      pollQueue(active)
       return
     }
-    lock sessionGate { ServiceHeadlessLocked(active) }
+    lock gate {
+      pollQueue(active)
+      startNextLocked(active)
+      if active.HasActiveWork { ensurePumpLocked() }
+    }
   }
 
-  private func EnsureHeadlessPumpLocked() {
-    if headlessPumpActive || closing || renderer == nil { return }
-    headlessPumpActive = true
-    let _ = Task.Run(() -> { PumpHeadlessLoop() })
+  private func ensurePumpLocked() {
+    if pumpActive || closing || renderer == nil { return }
+    pumpActive = true
+    let _ = Task.Run(() -> { pumpLoop() })
   }
 
-  private func PumpHeadlessLoop() {
+  private func isPumpActive() bool { lock gate { return pumpActive } }
+
+  private func pumpLoop() {
     guard let active = renderer else { return }
     try {
       while true {
-        var keepRunning = false
-        var notifyOwner = false
-        lock sessionGate {
-          if !closing {
-            VulkanDeviceRecoveryCoordinator.ServiceQueueCompletions(active)
-            active.PollQueueCompletion()
-            keepRunning = active.HasActiveWork
-            notifyOwner = !keepRunning && headlessQueue != nil && headlessQueue!!.Count > 0
-          }
-          if !keepRunning {
-            headlessPumpActive = false
-            if notifyOwner {
-              ownerSyncContext?.Post(_ -> {
-                if !disposed && !closing {
-                  try { Service() } catch (_ Exception) { }
-                }
-              }, nil)
+        lock gate {
+          if !closing { pollQueue(active) }
+          if closing || !active.HasActiveWork {
+            pumpActive = false
+            if !closing && (queue?.Count ?? 0) > 0 {
+              syncCtx?.Post(_ -> { if !disposed && !closing { try { Service() } catch (_ Exception) { } } }, nil)
             }
             return
           }
         }
         active.WaitForActivity(2)
       }
-    } catch (error Exception) {
-      lock sessionGate {
-        headlessPumpActive = false
-        if let queue = headlessQueue {
-          while queue.Count > 0 {
-            queue.Dequeue().Completion.TrySetException(error)
-          }
-        }
+    } catch (e Exception) {
+      lock gate {
+        pumpActive = false
+        if let q = queue { while q.Count > 0 { q.Dequeue().Completion.TrySetException(e) } }
       }
     }
   }
 
-  private func ServiceHeadlessLocked(active VulkanOffscreenRenderer) {
-    VulkanDeviceRecoveryCoordinator.ServiceQueueCompletions(active)
-    active.PollQueueCompletion()
-    StartNextQueuedHeadlessLocked(active)
-    if active.HasActiveWork { EnsureHeadlessPumpLocked() }
+  private func forwardTask(t TaskCompletionSource[OffscreenRenderResult], task Task[OffscreenRenderResult]) {
+    if task.IsFaulted { t.TrySetException(task.Exception!!.InnerExceptions) }
+    else if task.IsCanceled { t.TrySetResult(offErr(OffscreenRenderStatus.Cancelled)) }
+    else { t.TrySetResult(task.GetAwaiter().GetResult()) }
   }
 
-  private func StartNextQueuedHeadlessLocked(active VulkanOffscreenRenderer) {
-    guard let queue = headlessQueue else { return }
-    while !active.HasActiveWork && queue.Count > 0 {
-      let next = queue.Dequeue()
+  private func startNextLocked(active VulkanOffscreenRenderer) {
+    guard let q = queue else { return }
+    while !active.HasActiveWork && q.Count > 0 {
+      let next = q.Dequeue()
       if closing || next.Cancellation.IsCancellationRequested || closed.IsCancellationRequested {
-        next.Completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Cancelled, Error: "" })
+        next.Completion.TrySetResult(offErr(OffscreenRenderStatus.Cancelled))
         continue
       }
       try {
-        let task = active.RenderOffscreenAsync(
-          next.Root, next.Options, next.Cancellation, closed, next.Reusable, RenderWindow)
-        if task.IsCompleted {
-          next.Completion.TrySetResult(task.GetAwaiter().GetResult())
-        } else {
-          let target = next.Completion
-          task.GetAwaiter().OnCompleted(() -> {
-            if task.IsFaulted { target.TrySetException(task.Exception!!.InnerExceptions) }
-            else if task.IsCanceled { target.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Cancelled, Error: "" }) }
-            else { target.TrySetResult(task.GetAwaiter().GetResult()) }
-          })
+        let task = startRender(active, next.Root, next.Options, next.Cancellation, next.Reusable)
+        if task.IsCompleted { forwardTask(next.Completion, task) }
+        else {
+          let t = next.Completion
+          task.GetAwaiter().OnCompleted(() -> { forwardTask(t, task) })
           break
         }
-      } catch (error Exception) {
-        next.Completion.TrySetException(error)
-      }
+      } catch (e Exception) { next.Completion.TrySetException(e) }
     }
   }
 
   internal prop WorkPending bool { get -> renderer?.QueueWorkPending == true }
-
   internal func PrepareClose() bool -> renderer?.PrepareClose() != false
 
   /// Cancels pending pages, waits for safe GPU cleanup and releases this session's runtime lease.
   public func Dispose() {
     if disposed { return }
     requireThread()
-    if let context = softwareContext {
-      softwareContext = nil
-      context.Dispose()
-    }
-    guard let active = renderer else {
-      SourceWindow?.UnregisterOffscreenSession(this)
-      disposed = true
-      return
-    }
-    if SourceWindow == nil {
-      lock sessionGate {
-        closing = true
-        if let queue = headlessQueue {
-          while queue.Count > 0 {
-            queue.Dequeue().Completion.TrySetResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.Cancelled, Error: "" })
-          }
+    swCtx?.Dispose()
+    swCtx = nil
+    if let active = renderer {
+      if SourceWindow == nil {
+        lock gate {
+          closing = true
+          let c = offErr(OffscreenRenderStatus.Cancelled)
+          while (queue?.Count ?? 0) > 0 { queue!!.Dequeue().Completion.TrySetResult(c) }
+          let _ = active.PrepareClose()
         }
-        let _ = active.PrepareClose()
+        while isPumpActive() { Thread.Yield() }
       }
-      while true {
-        var activePump = false
-        lock sessionGate { activePump = headlessPumpActive }
-        if !activePump { break }
-        Thread.Yield()
-      }
-      lock sessionGate {
+      lock gate {
         active.WaitForClose()
         active.Dispose()
         disposed = true
       }
-      return
-    }
-    active.WaitForClose()
-    active.Dispose()
+    } else { disposed = true }
     SourceWindow?.UnregisterOffscreenSession(this)
-    disposed = true
   }
 
   private func requireThread() {
-    if disposed { throw ObjectDisposedException("OffscreenRenderSession") }
+    ObjectDisposedException.ThrowIf(disposed, "OffscreenRenderSession")
     if Environment.CurrentManagedThreadId != threadId {
       throw InvalidOperationException("Use the offscreen render session on its creating thread")
     }
   }
-}
-
-/// Contains Status, a Session on Success and Error detail on failure.
-internal data struct OffscreenRenderSessionResult(Status OffscreenRenderStatus,
-  Session OffscreenRenderSession?, Error string = "") {
-  /// Gets whether the session was created successfully.
-  internal prop IsSuccess bool { get -> Status == OffscreenRenderStatus.Success }
 }

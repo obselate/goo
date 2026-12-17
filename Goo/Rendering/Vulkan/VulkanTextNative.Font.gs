@@ -5,18 +5,13 @@ import System
 import System.Collections.Concurrent
 import System.Collections.Generic
 import System.Diagnostics
-import System.IO
-import System.IO.Compression
 import System.Runtime.InteropServices
 import System.Text
 import System.Threading
 
 internal sealed class HarfBuzzBufferHandle : SafeHandle {
-  internal init(handle nint) : base(nint(0), true) {
-    SetHandle(handle)
-  }
-
-  public override prop IsInvalid bool{ get -> handle == nint(0) }
+  internal init(handle nint) : base(nint(0), true) { SetHandle(handle) }
+  public override prop IsInvalid bool { get -> handle == nint(0) }
 
   protected override func ReleaseHandle() bool {
     if handle != nint(0) {
@@ -31,106 +26,96 @@ internal unsafe sealed class VulkanTextFont : IDisposable, VulkanTextProvider, I
   public prop ProfileIdentity FrameResourceIdentity? { get; set }
   const MaxTextUnits int32 = 1048576
   internal const MaxFontBytes int32 = 536870912
-  const MaxBitmapRgbaBytes int64 = 67108864L
+  const MaxBitmapBytes int64 = 67108864L
   const MaxVariations int32 = 16
   const MaxFeatures int32 = 32
-  const MaxLanguageUnits int32 = 64
-  const MaxLanguageCacheEntries int32 = 4096
+  const MaxLangUnits int32 = 64
+  const MaxLangCache int32 = 4096
   const DisposedFlag int32 = 1 << 30
   const ActiveOpMask int32 = (1 << 30) - 1
+
   private let fontBytes FontData
   private var fontRetained bool
-  private var harfBuzzBlob nint
-  private var harfBuzzFace nint
-  private var harfBuzzFont nint
-  private var harfBuzzDesignFont nint
-  private var harfBuzzBitmapFont nint
-  private var harfBuzzDraw nint
-  private var harfBuzzPaint nint
-  private var harfBuzzDesignScale int32
+  private var hbBlob nint
+  private var hbFace nint
+  private var hbFont nint
+  private var hbDesignFont nint
+  private var hbBitmapFont nint
+  private var hbDraw nint
+  private var hbPaint nint
+  private var hbScale int32
   private var hinting VulkanTextHinting?
-  private let faceIndex uint32
-  private let faceCount uint32
-  private let variations([]VulkanTextVariation)?
-  private let encodeGate object
-  private let disposeGate object
-  private let subFontGate object
+  private let variations ([]VulkanTextVariation)?
+  private let encodeGate object = Object()
+  private let disposeGate object = Object()
+  private let subFontGate object = Object()
   private var opState int32
-  private let threadSubFont ThreadLocal[nint]
-  private let subFonts List[nint]
-  private var metrics VulkanHarfBuzzMetrics
+  private let threadSubFont ThreadLocal[nint] = ThreadLocal[nint]()
+  private let subFonts List[nint] = List[nint]()
   private var hasColorPaint bool
   private var hasColorLayers bool
   private var hasColorBitmaps bool
   private var hasColorSvg bool
-  private var hasColorPalettes bool
   private var disposed bool
   private let profileName string?
-  private let providerId int32 = VulkanTextProviderIds.Next()
 
-  public prop ProviderId int32{ get -> providerId }
-  public prop Metrics VulkanHarfBuzzMetrics{ get -> metrics }
-  internal prop ByteSize int64{ get -> int64(fontBytes.Length) }
-  internal prop HeapByteSize int64{ get -> if fontBytes.Path == nil { ByteSize } else { 0L } }
-  internal prop FaceIndex uint32{ get -> faceIndex }
-  internal prop FaceCount uint32{ get -> faceCount }
-  public prop OutlineHintingAvailable bool{ get -> !hasColorPaint && !hasColorLayers && !hasColorBitmaps }
+  public prop ProviderId int32 { get; private set }
+  public prop Metrics VulkanHarfBuzzMetrics { get; private set }
+  internal prop ByteSize int64 { get -> int64(fontBytes.Length) }
+  internal prop HeapByteSize int64 { get -> fontBytes.Path == nil ? ByteSize : 0L }
+  internal prop FaceIndex uint32 { get; private set }
+  internal prop FaceCount uint32 { get; private set }
+  public prop OutlineHintingAvailable bool {
+    get -> !hasColorPaint && !hasColorLayers && !hasColorBitmaps
+  }
 
   shared {
-    private let languageCache ConcurrentDictionary[string, nint] =
-    ConcurrentDictionary[string, nint](StringComparer.Ordinal)
+    private let langCache ConcurrentDictionary[string, nint] =
+      ConcurrentDictionary[string, nint](StringComparer.Ordinal)
     @ThreadStatic
-    private var pooledShapeBuffer HarfBuzzBufferHandle?
+    private var pooledBuf HarfBuzzBufferHandle?
 
-    private func ResolveLanguage(language string) nint {
-      if languageCache.TryGetValue(language, out var cached) {
-        return cached
-      }
-      let utf8 = Encoding.UTF8.GetBytes(language)
-      var handle = nint(0)
+    private func ResolveLanguage(lang string) nint {
+      if langCache.TryGetValue(lang, out var cached) { return cached }
+      let utf8 = Encoding.UTF8.GetBytes(lang)
+      var h = nint(0)
       if utf8.Length != 0 {
-        fixed utf8Ptr * uint8 = utf8 {
-          handle = hb_language_from_string(nint(utf8Ptr), utf8.Length)
-        }
+        fixed p *uint8 = utf8 { h = hb_language_from_string(nint(p), utf8.Length) }
       }
-      if handle != nint(0) && languageCache.Count < MaxLanguageCacheEntries {
-        languageCache.TryAdd(language, handle)
-      }
-      return handle
+      if h != nint(0) && langCache.Count < MaxLangCache { langCache.TryAdd(lang, h) }
+      return h
     }
 
     private func BorrowShapeBuffer() nint {
-      var retained = pooledShapeBuffer
-      if retained == nil || retained.IsInvalid || retained.IsClosed {
+      let cur = pooledBuf
+      if cur == nil || cur.IsInvalid || cur.IsClosed {
         let raw = hb_buffer_create()
-        if raw == nint(0) {
-          return nint(0)
-        }
-        retained = HarfBuzzBufferHandle(raw)
-        pooledShapeBuffer = retained
+        if raw == nint(0) { return nint(0) }
+        pooledBuf = HarfBuzzBufferHandle(raw)
         return raw
       }
-      let raw = retained.DangerousGetHandle()
+      let raw = cur.DangerousGetHandle()
       hb_buffer_clear_contents(raw)
       return raw
     }
 
+    private func CreateBlobForFace(
+      bytes FontData, faceIdx uint32, out blob nint, out retained bool) uint32 {
+      blob = nint(0)
+      retained = false
+      bytes.DangerousAddRef(ref retained)
+      blob = hb_blob_create(bytes.DangerousGetHandle(), uint32(bytes.Length), 1u, nint(0), nint(0))
+      if blob == nint(0) { throw InvalidOperationException("hb_blob_create failed") }
+      let count = hb_face_count(blob)
+      if count == 0u || faceIdx >= count { throw ArgumentOutOfRangeException("faceIndex") }
+      return count
+    }
+
     internal func ValidateFace(bytes FontData, selectedFaceIndex uint32) uint32 {
+      var blob = nint(0)
       var retained = false
-      var blob nint
-      try {
-        bytes.DangerousAddRef(ref retained)
-        blob = hb_blob_create(bytes.DangerousGetHandle(), uint32(bytes.Length), 1u,
-          nint(0), nint(0))
-        if blob == nint(0) {
-          throw InvalidOperationException("hb_blob_create failed")
-        }
-        let count = hb_face_count(blob)
-        if count == 0u || selectedFaceIndex >= count {
-          throw ArgumentOutOfRangeException("faceIndex")
-        }
-        return count
-      } finally {
+      try { return CreateBlobForFace(bytes, selectedFaceIndex, out blob, out retained) }
+      finally {
         if blob != nint(0) { hb_blob_destroy(blob) }
         if retained { bytes.DangerousRelease() }
       }
@@ -138,93 +123,73 @@ internal unsafe sealed class VulkanTextFont : IDisposable, VulkanTextProvider, I
   }
 
   internal init(
-    bytes FontData,
-    pixelHeight uint32,
-    selectedFaceIndex uint32,
-    selectedVariations([]VulkanTextVariation)?, family string? = nil, systemWeight int32? = nil) {
-      profileName = family
-      let recorder = FrameRecorder.Current
-      let profileStart = if recorder != nil { Stopwatch.GetTimestamp() } else { 0L }
-      encodeGate = Object()
-      disposeGate = Object()
-      subFontGate = Object()
-      threadSubFont = ThreadLocal[nint]()
-      subFonts = List[nint]()
-      if bytes.Length == 0 {
-        throw ArgumentException("Font bytes are empty", "bytes")
+    bytes FontData, pixelHeight uint32, selectedFaceIndex uint32,
+    selectedVariations ([]VulkanTextVariation)?, family string? = nil, systemWeight int32? = nil) {
+    profileName = family
+    ProviderId = VulkanTextProviderIds.Next()
+    let rec = FrameRecorder.Current
+    let start = rec != nil ? Stopwatch.GetTimestamp() : 0L
+    if bytes.Length == 0 { throw ArgumentException("Font bytes are empty", "bytes") }
+    if bytes.Length > MaxFontBytes { throw ArgumentOutOfRangeException("bytes") }
+    if pixelHeight == 0u || pixelHeight > 33554431u { throw ArgumentOutOfRangeException("pixelHeight") }
+    fontBytes = bytes
+    FaceIndex = selectedFaceIndex
+    variations = CopyVariations(selectedVariations)
+    try {
+      FaceCount = CreateBlobForFace(fontBytes, selectedFaceIndex, out hbBlob, out fontRetained)
+      hbFace = hb_face_create(hbBlob, selectedFaceIndex)
+      if hbFace == nint(0) { throw InvalidOperationException("hb_face_create failed") }
+      hasColorPaint = hb_ot_color_has_paint(hbFace) != 0u
+      hasColorLayers = hb_ot_color_has_layers(hbFace) != 0u
+      hasColorBitmaps = hb_ot_color_has_png(hbFace) != 0u
+      hasColorSvg = hb_ot_color_has_svg(hbFace) != 0u
+      let upem = hb_face_get_upem(hbFace)
+      if upem == 0u || upem > uint32(Int32.MaxValue) {
+        throw InvalidOperationException("HarfBuzz face UPEM is invalid")
       }
-      if bytes.Length > MaxFontBytes { throw ArgumentOutOfRangeException("bytes") }
-      if pixelHeight == 0u || pixelHeight > 33554431u {
-        throw ArgumentOutOfRangeException("pixelHeight")
+      hbFont = CreateConfiguredFont(int32(pixelHeight * 64u), systemWeight)
+      if hbFont == nint(0) { throw InvalidOperationException("hb_font_create failed") }
+      hb_font_make_immutable(hbFont)
+      hbScale = int32(upem)
+      hbDesignFont = CreateConfiguredFont(hbScale, systemWeight)
+      if hbDesignFont == nint(0) { throw InvalidOperationException("hb_font_create design font failed") }
+      var ext = VulkanHarfBuzzFontExtents{}
+      hb_font_get_extents_for_direction(hbDesignFont, 4u, ref ext)
+      Metrics = VulkanHarfBuzzMetrics{
+        UnitsPerEm: upem, GlyphCount: hb_face_get_glyph_count(hbFace), Scale: hbScale,
+        Ascender: ext.ascender, Descender: ext.descender, LineGap: ext.lineGap,
       }
-      fontBytes = bytes
-      faceIndex = selectedFaceIndex
-      variations = CopyVariations(selectedVariations)
-      try {
-        fontBytes.DangerousAddRef(ref fontRetained)
-        harfBuzzBlob = hb_blob_create(fontBytes.DangerousGetHandle(), uint32(fontBytes.Length), 1u, nint(0), nint(0))
-        if harfBuzzBlob == nint(0) {
-          throw InvalidOperationException("hb_blob_create failed")
-        }
-        faceCount = hb_face_count(harfBuzzBlob)
-        if faceCount == 0u || selectedFaceIndex >= faceCount {
-          throw ArgumentOutOfRangeException("faceIndex")
-        }
-        harfBuzzFace = hb_face_create(harfBuzzBlob, selectedFaceIndex)
-        if harfBuzzFace == nint(0) {
-          throw InvalidOperationException("hb_face_create failed")
-        }
-        hasColorPaint = hb_ot_color_has_paint(harfBuzzFace) != 0u
-        hasColorLayers = hb_ot_color_has_layers(harfBuzzFace) != 0u
-        hasColorBitmaps = hb_ot_color_has_png(harfBuzzFace) != 0u
-        hasColorSvg = hb_ot_color_has_svg(harfBuzzFace) != 0u
-        hasColorPalettes = hb_ot_color_has_palettes(harfBuzzFace) != 0u
-        let upem = hb_face_get_upem(harfBuzzFace)
-        if upem == 0u || upem > uint32(Int32.MaxValue) {
-          throw InvalidOperationException("HarfBuzz face UPEM is invalid")
-        }
-        harfBuzzFont = hb_font_create(harfBuzzFace)
-        if harfBuzzFont == nint(0) {
-          throw InvalidOperationException("hb_font_create failed")
-        }
-        let scale = int32(pixelHeight * 64u)
-        hb_font_set_scale(harfBuzzFont, scale, scale)
-        hb_ot_font_set_funcs(harfBuzzFont)
-        ApplyVariations(harfBuzzFont, variations, systemWeight)
-        hb_font_make_immutable(harfBuzzFont)
-        harfBuzzDesignFont = hb_font_create(harfBuzzFace)
-        if harfBuzzDesignFont == nint(0) {
-          throw InvalidOperationException("hb_font_create design font failed")
-        }
-        harfBuzzDesignScale = int32(upem)
-        hb_font_set_scale(harfBuzzDesignFont, harfBuzzDesignScale, harfBuzzDesignScale)
-        hb_ot_font_set_funcs(harfBuzzDesignFont)
-        ApplyVariations(harfBuzzDesignFont, variations, systemWeight)
-        metrics = ReadMetrics(harfBuzzDesignFont)
-        if let current = recorder {
-          Profile(current, false)
-          current.ResourceDuration(FrameResourceKind.FontFace, current.ManagedResource(this), "font.face.create", profileStart)
-        }
-      } catch (error Exception) {
-        if let current = recorder {
-          current.ResourceDuration(FrameResourceKind.FontFace, 0uL, "font.face.create", profileStart, result: -1)
-        }
-        Dispose()
-        rethrow
+      if let cur = rec {
+        Profile(cur, false)
+        cur.ResourceDuration(FrameResourceKind.FontFace, cur.ManagedResource(this), "font.face.create", start)
       }
+    } catch (_ Exception) {
+      rec?.ResourceDuration(FrameResourceKind.FontFace, 0uL, "font.face.create", start, result: -1)
+      Dispose()
+      rethrow
     }
+  }
+
+  private func CreateConfiguredFont(scale int32, systemWeight int32?) nint {
+    let font = hb_font_create(hbFace)
+    if font == nint(0) { return nint(0) }
+    hb_font_set_scale(font, scale, scale)
+    hb_ot_font_set_funcs(font)
+    ApplyVariations(font, variations, systemWeight)
+    return font
+  }
 
   internal func Profile(recorder FrameRecorder, baseline bool) uint64 {
-    let bytesId = recorder.ManagedResource(fontBytes, out var firstBytes)
-    if firstBytes {
-      recorder.Resource(FrameResourceKind.Font, bytesId, VulkanDiagnosticEventIds.ResourceCreate,
-        if fontBytes.Path == nil { "font.bytes" } else { "font.mapping" },
+    let bId = recorder.ManagedResource(fontBytes, out var firstB)
+    if firstB {
+      recorder.Resource(FrameResourceKind.Font, bId, VulkanDiagnosticEventIds.ResourceCreate,
+        fontBytes.Path == nil ? "font.bytes" : "font.mapping",
         name: fontBytes.Path ?? profileName, bytes: uint64(fontBytes.Length), baseline: true)
     }
     let id = recorder.ManagedResource(this, out var first)
     if first || !baseline {
-      recorder.Resource(FrameResourceKind.FontFace, id,
-        VulkanDiagnosticEventIds.ResourceCreate, "font.face", name: profileName, parent: bytesId, baseline: baseline)
+      recorder.Resource(FrameResourceKind.FontFace, id, VulkanDiagnosticEventIds.ResourceCreate,
+        "font.face", name: profileName, parent: bId, baseline: baseline)
     }
     return id
   }
@@ -232,508 +197,306 @@ internal unsafe sealed class VulkanTextFont : IDisposable, VulkanTextProvider, I
   private func TryAcquireShapeFont(out subFont nint) bool {
     subFont = nint(0)
     while true {
-      let state = Volatile.Read(in opState)
-      if (state & DisposedFlag) != 0 {
+      let s = Volatile.Read(in opState)
+      if (s & DisposedFlag) != 0 { return false }
+      if Interlocked.CompareExchange(ref opState, s + 1, s) == s { break }
+    }
+    var cur = threadSubFont.Value
+    if cur == nint(0) {
+      lock (subFontGate) {
+        if (Volatile.Read(in opState) & DisposedFlag) == 0 && hbFont != nint(0) {
+          cur = threadSubFont.Value
+          if cur == nint(0) {
+            cur = hb_font_create_sub_font(hbFont)
+            if cur != nint(0) {
+              subFonts.Add(cur)
+              threadSubFont.Value = cur
+            }
+          }
+        }
+      }
+      if cur == nint(0) {
+        Interlocked.Decrement(ref opState)
         return false
       }
-      if Interlocked.CompareExchange(ref opState, state + 1, state) == state {
-        break
-      }
     }
-    var current = threadSubFont.Value
-    if current == nint(0) {
-      lock (subFontGate) {
-        if (Volatile.Read(in opState) & DisposedFlag) != 0 || harfBuzzFont == nint(0) {
-          Interlocked.Decrement(ref opState)
-          return false
-        }
-        current = threadSubFont.Value
-        if current == nint(0) {
-          current = hb_font_create_sub_font(harfBuzzFont)
-          if current == nint(0) {
-            Interlocked.Decrement(ref opState)
-            return false
-          }
-          subFonts.Add(current)
-          threadSubFont.Value = current
-        }
-      }
-    }
-    subFont = current
+    subFont = cur
     return true
-  }
-
-  private func ReleaseShapeOp() {
-    Interlocked.Decrement(ref opState)
   }
 
   public func TryGetNominalGlyph(codepoint uint32, out glyphId uint32) bool {
     glyphId = 0u
-    if !TryAcquireShapeFont(out var subFont) {
-      return false
-    }
+    if !TryAcquireShapeFont(out var sub) { return false }
     try {
-      var resolved uint32 = 0u
-      if hb_font_get_nominal_glyph(subFont, codepoint, ref resolved) != 0u && resolved != 0u {
-        glyphId = resolved
+      var g = 0u
+      if hb_font_get_nominal_glyph(sub, codepoint, ref g) != 0u && g != 0u {
+        glyphId = g
         return true
       }
       return false
-    } finally {
-      ReleaseShapeOp()
-    }
+    } finally { Interlocked.Decrement(ref opState) }
   }
 
-  public func ShapeInto(text string, options VulkanTextShapingOptions,
-    workspace VulkanTextShapingWorkspace) VulkanTextProviderResult{
-      if text == nil || workspace == nil {
-        return ProviderResult(VulkanTextProviderAbi.InvalidArgument, 0, 0)
-      }
-      return ShapeInto(text, 0, text.Length, options, workspace)
-    }
+  public func ShapeInto(
+    text string, options VulkanTextShapingOptions,
+    workspace VulkanTextShapingWorkspace) VulkanTextProviderResult ->
+    text == nil || workspace == nil ? Res(VulkanTextProviderAbi.InvalidArgument)
+      : ShapeInto(text, 0, text.Length, options, workspace)
 
-  public func ShapeInto(text string, itemOffset int32, itemLength int32,
-    options VulkanTextShapingOptions, workspace VulkanTextShapingWorkspace) VulkanTextProviderResult{
-      if text == nil || workspace == nil {
-        return ProviderResult(VulkanTextProviderAbi.InvalidArgument, 0, 0)
-      }
-      if itemOffset < 0 || itemLength < 0 || itemOffset > text.Length - itemLength || itemLength > MaxTextUnits {
-        return ProviderResult(VulkanTextProviderAbi.InvalidArgument, 0, 0)
-      }
-      if !TryAcquireShapeFont(out var subFont) {
-        return ProviderResult(VulkanTextProviderAbi.Disposed, 0, 0)
-      }
+  public func ShapeInto(
+    text string, itemOffset int32, itemLength int32,
+    options VulkanTextShapingOptions, workspace VulkanTextShapingWorkspace) VulkanTextProviderResult {
+    if text == nil || workspace == nil || itemOffset < 0 || itemLength < 0
+      || itemOffset > text.Length - itemLength || itemLength > MaxTextUnits {
+      return Res(VulkanTextProviderAbi.InvalidArgument)
+    }
+    if !TryAcquireShapeFont(out var sub) { return Res(VulkanTextProviderAbi.Disposed) }
+    try {
+      workspace.Reset()
+      if !IsValidShapingOptions(options) { return Res(VulkanTextProviderAbi.InvalidArgument) }
+      let buf = BorrowShapeBuffer()
+      if buf == nint(0) { return Res(VulkanTextProviderAbi.NativeFailure) }
       try {
-        workspace.Reset()
-        try {
-          ValidateShapingOptions(options)
-        } catch (error Exception) {
-          return ProviderResult(VulkanTextProviderAbi.InvalidArgument, 0, 0)
+        fixed tp *char = text {
+          hb_buffer_add_utf16(buf, nint(tp), text.Length, uint32(itemOffset), itemLength)
         }
-        let buffer = BorrowShapeBuffer()
-        if buffer == nint(0) {
-          return ProviderResult(VulkanTextProviderAbi.NativeFailure, 0, 0)
+        if options.Direction != 0u { hb_buffer_set_direction(buf, options.Direction) }
+        if options.Script != 0u { hb_buffer_set_script(buf, options.Script) }
+        if let lang = options.Language && lang.Length != 0 {
+          let hbLang = ResolveLanguage(lang)
+          if hbLang != nint(0) { hb_buffer_set_language(buf, hbLang) }
         }
-        try {
-          fixed textPtr * char = text {
-            hb_buffer_add_utf16(buffer, nint(textPtr), text.Length, uint32(itemOffset), itemLength)
+        hb_buffer_set_cluster_level(buf, options.ClusterLevel)
+        hb_buffer_set_flags(buf, options.Flags)
+        hb_buffer_guess_segment_properties(buf)
+        var shaped = 0u
+        if let feats = options.Features && feats.Length != 0 {
+          fixed fp *VulkanTextFeature = feats {
+            shaped = hb_shape_full(sub, buf, nint(fp), uint32(feats.Length), nint(0))
           }
-          if options.Direction != 0u {
-            hb_buffer_set_direction(buffer, options.Direction)
-          }
-          if options.Script != 0u {
-            hb_buffer_set_script(buffer, options.Script)
-          }
-          if options.Language != nil && options.Language!!.Length != 0 {
-            let language = ResolveLanguage(options.Language!!)
-            if language != nint(0) {
-              hb_buffer_set_language(buffer, language)
-            }
-          }
-          hb_buffer_set_cluster_level(buffer, options.ClusterLevel)
-          hb_buffer_set_flags(buffer, options.Flags)
-          hb_buffer_guess_segment_properties(buffer)
-          var shapeResult uint32 = 0u
-          if options.Features != nil && options.Features!!.Length != 0 {
-            let features = options.Features!!
-            fixed featurePtr * VulkanTextFeature = features {
-              shapeResult = hb_shape_full(subFont, buffer, nint(featurePtr), uint32(features.Length), nint(0))
-            }
-          } else {
-            shapeResult = hb_shape_full(subFont, buffer, nint(0), 0u, nint(0))
-          }
-          if shapeResult == 0u {
-            return ProviderResult(VulkanTextProviderAbi.NativeFailure, 0, 0)
-          }
-          let length = hb_buffer_get_length(buffer)
-          if length > uint32(Int32.MaxValue) {
-            return ProviderResult(VulkanTextProviderAbi.OutputUnavailable, 0, 0)
-          }
-          if length > uint32(workspace.GlyphCapacity) {
-            return ProviderResult(VulkanTextProviderAbi.CapacityExceeded, 0, int32(length))
-          }
-          var infoLength uint32 = length
-          var positionLength uint32 = length
-          if length != 0u {
-            let infos = hb_buffer_get_glyph_infos(buffer, ref infoLength)
-            let positions = hb_buffer_get_glyph_positions(buffer, ref positionLength)
-            if infos == nil || positions == nil || infoLength != length || positionLength != length {
-              return ProviderResult(VulkanTextProviderAbi.OutputUnavailable, 0, 0)
-            }
-            let baseCluster = uint32(itemOffset)
-            var index uint32 = 0u
-            while index < length {
-              let info = infos[index]
-              let position = positions[index]
-              workspace.GlyphBuffer[int32(index)] = VulkanTextGlyph{
-                GlyphId: info.codepoint,
-                Cluster: info.cluster >= baseCluster ? info.cluster - baseCluster : 0u,
-                XAdvance: position.xAdvance,
-                YAdvance: position.yAdvance,
-                XOffset: position.xOffset,
-                YOffset: position.yOffset,
-                Flags: info.mask & 3u,
-              }
-              index++
-            }
-          }
-          workspace.SetGlyphCount(int32(length))
-          return ProviderResult(VulkanTextProviderAbi.Success, int32(length), int32(length))
-        } finally {
-          hb_buffer_clear_contents(buffer)
+        } else { shaped = hb_shape_full(sub, buf, nint(0), 0u, nint(0)) }
+        if shaped == 0u { return Res(VulkanTextProviderAbi.NativeFailure) }
+        let len = hb_buffer_get_length(buf)
+        if len > uint32(Int32.MaxValue) { return Res(VulkanTextProviderAbi.OutputUnavailable) }
+        if len > uint32(workspace.GlyphCapacity) {
+          return Res(VulkanTextProviderAbi.CapacityExceeded, 0, int32(len))
         }
-      } catch (error Exception) {
-        return ProviderResult(VulkanTextProviderAbi.NativeFailure, 0, 0)
-      } finally {
-        ReleaseShapeOp()
-      }
-    }
+        if len != 0u {
+          var iLen = len
+          var pLen = len
+          let infos = hb_buffer_get_glyph_infos(buf, ref iLen)
+          let poss = hb_buffer_get_glyph_positions(buf, ref pLen)
+          if infos == nil || poss == nil || iLen != len || pLen != len {
+            return Res(VulkanTextProviderAbi.OutputUnavailable)
+          }
+          let baseC = uint32(itemOffset)
+          for i in 0 ... int32(len) {
+            let info = infos[i]
+            let pos = poss[i]
+            workspace.GlyphBuffer[i] = VulkanTextGlyph{
+              GlyphId: info.codepoint,
+              Cluster: info.cluster >= baseC ? info.cluster - baseC : 0u,
+              XAdvance: pos.xAdvance, YAdvance: pos.yAdvance,
+              XOffset: pos.xOffset, YOffset: pos.yOffset, Flags: info.mask & 3u,
+            }
+          }
+        }
+        workspace.SetGlyphCount(int32(len))
+        return Res(VulkanTextProviderAbi.Success, int32(len), int32(len))
+      } finally { hb_buffer_clear_contents(buf) }
+    } catch (_ Exception) { return Res(VulkanTextProviderAbi.NativeFailure) }
+    finally { Interlocked.Decrement(ref opState) }
+  }
 
-  public func EncodeGlyphInto(glyphId uint32,
-    workspace VulkanTextProviderWorkspace, ppem int32) VulkanTextProviderResult {
-      lock (encodeGate) {
-        if disposed {
-          return ProviderResult(VulkanTextProviderAbi.Disposed, 0, 0)
-        }
-        if workspace == nil {
-          return ProviderResult(VulkanTextProviderAbi.InvalidArgument, 0, 0)
-        }
-        workspace.Reset()
-        try {
-          if harfBuzzDraw == nint(0) {
-            harfBuzzDraw = hb_gpu_draw_create_or_fail()
-            if harfBuzzDraw == nint(0) {
-              return ProviderResult(VulkanTextProviderAbi.NativeFailure, 0, 0)
-            }
+  public func EncodeGlyphInto(
+    glyphId uint32, workspace VulkanTextProviderWorkspace, ppem int32) VulkanTextProviderResult ->
+    EncodeCore(glyphId, workspace, ppem, 0u, false)
+
+  public func EncodePaintGlyphInto(
+    glyphId uint32, paletteIndex uint32, workspace VulkanTextProviderWorkspace) VulkanTextProviderResult ->
+    EncodeCore(glyphId, workspace, 0, paletteIndex, true)
+
+  private func EncodeCore(
+    gid uint32, ws VulkanTextProviderWorkspace, ppem int32, pal uint32, isPaint bool) VulkanTextProviderResult {
+    lock (encodeGate) {
+      if disposed { return Res(VulkanTextProviderAbi.Disposed) }
+      if ws == nil { return Res(VulkanTextProviderAbi.InvalidArgument) }
+      ws.Reset()
+      try {
+        var ext = VulkanTextGlyphExtents{}
+        var blob nint
+        if isPaint {
+          if hbPaint == nint(0) {
+            hbPaint = hb_gpu_paint_create_or_fail()
+            if hbPaint == nint(0) { return Res(VulkanTextProviderAbi.NativeFailure) }
           }
-          hb_gpu_draw_set_scale(harfBuzzDraw, harfBuzzDesignScale, harfBuzzDesignScale)
-          var extents = VulkanTextGlyphExtents{}
+          hb_gpu_paint_set_scale(hbPaint, hbScale, hbScale)
+          hb_gpu_paint_set_palette(hbPaint, pal)
+          if hb_gpu_paint_glyph_or_fail(hbPaint, hbDesignFont, gid) == 0u {
+            return Res(VulkanTextProviderAbi.NativeFailure)
+          }
+          blob = hb_gpu_paint_encode(hbPaint, ref ext)
+        } else {
+          if hbDraw == nint(0) {
+            hbDraw = hb_gpu_draw_create_or_fail()
+            if hbDraw == nint(0) { return Res(VulkanTextProviderAbi.NativeFailure) }
+          }
+          hb_gpu_draw_set_scale(hbDraw, hbScale, hbScale)
           let drawn = if ppem > 0 && OutlineHintingAvailable {
-            let fitter = hinting ?? VulkanTextHinting(harfBuzzDesignFont, harfBuzzDesignScale)
-            hinting = fitter
-            fitter.Draw(harfBuzzDesignFont, glyphId, harfBuzzDraw, ppem)
-              || hb_gpu_draw_glyph_or_fail(harfBuzzDraw, harfBuzzDesignFont, glyphId) != 0u
-          } else { hb_gpu_draw_glyph_or_fail(harfBuzzDraw, harfBuzzDesignFont, glyphId) != 0u }
+            let f = hinting ?? VulkanTextHinting(hbDesignFont, hbScale)
+            hinting = f
+            f.Draw(hbDesignFont, gid, hbDraw, ppem) || hb_gpu_draw_glyph_or_fail(hbDraw, hbDesignFont, gid) != 0u
+          } else { hb_gpu_draw_glyph_or_fail(hbDraw, hbDesignFont, gid) != 0u }
           if !drawn {
-            if !hasColorBitmaps {
-              return ProviderResult(VulkanTextProviderAbi.NativeFailure, 0, 0)
-            }
-            hb_gpu_draw_clear(harfBuzzDraw)
-            if hb_font_get_glyph_extents(harfBuzzDesignFont, glyphId, ref extents) != 0u
-              && extents.Width != 0 && extents.Height != 0 {
-              var state = VulkanHarfBuzzDrawState{}
-              hb_draw_rectangle(hb_gpu_draw_get_funcs(harfBuzzDraw), harfBuzzDraw, ref state,
-                float32(extents.XBearing), float32(extents.YBearing),
-                float32(extents.Width), float32(extents.Height), float32(harfBuzzDesignScale) / 16.0F)
+            if !hasColorBitmaps { return Res(VulkanTextProviderAbi.NativeFailure) }
+            hb_gpu_draw_clear(hbDraw)
+            if hb_font_get_glyph_extents(hbDesignFont, gid, ref ext) != 0u
+              && ext.Width != 0 && ext.Height != 0 {
+              var st = VulkanHarfBuzzDrawState{}
+              hb_draw_rectangle(hb_gpu_draw_get_funcs(hbDraw), hbDraw, ref st,
+                float32(ext.XBearing), float32(ext.YBearing),
+                float32(ext.Width), float32(ext.Height), float32(hbScale) / 16.0F)
             }
           }
-          let blob = hb_gpu_draw_encode(harfBuzzDraw, ref extents)
-          if blob == nint(0) {
-            return ProviderResult(VulkanTextProviderAbi.NativeFailure, 0, 0)
-          }
-          try {
-            var length uint32 = 0u
-            let data = hb_blob_get_data(blob, ref length)
-            if length > uint32(Int32.MaxValue) {
-              return ProviderResult(VulkanTextProviderAbi.OutputUnavailable, 0, 0)
-            }
-            if length > uint32(workspace.ByteCapacity) {
-              workspace.SetRequiredByteCount(int32(length))
-              return ProviderResult(VulkanTextProviderAbi.CapacityExceeded, 0, int32(length))
-            }
-            if length != 0u && data == nint(0) {
-              return ProviderResult(VulkanTextProviderAbi.OutputUnavailable, 0, 0)
-            }
-            if length != 0u {
-              Marshal.Copy(data, workspace.ByteBuffer, 0, int32(length))
-            }
-            workspace.SetEncoding(int32(length), extents, harfBuzzDesignScale, 0u)
-            return ProviderResult(VulkanTextProviderAbi.Success, int32(length), int32(length))
-          } finally {
-            hb_gpu_draw_recycle_blob(harfBuzzDraw, blob)
-          }
-        } catch (error Exception) {
-          return ProviderResult(VulkanTextProviderAbi.NativeFailure, 0, 0)
+          blob = hb_gpu_draw_encode(hbDraw, ref ext)
         }
-      }
-    }
-
-  public func EncodePaintGlyphInto(glyphId uint32, paletteIndex uint32,
-    workspace VulkanTextProviderWorkspace) VulkanTextProviderResult{
-      lock (encodeGate) {
-        if disposed {
-          return ProviderResult(VulkanTextProviderAbi.Disposed, 0, 0)
-        }
-        if workspace == nil {
-          return ProviderResult(VulkanTextProviderAbi.InvalidArgument, 0, 0)
-        }
-        workspace.Reset()
+        if blob == nint(0) { return Res(VulkanTextProviderAbi.NativeFailure) }
         try {
-          if harfBuzzPaint == nint(0) {
-            harfBuzzPaint = hb_gpu_paint_create_or_fail()
-            if harfBuzzPaint == nint(0) {
-              return ProviderResult(VulkanTextProviderAbi.NativeFailure, 0, 0)
-            }
+          var len = 0u
+          let data = hb_blob_get_data(blob, ref len)
+          if (isPaint && (len == 0u || data == nint(0))) || len > uint32(Int32.MaxValue) {
+            return Res(VulkanTextProviderAbi.OutputUnavailable)
           }
-          hb_gpu_paint_set_scale(harfBuzzPaint, harfBuzzDesignScale, harfBuzzDesignScale)
-          hb_gpu_paint_set_palette(harfBuzzPaint, paletteIndex)
-          let paintResult = hb_gpu_paint_glyph_or_fail(harfBuzzPaint, harfBuzzDesignFont, glyphId)
-          if paintResult == 0u {
-            return ProviderResult(VulkanTextProviderAbi.NativeFailure, 0, 0)
+          if len > uint32(ws.ByteCapacity) {
+            ws.SetRequiredByteCount(int32(len))
+            return Res(VulkanTextProviderAbi.CapacityExceeded, 0, int32(len))
           }
-          var extents = VulkanTextGlyphExtents{}
-          let blob = hb_gpu_paint_encode(harfBuzzPaint, ref extents)
-          if blob == nint(0) {
-            return ProviderResult(VulkanTextProviderAbi.NativeFailure, 0, 0)
-          }
-          try {
-            var length uint32 = 0u
-            let data = hb_blob_get_data(blob, ref length)
-            if length == 0u || data == nint(0) {
-              return ProviderResult(VulkanTextProviderAbi.OutputUnavailable, 0, 0)
-            }
-            if length > uint32(Int32.MaxValue) {
-              return ProviderResult(VulkanTextProviderAbi.OutputUnavailable, 0, 0)
-            }
-            if length > uint32(workspace.ByteCapacity) {
-              workspace.SetRequiredByteCount(int32(length))
-              return ProviderResult(VulkanTextProviderAbi.CapacityExceeded, 0, int32(length))
-            }
-            Marshal.Copy(data, workspace.ByteBuffer, 0, int32(length))
-            workspace.SetEncoding(int32(length), extents, harfBuzzDesignScale, paletteIndex)
-            return ProviderResult(VulkanTextProviderAbi.Success, int32(length), int32(length))
-          } finally {
-            hb_gpu_paint_recycle_blob(harfBuzzPaint, blob)
-          }
-        } catch (error Exception) {
-          return ProviderResult(VulkanTextProviderAbi.NativeFailure, 0, 0)
+          if len != 0u && data == nint(0) { return Res(VulkanTextProviderAbi.OutputUnavailable) }
+          if len != 0u { Marshal.Copy(data, ws.ByteBuffer, 0, int32(len)) }
+          ws.SetEncoding(int32(len), ext, hbScale, pal)
+          return Res(VulkanTextProviderAbi.Success, int32(len), int32(len))
+        } finally {
+          if isPaint { hb_gpu_paint_recycle_blob(hbPaint, blob) }
+          else { hb_gpu_draw_recycle_blob(hbDraw, blob) }
         }
-      }
-    }
-
-  public func HasColorPaint() bool {
-    lock (encodeGate) {
-      if disposed {
-        throw ObjectDisposedException("VulkanTextFont")
-      }
-      return hasColorPaint
+      } catch (_ Exception) { return Res(VulkanTextProviderAbi.NativeFailure) }
     }
   }
 
-  public func HasColorLayers() bool {
+  private func WithEncodeLock[T any](fn Func[T]) T {
     lock (encodeGate) {
-      if disposed {
-        throw ObjectDisposedException("VulkanTextFont")
-      }
-      return hasColorLayers
+      ObjectDisposedException.ThrowIf(disposed, "VulkanTextFont")
+      return fn()
     }
   }
 
-  public func HasColorBitmaps() bool {
-    lock (encodeGate) {
-      if disposed {
-        throw ObjectDisposedException("VulkanTextFont")
-      }
-      return hasColorBitmaps
-    }
-  }
+  public func HasColorPaint() bool -> WithEncodeLock(() -> hasColorPaint)
+  public func HasColorLayers() bool -> WithEncodeLock(() -> hasColorLayers)
+  public func HasColorBitmaps() bool -> WithEncodeLock(() -> hasColorBitmaps)
+  public func HasColorSvg() bool -> WithEncodeLock(() -> hasColorSvg)
 
-  public func HasColorSvg() bool {
-    lock (encodeGate) {
-      if disposed {
-        throw ObjectDisposedException("VulkanTextFont")
-      }
-      return hasColorSvg
-    }
-  }
+  public func GlyphHasColorPaint(glyphId uint32) bool ->
+    WithEncodeLock(() -> hb_ot_color_glyph_has_paint(hbFace, glyphId) != 0u)
 
-  public func GlyphHasColorPaint(glyphId uint32) bool {
-    lock (encodeGate) {
-      if disposed {
-        throw ObjectDisposedException("VulkanTextFont")
-      }
-      return hb_ot_color_glyph_has_paint(harfBuzzFace, glyphId) != 0u
-    }
-  }
+  public func GlyphHasColorLayers(glyphId uint32) bool ->
+    WithEncodeLock(() -> {
+      var n = 0u
+      return hb_ot_color_glyph_get_layers(hbFace, glyphId, 0u, ref n, nint(0)) != 0u || n != 0u
+    })
 
-  public func GlyphHasColorLayers(glyphId uint32) bool {
+  public func TryDecodeColorBitmapGlyph(
+    glyphId uint32, ppem int32, out width int32, out height int32,
+    out rgba ([]uint8)?, out extents VulkanTextGlyphExtents, out scale int32) bool {
+    width = 0
+    height = 0
+    rgba = nil
+    extents = VulkanTextGlyphExtents{}
+    scale = hbScale
     lock (encodeGate) {
-      if disposed {
-        throw ObjectDisposedException("VulkanTextFont")
-      }
-      var layerCount uint32 = 0u
-      let layerResult = hb_ot_color_glyph_get_layers(
-        harfBuzzFace,
-        glyphId,
-        0u,
-        ref layerCount,
-        nint(0))
-      return layerResult != 0u || layerCount != 0u
-    }
-  }
-
-  public func TryDecodeColorBitmapGlyph(glyphId uint32, ppem int32,
-    out width int32, out height int32, out rgba([]uint8)?,
-    out extents VulkanTextGlyphExtents, out scale int32) bool {
-      width = 0
-      height = 0
-      rgba = nil
-      extents = VulkanTextGlyphExtents{}
-      scale = harfBuzzDesignScale
-      lock (encodeGate) {
-        if disposed || !hasColorBitmaps {
-          return false
+      if disposed || !hasColorBitmaps { return false }
+      try {
+        if hbBitmapFont == nint(0) {
+          hbBitmapFont = CreateConfiguredFont(hbScale, nil)
+          if hbBitmapFont == nint(0) { return false }
         }
+        let ep = ppem > 0 ? uint32(ppem) : 128u
+        hb_font_set_scale(hbBitmapFont, hbScale, hbScale)
+        hb_font_set_ppem(hbBitmapFont, ep, ep)
+        let blob = hb_ot_color_glyph_reference_png(hbBitmapFont, glyphId)
+        if blob == nint(0) { return false }
         try {
-          if harfBuzzBitmapFont == nint(0) {
-            harfBuzzBitmapFont = hb_font_create(harfBuzzFace)
-            if harfBuzzBitmapFont == nint(0) {
-              return false
+          var len = 0u
+          let ptr = hb_blob_get_data(blob, ref len)
+          if ptr == nint(0) || len == 0u || len > uint32(Int32.MaxValue) { return false }
+          using let dec = NativeImage.Decode(ReadOnlySpan[uint8](*void(ptr), int32(len)))
+          let w = dec.Width
+          let h = dec.Height
+          let total = int64(w) * int64(h) * 4L
+          if w <= 0 || h <= 0 || total <= 0L || total > MaxBitmapBytes { return false }
+          let premul = VulkanColorGlyphAtlas.PremultiplyRgbaSpan(dec.Pixels, w, h)
+          var gExt = VulkanTextGlyphExtents{}
+          if hb_font_get_glyph_extents(hbBitmapFont, glyphId, ref gExt) == 0u
+            || gExt.Width <= 0 || gExt.Height >= 0 {
+            let asc = Metrics.Ascender > 0 ? Metrics.Ascender : hbScale
+            let span = Metrics.Ascender - Metrics.Descender
+            gExt = VulkanTextGlyphExtents{
+              YBearing: asc, Width: hbScale, Height: -(span > 0 ? span : hbScale),
             }
-            hb_font_set_scale(harfBuzzBitmapFont, harfBuzzDesignScale, harfBuzzDesignScale)
-            hb_ot_font_set_funcs(harfBuzzBitmapFont)
-            ApplyVariations(harfBuzzBitmapFont, variations, nil)
           }
-          let effectivePpem = ppem > 0 ? uint32(ppem) : 128u
-          hb_font_set_scale(harfBuzzBitmapFont, harfBuzzDesignScale, harfBuzzDesignScale)
-          hb_font_set_ppem(harfBuzzBitmapFont, effectivePpem, effectivePpem)
-          let blob = hb_ot_color_glyph_reference_png(harfBuzzBitmapFont, glyphId)
-          if blob == nint(0) {
-            return false
-          }
-          try {
-            var dataLength uint32 = 0u
-            let dataPtr = hb_blob_get_data(blob, ref dataLength)
-            if dataPtr == nint(0) || dataLength == 0u || dataLength > uint32(Int32.MaxValue) {
-              return false
-            }
-            using let decoded = NativeImage.Decode(ReadOnlySpan[uint8](*void(dataPtr), int32(dataLength)))
-            let decodedWidth = decoded.Width
-            let decodedHeight = decoded.Height
-            if decodedWidth <= 0 || decodedHeight <= 0 {
-              return false
-            }
-            let pixelByteCount64 = int64(decodedWidth) * int64(decodedHeight) * 4L
-            if pixelByteCount64 <= 0L || pixelByteCount64 > MaxBitmapRgbaBytes {
-              return false
-            }
-            let totalBytes = int32(pixelByteCount64)
-            let srcPixels = decoded.Pixels
-            let premultiplied = [totalBytes]uint8
-            var offset int32 = 0
-            while offset < totalBytes {
-              let r = uint32(srcPixels[offset])
-              let g = uint32(srcPixels[offset + 1])
-              let b = uint32(srcPixels[offset + 2])
-              let a = uint32(srcPixels[offset + 3])
-              if a == 255u {
-                premultiplied[offset] = uint8(r)
-                premultiplied[offset + 1] = uint8(g)
-                premultiplied[offset + 2] = uint8(b)
-                premultiplied[offset + 3] = uint8(255)
-              } else if a == 0u {
-                premultiplied[offset] = uint8(0)
-                premultiplied[offset + 1] = uint8(0)
-                premultiplied[offset + 2] = uint8(0)
-                premultiplied[offset + 3] = uint8(0)
-              } else {
-                premultiplied[offset] = uint8((r * a + 127u) / 255u)
-                premultiplied[offset + 1] = uint8((g * a + 127u) / 255u)
-                premultiplied[offset + 2] = uint8((b * a + 127u) / 255u)
-                premultiplied[offset + 3] = uint8(a)
-              }
-              offset = offset + 4
-            }
-            var glyphExtents = VulkanTextGlyphExtents{}
-            let gotExtents = hb_font_get_glyph_extents(harfBuzzBitmapFont, glyphId, ref glyphExtents) != 0u
-            if !gotExtents || glyphExtents.Width <= 0 || glyphExtents.Height >= 0 {
-              let fallbackAscent = metrics.Ascender > 0 ? metrics.Ascender : harfBuzzDesignScale
-              let fallbackSpan = metrics.Ascender - metrics.Descender
-              let fallbackHeight = fallbackSpan > 0 ? fallbackSpan : harfBuzzDesignScale
-              glyphExtents = VulkanTextGlyphExtents{
-                XBearing: 0,
-                YBearing: fallbackAscent,
-                Width: harfBuzzDesignScale,
-                Height: -fallbackHeight,
-              }
-            }
-            width = decodedWidth
-            height = decodedHeight
-            rgba = premultiplied
-            extents = glyphExtents
-            scale = harfBuzzDesignScale
-            return true
-          } finally {
-            hb_blob_destroy(blob)
-          }
-        } catch (error Exception) {
-          width = 0
-          height = 0
-          rgba = nil
-          return false
-        }
+          width = w
+          height = h
+          rgba = premul
+          extents = gExt
+          scale = hbScale
+          return true
+        } finally { hb_blob_destroy(blob) }
+      } catch (_ Exception) {
+        width = 0
+        height = 0
+        rgba = nil
+        return false
       }
     }
+  }
+
+  private func FreeHandle(ref h nint, destroy Action[nint]) {
+    if h != nint(0) {
+      destroy(h)
+      h = nint(0)
+    }
+  }
 
   public func Dispose() {
     lock (disposeGate) {
-      if (Volatile.Read(in opState) & DisposedFlag) != 0 {
-        return
-      }
+      if (Volatile.Read(in opState) & DisposedFlag) != 0 { return }
       Interlocked.Or(ref opState, DisposedFlag)
       var spin = SpinWait()
-      while (Volatile.Read(in opState) & ActiveOpMask) != 0 {
-        spin.SpinOnce()
-      }
+      while (Volatile.Read(in opState) & ActiveOpMask) != 0 { spin.SpinOnce() }
       lock (encodeGate) {
-        if disposed {
-          return
-        }
+        if disposed { return }
         disposed = true
         hinting?.Dispose()
         hinting = nil
         lock (subFontGate) {
-          for sub in subFonts {
-            if sub != nint(0) {
-              hb_font_destroy(sub)
-            }
-          }
+          for sub in subFonts { if sub != nint(0) { hb_font_destroy(sub) } }
           subFonts.Clear()
         }
         threadSubFont.Dispose()
-        if harfBuzzDraw != nint(0) {
-          hb_gpu_draw_destroy(harfBuzzDraw)
-          harfBuzzDraw = nint(0)
-        }
-        if harfBuzzPaint != nint(0) {
-          hb_gpu_paint_destroy(harfBuzzPaint)
-          harfBuzzPaint = nint(0)
-        }
-        if harfBuzzFont != nint(0) {
-          hb_font_destroy(harfBuzzFont)
-          harfBuzzFont = nint(0)
-        }
-        if harfBuzzDesignFont != nint(0) {
-          hb_font_destroy(harfBuzzDesignFont)
-          harfBuzzDesignFont = nint(0)
-        }
-        if harfBuzzBitmapFont != nint(0) {
-          hb_font_destroy(harfBuzzBitmapFont)
-          harfBuzzBitmapFont = nint(0)
-        }
-        if harfBuzzFace != nint(0) {
-          hb_face_destroy(harfBuzzFace)
-          if let recorder = FrameRecorder.Current {
-            let id = Profile(recorder, true)
-            recorder.Resource(FrameResourceKind.FontFace, id, VulkanDiagnosticEventIds.ResourceEvict, "font.face.release")
-            recorder.ReleaseManagedResource(this)
+        FreeHandle(ref hbDraw, (h) -> { hb_gpu_draw_destroy(h) })
+        FreeHandle(ref hbPaint, (h) -> { hb_gpu_paint_destroy(h) })
+        FreeHandle(ref hbFont, (h) -> { hb_font_destroy(h) })
+        FreeHandle(ref hbDesignFont, (h) -> { hb_font_destroy(h) })
+        FreeHandle(ref hbBitmapFont, (h) -> { hb_font_destroy(h) })
+        if hbFace != nint(0) {
+          hb_face_destroy(hbFace)
+          if let rec = FrameRecorder.Current {
+            rec.Resource(FrameResourceKind.FontFace, Profile(rec, true),
+              VulkanDiagnosticEventIds.ResourceEvict, "font.face.release")
+            rec.ReleaseManagedResource(this)
           }
-          harfBuzzFace = nint(0)
+          hbFace = nint(0)
         }
-        if harfBuzzBlob != nint(0) {
-          hb_blob_destroy(harfBuzzBlob)
-          harfBuzzBlob = nint(0)
-        }
+        FreeHandle(ref hbBlob, (h) -> { hb_blob_destroy(h) })
         if fontRetained {
           fontBytes.DangerousRelease()
           fontRetained = false
@@ -742,116 +505,61 @@ internal unsafe sealed class VulkanTextFont : IDisposable, VulkanTextProvider, I
     }
   }
 
-  private func CopyVariations(values([]VulkanTextVariation)?)([]VulkanTextVariation)? {
-    if values == nil || values.Length == 0 {
-      return nil
-    }
-    if values.Length > MaxVariations {
-      throw ArgumentOutOfRangeException("variations")
-    }
+  private func CopyVariations(values ([]VulkanTextVariation)?) ([]VulkanTextVariation)? {
+    if values == nil || values.Length == 0 { return nil }
+    if values.Length > MaxVariations { throw ArgumentOutOfRangeException("variations") }
     let copy = [values.Length]VulkanTextVariation
-    var index int32 = 0
-    while index < values.Length {
-      let value = values[index]
-      if value.Tag == 0u || Single.IsNaN(value.Value) || Single.IsInfinity(value.Value) {
+    for i in 0 ... values.Length {
+      let v = values[i]
+      if v.Tag == 0u || !Single.IsFinite(v.Value) {
         throw ArgumentException("Variation records are invalid", "variations")
       }
-      copy[index] = value
-      index++
+      copy[i] = v
     }
     return copy
   }
 
-  private func ApplyVariations(font nint, values([]VulkanTextVariation)?, systemWeight int32?) {
-    let wghtTag = VulkanTextTag("wght")
+  private func ApplyVariations(font nint, values ([]VulkanTextVariation)?, weight int32?) {
+    let wght = VulkanTextTag("wght")
     if values == nil || values.Length == 0 {
-      if let weight = systemWeight {
-        var variation = VulkanTextVariation{ Tag: wghtTag, Value: float32(weight) }
-        hb_font_set_variations(font, nint(&variation), 1u)
+      if let w = weight {
+        var v = VulkanTextVariation{ Tag: wght, Value: float32(w) }
+        hb_font_set_variations(font, nint(&v), 1u)
       }
       return
     }
-    var effective = values
-    if let weight = systemWeight {
-      var hasWeight = false
-      for i in 0 ... values.Length {
-        if values[i].Tag == wghtTag {
-          hasWeight = true
-          break
-        }
-      }
-      if !hasWeight {
+    var eff = values
+    if let w = weight {
+      var has = false
+      for v in values { if v.Tag == wght { has = true } }
+      if !has {
         let merged = [values.Length + 1]VulkanTextVariation
         Array.Copy(values, merged, values.Length)
-        merged[values.Length] = VulkanTextVariation{ Tag: wghtTag, Value: float32(weight) }
-        effective = merged
+        merged[values.Length] = VulkanTextVariation{ Tag: wght, Value: float32(w) }
+        eff = merged
       }
     }
-    let pin = GCHandle.Alloc(effective, GCHandleType.Pinned)
-    try {
-      hb_font_set_variations(font, pin.AddrOfPinnedObject(), uint32(effective.Length))
-    } finally {
-      pin.Free()
-    }
+    fixed p *VulkanTextVariation = eff { hb_font_set_variations(font, nint(p), uint32(eff.Length)) }
   }
 
-  private func ValidateShapingOptions(options VulkanTextShapingOptions) {
-    if options.Direction != 0u && (options.Direction < 4u || options.Direction > 7u) {
-      throw ArgumentOutOfRangeException("direction")
-    }
-    if options.Language != nil && options.Language!!.Length > MaxLanguageUnits {
-      throw ArgumentOutOfRangeException("language")
-    }
-    if options.ClusterLevel > 3u {
-      throw ArgumentOutOfRangeException("clusterLevel")
-    }
-    if (options.Flags & 0xFFFFFF00u) != 0u {
-      throw ArgumentOutOfRangeException("flags")
-    }
-    if options.Features == nil || options.Features!!.Length == 0 {
-      return
-    }
-    if options.Features!!.Length > MaxFeatures {
-      throw ArgumentOutOfRangeException("features")
-    }
-    var index int32 = 0
-    while index < options.Features!!.Length {
-      let feature = options.Features!! [index]
-      if feature.Tag == 0u || feature.Start > feature.End {
-        throw ArgumentException("Feature records are invalid", "features")
-      }
-      index++
-    }
+  private func IsValidShapingOptions(o VulkanTextShapingOptions) bool {
+    if (o.Direction != 0u && (o.Direction < 4u || o.Direction > 7u))
+      || (o.Language != nil && o.Language!!.Length > MaxLangUnits)
+      || o.ClusterLevel > 3u || (o.Flags & 0xFFFFFF00u) != 0u { return false }
+    guard let feats = o.Features else { return true }
+    if feats.Length > MaxFeatures { return false }
+    for f in feats { if f.Tag == 0u || f.Start > f.End { return false } }
+    return true
   }
 
-  private func ReadMetrics(font nint) VulkanHarfBuzzMetrics {
-    var extents = VulkanHarfBuzzFontExtents{}
-    hb_font_get_extents_for_direction(font, 4u, ref extents)
-    return VulkanHarfBuzzMetrics{
-      UnitsPerEm: hb_face_get_upem(harfBuzzFace),
-      GlyphCount: hb_face_get_glyph_count(harfBuzzFace),
-      Scale: harfBuzzDesignScale,
-      Ascender: extents.ascender,
-      Descender: extents.descender,
-      LineGap: extents.lineGap,
-    }
-  }
-
-  private func ProviderResult(status uint32, count int32, required int32)
-  VulkanTextProviderResult -> VulkanTextProviderResult{
-    Status: status,
-    Count: count,
-    Required: required,
-  }
+  private func Res(status uint32, count int32 = 0, req int32 = 0) VulkanTextProviderResult ->
+    VulkanTextProviderResult{ Status: status, Count: count, Required: req }
 }
 
 internal func VulkanTextTag(value string) uint32 {
   if value == nil || value.Length != 4 {
     throw ArgumentException("OpenType tags must contain four characters", "value")
   }
-  let bytes = Encoding.ASCII.GetBytes(value)
-  return (uint32(bytes[0]) << 24)
-  | (uint32(bytes[1]) << 16)
-  | (uint32(bytes[2]) << 8)
-  | uint32(bytes[3])
+  let b = Encoding.ASCII.GetBytes(value)
+  return (uint32(b[0]) << 24) | (uint32(b[1]) << 16) | (uint32(b[2]) << 8) | uint32(b[3])
 }

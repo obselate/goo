@@ -1,6 +1,7 @@
 package Goo
 
 import System
+import System.Numerics
 
 internal struct VulkanTextSegmentRun {
   internal var FirstInstance int32
@@ -30,30 +31,20 @@ internal open class VulkanTextSegmentStorage {
   internal var AtlasGeneration uint64
 
   internal func Initialize(capacity int32) {
-    var resolvedCapacity = capacity
-    if resolvedCapacity <= 0 { resolvedCapacity = 1 }
-    Records = [resolvedCapacity]HbGpuTextInstanceRecord
-    GlyphLocals = [resolvedCapacity]VulkanGlyphLocal
+    let cap = capacity <= 0 ? 1 : capacity
+    Records = [cap]HbGpuTextInstanceRecord
+    GlyphLocals = [cap]VulkanGlyphLocal
     Runs = [1]VulkanTextSegmentRun
   }
 
   internal func EnsureRecordCapacity(required int32) {
     if required <= Records.Length { return }
-    let next = ArrayGrowthCapacity(Records.Length, required, 1)
-    let expandedRecords = [next]HbGpuTextInstanceRecord
-    let expandedLocals = [next]VulkanGlyphLocal
-    Array.Copy(Records, expandedRecords, RecordCount)
-    Array.Copy(GlyphLocals, expandedLocals, RecordCount)
-    Records = expandedRecords
-    GlyphLocals = expandedLocals
+    Records = GrowArray(Records, RecordCount, required, 1)
+    GlyphLocals = GrowArray(GlyphLocals, RecordCount, required, 1)
   }
 
   internal func EnsureRunCapacity(required int32) {
-    if required <= Runs.Length { return }
-    let next = ArrayGrowthCapacity(Runs.Length, required, 1)
-    let expanded = [next]VulkanTextSegmentRun
-    Array.Copy(Runs, expanded, RunCount)
-    Runs = expanded
+    if required > Runs.Length { Runs = GrowArray(Runs, RunCount, required, 1) }
   }
 
   internal func ResetBuildState(atlasGeneration uint64, clipChainId int32) {
@@ -89,9 +80,7 @@ internal sealed class VulkanRetainedTextSegment : VulkanTextSegmentStorage {
   internal var RendererValidationValid bool
   internal var RendererValidationCacheEligible bool
 
-  internal init(capacity int32) {
-    Initialize(capacity)
-  }
+  internal init(capacity int32) { Initialize(capacity) }
 
   internal func ResetForReuse() {
     Id = 0uL
@@ -118,25 +107,16 @@ internal sealed class VulkanRetainedTextSegment : VulkanTextSegmentStorage {
     ResetBuildState(0uL, 0)
   }
 
-  internal func CreateReference() CachedTextSegmentRefRecord -> CachedTextSegmentRefRecord {
-    Bounds: Bounds,
-    SegmentId: Id,
-    SegmentVersion: Version,
-    GlyphCount: GlyphCount,
-    TransformIndex: -1,
-    Segment: this,
-    FirstInstance: -1,
+  internal func CreateReference() CachedTextSegmentRefRecord -> CachedTextSegmentRefRecord{
+    Bounds: Bounds, SegmentId: Id, SegmentVersion: Version, GlyphCount: GlyphCount,
+    TransformIndex: -1, Segment: this, FirstInstance: -1,
   }
 }
 
 internal sealed class VulkanTextSegmentBuildWorkspace : VulkanTextSegmentStorage {
-  internal init(capacity int32) {
-    Initialize(capacity)
-  }
-
-  internal func BeginBuild(atlasGeneration uint64, clipChainId int32) {
+  internal init(capacity int32) { Initialize(capacity) }
+  internal func BeginBuild(atlasGeneration uint64, clipChainId int32) ->
     ResetBuildState(atlasGeneration, clipChainId)
-  }
 }
 
 internal enum SceneResourceKind {
@@ -148,24 +128,12 @@ internal enum SceneResourceKind {
   OffscreenTarget;
 }
 
-internal struct ResourceId : IEquatable[ResourceId] {
+internal data struct ResourceId {
   internal var Kind SceneResourceKind
   internal var LogicalId uint64
   internal var Version uint64
 
-  internal prop IsValid bool{
-    get -> Kind != SceneResourceKind.None && LogicalId != 0uL && Version != 0uL
-  }
-
-  public func Equals(other ResourceId) bool ->
-    Kind == other.Kind && LogicalId == other.LogicalId && Version == other.Version
-
-  public override func Equals(value object?) bool -> switch value {
-    case other is ResourceId: Equals(other)
-    case _: false
-  }
-
-  public override func GetHashCode() int32 -> HashCode.Combine(int32(Kind), LogicalId, Version)
+  internal prop IsValid bool { get -> Kind != SceneResourceKind.None && LogicalId != 0uL && Version != 0uL }
 }
 
 internal struct ConservativeBounds {
@@ -174,24 +142,19 @@ internal struct ConservativeBounds {
   internal var Width float32
   internal var Height float32
 
-  internal prop Right float32{
-    get -> X + Width
+  internal init(x float32, y float32, width float32, height float32) {
+    X = x
+    Y = y
+    Width = width
+    Height = height
   }
 
-  internal prop Bottom float32{
-    get -> Y + Height
-  }
+  internal prop Right float32 { get -> X + Width }
+  internal prop Bottom float32 { get -> Y + Height }
+  internal prop IsEmpty bool { get -> Width <= 0.0F || Height <= 0.0F }
 
-  internal prop IsEmpty bool{
-    get -> Width <= 0.0F || Height <= 0.0F
-  }
-
-  internal func Inflate(amount float32) ConservativeBounds -> ConservativeBounds {
-    X: X - amount,
-    Y: Y - amount,
-    Width: Width + amount + amount,
-    Height: Height + amount + amount,
-  }
+  internal func Inflate(amount float32) ConservativeBounds ->
+    SceneSubRect(X - amount, Y - amount, Width + amount + amount, Height + amount + amount)
 }
 
 internal enum DamageResult {
@@ -220,12 +183,7 @@ internal enum SceneDrawKind {
   BackdropBlur;
 }
 
-internal struct DrawRef {
-  internal var Kind SceneDrawKind
-  internal var Index int32
-  internal var Flags uint32
-  internal var ClipChainId int32
-}
+internal data struct DrawRef(Kind SceneDrawKind, Index int32, Flags uint32 = 0u, ClipChainId int32 = 0)
 
 internal struct SceneChunk {
   internal var OwnerId uint64
@@ -249,24 +207,9 @@ internal struct VulkanDamageRegion {
   internal var Width int32
   internal var Height int32
 
-  internal prop IsEmpty bool{
-    get -> Width <= 0 || Height <= 0
-  }
-
-  internal prop Right int32{
-    get -> X + Width
-  }
-
-  internal prop Bottom int32{
-    get -> Y + Height
-  }
-}
-
-internal struct VulkanSceneDamageEntry {
-  internal var Version uint64
-  internal var Bounds ConservativeBounds
-  internal var HasDamage bool
-  internal var FullRedraw bool
+  internal prop IsEmpty bool { get -> Width <= 0 || Height <= 0 }
+  internal prop Right int32 { get -> X + Width }
+  internal prop Bottom int32 { get -> Y + Height }
 }
 
 internal struct SolidBoxRecord {
@@ -387,7 +330,11 @@ internal struct AnalyticPathBandRecord {
   internal var TransformIndex int32
 }
 
-internal enum SceneTransformKind { Affine; ScrollPlacement; VerticalScrollPlacement; }
+internal enum SceneTransformKind {
+  Affine;
+  ScrollPlacement;
+  VerticalScrollPlacement;
+}
 
 internal struct TransformRecord {
   internal var A float32
@@ -402,8 +349,9 @@ internal struct TransformRecord {
   internal var ScrollPixelX float32
   internal var ScrollPixelY float32
 
-  internal prop IsScrollPlacement bool { get -> Kind == SceneTransformKind.ScrollPlacement
-    || Kind == SceneTransformKind.VerticalScrollPlacement }
+  internal prop IsScrollPlacement bool {
+    get -> Kind == SceneTransformKind.ScrollPlacement || Kind == SceneTransformKind.VerticalScrollPlacement
+  }
 }
 
 internal struct RectClipRecord {
@@ -534,19 +482,14 @@ internal struct ShaderEffectRecord {
   internal var SamplesBackdrop bool
   internal var BackdropBlur float32
   internal var ElapsedSeconds float32
-  internal var Parameter0 System.Numerics.Vector4
-  internal var Parameter1 System.Numerics.Vector4
-  internal var Parameter2 System.Numerics.Vector4
-  internal var Parameter3 System.Numerics.Vector4
-  internal var Parameter4 System.Numerics.Vector4
-  internal var Parameter5 System.Numerics.Vector4
-  internal var Parameter6 System.Numerics.Vector4
-  internal var Parameter7 System.Numerics.Vector4
+  internal var Parameter0 Vector4
+  internal var Parameter1 Vector4
+  internal var Parameter2 Vector4
+  internal var Parameter3 Vector4
+  internal var Parameter4 Vector4
+  internal var Parameter5 Vector4
+  internal var Parameter6 Vector4
+  internal var Parameter7 Vector4
   internal var DataWordOffset uint32
   internal var DataByteCount int32
-}
-
-internal data struct VulkanScenePathClipResult {
-  internal var Emitted bool
-  internal var ChainIndex int32
 }

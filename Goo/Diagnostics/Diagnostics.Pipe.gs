@@ -2,6 +2,7 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Diagnostics
 import System.Globalization
 import System.IO
 import System.IO.Pipes
@@ -10,636 +11,487 @@ import System.Text.Json
 import System.Threading
 
 internal class DiagnosticPipeCompletion {
-  internal let Done ManualResetEventSlim
-  internal var Result string
-  internal var Error string?
-  internal var ErrorCode string = "command"
-  private var state int32
-  private var references int32 = 2
+    internal let Done ManualResetEventSlim = ManualResetEventSlim(false)
+    internal var Result string = "{}"
+    internal var Error string?
+    internal var ErrorCode string = "command"
+    private var state int32
+    private var references int32 = 2
 
-  internal init() {
-    Done = ManualResetEventSlim(false)
-    Result = "{}"
-  }
-
-  internal func Begin() bool -> Interlocked.CompareExchange(&state, 1, 0) == 0
-  internal func CancelQueued() { Interlocked.CompareExchange(&state, 3, 0) }
-  internal func Release() { if Interlocked.Decrement(&references) == 0 { Done.Dispose() } }
+    internal func Begin() bool -> Interlocked.CompareExchange(&state, 1, 0) == 0
+    internal func CancelQueued() { Interlocked.CompareExchange(&state, 3, 0) }
+    internal func Release() { if Interlocked.Decrement(&references) == 0 { Done.Dispose() } }
 }
 
 internal class DiagnosticPipeClient {
-  internal let Stream NamedPipeServerStream
-  internal let Capture DiagnosticCaptureTracker
-  internal var Worker Thread?
-  internal let RecorderGate object = Object()
-  internal var Recorder FrameRecorder?
-  internal var TraceOwner Guid
-  internal prop IsClosed bool { get -> Volatile.Read(&closed) != 0 }
-  private var closed int32
+    internal let Stream NamedPipeServerStream
+    internal let Capture DiagnosticCaptureTracker = DiagnosticCaptureTracker()
+    internal var Worker Thread?
+    internal let RecorderGate object = Object()
+    internal var Recorder FrameRecorder?
+    internal var TraceOwner Guid
+    internal prop IsClosed bool { get -> Volatile.Read(&closed) != 0 }
+    private var closed int32
 
-  internal init(stream NamedPipeServerStream) {
-    Stream = stream
-    Capture = DiagnosticCaptureTracker()
-  }
+    internal init(stream NamedPipeServerStream) { Stream = stream }
 
-  internal func Close() {
-    if Interlocked.Exchange(&closed, 1) != 0 { return }
-    lock RecorderGate {
-      Recorder?.Stop(true)
-      Recorder = nil
+    internal func Close() {
+        if Interlocked.Exchange(&closed, 1) != 0 { return }
+        lock RecorderGate {
+            Recorder?.Stop(true)
+            Recorder = nil
+        }
+        Stream.Dispose()
     }
-    Stream.Dispose()
-  }
 }
 
-internal partial class DiagnosticPipeHost : IDisposable {
-  private const MaxClients int32 = 8
-  private let session DevToolsSession
-  private let endpoint DiagnosticEndpoint
-  private let stopped ManualResetEventSlim
-  private let gate object
-  private let clients List[DiagnosticPipeClient]
-  private var listener NamedPipeServerStream?
-  private var worker Thread?
-  private var disposed bool
-  private var queuedRequests int32
+internal class DiagnosticPipeHost : IDisposable {
+    private const MaxClients int32 = 8
+    private let inv CultureInfo = CultureInfo.InvariantCulture
+    private let session DevToolsSession
+    private let endpoint DiagnosticEndpoint
+    private let stopped ManualResetEventSlim = ManualResetEventSlim(false)
+    private let gate object = Object()
+    private let clients List[DiagnosticPipeClient] = List[DiagnosticPipeClient]()
+    private var listener NamedPipeServerStream?
+    private var worker Thread?
+    private var disposed bool
+    private var queued int32
 
-  internal init(owner DevToolsSession, value DiagnosticEndpoint) {
-    session = owner
-    endpoint = value
-    stopped = ManualResetEventSlim(false)
-    gate = Object()
-    clients = List[DiagnosticPipeClient]()
-    if !OperatingSystem.IsWindows() {
-      let limit = if OperatingSystem.IsMacOS() { 104 } else { 108 }
-      if Encoding.UTF8.GetByteCount(endpoint.PipeName) >= limit {
-        return
-      }
+    shared {
+        private let profilerStaticMeta string =
+            "\"categories\":[\"frames\",\"cpu\",\"queue\",\"gpu\",\"memory\",\"resources\"],"
+            + "\"samplingIntervals\":{\"managedMs\":100,\"processMs\":500,\"driverMs\":500},"
+            + "\"gpuTiming\":\"per-submission-elapsed\",\"baseline\":[],"
+            + "\"phaseSemantics\":{\"Paint\":\"entire target.Render\",\"Diff\":\"derived, not a duration\","
+            + "\"Frame\":\"pump work excluding native wait\","
+            + "\"allocatedBytes\":\"current-thread traffic, nested totals overlap\","
+            + "\"gcPauseTicks\":\"process-wide pause delta in 100ns units, frames >= 2ms marked\","
+            + "\"gcExclusive\":\"elapsed minus bounded process pause, nested scopes overlap\","
+            + "\"CapWait\":\"native event wait while a capped window awaits its next frame\","
+            + "\"allocationSamples\":\"opt-in 2-60s GCAllocationTick_V4 samples, at most 500 types\"},"
+            + "\"frameResults\":{\"-1\":\"failed\",\"0\":\"skipped\",\"1\":\"rendered\",\"2\":\"deferred\"}"
     }
-    try {
-      let created = Thread(() -> { run() })
-      created.IsBackground = true
-      worker = created
-      created.Start()
-    } catch (_ Exception) {
-      worker = nil
-    }
-  }
 
-  public func Dispose() {
-    let pending = List[DiagnosticPipeClient]()
-    var acceptor Thread?
-    lock gate {
-      if disposed { return }
-      disposed = true
-      acceptor = worker
-      listener?.Dispose()
-      listener = nil
-      pending.AddRange(clients)
-    }
-    stopped.Set()
-    for client in pending { client.Close() }
-    var joined = true
-    if let thread = acceptor {
-      joined = thread.Join(250) && joined
-    }
-    let deadline = Environment.TickCount64 + 750
-    for client in pending {
-      if let thread = client.Worker {
-        let remaining = deadline - Environment.TickCount64
-        joined = remaining > 0 && thread.Join(int32(remaining)) && joined
-      }
-    }
-    if joined { stopped.Dispose() }
-  }
-
-  private func run() {
-    while !stopped.IsSet {
-      var current NamedPipeServerStream?
-      try {
-        var created NamedPipeServerStream
-        lock gate {
-          if disposed { return }
-          created = listener ?? NamedPipeServerStream(endpoint.PipeName, PipeDirection.InOut, MaxClients + 2,
-            PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly)
-          listener = created
+    internal init(owner DevToolsSession, value DiagnosticEndpoint) {
+        session = owner
+        endpoint = value
+        if !OperatingSystem.IsWindows()
+            && Encoding.UTF8.GetByteCount(endpoint.PipeName) >= (OperatingSystem.IsMacOS() ? 104 : 108) {
+            return
         }
-        current = created
-        created.WaitForConnection()
-        lock gate {
-          listener = nil
-          if !disposed {
-            listener = NamedPipeServerStream(endpoint.PipeName, PipeDirection.InOut, MaxClients + 2,
-              PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly)
-          }
-        }
-        if !stopped.IsSet {
-          let client = DiagnosticPipeClient(created)
-          var admitted = false
-          lock gate {
-            if !disposed && clients.Count < MaxClients {
-              clients.Add(client)
-              admitted = true
-            }
-          }
-          if admitted {
-            try {
-              let thread = Thread(() -> { serve(client) })
-              thread.IsBackground = true
-              lock gate {
-                if disposed { throw ObjectDisposedException("DiagnosticPipeHost") }
-                thread.Start()
-                client.Worker = thread
-                current = nil
-              }
-            } catch (_ Exception) {
-              lock gate { clients.Remove(client) }
-              client.Close()
-            }
-          } else {
-            client.Close()
-          }
-        }
-      } catch (_ IOException) {
-        if !stopped.IsSet { stopped.Wait(100) }
-      } catch (_ Exception) {
-        if !stopped.IsSet { stopped.Wait(100) }
-      } finally {
-        lock gate {
-          if let created = current {
-            if let attached = listener {
-              if Object.ReferenceEquals(created, attached) { listener = nil }
-            }
-          }
-        }
-        current?.Dispose()
-      }
-    }
-  }
-
-  private func serve(client DiagnosticPipeClient) {
-    let server = client.Stream
-    let utf8 = UTF8Encoding(false)
-    try {
-      using let reader = StreamReader(server, utf8, false, 16 * 1024, true)
-      using let writer = StreamWriter(server, utf8, 16 * 1024, true)
-      writer.AutoFlush = true
-      writer.NewLine = "\n"
-      writer.WriteLine(hello())
-      while !stopped.IsSet {
-        guard let line = readRequest(reader) else { return }
-        let result = dispatch(client, line)
-        if result != "" {
-          writer.WriteLine(result)
-        }
-      }
-    } catch (_ InvalidDataException) {
-    } catch (_ IOException) {
-    } catch (_ ObjectDisposedException) {
-    } catch (_ OperationCanceledException) {
-    } finally {
-      lock gate { clients.Remove(client) }
-      client.Close()
-    }
-  }
-
-  private func readRequest(reader StreamReader) string? {
-    let result = StringBuilder()
-    while true {
-      let next = reader.Read()
-      if next < 0 { return if result.Length == 0 { nil } else { result.ToString() } }
-      if next == 10 { return result.ToString() }
-      if result.Length >= 65536 { throw InvalidDataException("DevTools requests are limited to 65536 characters.") }
-      result.Append(char(next))
-    }
-  }
-
-  private func dispatch(client DiagnosticPipeClient, line string) string {
-    try {
-      using let document = JsonDocument.Parse(line)
-      let root = document.RootElement
-      let kind = text(root, "type")
-      if kind == "hello" {
-        return ""
-      }
-      if kind != "request" {
-        return errorResponse("", "protocol", "Expected a request message.")
-      }
-      let id = text(root, "id")
-      if id == "" {
-        return errorResponse("", "protocol", "Request id is required.")
-      }
-      let commandValue = text(root, "command")
-      let command = if commandValue == "" { text(root, "method") } else { commandValue }
-      if command == "" {
-        return errorResponse(id, "protocol", "Request command is required.")
-      }
-      let payload = if root.TryGetProperty("payload", out var body) { body } else { root }
-      if command == "profiler.read" {
-        if payload.ValueKind != JsonValueKind.Object {
-          return errorResponse(id, "invalid-input", "Profiler read payload must be an object.")
-        }
-        try { return response(id, readProfile(client, payload)) }
-        catch (error ArgumentException) { return errorResponse(id, "invalid-input", error.Message) }
-      }
-      return dispatchOnUi(client, id, command, payload)
-    } catch (error JsonException) {
-      return errorResponse("", "invalid-json", error.Message)
-    } catch (error Exception) {
-      return errorResponse("", "protocol", error.Message)
-    }
-  }
-
-  private func dispatchOnUi(client DiagnosticPipeClient, id string, command string, payload JsonElement) string {
-    if Interlocked.Increment(&queuedRequests) > 32 {
-      Interlocked.Decrement(&queuedRequests)
-      return errorResponse(id, "busy", "The Goo UI request queue is full.")
-    }
-    let completion = DiagnosticPipeCompletion()
-    // Own the JSON beyond a timeout; the request document belongs to dispatch().
-    let ownedPayload = payload.Clone()
-    try {
-      session.Post(() -> {
         try {
-          if !completion.Begin() { return }
-          try {
-            completion.Result = execute(client, command, ownedPayload)
-          } catch (error Exception) {
-            completion.Error = error.Message
-            completion.ErrorCode = if error is UnauthorizedAccessException { "input-disabled" }
-            else if error is DiagnosticInputException { error.Code }
-            else if error is KeyNotFoundException { "stale-target" }
-            else if error is ObjectDisposedException { "closed" }
-            else if error is ArgumentException { "invalid-input" } else { "command" }
-          }
-          completion.Done.Set()
+            let t = Thread(() -> { run() })
+            t.IsBackground = true
+            worker = t
+            t.Start()
+        } catch (_ Exception) { worker = nil }
+    }
+
+    public func Dispose() {
+        var pending []DiagnosticPipeClient
+        var acceptor Thread?
+        lock gate {
+            if disposed { return }
+            disposed = true
+            acceptor = worker
+            listener?.Dispose()
+            listener = nil
+            pending = clients.ToArray()
+        }
+        stopped.Set()
+        for c in pending { c.Close() }
+        var joined = acceptor != nil ? acceptor.Join(250) : true
+        let dl = Environment.TickCount64 + 750
+        for c in pending {
+            if let t = c.Worker {
+                let rem = dl - Environment.TickCount64
+                joined = rem > 0 && t.Join(int32(rem)) && joined
+            }
+        }
+        if joined { stopped.Dispose() }
+    }
+
+    private func newPipe() NamedPipeServerStream ->
+        NamedPipeServerStream(endpoint.PipeName, PipeDirection.InOut, MaxClients + 2,
+            PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly)
+
+    private func run() {
+        while !stopped.IsSet {
+            var cur NamedPipeServerStream?
+            try {
+                var created NamedPipeServerStream
+                lock gate {
+                    if disposed { return }
+                    created = listener ?? newPipe()
+                    listener = created
+                }
+                cur = created
+                created.WaitForConnection()
+                lock gate { listener = !disposed ? newPipe() : nil }
+                if !stopped.IsSet && admitClient(created) { cur = nil }
+            } catch (_ Exception) { if !stopped.IsSet { stopped.Wait(100) } }
+            finally {
+                lock gate { if cur != nil && Object.ReferenceEquals(cur, listener) { listener = nil } }
+                cur?.Dispose()
+            }
+        }
+    }
+
+    private func admitClient(stream NamedPipeServerStream) bool {
+        let client = DiagnosticPipeClient(stream)
+        lock gate {
+            if disposed || clients.Count >= MaxClients {
+                client.Close()
+                return false
+            }
+            clients.Add(client)
+        }
+        try {
+            let t = Thread(() -> { serve(client) })
+            t.IsBackground = true
+            lock gate {
+                if disposed { throw ObjectDisposedException("DiagnosticPipeHost") }
+                t.Start()
+                client.Worker = t
+                return true
+            }
+        } catch (_ Exception) {
+            lock gate { clients.Remove(client) }
+            client.Close()
+            return true
+        }
+    }
+
+    private func serve(client DiagnosticPipeClient) {
+        let utf8 = UTF8Encoding(false)
+        try {
+            using let r = StreamReader(client.Stream, utf8, false, 16 * 1024, true)
+            using let w = StreamWriter(client.Stream, utf8, 16 * 1024, true)
+            w.AutoFlush = true
+            w.NewLine = "\n"
+            w.WriteLine(hello())
+            while !stopped.IsSet {
+                guard let line = readRequest(r) else { return }
+                let res = dispatch(client, line)
+                if res != "" { w.WriteLine(res) }
+            }
+        } catch (e Exception) {
+            if e is not InvalidDataException && e is not IOException
+                && e is not ObjectDisposedException && e is not OperationCanceledException { rethrow }
         } finally {
-          Interlocked.Decrement(&queuedRequests)
-          completion.Release()
+            lock gate { clients.Remove(client) }
+            client.Close()
         }
-      })
-    } catch (error Exception) {
-      Interlocked.Decrement(&queuedRequests)
-      completion.Release()
-      completion.Release()
-      return errorResponse(id, "closed", error.Message)
     }
-    try {
-      let deadline = Environment.TickCount64 + 5000
-      while !completion.Done.Wait(50) {
-        if stopped.IsSet || Environment.TickCount64 >= deadline {
-          completion.CancelQueued()
-          return errorResponse(id, if stopped.IsSet { "closed" } else { "timeout" },
-            "The request did not complete. Queued work was cancelled; an already running handler may have applied input.")
+
+    private func readRequest(reader StreamReader) string? {
+        let sb = StringBuilder()
+        while true {
+            let next = reader.Read()
+            if next < 0 { return sb.Length == 0 ? nil : sb.ToString() }
+            if next == 10 { return sb.ToString() }
+            if sb.Length >= 65536 { throw InvalidDataException("DevTools requests limited to 65536 chars.") }
+            sb.Append(char(next))
         }
-      }
-      if let error = completion.Error { return errorResponse(id, completion.ErrorCode, error) }
-      return response(id, completion.Result)
-    } finally {
-      completion.Release()
     }
-  }
 
-  private func execute(client DiagnosticPipeClient, command string, payload JsonElement) string {
-    if client.IsClosed { throw ObjectDisposedException("DiagnosticPipeClient") }
-    if command == "profiler.start" { return startProfile(client, payload) }
-    if command == "profiler.stop" { return stopProfile(client, payload) }
-    if command == "input" { return session.InputPayload(payload) }
-    if command == "snapshot" || command == "tree.snapshot" {
-      return snapshotPayload(session.CaptureSnapshot(true))
+    private func dispatch(client DiagnosticPipeClient, line string) string {
+        try {
+            using let doc = JsonDocument.Parse(line)
+            let root = doc.RootElement
+            let kind = DiagnosticJson.Text(root, "type")
+            if kind == "hello" { return "" }
+            if kind != "request" { return errorResp("", "protocol", "Expected a request message.") }
+            let id = DiagnosticJson.Text(root, "id")
+            if id == "" { return errorResp("", "protocol", "Request id is required.") }
+            let c1 = DiagnosticJson.Text(root, "command")
+            let cmd = c1 != "" ? c1 : DiagnosticJson.Text(root, "method")
+            if cmd == "" { return errorResp(id, "protocol", "Request command is required.") }
+            let payload = root.TryGetProperty("payload", out var body) ? body : root
+            if cmd == "profiler.read" {
+                if payload.ValueKind != JsonValueKind.Object {
+                    return errorResp(id, "invalid-input", "Profiler read payload must be an object.")
+                }
+                try { return okResp(id, readProfile(client, payload)) }
+                catch (e ArgumentException) { return errorResp(id, "invalid-input", e.Message) }
+            }
+            return dispatchOnUi(client, id, cmd, payload)
+        } catch (e JsonException) { return errorResp("", "invalid-json", e.Message) }
+        catch (e Exception) { return errorResp("", "protocol", e.Message) }
     }
-    if command == "capture" {
-      if let recorder = FrameRecorder.Current {
-        recorder.Instant(VulkanDiagnosticEventIds.Readback, VulkanDiagnosticCategories.Runtime,
-          FrameTraceContext{WindowId: endpoint.WindowId}, source: "capture.command")
-      }
-      return session.CapturePayload(client.Capture)
-    }
-    session.RequireNoInputGesture()
-    if command == "inspect.enter" || command == "inspect.start" {
-      session.EnterInspectMode()
-      return statePayload("inspect.enter", session.IsInspecting, session.SelectedNodeId)
-    }
-    if command == "inspect.exit" || command == "inspect.stop" {
-      session.ExitInspectMode()
-      return statePayload("inspect.exit", session.IsInspecting, session.SelectedNodeId)
-    }
-    if command == "inspect.clear" || command == "clear" {
-      session.ClearSelection()
-      return statePayload("inspect.clear", session.IsInspecting, session.SelectedNodeId)
-    }
-    if command == "inspect.select" || command == "select" {
-      let hasTarget = payload.TryGetProperty("target", out var targetValue)
-      let hasNode = payload.TryGetProperty("nodeId", out var nodeIdValue)
-      if hasTarget && hasNode { throw ArgumentException("Use target or nodeId, not both.") }
-      if hasTarget {
-        if targetValue.ValueKind != JsonValueKind.String {
-          throw ArgumentException("target must be text.")
+
+    private func dispatchOnUi(client DiagnosticPipeClient, id string, cmd string, payload JsonElement) string {
+        if Interlocked.Increment(&queued) > 32 {
+            Interlocked.Decrement(&queued)
+            return errorResp(id, "busy", "The Goo UI request queue is full.")
         }
-        let target = targetValue.GetString() ?? ""
-        if target.Length == 0 || target.Length > 128 {
-          throw ArgumentException("target must contain 1-128 characters.")
+        let comp = DiagnosticPipeCompletion()
+        let owned = payload.Clone()
+        try {
+            session.Post(() -> {
+                try {
+                    if !comp.Begin() { return }
+                    try { comp.Result = execute(client, cmd, owned) }
+                    catch (e Exception) {
+                        comp.Error = e.Message
+                        comp.ErrorCode = errorCode(e)
+                    }
+                    comp.Done.Set()
+                } finally {
+                    Interlocked.Decrement(&queued)
+                    comp.Release()
+                }
+            })
+        } catch (e Exception) {
+            Interlocked.Decrement(&queued)
+            comp.Release()
+            comp.Release()
+            return errorResp(id, "closed", e.Message)
         }
-        let selected = session.SelectTarget(target)
-        return selectPayload(selected, session.SelectedNodeId)
-      }
-      if hasNode {
-        let selected = session.SelectNode(integer(nodeIdValue, "nodeId"))
-        return selectPayload(selected, session.SelectedNodeId)
-      }
-      let point = if payload.TryGetProperty("point", out var nested) { nested } else { payload }
-      let selected = session.SelectAt(number(point, "x"), number(point, "y"))
-      return selectPayload(selected, session.SelectedNodeId)
+        try {
+            let dl = Environment.TickCount64 + 5000
+            while !comp.Done.Wait(50) {
+                if stopped.IsSet || Environment.TickCount64 >= dl {
+                    comp.CancelQueued()
+                    return errorResp(id, stopped.IsSet ? "closed" : "timeout",
+                        "Request did not complete; queued work was cancelled.")
+                }
+            }
+            return if let err = comp.Error { errorResp(id, comp.ErrorCode, err) } else { okResp(id, comp.Result) }
+        } finally { comp.Release() }
     }
-    if command == "override" || command == "property.override" {
-      return session.OverridePayload(payload)
+
+    private func errorCode(e Exception) string ->
+        e is UnauthorizedAccessException ? "input-disabled"
+        : (e is DiagnosticInputException de ? de.Code
+        : (e is KeyNotFoundException ? "stale-target"
+        : (e is ObjectDisposedException ? "closed"
+        : (e is ArgumentException ? "invalid-input" : "command"))))
+
+    private func execute(client DiagnosticPipeClient, cmd string, payload JsonElement) string {
+        if client.IsClosed { throw ObjectDisposedException("DiagnosticPipeClient") }
+        switch cmd {
+            case "profiler.start" { return startProfile(client, payload) }
+            case "profiler.stop" { return stopProfile(client, payload) }
+            case "input" { return session.InputPayload(payload) }
+            case "snapshot", "tree.snapshot" { return snapshotPayload(session.CaptureSnapshot(true)) }
+            case "capture" {
+                FrameRecorder.Current?.Instant(VulkanDiagnosticEventIds.Readback,
+                    VulkanDiagnosticCategories.Runtime, FrameTraceContext{ WindowId: endpoint.WindowId },
+                    source: "capture.command")
+                return session.CapturePayload(client.Capture)
+            }
+        }
+        session.RequireNoInputGesture()
+        switch cmd {
+            case "inspect.enter", "inspect.start" {
+                session.EnterInspectMode()
+                return inspectResp("inspect.enter", "inspecting", session.IsInspecting)
+            }
+            case "inspect.exit", "inspect.stop" {
+                session.ExitInspectMode()
+                return inspectResp("inspect.exit", "inspecting", session.IsInspecting)
+            }
+            case "inspect.clear", "clear" {
+                session.ClearSelection()
+                return inspectResp("inspect.clear", "inspecting", session.IsInspecting)
+            }
+            case "inspect.select", "select" { return selectCmd(payload) }
+            case "override", "property.override" { return session.OverridePayload(payload) }
+            case "reset", "property.reset" { return session.ResetPayload(payload) }
+            case _ { throw InvalidOperationException("Unsupported Goo DevTools command: " + cmd) }
+        }
     }
-    if command == "reset" || command == "property.reset" {
-      return session.ResetPayload(payload)
+
+    private func selectCmd(payload JsonElement) string {
+        let hasT = payload.TryGetProperty("target", out var tv)
+        let hasN = payload.TryGetProperty("nodeId", out var nv)
+        if hasT && hasN { throw ArgumentException("Use target or nodeId, not both.") }
+        let sel = if hasT { session.SelectTarget(DiagnosticJson.ParseTarget(tv)) }
+            else if hasN { session.SelectNode(readI64(nv, "nodeId")) }
+            else {
+                let pt = payload.TryGetProperty("point", out var n) ? n : payload
+                session.SelectAt(readF64(pt, "x"), readF64(pt, "y"))
+            }
+        return inspectResp("inspect.select", "selected", sel)
     }
-    throw InvalidOperationException("Unsupported Goo DevTools command: " + command)
-  }
 
-  private func hello() string -> DiagnosticJson.Write((w Utf8JsonWriter) -> {
-    w.WriteStartObject()
-    w.WriteString("type", "hello")
-    w.WriteString("protocol", endpoint.Protocol)
-    w.WriteNumber("version", endpoint.Version)
-    w.WriteNumber("pid", endpoint.ProcessId)
-    w.WriteString("windowId", endpoint.WindowId)
-    w.WriteString("sessionId", endpoint.SessionId)
-    w.WriteStartArray("capabilities")
-    for cap in []string{
-      "tree.snapshot", "tree.resolved-semantics", "target.handles",
-      "inspect.enter", "inspect.exit", "inspect.select", "inspect.clear",
-      "capture.rgba8", "runtime-overrides", "runtime-overrides.describe",
-      "profiler.trace.v1",
-    } {
-      w.WriteStringValue(cap)
+    private func hello() string {
+        let caps = List[string]([]string{
+            "tree.snapshot", "tree.resolved-semantics", "target.handles",
+            "inspect.enter", "inspect.exit", "inspect.select", "inspect.clear",
+            "capture.rgba8", "runtime-overrides", "runtime-overrides.describe", "profiler.trace.v1",
+        })
+        if session.AllowsInput {
+            caps.Add("input")
+            caps.Add("input.gesture-lease")
+        }
+        return DiagnosticJson.Obj([]object?{
+            "type", "hello", "protocol", endpoint.Protocol, "version", endpoint.Version,
+            "pid", endpoint.ProcessId, "windowId", endpoint.WindowId, "sessionId", endpoint.SessionId,
+            "capabilities", caps.ToArray(),
+            "runtimeOverrideProperties", CoreSubDiagRaw(DiagnosticOverrideStore.PropertiesPayload()),
+        })
     }
-    if session.AllowsInput {
-      w.WriteStringValue("input")
-      w.WriteStringValue("input.gesture-lease")
+
+    private func okResp(id string, payload string) string -> DiagnosticJson.Obj([]object?{
+        "type", "response", "id", id, "ok", true, "payload", CoreSubDiagRaw(payload) })
+
+    private func errorResp(id string, code string, msg string) string -> DiagnosticJson.Obj([]object?{
+        "type", "response", "id", id, "ok", false,
+        "error", CoreSubDiagRaw(DiagnosticJson.Obj([]object?{ "code", code, "message", msg })) })
+
+    private func inspectResp(cmd string, flag string, val bool) string -> DiagnosticJson.Obj([]object?{
+        "command", cmd, flag, val, "selectedId", session.SelectedNodeId })
+
+    private func writeNodes(w Utf8JsonWriter, name string, items IReadOnlyList[DiagnosticNodeSnapshot]) {
+        w.WriteStartArray(name)
+        for item in items { w.WriteRawValue(item.WireJson) }
+        w.WriteEndArray()
     }
-    w.WriteEndArray()
-    w.WritePropertyName("runtimeOverrideProperties")
-    w.WriteRawValue(diagnosticOverridePropertiesPayload())
-    w.WriteEndObject()
-  })
 
-  private func response(id string, payload string) string -> DiagnosticJson.Write((w Utf8JsonWriter) -> {
-    w.WriteStartObject()
-    w.WriteString("type", "response")
-    w.WriteString("id", id)
-    w.WriteBoolean("ok", true)
-    w.WritePropertyName("payload")
-    w.WriteRawValue(payload)
-    w.WriteEndObject()
-  })
+    private func snapshotPayload(v DiagnosticSnapshot) string -> DiagnosticJson.Write((w Utf8JsonWriter) -> {
+        let tid = DiagnosticJson.Obj([]object?{
+            "pid", endpoint.ProcessId, "windowId", endpoint.WindowId, "sessionId", endpoint.SessionId })
+        w.WriteStartObject()
+        DiagnosticJson.WriteFields(w, []object?{
+            "command", "snapshot", "sequence", v.Sequence, "full", v.IsFull, "hasChanges", v.HasChanges,
+            "windowId", v.WindowId, "title", session.WindowTitle, "dimensions", session.WindowDimensions,
+            "scale", session.WindowScale, "targetIdentity", CoreSubDiagRaw(tid),
+            "rootId", v.RootId, "hoveredId", v.HoveredId, "selectedId", v.SelectedId,
+        })
+        writeNodes(w, "added", v.Added)
+        writeNodes(w, "updated", v.Updated)
+        w.WriteStartArray("removed")
+        for id in v.Removed { w.WriteNumberValue(id) }
+        w.WriteEndArray()
+        w.WriteEndObject()
+    })
 
-  private func errorResponse(id string, code string, message string) string -> DiagnosticJson.Write((w Utf8JsonWriter) -> {
-    w.WriteStartObject()
-    w.WriteString("type", "response")
-    w.WriteString("id", id)
-    w.WriteBoolean("ok", false)
-    w.WriteStartObject("error")
-    w.WriteString("code", code)
-    w.WriteString("message", message)
-    w.WriteEndObject()
-    w.WriteEndObject()
-  })
+    private func readF64(root JsonElement, name string) float64 ->
+        root.TryGetProperty(name, out var v) && v.TryGetDouble(out var d) ? d : 0.0
 
-  private func statePayload(command string, inspecting bool, selected int64?) string -> DiagnosticJson.Write((w Utf8JsonWriter) -> {
-    w.WriteStartObject()
-    w.WriteString("command", command)
-    w.WriteBoolean("inspecting", inspecting)
-    writeOptionalInt64(w, "selectedId", selected)
-    w.WriteEndObject()
-  })
+    private func readI64(root JsonElement, name string) int64 ->
+        DiagnosticJson.TryInt64(root, out var n) ? n
+        : (root.TryGetProperty(name, out var v) && DiagnosticJson.TryInt64(v, out var m) ? m : 0)
 
-  private func selectPayload(selected bool, selectedId int64?) string -> DiagnosticJson.Write((w Utf8JsonWriter) -> {
-    w.WriteStartObject()
-    w.WriteString("command", "inspect.select")
-    w.WriteBoolean("selected", selected)
-    writeOptionalInt64(w, "selectedId", selectedId)
-    w.WriteEndObject()
-  })
-
-  private func snapshotPayload(value DiagnosticSnapshot) string -> DiagnosticJson.Write((w Utf8JsonWriter) -> {
-    w.WriteStartObject()
-    w.WriteString("command", "snapshot")
-    w.WriteNumber("sequence", value.Sequence)
-    w.WriteBoolean("full", value.IsFull)
-    w.WriteBoolean("hasChanges", value.HasChanges)
-    w.WriteString("windowId", value.WindowId)
-    w.WriteString("title", session.WindowTitle)
-    w.WriteString("dimensions", session.WindowDimensions)
-    w.WriteString("scale", session.WindowScale)
-    w.WriteStartObject("targetIdentity")
-    w.WriteNumber("pid", endpoint.ProcessId)
-    w.WriteString("windowId", endpoint.WindowId)
-    w.WriteString("sessionId", endpoint.SessionId)
-    w.WriteEndObject()
-    writeOptionalInt64(w, "rootId", value.RootId)
-    writeOptionalInt64(w, "hoveredId", value.HoveredId)
-    writeOptionalInt64(w, "selectedId", value.SelectedId)
-    w.WriteStartArray("added")
-    for item in value.Added { writeNodePayload(w, item) }
-    w.WriteEndArray()
-    w.WriteStartArray("updated")
-    for item in value.Updated { writeNodePayload(w, item) }
-    w.WriteEndArray()
-    w.WriteStartArray("removed")
-    for id in value.Removed { w.WriteNumberValue(id) }
-    w.WriteEndArray()
-    w.WriteEndObject()
-  })
-
-  private func writeNodePayload(w Utf8JsonWriter, value DiagnosticNodeSnapshot) {
-    w.WriteStartObject()
-    w.WriteNumber("id", value.Id)
-    w.WriteString("target", value.Target)
-    w.WriteBoolean("visible", value.Visible)
-    w.WriteBoolean("clipped", value.Clipped)
-    w.WriteBoolean("clipApproximate", value.ClipApproximate)
-    w.WriteBoolean("actionable", value.Actionable)
-    w.WriteString("actionStatus", value.ActionStatus)
-    w.WritePropertyName("actionPoint")
-    if let p = value.ActionPoint { writePoint(w, p) } else { w.WriteNullValue() }
-    writeOptionalInt64(w, "accessibilityId", value.AccessibilityId)
-    w.WriteString("text", value.Text)
-    w.WriteNumber("textLength", value.TextLength)
-    w.WriteBoolean("textTruncated", value.TextTruncated)
-    writeOptionalInt32(w, "selectionStart", value.SelectionStart)
-    writeOptionalInt32(w, "selectionLength", value.SelectionLength)
-    writeOptionalInt32(w, "caret", value.Caret)
-    writeOptionalInt64(w, "parentId", value.ParentId)
-    w.WriteNumber("childIndex", value.ChildIndex)
-    w.WriteStartArray("childIds")
-    for id in value.ChildIds { w.WriteNumberValue(id) }
-    w.WriteEndArray()
-    w.WriteString("kind", value.Kind)
-    w.WriteString("key", value.Key)
-    w.WriteString("content", value.Content)
-    w.WriteString("ownerType", value.OwnerType)
-    w.WritePropertyName("bounds")
-    writeRect(w, value.Bounds)
-    w.WritePropertyName("borderBox")
-    writeRect(w, value.BorderBox)
-    w.WritePropertyName("paddingBox")
-    writeRect(w, value.PaddingBox)
-    w.WritePropertyName("contentBox")
-    writeRect(w, value.ContentBox)
-    w.WritePropertyName("marginBox")
-    writeRect(w, value.MarginBox)
-    w.WritePropertyName("clipBox")
-    writeRect(w, value.ClipBox)
-    w.WritePropertyName("scrollOffset")
-    writePoint(w, value.ScrollOffset)
-    w.WritePropertyName("contentSize")
-    writePoint(w, value.ContentSize)
-    w.WriteString("width", value.Width)
-    w.WriteString("height", value.Height)
-    w.WriteString("minWidth", value.MinWidth)
-    w.WriteString("minHeight", value.MinHeight)
-    w.WriteString("maxWidth", value.MaxWidth)
-    w.WriteString("maxHeight", value.MaxHeight)
-    w.WriteString("padding", value.Padding)
-    w.WriteString("paddingLeft", value.PaddingLeft)
-    w.WriteString("paddingTop", value.PaddingTop)
-    w.WriteString("paddingRight", value.PaddingRight)
-    w.WriteString("paddingBottom", value.PaddingBottom)
-    w.WriteString("margin", value.Margin)
-    w.WriteString("marginLeft", value.MarginLeft)
-    w.WriteString("marginTop", value.MarginTop)
-    w.WriteString("marginRight", value.MarginRight)
-    w.WriteString("marginBottom", value.MarginBottom)
-    w.WriteString("gap", value.Gap)
-    w.WriteString("rowGap", value.RowGap)
-    w.WriteString("columnGap", value.ColumnGap)
-    w.WriteString("flexBasis", value.FlexBasis)
-    w.WriteString("left", value.Left)
-    w.WriteString("top", value.Top)
-    w.WriteString("right", value.Right)
-    w.WriteString("bottom", value.Bottom)
-    w.WriteString("flexDirection", value.FlexDirection)
-    w.WriteString("flexWrap", value.FlexWrap)
-    w.WriteString("justifyContent", value.JustifyContent)
-    w.WriteString("alignItems", value.AlignItems)
-    w.WriteString("alignSelf", value.AlignSelf)
-    w.WriteString("alignContent", value.AlignContent)
-    w.WriteString("position", value.Position)
-    w.WriteString("display", value.Display)
-    w.WriteString("direction", value.Direction)
-    w.WriteString("overflowX", value.OverflowX)
-    w.WriteString("overflowY", value.OverflowY)
-    writeFiniteNumber(w, "flexGrow", value.FlexGrow)
-    writeFiniteNumber(w, "flexShrink", value.FlexShrink)
-    writeFiniteNumber(w, "aspectRatio", value.AspectRatio)
-    writeFiniteNumber(w, "opacity", value.Opacity)
-    w.WriteString("backgroundColor", value.BackgroundColor)
-    w.WriteString("borderColor", value.BorderColor)
-    w.WriteString("borderWidth", value.BorderWidth)
-    w.WriteString("borderRadius", value.BorderRadius)
-    w.WriteString("fontFamily", value.FontFamily)
-    w.WriteString("fontSize", value.FontSize)
-    writeFiniteNumber(w, "fontWeight", value.FontWeight)
-    w.WriteString("fontStyle", value.FontStyle)
-    w.WriteString("color", value.Color)
-    w.WriteString("textAlign", value.TextAlign)
-    w.WriteString("textWrap", value.TextWrap)
-    w.WriteString("textTrimming", value.TextTrimming)
-    w.WriteString("layerReasons", value.LayerReasons)
-    w.WriteBoolean("hovered", value.Hovered)
-    w.WriteBoolean("pressed", value.Pressed)
-    w.WriteBoolean("focused", value.Focused)
-    w.WriteBoolean("disabled", value.Disabled)
-    w.WriteBoolean("focusable", value.Focusable)
-    w.WriteBoolean("hitTestSelf", value.HitTestSelf)
-    w.WriteBoolean("hasClickHandler", value.HasClickHandler)
-    w.WriteBoolean("hasPointerHandlers", value.HasPointerHandlers)
-    w.WriteBoolean("hasKeyboardHandlers", value.HasKeyboardHandlers)
-    w.WriteString("accessibilityRole", value.AccessibilityRole)
-    w.WriteString("accessibilityCustomRole", value.AccessibilityCustomRole)
-    w.WriteString("accessibilityName", value.AccessibilityName)
-    w.WriteString("accessibilityDescription", value.AccessibilityDescription)
-    w.WriteString("accessibilityValue", value.AccessibilityValue)
-    w.WriteBoolean("accessibilityHidden", value.AccessibilityHidden)
-    w.WriteString("accessibilityChecked", value.AccessibilityChecked)
-    writeOptionalBool(w, "accessibilitySelected", value.AccessibilitySelected)
-    writeOptionalBool(w, "accessibilityExpanded", value.AccessibilityExpanded)
-    writeOptionalBool(w, "accessibilityReadOnly", value.AccessibilityReadOnly)
-    writeOptionalBool(w, "accessibilityRequired", value.AccessibilityRequired)
-    writeOptionalBool(w, "accessibilityInvalid", value.AccessibilityInvalid)
-    writeOptionalBool(w, "accessibilityBusy", value.AccessibilityBusy)
-    w.WriteString("accessibilityState", value.AccessibilityState)
-    w.WriteString("configuration", value.Configuration)
-    w.WriteString("computed", value.Computed)
-    w.WriteString("state", value.State)
-    w.WriteString("events", value.Events)
-    w.WriteEndObject()
-  }
-
-  private func writeRect(w Utf8JsonWriter, value DiagnosticRect) {
-    w.WriteStartObject()
-    writeFiniteNumber(w, "x", value.X)
-    writeFiniteNumber(w, "y", value.Y)
-    writeFiniteNumber(w, "width", value.Width)
-    writeFiniteNumber(w, "height", value.Height)
-    w.WriteEndObject()
-  }
-
-  private func writePoint(w Utf8JsonWriter, value DiagnosticPoint) {
-    w.WriteStartObject()
-    writeFiniteNumber(w, "x", value.X)
-    writeFiniteNumber(w, "y", value.Y)
-    w.WriteEndObject()
-  }
-
-  private func writeFiniteNumber(w Utf8JsonWriter, name string, value float64) {
-    if Double.IsFinite(value) { w.WriteNumber(name, value) } else { w.WriteNull(name) }
-  }
-
-  private func writeOptionalInt32(w Utf8JsonWriter, name string, value int32?) {
-    if let actual = value { w.WriteNumber(name, actual) } else { w.WriteNull(name) }
-  }
-
-  private func writeOptionalInt64(w Utf8JsonWriter, name string, value int64?) {
-    if let actual = value { w.WriteNumber(name, actual) } else { w.WriteNull(name) }
-  }
-
-  private func writeOptionalBool(w Utf8JsonWriter, name string, value bool?) {
-    if let actual = value { w.WriteBoolean(name, actual) } else { w.WriteNull(name) }
-  }
-
-  private func number(root JsonElement, name string) float64 {
-    if !root.TryGetProperty(name, out var value) { return 0.0 }
-    try { return value.GetDouble() } catch (_ Exception) { return 0.0 }
-  }
-
-  private func integer(root JsonElement, name string) int64 {
-    if root.ValueKind == JsonValueKind.Number {
-      try { return root.GetInt64() } catch (_ Exception) { return 0 }
+    private func profileInt(payload JsonElement, name string, fallback int64) int64 {
+        if !payload.TryGetProperty(name, out var v) { return fallback }
+        if DiagnosticJson.TryInt64(v, out var n, false) { return n }
+        throw ArgumentException(name + " must be a nonnegative integer.")
     }
-    if root.ValueKind == JsonValueKind.String {
-      let textValue = root.GetString()
-      if let actual = textValue {
-        if Int64.TryParse(actual, NumberStyles.Integer, CultureInfo.InvariantCulture,
-          out var parsed) {
-            return parsed
-          }
-      }
+
+    private func startProfile(client DiagnosticPipeClient, payload JsonElement) string {
+        let req = profileInt(payload, "bufferBytes", int64(FrameRecorder.DefaultBufferBytes))
+        let bufBytes = int32(Math.Clamp(req, 65536L, int64(FrameRecorder.DefaultBufferBytes)))
+        let allocSecs = profileInt(payload, "allocationSeconds", 0L)
+        lock client.RecorderGate {
+            if client.IsClosed { throw ObjectDisposedException("DiagnosticPipeClient") }
+            if client.TraceOwner == Guid.Empty { client.TraceOwner = Guid.NewGuid() }
+            if let prev = client.Recorder
+                && prev.Owns(client.TraceOwner) && Object.ReferenceEquals(FrameRecorder.Current, prev) {
+                return "{\"command\":\"profiler.start\",\"state\":\"Busy\"}"
+            }
+            guard let cur = FrameRecorder.Start(client.TraceOwner, bufBytes) else {
+                return "{\"command\":\"profiler.start\",\"state\":\"Busy\"}"
+            }
+            client.Recorder = cur
+            if allocSecs > 0L { cur.CaptureAllocations(int32(Math.Clamp(allocSecs, 2L, 60L))) }
+            session.SampleProfile(cur)
+            var dev = session.ProfileMetadata()
+            dev.Ticks = Stopwatch.GetTimestamp() - cur.Origin
+            cur.Publish(dev)
+            Window.ProfileWindows(cur, endpoint.WindowId)
+            let phases = [int32(FrameProfileStage.Count)]string
+            for i in 0 ... phases.Length { phases[i] = FrameProfileStage(i).ToString() }
+            let devJson = "[" + DiagnosticJson.Obj([]object?{
+                "id", tid(dev.Context.DeviceId), "generation", tid(dev.Context.DeviceGeneration),
+                "name", trunc(dev.Name, 128), "source", trunc(dev.Source, 64), "validity", trunc(dev.Validity, 32),
+            }) + "]"
+            let prefix = DiagnosticJson.Obj([]object?{
+                "command", "profiler.start", "state", "Recording", "traceId", cur.TraceId,
+                "schemaVersion", 1, "pid", endpoint.ProcessId, "sessionId", endpoint.SessionId,
+                "windowId", endpoint.WindowId, "originTicks", cur.Origin.ToString(inv),
+                "frequency", Stopwatch.Frequency.ToString(inv), "startedUtc", cur.StartedUtc,
+                "bufferBytes", cur.BufferBytes, "maxBatchBytes", FrameRecorder.MaxBatchBytes,
+                "devices", CoreSubDiagRaw(devJson), "phaseNames", phases,
+                "ownerKinds", Enum.GetNames[VulkanMemoryOwnerKind](),
+                "resourceKinds", Enum.GetNames[FrameResourceKind](),
+            })
+            return prefix.Substring(0, prefix.Length - 1) + "," + profilerStaticMeta + "}"
+        }
     }
-    return if root.TryGetProperty(name, out var value) { integer(value, "") } else { 0 }
-  }
 
-  private func text(root JsonElement, name string) string {
-    if !root.TryGetProperty(name, out var value) { return "" }
-    if value.ValueKind != JsonValueKind.String { return "" }
-    let result = value.GetString()
-    return result ?? ""
-  }
+    private func requireProfile(client DiagnosticPipeClient, payload JsonElement) FrameRecorder {
+        guard let cur = client.Recorder else { throw ArgumentException("No trace belongs to this client.") }
+        if DiagnosticJson.Text(payload, "traceId") != cur.TraceId || !cur.Owns(client.TraceOwner) {
+            throw ArgumentException("traceId does not belong to this client.")
+        }
+        return cur
+    }
 
-  private func boolText(value bool) string -> value ? "true" : "false"
-  private func quote(value string) string -> DiagnosticJson.Quote(value)
+    private func stopProfile(client DiagnosticPipeClient, payload JsonElement) string {
+        let cur = requireProfile(client, payload)
+        if Object.ReferenceEquals(FrameRecorder.Current, cur) { session.SampleProfile(cur, force: true) }
+        cur.Stop(false)
+        return DiagnosticJson.Obj([]object?{
+            "command", "profiler.stop", "traceId", cur.TraceId,
+            "state", "Stopping", "partial", false, "more", true })
+    }
+
+    private func readProfile(client DiagnosticPipeClient, payload JsonElement) string {
+        let cur = requireProfile(client, payload)
+        let afterSeq = profileInt(payload, "afterSeq", 0L)
+        let maxBytes = int32(Math.Clamp(profileInt(payload, "maxBytes", int64(FrameRecorder.MaxBatchBytes)),
+            8192L, int64(FrameRecorder.MaxBatchBytes)))
+        let values = cur.Read(afterSeq, (maxBytes - 2048) / FrameRecorder.WireRecordBudgetBytes,
+            out var nextSeq, out var more, out var state, out var dropped)
+        let firstSeq = values.Length == 0 ? nextSeq : values[0].Seq
+        return DiagnosticJson.Write((w Utf8JsonWriter) -> {
+            w.WriteStartObject()
+            DiagnosticJson.WriteFields(w, []object?{
+                "command", "profiler.read", "traceId", cur.TraceId,
+                "firstSeq", firstSeq.ToString(inv), "nextSeq", nextSeq.ToString(inv),
+                "more", more, "state", state == "Partial" ? "Complete" : state,
+                "partial", state == "Partial", "dropped", dropped, "pollDelayMs", more ? 0 : 100,
+            })
+            w.WriteStartArray("records")
+            for i in 0 ... values.Length { writeTraceRecord(w, values[i]) }
+            w.WriteEndArray()
+            w.WriteEndObject()
+        })
+    }
+
+    private func trunc(v string?, maxLen int32) string? ->
+        v != nil ? (v.Length > maxLen ? v.Substring(0, maxLen) : v) : nil
+
+    private func tid(v uint64) string? -> v == 0uL ? nil : v.ToString(inv)
+
+    private func writeTraceRecord(w Utf8JsonWriter, r FrameTraceRecord) {
+        let c = r.Context
+        w.WriteStartObject()
+        DiagnosticJson.WriteFields(w, []object?{
+            "seq", r.Seq.ToString(inv), "kind", r.Kind.ToString().ToLowerInvariant(),
+            "ticks", r.Ticks.ToString(inv),
+            "endTicks", r.Kind == FrameTraceKind.Duration ? r.EndTicks.ToString(inv) : nil,
+            "threadId", r.ThreadId, "windowId", trunc(c.WindowId, 64),
+            "pumpId", tid(c.PumpId), "frameId", tid(c.FrameId), "submissionId", tid(c.SubmissionId),
+            "sceneVersion", tid(c.SceneVersion), "generation", tid(c.Generation), "imageIndex", c.ImageIndex,
+            "eventId", r.EventId.ToString(inv), "deviceId", tid(c.DeviceId),
+            "deviceGeneration", tid(c.DeviceGeneration), "category", r.Category.ToString(inv),
+            "resourceId", tid(r.ResourceId), "parentId", tid(r.ParentId),
+            "resourceGeneration", tid(r.ResourceGeneration), "resourceKind", r.ResourceKind,
+            "ownerKind", r.OwnerKind, "result", r.Result, "allocatedBytes", r.AllocatedBytes,
+            "gcPauseTicks", r.GcPauseTicks, "value0", r.Value0, "value1", r.Value1,
+            "gpuElapsedNs", r.GpuElapsedNs, "payloadBytes", r.PayloadBytes,
+            "requirementBytes", r.RequirementBytes, "placementBytes", r.PlacementBytes,
+            "blockBytes", r.BlockBytes, "x", r.X, "y", r.Y, "width", r.Width, "height", r.Height,
+            "memoryType", r.MemoryType, "heapIndex", r.HeapIndex, "heapFlags", r.HeapFlags,
+            "dedicated", r.Dedicated, "sampleTicks", r.SampleTicks, "gcIndex", r.GcIndex,
+            "source", trunc(r.Source, 64), "validity", trunc(r.Validity, 32),
+            "unit", trunc(r.Unit, 16), "name", trunc(r.Name, 128),
+        })
+        w.WriteEndObject()
+    }
 }

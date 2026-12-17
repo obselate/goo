@@ -6,327 +6,230 @@ import System.Globalization
 import System.Xml
 
 internal data struct SvgPoint(X float64, Y float64) {
-    internal prop IsFinite bool -> Double.IsFinite(X) && Double.IsFinite(Y)
+  internal prop IsFinite bool -> Double.IsFinite(X) && Double.IsFinite(Y)
 }
 
 internal data struct SvgViewport(X float64, Y float64, Width float64, Height float64) {
-    internal prop Diagonal float64 -> Math.Sqrt((Width * Width + Height * Height) / 2.0)
+  internal prop Diagonal float64 -> Math.Sqrt((Width * Width + Height * Height) * 0.5)
 }
 
 internal data struct SvgBounds(MinX float64, MinY float64, MaxX float64, MaxY float64, Valid bool) {
-    internal func Union(other SvgBounds) SvgBounds {
-        if !other.Valid { return this }
-        if !Valid { return other }
-        return SvgBounds(
-            Math.Min(MinX, other.MinX), Math.Min(MinY, other.MinY),
-            Math.Max(MaxX, other.MaxX), Math.Max(MaxY, other.MaxY), true
-        )
+  shared { internal prop Empty SvgBounds -> SvgBounds(0.0, 0.0, 0.0, 0.0, false) }
+  internal func Union(o SvgBounds) SvgBounds ->
+    if !o.Valid { this } else if !Valid { o } else {
+      SvgBounds(Math.Min(MinX, o.MinX), Math.Min(MinY, o.MinY),
+        Math.Max(MaxX, o.MaxX), Math.Max(MaxY, o.MaxY), true)
     }
 }
 
 internal data struct SvgMatrix(A float64, B float64, C float64, D float64, E float64, F float64) {
-    shared {
-        internal prop Identity SvgMatrix -> SvgMatrix(1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
-        internal func Translate(x float64, y float64) SvgMatrix -> SvgMatrix(1.0, 0.0, 0.0, 1.0, x, y)
-    }
-
-    internal prop IsIdentity bool ->
-        A == 1.0 && B == 0.0 && C == 0.0 && D == 1.0 && E == 0.0 && F == 0.0
-
-    internal func Apply(point SvgPoint) SvgPoint -> SvgPoint(
-        A * point.X + C * point.Y + E,
-        B * point.X + D * point.Y + F
-    )
+  shared {
+    internal prop Identity SvgMatrix -> SvgMatrix(1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    internal func Translate(x float64, y float64) SvgMatrix -> SvgMatrix(1.0, 0.0, 0.0, 1.0, x, y)
+  }
+  internal prop IsIdentity bool -> A == 1.0 && B == 0.0 && C == 0.0 && D == 1.0 && E == 0.0 && F == 0.0
+  internal func Apply(p SvgPoint) SvgPoint -> SvgPoint(A * p.X + C * p.Y + E, B * p.X + D * p.Y + F)
+  internal func Apply(x float32, y float32) SvgPoint -> Apply(SvgPoint(float64(x), float64(y)))
 }
 
-func (left SvgMatrix) operator * (right SvgMatrix) SvgMatrix -> SvgMatrix(
-    left.A * right.A + left.C * right.B,
-    left.B * right.A + left.D * right.B,
-    left.A * right.C + left.C * right.D,
-    left.B * right.C + left.D * right.D,
-    left.A * right.E + left.C * right.F + left.E,
-    left.B * right.E + left.D * right.F + left.F
+func (l SvgMatrix) operator * (r SvgMatrix) SvgMatrix -> SvgMatrix(
+  l.A * r.A + l.C * r.B, l.B * r.A + l.D * r.B, l.A * r.C + l.C * r.D,
+  l.B * r.C + l.D * r.D, l.A * r.E + l.C * r.F + l.E, l.B * r.E + l.D * r.F + l.F
 )
 
 internal sealed class SvgPathData {
-    internal const QuadraticTolerance float64 = 0.0001
-    internal const MaxCubicDepth int32 = 10
+  internal let Quadratics List[PathQuadratic] = List[PathQuadratic]()
+  internal let Contours List[PathContour] = List[PathContour]()
+  internal var HasClosed bool
+  internal prop IsEmpty bool -> Contours.Count == 0
+  internal prop CurveCount int32 -> Quadratics.Count
 
-    internal let Quadratics List[PathQuadratic] = List[PathQuadratic]()
-    internal let Contours List[PathContour] = List[PathContour]()
-    internal var HasClosed bool
+  private func lineQ(x0 float32, y0 float32, x1 float32, y1 float32) PathQuadratic ->
+    PathQuadratic(x0, y0, (x0 + x1) * 0.5F, (y0 + y1) * 0.5F, x1, y1)
 
-    internal prop IsEmpty bool -> Contours.Count == 0
-    internal prop CurveCount int32 -> Quadratics.Count
+  internal func AddLine(a SvgPoint, b SvgPoint) ->
+    addCurve(lineQ(float32(a.X), float32(a.Y), float32(b.X), float32(b.Y)))
 
-    internal func AddLine(from SvgPoint, to SvgPoint, ref curveCount int32, limit int32) {
-        let x0 = float32(from.X)
-        let y0 = float32(from.Y)
-        let x1 = float32(to.X)
-        let y1 = float32(to.Y)
-        AddCurve(PathQuadratic{
-            X0: x0, Y0: y0, CX: (x0 + x1) * 0.5F, CY: (y0 + y1) * 0.5F, X1: x1, Y1: y1
-        }, ref curveCount, limit)
+  internal func AddQuadratic(a SvgPoint, c SvgPoint, b SvgPoint) {
+    let (x0, y0, x1, y1) = (float32(a.X), float32(a.Y), float32(b.X), float32(b.Y))
+    let lin = PathCurves.IsLinearQuadratic(a.X, a.Y, c.X, c.Y, b.X, b.Y)
+    addCurve(PathQuadratic(x0, y0, lin ? (x0 + x1) * 0.5F : float32(c.X),
+      lin ? (y0 + y1) * 0.5F : float32(c.Y), x1, y1))
+  }
+
+  internal func AddCubic(p0 SvgPoint, p1 SvgPoint, p2 SvgPoint, p3 SvgPoint, depth int32 = 0) {
+    let c = SvgPoint((3.0 * (p1.X + p2.X) - p0.X - p3.X) * 0.25, (3.0 * (p1.Y + p2.Y) - p0.Y - p3.Y) * 0.25)
+    let (dx, dy) = (p3.X - 3.0 * p2.X + 3.0 * p1.X - p0.X, p3.Y - 3.0 * p2.Y + 3.0 * p1.Y - p0.Y)
+    let err = Math.Sqrt(dx * dx + dy * dy) * Math.Sqrt(3.0) / 36.0
+    if !c.IsFinite || !Double.IsFinite(err) { throw SvgParseException("non-finite cubic") }
+    if err <= 0.0001 || depth >= 10 {
+      AddQuadratic(p0, c, p3)
+      return
     }
+    let (p01, p12, p23) = (mid(p0, p1), mid(p1, p2), mid(p2, p3))
+    let (p012, p123) = (mid(p01, p12), mid(p12, p23))
+    let m = mid(p012, p123)
+    AddCubic(p0, p01, p012, m, depth + 1)
+    AddCubic(m, p123, p23, p3, depth + 1)
+  }
 
-    internal func AddQuadratic(from SvgPoint, control SvgPoint, to SvgPoint, ref curveCount int32, limit int32) {
-        let x0 = float32(from.X)
-        let y0 = float32(from.Y)
-        let x1 = float32(to.X)
-        let y1 = float32(to.Y)
-        let isLinear = PathCurves.IsLinearQuadratic(from.X, from.Y, control.X, control.Y, to.X, to.Y)
-        let cx = isLinear ? (x0 + x1) * 0.5F : float32(control.X)
-        let cy = isLinear ? (y0 + y1) * 0.5F : float32(control.Y)
-        AddCurve(PathQuadratic{ X0: x0, Y0: y0, CX: cx, CY: cy, X1: x1, Y1: y1 }, ref curveCount, limit)
+  private func addCurve(c PathQuadratic) {
+    if !Single.IsFinite(c.X0) || !Single.IsFinite(c.Y0) || !Single.IsFinite(c.CX)
+      || !Single.IsFinite(c.CY) || !Single.IsFinite(c.X1) || !Single.IsFinite(c.Y1) {
+      throw SvgParseException("non-finite path")
     }
+    if Quadratics.Count >= SvgParser.MaxCurves {
+      throw SvgParseException("curve count exceeds ${SvgParser.MaxCurves}")
+    }
+    Quadratics.Add(c)
+  }
 
-    internal func AddCubic(from SvgPoint, c1 SvgPoint, c2 SvgPoint, to SvgPoint, ref curveCount int32, limit int32) {
-        AddCubicRecursive(from, c1, c2, to, 0, ref curveCount, limit)
+  internal func FinishContour(start int32, closed bool) {
+    if Quadratics.Count <= start { return }
+    if closed {
+      let (f, l) = (Quadratics[start], Quadratics[Quadratics.Count - 1])
+      if l.X1 != f.X0 || l.Y1 != f.Y0 { Quadratics.Add(lineQ(l.X1, l.Y1, f.X0, f.Y0)) }
+      HasClosed = true
     }
+    Contours.Add(PathContour(start, Quadratics.Count, closed))
+  }
 
-    private func AddCubicRecursive(
-        p0 SvgPoint, p1 SvgPoint, p2 SvgPoint, p3 SvgPoint,
-        depth int32, ref curveCount int32, limit int32
-    ) {
-        let control = SvgPoint((3.0 * (p1.X + p2.X) - p0.X - p3.X) / 4.0, (3.0 * (p1.Y + p2.Y) - p0.Y - p3.Y) / 4.0)
-        let dx = p3.X - 3.0 * p2.X + 3.0 * p1.X - p0.X
-        let dy = p3.Y - 3.0 * p2.Y + 3.0 * p1.Y - p0.Y
-        let error = Math.Sqrt(dx * dx + dy * dy) * Math.Sqrt(3.0) / 36.0
-        if !control.IsFinite || !Double.IsFinite(error) {
-            throw SvgParseException("cubic curve contains non-finite geometry")
-        }
-        if error <= QuadraticTolerance || depth >= MaxCubicDepth {
-            AddQuadratic(p0, control, p3, ref curveCount, limit)
-            return
-        }
-        let p01 = SvgPoint((p0.X + p1.X) * 0.5, (p0.Y + p1.Y) * 0.5)
-        let p12 = SvgPoint((p1.X + p2.X) * 0.5, (p1.Y + p2.Y) * 0.5)
-        let p23 = SvgPoint((p2.X + p3.X) * 0.5, (p2.Y + p3.Y) * 0.5)
-        let p012 = SvgPoint((p01.X + p12.X) * 0.5, (p01.Y + p12.Y) * 0.5)
-        let p123 = SvgPoint((p12.X + p23.X) * 0.5, (p12.Y + p23.Y) * 0.5)
-        let mid = SvgPoint((p012.X + p123.X) * 0.5, (p012.Y + p123.Y) * 0.5)
-        AddCubicRecursive(p0, p01, p012, mid, depth + 1, ref curveCount, limit)
-        AddCubicRecursive(mid, p123, p23, p3, depth + 1, ref curveCount, limit)
+  internal func AppendTransformed(other SvgPathData, t SvgMatrix) {
+    let (baseIdx, id) = (Quadratics.Count, t.IsIdentity)
+    for q in other.Quadratics {
+      if id { Quadratics.Add(q) }
+      else {
+        let (p0, pc, p1) = (t.Apply(q.X0, q.Y0), t.Apply(q.CX, q.CY), t.Apply(q.X1, q.Y1))
+        Quadratics.Add(PathQuadratic(float32(p0.X), float32(p0.Y),
+          float32(pc.X), float32(pc.Y), float32(p1.X), float32(p1.Y)))
+      }
     }
+    for c in other.Contours {
+      if c.Closed { HasClosed = true }
+      Contours.Add(PathContour(baseIdx + c.Start, baseIdx + c.End, c.Closed))
+    }
+  }
 
-    private func AddCurve(curve PathQuadratic, ref curveCount int32, limit int32) {
-        if !Single.IsFinite(curve.X0) || !Single.IsFinite(curve.Y0) || !Single.IsFinite(curve.CX)
-            || !Single.IsFinite(curve.CY) || !Single.IsFinite(curve.X1) || !Single.IsFinite(curve.Y1) {
-            throw SvgParseException("path contains non-finite geometry")
-        }
-        if curveCount >= limit {
-            throw SvgParseException("path curve count exceeds $limit")
-        }
-        Quadratics.Add(curve)
-        curveCount++
+  internal func Bounds() SvgBounds {
+    if Quadratics.Count == 0 { return SvgBounds.Empty }
+    var (mnX, mnY, mxX, mxY) = (Single.PositiveInfinity, Single.PositiveInfinity,
+      Single.NegativeInfinity, Single.NegativeInfinity)
+    for q in Quadratics {
+      let bx = PathCurves.QuadBounds(q.X0, q.CX, q.X1)
+      let by = PathCurves.QuadBounds(q.Y0, q.CY, q.Y1)
+      mnX = MathF.Min(mnX, bx.X)
+      mxX = MathF.Max(mxX, bx.Y)
+      mnY = MathF.Min(mnY, by.X)
+      mxY = MathF.Max(mxY, by.Y)
     }
+    return Single.IsFinite(mnX) ? SvgBounds(mnX, mnY, mxX, mxY, true) : SvgBounds.Empty
+  }
 
-    internal func FinishContour(start int32, closed bool) {
-        if Quadratics.Count <= start { return }
-        if closed {
-            let first = Quadratics[start]
-            let last = Quadratics[Quadratics.Count - 1]
-            if last.X1 != first.X0 || last.Y1 != first.Y0 {
-                Quadratics.Add(PathQuadratic{
-                    X0: last.X1, Y0: last.Y1,
-                    CX: (last.X1 + first.X0) * 0.5F, CY: (last.Y1 + first.Y0) * 0.5F,
-                    X1: first.X0, Y1: first.Y0,
-                })
-            }
-            HasClosed = true
-        }
-        Contours.Add(PathContour{ Start: start, End: Quadratics.Count, Closed: closed })
-    }
+  internal func ToVectorPath(x float64, y float64, w float64, h float64) VectorPath ->
+    Contours.Count == 0 ? VectorPath.Empty
+      : VectorPath.CreateNormalizedTrusted(Quadratics.ToArray(), Contours.ToArray(), x, y, w, h, nil, HasClosed)
 
-    internal func AppendTransformed(other SvgPathData, transform SvgMatrix) {
-        let baseIndex = Quadratics.Count
-        let identity = transform.IsIdentity
-        for i in 0 ... other.Quadratics.Count {
-            let q = other.Quadratics[i]
-            if identity {
-                Quadratics.Add(q)
-            } else {
-                let p0 = transform.Apply(SvgPoint(float64(q.X0), float64(q.Y0)))
-                let pc = transform.Apply(SvgPoint(float64(q.CX), float64(q.CY)))
-                let p1 = transform.Apply(SvgPoint(float64(q.X1), float64(q.Y1)))
-                Quadratics.Add(PathQuadratic{
-                    X0: float32(p0.X), Y0: float32(p0.Y),
-                    CX: float32(pc.X), CY: float32(pc.Y),
-                    X1: float32(p1.X), Y1: float32(p1.Y),
-                })
-            }
-        }
-        for i in 0 ... other.Contours.Count {
-            let c = other.Contours[i]
-            if c.Closed { HasClosed = true }
-            Contours.Add(PathContour{ Start: baseIndex + c.Start, End: baseIndex + c.End, Closed: c.Closed })
-        }
-    }
-
-    internal func Bounds() SvgBounds {
-        if Quadratics.Count == 0 { return SvgBounds(0.0, 0.0, 0.0, 0.0, false) }
-        var minX = Double.PositiveInfinity
-        var minY = Double.PositiveInfinity
-        var maxX = Double.NegativeInfinity
-        var maxY = Double.NegativeInfinity
-        for i in 0 ... Quadratics.Count {
-            let q = Quadratics[i]
-            includeAxisBounds(float64(q.X0), float64(q.CX), float64(q.X1), ref minX, ref maxX)
-            includeAxisBounds(float64(q.Y0), float64(q.CY), float64(q.Y1), ref minY, ref maxY)
-        }
-        return if Double.IsFinite(minX) {
-            SvgBounds(minX, minY, maxX, maxY, true)
-        } else {
-            SvgBounds(0.0, 0.0, 0.0, 0.0, false)
-        }
-    }
-
-    internal func ToVectorPath(viewBoxX float64, viewBoxY float64, viewBoxWidth float64, viewBoxHeight float64) VectorPath {
-        if Contours.Count == 0 { return VectorPath.Empty }
-        return VectorPath.CreateNormalizedTrusted(
-            Quadratics.ToArray(), Contours.ToArray(),
-            viewBoxX, viewBoxY, viewBoxWidth, viewBoxHeight, nil, HasClosed
-        )
-    }
-
-    shared {
-        private func includeAxisBounds(s float64, c float64, e float64, ref minVal float64, ref maxVal float64) {
-            minVal = Math.Min(minVal, Math.Min(s, e))
-            maxVal = Math.Max(maxVal, Math.Max(s, e))
-            let denom = s - 2.0 * c + e
-            if denom == 0.0 { return }
-            let t = (s - c) / denom
-            if t <= 0.0 || t >= 1.0 || !Double.IsFinite(t) { return }
-            let inv = 1.0 - t
-            let v = inv * inv * s + 2.0 * inv * t * c + t * t * e
-            minVal = Math.Min(minVal, v)
-            maxVal = Math.Max(maxVal, v)
-        }
-    }
+  shared {
+    private func mid(a SvgPoint, b SvgPoint) SvgPoint -> SvgPoint((a.X + b.X) * 0.5, (a.Y + b.Y) * 0.5)
+  }
 }
 
 internal struct SvgScanner {
-    private let text string
-    private let lineInfo IXmlLineInfo?
-    private let field string
-    private var index int32
+  private let text string
+  private let info IXmlLineInfo?
+  private let field string
+  private var index int32
+  internal prop Position int32 -> index
 
-    internal init(text string, lineInfo IXmlLineInfo?, field string) {
-        this.text = text
-        this.lineInfo = lineInfo
-        this.field = field
-        index = 0
+  internal init(text string, lineInfo IXmlLineInfo?, field string) {
+    this.text = text
+    info = lineInfo
+    this.field = field
+  }
+
+  private func skipSep() {
+    while index < text.Length && (char.IsWhiteSpace(text[index]) || text[index] == ',') { index++ }
+  }
+
+  private func digits() int32 {
+    let s = index
+    while index < text.Length && char.IsDigit(text[index]) { index++ }
+    return index - s
+  }
+
+  internal func TryReadCommandOrNumber(out tok char, out isCmd bool) bool {
+    skipSep()
+    tok = '\u0000'
+    isCmd = false
+    if index >= text.Length { return false }
+    if char.IsLetter(text[index]) {
+      tok = text[index++]
+      isCmd = true
     }
+    return true
+  }
 
-    internal prop Position int32 -> index
-    internal prop AtEnd bool -> index >= text.Length
+  internal func TryReadNumber(out val float64, f32 bool = false) bool {
+    skipSep()
+    val = 0.0
+    if index >= text.Length { return false }
+    val = ReadNumber(f32)
+    return true
+  }
 
-    internal func SkipSeparators() {
-        while index < text.Length && (char.IsWhiteSpace(text[index]) || text[index] == ',') {
-            index++
-        }
+  internal func ReadNumber(f32 bool = false) float64 {
+    skipSep()
+    let start = index
+    if index < text.Length && (text[index] is '+' or '-') { index++ }
+    var d = digits()
+    if index < text.Length && text[index] == '.' {
+      index++
+      d += digits()
     }
-
-    internal func TryReadCommandOrNumber(out token char, out tokenIsCommand bool) bool {
-        SkipSeparators()
-        if index >= text.Length {
-            token = '\u0000'
-            tokenIsCommand = false
-            return false
-        }
-        if char.IsLetter(text[index]) {
-            token = text[index]
-            index++
-            tokenIsCommand = true
-            return true
-        }
-        token = '\u0000'
-        tokenIsCommand = false
-        return true
+    if d == 0 { throw SvgParser.FailInfo(info, "$field invalid number at $start") }
+    if index < text.Length && (text[index] is 'e' or 'E') {
+      index++
+      if index < text.Length && (text[index] is '+' or '-') { index++ }
+      if digits() == 0 { throw SvgParser.FailInfo(info, "$field invalid exponent") }
     }
-
-    internal func TryReadNumber(out value float64, requireFloat32 bool = false) bool {
-        SkipSeparators()
-        if index >= text.Length {
-            value = 0.0
-            return false
-        }
-        value = ReadNumber(requireFloat32)
-        return true
+    let sp = text.AsSpan(start, index - start)
+    if !float64.TryParse(sp, NumberStyles.Float, CultureInfo.InvariantCulture, out var res)
+      || !Double.IsFinite(res) { throw SvgParser.FailInfo(info, "$field non-finite") }
+    if f32 && Math.Abs(res) > float64(Single.MaxValue) {
+      throw SvgParser.FailInfo(info, "$field exceeds float32")
     }
+    return res
+  }
 
-    internal func ReadNumber(requireFloat32 bool = false) float64 {
-        SkipSeparators()
-        let start = index
-        if index < text.Length && (text[index] is '+' or '-') { index++ }
-        var digits = 0
-        while index < text.Length && char.IsDigit(text[index]) {
-            index++
-            digits++
-        }
-        if index < text.Length && text[index] == '.' {
-            index++
-            while index < text.Length && char.IsDigit(text[index]) {
-                index++
-                digits++
-            }
-        }
-        if digits == 0 {
-            throw SvgParser.FailInfo(lineInfo, "$field contains an invalid number at offset $start")
-        }
-        if index < text.Length && (text[index] is 'e' or 'E') {
-            index++
-            if index < text.Length && (text[index] is '+' or '-') { index++ }
-            var expDigits = 0
-            while index < text.Length && char.IsDigit(text[index]) {
-                index++
-                expDigits++
-            }
-            if expDigits == 0 {
-                throw SvgParser.FailInfo(lineInfo, "$field contains an invalid exponent")
-            }
-        }
-        if !float64.TryParse(text.AsSpan(start, index - start), NumberStyles.Float, CultureInfo.InvariantCulture, out var result)
-            || !Double.IsFinite(result) {
-            throw SvgParser.FailInfo(lineInfo, "$field contains a non-finite number")
-        }
-        if requireFloat32 && (result < -float64(Single.MaxValue) || result > float64(Single.MaxValue)) {
-            throw SvgParser.FailInfo(lineInfo, "$field number exceeds the float32 range")
-        }
-        return result
+  internal func TryReadTransformName(out name string) bool {
+    skipSep()
+    name = ""
+    if index >= text.Length { return false }
+    let start = index
+    while index < text.Length && char.IsLetter(text[index]) { index++ }
+    if start == index || index >= text.Length || text[index] != '(' {
+      throw SvgParser.FailInfo(info, "invalid transform")
     }
+    name = text.Substring(start, index - start).ToLowerInvariant()
+    index++
+    return true
+  }
 
-    internal func TryReadTransformName(out name string) bool {
-        SkipSeparators()
-        if index >= text.Length {
-            name = ""
-            return false
-        }
-        let start = index
-        while index < text.Length && char.IsLetter(text[index]) { index++ }
-        if start == index || index >= text.Length || text[index] != '(' {
-            throw SvgParser.FailInfo(lineInfo, "invalid transform list")
-        }
-        name = text.Substring(start, index - start).ToLowerInvariant()
+  internal func ReadTransformArguments(vals List[float64]) {
+    vals.Clear()
+    while true {
+      skipSep()
+      if index >= text.Length { throw SvgParser.FailInfo(info, "unterminated transform") }
+      if text[index] == ')' {
         index++
-        return true
+        return
+      }
+      vals.Add(ReadNumber())
     }
+  }
 
-    internal func ReadTransformArguments(values List[float64]) {
-        values.Clear()
-        while true {
-            SkipSeparators()
-            if index >= text.Length { throw SvgParser.FailInfo(lineInfo, "unterminated transform") }
-            if text[index] == ')' {
-                index++
-                return
-            }
-            values.Add(ReadNumber())
-        }
-    }
-
-    internal func RequireEnd() {
-        SkipSeparators()
-        if index != text.Length { throw SvgParser.FailInfo(lineInfo, "invalid $field") }
-    }
+  internal func RequireEnd() {
+    skipSep()
+    if index != text.Length { throw SvgParser.FailInfo(info, "invalid $field") }
+  }
 }

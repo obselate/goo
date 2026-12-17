@@ -5,374 +5,213 @@ import System.Collections.Generic
 import System.Linq
 import System.Text
 
-internal class CommandLine {
-    private init(
-        command string,
-        options Dictionary[string, string?],
-        positionals List[string],
-        trailing List[string],
-        environment List[string]
-    ) {
-        Command = command
-        Options = options
-        Positionals = positionals
-        Trailing = trailing
-        Environment = environment
-    }
-
-    prop Command string {
-        get;
-    }
-
-    prop Options IReadOnlyDictionary[string, string?] {
-        get;
-    }
-
-    prop Positionals IReadOnlyList[string] {
-        get;
-    }
-
-    prop Trailing IReadOnlyList[string] {
-        get;
-    }
-
-    prop Environment IReadOnlyList[string] {
-        get;
-    }
-
+internal data class CommandLine(
+    Command string, Options IReadOnlyDictionary[string, string?], Positionals IReadOnlyList[string],
+    Trailing IReadOnlyList[string], Environment IReadOnlyList[string]
+) {
     func Has(name string) bool -> Options.ContainsKey(name)
+    func Get(name string) string? -> Options.TryGetValue(name, out var v) ? v : nil
 
-    func Get(name string) string? -> if Options.TryGetValue(name, out var value) {
-        value
-    } else {
-        nil
-    }
-
-    private data class Option(Name string, Value string, Description string) : IEquatable[Option] { }
-
-    private class CommandDefinition {
-        init(summary string, usage string, options[]Option, targeting bool = false) {
-            Summary = summary
-            Usage = usage
-            Options = if targeting {
-                CommandLine.Targets.Concat(options).ToArray()
-            } else {
-                options
-            }
-        }
-
-        prop Summary string {
-            get;
-        }
-
-        prop Usage string {
-            get;
-        }
-
-        prop Options[]Option {
-            get;
-        }
-    }
+    data class Opt(Name string, Val string, Desc string) : IEquatable[Opt] { }
+    data class CmdDef(Summary string, Usage string, Options[]Opt) { }
 
     shared {
-        private let Targets[]Option = []Option{
-            Option("project", "PATH", "Project file or directory."),
-            Option("pid", "PID", "Select a process ID."),
-            Option("pipe", "NAME", "Select an exact pipe or socket name."),
-            Option("app", "NAME", "Match the application name."),
-            Option("window", "ID_OR_TITLE", "Match a stable window ID or window title."),
-            Option("latest", "", "Select the newest match instead of rejecting several matches."),
-            Option("wait", "SECONDS", "Wait for an endpoint. Default: 15. Maximum: 300.")
-        }
-        private let Json Option = Option("json", "", "Write success and errors as JSON on stdout.")
-        private let Commands Dictionary[string, CommandDefinition] = Dictionary[string, CommandDefinition](
-            StringComparer.Ordinal
-        ){
-            ["dev"] = CommandDefinition(
-                "Start an app with hot reload and diagnostics.",
-                "[options] [-- command args]",
-                []Option{
-                    Option("project", "PATH", "Project file or directory."),
-                    Option("configuration", "NAME", "Build configuration. Not valid with a child command."),
-                    Option("framework", "TFM", "Target framework. Not valid with a child command."),
-                    Option("env", "NAME=VALUE", "Set a child environment variable. Repeatable."),
-                    Option("wait", "SECONDS", "Wait for the inspector target. Requires --inspector. Default: 15."),
-                    Option("no-watch", "", "Run without hot reload."),
-                    Option("auto-restart", "", "Restart the watched process when a G# edit requires restart."),
-                    Option("no-auto-restart", "", "Disable automatic restart on G# rude edits when stdin is redirected."),
-                    Option("input", "", "Permit diagnostic input in the child app."),
-                    Option("inspector", "", "Open the bundled inspector when the app is ready.")
-                }
-            ),
-            ["render"] = CommandDefinition(
-                "Build an app and render one frame without a display.",
-                "<project-or-executable> [--out PATH | --list] [options]",
-                []Option{
-                    Option("project", "PATH", "Project file or directory, instead of the positional project."),
-                    Option("out", "PATH", "Required PNG output path."),
-                    Option("size", "WxH", "Logical viewport size. Default: app window size."),
-                    Option("scale", "NUMBER", "Pixels per logical unit. Default: 1."),
-                    Option("theme", "light|dark", "Preferred app theme. Default: light."),
-                    Option("scene", "NAME", "Named state registered on Window.Scenes."),
-                    Option("settle", "", "Settle multi-pass layout, virtualization, and immediate posted work before capturing."),
-                    Option("list", "", "List registered scene names without rendering.")
-                }
-            ),
-            ["list"] = CommandDefinition("List running Goo apps.", "[options]", []Option{Json}, true),
-            ["snapshot"] = CommandDefinition(
-                "Read a typed snapshot of the selected window.",
-                "[options]",
-                []Option{
-                    Option("compact", "", "Request the runtime's bounded snapshot instead of the full tree."),
-                    Json
-                },
-                true
-            ),
-            ["capture"] = CommandDefinition(
-                "Capture the selected window.",
-                "[options]",
-                []Option{
-                    Option("format", "png|rgba8", "Capture format. Default: png."),
-                    Option(
-                        "output",
-                        "PATH",
-                        "Write the image to a file. Default: binary stdout. Required with --json."
-                    ),
-                    Json
-                },
-                true
-            ),
-            ["input"] = CommandDefinition(
-                "Send input through normal Goo routing.",
-                "<event> [options]",
-                []Option{
-                    Option("gesture", "TOKEN", "Continue a held pointer or key gesture."),
-                    Option("target", "HANDLE", "Opaque target handle from the selected snapshot."),
-                    Option("node-id", "ID", "Positive node ID from the selected snapshot."),
-                    Option("key", "NAME", "Key for key.down or key.up."),
-                    Option("text", "TEXT", "Committed text for the text event."),
-                    Option("button", "Primary|Secondary|Middle|Back|Forward", "Pointer button. Default: Primary."),
-                    Option("x", "NUMBER", "Logical horizontal position."),
-                    Option("y", "NUMBER", "Logical vertical position."),
-                    Option("offset-x", "NUMBER", "Horizontal offset within a target."),
-                    Option("offset-y", "NUMBER", "Vertical offset within a target."),
-                    Option("delta-x", "NUMBER", "Horizontal wheel distance."),
-                    Option("delta-y", "NUMBER", "Vertical wheel distance."),
-                    Option("alt", "", "Hold Alt."),
-                    Option("ctrl", "", "Hold Control."),
-                    Option("shift", "", "Hold Shift."),
-                    Option("super", "", "Hold Super."),
-                    Json
-                },
-                true
-            ),
-            ["inspector"] = CommandDefinition("Open the bundled graphical inspector.", "[options]", []Option{}, true),
-            ["mcp"] = CommandDefinition(
-                "Serve Goo's stdio MCP tools.",
-                "[--plugin-root PATH] [options]",
-                []Option{
-                    Option("plugin-root", "PATH", "Optional plugin directory (required with --verify)."),
-                    Option("verify", "", "Verify tools against a live starter app.")
-                }
-            )
-        }
-        const InputEvents string = "click, pointer.move, pointer.down, pointer.up, pointer.cancel, wheel, key.down, key.up, text, reset"
+        const Ord StringComparison = StringComparison.Ordinal
+        const OrdI StringComparison = StringComparison.OrdinalIgnoreCase
+        let Cmp StringComparer = StringComparer.Ordinal
+        let CmpI StringComparer = StringComparer.OrdinalIgnoreCase
+        func Blank(s string?) bool -> string.IsNullOrWhiteSpace(s)
+        func Eq(a string?, b string?) bool -> string.Equals(a, b, Ord)
+        func EqI(a string?, b string?) bool -> string.Equals(a, b, OrdI)
+        func Req(ok bool, msg string) { if !ok { throw CliException(msg) } }
 
-        func Help(command string = "help") string {
-            let text = StringBuilder()
-            if command == "help" {
-                text.AppendLine("Goo DevTools CLI")
-                text.AppendLine("Usage: goo <command> [options]")
-                text.AppendLine()
-                text.AppendLine("Commands:")
-                for (name, definition) in Commands {
-                    text.AppendLine("  $name  ${definition.Summary}")
-                }
-                text.AppendLine()
-                text.AppendLine("Global options:")
-                text.AppendLine("  --help, -h  Show help. Use goo help <command> for command options.")
-                text.AppendLine("  --version   Print the version. Root only.")
-                text.AppendLine("  --json      Write root help or version as JSON.")
+        func Opts(specs ...string)[]Opt -> specs.Select(s -> {
+            let p = s.Split(':', 3)
+            return Opt(p[0], p[1], p[2])
+        }).ToArray()
+
+        func Cmd(s string, u string, o[]Opt, tgt bool = false) CmdDef ->
+            CmdDef(s, u, tgt ? Targets.Concat(o).ToArray() : o)
+
+        const JsonSpec string = "json::Write success and errors as JSON on stdout."
+        const PDesc string = "Project file or directory."
+        let Targets[]Opt = Opts(
+            "project:PATH:$PDesc", "pid:PID:Select a process ID.",
+            "pipe:NAME:Select an exact pipe or socket name.", "app:NAME:Match the application name.",
+            "window:ID_OR_TITLE:Match a stable window ID or window title.",
+            "latest::Select the newest match instead of rejecting several matches.",
+            "wait:SECONDS:Wait for an endpoint. Default: 15. Maximum: 300.")
+        let Commands Dictionary[string, CmdDef] = Dictionary[string, CmdDef](Cmp){
+            ["dev"] = Cmd("Start an app with hot reload and diagnostics.", "[options] [-- command args]", Opts(
+                "project:PATH:$PDesc",
+                "configuration:NAME:Build configuration. Not valid with a child command.",
+                "framework:TFM:Target framework. Not valid with a child command.",
+                "env:NAME=VALUE:Set a child environment variable. Repeatable.",
+                "wait:SECONDS:Wait for the inspector target. Requires --inspector. Default: 15.",
+                "no-watch::Run without hot reload.",
+                "auto-restart::Restart the watched process when a G# edit requires restart.",
+                "no-auto-restart::Disable automatic restart on G# rude edits when stdin is redirected.",
+                "input::Permit diagnostic input in the child app.",
+                "inspector::Open the bundled inspector when the app is ready.")),
+            ["render"] = Cmd("Build an app and render one frame without a display.",
+                "<project-or-executable> [--out PATH | --list] [options]", Opts(
+                    "project:PATH:Project file or directory, instead of the positional project.",
+                    "out:PATH:Required PNG output path.",
+                    "size:WxH:Logical viewport size. Default: app window size.",
+                    "scale:NUMBER:Pixels per logical unit. Default: 1.",
+                    "theme:light|dark:Preferred app theme. Default: light.",
+                    "scene:NAME:Named state registered on Window.Scenes.",
+                    "settle::Settle multi-pass layout, virtualization, and immediate posted work before capturing.",
+                    "list::List registered scene names without rendering.")),
+            ["list"] = Cmd("List running Goo apps.", "[options]", Opts(JsonSpec), true),
+            ["snapshot"] = Cmd("Read a typed snapshot of the selected window.", "[options]", Opts(
+                "compact::Request the runtime's bounded snapshot instead of the full tree.", JsonSpec), true),
+            ["capture"] = Cmd("Capture the selected window.", "[options]", Opts(
+                "format:png|rgba8:Capture format. Default: png.",
+                "output:PATH:Write the image to a file. Default: binary stdout. Required with --json.",
+                JsonSpec), true),
+            ["input"] = Cmd("Send input through normal Goo routing.", "<event> [options]", Opts(
+                "gesture:TOKEN:Continue a held pointer or key gesture.",
+                "target:HANDLE:Opaque target handle from the selected snapshot.",
+                "node-id:ID:Positive node ID from the selected snapshot.",
+                "key:NAME:Key for key.down or key.up.", "text:TEXT:Committed text for the text event.",
+                "button:Primary|Secondary|Middle|Back|Forward:Pointer button. Default: Primary.",
+                "x:NUMBER:Logical horizontal position.", "y:NUMBER:Logical vertical position.",
+                "offset-x:NUMBER:Horizontal offset within a target.",
+                "offset-y:NUMBER:Vertical offset within a target.",
+                "delta-x:NUMBER:Horizontal wheel distance.", "delta-y:NUMBER:Vertical wheel distance.",
+                "alt::Hold Alt.", "ctrl::Hold Control.", "shift::Hold Shift.", "super::Hold Super.",
+                JsonSpec), true),
+            ["inspector"] = Cmd("Open the bundled graphical inspector.", "[options]", []Opt{}, true),
+            ["mcp"] = Cmd("Serve Goo's stdio MCP tools.", "[--plugin-root PATH] [options]", Opts(
+                "plugin-root:PATH:Optional plugin directory (required with --verify).",
+                "verify::Verify tools against a live starter app."))
+        }
+        const InputEvents string = "click, pointer.move, pointer.down, pointer.up, " +
+            "pointer.cancel, wheel, key.down, key.up, text, reset"
+
+        func Fmt(o Opt, esc bool = false) string ->
+            o.Val == "" ? "--${o.Name}" : "--${o.Name} " + (esc ? o.Val.Replace("|", "\\|") : o.Val)
+
+        func Help(cmd string = "help") string {
+            let sb = StringBuilder()
+            let w = (s string) -> { sb.AppendLine(s) }
+            if cmd == "help" {
+                w("Goo DevTools CLI\nUsage: goo <command> [options]\n\nCommands:")
+                for (n, d) in Commands { w("  $n  ${d.Summary}") }
+                w("\nGlobal options:\n" +
+                    "  --help, -h  Show help. Use goo help <command> for command options.\n" +
+                    "  --version   Print the version. Root only.\n" +
+                    "  --json      Write root help or version as JSON.")
             } else {
-                let definition = Commands[command]
-                text.AppendLine("Usage: goo $command ${definition.Usage}")
-                text.AppendLine(definition.Summary)
-                if command == "input" {
-                    text.AppendLine("Events: $InputEvents")
-                }
-                text.AppendLine()
-                text.AppendLine("Options:")
-                for option in definition.Options {
-                    text.AppendLine(
-                        "  --${option.Name}${(if option.Value == "" { "" } else { " " + option.Value })}  ${option.Description}"
-                    )
-                }
-                text.AppendLine("  --help, -h  Show this help.")
+                let d = Commands[cmd]
+                w("Usage: goo $cmd ${d.Usage}\n${d.Summary}")
+                if cmd == "input" { w("Events: $InputEvents") }
+                w("\nOptions:")
+                for o in d.Options { w("  ${Fmt(o)}  ${o.Desc}") }
+                w("  --help, -h  Show this help.")
             }
-            return text.ToString().TrimEnd()
+            return sb.ToString().TrimEnd()
         }
 
         func Reference() string {
-            let text = StringBuilder("# CLI reference\n\n```sh\ngoo help input\n```\n\n")
-            text.AppendLine("Use `goo help COMMAND` for all options. JSON success and errors go to stdout. Text errors go to stderr.")
-            text.AppendLine("Exit codes: 0 success, 1 operation failure, 2 invalid arguments, 130 cancelled.")
-            text.AppendLine("\n## Target options\n")
-            text.AppendLine("Runtime commands share these selectors. One match is selected automatically. Several matches fail unless `--latest` is set.\n")
-            text.AppendLine("| Option | Meaning |\n| --- | --- |")
-            for option in Targets {
-                text.AppendLine("| `--${option.Name}${(if option.Value == "" { "" } else { " " + option.Value })}` | ${option.Description} |")
-            }
-            for (name, definition) in Commands {
-                if name == "mcp" { continue }
-                text.AppendLine("\n## $name\n\n```sh\ngoo $name ${definition.Usage}\n```\n\n${definition.Summary}\n")
-                if name == "dev" {
-                    text.AppendLine("`goo dev` overwrites `.goo/reload.png` after each successful hot reload and prints its path.\n")
+            let sb = StringBuilder("# CLI reference\n\n```sh\ngoo help input\n```\n\n")
+            let w = (s string) -> { sb.AppendLine(s) }
+            const tbl = "| Option | Meaning |\n| --- | --- |"
+            w("Use `goo help COMMAND` for all options. " +
+                "JSON success and errors go to stdout. Text errors go to stderr.\n" +
+                "Exit codes: 0 success, 1 operation failure, 2 invalid arguments, 130 cancelled.\n\n" +
+                "## Target options\n\nRuntime commands share these selectors. One match is selected " +
+                "automatically. Several matches fail unless `--latest` is set.\n\n$tbl")
+            for o in Targets { w("| `${Fmt(o)}` | ${o.Desc} |") }
+            for (n, d) in Commands {
+                if n == "mcp" { continue }
+                w("\n## $n\n\n```sh\ngoo $n ${d.Usage}\n```\n\n${d.Summary}\n")
+                if n == "dev" {
+                    w("`goo dev` overwrites `.goo/reload.png` after each successful hot reload " +
+                        "and prints its path.\n")
                 }
-                let targeted = definition.Options.Any(option -> option.Name == "pid")
-                if targeted {
-                    text.AppendLine("Use the shared [target options](#target-options).\n")
-                }
-                if name == "input" {
-                    text.AppendLine("```sh\ngoo input click --pid PID --target HANDLE\ngoo input text --pid PID --text \"hello\"\n```\n")
-                    text.AppendLine("Use a fresh snapshot target. Release held pointer and key gestures with matching up events, or cancel/reset them. Run `goo help input` for events and parameters.")
+                let tgt = d.Options.Any(o -> o.Name == "pid")
+                if tgt { w("Use the shared [target options](#target-options).\n") }
+                if n == "input" {
+                    w("```sh\ngoo input click --pid PID --target HANDLE\n" +
+                        "goo input text --pid PID --text \"hello\"\n```\n\n" +
+                        "Use a fresh snapshot target. Release held pointer and key gestures with " +
+                        "matching up events, or cancel/reset them. " +
+                        "Run `goo help input` for events and parameters.")
                     continue
                 }
-                if name == "inspector" { continue }
-                if name == "capture" {
-                    text.AppendLine("Without `--output`, capture writes binary image bytes to stdout. `--json` requires an output file.\n")
+                if n == "inspector" { continue }
+                if n == "capture" {
+                    w("Without `--output`, capture writes binary image bytes to stdout. " +
+                        "`--json` requires an output file.\n")
                 }
-                text.AppendLine("| Option | Meaning |\n| --- | --- |")
-                for option in definition.Options {
-                    if targeted && Targets.Contains(option) { continue }
-                    text.AppendLine(
-                        "| `--${option.Name}${(if option.Value == "" { "" } else { " " + option.Value.Replace("|", "\\|") })}` | ${option.Description} |"
-                    )
+                w(tbl)
+                for o in d.Options {
+                    if !tgt || !Targets.Contains(o) { w("| `${Fmt(o, true)}` | ${o.Desc} |") }
                 }
             }
-            return text.ToString().TrimEnd()
+            return sb.ToString().TrimEnd()
         }
 
         func Parse(args[]string) CommandLine {
-            var command = if args.Length == 0 || args[0].StartsWith('-') {
-                "help"
-            } else {
-                args[0]
-            }
-            var start = if command == "help" && (args.Length == 0 || args[0].StartsWith('-')) {
-                0
-            } else {
-                1
-            }
-            if command == "help" && args.Length > start && !args[start].StartsWith('-') {
-                command = args[start]
-                start++
-            }
-            if command != "help" && !Commands.ContainsKey(command) {
-                throw CliException("Unknown command '$command'. Run `goo --help`.")
-            }
-            let options = Dictionary[string, string?](StringComparer.Ordinal)
-            if args.Length > 0 && args[0] == "help" {
-                options["help"] = nil
-            }
-            let positionals = List[string]()
-            let trailing = List[string]()
-            let environment = List[string]()
-            var afterSeparator = false
-            for var index = start; index < args.Length; index++ {
-                let argument = args[index]
-                if afterSeparator {
-                    trailing.Add(argument)
-                    continue
-                }
-                if argument == "--" {
-                    afterSeparator = true
-                    continue
-                }
-                if argument == "-h" {
-                    options["help"] = nil
-                    continue
-                }
-                if !argument.StartsWith("--", StringComparison.Ordinal) {
-                    positionals.Add(argument)
-                    continue
-                }
-                let separator = argument.IndexOf('=')
-                let name = if separator < 0 {
-                    argument[2 ..]
-                } else {
-                    argument[2 .. separator]
-                }
-                let option = if command == "help" {
-                    nil
-                } else {
-                    Commands[command].Options.FirstOrDefault(x -> x.Name == name)
-                }
-                let global = name == "help" || (command == "help" && (name == "version" || name == "json"))
-                if option == nil && !global {
-                    throw CliException("Unknown option '--$name' for $command.")
-                }
-                if options.ContainsKey(name) && name != "env" {
-                    throw CliException("Option '--$name' was specified more than once.")
-                }
-                let needsValue = option != nil && option.Value != ""
-                var value string? = nil
-                if separator >= 0 {
-                    if !needsValue {
-                        throw CliException("Option '--$name' does not accept a value.")
+            var cmd = args.Length == 0 || args[0].StartsWith('-') ? "help" : args[0]
+            var st = cmd == "help" && (args.Length == 0 || args[0].StartsWith('-')) ? 0 : 1
+            if cmd == "help" && args.Length > st && !args[st].StartsWith('-') { cmd = args[st++] }
+            Req(cmd == "help" || Commands.ContainsKey(cmd), "Unknown command '$cmd'. Run `goo --help`.")
+            let (opts, pos, trail, env) = (Dictionary[string, string?](Cmp),
+                List[string](), List[string](), List[string]())
+            if args.Length > 0 && args[0] == "help" { opts["help"] = nil }
+            var after = false
+            for var i = st; i < args.Length; i++ {
+                let a = args[i]
+                if after { trail.Add(a) }
+                else if a == "--" { after = true }
+                else if a == "-h" { opts["help"] = nil }
+                else if !a.StartsWith("--", Ord) { pos.Add(a) }
+                else {
+                    let sep = a.IndexOf('=')
+                    let n = sep < 0 ? a[2 ..] : a[2 .. sep]
+                    let o = cmd == "help" ? nil : Commands[cmd].Options.FirstOrDefault(x -> x.Name == n)
+                    Req(o != nil || n == "help" || (cmd == "help" && n is "version" or "json"),
+                        "Unknown option '--$n' for $cmd.")
+                    Req(!opts.ContainsKey(n) || n == "env", "Option '--$n' was specified more than once.")
+                    let needs = o != nil && o.Val != ""
+                    var val string? = nil
+                    if sep >= 0 {
+                        Req(needs, "Option '--$n' does not accept a value.")
+                        val = a[(sep + 1) ..]
+                    } else if needs {
+                        Req(i + 1 < args.Length && !args[i + 1].StartsWith("--"), "Option '--$n' needs a value.")
+                        val = args[++i]
                     }
-                    value = argument[(separator + 1) ..]
-                } else if needsValue {
-                    if index + 1 >= args.Length || args[index + 1].StartsWith("--") {
-                        throw CliException("Option '--$name' needs a value.")
-                    }
-                    value = args[(index += 1)]
-                }
-                if needsValue && value == "" && name != "text" {
-                    throw CliException("Option '--$name' needs a value.")
-                }
-                options[name] = value
-                if name == "env" {
-                    environment.Add(value!!)
+                    Req(!needs || val != "" || n == "text", "Option '--$n' needs a value.")
+                    opts[n] = val
+                    if n == "env" { env.Add(val!!) }
                 }
             }
-            if positionals.Count != 0 && command != "input" && command != "render" {
-                throw CliException("Unexpected argument '${positionals[0]}'.")
+            if pos.Count > 0 && cmd is not ("input" or "render") {
+                throw CliException("Unexpected argument '${pos[0]}'.")
             }
-            if trailing.Count != 0 && command != "dev" {
-                throw CliException("Only `goo dev` accepts a child command after '--'.")
-            }
-            return CommandLine(command, options, positionals, trailing, environment)
+            Req(trail.Count == 0 || cmd == "dev", "Only `goo dev` accepts a child command after '--'.")
+            return CommandLine(cmd, opts, pos, trail, env)
         }
     }
 }
 
 internal class CliException : Exception {
+    let Code string
+    let Phase string
+    let MayHaveApplied bool
+    let RuntimeHello string?
+
     init(
-        message string,
-        code string = "invalid-argument",
-        phase string = "validation",
-        mayHaveApplied bool = false,
-        runtimeHello string? = nil
+        message string, code string = "invalid-argument", phase string = "validation",
+        mayHaveApplied bool = false, runtimeHello string? = nil
     ) : base(message) {
         Code = code
         Phase = phase
         MayHaveApplied = mayHaveApplied
         RuntimeHello = runtimeHello
-    }
-
-    prop Code string {
-        get;
-    }
-
-    prop Phase string {
-        get;
-    }
-
-    prop MayHaveApplied bool {
-        get;
-    }
-
-    prop RuntimeHello string? {
-        get;
     }
 }

@@ -4,18 +4,10 @@ import System
 import System.Collections.Generic
 
 /// One duration scope copied from a profiler record so nesting can run off the UI thread.
-internal data struct ProfilerScope {
-    var Record int32
-    var Ticks int64
-    var EndTicks int64
-    var Name string
-    var Track int32
-    var Window string
-    var Thread uint64?
-    var Pump uint64?
-    var Allocated int64
-    var Observed bool
-}
+internal data struct ProfilerScope(
+    Record int32, Ticks int64, EndTicks int64, Name string, Track int32,
+    Window string, Thread uint64?, Pump uint64?, Allocated int64, Observed bool
+) {}
 
 /// Scope depth, exclusive time and self-allocated bytes for one trace revision.
 internal class ProfilerNesting {
@@ -41,26 +33,20 @@ internal class ProfilerNesting {
         SelfAllocated = [count]int64
         Repeated = [count]bool
         Array.Fill(Depths, -1)
-        Array.Sort(
-            scopes,
-            (x ProfilerScope, y ProfilerScope) -> x.Ticks != y.Ticks ? x.Ticks.CompareTo(y.Ticks) : y
-                .EndTicks
-                .CompareTo(x.EndTicks)
-        )
+        Array.Sort(scopes, (x ProfilerScope, y ProfilerScope) ->
+            x.Ticks != y.Ticks ? x.Ticks.CompareTo(y.Ticks) : y.EndTicks.CompareTo(x.EndTicks))
         let stacks = Dictionary[string, List[int32]]()
         for position in 0 ... scopes.Length {
             let s = scopes[position]
-            let lane = Open(scopes, stacks, s.Track.ToString() + ":" + s.Window, s.Ticks)
-            let owner = Open(scopes, stacks, s.Window + "@" + s.Thread.ToString(), s.Ticks)
+            let lane = Open(scopes, stacks, "${s.Track}:${s.Window}", s.Ticks)
+            let owner = Open(scopes, stacks, "${s.Window}@${s.Thread}", s.Ticks)
             Nested.Add(s.Record)
             Depths[s.Record] = lane.Count
             TrackRows[s.Track] = Math.Max(TrackRows[s.Track], lane.Count + 1)
             Exclusive[s.Record] = s.EndTicks - s.Ticks
             SelfAllocated[s.Record] = s.Allocated
             if !s.Observed {
-                for ancestor in owner {
-                    Repeated[s.Record] = Repeated[s.Record] || scopes[ancestor].Name == s.Name
-                }
+                for anc in owner { Repeated[s.Record] = Repeated[s.Record] || scopes[anc].Name == s.Name }
                 if owner.Count > 0 {
                     let parent = scopes[owner[owner.Count - 1]]
                     Exclusive[parent.Record] -= Math.Min(s.EndTicks, parent.EndTicks) - s.Ticks
@@ -73,28 +59,24 @@ internal class ProfilerNesting {
             lane.Add(position)
         }
         for s in scopes {
-            if s.Name == "CapWait" || s.Observed {
-                continue
-            }
-            let key = s.Track.ToString() + ":" + s.Window + ":" + s.Pump.ToString()
+            if s.Name == "CapWait" || s.Observed { continue }
+            let key = "${s.Track}:${s.Window}:${s.Pump}"
             if !FrameTotals.TryGetValue(key, out var totals) {
                 totals = []int64{0L, -1L}
-                FrameTotals.Add(key, totals)
+                FrameTotals[key] = totals
             }
             totals[0] += Math.Max(0L, Exclusive[s.Record])
-            if SelfAllocated[s.Record] >= 0L {
-                totals[1] = Math.Max(0L, totals[1]) + SelfAllocated[s.Record]
-            }
+            if SelfAllocated[s.Record] >= 0L { totals[1] = Math.Max(0L, totals[1]) + SelfAllocated[s.Record] }
         }
     }
 
     shared {
-        private func Open(scopes[]ProfilerScope, stacks Dictionary[string, List[int32]], key string, ticks int64) List[
-            int32
-        ] {
+        private func Open(
+            scopes[]ProfilerScope, stacks Dictionary[string, List[int32]], key string, ticks int64
+        ) List[int32] {
             if !stacks.TryGetValue(key, out var stack) {
                 stack = List[int32]()
-                stacks.Add(key, stack)
+                stacks[key] = stack
             }
             while stack.Count > 0 && scopes[stack[stack.Count - 1]].EndTicks <= ticks {
                 stack.RemoveAt(stack.Count - 1)

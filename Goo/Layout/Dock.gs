@@ -61,15 +61,16 @@ public class Dock : LayoutAlgorithm, IEquatable[Dock] {
 
     /// Assigns a child to fill the remaining center area and returns it for fluent composition.
     public func Fill[TBlob Blob](child TBlob) TBlob -> Place(child, DockEdge.Fill)
+
+    internal func PhysicalEdge(edge DockEdge, rtl bool) DockEdge ->
+      edge == DockEdge.Start ? (rtl ? DockEdge.Right : DockEdge.Left)
+      : edge == DockEdge.End ? (rtl ? DockEdge.Left : DockEdge.Right) : edge
   }
 
   private var lastChildFill bool = true
 
   /// Gets or initializes whether the last visible child without an explicit Dock.Edge trait fills the remaining area.
-  public prop LastChildFill bool {
-    get -> lastChildFill
-    init -> lastChildFill = value
-  }
+  public prop LastChildFill bool { get -> lastChildFill init -> lastChildFill = value }
 
   /// Initializes a Dock layout with LastChildFill enabled.
   public init() { }
@@ -77,36 +78,34 @@ public class Dock : LayoutAlgorithm, IEquatable[Dock] {
   /// Initializes a Dock layout with explicit LastChildFill behavior.
   public init(lastChildFill bool) { this.lastChildFill = lastChildFill }
 
-  private func effectiveEdge(context LayoutContext, index int32, lastVisible int32) DockEdge {
-    if context.HasChildTrait(index, Edge) {
-      let edge = context.GetChildTrait(index, Edge)
-      if !Enum.IsDefined(edge) { throw ArgumentOutOfRangeException("DockEdge") }
-      return edge
-    }
-    return (lastChildFill && index == lastVisible) ? DockEdge.Fill : DockEdge.Start
+  private func effectiveEdge(ctx LayoutContext, i int32, lastVis int32) DockEdge {
+    if !ctx.HasChildTrait(i, Edge) { return lastChildFill && i == lastVis ? DockEdge.Fill : DockEdge.Start }
+    let edge = ctx.GetChildTrait(i, Edge)
+    if !Enum.IsDefined(edge) { throw ArgumentOutOfRangeException("DockEdge") }
+    return edge
   }
 
-  private func scanChildren(
-    context LayoutContext,
-    count int32,
-    out lastVisible int32,
-    out edgeCount int32,
-    out hasFill bool
-  ) {
-    lastVisible = -1
-    for i in 0 ... count {
-      if context.ChildDisplay(i) != Display.None { lastVisible = i }
-    }
-    edgeCount = 0
+  private func scan(ctx LayoutContext, count int32, out lastVis int32, out edges int32, out hasFill bool) {
+    lastVis = -1
+    edges = 0
     hasFill = false
-    for i in 0 ... count {
-      if context.ChildDisplay(i) == Display.None { continue }
-      if effectiveEdge(context, i, lastVisible) == DockEdge.Fill {
-        hasFill = true
-      } else {
-        edgeCount++
-      }
+    for k in 0 ... count {
+      let i = count - 1 - k
+      if ctx.ChildDisplay(i) == Display.None { continue }
+      if lastVis < 0 { lastVis = i }
+      if effectiveEdge(ctx, i, lastVis) == DockEdge.Fill { hasFill = true } else { edges++ }
     }
+  }
+
+  private func dockAxis(
+    mMain float64, mCross float64, gap float64,
+    ref usedM float64, usedC float64, ref minM float64, ref minC float64, ref remM float64
+  ) {
+    minC = Math.Max(minC, usedC + mCross)
+    let step = mMain + gap
+    usedM += step
+    minM = Math.Max(minM, usedM)
+    if Double.IsFinite(remM) { remM = Math.Max(0.0, remM - step) }
   }
 
   /// Measures docked edge strips followed by any Fill children to determine the container's desired content size.
@@ -115,54 +114,30 @@ public class Dock : LayoutAlgorithm, IEquatable[Dock] {
   /// @returns The minimum content size needed to accommodate all docked edges and Fill children.
   func (LayoutAlgorithm) Measure(context LayoutContext, available LayoutSize) LayoutSize {
     let count = context.ChildCount
-    scanChildren(context, count, out var lastVisible, out var remainingEdges, out var hasFill)
-    let rowGap = context.RowGap
-    let colGap = context.ColumnGap
-    var remW = available.Width
-    var remH = available.Height
-    var usedW = 0.0
-    var usedH = 0.0
-    var minW = 0.0
-    var minH = 0.0
-
+    scan(context, count, out var lastVis, out var remEdges, out var hasFill)
+    var (remW, remH) = (available.Width, available.Height)
+    var (usedW, usedH, minW, minH) = (0.0, 0.0, 0.0, 0.0)
     for i in 0 ... count {
       if context.ChildDisplay(i) == Display.None { continue }
-      let edge = effectiveEdge(context, i, lastVisible)
+      let edge = effectiveEdge(context, i, lastVis)
       if edge == DockEdge.Fill { continue }
-      remainingEdges--
-      let needsGap = remainingEdges > 0 || hasFill
-      let measured = context.MeasureChild(
-        i,
-        LayoutConstraint.AtMost(remW),
-        LayoutConstraint.AtMost(remH)
-      )
-      if edge == DockEdge.Top || edge == DockEdge.Bottom {
-        if usedW + measured.Width > minW { minW = usedW + measured.Width }
-        let step = measured.Height + (needsGap ? rowGap : 0.0)
-        usedH += step
-        if usedH > minH { minH = usedH }
-        if Double.IsFinite(remH) { remH = Math.Max(0.0, remH - step) }
-      } else {
-        if usedH + measured.Height > minH { minH = usedH + measured.Height }
-        let step = measured.Width + (needsGap ? colGap : 0.0)
-        usedW += step
-        if usedW > minW { minW = usedW }
-        if Double.IsFinite(remW) { remW = Math.Max(0.0, remW - step) }
-      }
+      remEdges--
+      let m = context.MeasureChild(i, LayoutConstraint.AtMost(remW), LayoutConstraint.AtMost(remH))
+      let vert = edge == DockEdge.Top || edge == DockEdge.Bottom
+      let g = (remEdges > 0 || hasFill) ? (vert ? context.RowGap : context.ColumnGap) : 0.0
+      if vert { dockAxis(m.Height, m.Width, g, ref usedH, usedW, ref minH, ref minW, ref remH) }
+      else { dockAxis(m.Width, m.Height, g, ref usedW, usedH, ref minW, ref minH, ref remW) }
     }
-
     if hasFill {
-      let wLimit = LayoutConstraint.AtMost(remW)
-      let hLimit = LayoutConstraint.AtMost(remH)
+      let (wc, hc) = (LayoutConstraint.AtMost(remW), LayoutConstraint.AtMost(remH))
       for i in 0 ... count {
-        if context.ChildDisplay(i) == Display.None { continue }
-        if effectiveEdge(context, i, lastVisible) != DockEdge.Fill { continue }
-        let measured = context.MeasureChild(i, wLimit, hLimit)
-        if usedW + measured.Width > minW { minW = usedW + measured.Width }
-        if usedH + measured.Height > minH { minH = usedH + measured.Height }
+        if context.ChildDisplay(i) != Display.None && effectiveEdge(context, i, lastVis) == DockEdge.Fill {
+          let m = context.MeasureChild(i, wc, hc)
+          minW = Math.Max(minW, usedW + m.Width)
+          minH = Math.Max(minH, usedH + m.Height)
+        }
       }
     }
-
     return LayoutSize(minW, minH)
   }
 
@@ -171,67 +146,42 @@ public class Dock : LayoutAlgorithm, IEquatable[Dock] {
   /// @param finalSize The resolved content size.
   func (LayoutAlgorithm) Arrange(context LayoutContext, finalSize LayoutSize) {
     let count = context.ChildCount
-    scanChildren(context, count, out var lastVisible, out var remainingEdges, out var hasFill)
-    let rowGap = context.RowGap
-    let colGap = context.ColumnGap
+    scan(context, count, out var lastVis, out var remEdges, out var hasFill)
     let rtl = context.Direction == Direction.RightToLeft
-
-    var remX = 0.0
-    var remY = 0.0
-    var remW = finalSize.Width
-    var remH = finalSize.Height
-
+    var (remX, remY, remW, remH) = (0.0, 0.0, finalSize.Width, finalSize.Height)
     for i in 0 ... count {
       if context.ChildDisplay(i) == Display.None {
         context.ArrangeChild(i, ElementRect{})
         continue
       }
-      let edge = effectiveEdge(context, i, lastVisible)
+      let edge = effectiveEdge(context, i, lastVis)
       if edge == DockEdge.Fill { continue }
-      remainingEdges--
-      let needsGap = remainingEdges > 0 || hasFill
-
-      let physical = if edge == DockEdge.Start {
-        rtl ? DockEdge.Right : DockEdge.Left
-      } else if edge == DockEdge.End {
-        rtl ? DockEdge.Left : DockEdge.Right
-      } else {
-        edge
-      }
-
-      if physical == DockEdge.Top || physical == DockEdge.Bottom {
-        let measured = context.MeasureChild(
-          i,
-          LayoutConstraint.Exactly(remW),
-          LayoutConstraint.AtMost(remH)
-        )
-        let h = Math.Min(measured.Height, remH)
-        let y = physical == DockEdge.Top ? remY : remY + remH - h
-        context.ArrangeChild(i, ElementRect{ X: remX, Y: y, Width: remW, Height: h })
-        let step = Math.Min(remH, h + (needsGap ? rowGap : 0.0))
-        if physical == DockEdge.Top { remY += step }
+      remEdges--
+      let phys = PhysicalEdge(edge, rtl)
+      let vert = phys == DockEdge.Top || phys == DockEdge.Bottom
+      let lead = phys == DockEdge.Top || phys == DockEdge.Left
+      let m = context.MeasureChild(i,
+        vert ? LayoutConstraint.Exactly(remW) : LayoutConstraint.AtMost(remW), vert ? LayoutConstraint.AtMost(remH) : LayoutConstraint.Exactly(remH))
+      let rem = vert ? remH : remW
+      let len = Math.Min(vert ? m.Height : m.Width, rem)
+      let g = (remEdges > 0 || hasFill) ? (vert ? context.RowGap : context.ColumnGap) : 0.0
+      let step = Math.Min(rem, len + g)
+      context.ArrangeChild(i, vert
+        ? ElementRect{ X: remX, Y: lead ? remY : remY + remH - len, Width: remW, Height: len }
+        : ElementRect{ X: lead ? remX : remX + remW - len, Y: remY, Width: len, Height: remH })
+      if vert {
+        if lead { remY += step }
         remH = Math.Max(0.0, remH - step)
       } else {
-        let measured = context.MeasureChild(
-          i,
-          LayoutConstraint.AtMost(remW),
-          LayoutConstraint.Exactly(remH)
-        )
-        let w = Math.Min(measured.Width, remW)
-        let x = physical == DockEdge.Left ? remX : remX + remW - w
-        context.ArrangeChild(i, ElementRect{ X: x, Y: remY, Width: w, Height: remH })
-        let step = Math.Min(remW, w + (needsGap ? colGap : 0.0))
-        if physical == DockEdge.Left { remX += step }
+        if lead { remX += step }
         remW = Math.Max(0.0, remW - step)
       }
     }
-
     if hasFill {
-      let fillRect = ElementRect{ X: remX, Y: remY, Width: remW, Height: remH }
+      let fill = ElementRect{ X: remX, Y: remY, Width: remW, Height: remH }
       for i in 0 ... count {
-        if context.ChildDisplay(i) == Display.None { continue }
-        if effectiveEdge(context, i, lastVisible) == DockEdge.Fill {
-          context.ArrangeChild(i, fillRect)
+        if context.ChildDisplay(i) != Display.None && effectiveEdge(context, i, lastVis) == DockEdge.Fill {
+          context.ArrangeChild(i, fill)
         }
       }
     }

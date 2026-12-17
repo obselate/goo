@@ -16,20 +16,16 @@ public enum NativeWindowKind {
 
 /// Borrows native window identifiers without owning them or blocking Goo input.
 public struct NativeWindowHandle {
-  private let kind NativeWindowKind
-  private let handle nint
-  private let display nint
-
   internal init(kind NativeWindowKind, handle nint, display nint) {
-    this.kind = kind
-    this.handle = handle
-    this.display = display
+    Kind = kind
+    Handle = handle
+    Display = display
   }
 
   /// Gets the native representation, or Unsupported when unavailable.
-  public prop Kind NativeWindowKind{ get -> kind }
+  public prop Kind NativeWindowKind { get; }
   /// Gets the HWND, NSWindow, wl_surface or X11 Window. Zero means unavailable.
-  public prop Handle nint{ get -> handle }
+  public prop Handle nint { get; }
   /// Gets the wl_display or X11 Display. Zero on other platforms or when unavailable.
-  public prop Display nint{ get -> display }
+  public prop Display nint { get; }
 }

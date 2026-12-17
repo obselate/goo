@@ -1,276 +1,483 @@
 package Goo
 
 import System
+import System.Buffers
 import System.Collections.Generic
+import System.Diagnostics
+import System.Globalization
+import System.IO
+import System.IO.Pipes
+import System.Net.Sockets
+import System.Reflection.Metadata
+import System.Text
+import System.Text.Json
+import System.Threading
+import System.Threading.Tasks
 
-internal data struct DiagnosticRect {
-  internal var X float64
-  internal var Y float64
-  internal var Width float64
-  internal var Height float64
-}
-
-internal data struct DiagnosticPoint {
-  internal var X float64
-  internal var Y float64
-}
-
-internal class DiagnosticEndpoint {
-  internal prop ProcessId int32{ get; private set; }
-  internal prop ProcessName string{ get; private set; }
-  internal prop Protocol string{ get; private set; }
-  internal prop Version int32{ get; private set; }
-  internal prop Transport string{ get; private set; }
-  internal prop PipeName string{ get; private set; }
-  internal prop DescriptorPath string{ get; private set; }
-  internal prop CreatedUtc string{ get; private set; }
-  internal prop WindowId string{ get; private set; }
-  internal prop SessionId string{ get; private set; }
-
-  internal init(processId int32, processName string, protocol string, version int32,
-    transport string, pipeName string, descriptorPath string, createdUtc string, windowId string,
-    sessionId string) {
-      ProcessId = processId
-      ProcessName = processName
-      Protocol = protocol
-      Version = version
-      Transport = transport
-      PipeName = pipeName
-      DescriptorPath = descriptorPath
-      CreatedUtc = createdUtc
-      WindowId = windowId
-      SessionId = sessionId
+@assembly: MetadataUpdateHandler(typeof(GooMetadataUpdateHandler))
+internal class GooMetadataUpdateHandler {
+    shared {
+        public func ClearCache(updatedTypes([]Type)?) { DevTools.MetadataUpdated() }
+        public func UpdateApplication(updatedTypes([]Type)?) { Window.RequestHotReload() }
     }
 }
 
+internal data struct CoreSubDiagRaw(Json string)
+internal data struct DiagnosticRect(X float64, Y float64, Width float64, Height float64)
+internal data struct DiagnosticPoint(X float64, Y float64)
+internal data struct CoreSubDiagOvVal(Original StyleEntry, Current StyleEntry)
+internal data struct CoreSubDiagOvReq(NodeId int64, Property string, Value string)
+internal data struct CoreSubDiagOvSpec(Name string, Kind int32, Fields []StyleField)
+
+internal data struct DiagnosticEndpoint(
+    ProcessId int32, ProcessName string, Protocol string, Version int32, Transport string,
+    PipeName string, DescriptorPath string, CreatedUtc string, WindowId string, SessionId string)
+
 internal class DiagnosticNodeSnapshot {
-  internal var Id int64
-  internal var Target string
-  internal var ParentId int64?
-  internal var ChildIndex int32
-  internal var ChildIds IReadOnlyList[int64]
-  internal var Kind string
-  internal var Key string
-  internal var Content string
-  internal var OwnerType string
-  internal var Bounds DiagnosticRect
-  internal var BorderBox DiagnosticRect
-  internal var PaddingBox DiagnosticRect
-  internal var ContentBox DiagnosticRect
-  internal var MarginBox DiagnosticRect
-  internal var ClipBox DiagnosticRect
-  internal var Visible bool
-  internal var Clipped bool
-  internal var ClipApproximate bool
-  internal var Actionable bool
-  internal var ActionStatus string
-  internal var ActionPoint DiagnosticPoint?
-  internal var ScrollOffset DiagnosticPoint
-  internal var ContentSize DiagnosticPoint
-  internal var Width string
-  internal var Height string
-  internal var MinWidth string
-  internal var MinHeight string
-  internal var MaxWidth string
-  internal var MaxHeight string
-  internal var Padding string
-  internal var PaddingLeft string
-  internal var PaddingTop string
-  internal var PaddingRight string
-  internal var PaddingBottom string
-  internal var Margin string
-  internal var MarginLeft string
-  internal var MarginTop string
-  internal var MarginRight string
-  internal var MarginBottom string
-  internal var Gap string
-  internal var RowGap string
-  internal var ColumnGap string
-  internal var FlexBasis string
-  internal var Left string
-  internal var Top string
-  internal var Right string
-  internal var Bottom string
-  internal var FlexDirection string
-  internal var FlexWrap string
-  internal var JustifyContent string
-  internal var AlignItems string
-  internal var AlignSelf string
-  internal var AlignContent string
-  internal var Position string
-  internal var Display string
-  internal var Direction string
-  internal var OverflowX string
-  internal var OverflowY string
-  internal var FlexGrow float64
-  internal var FlexShrink float64
-  internal var AspectRatio float64
-  internal var Opacity float64
-  internal var BackgroundColor string
-  internal var BorderColor string
-  internal var BorderWidth string
-  internal var BorderRadius string
-  internal var FontFamily string
-  internal var FontSize string
-  internal var FontWeight float64
-  internal var FontStyle string
-  internal var Color string
-  internal var TextAlign string
-  internal var TextWrap string
-  internal var TextTrimming string
-  internal var LayerReasons string
-  internal var Hovered bool
-  internal var Pressed bool
-  internal var Focused bool
-  internal var Disabled bool
-  internal var Focusable bool
-  internal var HitTestSelf bool
-  internal var HasClickHandler bool
-  internal var HasPointerHandlers bool
-  internal var HasKeyboardHandlers bool
-  internal var AccessibilityRole string
-  internal var AccessibilityId int64?
-  internal var AccessibilityCustomRole string
-  internal var AccessibilityName string
-  internal var AccessibilityDescription string
-  internal var AccessibilityValue string
-  internal var AccessibilityHidden bool
-  internal var AccessibilityChecked string
-  internal var AccessibilitySelected bool?
-  internal var AccessibilityExpanded bool?
-  internal var AccessibilityReadOnly bool?
-  internal var AccessibilityRequired bool?
-  internal var AccessibilityInvalid bool?
-  internal var AccessibilityBusy bool?
-  internal var AccessibilityState string
-  internal var Text string
-  internal var TextLength int32
-  internal var TextTruncated bool
-  internal var SelectionStart int32?
-  internal var SelectionLength int32?
-  internal var Caret int32?
-  internal var Configuration string
-  internal var Computed string
-  internal var State string
-  internal var Events string
-
-  internal var Fingerprint string
-
-  internal init() {
-    ChildIds = []int64{}
-    Target = ""
-    Kind = ""
-    Key = ""
-    Content = ""
-    OwnerType = ""
-    Width = ""
-    Height = ""
-    MinWidth = ""
-    MinHeight = ""
-    MaxWidth = ""
-    MaxHeight = ""
-    Padding = ""
-    PaddingLeft = ""
-    PaddingTop = ""
-    PaddingRight = ""
-    PaddingBottom = ""
-    Margin = ""
-    MarginLeft = ""
-    MarginTop = ""
-    MarginRight = ""
-    MarginBottom = ""
-    Gap = ""
-    RowGap = ""
-    ColumnGap = ""
-    FlexBasis = ""
-    Left = ""
-    Top = ""
-    Right = ""
-    Bottom = ""
-    FlexDirection = ""
-    FlexWrap = ""
-    JustifyContent = ""
-    AlignItems = ""
-    AlignSelf = ""
-    AlignContent = ""
-    Position = ""
-    Display = ""
-    Direction = ""
-    OverflowX = ""
-    OverflowY = ""
-    BackgroundColor = ""
-    BorderColor = ""
-    BorderWidth = ""
-    BorderRadius = ""
-    FontFamily = ""
-    FontSize = ""
-    FontStyle = ""
-    Color = ""
-    TextAlign = ""
-    TextWrap = ""
-    TextTrimming = ""
-    LayerReasons = ""
-    AccessibilityRole = ""
-    AccessibilityCustomRole = ""
-    AccessibilityName = ""
-    AccessibilityDescription = ""
-    AccessibilityValue = ""
-    AccessibilityChecked = ""
-    AccessibilityState = ""
-    ActionStatus = ""
-    Text = ""
-    Configuration = ""
-    Computed = ""
-    State = ""
-    Events = ""
-  }
+    internal var Id int64
+    internal var Target string = ""
+    internal var Kind string = ""
+    internal var Key string = ""
+    internal var Content string = ""
+    internal var Bounds DiagnosticRect
+    internal var BorderBox DiagnosticRect
+    internal var ClipBox DiagnosticRect
+    internal var Visible bool
+    internal var Actionable bool
+    internal var ActionStatus string = ""
+    internal var ActionPoint DiagnosticPoint?
+    internal var Pressed bool
+    internal var AccessibilityId int64?
+    internal var AccessibilityRole string = ""
+    internal var AccessibilityName string = ""
+    internal var AccessibilityDescription string = ""
+    internal var AccessibilityValue string = ""
+    internal var Text string = ""
+    internal var TextLength int32
+    internal var TextTruncated bool
+    internal var SelectionStart int32?
+    internal var SelectionLength int32?
+    internal var Caret int32?
+    internal var WireJson string = ""
 }
 
 internal class DiagnosticSnapshot {
-  internal prop Sequence int64{ get; private set; }
-  internal prop IsFull bool{ get; private set; }
-  internal prop HasChanges bool{ get; private set; }
-  internal prop WindowId string{ get; private set; }
-  internal prop RootId int64? { get; private set; }
-  internal prop HoveredId int64? { get; private set; }
-  internal prop SelectedId int64? { get; private set; }
-  internal prop Added IReadOnlyList[DiagnosticNodeSnapshot]{ get; private set; }
-  internal prop Updated IReadOnlyList[DiagnosticNodeSnapshot]{ get; private set; }
-  internal prop Removed IReadOnlyList[int64]{ get; private set; }
-
-  internal init(revisionNumber int64, isFull bool, windowId string, rootId int64?, hoveredId int64?,
-    selectedId int64?, added List[DiagnosticNodeSnapshot], updated List[DiagnosticNodeSnapshot],
-    removed List[int64], stateChanged bool) {
-      Sequence = revisionNumber
-      IsFull = isFull
-      HasChanges = isFull || added.Count != 0 || updated.Count != 0 || removed.Count != 0 || stateChanged
-      WindowId = windowId
-      RootId = rootId
-      HoveredId = hoveredId
-      SelectedId = selectedId
-      Added = added
-      Updated = updated
-      Removed = removed
-    }
+    internal var Sequence int64
+    internal var IsFull bool
+    internal var HasChanges bool
+    internal var WindowId string = ""
+    internal var RootId int64?
+    internal var HoveredId int64?
+    internal var SelectedId int64?
+    internal var Added IReadOnlyList[DiagnosticNodeSnapshot] = Array.Empty[DiagnosticNodeSnapshot]()
+    internal var Updated IReadOnlyList[DiagnosticNodeSnapshot] = Array.Empty[DiagnosticNodeSnapshot]()
+    internal var Removed IReadOnlyList[int64] = Array.Empty[int64]()
 }
 
 internal class DiagnosticOverlay {
-  internal prop Sequence int64{ get; private set; }
-  internal prop Hovered DiagnosticRect? { get; private set; }
-  internal prop Selected DiagnosticRect? { get; private set; }
-  private let hoveredMount NodeMount
-  private let selectedMount NodeMount
-  internal prop HoveredNode Node? { get -> hoveredMount.Current }
-  internal prop SelectedNode Node? { get -> selectedMount.Current }
-  internal prop TooltipText string{ get; private set; }
+    internal let Sequence int64
+    internal let Hovered DiagnosticRect?
+    internal let Selected DiagnosticRect?
+    private let hoveredMount NodeMount
+    private let selectedMount NodeMount
+    internal prop HoveredNode Node? { get -> hoveredMount.Current }
+    internal prop SelectedNode Node? { get -> selectedMount.Current }
+    internal let TooltipText string
 
-  internal init(revisionNumber int64, hovered DiagnosticRect?, selected DiagnosticRect?,
-    hoveredNode Node?, selectedNode Node?, tooltipText string) {
-      Sequence = revisionNumber
-      Hovered = hovered
-      Selected = selected
-      hoveredMount = NodeMount(hoveredNode)
-      selectedMount = NodeMount(selectedNode)
-      TooltipText = tooltipText
+    internal init(rev int64, hovered DiagnosticRect?, selected DiagnosticRect?,
+        hoveredNode Node?, selectedNode Node?, tooltipText string) {
+        Sequence = rev
+        Hovered = hovered
+        Selected = selected
+        hoveredMount = NodeMount(hoveredNode)
+        selectedMount = NodeMount(selectedNode)
+        TooltipText = tooltipText
     }
+}
+
+internal shared class DiagnosticJson {
+    private let inv CultureInfo = CultureInfo.InvariantCulture
+
+    internal func Escape(value string?) string ->
+        value == nil ? "" : JsonEncodedText.Encode(value).ToString()
+
+    internal func Quote(value string?) string ->
+        value == nil ? "null" : "\"" + JsonEncodedText.Encode(value).ToString() + "\""
+
+    internal func Write(write Action[Utf8JsonWriter]) string {
+        let buf = ArrayBufferWriter[uint8](256)
+        using let w = Utf8JsonWriter(buf)
+        write(w)
+        w.Flush()
+        return Encoding.UTF8.GetString(buf.WrittenSpan)
+    }
+
+    internal func Obj(kv []object?) string -> Write((w Utf8JsonWriter) -> {
+        w.WriteStartObject()
+        WriteFields(w, kv)
+        w.WriteEndObject()
+    })
+
+    internal func WriteFields(w Utf8JsonWriter, kv []object?) {
+        var i int32
+        while i < kv.Length {
+            let k = cast[string](kv[i])
+            let v = kv[i + 1]
+            if v == nil { w.WriteNull(k) }
+            else if v is string s { w.WriteString(k, s) }
+            else if v is bool b { w.WriteBoolean(k, b) }
+            else if v is int32 n { w.WriteNumber(k, n) }
+            else if v is int64 n { w.WriteNumber(k, n) }
+            else if v is uint32 n { w.WriteNumber(k, n) }
+            else if v is uint64 n { w.WriteNumber(k, n) }
+            else if v is float64 d {
+                if Double.IsFinite(d) { w.WriteNumber(k, d) } else { w.WriteNull(k) }
+            } else if v is DiagnosticRect r {
+                w.WriteStartObject(k)
+                WriteFields(w, []object?{ "x", r.X, "y", r.Y, "width", r.Width, "height", r.Height })
+                w.WriteEndObject()
+            } else if v is DiagnosticPoint p {
+                w.WriteStartObject(k)
+                WriteFields(w, []object?{ "x", p.X, "y", p.Y })
+                w.WriteEndObject()
+            } else if v is []string arr {
+                w.WriteStartArray(k)
+                for item in arr { w.WriteStringValue(item) }
+                w.WriteEndArray()
+            } else if v is []uint8 raw { w.WriteBase64String(k, raw) }
+            else if v is []int64 ids {
+                w.WriteStartArray(k)
+                for id in ids { w.WriteNumberValue(id) }
+                w.WriteEndArray()
+            } else if v is CoreSubDiagRaw raw {
+                w.WritePropertyName(k)
+                w.WriteRawValue(raw.Json)
+            }
+            i += 2
+        }
+    }
+
+    internal func Has(root JsonElement, name string) bool -> root.TryGetProperty(name, out var _)
+
+    internal func Text(root JsonElement, name string) string ->
+        root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String
+            ? (v.GetString() ?? "") : ""
+
+    internal func ParseTarget(v JsonElement) string {
+        if v.ValueKind != JsonValueKind.String { throw ArgumentException("target must be text.") }
+        let s = v.GetString() ?? ""
+        if s.Length == 0 || s.Length > 128 { throw ArgumentException("target must be 1-128 chars.") }
+        return s
+    }
+
+    internal func TryInt64(v JsonElement, out n int64, allowNeg bool = true) bool {
+        n = 0L
+        if v.ValueKind == JsonValueKind.Number { return v.TryGetInt64(out n) && (allowNeg || n >= 0L) }
+        if v.ValueKind == JsonValueKind.String {
+            let st = allowNeg ? NumberStyles.Integer : NumberStyles.None
+            return Int64.TryParse((v.GetString() ?? "").Trim(), st, inv, out n)
+        }
+        return false
+    }
+
+    internal func WritePairs(w Utf8JsonWriter, names []string, vals []string) {
+        for i in 0 ... names.Length { w.WriteString(names[i], vals[i]) }
+    }
+}
+
+internal shared class DiagnosticClientTransport {
+    internal func NormalizePipeName(pipe string) string {
+        const prefix = "\\\\.\\pipe\\"
+        return pipe.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? pipe[prefix.Length..] : pipe
+    }
+
+    private func eq(t string, a string) bool -> t.Equals(a, StringComparison.OrdinalIgnoreCase)
+
+    internal async func ConnectStreamAsync(pipe string, transport string, timeout TimeSpan,
+        cancellationToken CancellationToken) Task[Stream] {
+        using let cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
+        cts.CancelAfter(timeout)
+        let tok = cts.Token
+        if eq(transport, "unix") || eq(transport, "unix-domain") || pipe.StartsWith("/", StringComparison.Ordinal) {
+            if OperatingSystem.IsWindows() {
+                throw NotSupportedException("Unix socket '$pipe' not supported on Windows.")
+            }
+            let s = Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified)
+            try {
+                await s.ConnectAsync(UnixDomainSocketEndPoint(pipe), tok)
+                return NetworkStream(s, ownsSocket: true)
+            } catch {
+                s.Dispose()
+                rethrow
+            }
+        }
+        if eq(transport, "named-pipe") || eq(transport, "namedPipe") || eq(transport, "pipe")
+            || String.IsNullOrWhiteSpace(transport) {
+            if !OperatingSystem.IsWindows() && pipe.StartsWith("\\\\", StringComparison.Ordinal) {
+                throw NotSupportedException("Windows named pipe '$pipe' not supported here.")
+            }
+            let s = NamedPipeClientStream(".", NormalizePipeName(pipe), PipeDirection.InOut,
+                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly)
+            try {
+                await s.ConnectAsync(tok)
+                return s
+            } catch {
+                s.Dispose()
+                rethrow
+            }
+        }
+        throw NotSupportedException("Unsupported transport '$transport' for '$pipe'.")
+    }
+}
+
+internal shared class DiagnosticEndpointDiscovery {
+    private let gate object = Object()
+    private let processToken string = Guid.NewGuid().ToString("N").Substring(0, 16)
+    private var nextWindowId int64
+
+    internal func Create(window Window) DiagnosticEndpoint {
+        let pid = Environment.ProcessId
+        using let proc = Process.GetCurrentProcess()
+        let root = Path.GetFullPath(runtimeRoot())
+        let inv = CultureInfo.InvariantCulture
+        let created = DateTime.UtcNow.ToString("O", inv)
+        let name = "goo-" + pid.ToString(inv) + "-" + processToken + "-"
+            + Interlocked.Increment(&nextWindowId).ToString(inv)
+        let pipe = OperatingSystem.IsWindows() ? name : Path.Combine(root, name)
+        let ep = DiagnosticEndpoint(pid, proc.ProcessName, "goo.devtools/1", 1, "named-pipe",
+            pipe, Path.Combine(root, name + ".json"), created, window.ProfileWindowId,
+            Guid.NewGuid().ToString("N"))
+        lock gate {
+            Directory.CreateDirectory(root)
+            setUnixMode(root, UnixFileMode(448))
+            let winJson = "[" + DiagnosticJson.Obj([]object?{ "id", ep.WindowId, "title", window.Title }) + "]"
+            let json = DiagnosticJson.Obj([]object?{
+                "pid", ep.ProcessId, "process", ep.ProcessName, "protocol", ep.Protocol,
+                "version", ep.Version, "transport", ep.Transport, "pipe", ep.PipeName,
+                "sessionId", ep.SessionId, "createdUtc", ep.CreatedUtc, "startedAt", ep.CreatedUtc,
+                "windows", CoreSubDiagRaw(winJson),
+            })
+            File.WriteAllText(ep.DescriptorPath, json, Encoding.UTF8)
+            setUnixMode(ep.DescriptorPath, UnixFileMode(384))
+        }
+        return ep
+    }
+
+    internal func Release(endpoint DiagnosticEndpoint) {
+        lock gate {
+            try { if File.Exists(endpoint.DescriptorPath) { File.Delete(endpoint.DescriptorPath) } }
+            catch (_ Exception) { }
+        }
+    }
+
+    private func runtimeRoot() string {
+        let dir = Environment.GetEnvironmentVariable("GOO_DEVTOOLS_DIR")
+        if !String.IsNullOrEmpty(dir) { return dir }
+        if !OperatingSystem.IsWindows() {
+            let rt = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR")
+            if !String.IsNullOrEmpty(rt) { return Path.Combine(rt, "goo") }
+        }
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Goo", "DevTools")
+    }
+
+    private func setUnixMode(path string, mode UnixFileMode) {
+        if !OperatingSystem.IsWindows() { try { File.SetUnixFileMode(path, mode) } catch (_ Exception) { } }
+    }
+}
+
+internal class DiagnosticOverrideStore {
+    private let values Dictionary[NodeMount, Dictionary[StyleField, CoreSubDiagOvVal]] =
+        Dictionary[NodeMount, Dictionary[StyleField, CoreSubDiagOvVal]]()
+
+    internal func State(n Node) Dictionary[StyleField, CoreSubDiagOvVal]? ->
+        values.TryGetValue(NodeMount(n), out var s) ? s : nil
+
+    internal func Set(n Node, entry StyleEntry) {
+        let m = NodeMount(n)
+        var s Dictionary[StyleField, CoreSubDiagOvVal]
+        if !values.TryGetValue(m, out s) {
+            s = Dictionary[StyleField, CoreSubDiagOvVal]()
+            values[m] = s
+        }
+        let orig = s.TryGetValue(entry.Field, out var p) ? p.Original : readField(n, entry.Field)
+        s[entry.Field] = CoreSubDiagOvVal(orig, entry)
+    }
+
+    internal func ClearFields(n Node, fields []StyleField) bool {
+        guard let s = State(n) else { return false }
+        var changed = false
+        for f in fields {
+            if !s.TryGetValue(f, out var v) { continue }
+            writeDirect(n, v.Original)
+            s.Remove(f)
+            changed = true
+        }
+        if s.Count == 0 { values.Remove(NodeMount(n)) }
+        return changed
+    }
+
+    internal func Clear(n Node) bool {
+        guard let s = State(n) else { return false }
+        for p in s { writeDirect(n, p.Value.Original) }
+        s.Clear()
+        values.Remove(NodeMount(n))
+        return true
+    }
+
+    internal func Drop(mount NodeMount) bool -> values.Remove(mount)
+
+    shared {
+        private func sp(name string, kind int32, f StyleField) CoreSubDiagOvSpec ->
+            CoreSubDiagOvSpec(name, kind, []StyleField{ f })
+
+        internal let Specs []CoreSubDiagOvSpec = []CoreSubDiagOvSpec{
+            sp("BackgroundColor", 1, StyleField.BackgroundColor),
+            sp("Color", 1, StyleField.Color),
+            sp("Opacity", 2, StyleField.Opacity),
+            sp("Width", 0, StyleField.Width),
+            sp("Height", 0, StyleField.Height),
+            CoreSubDiagOvSpec("Padding", 0, []StyleField{
+                StyleField.PaddingLeft, StyleField.PaddingTop,
+                StyleField.PaddingRight, StyleField.PaddingBottom }),
+            CoreSubDiagOvSpec("Margin", 0, []StyleField{
+                StyleField.MarginLeft, StyleField.MarginTop,
+                StyleField.MarginRight, StyleField.MarginBottom }),
+            sp("Gap", 0, StyleField.Gap),
+            sp("BorderRadius", 0, StyleField.BorderRadius),
+            sp("FontSize", 0, StyleField.FontSize),
+        }
+
+        internal func ParseRequest(root JsonElement) CoreSubDiagOvReq {
+            let nodeId = NodeId(root)
+            if !root.TryGetProperty("value", out var raw) { throw FormatException("Override value required.") }
+            let rawText = raw.ValueKind == JsonValueKind.String ? (raw.GetString() ?? "")
+                : (raw.ValueKind == JsonValueKind.Number ? raw.GetRawText() : "")
+            let propText = DiagnosticJson.Text(root, "property")
+            if propText != "" { return CoreSubDiagOvReq(nodeId, propText.Trim(), rawText) }
+            if raw.ValueKind != JsonValueKind.String { throw FormatException("Override property required.") }
+            let assign = rawText.Trim()
+            let sep = assign.IndexOf('=')
+            if sep <= 0 || sep >= assign.Length - 1 {
+                throw FormatException("Override value must use Property = value.")
+            }
+            let name = assign.Substring(0, sep).Trim()
+            let val = assign.Substring(sep + 1).Trim()
+            if name == "" || val == "" { throw FormatException("Override property and value required.") }
+            return CoreSubDiagOvReq(nodeId, name, val)
+        }
+
+        internal func Spec(property string) CoreSubDiagOvSpec {
+            let norm = property.Replace("-", "").Replace("_", "").Trim().ToLowerInvariant()
+            for spec in Specs { if spec.Name.ToLowerInvariant() == norm { return spec } }
+            throw NotSupportedException("Unsupported override property: " + property)
+        }
+
+        internal func PropertiesPayload() string -> DiagnosticJson.Write((w Utf8JsonWriter) -> {
+            w.WriteStartArray()
+            for spec in Specs { w.WriteStringValue(spec.Name) }
+            w.WriteEndArray()
+        })
+
+        internal func Entries(spec CoreSubDiagOvSpec, value string) List[StyleEntry] {
+            let f0 = spec.Fields[0]
+            let first = switch spec.Kind {
+                case 0: parseLen(f0, value, spec.Name)
+                case 1: parseCol(f0, value, spec.Name)
+                case 2: parseScl(f0, value, spec.Name)
+                case _: throw NotSupportedException("Unsupported override value kind")
+            }
+            let res = List[StyleEntry](spec.Fields.Length)
+            for f in spec.Fields {
+                var e = first
+                e.Field = f
+                res.Add(e)
+            }
+            return res
+        }
+
+        internal func NodeId(root JsonElement) int64 {
+            if !root.TryGetProperty("nodeId", out var v) {
+                if DiagnosticJson.Text(root, "target") != "" { return 0 }
+                throw FormatException("Override nodeId is required.")
+            }
+            if DiagnosticJson.TryInt64(v, out var n) { return n }
+            throw FormatException("Override nodeId must be an integer.")
+        }
+
+        private func tryNum(s string, out v float64) bool {
+            v = 0.0
+            if s == "" || !Double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v) {
+                return false
+            }
+            return Double.IsFinite(v)
+        }
+
+        private func parseLen(f StyleField, raw string, name string) StyleEntry {
+            let low = raw.Trim().ToLowerInvariant()
+            if low == "" { throw FormatException(name + " must not be empty.") }
+            if low == "auto" {
+                if f != StyleField.Width && f != StyleField.Height {
+                    throw FormatException(name + " does not support auto.")
+                }
+                return StyleEntry{ Field: f, A: 0.0F, B: float32(int32(LengthUnit.Auto)) }
+            }
+            let pct = low.EndsWith("%")
+            let num = pct ? low.Substring(0, low.Length - 1).Trim()
+                : (low.EndsWith("px") ? low.Substring(0, low.Length - 2).Trim() : low)
+            if !tryNum(num, out var p) { throw FormatException("Invalid " + name + " value: " + raw) }
+            let margin = f == StyleField.Margin || f == StyleField.MarginLeft || f == StyleField.MarginTop
+                || f == StyleField.MarginRight || f == StyleField.MarginBottom
+            if p < 0.0 && !margin { throw ArgumentOutOfRangeException(name) }
+            let packed = float32(p)
+            if !Single.IsFinite(packed) { throw FormatException("Invalid " + name + " value: " + raw) }
+            if pct && p > 1000000.0 { throw ArgumentOutOfRangeException(name) }
+            return StyleEntry{ Field: f, A: packed, B: float32(int32(pct ? LengthUnit.Percent : LengthUnit.Px)) }
+        }
+
+        private func parseCol(f StyleField, raw string, name string) StyleEntry {
+            let v = raw.Trim()
+            if Color.TryParse(v, out var c) {
+                return StyleEntry{ Field: f, A: c.R01, B: c.G01, C: c.B01, D: c.A01 }
+            }
+            let parts = v.Split(',', StringSplitOptions.RemoveEmptyEntries)
+            if parts.Length == 3 || parts.Length == 4 {
+                let ch = [4]float32
+                var ok = true
+                for i in 0 ... parts.Length {
+                    if !tryNum(parts[i].Trim(), out var d) || d < 0.0 || d > 1.0 {
+                        ok = false
+                        break
+                    }
+                    ch[i] = float32(d)
+                }
+                if ok {
+                    let p = Color.FromNormalized(ch[0], ch[1], ch[2], parts.Length == 3 ? 1.0F : ch[3])
+                    return StyleEntry{ Field: f, A: p.R01, B: p.G01, C: p.B01, D: p.A01 }
+                }
+            }
+            throw FormatException("Invalid " + name + " value: " + raw)
+        }
+
+        private func parseScl(f StyleField, raw string, name string) StyleEntry {
+            if !tryNum(raw.Trim(), out var v) || v < 0.0 || v > 1.0 {
+                throw FormatException("Invalid " + name + " value: " + raw)
+            }
+            return StyleEntry{ Field: f, A: float32(v) }
+        }
+    }
+}
+
+internal func applyDebugOverrides(resolver Resolver, n Node) StyleMask {
+    guard let store = resolver.DebugOverrides, let s = store.State(n) else { return StyleMask{} }
+    var mask = StyleMask{}
+    for p in s {
+        let f = p.Key
+        if !styleFieldApplies(n, f) { continue }
+        mask = styleMaskWith(mask, f)
+        resolver.FinishDebugTransition(n, f)
+        if writeDirectWithInvalidation(n, p.Value.Current, nil) { resolver.RecordDebugResolvedChange(f) }
+        if inheritable(f) { resolver.PropagateDebugInheritance(n, f) }
+    }
+    return mask
 }

@@ -1,138 +1,52 @@
 package Goo
 
 import System
-import System.Buffers
 import System.Collections.Generic
 import System.Collections.Specialized
 import System.ComponentModel
 import System.Runtime.CompilerServices
 import System.Threading
 
-internal data struct StateSubscriptionEntry {
-  internal var State StateDependency
-  internal var Slot int32
+private func isObservable(x object?) bool -> x is INotifyPropertyChanged || x is INotifyCollectionChanged
+
+private func notifyReader(r object) {
+  if r is Cell c { c.RebuildFromState() } else if r is StateReadScope s { s.Rebuild() }
 }
 
 internal sealed class StateDependency {
   private let gate object = Object()
-  private var primary object?
-  private var extra List[object]?
+  private var readers List[object]?
   private var threadId int32
   internal var OnReadersChanged Action[bool]?
 
-  internal init() { }
-
-  internal prop HasReaders bool {
-    get { lock gate { return primary != nil } }
-  }
+  internal prop HasReaders bool { get { lock gate { return readers?.Count > 0 } } }
   internal prop ThreadId int32 { get -> Volatile.Read(&threadId) }
 
   shared {
-    internal func Reader() object? {
-      if let cell = Cell.StateReader { return cell }
-      if let builderScope = StateReadScope.Current { return builderScope }
-      return ContextEnvironment.StateReader
-    }
-
-    internal func CheckWrite(dependency StateDependency?) {
-      let owner = if let value = dependency { Volatile.Read(&value.threadId) } else { 0 }
-      if owner != 0 && Environment.CurrentManagedThreadId != owner {
-        throw InvalidOperationException("Reactive writes require the UI thread of its first reader.")
-      }
-      if Cell.IsBuilding {
-        throw InvalidOperationException("Reactive writes are not allowed during Build.")
-      }
-    }
-
-    private func readerWindow(reader object) Window? {
-      if reader is Cell { return reader.ContextWindow }
-      if reader is StateReadScope { return reader.Window }
-      return nil
-    }
-
-    private func updateSlot(reader object, dep StateDependency, slot int32) {
-      if reader is Cell { reader.UpdateStateSlot(dep, slot) }
-      else if reader is StateReadScope { reader.UpdateStateSlot(dep, slot) }
-    }
-
-    private func notifyReader(reader object) {
-      if reader is Cell { reader.RebuildFromState() }
-      else if reader is StateReadScope { reader.RebuildFromState() }
-    }
+    internal func Reader() object? ->
+      Cell.StateReader ?? (StateReadScope.Current as object?) ?? ContextEnvironment.StateReader
   }
 
-  internal func AddReader(reader object) int32 {
-    let current = Environment.CurrentManagedThreadId
+  internal func AddReader(reader object) {
+    let cur = Environment.CurrentManagedThreadId
     var becameActive = false
-    var slot int32 = 0
     lock gate {
       let owner = Volatile.Read(&threadId)
-      if owner == 0 {
-        Volatile.Write(&threadId, current)
-      } else if owner != current {
+      if owner == 0 { Volatile.Write(&threadId, cur) }
+      else if owner != cur {
         throw InvalidOperationException("Reactive state cannot be read by Cells on different UI threads.")
       }
-      if primary == nil {
-        primary = reader
-        becameActive = true
-        slot = 0
-      } else {
-        let list = extra ?? List[object]()
-        extra = list
-        slot = list.Count + 1
-        list.Add(reader)
-      }
+      let list = readers ??= List[object]()
+      becameActive = list.Count == 0
+      list.Add(reader)
     }
     if becameActive { OnReadersChanged?.Invoke(true) }
-    return slot
   }
 
-  internal func RemoveReader(reader object, slot int32) {
+  internal func RemoveReader(reader object) {
     var becameEmpty = false
     lock gate {
-      if slot == 0 && object.ReferenceEquals(primary, reader) {
-        if let list = extra && list.Count > 0 {
-          let last = list.Count - 1
-          let moved = list[last]
-          list.RemoveAt(last)
-          primary = moved
-          updateSlot(moved, this, 0)
-        } else {
-          primary = nil
-          Volatile.Write(&threadId, 0)
-          becameEmpty = true
-        }
-      } else if let list = extra {
-        var extraIndex = slot - 1
-        if extraIndex < 0 || extraIndex >= list.Count || !object.ReferenceEquals(list[extraIndex], reader) {
-          if object.ReferenceEquals(primary, reader) {
-            if list.Count > 0 {
-              let last = list.Count - 1
-              let moved = list[last]
-              list.RemoveAt(last)
-              primary = moved
-              updateSlot(moved, this, 0)
-            } else {
-              primary = nil
-              Volatile.Write(&threadId, 0)
-              becameEmpty = true
-            }
-            extraIndex = -1
-          } else {
-            extraIndex = list.IndexOf(reader)
-          }
-        }
-        if extraIndex >= 0 {
-          let last = list.Count - 1
-          if extraIndex != last {
-            let moved = list[last]
-            list[extraIndex] = moved
-            updateSlot(moved, this, extraIndex + 1)
-          }
-          list.RemoveAt(last)
-        }
-      } else if object.ReferenceEquals(primary, reader) {
-        primary = nil
+      if let list = readers && list.Remove(reader) && list.Count == 0 {
         Volatile.Write(&threadId, 0)
         becameEmpty = true
       }
@@ -141,264 +55,145 @@ internal sealed class StateDependency {
   }
 
   internal func Read(reader object) {
-    if reader is Cell { reader.ReadState(this) }
-    else if reader is StateReadScope { reader.ReadState(this) }
+    if reader is Cell c { c.ReadState(this) } else if reader is StateReadScope s { s.ReadState(this) }
   }
 
   internal func PostToReaders(action Action) bool {
-    var firstWindow Window?
-    var extraWindows List[Window]?
+    let windows = List[Window]()
     lock gate {
-      if let first = primary {
-        firstWindow = readerWindow(first)
-      }
-      if let list = extra {
-        for i in 0 ... list.Count {
-          guard let w = readerWindow(list[i]) else { continue }
-          if firstWindow == nil {
-            firstWindow = w
-          } else if !object.ReferenceEquals(firstWindow, w) {
-            let others = extraWindows ?? List[Window]()
-            extraWindows = others
-            if !others.Contains(w) { others.Add(w) }
-          }
+      if let list = readers {
+        for r in list {
+          if let w = (r as Cell?)?.ContextWindow ?? (r as StateReadScope?)?.Window
+            && !windows.Contains(w) { windows.Add(w) }
         }
       }
     }
     var posted = false
-    if let w = firstWindow {
-      if w.Post(action) { posted = true }
-    }
-    if let others = extraWindows {
-      for i in 0 ... others.Count {
-        if others[i].Post(action) { posted = true }
-      }
-    }
-    return if posted { true } else { Application.Post(action) }
+    for w in windows { if w.Post(action) { posted = true } }
+    return posted || Application.Post(action)
   }
 
   internal func Changed() {
-    var single object?
-    var snapshot []?object
-    var total int32
+    var (single, snap) = (cast[object?](nil), cast[[]?object](nil))
     lock gate {
-      guard let first = primary else { return }
-      let list = extra
-      let extraCount = list?.Count ?? 0
-      if extraCount == 0 {
-        single = first
-      } else {
-        total = extraCount + 1
-        let rented = ArrayPool[object].Shared.Rent(total)
-        rented[0] = first
-        for i in 0 ... extraCount { rented[i + 1] = list!![i] }
-        snapshot = rented
-      }
+      guard let list = readers && list.Count > 0 else { return }
+      if list.Count == 1 { single = list[0] } else { snap = list.ToArray() }
     }
-    if let reader = single {
-      notifyReader(reader)
-      return
-    }
-    guard let batch = snapshot else { return }
-    try {
-      for i in 0 ... total { notifyReader(batch[i]) }
-    } finally {
-      ArrayPool[object].Shared.Return(batch, true)
-    }
+    if let r = single { notifyReader(r) }
+    else if let batch = snap { for r in batch { notifyReader(r) } }
   }
 }
 
-internal sealed class ExternalNotifyBridge {
-  private let target object
-  private let dependency StateDependency
-  private var attached bool
-  private var pendingExternalNotify int32
-  private let propertyHandler PropertyChangedEventHandler
-  private let collectionHandler NotifyCollectionChangedEventHandler
-
-  internal init(target object) {
-    this.target = target
-    dependency = StateDependency()
-    propertyHandler = onPropertyChanged
-    collectionHandler = onCollectionChanged
-    dependency.OnReadersChanged = onReadersChanged
+internal sealed class ExternalNotifyBridge(dep StateDependency, onNotify Action?) {
+  shared {
+    internal let Bridges ConditionalWeakTable[object, ExternalNotifyBridge] =
+      ConditionalWeakTable[object, ExternalNotifyBridge]()
   }
+  internal let Dep StateDependency = dep
+  private var target object?
+  private var pending int32
 
-  private func onReadersChanged(hasReaders bool) {
-    if hasReaders {
-      if attached { return }
-      attached = true
-      if let npc = target as INotifyPropertyChanged? { npc.PropertyChanged += propertyHandler }
-      if let ncc = target as INotifyCollectionChanged? { ncc.CollectionChanged += collectionHandler }
-    } else {
-      if !attached { return }
-      attached = false
-      if let npc = target as INotifyPropertyChanged? { npc.PropertyChanged -= propertyHandler }
-      if let ncc = target as INotifyCollectionChanged? { ncc.CollectionChanged -= collectionHandler }
+  private func bind(obj object?, add bool) {
+    if let npc = obj as INotifyPropertyChanged? {
+      if add { npc.PropertyChanged += onProp } else { npc.PropertyChanged -= onProp }
+    }
+    if let ncc = obj as INotifyCollectionChanged? {
+      if add { ncc.CollectionChanged += onCol } else { ncc.CollectionChanged -= onCol }
     }
   }
 
-  private func onPropertyChanged(sender object?, args PropertyChangedEventArgs) {
-    notifyExternal()
+  internal func Attach(value object?) {
+    if object.ReferenceEquals(target, value) { return }
+    let prev = target
+    target = nil
+    if prev != nil { bind(prev, false) }
+    if !isObservable(value) { return }
+    target = value
+    bind(value, true)
   }
 
-  private func onCollectionChanged(sender object?, args NotifyCollectionChangedEventArgs) {
-    notifyExternal()
-  }
+  private func onProp(s object?, a PropertyChangedEventArgs) -> notify()
+  private func onCol(s object?, a NotifyCollectionChangedEventArgs) -> notify()
 
-  private func notifyExternal() {
-    let ownerThread = dependency.ThreadId
-    if ownerThread != 0 && Environment.CurrentManagedThreadId != ownerThread {
-      if Interlocked.Exchange(&pendingExternalNotify, 1) != 0 { return }
-      let dispatch = () -> {
-        if Interlocked.Exchange(&pendingExternalNotify, 0) != 1 { return }
-        if dependency.HasReaders { dependency.Changed() }
-      }
-      if !dependency.PostToReaders(dispatch) {
-        Interlocked.Exchange(&pendingExternalNotify, 0)
-      }
+  private func notify() {
+    let owner = Dep.ThreadId
+    if owner != 0 && Environment.CurrentManagedThreadId != owner {
+      if Interlocked.Exchange(&pending, 1) != 0 { return }
+      if !Dep.PostToReaders(() -> {
+        if Interlocked.Exchange(&pending, 0) != 1 { return }
+        onNotify?.Invoke()
+        if Dep.HasReaders { Dep.Changed() }
+      }) { Interlocked.Exchange(&pending, 0) }
       return
     }
     if Cell.IsBuilding { return }
-    dependency.Changed()
+    onNotify?.Invoke()
+    Dep.Changed()
   }
+}
 
-  internal func Read(reader object) {
-    dependency.Read(reader)
-  }
-
-  shared {
-    private let bridges ConditionalWeakTable[object, ExternalNotifyBridge] = ConditionalWeakTable[object, ExternalNotifyBridge]()
-
-    internal func Observe(target object) {
-      guard let reader = StateDependency.Reader() else { return }
-      if !(target is INotifyPropertyChanged) && !(target is INotifyCollectionChanged) { return }
-      let bridge = bridges.GetValue(target, obj -> ExternalNotifyBridge(obj))
-      bridge.Read(reader)
-    }
-  }
+internal func CoreSubCellObserve(target object?) {
+  let obj = target ?? throw ArgumentNullException("target")
+  guard let reader = StateDependency.Reader() && isObservable(obj) else { return }
+  ExternalNotifyBridge.Bridges.GetValue(obj, o -> {
+    let b = ExternalNotifyBridge(StateDependency(), nil)
+    b.Dep.OnReadersChanged = has -> b.Attach(has ? o : nil)
+    return b
+  }).Dep.Read(reader)
 }
 
 /// Holds one reactive value shared across Cells or updated from external code.
 /// Automatically observes INotifyPropertyChanged and INotifyCollectionChanged values while read.
 /// @typeparam T stored value type
 public class State[T any] {
-  private let valueGate object = Object()
-  private var currentValue T
+  private let gate object = Object()
+  private var cur T
   private let comparer IEqualityComparer[T]
-  private let dependency StateDependency
+  private let dep StateDependency = StateDependency()
   private var version int64
-  private var attachedExternal bool
-  private var pendingExternalNotify int32
-  private var propertyHandler PropertyChangedEventHandler?
-  private var collectionHandler NotifyCollectionChangedEventHandler?
+  private var external ExternalNotifyBridge?
 
   /// Creates reactive state initialized to initial.
   public init(initial T, comparer IEqualityComparer[T]? = nil) {
-    currentValue = initial
+    cur = initial
     this.comparer = comparer ?? EqualityComparer[T].Default
-    dependency = StateDependency()
-    dependency.OnReadersChanged = onReadersChanged
+    dep.OnReadersChanged = has -> { if has { attachExternal(readValue()) } else { external?.Attach(nil) } }
   }
 
-  private func readValue() T {
-    lock valueGate { return currentValue }
-  }
-
-  private func onReadersChanged(hasReaders bool) {
-    let value = readValue()
-    if hasReaders {
-      attachExternal(value)
-    } else {
-      detachExternal(value)
-    }
-  }
+  private func readValue() T { lock gate { return cur } }
+  private func subscribe() { if let r = StateDependency.Reader() { dep.Read(r) } }
 
   private func attachExternal(value T) {
-    if attachedExternal { return }
-    let npc = value as INotifyPropertyChanged?
-    let ncc = value as INotifyCollectionChanged?
-    if npc == nil && ncc == nil { return }
-    attachedExternal = true
-    if let propNotifier = npc {
-      let handler = propertyHandler ?? onPropertyChanged
-      propertyHandler = handler
-      propNotifier.PropertyChanged += handler
-    }
-    if let colNotifier = ncc {
-      let handler = collectionHandler ?? onCollectionChanged
-      collectionHandler = handler
-      colNotifier.CollectionChanged += handler
-    }
-  }
-
-  private func detachExternal(value T) {
-    if !attachedExternal { return }
-    attachedExternal = false
-    if let propNotifier = value as INotifyPropertyChanged?, let handler = propertyHandler {
-      propNotifier.PropertyChanged -= handler
-    }
-    if let colNotifier = value as INotifyCollectionChanged?, let handler = collectionHandler {
-      colNotifier.CollectionChanged -= handler
-    }
-  }
-
-  private func onPropertyChanged(sender object?, args PropertyChangedEventArgs) {
-    notifyExternal()
-  }
-
-  private func onCollectionChanged(sender object?, args NotifyCollectionChangedEventArgs) {
-    notifyExternal()
-  }
-
-  private func notifyExternal() {
-    let owner = dependency.ThreadId
-    if owner != 0 && Environment.CurrentManagedThreadId != owner {
-      if Interlocked.Exchange(&pendingExternalNotify, 1) != 0 { return }
-      let dispatch = () -> {
-        if Interlocked.Exchange(&pendingExternalNotify, 0) != 1 { return }
-        Interlocked.Increment(&version)
-        if dependency.HasReaders { dependency.Changed() }
-      }
-      if !dependency.PostToReaders(dispatch) {
-        Interlocked.Exchange(&pendingExternalNotify, 0)
-      }
+    let obj = value as object?
+    if !isObservable(obj) {
+      external?.Attach(nil)
       return
     }
-    if Cell.IsBuilding { return }
-    Interlocked.Increment(&version)
-    dependency.Changed()
+    (external ??= ExternalNotifyBridge(dep, () -> { let _ = Interlocked.Increment(&version) })).Attach(obj)
   }
 
   private func checkWrite() {
-    let owner = dependency.ThreadId
+    let owner = dep.ThreadId
     if owner != 0 && Environment.CurrentManagedThreadId != owner {
-      throw InvalidOperationException("State writes require the UI thread of its first reader. Use State.Post from background threads.")
+      throw InvalidOperationException(
+        "State writes require the UI thread of its first reader. Use State.Post from background threads.")
     }
-    if Cell.IsBuilding {
-      throw InvalidOperationException("State writes are not allowed during Build.")
-    }
+    if Cell.IsBuilding { throw InvalidOperationException("State writes are not allowed during Build.") }
   }
 
   /// Gets or sets the current value. Reading inside Build subscribes the active Cell or scope.
   public prop Value T {
     get {
-      if let reader = StateDependency.Reader() {
-        dependency.Read(reader)
-      }
+      subscribe()
       return readValue()
     }
-    set {
-      let _ = Set(value)
-    }
+    set -> Set(value)
   }
 
   /// Gets the monotonically increasing mutation version. Reading inside Build subscribes the active Cell or scope.
   public prop Version int64 {
     get {
-      if let reader = StateDependency.Reader() {
-        dependency.Read(reader)
-      }
+      subscribe()
       return Volatile.Read(&version)
     }
   }
@@ -406,49 +201,37 @@ public class State[T any] {
   /// Assigns value and notifies readers when it differs from the current value.
   public func Set(value T) bool {
     checkWrite()
-    let previous = readValue()
-    if comparer.Equals(previous, value) { return false }
+    if comparer.Equals(readValue(), value) { return false }
     var hadReaders = false
-    var oldForDetach = previous
-    lock valueGate {
+    lock gate {
       checkWrite()
-      oldForDetach = currentValue
-      currentValue = value
-      hadReaders = dependency.HasReaders
+      cur = value
+      hadReaders = dep.HasReaders
       Interlocked.Increment(&version)
     }
-    if hadReaders {
-      detachExternal(oldForDetach)
-      attachExternal(value)
-    }
-    dependency.Changed()
+    if hadReaders { attachExternal(value) }
+    dep.Changed()
     return true
   }
 
   /// Replaces the current value by applying updater to the stored value.
   public func Update(updater Func[T, T]) {
-    ArgumentNullException.ThrowIfNull(updater, "updater")
-    let _ = Set(updater(readValue()))
+    let _ = Set((updater ?? throw ArgumentNullException("updater"))(readValue()))
   }
 
   /// Increments Version and notifies subscribed readers after an in-place mutation such as a List or Dictionary edit.
   public func Notify() {
     checkWrite()
     Interlocked.Increment(&version)
-    dependency.Changed()
+    dep.Changed()
   }
 
   /// Marshals a state mutation onto the UI thread of the window observing this state.
   public func Post(mutation Action) {
-    ArgumentNullException.ThrowIfNull(mutation, "mutation")
-    var executed = 0
-    let runOnce = () -> {
-      if Interlocked.Exchange(&executed, 1) == 0 { mutation() }
-    }
-    if dependency.PostToReaders(runOnce) { return }
-    if let current = Window.Current {
-      if current.Post(runOnce) { return }
-    }
+    let fn = mutation ?? throw ArgumentNullException("mutation")
+    var ran = 0
+    let runOnce = () -> { if Interlocked.Exchange(&ran, 1) == 0 { fn() } }
+    if dep.PostToReaders(runOnce) || Window.Current?.Post(runOnce) == true { return }
     runOnce()
   }
 }

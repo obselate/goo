@@ -30,10 +30,7 @@ enum DiagnosticMessageKind {
     Error;
 }
 
-data struct DiagnosticProtocolVersion {
-    var Major int32
-    var Minor int32
-}
+data struct DiagnosticProtocolVersion(Major int32, Minor int32) {}
 
 data struct DiagnosticCapabilities {
     var TreeSnapshots bool
@@ -70,26 +67,22 @@ class DiagnosticMessage {
     var SessionId string
     var WindowId string
     var Payload string
-    var Raw string
-    var TypeName string
-    var RequestId string
-    var Command string
-    var CapabilitiesText string
-    var OverridePropertiesText string
+    var Raw string = ""
+    var TypeName string = ""
+    var RequestId string = ""
+    var Command string = ""
+    var CapabilitiesText string = ""
+    var OverridePropertiesText string = ""
     var IsResponse bool
-    var Succeeded bool
+    var Succeeded bool = true
     var ErrorText string
     var DelayMs int32
     var ProfilerState string = ""
     var More bool
 
     init(
-        protocolVersion DiagnosticProtocolVersion,
-        kind DiagnosticMessageKind,
-        sequenceNumber int64,
-        sessionId string,
-        windowId string,
-        payload string
+        protocolVersion DiagnosticProtocolVersion, kind DiagnosticMessageKind,
+        sequenceNumber int64, sessionId string, windowId string, payload string
     ) {
         Protocol = protocolVersion
         Kind = kind
@@ -97,162 +90,76 @@ class DiagnosticMessage {
         SessionId = sessionId
         WindowId = windowId
         Payload = payload
-        Raw = ""
-        TypeName = ""
-        RequestId = ""
-        Command = ""
-        CapabilitiesText = ""
-        OverridePropertiesText = ""
-        Succeeded = true
         ErrorText = kind == DiagnosticMessageKind.Error ? payload : ""
     }
 }
 
 interface DiagnosticTransport {
-    prop State DiagnosticConnectionState {
-        get;
-    }
-    prop Endpoint DiagnosticEndpoint {
-        get;
-    }
-    prop Capabilities DiagnosticCapabilities {
-        get;
-    }
-    prop IsSample bool {
-        get;
-    }
+    prop State DiagnosticConnectionState { get; }
+    prop Endpoint DiagnosticEndpoint { get; }
+    prop Capabilities DiagnosticCapabilities { get; }
+    prop IsSample bool { get; }
     func Connect() bool;
-
     func Disconnect();
-
     func Poll() List[DiagnosticMessage];
-
     func Send(message DiagnosticMessage) bool;
-
     func SetWake(callback Action?);
 }
 
 class SampleDiagnosticTransport : DiagnosticTransport {
-    private var state DiagnosticConnectionState
-    private let endpoint DiagnosticEndpoint
-    private let capabilities DiagnosticCapabilities
-    private let pending List[DiagnosticMessage]
+    private let endpoint DiagnosticEndpoint = DiagnosticEndpoint{
+        ProcessId: 42160, ProcessName: "Goo.SampleApp", PipeName: "goo-diagnostics-42160",
+        Protocol: DiagnosticProtocolVersion(1, 0), Transport: "sample",
+        DescriptorPath: "", ApplicationName: "Goo Sample App", WindowTitle: "Main Window", StartedAt: "",
+    }
+    private let capabilities DiagnosticCapabilities = DiagnosticCapabilities{
+        TreeSnapshots: true, TreeDeltas: true, Properties: true, Layout: true,
+        Events: true, Logs: true, RuntimeOverrides: true, Screenshots: true,
+        InputTrace: true, Accessibility: true, SourceNavigation: true, HotReload: true,
+    }
+    private let pending List[DiagnosticMessage] = List[DiagnosticMessage]()
     private var sequenceNumber int64
     private var wake Action?
 
-    init() {
-        endpoint = DiagnosticEndpoint{
-            ProcessId: 42160,
-            ProcessName: "Goo.SampleApp",
-            PipeName: "goo-diagnostics-42160",
-            Protocol: DiagnosticProtocolVersion{Major: 1, Minor: 0},
-            Transport: "sample",
-            DescriptorPath: "",
-            ApplicationName: "Goo Sample App",
-            WindowTitle: "Main Window",
-            StartedAt: "",
-        }
-        capabilities = DiagnosticCapabilities{
-            TreeSnapshots: true,
-            TreeDeltas: true,
-            Properties: true,
-            Layout: true,
-            Events: true,
-            Logs: true,
-            RuntimeOverrides: true,
-            Screenshots: true,
-            InputTrace: true,
-            Accessibility: true,
-            SourceNavigation: true,
-            HotReload: true,
-        }
-        pending = List[DiagnosticMessage]()
-        state = DiagnosticConnectionState.Disconnected
-    }
-
-    prop State DiagnosticConnectionState {
-        get -> state
-    }
-    prop Endpoint DiagnosticEndpoint {
-        get -> endpoint
-    }
-    prop Capabilities DiagnosticCapabilities {
-        get -> capabilities
-    }
-    prop IsSample bool {
-        get -> true
-    }
+    prop State DiagnosticConnectionState { get; private set }
+    prop Endpoint DiagnosticEndpoint { get -> endpoint }
+    prop Capabilities DiagnosticCapabilities { get -> capabilities }
+    prop IsSample bool { get -> true }
 
     func Connect() bool {
-        state = DiagnosticConnectionState.Connected
-        sequenceNumber = sequenceNumber + 1
-        pending.Add(
-            DiagnosticMessage(
-                endpoint.Protocol,
-                DiagnosticMessageKind.Hello,
-                sequenceNumber,
-                "sample-session",
-                "main-window",
-                "{\"agent\":\"Goo.SampleApp\",\"mode\":\"sample\"}"
-            )
-        )
-        sequenceNumber = sequenceNumber + 1
-        pending.Add(
-            DiagnosticMessage(
-                endpoint.Protocol,
-                DiagnosticMessageKind.Snapshot,
-                sequenceNumber,
-                "sample-session",
-                "main-window",
-                "{\"nodes\":12,\"windows\":2}"
-            )
-        )
-        Signal()
+        State = DiagnosticConnectionState.Connected
+        enqueue(DiagnosticMessageKind.Hello, "sample-session", "main-window",
+            "{\"agent\":\"Goo.SampleApp\",\"mode\":\"sample\"}")
+        enqueue(DiagnosticMessageKind.Snapshot, "sample-session", "main-window",
+            "{\"nodes\":12,\"windows\":2}")
+        wake?.Invoke()
         return true
     }
 
     func Disconnect() {
-        state = DiagnosticConnectionState.Disconnected
+        State = DiagnosticConnectionState.Disconnected
         pending.Clear()
-        Signal()
+        wake?.Invoke()
     }
 
     func Poll() List[DiagnosticMessage] {
-        let result = List[DiagnosticMessage](pending.Count)
-        for message in pending {
-            result.Add(message)
-        }
+        let res = List[DiagnosticMessage](pending)
         pending.Clear()
-        return result
+        return res
     }
 
     func Send(message DiagnosticMessage) bool {
-        if state != DiagnosticConnectionState.Connected {
-            return false
-        }
-        sequenceNumber = sequenceNumber + 1
-        pending.Add(
-            DiagnosticMessage(
-                endpoint.Protocol,
-                DiagnosticMessageKind.Selection,
-                sequenceNumber,
-                message.SessionId,
-                message.WindowId,
-                message.Payload
-            )
-        )
-        Signal()
+        if State != DiagnosticConnectionState.Connected { return false }
+        enqueue(DiagnosticMessageKind.Selection, message.SessionId, message.WindowId, message.Payload)
+        wake?.Invoke()
         return true
     }
 
-    func SetWake(callback Action?) {
-        wake = callback
-    }
+    func SetWake(callback Action?) { wake = callback }
 
-    private func Signal() {
-        if let callback = wake {
-            callback()
-        }
+    private func enqueue(kind DiagnosticMessageKind, sid string, wid string, payload string) {
+        sequenceNumber++
+        pending.Add(DiagnosticMessage(endpoint.Protocol, kind, sequenceNumber, sid, wid, payload))
     }
 }
 
@@ -280,22 +187,12 @@ class DiagnosticTreeNode {
     var Caret int32?
     var SelectionLength int32?
     var LayerReasons string = ""
-    let Children List[DiagnosticTreeNode]
+    let Children List[DiagnosticTreeNode] = List[DiagnosticTreeNode]()
 
     init(
-        id string,
-        typeName string,
-        displayName string,
-        cellName string,
-        key string,
-        bounds string,
-        properties string,
-        computed string,
-        layout string,
-        state string,
-        events string,
-        accessibility string,
-        changes string
+        id string, typeName string, displayName string, cellName string, key string, bounds string,
+        properties string, computed string, layout string, state string, events string,
+        accessibility string, changes string
     ) {
         Id = id
         TypeName = typeName
@@ -310,53 +207,15 @@ class DiagnosticTreeNode {
         Events = events
         Accessibility = accessibility
         Changes = changes
-        Children = List[DiagnosticTreeNode]()
     }
 }
 
-class DiagnosticTreeRow {
-    var Node DiagnosticTreeNode
-    var Depth int32
-
-    init(node DiagnosticTreeNode, depth int32) {
-        Node = node
-        Depth = depth
-    }
-}
-
-class DiagnosticLogEntry {
-    var Id string
-    var Timestamp string
-    var Level string
-    var Source string
-    var Message string
-
-    init(id string, timestamp string, level string, source string, message string) {
-        Id = id
-        Timestamp = timestamp
-        Level = level
-        Source = source
-        Message = message
-    }
-}
-
-class DiagnosticScreenshot {
-    var Id string
-    var WindowName string
-    var CapturedAt string
-    var Dimensions string
-    var Bytes string
-    var Image ImageSource?
-
-    init(id string, windowName string, capturedAt string, dimensions string, bytes string, image ImageSource? = nil) {
-        Id = id
-        WindowName = windowName
-        CapturedAt = capturedAt
-        Dimensions = dimensions
-        Bytes = bytes
-        Image = image
-    }
-}
+data struct DiagnosticTreeRow(Node DiagnosticTreeNode, Depth int32) {}
+data struct DiagnosticLogEntry(Id string, Timestamp string, Level string, Source string, Message string) {}
+data struct DiagnosticScreenshot(
+    Id string, WindowName string, CapturedAt string,
+    Dimensions string, Bytes string, Image ImageSource? = nil
+) {}
 
 class DiagnosticWindow {
     var Id string
@@ -376,521 +235,301 @@ class DiagnosticWindow {
 
 class DiagnosticSession {
     private let transport DiagnosticTransport
-    private let windows List[DiagnosticWindow]
-    private let logs List[DiagnosticLogEntry]
-    private let screenshots List[DiagnosticScreenshot]
-    private var state DiagnosticConnectionState
-    private var selectedWindowId string
-    private var selectedNodeId string
-    private var query string
-    private var inspecting bool
+    private let windows List[DiagnosticWindow] = List[DiagnosticWindow]()
+    private let logs List[DiagnosticLogEntry] = List[DiagnosticLogEntry]()
+    private let screenshots List[DiagnosticScreenshot] = List[DiagnosticScreenshot]()
     private var screenshotSequence int32
     private var logSequence int64
-    private var overrideText string
-    private var pendingOverrideAction string
-    private var pendingOverrideNodeId string = ""
-    private var pendingOverrideProperty string = ""
-    private var pendingOverrideValue string = ""
-    private var selectedOverrideProperty string = "BackgroundColor"
-    private var overrideProperties[]string = []string{
-        "BackgroundColor",
-        "Color",
-        "Opacity",
-        "Width",
-        "Height",
-        "Padding",
-        "Margin",
-        "Gap",
-        "BorderRadius",
-        "FontSize",
-    }
-    private let activeOverrides Dictionary[string, Dictionary[string, string]] = Dictionary[
-        string,
-        Dictionary[string, string]
-    ]()
-    private var snapshotSequence int64
-    private var hoveredNodeId string
-    private var captureRequestInFlight bool
+    private var pendingOvNode string = ""
+    private var pendingOvProp string = ""
+    private var pendingOvVal string = ""
+    private let activeOverrides Dictionary[string, Dictionary[string, string]] =
+        Dictionary[string, Dictionary[string, string]]()
     internal var Profiler ProfilerTrace?
     private var profilerReadPending bool
     private var profilerStopSent bool
     private var profilerCommands Dictionary[string, string]?
 
-    init() {
-        transport = SampleDiagnosticTransport{}
-        windows = List[DiagnosticWindow]()
-        logs = List[DiagnosticLogEntry]()
-        screenshots = List[DiagnosticScreenshot]()
-        state = DiagnosticConnectionState.Disconnected
-        selectedWindowId = "main-window"
-        selectedNodeId = "root"
-        query = ""
-        overrideText = ""
-        pendingOverrideAction = ""
-        hoveredNodeId = ""
-        seedWindows()
-        seedLogs()
-        seedScreenshots()
+    prop State DiagnosticConnectionState { get; private set }
+    prop Endpoint DiagnosticEndpoint { get -> transport.Endpoint }
+    prop Capabilities DiagnosticCapabilities { get -> transport.Capabilities }
+    prop Query string { get; private set }
+    prop Inspecting bool { get; private set }
+    prop SelectedWindowId string { get; private set }
+    prop SelectedNodeId string { get; private set }
+    prop HoveredNodeId string { get; private set }
+    prop OverrideText string { get; private set }
+    prop SelectedOverrideProperty string { get; private set }
+    prop OverrideProperties[]string { get; private set }
+    prop Sequence int64 { get; private set }
+    prop IsSample bool { get -> transport.IsSample }
+    prop Windows IReadOnlyList[DiagnosticWindow] { get -> windows }
+    prop Logs IReadOnlyList[DiagnosticLogEntry] { get -> logs }
+    prop Screenshots IReadOnlyList[DiagnosticScreenshot] { get -> screenshots }
+    prop ActiveOverrideCount int32 {
+        get {
+            var count int32
+            for pair in activeOverrides { count += pair.Value.Count }
+            return count
+        }
+    }
+
+    convenience init() {
+        init(SampleDiagnosticTransport{}, true)
+        SelectedWindowId = "main-window"
+        SelectedNodeId = "root"
     }
 
     init(selectedTransport DiagnosticTransport, seedSample bool) {
         transport = selectedTransport
-        windows = List[DiagnosticWindow]()
-        logs = List[DiagnosticLogEntry]()
-        screenshots = List[DiagnosticScreenshot]()
-        state = DiagnosticConnectionState.Disconnected
-        selectedWindowId = ""
-        selectedNodeId = ""
-        query = ""
-        overrideText = ""
-        pendingOverrideAction = ""
-        hoveredNodeId = ""
+        Query = ""
+        SelectedWindowId = ""
+        SelectedNodeId = ""
+        HoveredNodeId = ""
+        OverrideText = ""
+        SelectedOverrideProperty = "BackgroundColor"
+        OverrideProperties =
+            "BackgroundColor Color Opacity Width Height Padding Margin Gap BorderRadius FontSize".Split(' ')
         if seedSample {
             seedWindows()
-            seedLogs()
-            seedScreenshots()
+            for row in []string{
+                "04:17:51|info|watch|dotnet watch is waiting for a target",
+                "04:17:54|debug|reconcile|Mounted root Cell WorkspaceCell",
+                "04:17:55|debug|layout|Layout settled in 0.42 ms",
+                "04:17:58|info|accessibility|Published 12 semantic nodes",
+            } {
+                let p = row.Split('|')
+                AppendLog(p[0], p[1], p[2], p[3])
+            }
+            screenshots.Add(DiagnosticScreenshot(
+                "capture-0", "Main Window", "04:17:59", "1280 × 800 @ 1.0x", "baseline"
+            ))
         } else {
             seedDisconnectedWindow()
         }
     }
 
-    prop State DiagnosticConnectionState {
-        get -> state
-    }
-    prop Endpoint DiagnosticEndpoint {
-        get -> transport.Endpoint
-    }
-    prop Capabilities DiagnosticCapabilities {
-        get -> transport.Capabilities
-    }
-    prop Query string {
-        get -> query
-    }
-    prop Inspecting bool {
-        get -> inspecting
-    }
-    prop SelectedWindowId string {
-        get -> selectedWindowId
-    }
-    prop SelectedNodeId string {
-        get -> selectedNodeId
-    }
-    prop HoveredNodeId string {
-        get -> hoveredNodeId
-    }
-    prop OverrideText string {
-        get -> overrideText
-    }
-    prop SelectedOverrideProperty string {
-        get -> selectedOverrideProperty
-    }
-    prop OverrideProperties[]string {
-        get -> overrideProperties
-    }
-    prop Sequence int64 {
-        get -> snapshotSequence
-    }
-    prop ActiveOverrideCount int32 {
-        get {
-            var count int32 = 0
-            for pair in activeOverrides {
-                count += pair.Value.Count
-            }
-            return count
-        }
-    }
-    prop Windows IReadOnlyList[DiagnosticWindow] {
-        get -> windows
-    }
-    prop Logs IReadOnlyList[DiagnosticLogEntry] {
-        get -> logs
-    }
-    prop Screenshots IReadOnlyList[DiagnosticScreenshot] {
-        get -> screenshots
-    }
+    private func j1(k string, v string) string -> "{\"$k\":\"${DiagnosticWire.Escape(v)}\"}"
+    private func j2(k1 string, v1 string, k2 string, v2 string) string ->
+        "{\"$k1\":\"${DiagnosticWire.Escape(v1)}\",\"$k2\":\"${DiagnosticWire.Escape(v2)}\"}"
 
     internal func Connect() bool {
-        state = DiagnosticConnectionState.Connecting
-        let started = transport.Connect()
-        state = transport.State
-        if !started {
-            if state == DiagnosticConnectionState.Connecting {
-                state = DiagnosticConnectionState.Faulted
-            }
-            AppendLog(DiagnosticWire.Clock(), "error", "transport", "Could not start the local diagnostics connection")
-        } else {
-            AppendLog(DiagnosticWire.Clock(), "info", "transport", "Connecting to " + transport.Endpoint.PipeName)
-        }
-        return started
+        State = DiagnosticConnectionState.Connecting
+        let ok = transport.Connect()
+        State = transport.State
+        if !ok && State == DiagnosticConnectionState.Connecting { State = DiagnosticConnectionState.Faulted }
+        LogNow(ok ? "info" : "error", "transport",
+            ok ? "Connecting to " + transport.Endpoint.PipeName : "Could not start the local diagnostics connection")
+        return ok
     }
 
     func Disconnect() {
         transport.Disconnect()
-        state = transport.State
-        inspecting = false
-        AppendLog(DiagnosticWire.Clock(), "info", "transport", "Detached from target")
+        State = transport.State
+        Inspecting = false
+        LogNow("info", "transport", "Detached from target")
     }
 
     func ToggleConnection() {
-        if state == DiagnosticConnectionState.Connected {
-            Disconnect()
-        } else {
-            Connect()
-        }
+        if State == DiagnosticConnectionState.Connected { Disconnect() } else { Connect() }
     }
 
     func ToggleInspect() {
-        inspecting = !inspecting
-        let command = if inspecting {
-            "inspect.enter"
-        } else {
-            "inspect.exit"
-        }
-        let sent = SendRequest(command, "{}")
-        let message = if inspecting {
-            "Inspect mode enabled"
-        } else {
-            "Inspect mode paused"
-        }
-        AppendLog(
-            DiagnosticWire.Clock(),
-            if sent {
-                "info"
-            } else {
-                "debug"
-            },
-            "inspector",
-            message
-        )
+        Inspecting = !Inspecting
+        let sent = SendRequest(Inspecting ? "inspect.enter" : "inspect.exit", "{}")
+        LogNow(sent ? "info" : "debug", "inspector", Inspecting ? "Inspect mode enabled" : "Inspect mode paused")
     }
 
-    func SetQuery(value string) {
-        query = if value == nil {
-            ""
-        } else {
-            value
-        }
+    func SetQuery(value string) { Query = value ?? "" }
+    func SetOverrideText(value string) { OverrideText = value ?? "" }
+    func SetSelectedOverrideProperty(value string) {
+        if value != nil && value != "" { SelectedOverrideProperty = value }
     }
+    func ClearLogs() { logs.Clear() }
+    func BindWake(callback Action?) { transport.SetWake(callback) }
+    internal func ClearProfiler() { if Profiler?.Active != true { Profiler = nil } }
 
     func SelectWindow(id string) {
-        for window in windows {
-            if window.Id == id {
-                selectedWindowId = id
-                selectedNodeId = window.Root.Id
-                if selectedNodeId != "" {
-                    SendRequest("select", "{\"nodeId\":\"" + DiagnosticWire.Escape(selectedNodeId) + "\"}")
-                }
-                AppendLog(DiagnosticWire.Clock(), "debug", "window", "Selected " + window.Title)
-                return
-            }
+        for w in windows {
+            if w.Id != id { continue }
+            SelectedWindowId = id
+            SelectedNodeId = w.Root.Id
+            if SelectedNodeId != "" { SendRequest("select", j1("nodeId", SelectedNodeId)) }
+            LogNow("debug", "window", "Selected " + w.Title)
+            return
         }
     }
 
     func SelectNode(id string) {
-        let node = FindNode(id)
-        if node == nil {
-            return
-        }
+        if FindNode(id) == nil { return }
         SetSelectedNode(id)
-        SendRequest(
-            "select",
-            "{\"nodeId\":\"" + DiagnosticWire.Escape(id)
-            + "\",\"windowId\":\"" + DiagnosticWire.Escape(selectedWindowId) + "\"}"
-        )
+        SendRequest("select", j2("nodeId", id, "windowId", SelectedWindowId))
     }
 
     private func SetSelectedNode(id string) {
-        if selectedNodeId != id {
-            selectedNodeId = id
-            SyncOverrideInputForSelection()
-        }
-    }
-
-    private func SyncOverrideInputForSelection() {
-        if selectedNodeId != "" && activeOverrides.TryGetValue(selectedNodeId, out var entries)
-        && entries.TryGetValue(selectedOverrideProperty, out var activeVal) {
-            overrideText = activeVal
-        } else {
-            overrideText = ""
-        }
+        if SelectedNodeId == id { return }
+        SelectedNodeId = id
+        OverrideText = SelectedNodeId != "" && activeOverrides.TryGetValue(SelectedNodeId, out var entries)
+            && entries.TryGetValue(SelectedOverrideProperty, out var v) ? v : ""
     }
 
     func ClearSelection() {
-        selectedNodeId = ""
-        hoveredNodeId = ""
+        SelectedNodeId = ""
+        HoveredNodeId = ""
         SendRequest("clear", "{}")
-        AppendLog(DiagnosticWire.Clock(), "debug", "inspector", "Cleared remote selection")
+        LogNow("debug", "inspector", "Cleared remote selection")
     }
 
-    func SetOverrideText(value string) {
-        overrideText = if value == nil {
-            ""
-        } else {
-            value
-        }
-    }
-
-    func SetSelectedOverrideProperty(value string) {
-        if value != nil && value != "" {
-            selectedOverrideProperty = value
-        }
-    }
-
-    func NodeOverrides(nodeId string) Dictionary[string, string]? {
-        if nodeId != "" && activeOverrides.TryGetValue(nodeId, out var entries) && entries.Count > 0 {
-            return entries
-        }
-        return nil
-    }
+    func NodeOverrides(nodeId string) Dictionary[string, string]? ->
+        nodeId != "" && activeOverrides.TryGetValue(nodeId, out var e) && e.Count > 0 ? e : nil
 
     func ApplyOverride() {
-        let raw = overrideText.Trim()
-        if raw.Length == 0 {
-            return
-        }
+        let raw = OverrideText.Trim()
+        if raw.Length == 0 { return }
         let eq = raw.IndexOf('=')
         if eq > 0 && eq < raw.Length - 1 {
-            let propName = raw.Substring(0, eq).Trim()
-            let propVal = raw.Substring(eq + 1).Trim()
-            ApplyPropertyOverride(propName, propVal)
-            return
+            ApplyPropertyOverride(raw.Substring(0, eq).Trim(), raw.Substring(eq + 1).Trim())
+        } else { ApplyPropertyOverride(SelectedOverrideProperty, raw) }
+    }
+
+    private func sendOverride(cmd string, payload string, action string) bool {
+        if State != DiagnosticConnectionState.Connected {
+            LogNow("error", "override", "Cannot $action an override while disconnected")
+            return false
         }
-        ApplyPropertyOverride(selectedOverrideProperty, raw)
+        if !transport.Capabilities.RuntimeOverrides {
+            LogNow("debug", "override", "Target does not advertise runtime overrides")
+            return false
+        }
+        if !SendRequest(cmd, payload) {
+            LogNow("error", "override", "${action == "apply" ? "Override" : "Reset"} request could not be sent")
+            return false
+        }
+        return true
     }
 
     func ApplyPropertyOverride(property string, value string) {
-        let propName = property.Trim()
-        let propVal = value.Trim()
-        if propName == "" || propVal == "" {
-            return
-        }
-        if state != DiagnosticConnectionState.Connected {
-            AppendLog(DiagnosticWire.Clock(), "error", "override", "Cannot apply an override while disconnected")
-            return
-        }
-        if state == DiagnosticConnectionState.Connected && !transport.Capabilities.RuntimeOverrides {
-            AppendLog(DiagnosticWire.Clock(), "debug", "override", "Target does not advertise runtime overrides")
-            return
-        }
+        let p = property.Trim()
+        let v = value.Trim()
+        if p == "" || v == "" { return }
         let node = SelectedNode()
-        let nodeId = node.Id
-        let payload = "{\"nodeId\":\"" + DiagnosticWire.Escape(nodeId)
-        + "\",\"property\":\"" + DiagnosticWire.Escape(propName)
-        + "\",\"value\":\"" + DiagnosticWire.Escape(propVal) + "\"}"
-        let sent = SendRequest("override", payload)
-        if !sent {
-            AppendLog(DiagnosticWire.Clock(), "error", "override", "Override request could not be sent")
-            return
-        }
-        selectedOverrideProperty = propName
+        let payload = "{\"nodeId\":\"${DiagnosticWire.Escape(node.Id)}\","
+            + "\"property\":\"${DiagnosticWire.Escape(p)}\",\"value\":\"${DiagnosticWire.Escape(v)}\"}"
+        if !sendOverride("override", payload, "apply") { return }
+        SelectedOverrideProperty = p
         if transport.IsSample {
-            RecordOverride(nodeId, propName, propVal)
-            AppendLog(DiagnosticWire.Clock(), "info", "override", NodeLabel(node) + ": " + propName + " = " + propVal)
-        } else {
-            pendingOverrideAction = "override"
-            pendingOverrideNodeId = nodeId
-            pendingOverrideProperty = propName
-            pendingOverrideValue = propVal
-        }
+            RecordOverride(node.Id, p, v)
+            LogNow("info", "override", "${nodeLabel(node)}: $p = $v")
+        } else { setPendingOv(node.Id, p, v) }
     }
 
     func ResetOverride() {
-        if state != DiagnosticConnectionState.Connected {
-            AppendLog(DiagnosticWire.Clock(), "error", "override", "Cannot reset an override while disconnected")
-            return
-        }
-        if state == DiagnosticConnectionState.Connected && !transport.Capabilities.RuntimeOverrides {
-            AppendLog(DiagnosticWire.Clock(), "debug", "override", "Target does not advertise runtime overrides")
-            return
-        }
         let node = SelectedNode()
-        let nodeId = node.Id
-        let sent = SendRequest("reset", "{\"nodeId\":\"" + DiagnosticWire.Escape(nodeId) + "\"}")
-        if !sent {
-            AppendLog(DiagnosticWire.Clock(), "error", "override", "Reset request could not be sent")
-            return
-        }
+        if !sendOverride("reset", j1("nodeId", node.Id), "reset") { return }
         if transport.IsSample {
-            activeOverrides.Remove(nodeId)
-            overrideText = ""
-            AppendLog(DiagnosticWire.Clock(), "info", "override", "Reset overrides on " + NodeLabel(node))
-        } else {
-            pendingOverrideAction = "reset"
-            pendingOverrideNodeId = nodeId
-            pendingOverrideProperty = ""
-            pendingOverrideValue = ""
-        }
+            activeOverrides.Remove(node.Id)
+            OverrideText = ""
+            LogNow("info", "override", "Reset overrides on " + nodeLabel(node))
+        } else { setPendingOv(node.Id, "", "") }
+    }
+
+    private func setPendingOv(nodeId string, propName string, propVal string) {
+        pendingOvNode = nodeId
+        pendingOvProp = propName
+        pendingOvVal = propVal
     }
 
     private func RecordOverride(nodeId string, property string, value string) {
-        if nodeId == "" || property == "" {
-            return
+        if nodeId == "" || property == "" { return }
+        if !activeOverrides.TryGetValue(nodeId, out var e) {
+            e = Dictionary[string, string](StringComparer.OrdinalIgnoreCase)
+            activeOverrides[nodeId] = e
         }
-        if !activeOverrides.TryGetValue(nodeId, out var entries) {
-            entries = Dictionary[string, string](StringComparer.OrdinalIgnoreCase)
-            activeOverrides[nodeId] = entries
-        }
-        entries[property] = value
+        e[property] = value
     }
 
-    private func NodeLabel(node DiagnosticTreeNode) string -> if node.Key != "" {
-        "#" + node.Key
-    } else if node.CellName != "" {
-        node.CellName
-    } else {
-        node.DisplayName
-    }
+    private func nodeLabel(n DiagnosticTreeNode) string ->
+        n.Key != "" ? "#" + n.Key : (n.CellName != "" ? n.CellName : n.DisplayName)
 
     func CaptureScreenshot() {
-        if state == DiagnosticConnectionState.Connected && !transport.Capabilities.Screenshots {
-            AppendLog(DiagnosticWire.Clock(), "debug", "capture", "Capture is not advertised by the target")
+        let conn = State == DiagnosticConnectionState.Connected
+        if conn && !transport.Capabilities.Screenshots {
+            LogNow("debug", "capture", "Capture is not advertised by the target")
             return
         }
-        if state == DiagnosticConnectionState.Connected && !transport.IsSample {
-            captureRequestInFlight = true
-            SendRequest(
-                "capture",
-                "{\"windowId\":\"" + DiagnosticWire.Escape(selectedWindowId) + "\",\"format\":\"png\"}"
-            )
-            AppendLog(DiagnosticWire.Clock(), "info", "capture", "Capture requested from " + SelectedWindow().Title)
+        let win = SelectedWindow()
+        if conn && !transport.IsSample {
+            SendRequest("capture", j2("windowId", SelectedWindowId, "format", "png"))
+            LogNow("info", "capture", "Capture requested from " + win.Title)
             return
         }
-        screenshotSequence = screenshotSequence + 1
-        let id = "capture-" + screenshotSequence.ToString()
-        screenshots.Add(
-            DiagnosticScreenshot(
-                id,
-                SelectedWindow().Title,
-                DiagnosticWire.Clock(),
-                SelectedWindow().Dimensions,
-                if state == DiagnosticConnectionState.Connected {
-                    "2.8 MB"
-                } else {
-                    "preview"
-                }
-            )
-        )
-        AppendLog(DiagnosticWire.Clock(), "info", "capture", "Captured " + SelectedWindow().Title)
-    }
-
-    func ClearLogs() {
-        logs.Clear()
+        screenshotSequence++
+        screenshots.Add(DiagnosticScreenshot("capture-$screenshotSequence", win.Title,
+            DiagnosticWire.Clock(), win.Dimensions, conn ? "2.8 MB" : "preview"))
+        LogNow("info", "capture", "Captured " + win.Title)
     }
 
     internal func Pump() bool {
-        var changed = false
-        let currentState = transport.State
-        if state != currentState {
-            state = currentState
-            changed = true
-        }
-        if state != DiagnosticConnectionState.Connected && Profiler?.Active == true {
+        var changed = State != transport.State
+        State = transport.State
+        if State != DiagnosticConnectionState.Connected && Profiler?.Active == true {
             FailProfiler("Target disconnected. The trace is partial.")
         }
-        let messages = transport.Poll()
-        for message in messages {
-            Apply(message)
+        for msg in transport.Poll() {
+            Apply(msg)
             changed = true
         }
         return changed
     }
 
-    func BindWake(callback Action?) {
-        transport.SetWake(callback)
-    }
-
-    prop IsSample bool {
-        get -> transport.IsSample
-    }
-
     private func SendRequest(command string, payload string, delayMs int32 = 0) bool {
-        let message = DiagnosticMessage(
-            transport.Endpoint.Protocol,
-            DiagnosticMessageKind.Unknown,
-            0,
-            "",
-            selectedWindowId,
-            payload
+        let msg = DiagnosticMessage(
+            transport.Endpoint.Protocol, DiagnosticMessageKind.Unknown, 0, "", SelectedWindowId, payload
         )
-        message.Command = command
-        message.Raw = DiagnosticWire.Request(command, payload, out var requestId)
-        message.DelayMs = delayMs
-        let sent = transport.Send(message)
-        if sent {
-            if let commands = profilerCommands {
-                if command.StartsWith("profiler.", StringComparison.Ordinal) {
-                    commands[requestId] = command
-                }
-            }
+        msg.Command = command
+        msg.Raw = DiagnosticWire.Request(command, payload, out var reqId)
+        msg.DelayMs = delayMs
+        let sent = transport.Send(msg)
+        if sent && command.StartsWith("profiler.", DevToolsTheme.Ord) {
+            if let cmds = profilerCommands { cmds[reqId] = command }
         }
         return sent
     }
 
     internal func StartProfiler(allocationSamples bool = false) {
-        if !Capabilities.ProfilerTrace || State != DiagnosticConnectionState.Connected || Profiler?.Active == true {
-            return
-        }
+        if !Capabilities.ProfilerTrace || State != DiagnosticConnectionState.Connected
+            || Profiler?.Active == true { return }
         let trace = ProfilerTrace()
-        for window in windows {
-            trace.WindowNames[window.Id] = window.Title
-        }
+        for w in windows { trace.WindowNames[w.Id] = w.Title }
         Profiler = trace
         profilerReadPending = false
         profilerStopSent = false
         profilerCommands = Dictionary[string, string]()
-        if !SendRequest(
-            "profiler.start",
-            if allocationSamples {
-                "{\"bufferBytes\":16777216,\"allocationSeconds\":10}"
-            } else {
-                "{\"bufferBytes\":16777216}"
-            }
-        ) {
-            FailProfiler("Could not queue profiler.start")
-        }
+        let payload = allocationSamples
+            ? "{\"bufferBytes\":16777216,\"allocationSeconds\":10}" : "{\"bufferBytes\":16777216}"
+        if !SendRequest("profiler.start", payload) { FailProfiler("Could not queue profiler.start") }
     }
 
     internal func StopProfiler() {
-        guard let trace = Profiler else {
-            return
-        }
-        if !trace.Active || trace.Id == "" || profilerStopSent {
-            return
-        }
+        guard let trace = Profiler else { return }
+        if !trace.Active || trace.Id == "" || profilerStopSent { return }
         profilerStopSent = true
         trace.State = "Stopping"
-        if !SendRequest("profiler.stop", "{\"traceId\":\"" + DiagnosticWire.Escape(trace.Id) + "\"}") {
-            FailProfiler("Could not queue profiler.stop")
-            transport.Disconnect()
-        }
-    }
-
-    internal func ClearProfiler() {
-        if Profiler?.Active != true {
-            Profiler = nil
+        if !SendRequest("profiler.stop", j1("traceId", trace.Id)) {
+            FailProfiler("Could not queue profiler.stop", true)
         }
     }
 
     private func ReadProfiler(delayMs int32) {
-        guard let trace = Profiler else {
-            return
-        }
-        if profilerReadPending {
-            return
-        }
-        profilerReadPending = SendRequest(
-            "profiler.read",
-            "{\"traceId\":\"" + DiagnosticWire.Escape(trace.Id) + "\",\"afterSeq\":\""
-            + trace.Next.ToString() + "\",\"maxBytes\":262144}",
-            delayMs
-        )
-        if !profilerReadPending {
-            FailProfiler("Could not queue profiler.read")
-            transport.Disconnect()
-        }
+        guard let trace = Profiler else { return }
+        if profilerReadPending { return }
+        let payload = "{\"traceId\":\"${DiagnosticWire.Escape(trace.Id)}\","
+            + "\"afterSeq\":\"${trace.Next}\",\"maxBytes\":262144}"
+        profilerReadPending = SendRequest("profiler.read", payload, delayMs)
+        if !profilerReadPending { FailProfiler("Could not queue profiler.read", true) }
     }
 
-    private func FailProfiler(reason string) {
+    private func FailProfiler(reason string, disconnect bool = false) {
         if let trace = Profiler {
             trace.State = "Complete"
             trace.Partial = true
@@ -899,718 +538,320 @@ class DiagnosticSession {
         }
         profilerReadPending = false
         profilerCommands = nil
+        if disconnect { transport.Disconnect() }
     }
 
-    private func ApplyProfiler(message DiagnosticMessage) {
-        guard let trace = Profiler else {
-            return
-        }
-        if !message.Succeeded {
-            FailProfiler(message.ErrorText)
-            transport.Disconnect()
+    private func ApplyProfiler(msg DiagnosticMessage) {
+        guard let trace = Profiler else { return }
+        if !msg.Succeeded {
+            FailProfiler(msg.ErrorText, true)
             return
         }
         try {
-            using let document = JsonDocument.Parse(message.Payload)
-            let root = document.RootElement
-            if message.Command == "profiler.start" {
+            using let doc = JsonDocument.Parse(msg.Payload)
+            let root = doc.RootElement
+            if msg.Command == "profiler.start" {
                 trace.Start(root)
                 ReadProfiler(0)
-            } else if message.Command == "profiler.read" {
+            } else if msg.Command == "profiler.read" {
                 profilerReadPending = false
                 trace.Append(root)
-                if trace.BudgetFull {
-                    StopProfiler()
+                if trace.BudgetFull { StopProfiler() }
+                if trace.Active || msg.More {
+                    ReadProfiler(msg.More ? 0 : int32(ProfilerTrace.Number(root, "pollDelayMs") ?? 100uL))
                 }
-                if trace.Active || message.More {
-                    ReadProfiler(message.More ? 0 : int32(ProfilerTrace.Number(root, "pollDelayMs") ?? 100uL))
-                }
-            } else if message.Command == "profiler.stop" {
-                trace.State = "Stopping"
-            }
-        } catch (error Exception) {
-            FailProfiler(error.Message)
-            if message.Command != "profiler.start" {
-                transport.Disconnect()
-            }
+            } else if msg.Command == "profiler.stop" { trace.State = "Stopping" }
+        } catch (err Exception) { FailProfiler(err.Message, msg.Command != "profiler.start") }
+    }
+
+    private func applyTree(msg DiagnosticMessage, allowFull bool) {
+        if let v = DiagnosticWire.ParseSnapshot(msg.Payload, msg.WindowId, false) {
+            if v.Sequence > 0 { Sequence = v.Sequence }
+            if allowFull && v.Full { ApplySnapshot(v) } else { ApplyDelta(v) }
         }
     }
 
-    private func Apply(message DiagnosticMessage) {
-        if message.IsResponse {
-            ApplyResponse(message)
+    private func applySel(payload string, includeSelected bool) {
+        let sel = DiagnosticWire.ParseSelection(payload)
+        if includeSelected && sel.HasSelectedId { SelectedNodeId = sel.SelectedId }
+        if sel.HasHoveredId { HoveredNodeId = sel.HoveredId }
+    }
+
+    private func Apply(msg DiagnosticMessage) {
+        if msg.IsResponse {
+            ApplyResponse(msg)
             return
         }
-        if message.Kind == DiagnosticMessageKind.Hello {
-            state = DiagnosticConnectionState.Connected
-            if message.OverridePropertiesText != "" {
-                let parsed = message.OverridePropertiesText.Split(",", StringSplitOptions.RemoveEmptyEntries)
-                if parsed.Length > 0 {
-                    overrideProperties = parsed
-                }
+        switch msg.Kind {
+            case DiagnosticMessageKind.Hello: {
+                State = DiagnosticConnectionState.Connected
+                let parsed = msg.OverridePropertiesText.Split(",", StringSplitOptions.RemoveEmptyEntries)
+                if parsed.Length > 0 { OverrideProperties = parsed }
+                let ep = transport.Endpoint
+                let name = ep.ApplicationName != "" ? ep.ApplicationName
+                    : (ep.ProcessName != "" ? ep.ProcessName : "target")
+                LogNow("info", "session", "Connected to $name" + (ep.ProcessId > 0 ? " (PID ${ep.ProcessId})" : ""))
             }
-            let targetName = if transport.Endpoint.ApplicationName != "" {
-                transport.Endpoint.ApplicationName
-            } else if transport.Endpoint.ProcessName != "" {
-                transport.Endpoint.ProcessName
-            } else {
-                "target"
+            case DiagnosticMessageKind.Snapshot: applyTree(msg, true)
+            case DiagnosticMessageKind.TreeDelta: applyTree(msg, false)
+            case DiagnosticMessageKind.Selection: applySel(msg.Payload, true)
+            case DiagnosticMessageKind.Hover: applySel(msg.Payload, false)
+            case DiagnosticMessageKind.Log, DiagnosticMessageKind.InputTrace: {
+                let e = DiagnosticWire.ParseLog(msg.Payload, msg.Kind)
+                AppendLog(e.Timestamp, e.Level, e.Source, e.Message)
             }
-            let pidSuffix = transport.Endpoint.ProcessId > 0 ? " (PID " +
-                transport.Endpoint.ProcessId.ToString() +
-                ")" : ""
-            AppendLog(DiagnosticWire.Clock(), "info", "session", "Connected to " + targetName + pidSuffix)
-            return
-        }
-        if message.Kind == DiagnosticMessageKind.Snapshot {
-            let snapshot = DiagnosticWire.ParseSnapshot(message.Payload, message.WindowId, false)
-            if let value = snapshot {
-                if value.Full {
-                    ApplySnapshot(value)
-                } else {
-                    ApplyDelta(value)
-                }
-            }
-            return
-        }
-        if message.Kind == DiagnosticMessageKind.TreeDelta {
-            let snapshot = DiagnosticWire.ParseSnapshot(message.Payload, message.WindowId, false)
-            if let value = snapshot {
-                ApplyDelta(value)
-            }
-            return
-        }
-        if message.Kind == DiagnosticMessageKind.Selection {
-            let selection = DiagnosticWire.ParseSelection(message.Payload)
-            if selection.HasSelectedId {
-                selectedNodeId = selection.SelectedId
-            }
-            if selection.HasHoveredId {
-                hoveredNodeId = selection.HoveredId
-            }
-            return
-        }
-        if message.Kind == DiagnosticMessageKind.Hover {
-            let selection = DiagnosticWire.ParseSelection(message.Payload)
-            if selection.HasHoveredId {
-                hoveredNodeId = selection.HoveredId
-            }
-            return
-        }
-        if message.Kind == DiagnosticMessageKind.Log || message.Kind == DiagnosticMessageKind.InputTrace {
-            let entry = DiagnosticWire.ParseLog(message.Payload, message.Kind)
-            AppendLog(entry.Timestamp, entry.Level, entry.Source, entry.Message)
-            return
-        }
-        if message.Kind == DiagnosticMessageKind.Screenshot {
-            AddScreenshot(message.Payload)
-            return
-        }
-        if message.Kind == DiagnosticMessageKind.Error {
-            AppendLog(DiagnosticWire.Clock(), "error", "protocol", message.ErrorText)
-            return
-        }
-        if message.Kind == DiagnosticMessageKind.HotReload {
-            AppendLog(DiagnosticWire.Clock(), "info", "hot-reload", "Target reported a UI reload")
+            case DiagnosticMessageKind.Screenshot: AddScreenshot(msg.Payload)
+            case DiagnosticMessageKind.Error: LogNow("error", "protocol", msg.ErrorText)
+            case DiagnosticMessageKind.HotReload: LogNow("info", "hot-reload", "Target reported a UI reload")
+            default: { }
         }
     }
 
-    private func ApplyResponse(message DiagnosticMessage) {
-        if let commands = profilerCommands {
-            if commands.Remove(message.RequestId, out var command) {
-                message.Command = command
-            }
+    private func ApplyResponse(msg DiagnosticMessage) {
+        if let cmds = profilerCommands {
+            if cmds.Remove(msg.RequestId, out var c) { msg.Command = c }
         }
-        if message.Command.StartsWith("profiler.", StringComparison.Ordinal) {
-            ApplyProfiler(message)
+        if msg.Command.StartsWith("profiler.", DevToolsTheme.Ord) {
+            ApplyProfiler(msg)
             return
         }
-        if !message.Succeeded {
-            if message.Command == "override" || message.Command == "property.override"
-            || message.Command == "reset" || message.Command == "property.reset" {
-                pendingOverrideAction = ""
-            }
-            AppendLog(DiagnosticWire.Clock(), "error", "protocol", message.ErrorText)
+        if !msg.Succeeded {
+            LogNow("error", "protocol", msg.ErrorText)
             return
         }
-        if message.Command == "snapshot" || message.Command == "tree.snapshot" {
-            if message.Sequence > 0 {
-                snapshotSequence = message.Sequence
+        let lbl = (id string) -> {
+            if let n = FindNode(id) { return nodeLabel(n) }
+            return "#" + id
+        }
+        switch msg.Command {
+            case "snapshot", "tree.snapshot": {
+                if msg.Sequence > 0 { Sequence = msg.Sequence }
+                applyTree(msg, true)
             }
-            let snapshot = DiagnosticWire.ParseSnapshot(message.Payload, message.WindowId, false)
-            if let value = snapshot {
-                if value.Sequence > 0 {
-                    snapshotSequence = value.Sequence
+            case "capture": {
+                if DiagnosticWire.ParseCapture(msg.Payload).Pending {
+                    SendRequest("capture", j2("windowId", SelectedWindowId, "format", "png"))
+                } else { AddScreenshot(msg.Payload) }
+            }
+            case "logs", "events": {
+                let k = msg.Command == "events" ? DiagnosticMessageKind.InputTrace : DiagnosticMessageKind.Log
+                for e in DiagnosticWire.ParseLogs(msg.Payload, k) {
+                    AppendLog(e.Timestamp == "" ? DiagnosticWire.Clock() : e.Timestamp, e.Level, e.Source, e.Message)
                 }
-                if value.Full {
-                    ApplySnapshot(value)
-                } else {
-                    ApplyDelta(value)
+            }
+            case "select", "inspect.select": applySel(msg.Payload, true)
+            case "clear", "inspect.clear": {
+                SelectedNodeId = ""
+                HoveredNodeId = ""
+            }
+            case "override", "property.override": {
+                if pendingOvNode != "" && pendingOvProp != "" {
+                    RecordOverride(pendingOvNode, pendingOvProp, pendingOvVal)
+                    LogNow("info", "override", "${lbl(pendingOvNode)}: $pendingOvProp = $pendingOvVal")
                 }
+                setPendingOv("", "", "")
             }
-            return
-        }
-        if message.Command == "capture" {
-            captureRequestInFlight = false
-            let capture = DiagnosticWire.ParseCapture(message.Payload)
-            if capture.Pending {
-                captureRequestInFlight = true
-                SendRequest(
-                    "capture",
-                    "{\"windowId\":\"" + DiagnosticWire.Escape(selectedWindowId) + "\",\"format\":\"png\"}"
-                )
-            } else {
-                AddScreenshot(message.Payload)
-            }
-            return
-        }
-        if message.Command == "logs" || message.Command == "events" {
-            let kind = if message.Command == "events" {
-                DiagnosticMessageKind.InputTrace
-            } else {
-                DiagnosticMessageKind.Log
-            }
-            for entry in DiagnosticWire.ParseLogs(message.Payload, kind) {
-                AppendLog(
-                    if entry.Timestamp == "" {
-                        DiagnosticWire.Clock()
-                    } else {
-                        entry.Timestamp
-                    },
-                    entry.Level,
-                    entry.Source,
-                    entry.Message
-                )
-            }
-            return
-        }
-        if message.Command == "select" || message.Command == "inspect.select" {
-            let selection = DiagnosticWire.ParseSelection(message.Payload)
-            if selection.HasSelectedId {
-                selectedNodeId = selection.SelectedId
-            }
-            if selection.HasHoveredId {
-                hoveredNodeId = selection.HoveredId
-            }
-            return
-        }
-        if message.Command == "clear" || message.Command == "inspect.clear" {
-            selectedNodeId = ""
-            hoveredNodeId = ""
-            return
-        }
-        if message.Command == "override" || message.Command == "property.override" {
-            pendingOverrideAction = ""
-            if pendingOverrideNodeId != "" && pendingOverrideProperty != "" {
-                RecordOverride(pendingOverrideNodeId, pendingOverrideProperty, pendingOverrideValue)
-                let label = if let target = FindNode(pendingOverrideNodeId) {
-                    NodeLabel(target)
-                } else {
-                    "#" + pendingOverrideNodeId
+            case "reset", "property.reset": {
+                if pendingOvNode != "" {
+                    activeOverrides.Remove(pendingOvNode)
+                    LogNow("info", "override", "Reset overrides on " + lbl(pendingOvNode))
                 }
-                AppendLog(
-                    DiagnosticWire.Clock(),
-                    "info",
-                    "override",
-                    label + ": " + pendingOverrideProperty + " = " + pendingOverrideValue
-                )
+                setPendingOv("", "", "")
+                OverrideText = ""
             }
-            pendingOverrideNodeId = ""
-            pendingOverrideProperty = ""
-            pendingOverrideValue = ""
-            return
-        }
-        if message.Command == "reset" || message.Command == "property.reset" {
-            pendingOverrideAction = ""
-            if pendingOverrideNodeId != "" {
-                activeOverrides.Remove(pendingOverrideNodeId)
-                let label = if let target = FindNode(pendingOverrideNodeId) {
-                    NodeLabel(target)
-                } else {
-                    "#" + pendingOverrideNodeId
-                }
-                AppendLog(DiagnosticWire.Clock(), "info", "override", "Reset overrides on " + label)
-            }
-            pendingOverrideNodeId = ""
-            pendingOverrideProperty = ""
-            pendingOverrideValue = ""
-            overrideText = ""
-            return
-        }
-        if message.Command == "inspect.enter" {
-            inspecting = true
-        } else if message.Command == "inspect.exit" {
-            inspecting = false
+            case "inspect.enter": Inspecting = true
+            case "inspect.exit": Inspecting = false
+            default: { }
         }
     }
 
-    private func ApplySnapshot(snapshot DiagnosticWireSnapshot) {
-        let fallbackTitle = if transport.Endpoint.WindowTitle != "" {
-            transport.Endpoint.WindowTitle
-        } else if transport.Endpoint.ProcessName != "" {
-            transport.Endpoint.ProcessName
-        } else {
-            "Remote target"
-        }
+    private func ApplySnapshot(snap DiagnosticWireSnapshot) {
+        let ep = transport.Endpoint
+        let fb = ep.WindowTitle != "" ? ep.WindowTitle : (ep.ProcessName != "" ? ep.ProcessName : "Remote target")
         windows.Clear()
-        if snapshot.Windows.Count != 0 {
-            for wireWindow in snapshot.Windows {
-                if let root = wireWindow.Root {
-                    windows.Add(
-                        DiagnosticWindow(
-                            wireWindow.Id,
-                            if wireWindow.Title == "" {
-                                fallbackTitle
-                            } else {
-                                wireWindow.Title
-                            },
-                            wireWindow.Dimensions,
-                            wireWindow.Scale,
-                            ToNode(root)
-                        )
-                    )
-                }
+        for w in snap.Windows {
+            if let r = w.Root {
+                windows.Add(DiagnosticWindow(w.Id, w.Title == "" ? fb : w.Title, w.Dimensions, w.Scale, ToNode(r)))
             }
         }
-        if windows.Count == 0 {
-            windows.Add(BuildWindow(snapshot, fallbackTitle))
-        }
-        if snapshot.WindowId != "" {
-            selectedWindowId = snapshot.WindowId
-        }
-        if snapshot.Full || snapshot.HasSelectedId {
-            SetSelectedNode(snapshot.SelectedId)
-        }
-        if snapshot.Full || snapshot.HasHoveredId {
-            hoveredNodeId = snapshot.HoveredId
-        }
+        if windows.Count == 0 { windows.Add(BuildWindow(snap, fb)) }
+        if snap.WindowId != "" { SelectedWindowId = snap.WindowId }
+        if snap.Full || snap.HasSelectedId { SetSelectedNode(snap.SelectedId) }
+        if snap.Full || snap.HasHoveredId { HoveredNodeId = snap.HoveredId }
         EnsureSelection()
     }
 
-    private func ApplyDelta(snapshot DiagnosticWireSnapshot) {
-        if windows.Count == 0 || IsPlaceholderWindow(SelectedWindow()) {
-            if snapshot.Nodes.Count == 0 {
-                snapshot.Nodes.AddRange(snapshot.Added)
-                snapshot.Nodes.AddRange(snapshot.Updated)
+    private func ApplyDelta(snap DiagnosticWireSnapshot) {
+        let curWin = windows.Count > 0 ? SelectedWindow() : nil
+        if curWin == nil || curWin.Id == "disconnected" || curWin.Root.Id == "disconnected-root"
+            || curWin.Root.Id == "" {
+            if snap.Nodes.Count == 0 {
+                snap.Nodes.AddRange(snap.Added)
+                snap.Nodes.AddRange(snap.Updated)
             }
-            if snapshot.Nodes.Count != 0 {
-                ApplySnapshot(snapshot)
-            }
+            if snap.Nodes.Count != 0 { ApplySnapshot(snap) }
             return
         }
-
-        let window = SelectedWindow()
-        var rootRemoved = false
-        for id in snapshot.Removed {
-            if id == window.Root.Id {
-                rootRemoved = true
-                break
-            }
-        }
+        let win = curWin
+        let rootRemoved = snap.Removed.Contains(win.Root.Id)
         let detached = Dictionary[string, DiagnosticTreeNode]()
         if rootRemoved {
-            var replacement DiagnosticWireNode?
-            for wireNode in snapshot.Added {
-                if wireNode.ParentId == "" {
-                    replacement = wireNode
+            var rep DiagnosticWireNode?
+            for w in snap.Added {
+                if w.ParentId == "" {
+                    rep = w
                     break
                 }
             }
-            if let next = replacement {
-                let root = ToNode(next)
-                window.Root = root
-                CollectDetached(root, detached)
+            if let next = rep {
+                win.Root = ToNode(next)
+                CollectDetached(win.Root, detached)
             } else {
-                window.Root = DiagnosticTreeNode(
-                    "remote-root",
-                    "Target",
-                    "No live root reported",
-                    "",
-                    "",
-                    "",
-                    "",
-                    "",
-                    "",
-                    "",
-                    "",
-                    "",
-                    ""
+                win.Root = DiagnosticTreeNode(
+                    "remote-root", "Target", "No live root reported", "", "", "", "", "", "", "", "", "", ""
                 )
             }
         }
-        for id in snapshot.Removed {
-            if !rootRemoved || id != window.Root.Id {
-                RemoveNode(id)
+        for id in snap.Removed {
+            if !rootRemoved || id != win.Root.Id {
+                for w in windows { if DetachNode(w.Root, id) != nil || w.Root.Id == id { break } }
             }
         }
         let pending = List[DiagnosticWireNode]()
-        for wireNode in snapshot.Updated {
-            var current DiagnosticTreeNode?
-            if detached.TryGetValue(wireNode.Id, out var detachedNode) {
-                current = detachedNode
-            } else {
-                current = FindNode(wireNode.Id)
-            }
-            if let target = current {
-                CollectDetached(target, detached)
-                if target.Id != window.Root.Id {
-                    DetachNode(window.Root, target.Id)
+        let stage = (list List[DiagnosticWireNode], skipDet bool) -> {
+            for w in list {
+                let id = w.Node.Id
+                if !skipDet || !detached.ContainsKey(id) {
+                    if let target = detached.TryGetValue(id, out var d) ? d : FindNode(id) {
+                        CollectDetached(target, detached)
+                        if target.Id != win.Root.Id { DetachNode(win.Root, target.Id) }
+                        w.Node.Children.Clear()
+                        w.Node.Children.AddRange(target.Children)
+                        detached[id] = w.Node
+                        if target.Id == win.Root.Id { win.Root = w.Node }
+                    } else { CollectDetached(ToNode(w), detached) }
                 }
-                CopyNode(target, wireNode)
-            } else {
-                let node = ToNode(wireNode)
+                pending.Add(w)
+            }
+        }
+        stage(snap.Updated, false)
+        stage(snap.Added, true)
+        var i int32
+        while i < pending.Count {
+            let w = pending[i]
+            if !detached.TryGetValue(w.Node.Id, out var node) {
+                node = ToNode(w)
                 CollectDetached(node, detached)
             }
-            pending.Add(wireNode)
+            let par = w.ParentId == "" ? win.Root
+                : (detached.TryGetValue(w.ParentId, out var dp) ? dp : FindNode(w.ParentId))
+            if let p = par {
+                if p.Id != node.Id { InsertChild(p, node, w.ChildIndex) }
+                pending.RemoveAt(i)
+            } else { i++ }
         }
-        for wireNode in snapshot.Added {
-            if !detached.ContainsKey(wireNode.Id) {
-                let current = FindNode(wireNode.Id)
-                if let existing = current {
-                    CollectDetached(existing, detached)
-                    if existing.Id != window.Root.Id {
-                        DetachNode(window.Root, existing.Id)
-                    }
-                    CopyNode(existing, wireNode)
-                } else {
-                    let node = ToNode(wireNode)
-                    CollectDetached(node, detached)
-                }
-            }
-            pending.Add(wireNode)
-        }
-        var index int32
-        while index < pending.Count {
-            let wireNode = pending[index]
-            let node = EnsureDetachedNode(wireNode, detached)
-            var parent DiagnosticTreeNode?
-            if wireNode.ParentId == "" {
-                parent = window.Root
-            } else if detached.TryGetValue(wireNode.ParentId, out var detachedParent) {
-                parent = detachedParent
-            } else {
-                parent = FindNode(wireNode.ParentId)
-            }
-            if let actualParent = parent {
-                if actualParent.Id != node.Id {
-                    InsertChild(actualParent, node, wireNode.ChildIndex)
-                }
-                pending.RemoveAt(index)
-            } else {
-                index = index + 1
+        for w in pending {
+            if detached.TryGetValue(w.Node.Id, out var n) && n.Id != win.Root.Id {
+                InsertChild(win.Root, n, w.ChildIndex)
             }
         }
-        if index == pending.Count {
-            for wireNode in pending {
-                if detached.TryGetValue(wireNode.Id, out var node) {
-                    if node.Id != window.Root.Id {
-                        InsertChild(window.Root, node, wireNode.ChildIndex)
-                    }
-                }
-            }
-        }
-        if snapshot.HasSelectedId {
-            SetSelectedNode(snapshot.SelectedId)
-        }
-        if snapshot.HasHoveredId {
-            hoveredNodeId = snapshot.HoveredId
-        }
+        if snap.HasSelectedId { SetSelectedNode(snap.SelectedId) }
+        if snap.HasHoveredId { HoveredNodeId = snap.HoveredId }
         EnsureSelection()
-        if snapshot.Added.Count > 0 || snapshot.Removed.Count > 0 {
-            AppendLog(
-                DiagnosticWire.Clock(),
-                "info",
-                "reconcile",
-                "Tree updated (+" +
-                    snapshot.Added.Count.ToString() +
-                    " / -" +
-                    snapshot.Removed.Count.ToString() +
-                    " nodes)"
-            )
+        if snap.Added.Count > 0 || snap.Removed.Count > 0 {
+            LogNow("info", "reconcile", "Tree updated (+${snap.Added.Count} / -${snap.Removed.Count} nodes)")
         }
     }
 
-    private func IsPlaceholderWindow(window DiagnosticWindow) bool -> window.Id == "disconnected"
-    || window.Root.Id == "disconnected-root" || window.Root.Id == ""
-
-    private func EnsureDetachedNode(
-        wireNode DiagnosticWireNode,
-        detached Dictionary[string, DiagnosticTreeNode]
-    ) DiagnosticTreeNode {
-        if detached.TryGetValue(wireNode.Id, out var node) {
-            return node
-        }
-        let created = ToNode(wireNode)
-        CollectDetached(created, detached)
-        return created
-    }
-
-    private func BuildWindow(snapshot DiagnosticWireSnapshot, fallbackTitle string) DiagnosticWindow {
+    private func BuildWindow(snap DiagnosticWireSnapshot, fb string) DiagnosticWindow {
         let nodes = Dictionary[string, DiagnosticTreeNode]()
-        for wireNode in snapshot.Nodes {
-            if wireNode.Id != "" {
-                nodes[wireNode.Id] = ToNode(wireNode)
+        for w in snap.Nodes { if w.Node.Id != "" { nodes[w.Node.Id] = ToNode(w) } }
+        for w in snap.Nodes {
+            if !nodes.TryGetValue(w.Node.Id, out var cur) { continue }
+            for cid in w.ChildIds {
+                if nodes.TryGetValue(cid, out var c) && !cur.Children.Contains(c) { cur.Children.Add(c) }
             }
-        }
-        for wireNode in snapshot.Nodes {
-            if !nodes.ContainsKey(wireNode.Id) {
-                continue
-            }
-            let current = nodes[wireNode.Id]
-            for childId in wireNode.ChildIds {
-                if nodes.ContainsKey(childId) && !current.Children.Contains(nodes[childId]) {
-                    current.Children.Add(nodes[childId])
-                }
-            }
-            if wireNode.ParentId != "" && nodes.ContainsKey(wireNode.ParentId) {
-                let parent = nodes[wireNode.ParentId]
-                if !parent.Children.Contains(current) {
-                    parent.Children.Add(current)
-                }
+            if w.ParentId != "" && nodes.TryGetValue(w.ParentId, out var p) && !p.Children.Contains(cur) {
+                p.Children.Add(cur)
             }
         }
         var root DiagnosticTreeNode?
-        if snapshot.RootId != "" && nodes.ContainsKey(snapshot.RootId) {
-            root = nodes[snapshot.RootId]
-        }
+        if snap.RootId != "" && nodes.TryGetValue(snap.RootId, out var byId) { root = byId }
         if root == nil {
-            for wireNode in snapshot.Nodes {
-                if wireNode.ParentId == "" && nodes.ContainsKey(wireNode.Id) {
-                    root = nodes[wireNode.Id]
+            for w in snap.Nodes {
+                if w.ParentId == "" && nodes.TryGetValue(w.Node.Id, out var f) {
+                    root = f
                     break
                 }
             }
         }
-        if root == nil && snapshot.Nodes.Count != 0 {
-            root = nodes[snapshot.Nodes[0].Id]
-        }
-        let actualRoot = root ?? DiagnosticTreeNode("", "", "No root", "", "", "", "", "", "", "", "", "", "")
+        if root == nil && snap.Nodes.Count != 0 { root = nodes[snap.Nodes[0].Node.Id] }
         return DiagnosticWindow(
-            if snapshot.WindowId == "" {
-                "remote-window"
-            } else {
-                snapshot.WindowId
-            },
-            if snapshot.Title == "" {
-                fallbackTitle
-            } else {
-                snapshot.Title
-            },
-            if snapshot.Dimensions == "" {
-                "unknown size"
-            } else {
-                snapshot.Dimensions
-            },
-            if snapshot.Scale == "" {
-                "1.0x"
-            } else {
-                snapshot.Scale
-            },
-            actualRoot
+            snap.WindowId == "" ? "remote-window" : snap.WindowId,
+            snap.Title == "" ? fb : snap.Title,
+            snap.Dimensions == "" ? "unknown size" : snap.Dimensions,
+            snap.Scale == "" ? "1.0x" : snap.Scale,
+            root ?? DiagnosticTreeNode("", "", "No root", "", "", "", "", "", "", "", "", "", "")
         )
     }
 
     private func ToNode(wire DiagnosticWireNode) DiagnosticTreeNode {
-        let node = DiagnosticTreeNode(
-            wire.Id,
-            wire.TypeName,
-            wire.DisplayName,
-            wire.CellName,
-            wire.Key,
-            wire.Bounds,
-            wire.Properties,
-            wire.Computed,
-            wire.Layout,
-            wire.State,
-            wire.Events,
-            wire.Accessibility,
-            wire.Changes
-        )
-        node.Visible = wire.Visible
-        node.Clipped = wire.Clipped
-        node.Actionable = wire.Actionable
-        node.ActionStatus = wire.ActionStatus
-        node.ActionPoint = wire.ActionPoint
-        node.TextValue = wire.TextValue
-        node.TextLength = wire.TextLength
-        node.Caret = wire.Caret
-        node.SelectionLength = wire.SelectionLength
-        node.LayerReasons = wire.LayerReasons
+        let node = wire.Node
+        node.Children.Clear()
         for child in wire.Children {
             let next = ToNode(child)
-            var duplicate = false
-            for existing in node.Children {
-                if existing.Id == next.Id {
-                    duplicate = true
-                    break
-                }
-            }
-            if !duplicate {
-                node.Children.Add(next)
-            }
+            if !node.Children.Exists((e DiagnosticTreeNode) -> e.Id == next.Id) { node.Children.Add(next) }
         }
         return node
     }
 
-    private func CopyNode(target DiagnosticTreeNode, source DiagnosticWireNode) {
-        target.TypeName = source.TypeName
-        target.DisplayName = source.DisplayName
-        target.CellName = source.CellName
-        target.Key = source.Key
-        target.Bounds = source.Bounds
-        target.Properties = source.Properties
-        target.Computed = source.Computed
-        target.Layout = source.Layout
-        target.State = source.State
-        target.Events = source.Events
-        target.Accessibility = source.Accessibility
-        target.Changes = source.Changes
-        target.Visible = source.Visible
-        target.Clipped = source.Clipped
-        target.Actionable = source.Actionable
-        target.ActionStatus = source.ActionStatus
-        target.ActionPoint = source.ActionPoint
-        target.TextValue = source.TextValue
-        target.TextLength = source.TextLength
-        target.Caret = source.Caret
-        target.SelectionLength = source.SelectionLength
-        target.LayerReasons = source.LayerReasons
+    private func walk(n DiagnosticTreeNode, seen HashSet[string], fn Func[DiagnosticTreeNode, bool]) bool {
+        if n.Id != "" && !seen.Add(n.Id) { return false }
+        if fn(n) { return true }
+        for c in n.Children { if walk(c, seen, fn) { return true } }
+        return false
     }
 
-    private func CollectDetached(node DiagnosticTreeNode, destination Dictionary[string, DiagnosticTreeNode]) {
-        let visited = HashSet[string]()
-        CollectDetached(node, destination, visited)
+    private func CollectDetached(node DiagnosticTreeNode, dst Dictionary[string, DiagnosticTreeNode]) {
+        walk(node, HashSet[string](), (n DiagnosticTreeNode) -> {
+            if n.Id != "" { dst[n.Id] = n }
+            return false
+        })
     }
 
-    private func CollectDetached(
-        node DiagnosticTreeNode,
-        destination Dictionary[string, DiagnosticTreeNode],
-        visited HashSet[string]
-    ) {
-        if node.Id != "" {
-            if visited.Contains(node.Id) {
-                return
+    private func DetachNode(
+        parent DiagnosticTreeNode, id string, visited HashSet[string]? = nil
+    ) DiagnosticTreeNode? {
+        let seen = visited ?? HashSet[string]()
+        if parent.Id != "" && !seen.Add(parent.Id) { return nil }
+        for c in parent.Children {
+            if c.Id == id {
+                parent.Children.Remove(c)
+                return c
             }
-            visited.Add(node.Id)
-            destination[node.Id] = node
-        }
-        for child in node.Children {
-            CollectDetached(child, destination, visited)
-        }
-    }
-
-    private func DetachNode(parent DiagnosticTreeNode, id string) DiagnosticTreeNode? {
-        let visited = HashSet[string]()
-        return DetachNode(parent, id, visited)
-    }
-
-    private func DetachNode(parent DiagnosticTreeNode, id string, visited HashSet[string]) DiagnosticTreeNode? {
-        if parent.Id != "" {
-            if visited.Contains(parent.Id) {
-                return nil
-            }
-            visited.Add(parent.Id)
-        }
-        for child in parent.Children {
-            if child.Id == id {
-                parent.Children.Remove(child)
-                return child
-            }
-            let detached = DetachNode(child, id, visited)
-            if let result = detached {
-                return result
-            }
+            if let r = DetachNode(c, id, seen) { return r }
         }
         return nil
     }
 
     private func InsertChild(parent DiagnosticTreeNode, node DiagnosticTreeNode, childIndex int32) {
-        if Object.ReferenceEquals(parent, node) || parent.Id == node.Id {
-            return
-        }
-        if parent.Id != "" && findNode(node, parent.Id) != nil {
-            return
-        }
-        for child in parent.Children {
-            if child.Id == node.Id {
-                parent.Children.Remove(child)
-                break
-            }
-        }
-        if childIndex < 0 || childIndex > parent.Children.Count {
-            parent.Children.Add(node)
-        } else {
-            parent.Children.Insert(childIndex, node)
-        }
-    }
-
-    private func RemoveNode(id string) bool {
-        for window in windows {
-            if RemoveChild(window.Root, id) {
-                return true
-            }
-            if window.Root.Id == id {
-                return false
-            }
-        }
-        return false
-    }
-
-    private func RemoveChild(parent DiagnosticTreeNode, id string) bool {
-        let visited = HashSet[string]()
-        return RemoveChild(parent, id, visited)
-    }
-
-    private func RemoveChild(parent DiagnosticTreeNode, id string, visited HashSet[string]) bool {
-        if parent.Id != "" {
-            if visited.Contains(parent.Id) {
-                return false
-            }
-            visited.Add(parent.Id)
-        }
-        for child in parent.Children {
-            if child.Id == id {
-                parent.Children.Remove(child)
-                return true
-            }
-            if RemoveChild(child, id, visited) {
-                return true
-            }
-        }
-        return false
+        if Object.ReferenceEquals(parent, node) || parent.Id == node.Id { return }
+        if parent.Id != "" && findNode(node, parent.Id) != nil { return }
+        parent.Children.RemoveAll((c DiagnosticTreeNode) -> c.Id == node.Id)
+        if childIndex < 0 || childIndex > parent.Children.Count { parent.Children.Add(node) }
+        else { parent.Children.Insert(childIndex, node) }
     }
 
     private func AddScreenshot(payload string) {
-        let capture = DiagnosticWire.ParseCapture(payload)
-        screenshotSequence = screenshotSequence + 1
-        screenshots.Add(
-            DiagnosticScreenshot(
-                "capture-" + screenshotSequence.ToString(),
-                if capture.WindowName == "" {
-                    SelectedWindow().Title
-                } else {
-                    capture.WindowName
-                },
-                if capture.CapturedAt == "" {
-                    DiagnosticWire.Clock()
-                } else {
-                    capture.CapturedAt
-                },
-                if capture.Dimensions == "" {
-                    SelectedWindow().Dimensions
-                } else {
-                    capture.Dimensions
-                },
-                capture.Bytes,
-                capture.Image
-            )
-        )
-        AppendLog(
-            DiagnosticWire.Clock(),
-            "info",
-            "capture",
-            "Captured " + SelectedWindow().Title + " (" + capture.Dimensions + ")"
-        )
+        let cap = DiagnosticWire.ParseCapture(payload)
+        screenshotSequence++
+        let win = SelectedWindow()
+        screenshots.Add(DiagnosticScreenshot(
+            "capture-$screenshotSequence", cap.WindowName == "" ? win.Title : cap.WindowName,
+            cap.CapturedAt == "" ? DiagnosticWire.Clock() : cap.CapturedAt,
+            cap.Dimensions == "" ? win.Dimensions : cap.Dimensions, cap.Bytes, cap.Image
+        ))
+        LogNow("info", "capture", "Captured ${win.Title} (${cap.Dimensions})")
     }
 
     private func EnsureSelection() {
@@ -1618,458 +859,162 @@ class DiagnosticSession {
             seedDisconnectedWindow()
             return
         }
-        var hasWindow = false
-        for window in windows {
-            if window.Id == selectedWindowId {
-                hasWindow = true
-                break
-            }
-        }
-        if !hasWindow {
-            selectedWindowId = windows[0].Id
-        }
-        if selectedNodeId != "" && FindNode(selectedNodeId) == nil {
-            SetSelectedNode(SelectedWindow().Root.Id)
-        }
+        if !windows.Exists((w DiagnosticWindow) -> w.Id == SelectedWindowId) { SelectedWindowId = windows[0].Id }
+        if SelectedNodeId != "" && FindNode(SelectedNodeId) == nil { SetSelectedNode(SelectedWindow().Root.Id) }
     }
 
     func SelectedWindow() DiagnosticWindow {
-        for window in windows {
-            if window.Id == selectedWindowId {
-                return window
-            }
-        }
+        for w in windows { if w.Id == SelectedWindowId { return w } }
         return windows[0]
     }
 
-    func SelectedNode() DiagnosticTreeNode {
-        let selected = FindNode(selectedNodeId)
-        if let node = selected {
-            return node
-        }
-        return SelectedWindow().Root
-    }
+    func SelectedNode() DiagnosticTreeNode -> FindNode(SelectedNodeId) ?? SelectedWindow().Root
 
     func VisibleRows() List[DiagnosticTreeRow] {
-        let result = List[DiagnosticTreeRow]()
-        if SelectedWindow().Root.Id == "" {
-            return result
-        }
-        appendRows(SelectedWindow().Root, 0, result)
-        return result
+        let res = List[DiagnosticTreeRow]()
+        if SelectedWindow().Root.Id != "" { appendRows(SelectedWindow().Root, 0, res) }
+        return res
     }
 
     func NodePath(id string) List[DiagnosticTreeNode] {
         let path = List[DiagnosticTreeNode]()
         let root = SelectedWindow().Root
-        if root.Id == "" || id == "" {
-            return path
-        }
-        let visited = HashSet[string]()
-        collectPath(root, id, path, visited)
+        if root.Id != "" && id != "" { collectPath(root, id, path, HashSet[string]()) }
         return path
     }
 
     private func collectPath(
-        node DiagnosticTreeNode,
-        targetId string,
-        path List[DiagnosticTreeNode],
-        visited HashSet[string]
+        n DiagnosticTreeNode, targetId string, path List[DiagnosticTreeNode], seen HashSet[string]
     ) bool {
-        if node.Id != "" {
-            if visited.Contains(node.Id) {
-                return false
-            }
-            visited.Add(node.Id)
-        }
-        path.Add(node)
-        if node.Id == targetId {
-            return true
-        }
-        for child in node.Children {
-            if collectPath(child, targetId, path, visited) {
-                return true
-            }
-        }
+        if n.Id != "" && !seen.Add(n.Id) { return false }
+        path.Add(n)
+        if n.Id == targetId { return true }
+        for c in n.Children { if collectPath(c, targetId, path, seen) { return true } }
         path.RemoveAt(path.Count - 1)
         return false
     }
 
     func CellCount() int32 {
         let cells = HashSet[string](StringComparer.Ordinal)
-        let visited = HashSet[string]()
-        collectCells(SelectedWindow().Root, cells, visited)
+        walk(SelectedWindow().Root, HashSet[string](), (n DiagnosticTreeNode) -> {
+            if n.CellName != "" { cells.Add(n.CellName) }
+            return false
+        })
         return cells.Count
     }
 
-    private func collectCells(node DiagnosticTreeNode, cells HashSet[string], visited HashSet[string]) {
-        if node.Id != "" {
-            if visited.Contains(node.Id) {
-                return
-            }
-            visited.Add(node.Id)
-        }
-        if node.CellName != "" {
-            cells.Add(node.CellName)
-        }
-        for child in node.Children {
-            collectCells(child, cells, visited)
-        }
-    }
-
-    private func appendRows(node DiagnosticTreeNode, depth int32, result List[DiagnosticTreeRow]) {
-        let visited = HashSet[string]()
-        appendRows(node, depth, result, visited)
-    }
-
     private func appendRows(
-        node DiagnosticTreeNode,
-        depth int32,
-        result List[DiagnosticTreeRow],
-        visited HashSet[string]
+        n DiagnosticTreeNode, depth int32, res List[DiagnosticTreeRow], visited HashSet[string]? = nil
     ) {
-        if node.Id != "" {
-            if visited.Contains(node.Id) {
-                return
-            }
-            visited.Add(node.Id)
-        }
-        if query.Length == 0 || matchesNode(node) || hasMatchingChild(node) {
-            result.Add(DiagnosticTreeRow(node, depth))
-            for child in node.Children {
-                appendRows(child, depth + 1, result, visited)
-            }
+        let seen = visited ?? HashSet[string]()
+        if n.Id != "" && !seen.Add(n.Id) { return }
+        if Query.Length == 0 || walk(n, HashSet[string](), matchesNode) {
+            res.Add(DiagnosticTreeRow(n, depth))
+            for c in n.Children { appendRows(c, depth + 1, res, seen) }
         }
     }
 
-    private func matchesNode(node DiagnosticTreeNode) bool {
-        let needle = query.ToLowerInvariant()
-        return node.DisplayName.ToLowerInvariant().Contains(needle)
-        || node.TypeName.ToLowerInvariant().Contains(needle)
-        || node.CellName.ToLowerInvariant().Contains(needle)
-        || node.Key.ToLowerInvariant().Contains(needle)
-    }
-
-    private func hasMatchingChild(node DiagnosticTreeNode) bool {
-        let visited = HashSet[string]()
-        return hasMatchingChild(node, visited)
-    }
-
-    private func hasMatchingChild(node DiagnosticTreeNode, visited HashSet[string]) bool {
-        if node.Id != "" {
-            if visited.Contains(node.Id) {
-                return false
-            }
-            visited.Add(node.Id)
-        }
-        for child in node.Children {
-            if matchesNode(child) || hasMatchingChild(child, visited) {
-                return true
-            }
-        }
-        return false
+    private func matchesNode(n DiagnosticTreeNode) bool {
+        let q = Query.ToLowerInvariant()
+        return n.DisplayName.ToLowerInvariant().Contains(q) || n.TypeName.ToLowerInvariant().Contains(q)
+            || n.CellName.ToLowerInvariant().Contains(q) || n.Key.ToLowerInvariant().Contains(q)
     }
 
     private func FindNode(id string) DiagnosticTreeNode? {
-        for window in windows {
-            let found = findNode(window.Root, id)
-            if let node = found {
-                return node
-            }
-        }
+        for w in windows { if let n = findNode(w.Root, id) { return n } }
         return nil
     }
 
     private func findNode(node DiagnosticTreeNode, id string) DiagnosticTreeNode? {
-        let visited = HashSet[string]()
-        return findNode(node, id, visited)
+        var found DiagnosticTreeNode?
+        walk(node, HashSet[string](), (n DiagnosticTreeNode) -> {
+            if n.Id == id { found = n }
+            return found != nil
+        })
+        return found
     }
 
-    private func findNode(node DiagnosticTreeNode, id string, visited HashSet[string]) DiagnosticTreeNode? {
-        if node.Id != "" {
-            if visited.Contains(node.Id) {
-                return nil
-            }
-            visited.Add(node.Id)
-        }
-        if node.Id == id {
-            return node
-        }
-        for child in node.Children {
-            let found = findNode(child, id, visited)
-            if let result = found {
-                return result
-            }
-        }
-        return nil
+    private func LogNow(level string, source string, msg string) {
+        AppendLog(DiagnosticWire.Clock(), level, source, msg)
     }
 
-    private func AppendLog(timestamp string, level string, source string, message string) {
-        logSequence = logSequence + 1
-        logs.Add(DiagnosticLogEntry(logSequence.ToString(), timestamp, level, source, message))
-        while logs.Count > 200 {
-            logs.RemoveAt(0)
-        }
-    }
-
-    private func seedLogs() {
-        AppendLog("04:17:51", "info", "watch", "dotnet watch is waiting for a target")
-        AppendLog("04:17:54", "debug", "reconcile", "Mounted root Cell WorkspaceCell")
-        AppendLog("04:17:55", "debug", "layout", "Layout settled in 0.42 ms")
-        AppendLog("04:17:58", "info", "accessibility", "Published 12 semantic nodes")
-    }
-
-    private func seedScreenshots() {
-        screenshots.Add(DiagnosticScreenshot("capture-0", "Main Window", "04:17:59", "1280 × 800 @ 1.0x", "baseline"))
+    private func AppendLog(ts string, level string, source string, msg string) {
+        logSequence++
+        logs.Add(DiagnosticLogEntry(logSequence.ToString(), ts, level, source, msg))
+        while logs.Count > 200 { logs.RemoveAt(0) }
     }
 
     private func seedDisconnectedWindow() {
         let root = DiagnosticTreeNode(
-            "disconnected-root",
-            "Target",
-            "No live target",
-            "",
-            "",
-            "",
-            "Waiting for a goo.devtools/1 descriptor",
-            "",
-            "",
-            "",
-            "",
-            "",
+            "disconnected-root", "Target", "No live target", "", "", "",
+            "Waiting for a goo.devtools/1 descriptor", "", "", "", "", "",
             "Connect a running Goo process or launch with --sample"
         )
         windows.Add(DiagnosticWindow("disconnected", "No live target", "", "", root))
-        selectedWindowId = "disconnected"
-        selectedNodeId = root.Id
+        SelectedWindowId = "disconnected"
+        SelectedNodeId = root.Id
     }
 
     private func seedWindows() {
-        let root = DiagnosticTreeNode(
-            "root",
-            "ScreenPanel",
-            "MainWindow",
-            "WorkspaceCell",
-            "main",
-            "0, 0 · 1280 × 800",
-            "Background = #0D1117; Padding = 24",
-            "Width = 1280; Height = 800; Display = Flex",
-            "0, 0 · 1280 × 800 · content 1232 × 752",
-            "focused=false; hovered=false; enabled=true",
-            "pointerdown → WorkspaceCell → MainWindow",
-            "role=application; name=Goo Sample App",
-            "rebuilt 18 ms ago; layout clean; paint clean"
-        )
-        let shell = DiagnosticTreeNode(
-            "shell",
-            "Container",
-            "Shell",
-            "WorkspaceCell",
-            "shell",
-            "24, 24 · 1232 × 752",
-            "FlexDirection = Row; Gap = 20",
-            "Width = 1232; Height = 752; FlexGrow = 1",
-            "24, 24 · 1232 × 752 · content 1212 × 732",
-            "hovered=false; focusable=false",
-            "capture route: Shell → MainWindow",
-            "role=group; name=Workspace",
-            "rebuilt 18 ms ago; diff retained"
-        )
-        let rail = DiagnosticTreeNode(
-            "rail",
-            "Container",
-            "NavigationRail",
-            "NavigationCell",
-            "rail",
-            "24, 24 · 224 × 752",
-            "Width = 224; Background = #121820; Padding = 16",
-            "Width = 224; Height = 752",
-            "24, 24 · 224 × 752 · content 192 × 720",
-            "hovered=false; focusable=false",
-            "none",
-            "role=navigation; name=Primary",
-            "style changed 42 ms ago"
-        )
-        let content = DiagnosticTreeNode(
-            "content",
-            "Container",
-            "ContentColumn",
-            "ContentCell",
-            "content",
-            "268, 24 · 988 × 752",
-            "FlexDirection = Column; Gap = 16; FlexGrow = 1",
-            "Width = 988; Height = 752; FlexGrow = 1",
-            "268, 24 · 988 × 752 · content 988 × 752",
-            "hovered=true; focusable=false",
-            "pointermove → ContentColumn",
-            "role=region; name=Content",
-            "layout invalidated by width"
-        )
-        let header = DiagnosticTreeNode(
-            "header",
-            "Container",
-            "Toolbar",
-            "ToolbarCell",
-            "toolbar",
-            "268, 24 · 988 × 56",
-            "FlexDirection = Row; AlignItems = Center",
-            "Width = 988; Height = 56",
-            "268, 24 · 988 × 56 · content 956 × 40",
-            "hovered=false; focusable=false",
-            "pointerdown → Toolbar",
-            "role=toolbar; name=Actions",
-            "paint retained"
-        )
-        let search = DiagnosticTreeNode(
-            "search",
-            "TextEntry",
-            "SearchNodes",
-            "ToolbarCell",
-            "search",
-            "284, 36 · 360 × 32",
-            "Placeholder = Filter by type, Cell, or key",
-            "Width = 360; Height = 32",
-            "284, 36 · 360 × 32 · content 344 × 16",
-            "focused=true; hovered=false; enabled=true",
-            "keydown → TextEntry → ToolbarCell",
-            "role=searchbox; name=Filter visual tree",
-            "value changed 3 ms ago"
-        )
-        let inspector = DiagnosticTreeNode(
-            "inspector",
-            "Container",
-            "InspectorSurface",
-            "InspectorCell",
-            "inspector",
-            "268, 96 · 988 × 412",
-            "Background = #18212A; BorderRadius = 8; Padding = 16",
-            "Width = 988; Height = 412",
-            "268, 96 · 988 × 412 · content 956 × 380",
-            "hovered=false; focusable=false",
-            "pointerdown → InspectorSurface",
-            "role=region; name=Rendered target",
-            "last paint 1.6 ms"
-        )
-        let card = DiagnosticTreeNode(
-            "card",
-            "Container",
-            "ResultCard",
-            "ResultCell",
-            "card-1",
-            "292, 132 · 420 × 156",
-            "Background = #202B36; Padding = 16; BorderRadius = 6",
-            "Width = 420; Height = 156",
-            "292, 132 · 420 × 156 · content 388 × 124",
-            "hovered=true; pressed=false; enabled=true",
-            "pointerdown → ResultCard → InspectorSurface",
-            "role=article; name=Selected result",
-            "reconciled 12 ms ago; paint invalidated"
-        )
-        let title = DiagnosticTreeNode(
-            "title",
-            "Text",
-            "ResultTitle",
-            "ResultCell",
-            "title",
-            "308, 148 · 388 × 24",
-            "Content = Hello Goo; FontSize = 18",
-            "Width = 388; Height = 24",
-            "308, 148 · 388 × 24 · content 388 × 24",
-            "hovered=false; focusable=false",
-            "none",
-            "role=text; name=Hello Goo",
-            "text atlas reused"
-        )
-        let action = DiagnosticTreeNode(
-            "action",
-            "Button",
-            "PrimaryAction",
-            "ResultCell",
-            "primary",
-            "308, 220 · 132 × 32",
-            "Content = Continue; Background = #56D6C0",
-            "Width = 132; Height = 32",
-            "308, 220 · 132 × 32 · content 108 × 16",
-            "hovered=false; focused=false; enabled=true",
-            "click → ResultCell → InspectorSurface",
-            "role=button; name=Continue; action=activate",
-            "event handler unchanged"
-        )
-        let footer = DiagnosticTreeNode(
-            "footer",
-            "Container",
-            "StatusBar",
-            "StatusCell",
-            "status",
-            "268, 524 · 988 × 252",
-            "FlexDirection = Column; Gap = 8",
-            "Width = 988; Height = 252",
-            "268, 524 · 988 × 252 · content 988 × 252",
-            "hovered=false; focusable=false",
-            "none",
-            "role=status; name=Runtime status",
-            "repaint skipped"
-        )
-        let statusText = DiagnosticTreeNode(
-            "status-text",
-            "Text",
-            "RuntimeStatus",
-            "StatusCell",
-            "status-text",
-            "268, 524 · 988 × 20",
-            "Content = Connected",
-            "Width = 988; Height = 20",
-            "268, 524 · 988 × 20 · content 988 × 20",
-            "hovered=false; focusable=false",
-            "none",
-            "role=status; name=Connected",
-            "updated 22 ms ago"
-        )
-
-        root.Children.Add(shell)
-        shell.Children.Add(rail)
-        shell.Children.Add(content)
-        content.Children.Add(header)
-        content.Children.Add(inspector)
-        content.Children.Add(footer)
-        header.Children.Add(search)
-        inspector.Children.Add(card)
-        card.Children.Add(title)
-        card.Children.Add(action)
-        footer.Children.Add(statusText)
-
-        let popupRoot = DiagnosticTreeNode(
-            "popup-root",
-            "ScreenPanel",
-            "OverlayWindow",
-            "OverlayCell",
-            "overlay",
-            "0, 0 · 480 × 280",
-            "Background = #0D1117; Padding = 16",
-            "Width = 480; Height = 280",
-            "0, 0 · 480 × 280 · content 448 × 248",
-            "hovered=false; focused=false; enabled=true",
-            "pointerdown → OverlayWindow",
-            "role=dialog; name=Overlay preview",
-            "mounted 2.1 s ago; layout clean"
-        )
-        let popup = DiagnosticTreeNode(
-            "popup-card",
-            "Container",
-            "OverlayCard",
-            "OverlayCell",
-            "dialog",
-            "16, 16 · 448 × 248",
-            "Background = #202B36; BorderRadius = 8; Padding = 20",
-            "Width = 448; Height = 248",
-            "16, 16 · 448 × 248 · content 408 × 208",
-            "hovered=false; focusable=false",
-            "pointerdown → OverlayCard",
-            "role=dialog; name=Overlay preview",
-            "reconciled 2.1 s ago"
-        )
-        popupRoot.Children.Add(popup)
-        windows.Add(DiagnosticWindow("main-window", "Main Window", "1280 × 800", "1.0x", root))
-        windows.Add(DiagnosticWindow("overlay-window", "Overlay Window", "480 × 280", "1.0x", popupRoot))
+        let specs = []string{
+            "|root|ScreenPanel|MainWindow|WorkspaceCell|main|0, 0 · 1280 × 800|Background = #0D1117; Padding = 24|"
+                + "Display = Flex|1232 × 752|role=application; name=Goo Sample App|"
+                + "rebuilt 18 ms ago; layout clean; paint clean|pointerdown → WorkspaceCell → MainWindow|"
+                + "focused=false; hovered=false; enabled=true",
+            "root|shell||Shell|WorkspaceCell|shell|24, 24 · 1232 × 752|FlexDirection = Row; Gap = 20|"
+                + "FlexGrow = 1|1212 × 732|role=group; name=Workspace|rebuilt 18 ms ago; diff retained|"
+                + "capture route: Shell → MainWindow|",
+            "shell|rail||NavigationRail|NavigationCell|rail|24, 24 · 224 × 752|"
+                + "Width = 224; Background = #121820; Padding = 16||192 × 720|role=navigation; name=Primary|"
+                + "style changed 42 ms ago||",
+            "shell|content||ContentColumn|ContentCell|content|268, 24 · 988 × 752|"
+                + "FlexDirection = Column; Gap = 16; FlexGrow = 1|FlexGrow = 1|988 × 752|role=region; name=Content|"
+                + "layout invalidated by width|pointermove → ContentColumn|hovered=true; focusable=false",
+            "content|header||Toolbar|ToolbarCell|toolbar|268, 24 · 988 × 56|"
+                + "FlexDirection = Row; AlignItems = Center||956 × 40|role=toolbar; name=Actions|paint retained|"
+                + "pointerdown → Toolbar|",
+            "header|search|TextEntry|SearchNodes|ToolbarCell|search|284, 36 · 360 × 32|"
+                + "Placeholder = Filter by type, Cell, or key||344 × 16|role=searchbox; name=Filter visual tree|"
+                + "value changed 3 ms ago|keydown → TextEntry → ToolbarCell|focused=true; hovered=false; enabled=true",
+            "content|inspector||InspectorSurface|InspectorCell|inspector|268, 96 · 988 × 412|"
+                + "Background = #18212A; BorderRadius = 8; Padding = 16||956 × 380|role=region; name=Rendered target|"
+                + "last paint 1.6 ms|pointerdown → InspectorSurface|",
+            "inspector|card||ResultCard|ResultCell|card-1|292, 132 · 420 × 156|"
+                + "Background = #202B36; Padding = 16; BorderRadius = 6||388 × 124|role=article; name=Selected result|"
+                + "reconciled 12 ms ago; paint invalidated|pointerdown → ResultCard → InspectorSurface|"
+                + "hovered=true; pressed=false; enabled=true",
+            "card|title|Text|ResultTitle|ResultCell|title|308, 148 · 388 × 24|Content = Hello Goo; FontSize = 18||"
+                + "388 × 24|role=text; name=Hello Goo|text atlas reused||",
+            "card|action|Button|PrimaryAction|ResultCell|primary|308, 220 · 132 × 32|"
+                + "Content = Continue; Background = #56D6C0||108 × 16|role=button; name=Continue; action=activate|"
+                + "event handler unchanged|click → ResultCell → InspectorSurface|"
+                + "hovered=false; focused=false; enabled=true",
+            "content|footer||StatusBar|StatusCell|status|268, 524 · 988 × 252|"
+                + "FlexDirection = Column; Gap = 8||988 × 252|role=status; name=Runtime status|repaint skipped||",
+            "footer|status-text|Text|RuntimeStatus|StatusCell|status-text|268, 524 · 988 × 20|"
+                + "Content = Connected||988 × 20|role=status; name=Connected|updated 22 ms ago||",
+            "|popup-root|ScreenPanel|OverlayWindow|OverlayCell|overlay|0, 0 · 480 × 280|"
+                + "Background = #0D1117; Padding = 16||448 × 248|role=dialog; name=Overlay preview|"
+                + "mounted 2.1 s ago; layout clean|pointerdown → OverlayWindow|"
+                + "hovered=false; focused=false; enabled=true",
+            "popup-root|popup-card||OverlayCard|OverlayCell|dialog|16, 16 · 448 × 248|"
+                + "Background = #202B36; BorderRadius = 8; Padding = 20||408 × 208|role=dialog; name=Overlay preview|"
+                + "reconciled 2.1 s ago|pointerdown → OverlayCard|",
+        }
+        let byId = Dictionary[string, DiagnosticTreeNode]()
+        for spec in specs {
+            let p = spec.Split('|')
+            let sz = p[6].Split(" · ")[1].Split(" × ")
+            let comp = "Width = ${sz[0]}; Height = ${sz[1]}" + (p[8] == "" ? "" : "; ${p[8]}")
+            let node = DiagnosticTreeNode(
+                p[1], p[2] == "" ? "Container" : p[2], p[3], p[4], p[5], p[6], p[7], comp,
+                "${p[6]} · content ${p[9]}", p[13] == "" ? "hovered=false; focusable=false" : p[13],
+                p[12] == "" ? "none" : p[12], p[10], p[11]
+            )
+            byId[p[1]] = node
+            if p[0] != "" { byId[p[0]].Children.Add(node) }
+        }
+        windows.Add(DiagnosticWindow("main-window", "Main Window", "1280 × 800", "1.0x", byId["root"]))
+        windows.Add(DiagnosticWindow("overlay-window", "Overlay Window", "480 × 280", "1.0x", byId["popup-root"]))
     }
 }

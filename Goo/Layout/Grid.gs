@@ -26,8 +26,8 @@ public enum GridFlow {
   Column
 }
 
-internal enum GridAutoRepeatMode { None; Fill; Fit }
-internal enum GridAutoKind { Explicit; LockedMajor; LockedMinor; Auto }
+private func eqOpt[T any](a T, b T) bool -> EqualityComparer[T].Default.Equals(a, b)
+private func badNum(v float64) bool -> !Double.IsFinite(v) || v < 0.0 || v > float64(Single.MaxValue)
 
 /// Defines a single row or column track in a Grid layout.
 public struct GridTrack : IEquatable[GridTrack] {
@@ -42,7 +42,8 @@ public struct GridTrack : IEquatable[GridTrack] {
 
   /// Reports whether this track equals another.
   public func Equals(other GridTrack) bool ->
-    Unit == other.Unit && Value.Equals(other.Value) && Minimum.Equals(other.Minimum) && EqualityComparer[float64?].Default.Equals(Maximum, other.Maximum)
+    Unit == other.Unit && Value.Equals(other.Value)
+      && Minimum.Equals(other.Minimum) && eqOpt(Maximum, other.Maximum)
 
   /// Reports whether this track equals another object.
   public override func Equals(obj object?) bool -> if obj is GridTrack other { Equals(other) } else { false }
@@ -50,53 +51,62 @@ public struct GridTrack : IEquatable[GridTrack] {
   /// Returns a hash code consistent with value equality.
   public override func GetHashCode() int32 -> HashCode.Combine(int32(Unit), Value, Minimum, Maximum)
 
-  internal func Validate(paramName string, minParam string? = nil, maxParam string? = nil, valueParam string? = nil) {
-    let limit = float64(Single.MaxValue)
-    if !Enum.IsDefined(Unit) { throw ArgumentOutOfRangeException(paramName) }
-    if !Double.IsFinite(Minimum) || Minimum < 0.0 || Minimum > limit { throw ArgumentOutOfRangeException(minParam ?? paramName) }
-    if let max = Maximum {
-      if Double.IsNaN(max) || max < Minimum || (Double.IsFinite(max) && max > limit) { throw ArgumentOutOfRangeException(maxParam ?? paramName) }
+  internal func Validate(
+    param string, minParam string? = nil, maxParam string? = nil, valueParam string? = nil
+  ) {
+    if !Enum.IsDefined(Unit) { throw ArgumentOutOfRangeException(param) }
+    if badNum(Minimum) { throw ArgumentOutOfRangeException(minParam ?? param) }
+    if let max = Maximum
+      && (Double.IsNaN(max) || max < Minimum || (Double.IsFinite(max) && max > float64(Single.MaxValue))) {
+      throw ArgumentOutOfRangeException(maxParam ?? param)
     }
-    if !Double.IsFinite(Value) || Value < 0.0 || (Unit != GridUnit.Fraction && Value > limit) || (Unit == GridUnit.Fraction && Value <= 0.0) {
-      throw ArgumentOutOfRangeException(valueParam ?? paramName)
+    if Unit == GridUnit.Fraction ? (!Double.IsFinite(Value) || Value <= 0.0) : badNum(Value) {
+      throw ArgumentOutOfRangeException(valueParam ?? param)
     }
   }
 
   shared {
-    private func make(unit GridUnit, value float64, minimum float64, maximum float64?, param string) GridTrack {
-      let track = GridTrack{ Unit: unit, Value: value, Minimum: minimum, Maximum: maximum }
-      track.Validate(param, "minimum", "maximum", param)
-      return track
+    private func mk(u GridUnit, v float64, min float64, max float64?, param string) GridTrack {
+      let t = GridTrack{ Unit: u, Value: v, Minimum: min, Maximum: max }
+      t.Validate(param, "minimum", "maximum", param)
+      return t
     }
 
     /// Creates an Auto track fitting content within optional bounds.
-    public func Auto(minimum float64 = 0.0, maximum float64? = nil) GridTrack -> make(GridUnit.Auto, 0.0, minimum, maximum, "minimum")
+    public func Auto(minimum float64 = 0.0, maximum float64? = nil) GridTrack ->
+      mk(GridUnit.Auto, 0.0, minimum, maximum, "minimum")
     /// Creates a Fixed-size track in layout units.
-    public func Fixed(size float64) GridTrack -> make(GridUnit.Fixed, size, 0.0, nil, "size")
+    public func Fixed(size float64) GridTrack -> mk(GridUnit.Fixed, size, 0.0, nil, "size")
     /// Creates a fractional track that shares remaining space proportionally by weight.
-    public func Fr(weight float64 = 1.0, minimum float64 = 0.0, maximum float64? = nil) GridTrack -> make(GridUnit.Fraction, weight, minimum, maximum, "weight")
+    public func Fr(weight float64 = 1.0, minimum float64 = 0.0, maximum float64? = nil) GridTrack ->
+      mk(GridUnit.Fraction, weight, minimum, maximum, "weight")
     /// Creates a MinContent track sizing to items' minimum intrinsic size.
-    public func MinContent(minimum float64 = 0.0, maximum float64? = nil) GridTrack -> make(GridUnit.MinContent, 0.0, minimum, maximum, "minimum")
+    public func MinContent(minimum float64 = 0.0, maximum float64? = nil) GridTrack ->
+      mk(GridUnit.MinContent, 0.0, minimum, maximum, "minimum")
     /// Creates a MaxContent track sizing to items' unconstrained content size.
-    public func MaxContent(minimum float64 = 0.0, maximum float64? = nil) GridTrack -> make(GridUnit.MaxContent, 0.0, minimum, maximum, "minimum")
+    public func MaxContent(minimum float64 = 0.0, maximum float64? = nil) GridTrack ->
+      mk(GridUnit.MaxContent, 0.0, minimum, maximum, "minimum")
 
-    /// Creates an array containing count copies of track.
+    /// Creates an array repeating one track count times.
+    /// @param count The non-negative repetition count.
+    /// @param track The track to repeat.
+    /// @returns An array containing count copies of track.
     @OverloadResolutionPriority(2)
     public func Repeat(count int32, track GridTrack) []GridTrack {
       if count < 0 { throw ArgumentOutOfRangeException("count") }
       track.Validate("track")
       if count == 0 { return Array.Empty[GridTrack]() }
-      let result = [count]GridTrack
-      for i in 0 ... count { result[i] = track }
-      return result
+      let res = [count]GridTrack
+      Array.Fill(res, track)
+      return res
     }
 
-    /// Creates an array repeating a track pattern count times.
-    public func Repeat(count int32, tracks ...GridTrack) []GridTrack {
-      if count < 0 { throw ArgumentOutOfRangeException("count") }
-      if Object.ReferenceEquals(tracks, nil) || tracks.Length == 0 { return Array.Empty[GridTrack]() }
-      return Repeat(count, tracks.AsSpan())
-    }
+    /// Creates an array repeating a span track pattern count times.
+    /// @param count The non-negative repetition count.
+    /// @param tracks The track pattern to repeat.
+    /// @returns An array containing count repetitions of tracks.
+    public func Repeat(count int32, tracks ...GridTrack) []GridTrack ->
+      Repeat(count, Object.ReferenceEquals(tracks, nil) ? ReadOnlySpan[GridTrack].Empty : tracks.AsSpan())
 
     /// Creates an array repeating a span track pattern count times.
     /// @param count The non-negative repetition count.
@@ -109,9 +119,9 @@ public struct GridTrack : IEquatable[GridTrack] {
       if count == 0 || tracks.Length == 0 { return Array.Empty[GridTrack]() }
       let total = int64(count) * int64(tracks.Length)
       if total > int64(Int32.MaxValue) { throw ArgumentOutOfRangeException("count") }
-      let result = [int32(total)]GridTrack
-      for r in 0 ... count { tracks.CopyTo(result.AsSpan(r * tracks.Length, tracks.Length)) }
-      return result
+      let res = [int32(total)]GridTrack
+      for r in 0 ... count { tracks.CopyTo(res.AsSpan(r * tracks.Length, tracks.Length)) }
+      return res
     }
   }
 }
@@ -139,8 +149,7 @@ public struct GridPlacement : IEquatable[GridPlacement] {
 
   /// Initializes a GridPlacement with optional coordinates, spans, and alignment.
   public init(
-    column int32? = nil, row int32? = nil,
-    columnSpan int32? = nil, rowSpan int32? = nil,
+    column int32? = nil, row int32? = nil, columnSpan int32? = nil, rowSpan int32? = nil,
     horizontalAlign LayoutAlign? = nil, verticalAlign LayoutAlign? = nil
   ) {
     Column = column
@@ -153,12 +162,13 @@ public struct GridPlacement : IEquatable[GridPlacement] {
 
   /// Reports whether this placement equals another.
   public func Equals(other GridPlacement) bool ->
-    EqualityComparer[int32?].Default.Equals(Column, other.Column) && EqualityComparer[int32?].Default.Equals(Row, other.Row)
-      && EqualityComparer[int32?].Default.Equals(ColumnSpan, other.ColumnSpan) && EqualityComparer[int32?].Default.Equals(RowSpan, other.RowSpan)
-      && EqualityComparer[LayoutAlign?].Default.Equals(HorizontalAlign, other.HorizontalAlign) && EqualityComparer[LayoutAlign?].Default.Equals(VerticalAlign, other.VerticalAlign)
+    eqOpt(Column, other.Column) && eqOpt(Row, other.Row)
+      && eqOpt(ColumnSpan, other.ColumnSpan) && eqOpt(RowSpan, other.RowSpan)
+      && eqOpt(HorizontalAlign, other.HorizontalAlign) && eqOpt(VerticalAlign, other.VerticalAlign)
 
   /// Reports whether this placement equals another object.
-  public override func Equals(obj object?) bool -> if obj is GridPlacement other { Equals(other) } else { false }
+  public override func Equals(obj object?) bool ->
+    if obj is GridPlacement other { Equals(other) } else { false }
 
   /// Returns a hash code consistent with value equality.
   public override func GetHashCode() int32 ->
@@ -171,31 +181,13 @@ public func (left GridPlacement) operator == (right GridPlacement) bool -> left.
 /// Reports whether two grid placements differ.
 public func (left GridPlacement) operator != (right GridPlacement) bool -> !left.Equals(right)
 
-internal struct GridTrackList {
-  internal let Explicit ([]GridTrack)?
-  internal let Auto GridTrack
-  internal let RepeatCount int32
-  internal let RepeatTrack GridTrack
-
-  internal init(explicitTracks []GridTrack, autoTrack GridTrack, repeatCount int32 = 0, repeatTrack GridTrack = default(GridTrack)) {
-    Explicit = explicitTracks
-    Auto = autoTrack
-    RepeatCount = repeatCount
-    RepeatTrack = repeatTrack
-  }
-
-  internal prop ExplicitCount int32 {
-    get {
-      if RepeatCount > 0 { return RepeatCount }
-      guard let exp = Explicit else { return 0 }
-      return exp.Length
-    }
-  }
-  internal func At(index int32) GridTrack {
-    if RepeatCount > 0 { return index < RepeatCount ? RepeatTrack : Auto }
-    guard let exp = Explicit else { return Auto }
-    return index < exp.Length ? exp[index] : Auto
-  }
+internal data struct GridTrackList(
+  Explicit ([]GridTrack)? = nil, Auto GridTrack = default(GridTrack),
+  RepeatCount int32 = 0, RepeatTrack GridTrack = default(GridTrack)) {
+  internal prop ExplicitCount int32 { get -> RepeatCount > 0 ? RepeatCount : (Explicit?.Length ?? 0) }
+  internal func At(i int32) GridTrack ->
+    RepeatCount > 0 ? (i < RepeatCount ? RepeatTrack : Auto)
+      : (Explicit != nil && i < Explicit.Length ? Explicit[i] : Auto)
 }
 
 internal struct GridResolvedItem {
@@ -206,20 +198,13 @@ internal struct GridResolvedItem {
   internal var RowSpan int32
   internal var HAlign LayoutAlign
   internal var VAlign LayoutAlign
-  internal var Kind GridAutoKind
+  internal var Kind uint8 // 0:Explicit 1:LockedMajor 2:LockedMinor 3:Auto
 }
 
-internal struct GridSolveCache {
-  internal var Valid bool
-  internal var Version int64
-  internal var Frame uint64
-  internal var Available LayoutSize
-  internal var Desired LayoutSize
-  internal var ColGap float64
-  internal var RowGap float64
-  internal var ItemCount int32
-  internal var CollapseEmptyCols bool
-}
+internal data struct GridSolveCache(
+  Valid bool = false, Version int64 = 0L, Frame uint64 = 0uL, Available LayoutSize = default(LayoutSize),
+  Desired LayoutSize = default(LayoutSize), ColGap float64 = 0.0, RowGap float64 = 0.0,
+  ItemCount int32 = 0, CollapseEmptyCols bool = false)
 
 internal sealed class GridScratch {
   internal const MaxOccupancyCells int64 = 16777216L
@@ -233,6 +218,9 @@ internal sealed class GridScratch {
   internal var MinSizes []float64 = Array.Empty[float64]()
   internal var ColActive []bool = Array.Empty[bool]()
   internal var Occupied []uint64 = Array.Empty[uint64]()
+  internal var Stride int32
+  internal var Cap int32
+  internal var Words int32
   internal var Cache GridSolveCache
 
   internal func Ensure[T any](ref arr []T, count int32) []T {
@@ -240,63 +228,64 @@ internal sealed class GridScratch {
     return arr
   }
 
-  internal func EnsureOccupied(cellCount int64, preserveWords int32) int32 {
-    if cellCount < 0L || cellCount > MaxOccupancyCells {
+  internal func EnsureOccupied(cells int64, keep int32) int32 {
+    if cells < 0L || cells > MaxOccupancyCells {
       throw InvalidOperationException("Grid placement exceeded supported occupancy bounds.")
     }
-    let needed = int32((cellCount + 63L) >> 6)
-    if Occupied.Length < needed {
-      let next = [Math.Max(needed, Math.Max(8, Occupied.Length * 2))]uint64
-      if preserveWords > 0 { Array.Copy(Occupied, next, Math.Min(preserveWords, Occupied.Length)) }
+    let need = int32((cells + 63L) >> 6)
+    if Occupied.Length < need {
+      let next = [Math.Max(need, Math.Max(8, Occupied.Length * 2))]uint64
+      if keep > 0 { Array.Copy(Occupied, next, Math.Min(keep, Occupied.Length)) }
       Occupied = next
-    } else if needed > preserveWords {
-      Array.Clear(Occupied, preserveWords, needed - preserveWords)
-    }
-    return needed
+    } else if need > keep { Array.Clear(Occupied, keep, need - keep) }
+    return need
   }
 
-  internal func IsOccupied(index int64) bool ->
-    (Occupied[int32(index >> 6)] & (1uL << int32(index & 63L))) != 0uL
-
-  internal func SetOccupied(index int64) {
-    let w = int32(index >> 6)
-    Occupied[w] = Occupied[w] | (1uL << int32(index & 63L))
+  internal func InitOcc(cap int32, stride int32) {
+    Cap = cap
+    Stride = stride
+    Words = EnsureOccupied(int64(cap) * int64(stride), 0)
   }
 
-  internal func Fits(minorStride int32, majorCap int32, maj int32, min int32, majSpan int32, minSpan int32) bool {
-    if min + minSpan > minorStride { return false }
-    for r in maj ... Math.Min(majorCap, maj + majSpan) {
-      let rowBase = int64(r) * int64(minorStride)
-      for c in min ... min + minSpan { if IsOccupied(rowBase + int64(c)) { return false } }
+  internal func IsOccupied(idx int64) bool -> (Occupied[int32(idx >> 6)] & (1uL << int32(idx & 63L))) != 0uL
+  internal func SetOccupied(idx int64) { Occupied[int32(idx >> 6)] |= 1uL << int32(idx & 63L) }
+
+  internal func Fits(maj int32, min int32, majSpan int32, minSpan int32) bool {
+    if min + minSpan > Stride { return false }
+    for r in maj ... Math.Min(Cap, maj + majSpan) {
+      let b = int64(r) * int64(Stride)
+      for c in min ... min + minSpan { if IsOccupied(b + int64(c)) { return false } }
     }
     return true
   }
 
-  internal func MarkOccupied(minorStride int32, ref majorCap int32, ref usedWords int32, maj int32, min int32, majSpan int32, minSpan int32) {
-    let neededMaj = Grid.CheckedEnd(maj, majSpan)
-    if neededMaj > majorCap {
-      majorCap = int32(Math.Min(Math.Max(int64(neededMaj), int64(majorCap) * 2L), MaxOccupancyCells))
-      usedWords = EnsureOccupied(int64(majorCap) * int64(minorStride), usedWords)
+  internal func Mark(it GridResolvedItem, actualMaj int32) int32 {
+    let need = Grid.CheckedEnd(it.Row, it.RowSpan)
+    if need > Cap {
+      Cap = int32(Math.Min(Math.Max(int64(need), int64(Cap) * 2L), MaxOccupancyCells))
+      Words = EnsureOccupied(int64(Cap) * int64(Stride), Words)
     }
-    for r in maj ... neededMaj {
-      let rowBase = int64(r) * int64(minorStride)
-      for c in min ... min + minSpan { SetOccupied(rowBase + int64(c)) }
+    for r in it.Row ... need {
+      let b = int64(r) * int64(Stride)
+      for c in it.Column ... it.Column + it.ColumnSpan { SetOccupied(b + int64(c)) }
     }
+    return Math.Max(actualMaj, need)
   }
 
-  internal func RepackStride(oldStride int32, newStride int32, majorCap int32, ref usedWords int32) {
-    usedWords = EnsureOccupied(int64(majorCap) * int64(newStride), usedWords)
-    for ri in 0 ... majorCap {
-      let r = majorCap - 1 - ri
-      for ci in 0 ... oldStride {
-        let c = oldStride - 1 - ci
-        let oldBit = int64(r) * int64(oldStride) + int64(c)
-        if !IsOccupied(oldBit) { continue }
-        let w = int32(oldBit >> 6)
-        Occupied[w] = Occupied[w] & ~(1uL << int32(oldBit & 63L))
-        SetOccupied(int64(r) * int64(newStride) + int64(c))
+  internal func GrowStride(newS int32) {
+    let oldS = Stride
+    Words = EnsureOccupied(int64(Cap) * int64(newS), Words)
+    for ri in 0 ... Cap {
+      let r = Cap - 1 - ri
+      for ci in 0 ... oldS {
+        let c = oldS - 1 - ci
+        let bit = int64(r) * int64(oldS) + int64(c)
+        if !IsOccupied(bit) { continue }
+        Occupied[int32(bit >> 6)] &= ~(1uL << int32(bit & 63L))
+        SetOccupied(int64(r) * int64(newS) + int64(c))
       }
     }
+    Stride = newS
   }
 }
 
@@ -318,89 +307,57 @@ public class Grid : LayoutAlgorithm, IEquatable[Grid] {
       return int32(sum)
     }
 
-    private func validateAlign(align LayoutAlign?, paramName string) {
-      if let value = align {
-        if !Enum.IsDefined(value) { throw ArgumentOutOfRangeException(paramName) }
-      }
+    private func chkMin(v int32?, min int32, name string) {
+      if let x = v && x < min { throw ArgumentOutOfRangeException(name) }
     }
 
-    private func copyTracks(source IReadOnlyList[GridTrack]?, paramName string) []GridTrack {
-      if source == nil || source.Count == 0 { return Array.Empty[GridTrack]() }
-      let result = [source.Count]GridTrack
-      for i in 0 ... source.Count {
-        let track = source[i]
-        track.Validate(paramName)
-        result[i] = track
-      }
-      return result
+    private func chkT(t GridTrack, name string) GridTrack {
+      t.Validate(name)
+      return t
     }
 
-    private func copyTracksSpan(source ReadOnlySpan[GridTrack], paramName string) []GridTrack {
-      if source.Length == 0 { return Array.Empty[GridTrack]() }
-      let result = [source.Length]GridTrack
-      for i in 0 ... source.Length {
-        let track = source[i]
-        track.Validate(paramName)
-        result[i] = track
-      }
-      return result
+    private func copyList(src IReadOnlyList[GridTrack]?, name string) []GridTrack {
+      if src == nil || src.Count == 0 { return Array.Empty[GridTrack]() }
+      let res = [src.Count]GridTrack
+      for i in 0 ... src.Count { res[i] = chkT(src[i], name) }
+      return res
     }
 
-    private func createAutoRepeat(mode GridAutoRepeatMode, minColumnWidth float64, track GridTrack?) Grid {
-      if !Double.IsFinite(minColumnWidth) || minColumnWidth <= 0.0 || minColumnWidth > float64(Single.MaxValue) {
-        throw ArgumentOutOfRangeException("minColumnWidth")
-      }
-      let resolved = if let explicitTrack = track {
-        explicitTrack.Validate("track")
-        explicitTrack
-      } else {
-        GridTrack.Fr(1.0, minimum: minColumnWidth)
-      }
+    private func autoRepeat(mode uint8, minColW float64, track GridTrack?) Grid {
+      if badNum(minColW) || minColW == 0.0 { throw ArgumentOutOfRangeException("minColumnWidth") }
       let g = Grid()
       g.autoRepeatMode = mode
-      g.autoMinColumnWidth = minColumnWidth
-      g.autoRepeatTrack = resolved
+      g.autoMinColumnWidth = minColW
+      g.autoRepeatTrack = if let t = track { chkT(t, "track") } else { GridTrack.Fr(1.0, minimum: minColW) }
       return g
     }
 
     /// Creates a responsive Grid that auto-fills columns of at least minColumnWidth.
     public func AutoFill(minColumnWidth float64, track GridTrack? = nil) Grid ->
-      createAutoRepeat(GridAutoRepeatMode.Fill, minColumnWidth, track)
+      autoRepeat(uint8(1), minColumnWidth, track)
 
     /// Creates a responsive Grid that auto-fits columns and collapses unused trailing tracks.
     public func AutoFit(minColumnWidth float64, track GridTrack? = nil) Grid ->
-      createAutoRepeat(GridAutoRepeatMode.Fit, minColumnWidth, track)
+      autoRepeat(uint8(2), minColumnWidth, track)
 
     /// Merges explicit coordinates, spans, or alignment onto a child blob and returns it.
     public func Place[TBlob Blob](
-      child TBlob, column int32? = nil, row int32? = nil,
-      columnSpan int32? = nil, rowSpan int32? = nil,
+      child TBlob, column int32? = nil, row int32? = nil, columnSpan int32? = nil, rowSpan int32? = nil,
       horizontal LayoutAlign? = nil, vertical LayoutAlign? = nil
     ) TBlob {
       if child == nil { throw ArgumentNullException("child") }
-      if let c = column { if c < 0 { throw ArgumentOutOfRangeException("column") } }
-      if let r = row { if r < 0 { throw ArgumentOutOfRangeException("row") } }
-      if let cs = columnSpan { if cs < 1 { throw ArgumentOutOfRangeException("columnSpan") } }
-      if let rs = rowSpan { if rs < 1 { throw ArgumentOutOfRangeException("rowSpan") } }
-      validateAlign(horizontal, "horizontal")
-      validateAlign(vertical, "vertical")
-      let merged = if Placement.Has(child) {
-        let existing = Placement.Get(child)
-        GridPlacement{
-          Column: column ?? existing.Column,
-          Row: row ?? existing.Row,
-          ColumnSpan: columnSpan ?? existing.ColumnSpan,
-          RowSpan: rowSpan ?? existing.RowSpan,
-          HorizontalAlign: horizontal ?? existing.HorizontalAlign,
-          VerticalAlign: vertical ?? existing.VerticalAlign
-        }
-      } else {
-        GridPlacement{
-          Column: column, Row: row, ColumnSpan: columnSpan, RowSpan: rowSpan,
-          HorizontalAlign: horizontal, VerticalAlign: vertical
-        }
-      }
-      return Placement.Set(child, merged)
+      chkMin(column, 0, "column")
+      chkMin(row, 0, "row")
+      chkMin(columnSpan, 1, "columnSpan")
+      chkMin(rowSpan, 1, "rowSpan")
+      if let h = horizontal { Overlay.CheckAlign(h, "horizontal") }
+      if let v = vertical { Overlay.CheckAlign(v, "vertical") }
+      let ex = Placement.Get(child)
+      return Placement.Set(child, GridPlacement{
+        Column: column ?? ex.Column, Row: row ?? ex.Row,
+        ColumnSpan: columnSpan ?? ex.ColumnSpan, RowSpan: rowSpan ?? ex.RowSpan,
+        HorizontalAlign: horizontal ?? ex.HorizontalAlign, VerticalAlign: vertical ?? ex.VerticalAlign
+      })
     }
 
     /// Merges column and row spans onto a child blob while preserving existing placement and returns it.
@@ -408,8 +365,9 @@ public class Grid : LayoutAlgorithm, IEquatable[Grid] {
       Place(child, columnSpan: columns, rowSpan: rows)
 
     /// Updates cell alignment on a child blob while preserving existing placement coordinates and spans.
-    public func Align[TBlob Blob](child TBlob, horizontal LayoutAlign? = nil, vertical LayoutAlign? = nil) TBlob ->
-      Place(child, horizontal: horizontal, vertical: vertical)
+    public func Align[TBlob Blob](
+      child TBlob, horizontal LayoutAlign? = nil, vertical LayoutAlign? = nil
+    ) TBlob -> Place(child, horizontal: horizontal, vertical: vertical)
   }
 
   private var columns []GridTrack = Array.Empty[GridTrack]()
@@ -420,441 +378,353 @@ public class Grid : LayoutAlgorithm, IEquatable[Grid] {
   private var autoRows GridTrack = GridTrack.Auto()
   private var flow GridFlow = GridFlow.Row
   private var dense bool
-  private var horizontalAlign LayoutAlign = LayoutAlign.Stretch
-  private var verticalAlign LayoutAlign = LayoutAlign.Stretch
-  private var autoRepeatMode GridAutoRepeatMode = GridAutoRepeatMode.None
+  private var hAlign LayoutAlign = LayoutAlign.Stretch
+  private var vAlign LayoutAlign = LayoutAlign.Stretch
+  private var autoRepeatMode uint8 // 0:None 1:Fill 2:Fit
   private var autoMinColumnWidth float64
   private var autoRepeatTrack GridTrack
 
+  private func setT(
+    src IReadOnlyList[GridTrack]?, name string, ref arr []GridTrack, ref view IReadOnlyList[GridTrack]
+  ) {
+    arr = copyList(src, name)
+    view = Array.AsReadOnly(arr)
+  }
+
   /// Gets or sets the explicit column track definitions.
   public prop Columns IReadOnlyList[GridTrack] {
-    get -> columnsView
-    init { columns = copyTracks(value, "Columns")
-      columnsView = Array.AsReadOnly(columns) }
+    get -> columnsView init -> setT(value, "Columns", ref columns, ref columnsView)
   }
   /// Gets or sets the explicit row track definitions.
   public prop Rows IReadOnlyList[GridTrack] {
-    get -> rowsView
-    init { rows = copyTracks(value, "Rows")
-      rowsView = Array.AsReadOnly(rows) }
+    get -> rowsView init -> setT(value, "Rows", ref rows, ref rowsView)
   }
   /// Gets or sets the sizing rule for implicit columns. Defaults to Auto.
-  public prop AutoColumns GridTrack {
-    get -> autoColumns
-    init { value.Validate("AutoColumns")
-      autoColumns = value }
-  }
+  public prop AutoColumns GridTrack { get -> autoColumns init -> autoColumns = chkT(value, "AutoColumns") }
   /// Gets or sets the sizing rule for implicit rows. Defaults to Auto.
-  public prop AutoRows GridTrack {
-    get -> autoRows
-    init { value.Validate("AutoRows")
-      autoRows = value }
-  }
+  public prop AutoRows GridTrack { get -> autoRows init -> autoRows = chkT(value, "AutoRows") }
   /// Gets or sets the auto-placement direction. Defaults to Row.
   public prop Flow GridFlow {
-    get -> flow
-    init { if !Enum.IsDefined(value) { throw ArgumentOutOfRangeException("Flow") }
-      flow = value }
+    get -> flow init {
+      if !Enum.IsDefined(value) { throw ArgumentOutOfRangeException("Flow") }
+      flow = value
+    }
   }
   /// Gets or sets whether auto-placement backfills earlier holes. Defaults to false.
-  public prop Dense bool { get -> dense
-    init -> dense = value }
+  public prop Dense bool { get -> dense init -> dense = value }
   /// Gets or sets the default horizontal cell alignment. Defaults to Stretch.
   public prop HorizontalAlign LayoutAlign {
-    get -> horizontalAlign
-    init { validateAlign(value, "HorizontalAlign")
-      horizontalAlign = value }
+    get -> hAlign init -> hAlign = Overlay.CheckAlign(value, "HorizontalAlign")
   }
   /// Gets or sets the default vertical cell alignment. Defaults to Stretch.
   public prop VerticalAlign LayoutAlign {
-    get -> verticalAlign
-    init { validateAlign(value, "VerticalAlign")
-      verticalAlign = value }
+    get -> vAlign init -> vAlign = Overlay.CheckAlign(value, "VerticalAlign")
   }
 
   /// Initializes a Grid layout with default settings.
   public init() { }
 
   /// Initializes a Grid layout with explicit column tracks.
-  public init(columns ...GridTrack) {
-    this.columns = copyTracks(columns, "columns")
-    columnsView = Array.AsReadOnly(this.columns)
-  }
+  public init(columns ...GridTrack) { setT(columns, "columns", ref this.columns, ref columnsView) }
 
   /// Initializes a Grid layout with explicit column tracks from a span.
   /// @param columns The explicit column track definitions.
   public init(@ParamCollection columns ReadOnlySpan[GridTrack]) {
-    this.columns = copyTracksSpan(columns, "columns")
-    columnsView = Array.AsReadOnly(this.columns)
+    if columns.Length == 0 { return }
+    let res = [columns.Length]GridTrack
+    for i in 0 ... columns.Length { res[i] = chkT(columns[i], "columns") }
+    this.columns = res
+    columnsView = Array.AsReadOnly(res)
   }
 
   /// Initializes a Grid layout with explicit column and optional row tracks.
   public init(columns IReadOnlyList[GridTrack], rows IReadOnlyList[GridTrack]? = nil) {
-    this.columns = copyTracks(columns, "columns")
-    columnsView = Array.AsReadOnly(this.columns)
-    this.rows = copyTracks(rows, "rows")
-    rowsView = Array.AsReadOnly(this.rows)
+    setT(columns, "columns", ref this.columns, ref columnsView)
+    setT(rows, "rows", ref this.rows, ref rowsView)
   }
 
-  private func buildTrackList(isCol bool, availableWidth float64, colGap float64) GridTrackList {
+  private func buildTracks(isCol bool, availW float64, colGap float64) GridTrackList {
     if !isCol { return GridTrackList(rows, autoRows) }
-    if autoRepeatMode != GridAutoRepeatMode.None {
-      let repeatCount = Double.IsFinite(availableWidth)
-        ? Math.Max(1, int32(Math.Floor((availableWidth + colGap) / (autoMinColumnWidth + colGap))))
-        : 1
-      return GridTrackList(columns, autoColumns, repeatCount, autoRepeatTrack)
-    }
-    return GridTrackList(columns, autoColumns)
-  }
-
-  private func getScratch(context LayoutContext) GridScratch {
-    let state = context.State
-    if let existing = state.RetainedAlgorithmScratch as GridScratch { return existing }
-    let created = GridScratch()
-    state.RetainedAlgorithmScratch = created
-    return created
+    if autoRepeatMode == uint8(0) { return GridTrackList(columns, autoColumns) }
+    let rep = Double.IsFinite(availW)
+      ? Math.Max(1, int32(Math.Floor((availW + colGap) / (autoMinColumnWidth + colGap)))) : 1
+    return GridTrackList(columns, autoColumns, rep, autoRepeatTrack)
   }
 
   private func placeItems(
-    context LayoutContext, scratch GridScratch, explicitCols int32, explicitRows int32,
-    out itemCount int32, out colCount int32, out rowCount int32
-  ) {
-    let childCount = context.ChildCount
-    scratch.Ensure(ref scratch.Items, childCount)
-    scratch.Ensure(ref scratch.Order, childCount)
+    ctx LayoutContext, sc GridScratch, expCols int32, expRows int32,
+    out itemCount int32, out colCount int32, out rowCount int32) {
+    let n = ctx.ChildCount
+    sc.Ensure(ref sc.Items, n)
+    sc.Ensure(ref sc.Order, n)
     itemCount = 0
-    let rowFlow = flow == GridFlow.Row
-    var minorStride = Math.Max(1, rowFlow ? explicitCols : explicitRows)
-    var maxMajor = rowFlow ? explicitRows : explicitCols
-
-    for i in 0 ... childCount {
-      if context.ChildDisplay(i) == Display.None { continue }
-      let p = context.GetChildTrait(i, Placement)
-      let cSpan = p.ColumnSpan ?? 1
-      let rSpan = p.RowSpan ?? 1
-      if cSpan < 1 || rSpan < 1 { throw ArgumentOutOfRangeException("GridPlacement") }
-      if let c = p.Column { if c < 0 { throw ArgumentOutOfRangeException("GridPlacement.Column") } }
-      if let r = p.Row { if r < 0 { throw ArgumentOutOfRangeException("GridPlacement.Row") } }
-      let h = p.HorizontalAlign ?? horizontalAlign
-      let v = p.VerticalAlign ?? verticalAlign
-      if !Enum.IsDefined(h) || !Enum.IsDefined(v) { throw ArgumentOutOfRangeException("GridPlacement") }
-
-      let majOpt = rowFlow ? p.Row : p.Column
-      let minOpt = rowFlow ? p.Column : p.Row
-      let majSpan = rowFlow ? rSpan : cSpan
-      let minSpan = rowFlow ? cSpan : rSpan
-      let maj = majOpt ?? 0
-      let min = minOpt ?? 0
-      minorStride = Math.Max(minorStride, minOpt != nil ? CheckedEnd(min, minSpan) : minSpan)
-      if majOpt != nil { maxMajor = Math.Max(maxMajor, CheckedEnd(maj, majSpan)) }
-
-      let kind = majOpt != nil && minOpt != nil ? GridAutoKind.Explicit
-        : majOpt != nil ? GridAutoKind.LockedMajor
-        : minOpt != nil ? GridAutoKind.LockedMinor : GridAutoKind.Auto
-      scratch.Items[itemCount] = GridResolvedItem{
-        ChildIndex: i, Column: min, Row: maj, ColumnSpan: minSpan, RowSpan: majSpan,
-        HAlign: h, VAlign: v, Kind: kind
+    let rf = flow == GridFlow.Row
+    var (stride, maxMaj) = (Math.Max(1, rf ? expCols : expRows), rf ? expRows : expCols)
+    for i in 0 ... n {
+      if ctx.ChildDisplay(i) == Display.None { continue }
+      let p = ctx.GetChildTrait(i, Placement)
+      let (cs, rs) = (p.ColumnSpan ?? 1, p.RowSpan ?? 1)
+      if cs < 1 || rs < 1 { throw ArgumentOutOfRangeException("GridPlacement") }
+      chkMin(p.Column, 0, "GridPlacement.Column")
+      chkMin(p.Row, 0, "GridPlacement.Row")
+      let (majO, minO) = rf ? (p.Row, p.Column) : (p.Column, p.Row)
+      let (majS, minS) = rf ? (rs, cs) : (cs, rs)
+      stride = Math.Max(stride, if let m = minO { CheckedEnd(m, minS) } else { minS })
+      if let m = majO { maxMaj = Math.Max(maxMaj, CheckedEnd(m, majS)) }
+      let kind = uint8(majO != nil && minO != nil ? 0 : majO != nil ? 1 : minO != nil ? 2 : 3)
+      sc.Items[itemCount++] = GridResolvedItem{
+        ChildIndex: i, Column: minO ?? 0, Row: majO ?? 0, ColumnSpan: minS, RowSpan: majS,
+        HAlign: Overlay.CheckAlign(p.HorizontalAlign ?? hAlign, "GridPlacement"),
+        VAlign: Overlay.CheckAlign(p.VerticalAlign ?? vAlign, "GridPlacement"), Kind: kind
       }
-      itemCount++
     }
     if itemCount == 0 {
-      colCount = explicitCols
-      rowCount = explicitRows
+      colCount = expCols
+      rowCount = expRows
       return
     }
-    var majorCap = Math.Max(1, maxMajor)
-    var usedWords = scratch.EnsureOccupied(int64(majorCap) * int64(minorStride), 0)
+    sc.InitOcc(Math.Max(1, maxMaj), stride)
+    var actualMaj = maxMaj
     for idx in 0 ... itemCount {
-      let item = scratch.Items[idx]
-      if item.Kind == GridAutoKind.Explicit {
-        scratch.MarkOccupied(minorStride, ref majorCap, ref usedWords, item.Row, item.Column, item.RowSpan, item.ColumnSpan)
-      }
+      if sc.Items[idx].Kind == uint8(0) { actualMaj = sc.Mark(sc.Items[idx], actualMaj) }
     }
     for idx in 0 ... itemCount {
-      var item = scratch.Items[idx]
-      if item.Kind != GridAutoKind.LockedMajor { continue }
+      let it = sc.Items[idx]
+      if it.Kind != uint8(1) { continue }
       var min = 0
-      while min + item.ColumnSpan <= minorStride && !scratch.Fits(minorStride, majorCap, item.Row, min, item.RowSpan, item.ColumnSpan) { min++ }
-      let neededStride = CheckedEnd(min, item.ColumnSpan)
-      if neededStride > minorStride {
-        scratch.RepackStride(minorStride, neededStride, majorCap, ref usedWords)
-        minorStride = neededStride
-      }
-      scratch.MarkOccupied(minorStride, ref majorCap, ref usedWords, item.Row, min, item.RowSpan, item.ColumnSpan)
-      item.Column = min
-      scratch.Items[idx] = item
+      while min + it.ColumnSpan <= sc.Stride && !sc.Fits(it.Row, min, it.RowSpan, it.ColumnSpan) { min++ }
+      let need = CheckedEnd(min, it.ColumnSpan)
+      if need > sc.Stride { sc.GrowStride(need) }
+      sc.Items[idx].Column = min
+      actualMaj = sc.Mark(sc.Items[idx], actualMaj)
     }
-    var cursorMaj = 0
-    var cursorMin = 0
+    var (curMaj, curMin) = (0, 0)
     for idx in 0 ... itemCount {
-      var item = scratch.Items[idx]
-      if item.Kind != GridAutoKind.LockedMinor && item.Kind != GridAutoKind.Auto { continue }
-      var maj = dense ? 0 : cursorMaj
-      var min = item.Kind == GridAutoKind.LockedMinor ? item.Column : (dense ? 0 : cursorMin)
-      if item.Kind == GridAutoKind.LockedMinor {
-        if !dense && min < cursorMin { maj++ }
-        while !scratch.Fits(minorStride, majorCap, maj, min, item.RowSpan, item.ColumnSpan) { maj++ }
-      } else {
-        while !scratch.Fits(minorStride, majorCap, maj, min, item.RowSpan, item.ColumnSpan) {
-          min++
-          if min + item.ColumnSpan > minorStride {
-            maj++
-            min = 0
-          }
-        }
+      let it = sc.Items[idx]
+      if it.Kind < uint8(2) { continue }
+      let locked = it.Kind == uint8(2)
+      var (maj, min) = (dense ? 0 : curMaj, locked ? it.Column : (dense ? 0 : curMin))
+      if locked && !dense && min < curMin { maj++ }
+      while !sc.Fits(maj, min, it.RowSpan, it.ColumnSpan) {
+        if locked { maj++ }
+        else if min + 1 + it.ColumnSpan > sc.Stride {
+          maj++
+          min = 0
+        } else { min++ }
       }
-      scratch.MarkOccupied(minorStride, ref majorCap, ref usedWords, maj, min, item.RowSpan, item.ColumnSpan)
-      item.Row = maj
-      item.Column = min
+      sc.Items[idx].Row = maj
+      sc.Items[idx].Column = min
+      actualMaj = sc.Mark(sc.Items[idx], actualMaj)
       if !dense {
-        cursorMaj = maj
-        cursorMin = min + item.ColumnSpan
-        if cursorMin >= minorStride {
-          cursorMaj++
-          cursorMin = 0
+        curMaj = maj
+        curMin = min + it.ColumnSpan
+        if curMin >= sc.Stride {
+          curMaj++
+          curMin = 0
         }
       }
-      scratch.Items[idx] = item
     }
-    var actualMaxMaj = maxMajor
-    for idx in 0 ... itemCount {
-      var item = scratch.Items[idx]
-      actualMaxMaj = Math.Max(actualMaxMaj, item.Row + item.RowSpan)
-      if !rowFlow {
-        let tmpCoord = item.Column
-        item.Column = item.Row
-        item.Row = tmpCoord
-        let tmpSpan = item.ColumnSpan
-        item.ColumnSpan = item.RowSpan
-        item.RowSpan = tmpSpan
-        scratch.Items[idx] = item
+    if !rf {
+      for idx in 0 ... itemCount {
+        let it = sc.Items[idx]
+        sc.Items[idx] = GridResolvedItem{
+          ChildIndex: it.ChildIndex, Column: it.Row, Row: it.Column,
+          ColumnSpan: it.RowSpan, RowSpan: it.ColumnSpan, HAlign: it.HAlign, VAlign: it.VAlign
+        }
       }
     }
-    colCount = rowFlow ? minorStride : Math.Max(1, actualMaxMaj)
-    rowCount = rowFlow ? Math.Max(1, actualMaxMaj) : minorStride
+    colCount = rf ? sc.Stride : Math.Max(1, actualMaj)
+    rowCount = rf ? Math.Max(1, actualMaj) : sc.Stride
   }
 
-  private func sortOrder(scratch GridScratch, itemCount int32, isCol bool) {
-    var hasMultiSpan = false
-    for i in 0 ... itemCount {
-      scratch.Order[i] = i
-      if (isCol ? scratch.Items[i].ColumnSpan : scratch.Items[i].RowSpan) > 1 { hasMultiSpan = true }
+  private func spanOf(sc GridScratch, i int32, isCol bool) int32 ->
+    isCol ? sc.Items[i].ColumnSpan : sc.Items[i].RowSpan
+
+  private func sortOrder(sc GridScratch, count int32, isCol bool) {
+    var multi = false
+    for i in 0 ... count {
+      sc.Order[i] = i
+      if spanOf(sc, i, isCol) > 1 { multi = true }
     }
-    if !hasMultiSpan { return }
-    for i in 1 ... itemCount {
-      let key = scratch.Order[i]
-      let keySpan = isCol ? scratch.Items[key].ColumnSpan : scratch.Items[key].RowSpan
+    if !multi { return }
+    for i in 1 ... count {
+      let key = sc.Order[i]
+      let ks = spanOf(sc, key, isCol)
       var j = i - 1
-      while j >= 0 {
-        let cur = scratch.Order[j]
-        if (isCol ? scratch.Items[cur].ColumnSpan : scratch.Items[cur].RowSpan) <= keySpan { break }
-        scratch.Order[j + 1] = cur
+      while j >= 0 && spanOf(sc, sc.Order[j], isCol) > ks {
+        sc.Order[j + 1] = sc.Order[j]
         j--
       }
-      scratch.Order[j + 1] = key
+      sc.Order[j + 1] = key
     }
   }
 
-  private func isGrowEligible(track GridTrack, currentSize float64, intrinsicFractions bool) bool ->
-    currentSize < (track.Maximum ?? Double.PositiveInfinity)
-      && (track.Unit == GridUnit.Auto || track.Unit == GridUnit.MinContent || track.Unit == GridUnit.MaxContent
-        || (intrinsicFractions && track.Unit == GridUnit.Fraction))
+  private func maxOf(t GridTrack) float64 -> t.Maximum ?? Double.PositiveInfinity
+  private func isActive(flags ([]bool)?, i int32) bool -> flags == nil || flags[i]
+  private func capOf(caps ([]float64)?, i int32, t GridTrack) float64 -> caps != nil ? caps[i] : maxOf(t)
+  private func isGrowUnit(t GridTrack, intrFr bool) bool -> t.Unit != GridUnit.Fixed && (intrFr || t.Unit != GridUnit.Fraction)
 
   private func hasUnit(in tracks GridTrackList, start int32, count int32, unit GridUnit) bool {
     for i in start ... start + count { if tracks.At(i).Unit == unit { return true } }
     return false
   }
-  private func hasFraction(in tracks GridTrackList, start int32, count int32) bool -> hasUnit(in tracks, start, count, GridUnit.Fraction)
 
-  private func allEligibleMinContent(in tracks GridTrackList, sizes []float64, start int32, count int32) bool {
+  private func allMinContent(in tracks GridTrackList, sizes []float64, start int32, count int32) bool {
     var anyMin = false
     for i in start ... start + count {
-      let track = tracks.At(i)
-      if track.Unit == GridUnit.MinContent { anyMin = true }
-      else if isGrowEligible(track, sizes[i], true) { return false }
+      let t = tracks.At(i)
+      if t.Unit == GridUnit.MinContent { anyMin = true }
+      else if sizes[i] < maxOf(t) && isGrowUnit(t, true) { return false }
     }
     return anyMin
   }
 
-  private func matchesFillMode(t GridTrack, size float64, mode int32, intrinsicFractions bool) bool -> switch mode {
-    case 0: t.Unit == GridUnit.MinContent
-    case 1: isGrowEligible(t, size, intrinsicFractions)
-    case 2: t.Unit == GridUnit.Auto
-    case _: t.Unit == GridUnit.Fraction
-  }
+  private func fillMatch(t GridTrack, mode int32, intrFr bool) bool -> mode == 0 ? t.Unit == GridUnit.MinContent
+    : mode == 1 ? isGrowUnit(t, intrFr) : t.Unit == (mode == 2 ? GridUnit.Auto : GridUnit.Fraction)
+
+  private func fillRoom(
+    flags ([]bool)?, caps ([]float64)?, target []float64, i int32, t GridTrack, mode int32, intrFr bool
+  ) float64 -> isActive(flags, i) && fillMatch(t, mode, intrFr) ? capOf(caps, i, t) - target[i] : 0.0
 
   private func waterFill(
-    in tracks GridTrackList, target []float64, caps ([]float64)?,
-    start int32, count int32, ref remaining float64,
-    mode int32, intrinsicFractions bool, activeFlags ([]bool)?
-  ) {
-    let end = start + count
-    let isFrac = mode == 3
+    in tracks GridTrackList, target []float64, caps ([]float64)?, start int32, count int32,
+    ref rem float64, mode int32, intrFr bool, flags ([]bool)?) {
+    let (end, isFr) = (start + count, mode == 3)
     for _ in 0 ... count {
-      if remaining <= Epsilon { break }
-      var maxWeight = isFrac ? 0.0 : 1.0
-      if isFrac {
-        for i in start ... end {
-          if activeFlags != nil && !activeFlags[i] { continue }
-          let t = tracks.At(i)
-          if t.Unit == GridUnit.Fraction && target[i] < (t.Maximum ?? Double.PositiveInfinity) { maxWeight = Math.Max(maxWeight, t.Value) }
-        }
-        if maxWeight <= 0.0 { break }
-      }
-      var totalWeight = 0.0
+      if rem <= Epsilon { break }
+      var (maxW, totW) = (isFr ? 0.0 : 1.0, 0.0)
       for i in start ... end {
-        if activeFlags != nil && !activeFlags[i] { continue }
         let t = tracks.At(i)
-        if target[i] < (caps != nil ? caps[i] : (t.Maximum ?? Double.PositiveInfinity)) && matchesFillMode(t, target[i], mode, intrinsicFractions) {
-          totalWeight += isFrac ? (t.Value / maxWeight) : 1.0
+        if fillRoom(flags, caps, target, i, t, mode, intrFr) <= 0.0 { continue }
+        if isFr { maxW = Math.Max(maxW, t.Value) } else { totW += 1.0 }
+      }
+      if isFr {
+        if maxW <= 0.0 { break }
+        for i in start ... end {
+          let t = tracks.At(i)
+          if fillRoom(flags, caps, target, i, t, mode, intrFr) > 0.0 { totW += t.Value / maxW }
         }
       }
-      if totalWeight <= 0.0 { break }
+      if totW <= 0.0 { break }
       var added = 0.0
       for i in start ... end {
-        if activeFlags != nil && !activeFlags[i] { continue }
         let t = tracks.At(i)
-        let cap = caps != nil ? caps[i] : (t.Maximum ?? Double.PositiveInfinity)
-        if target[i] >= cap || !matchesFillMode(t, target[i], mode, intrinsicFractions) { continue }
-        let delta = Math.Min(remaining * (isFrac ? (t.Value / maxWeight) : 1.0) / totalWeight, cap - target[i])
-        target[i] += delta
-        added += delta
+        let room = fillRoom(flags, caps, target, i, t, mode, intrFr)
+        if room <= 0.0 { continue }
+        let d = Math.Min(rem * (isFr ? t.Value / maxW : 1.0) / totW, room)
+        target[i] += d
+        added += d
       }
       if added <= 0.0 { break }
-      remaining -= added
+      rem -= added
     }
   }
 
-  private func growSpan(in tracks GridTrackList, sizes []float64, start int32, count int32, desired float64, gap float64, intrinsicFractions bool) {
+  private func growSpan(
+    in tracks GridTrackList, sizes []float64, start int32, count int32,
+    desired float64, gap float64, intrFr bool) {
     if count == 1 {
-      let track = tracks.At(start)
-      if isGrowEligible(track, sizes[start], intrinsicFractions) && desired > sizes[start] {
-        sizes[start] = Math.Min(desired, track.Maximum ?? Double.PositiveInfinity)
-      }
+      let t = tracks.At(start)
+      if isGrowUnit(t, intrFr) && desired > sizes[start] { sizes[start] = Math.Min(desired, maxOf(t)) }
       return
     }
-    var remaining = desired - spanSize(sizes, start, count, gap)
-    if remaining <= Epsilon { return }
-    waterFill(in tracks, sizes, nil, start, count, ref remaining, 0, intrinsicFractions, nil)
-    if remaining > Epsilon { waterFill(in tracks, sizes, nil, start, count, ref remaining, 1, intrinsicFractions, nil) }
+    var rem = desired - spanSize(sizes, start, count, gap)
+    if rem <= Epsilon { return }
+    waterFill(in tracks, sizes, nil, start, count, ref rem, 0, intrFr, nil)
+    if rem > Epsilon { waterFill(in tracks, sizes, nil, start, count, ref rem, 1, intrFr, nil) }
   }
 
   private func resolveTracks(
-    isCol bool, context LayoutContext, scratch GridScratch, in tracks GridTrackList,
-    itemCount int32, trackCount int32, available float64, gap float64, colGap float64, collapseEmptyCols bool
-  ) float64 {
-    if trackCount <= 0 { return 0.0 }
-    let sizes = isCol ? scratch.Ensure(ref scratch.ColSizes, trackCount) : scratch.Ensure(ref scratch.RowSizes, trackCount)
-    let offsets = isCol ? scratch.Ensure(ref scratch.ColOffsets, trackCount) : scratch.Ensure(ref scratch.RowOffsets, trackCount)
-    var activeFlags ([]bool)? = nil
-    if isCol && collapseEmptyCols {
-      let flags = scratch.Ensure(ref scratch.ColActive, trackCount)
-      Array.Clear(flags, 0, trackCount)
+    isCol bool, ctx LayoutContext, sc GridScratch, in tracks GridTrackList,
+    itemCount int32, count int32, avail float64, gap float64, colGap float64, collapse bool) float64 {
+    if count <= 0 { return 0.0 }
+    let sizes = isCol ? sc.Ensure(ref sc.ColSizes, count) : sc.Ensure(ref sc.RowSizes, count)
+    let offsets = isCol ? sc.Ensure(ref sc.ColOffsets, count) : sc.Ensure(ref sc.RowOffsets, count)
+    var flags ([]bool)? = nil
+    if isCol && collapse {
+      let f = sc.Ensure(ref sc.ColActive, count)
+      Array.Clear(f, 0, count)
       for idx in 0 ... itemCount {
-        let item = scratch.Items[idx]
-        for c in item.Column ... item.Column + item.ColumnSpan { flags[c] = true }
+        let it = sc.Items[idx]
+        for c in it.Column ... it.Column + it.ColumnSpan { f[c] = true }
       }
-      for c in tracks.RepeatCount ... trackCount { flags[c] = true }
-      activeFlags = flags
+      for c in tracks.RepeatCount ... count { f[c] = true }
+      flags = f
     }
-
-    for i in 0 ... trackCount {
-      if activeFlags != nil && !activeFlags[i] {
-        sizes[i] = 0.0
-        continue
-      }
-      let track = tracks.At(i)
-      sizes[i] = track.Unit == GridUnit.Fixed
-        ? Math.Clamp(track.Value, track.Minimum, track.Maximum ?? Double.PositiveInfinity)
-        : track.Minimum
+    for i in 0 ... count {
+      let t = tracks.At(i)
+      sizes[i] = !isActive(flags, i) ? 0.0
+        : (t.Unit == GridUnit.Fixed ? Math.Clamp(t.Value, t.Minimum, maxOf(t)) : t.Minimum)
     }
-
-    let finite = Double.IsFinite(available)
+    let finite = Double.IsFinite(avail)
     if itemCount > 0 {
-      sortOrder(scratch, itemCount, isCol)
+      sortOrder(sc, itemCount, isCol)
       for oi in 0 ... itemCount {
-        let item = scratch.Items[scratch.Order[oi]]
-        let start = isCol ? item.Column : item.Row
-        let span = isCol ? item.ColumnSpan : item.RowSpan
-        if finite && hasFraction(in tracks, start, span) { continue }
-        let axisConstraint = allEligibleMinContent(in tracks, sizes, start, span)
-          ? LayoutConstraint.MinContent : LayoutConstraint.Unbounded
-        let measured = if isCol {
-          context.MeasureChild(item.ChildIndex, axisConstraint, LayoutConstraint.Unbounded)
-        } else {
-          let cellW = spanExtent(scratch.ColSizes, scratch.ColOffsets, item.Column, item.ColumnSpan, colGap, collapseEmptyCols)
-          let wConstraint = item.HAlign == LayoutAlign.Stretch ? LayoutConstraint.Exactly(cellW) : LayoutConstraint.AtMost(cellW)
-          context.MeasureChild(item.ChildIndex, wConstraint, axisConstraint)
+        let it = sc.Items[sc.Order[oi]]
+        let (start, span) = isCol ? (it.Column, it.ColumnSpan) : (it.Row, it.RowSpan)
+        if finite && hasUnit(in tracks, start, span, GridUnit.Fraction) { continue }
+        let ac = allMinContent(in tracks, sizes, start, span) ? LayoutConstraint.MinContent : LayoutConstraint.Unbounded
+        let wc = if isCol { ac } else {
+          let cw = spanExtent(sc.ColSizes, sc.ColOffsets, it.Column, it.ColumnSpan, colGap, collapse)
+          it.HAlign == LayoutAlign.Stretch ? LayoutConstraint.Exactly(cw) : LayoutConstraint.AtMost(cw)
         }
-        growSpan(in tracks, sizes, start, span, isCol ? measured.Width : measured.Height, gap, !finite)
+        let m = ctx.MeasureChild(it.ChildIndex, wc, isCol ? LayoutConstraint.Unbounded : ac)
+        growSpan(in tracks, sizes, start, span, isCol ? m.Width : m.Height, gap, !finite)
       }
-      if isCol && finite {
-        shrinkAutoColumns(context, scratch, in tracks, sizes, itemCount, trackCount, available, gap, activeFlags)
-      }
+      if isCol && finite { shrinkAutoCols(ctx, sc, in tracks, sizes, itemCount, count, avail, gap, flags) }
     }
-
     if finite {
-      var remaining = available - computeExtent(sizes, trackCount, gap, activeFlags, nil)
-      waterFill(in tracks, sizes, nil, 0, trackCount, ref remaining, 3, false, activeFlags)
-    } else {
-      scaleIntrinsicFractions(in tracks, sizes, trackCount, activeFlags)
-    }
-    return computeExtent(sizes, trackCount, gap, activeFlags, offsets)
+      var rem = avail - computeExtent(sizes, count, gap, flags, nil)
+      waterFill(in tracks, sizes, nil, 0, count, ref rem, 3, false, flags)
+    } else { scaleIntrinsicFr(in tracks, sizes, count, flags) }
+    return computeExtent(sizes, count, gap, flags, offsets)
   }
 
-  private func shrinkAutoColumns(
-    context LayoutContext, scratch GridScratch, in tracks GridTrackList, sizes []float64,
-    itemCount int32, colCount int32, availableWidth float64, colGap float64, activeFlags ([]bool)?
-  ) {
-    let overflow = computeExtent(sizes, colCount, colGap, activeFlags, nil) - availableWidth
-    if overflow <= Epsilon { return }
-    let minSizes = scratch.Ensure(ref scratch.MinSizes, colCount)
+  private func shrinkAutoCols(
+    ctx LayoutContext, sc GridScratch, in tracks GridTrackList, sizes []float64,
+    itemCount int32, colCount int32, availW float64, colGap float64, flags ([]bool)?) {
+    let over = computeExtent(sizes, colCount, colGap, flags, nil) - availW
+    if over <= Epsilon { return }
+    let minS = sc.Ensure(ref sc.MinSizes, colCount)
     var anyAuto = false
     for i in 0 ... colCount {
-      let track = tracks.At(i)
-      let isAuto = track.Unit == GridUnit.Auto && (activeFlags == nil || activeFlags[i])
-      if isAuto { anyAuto = true }
-      minSizes[i] = isAuto ? track.Minimum : sizes[i]
+      let t = tracks.At(i)
+      let isA = t.Unit == GridUnit.Auto && isActive(flags, i)
+      if isA { anyAuto = true }
+      minS[i] = isA ? t.Minimum : sizes[i]
     }
     if !anyAuto { return }
-
     for oi in 0 ... itemCount {
-      let item = scratch.Items[scratch.Order[oi]]
-      if hasFraction(in tracks, item.Column, item.ColumnSpan) || !hasUnit(in tracks, item.Column, item.ColumnSpan, GridUnit.Auto) { continue }
-      let minW = context.MeasureChild(item.ChildIndex, LayoutConstraint.MinContent, LayoutConstraint.Unbounded).Width
-      if item.ColumnSpan == 1 {
-        let c = item.Column
-        if minW > minSizes[c] { minSizes[c] = Math.Min(minW, sizes[c]) }
-      } else {
-        var deficit = minW - spanSize(minSizes, item.Column, item.ColumnSpan, colGap)
-        waterFill(in tracks, minSizes, sizes, item.Column, item.ColumnSpan, ref deficit, 2, false, nil)
+      let it = sc.Items[sc.Order[oi]]
+      if hasUnit(in tracks, it.Column, it.ColumnSpan, GridUnit.Fraction)
+        || !hasUnit(in tracks, it.Column, it.ColumnSpan, GridUnit.Auto) { continue }
+      let minW = ctx.MeasureChild(it.ChildIndex, LayoutConstraint.MinContent, LayoutConstraint.Unbounded).Width
+      if it.ColumnSpan == 1 { minS[it.Column] = Math.Max(minS[it.Column], Math.Min(minW, sizes[it.Column])) }
+      else {
+        var def = minW - spanSize(minS, it.Column, it.ColumnSpan, colGap)
+        waterFill(in tracks, minS, sizes, it.Column, it.ColumnSpan, ref def, 2, false, nil)
       }
     }
-
-    var totalSlack = 0.0
-    for i in 0 ... colCount {
-      if sizes[i] > minSizes[i] { totalSlack += sizes[i] - minSizes[i] }
-    }
-    if totalSlack <= Epsilon { return }
-    let ratio = Math.Min(1.0, overflow / totalSlack)
-    for i in 0 ... colCount {
-      if sizes[i] > minSizes[i] { sizes[i] -= (sizes[i] - minSizes[i]) * ratio }
-    }
+    var slack = 0.0
+    for i in 0 ... colCount { if sizes[i] > minS[i] { slack += sizes[i] - minS[i] } }
+    if slack <= Epsilon { return }
+    let ratio = Math.Min(1.0, over / slack)
+    for i in 0 ... colCount { if sizes[i] > minS[i] { sizes[i] -= (sizes[i] - minS[i]) * ratio } }
   }
 
-  private func scaleIntrinsicFractions(in tracks GridTrackList, sizes []float64, trackCount int32, activeFlags ([]bool)?) {
-    var flexFactor = 0.0
-    for i in 0 ... trackCount {
-      if activeFlags != nil && !activeFlags[i] { continue }
+  private func scaleIntrinsicFr(in tracks GridTrackList, sizes []float64, count int32, flags ([]bool)?) {
+    var flex = 0.0
+    for i in 0 ... count {
       let t = tracks.At(i)
-      if t.Unit == GridUnit.Fraction && t.Value > 0.0 { flexFactor = Math.Max(flexFactor, sizes[i] / t.Value) }
+      if isActive(flags, i) && t.Unit == GridUnit.Fraction && t.Value > 0.0 {
+        flex = Math.Max(flex, sizes[i] / t.Value)
+      }
     }
-    if flexFactor <= 0.0 { return }
-    for i in 0 ... trackCount {
-      if activeFlags != nil && !activeFlags[i] { continue }
+    if flex <= 0.0 { return }
+    for i in 0 ... count {
       let t = tracks.At(i)
-      if t.Unit == GridUnit.Fraction {
-        sizes[i] = Math.Clamp(Math.Max(sizes[i], flexFactor * t.Value), t.Minimum, t.Maximum ?? Double.PositiveInfinity)
+      if isActive(flags, i) && t.Unit == GridUnit.Fraction {
+        sizes[i] = Math.Clamp(Math.Max(sizes[i], flex * t.Value), t.Minimum, maxOf(t))
       }
     }
   }
@@ -865,89 +735,70 @@ public class Grid : LayoutAlgorithm, IEquatable[Grid] {
     return total
   }
 
-  private func computeExtent(sizes []float64, count int32, gap float64, activeFlags ([]bool)?, offsets ([]float64)?) float64 {
-    var cursor = 0.0
-    var seenActive = false
+  private func computeExtent(
+    sizes []float64, count int32, gap float64, flags ([]bool)?, offsets ([]float64)?) float64 {
+    var (cur, seen) = (0.0, false)
     for i in 0 ... count {
-      if activeFlags != nil && !activeFlags[i] {
-        if offsets != nil { offsets[i] = cursor }
-        continue
+      let act = isActive(flags, i)
+      if act && seen { cur += gap }
+      if offsets != nil { offsets[i] = cur }
+      if act {
+        cur += sizes[i]
+        seen = true
       }
-      if seenActive { cursor += gap }
-      if offsets != nil { offsets[i] = cursor }
-      cursor += sizes[i]
-      seenActive = true
     }
-    return cursor
+    return cur
   }
 
-  private func spanExtent(sizes []float64, offsets []float64, start int32, count int32, gap float64, useOffsets bool) float64 ->
+  private func spanExtent(
+    sizes []float64, offsets []float64, start int32, count int32, gap float64, useOff bool) float64 ->
     count <= 0 ? 0.0 : count == 1 ? sizes[start]
-      : useOffsets ? (offsets[start + count - 1] - offsets[start]) + sizes[start + count - 1]
+      : useOff ? offsets[start + count - 1] - offsets[start] + sizes[start + count - 1]
       : spanSize(sizes, start, count, gap)
 
-  private func solveLayout(context LayoutContext, scratch GridScratch, available LayoutSize, saveCache bool) GridSolveCache {
-    let colGap = context.ColumnGap
-    let rowGap = context.RowGap
-    let colTracks = buildTrackList(true, available.Width, colGap)
-    let rowTracks = buildTrackList(false, available.Height, rowGap)
-    let collapseEmptyCols = autoRepeatMode == GridAutoRepeatMode.Fit
-
-    placeItems(context, scratch, colTracks.ExplicitCount, rowTracks.ExplicitCount, out var itemCount, out var colCount, out var rowCount)
-    let totalW = resolveTracks(true, context, scratch, in colTracks, itemCount, colCount, available.Width, colGap, colGap, collapseEmptyCols)
-    let totalH = resolveTracks(false, context, scratch, in rowTracks, itemCount, rowCount, available.Height, rowGap, colGap, collapseEmptyCols)
-
-    let solved = GridSolveCache{
-      Valid: saveCache && Double.IsFinite(available.Width) && Double.IsFinite(available.Height),
-      Version: context.State.Version, Frame: context.State.ActiveFrame,
-      Available: available, Desired: LayoutSize(totalW, totalH), ColGap: colGap, RowGap: rowGap,
-      ItemCount: itemCount, CollapseEmptyCols: collapseEmptyCols
-    }
-    if saveCache { scratch.Cache = solved }
-    return solved
+  private func solveLayout(ctx LayoutContext, sc GridScratch, avail LayoutSize, save bool) GridSolveCache {
+    let (cg, rg, col) = (ctx.ColumnGap, ctx.RowGap, autoRepeatMode == uint8(2))
+    let (ct, rt) = (buildTracks(true, avail.Width, cg), buildTracks(false, avail.Height, rg))
+    placeItems(ctx, sc, ct.ExplicitCount, rt.ExplicitCount, out var ic, out var cc, out var rc)
+    let tw = resolveTracks(true, ctx, sc, in ct, ic, cc, avail.Width, cg, cg, col)
+    let th = resolveTracks(false, ctx, sc, in rt, ic, rc, avail.Height, rg, cg, col)
+    let s = GridSolveCache(save && Double.IsFinite(avail.Width) && Double.IsFinite(avail.Height),
+      ctx.State.Version, ctx.State.ActiveFrame, avail, LayoutSize(tw, th), cg, rg, ic, col)
+    if save { sc.Cache = s }
+    return s
   }
 
-  func (LayoutAlgorithm) Measure(context LayoutContext, available LayoutSize) LayoutSize {
-    let hasExplicit = columns.Length > 0 || rows.Length > 0 || autoRepeatMode == GridAutoRepeatMode.Fill
-    if context.ChildCount == 0 && !hasExplicit { return LayoutSize{} }
-    return solveLayout(context, context.Scratch[GridScratch](), available, true).Desired
-  }
+  func (LayoutAlgorithm) Measure(context LayoutContext, available LayoutSize) LayoutSize ->
+    context.ChildCount == 0 && columns.Length == 0 && rows.Length == 0
+      && autoRepeatMode != uint8(1) ? LayoutSize{}
+      : solveLayout(context, context.Scratch[GridScratch](), available, true).Desired
 
   func (LayoutAlgorithm) Arrange(context LayoutContext, finalSize LayoutSize) {
-    let childCount = context.ChildCount
-    if childCount == 0 { return }
-    let scratch = context.Scratch[GridScratch]()
-    let colGap = context.ColumnGap
-    let rowGap = context.RowGap
-    let state = context.State
-    var solved = scratch.Cache
-    if !(solved.Valid && solved.Version == context.Version && solved.Frame == state.ActiveFrame
-      && solved.Available.Width == finalSize.Width && solved.Available.Height == finalSize.Height
-      && solved.ColGap == colGap && solved.RowGap == rowGap) {
-      solved = solveLayout(context, scratch, finalSize, false)
-    }
-    if solved.ItemCount == 0 { return }
-
+    if context.ChildCount == 0 { return }
+    let sc = context.Scratch[GridScratch]()
+    let cg = context.ColumnGap
+    let rg = context.RowGap
+    var s = sc.Cache
+    if !(s.Valid && s.Version == context.Version && s.Frame == context.State.ActiveFrame
+      && s.Available.Width == finalSize.Width && s.Available.Height == finalSize.Height
+      && s.ColGap == cg && s.RowGap == rg) { s = solveLayout(context, sc, finalSize, false) }
+    if s.ItemCount == 0 { return }
     let rtl = context.Direction == Direction.RightToLeft
-    let mirrorWidth = rtl ? Math.Max(finalSize.Width, solved.Desired.Width) : 0.0
-    var itemCursor = 0
-    for i in 0 ... childCount {
-      if itemCursor >= solved.ItemCount || scratch.Items[itemCursor].ChildIndex != i {
-        continue
-      }
-      let item = scratch.Items[itemCursor]
-      itemCursor++
-      let cellW = spanExtent(scratch.ColSizes, scratch.ColOffsets, item.Column, item.ColumnSpan, colGap, solved.CollapseEmptyCols)
-      let cellH = spanExtent(scratch.RowSizes, scratch.RowOffsets, item.Row, item.RowSpan, rowGap, false)
-      let rawX = scratch.ColOffsets[item.Column]
-      Overlay.ArrangeAligned(context, i, rtl ? mirrorWidth - rawX - cellW : rawX, scratch.RowOffsets[item.Row], cellW, cellH, item.HAlign, item.VAlign, rtl)
+    let mirrorW = rtl ? Math.Max(finalSize.Width, s.Desired.Width) : 0.0
+    for cur in 0 ... s.ItemCount {
+      let it = sc.Items[cur]
+      let cw = spanExtent(sc.ColSizes, sc.ColOffsets, it.Column, it.ColumnSpan, cg, s.CollapseEmptyCols)
+      let ch = spanExtent(sc.RowSizes, sc.RowOffsets, it.Row, it.RowSpan, rg, false)
+      let rx = sc.ColOffsets[it.Column]
+      Overlay.ArrangeAligned(context, it.ChildIndex, rtl ? mirrorW - rx - cw : rx, sc.RowOffsets[it.Row],
+        cw, ch, it.HAlign, it.VAlign, rtl)
     }
   }
 
   /// Determines whether this Grid has the same configuration as another Grid.
   public func Equals(other Grid?) bool ->
     other != nil && flow == other.flow && dense == other.dense
-      && horizontalAlign == other.horizontalAlign && verticalAlign == other.verticalAlign
+      && hAlign == other.hAlign && vAlign == other.vAlign
       && autoColumns.Equals(other.autoColumns) && autoRows.Equals(other.autoRows)
       && autoRepeatMode == other.autoRepeatMode && autoMinColumnWidth == other.autoMinColumnWidth
       && autoRepeatTrack.Equals(other.autoRepeatTrack)
@@ -959,12 +810,14 @@ public class Grid : LayoutAlgorithm, IEquatable[Grid] {
 
   /// Computes a hash code from the Grid configuration.
   public override func GetHashCode() int32 {
-    var hash = HashCode()
-    hash.Add(HashCode.Combine(flow, dense, horizontalAlign, verticalAlign, autoColumns, autoRows, autoRepeatMode, autoMinColumnWidth))
-    hash.Add(autoRepeatTrack)
-    for i in 0 ... columns.Length { hash.Add(columns[i]) }
-    for i in 0 ... rows.Length { hash.Add(rows[i]) }
-    return hash.ToHashCode()
+    var h = HashCode()
+    h.Add(HashCode.Combine(
+      flow, dense, hAlign, vAlign, autoColumns, autoRows, autoRepeatMode, autoMinColumnWidth
+    ))
+    h.Add(autoRepeatTrack)
+    for i in 0 ... columns.Length { h.Add(columns[i]) }
+    for i in 0 ... rows.Length { h.Add(rows[i]) }
+    return h.ToHashCode()
   }
 }
 

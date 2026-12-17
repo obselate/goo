@@ -17,9 +17,7 @@ internal shared class VkExternalConstants {
     const SemaphoreSyncFd uint32 = 0x10u
 
     const ExternalMemoryFeatureDedicatedOnly uint32 = 0x1u
-    const ExternalMemoryFeatureExportable uint32 = 0x2u
     const ExternalMemoryFeatureImportable uint32 = 0x4u
-    const ExternalSemaphoreFeatureExportable uint32 = 0x1u
     const ExternalSemaphoreFeatureImportable uint32 = 0x2u
     const SemaphoreImportTemporary uint32 = 0x1u
     const ImageAspectPlane0 uint32 = 0x10u
@@ -55,8 +53,6 @@ internal shared class VkExternalConstants {
     const ImportMetalTextureInfo int32 = 1000311007
     const ImportMetalIoSurfaceInfo int32 = 1000311009
     const ImportMetalSharedEventInfo int32 = 1000311011
-    const DrmFormatAbgr8888 uint32 = 0x34324241u
-    const DrmFormatArgb8888 uint32 = 0x34325241u
 }
 
 @StructLayout(LayoutKind.Sequential)

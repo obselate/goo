@@ -16,1292 +16,642 @@ import System.Threading
 
 class DiagnosticWire {
     shared {
-        internal let Version string = typeof(DiagnosticWire)
-            .Assembly
+        internal let Version string = typeof(DiagnosticWire).Assembly
             .GetCustomAttribute[AssemblyInformationalVersionAttribute]()
-            .InformationalVersion
-            .Split('+')[0]
+            .InformationalVersion.Split('+')[0]
 
-        func Clock() string -> DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture)
+        private let ConfigFields[]string = (
+            "width height minWidth minHeight maxWidth maxHeight "
+            + "padding paddingLeft paddingTop paddingRight paddingBottom "
+            + "margin marginLeft marginTop marginRight marginBottom "
+            + "gap rowGap columnGap flexBasis left top right bottom "
+            + "flexDirection flexWrap justifyContent alignItems alignSelf "
+            + "alignContent position flexGrow flexShrink aspectRatio"
+        ).Split(' ')
+        private let ComputedFields[]string = (
+            "display direction overflowX overflowY opacity backgroundColor "
+            + "borderColor borderWidth borderRadius fontFamily fontSize fontWeight "
+            + "fontStyle color textAlign textWrap textTrimming layerReasons"
+        ).Split(' ')
+        private let LayoutFields[]string = (
+            "width height padding paddingLeft paddingTop paddingRight paddingBottom "
+            + "margin marginLeft marginTop marginRight marginBottom gap rowGap columnGap"
+        ).Split(' ')
+        private let StateFields[]string = "hovered pressed focused disabled focusable hitTestSelf".Split(' ')
+        private let EventFields[]string = "hasClickHandler hasPointerHandlers hasKeyboardHandlers".Split(' ')
+        private let A11yLabels[]string = (
+            "role customRole name description value hidden checked "
+            + "selected expanded readOnly required invalid busy state"
+        ).Split(' ')
 
+        func Clock() string -> DateTime.Now.ToString("HH:mm:ss", DevToolsTheme.Inv)
         func Escape(value string) string -> DiagnosticJson.Escape(value)
 
+        internal func WriteRequest(id string, command string, payload string) string -> DiagnosticJson.Write(
+            (w Utf8JsonWriter) -> {
+                w.WriteStartObject()
+                w.WriteString("type", "request")
+                w.WriteString("id", id)
+                w.WriteString("command", command)
+                w.WritePropertyName("payload")
+                w.WriteRawValue(payload)
+                w.WriteEndObject()
+            }
+        )
+
         func Request(command string, payload string, out requestId string) string {
-            let id = Guid.NewGuid().ToString("N")
-            requestId = id
-            return DiagnosticJson.Write(
-                (w Utf8JsonWriter) -> {
-                    w.WriteStartObject()
-                    w.WriteString("type", "request")
-                    w.WriteString("id", id)
-                    w.WriteString("command", command)
-                    w.WritePropertyName("payload")
-                    w.WriteRawValue(payload)
-                    w.WriteEndObject()
-                }
-            )
+            requestId = Guid.NewGuid().ToString("N")
+            return WriteRequest(requestId, command, payload)
         }
 
-        func ParseMessage(line string) DiagnosticMessage? {
-            if line == nil || line.Trim().Length == 0 {
-                return nil
-            }
+        private func parseJson[T](text string?, fallback T, fn Func[JsonElement, T]) T {
+            if text == nil || text.Trim().Length == 0 { return fallback }
             try {
-                using let document = JsonDocument.Parse(line)
-                let root = document.RootElement
-                if root.ValueKind != JsonValueKind.Object {
-                    return nil
-                }
-                let protocol = ParseProtocol(root)
-                let messageType = Text(root, []string{"type", "event", "kind"})
-                let command = Text(root, []string{"command", "method"})
-                let payload = Raw(root, "payload")
-                let payloadRoot = if payload == "" {
-                    root
-                } else {
-                    ParseElement(payload)
-                }
-                let effectiveCommand = if command == "" {
-                    Text(payloadRoot, []string{"command", "method"})
-                } else {
-                    command
-                }
-                let kind = MessageKind(messageType, effectiveCommand, payloadRoot)
-                let revision = Number(root, []string{"sequence", "seq", "revision"})
-                let sessionId = Text(root, []string{"sessionId", "session", "connectionId"})
-                let windowId = Text(root, []string{"windowId", "window", "targetWindowId"})
-                let message = DiagnosticMessage(
-                    protocol,
-                    kind,
-                    revision,
-                    sessionId,
-                    windowId,
-                    if payload == "" {
-                        line
-                    } else {
-                        payload
-                    }
+                using let doc = JsonDocument.Parse(text)
+                return fn(doc.RootElement)
+            } catch (_ Exception) { return fallback }
+        }
+
+        func ParseMessage(line string) DiagnosticMessage? -> parseJson[DiagnosticMessage?](
+            line, nil, (root JsonElement) -> {
+                if root.ValueKind != JsonValueKind.Object { return nil }
+                let msgType = Text(root, "type event kind")
+                let cmd = Text(root, "command method")
+                let payload = Element(root, "payload")?.GetRawText() ?? ""
+                let pRoot = payload == "" ? root : parseJson(payload, root, (r JsonElement) -> r.Clone())
+                let eff = cmd == "" ? Text(pRoot, "command method") : cmd
+                let msg = DiagnosticMessage(
+                    ParseProtocol(root), MessageKind(msgType, eff, pRoot),
+                    Number(root, "sequence seq revision"), Text(root, "sessionId session connectionId"),
+                    Text(root, "windowId window targetWindowId"), payload == "" ? line : payload
                 )
-                message.Raw = line
-                message.TypeName = messageType
-                message.RequestId = Text(root, []string{"id", "requestId"})
-                message.Command = effectiveCommand
-                message.CapabilitiesText = CapabilityText(root, payloadRoot)
-                message.OverridePropertiesText = ArrayText(root, payloadRoot, []string{"runtimeOverrideProperties"})
-                message.IsResponse = messageType.Equals("response", StringComparison.OrdinalIgnoreCase)
-                message.Succeeded = Bool(root, "ok", true)
-                if effectiveCommand.StartsWith("profiler.", StringComparison.Ordinal) {
-                    message.ProfilerState = Text(payloadRoot, []string{"state"})
-                    message.More = Bool(payloadRoot, "more", false)
-                    message.Raw = ""
+                msg.Raw = line
+                msg.TypeName = msgType
+                msg.RequestId = Text(root, "id requestId")
+                msg.Command = eff
+                msg.CapabilitiesText = ArrayText(root, pRoot, "capabilities features")
+                msg.OverridePropertiesText = ArrayText(root, pRoot, "runtimeOverrideProperties")
+                msg.IsResponse = msgType.Equals("response", DevToolsTheme.OrdI)
+                msg.Succeeded = Bool(root, "ok", true)
+                if eff.StartsWith("profiler.", DevToolsTheme.Ord) {
+                    msg.ProfilerState = Text(pRoot, "state")
+                    msg.More = Bool(pRoot, "more", false)
+                    msg.Raw = ""
                 }
-                if !message.Succeeded {
-                    message.ErrorText = Text(root, []string{"error", "message"})
-                    if message.ErrorText == "" {
-                        message.ErrorText = Text(payloadRoot, []string{"error", "message"})
-                    }
+                if !msg.Succeeded {
+                    let err = Text(root, "error message")
+                    msg.ErrorText = err == "" ? Text(pRoot, "error message") : err
                 }
-                return message
-            } catch (_ JsonException) {
-                return nil
-            } catch (_ Exception) {
-                return nil
+                return msg
             }
-        }
+        )
 
-        func ParseSnapshot(payload string, fallbackWindowId string, fullDefault bool) DiagnosticWireSnapshot? {
-            if payload == nil || payload.Trim().Length == 0 {
-                return nil
-            }
-            try {
-                using let document = JsonDocument.Parse(payload)
-                let root = document.RootElement
-                return if root.ValueKind != JsonValueKind.Object {
-                    nil
-                } else {
-                    Snapshot(root, fallbackWindowId, fullDefault)
-                }
-            } catch (_ JsonException) {
-                return nil
-            } catch (_ Exception) {
-                return nil
-            }
-        }
+        func ParseSnapshot(
+            payload string, fallbackWindowId string, fullDefault bool
+        ) DiagnosticWireSnapshot? -> parseJson[DiagnosticWireSnapshot?](
+            payload, nil, (root JsonElement) ->
+                root.ValueKind != JsonValueKind.Object ? nil : Snapshot(root, fallbackWindowId, fullDefault)
+        )
 
-        func ParseSelection(payload string) DiagnosticWireSelection {
-            try {
-                using let document = JsonDocument.Parse(payload)
-                let root = document.RootElement
-                return DiagnosticWireSelection{
-                    SelectedId: Text(root, []string{"selectedId", "selectedNodeId", "nodeId", "id"}),
-                    HoveredId: Text(root, []string{"hoveredId", "hoveredNodeId", "hoverId"}),
-                    HasSelectedId: Element(root, []string{"selectedId", "selectedNodeId", "nodeId", "id"}) != nil,
-                    HasHoveredId: Element(root, []string{"hoveredId", "hoveredNodeId", "hoverId"}) != nil,
-                }
-            } catch (_ Exception) {
-                return DiagnosticWireSelection{SelectedId: "", HoveredId: ""}
+        func ParseSelection(payload string) DiagnosticWireSelection -> parseJson(
+            payload, DiagnosticWireSelection("", "", false, false), (root JsonElement) -> {
+                let sk = "selectedId selectedNodeId nodeId id"
+                let hk = "hoveredId hoveredNodeId hoverId"
+                return DiagnosticWireSelection(
+                    Text(root, sk), Text(root, hk), Element(root, sk) != nil, Element(root, hk) != nil
+                )
             }
-        }
+        )
 
-        func ParseLog(payload string, kind DiagnosticMessageKind) DiagnosticWireLog {
-            try {
-                using let document = JsonDocument.Parse(payload)
-                let root = document.RootElement
-                let level = Text(root, []string{"level", "severity"})
-                let source = Text(root, []string{"source", "logger", "category"})
-                let message = Text(root, []string{"message", "text", "content"})
-                return DiagnosticWireLog{
-                    Timestamp: Text(root, []string{"timestamp", "time", "createdAt"}),
-                    Level: if level == "" {
-                        if kind == DiagnosticMessageKind.InputTrace {
-                            "debug"
-                        } else {
-                            "info"
-                        }
-                    } else {
-                        level
-                    },
-                    Source: if source == "" {
-                        if kind == DiagnosticMessageKind.InputTrace {
-                            "input"
-                        } else {
-                            "runtime"
-                        }
-                    } else {
-                        source
-                    },
-                    Message: if message == "" {
-                        root.GetRawText()
-                    } else {
-                        message
-                    },
-                }
-            } catch (_ Exception) {
-                return DiagnosticWireLog{Timestamp: "", Level: "info", Source: "runtime", Message: payload}
+        func ParseLog(payload string, kind DiagnosticMessageKind) DiagnosticWireLog -> parseJson(
+            payload, DiagnosticWireLog("", "info", "runtime", payload), (root JsonElement) -> {
+                let lv = Text(root, "level severity")
+                let src = Text(root, "source logger category")
+                let msg = Text(root, "message text content")
+                let inp = kind == DiagnosticMessageKind.InputTrace
+                return DiagnosticWireLog(
+                    Text(root, "timestamp time createdAt"), lv == "" ? (inp ? "debug" : "info") : lv,
+                    src == "" ? (inp ? "input" : "runtime") : src, msg == "" ? root.GetRawText() : msg
+                )
             }
-        }
+        )
 
         func ParseLogs(payload string, kind DiagnosticMessageKind) List[DiagnosticWireLog] {
-            let result = List[DiagnosticWireLog]()
-            try {
-                using let document = JsonDocument.Parse(payload)
-                let root = document.RootElement
-                if root.ValueKind == JsonValueKind.Array {
-                    for value in root.EnumerateArray() {
-                        result.Add(ParseLog(value.GetRawText(), kind))
-                    }
-                    return result
-                }
-                let values = Element(root, []string{"logs", "events", "items"})
-                if let actual = values {
-                    if actual.ValueKind == JsonValueKind.Array {
-                        for value in actual.EnumerateArray() {
-                            result.Add(ParseLog(value.GetRawText(), kind))
-                        }
-                        return result
+            let res = List[DiagnosticWireLog]()
+            let ok = parseJson(payload, false, (root JsonElement) -> {
+                let arr = root.ValueKind == JsonValueKind.Array ? root : Element(root, "logs events items")
+                if let a = arr {
+                    if a.ValueKind == JsonValueKind.Array {
+                        for v in a.EnumerateArray() { res.Add(ParseLog(v.GetRawText(), kind)) }
+                        return true
                     }
                 }
-            } catch (_ Exception) { }
-            result.Add(ParseLog(payload, kind))
-            return result
+                return false
+            })
+            if !ok { res.Add(ParseLog(payload, kind)) }
+            return res
         }
 
-        func ParseCapture(payload string) DiagnosticWireCapture {
-            try {
-                using let document = JsonDocument.Parse(payload)
-                let root = document.RootElement
-                let data = Text(root, []string{"contentBase64", "base64", "data", "path"})
-                let width = Text(root, []string{"width"})
-                let height = Text(root, []string{"height"})
-                let dimensions = Text(root, []string{"dimensions", "size"})
-                let resolvedDimensions = if dimensions != "" {
-                    dimensions
-                } else if width != "" && height != "" {
-                    width + " × " + height
-                } else {
-                    ""
-                }
-                var bytes = if data == "" {
-                    "capture received"
-                } else {
-                    if Text(root, []string{"path"}) == data {
-                        "file: " + data
-                    } else {
-                        data.Length.ToString() + " base64 chars"
-                    }
-                }
-                var image ImageSource? = nil
-                if let rgba = Element(root, []string{"rgbaBase64"}) {
+        func ParseCapture(payload string) DiagnosticWireCapture -> parseJson(
+            payload, DiagnosticWireCapture("", "", "", "capture received", false, nil), (root JsonElement) -> {
+                let data = Text(root, "contentBase64 base64 data path")
+                let wText = Text(root, "width")
+                let hText = Text(root, "height")
+                let dims = Text(root, "dimensions size")
+                let resolved = dims != "" ? dims : (wText != "" && hText != "" ? "$wText × $hText" : "")
+                var bytes = data == "" ? "capture received"
+                    : (Text(root, "path") == data ? "file: $data" : "${data.Length} base64 chars")
+                var image ImageSource?
+                if let rgba = Element(root, "rgbaBase64") {
                     bytes = "invalid RGBA base64"
-                    if rgba.ValueKind == JsonValueKind.String {
-                        let encoded = rgba.GetString() ?? ""
-                        if Base64.IsValid(encoded.AsSpan(), out var length) {
-                            let kb = float64(length) / 1024.0
-                            bytes = if kb >= 1024.0 {
-                                (kb / 1024.0).ToString("0.0", CultureInfo.InvariantCulture) + " MB"
-                            } else {
-                                Math.Round(kb).ToString("0", CultureInfo.InvariantCulture) + " KB"
-                            }
-                            let w = int32(Number(root, []string{"width"}))
-                            let h = int32(Number(root, []string{"height"}))
-                            if w > 0 && h > 0 && int64(w) * int64(h) * 4L == int64(length) {
-                                try {
-                                    let rawBytes = Convert.FromBase64String(encoded)
-                                    image = ImageSource(w, h, rawBytes)
-                                } catch (_ Exception) { }
-                            }
+                    let enc = rgba.ValueKind == JsonValueKind.String ? rgba.GetString() ?? "" : ""
+                    if rgba.ValueKind == JsonValueKind.String && Base64.IsValid(enc.AsSpan(), out var len) {
+                        let kb = float64(len) / 1024.0
+                        bytes = kb >= 1024.0 ? (kb / 1024.0).ToString("0.0", DevToolsTheme.Inv) + " MB"
+                            : Math.Round(kb).ToString("0", DevToolsTheme.Inv) + " KB"
+                        let w = int32(Number(root, "width"))
+                        let h = int32(Number(root, "height"))
+                        if w > 0 && h > 0 && int64(w) * int64(h) * 4L == int64(len) {
+                            try { image = ImageSource(w, h, Convert.FromBase64String(enc)) }
+                            catch (_ Exception) { }
                         }
                     }
                 }
-                return DiagnosticWireCapture{
-                    WindowName: Text(root, []string{"windowName", "windowTitle", "window"}),
-                    CapturedAt: Text(root, []string{"capturedAt", "timestamp", "createdAt"}),
-                    Dimensions: resolvedDimensions,
-                    Bytes: bytes,
-                    Pending: Bool(root, "pending", false),
-                    Image: image,
-                }
-            } catch (_ Exception) {
-                return DiagnosticWireCapture{
-                    WindowName: "",
-                    CapturedAt: "",
-                    Dimensions: "",
-                    Bytes: "capture received",
-                    Pending: false,
-                }
+                return DiagnosticWireCapture(Text(root, "windowName windowTitle window"),
+                    Text(root, "capturedAt timestamp createdAt"), resolved, bytes, Bool(root, "pending", false), image)
             }
-        }
+        )
 
         func ParseProtocol(root JsonElement) DiagnosticProtocolVersion {
-            let value = Element(root, []string{"protocol", "protocolVersion"})
-            if let actual = value {
-                if actual.ValueKind == JsonValueKind.String {
-                    return ProtocolString(actual.GetString() ?? "")
-                }
-                if actual.ValueKind == JsonValueKind.Object {
-                    return DiagnosticProtocolVersion{
-                        Major: int32(Number(actual, []string{"major"})),
-                        Minor: int32(Number(actual, []string{"minor"})),
-                    }
-                }
+            guard let a = Element(root, "protocol protocolVersion") else { return DiagnosticProtocolVersion{} }
+            if a.ValueKind == JsonValueKind.Object {
+                return DiagnosticProtocolVersion(int32(Number(a, "major")), int32(Number(a, "minor")))
             }
-            return DiagnosticProtocolVersion{Major: 0, Minor: 0}
+            if a.ValueKind != JsonValueKind.String { return DiagnosticProtocolVersion{} }
+            let raw = a.GetString() ?? ""
+            let sl = raw.LastIndexOf("/")
+            let ver = sl >= 0 ? raw.Substring(sl + 1) : raw
+            let dot = ver.IndexOf(".")
+            let majS = dot >= 0 ? ver.Substring(0, dot) : ver
+            let minS = dot >= 0 ? ver.Substring(dot + 1) : "0"
+            return Int32.TryParse(majS, NumberStyles.Integer, DevToolsTheme.Inv, out var maj)
+                && Int32.TryParse(minS, NumberStyles.Integer, DevToolsTheme.Inv, out var min)
+                ? DiagnosticProtocolVersion(maj, min) : DiagnosticProtocolVersion{}
         }
 
-        private func ProtocolString(value string) DiagnosticProtocolVersion {
-            if value == nil {
-                return DiagnosticProtocolVersion{}
+        private func MessageKind(msgType string, cmd string, payload JsonElement) DiagnosticMessageKind ->
+            switch (msgType == "" ? cmd : msgType).ToLowerInvariant() {
+                case "hello": DiagnosticMessageKind.Hello
+                case "snapshot", "tree.snapshot": DiagnosticMessageKind.Snapshot
+                case "tree", "delta", "tree.delta":
+                    Bool(payload, "full", false) ? DiagnosticMessageKind.Snapshot : DiagnosticMessageKind.TreeDelta
+                case "selection", "select", "inspect.select": DiagnosticMessageKind.Selection
+                case "hover", "inspect.hover": DiagnosticMessageKind.Hover
+                case "override", "property.override": DiagnosticMessageKind.PropertyOverride
+                case "input", "input.trace": DiagnosticMessageKind.InputTrace
+                case "log", "logs": DiagnosticMessageKind.Log
+                case "capture", "screenshot": DiagnosticMessageKind.Screenshot
+                case "window.added": DiagnosticMessageKind.WindowAdded
+                case "window.removed": DiagnosticMessageKind.WindowRemoved
+                case "hot-reload", "hotreload": DiagnosticMessageKind.HotReload
+                case "error": DiagnosticMessageKind.Error
+                default: DiagnosticMessageKind.Unknown
             }
-            let slash = value.LastIndexOf("/")
-            let version = if slash >= 0 {
-                value.Substring(slash + 1)
-            } else {
-                value
-            }
-            let dot = version.IndexOf(".")
-            let majorText = if dot >= 0 {
-                version.Substring(0, dot)
-            } else {
-                version
-            }
-            let minorText = if dot >= 0 {
-                version.Substring(dot + 1)
-            } else {
-                "0"
-            }
-            if Int32.TryParse(majorText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var major)
-            && Int32.TryParse(minorText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var minor) {
-                return DiagnosticProtocolVersion{Major: major, Minor: minor}
-            }
-            return DiagnosticProtocolVersion{}
-        }
 
-        private func MessageKind(messageType string, command string, payload JsonElement) DiagnosticMessageKind {
-            let value = if messageType == "" {
-                command
-            } else {
-                messageType
+        private func Snapshot(
+            root JsonElement, fallbackWindowId string, fullDefault bool
+        ) DiagnosticWireSnapshot {
+            let sk = "selectedId selectedNodeId"
+            let hk = "hoveredId hoveredNodeId"
+            let winId = Text(root, "windowId window targetWindowId")
+            let res = DiagnosticWireSnapshot(){
+                Full = Bool(root, "full", fullDefault), Sequence = Number(root, "sequence seq revision"),
+                WindowId = winId == "" ? fallbackWindowId : winId, RootId = Text(root, "rootId root"),
+                HoveredId = Text(root, hk), SelectedId = Text(root, sk),
+                HasSelectedId = Element(root, sk) != nil, HasHoveredId = Element(root, hk) != nil,
+                Title = Text(root, "title windowTitle"), Dimensions = Text(root, "dimensions size"),
+                Scale = Text(root, "scale displayScale"),
             }
-            if value.Equals("hello", StringComparison.OrdinalIgnoreCase) {
-                return DiagnosticMessageKind.Hello
-            }
-            if value.Equals("snapshot", StringComparison.OrdinalIgnoreCase)
-            || value.Equals("tree.snapshot", StringComparison.OrdinalIgnoreCase) {
-                return DiagnosticMessageKind.Snapshot
-            }
-            if value.Equals("tree", StringComparison.OrdinalIgnoreCase)
-            || value.Equals("delta", StringComparison.OrdinalIgnoreCase)
-            || value.Equals("tree.delta", StringComparison.OrdinalIgnoreCase) {
-                return if Bool(payload, "full", false) {
-                    DiagnosticMessageKind.Snapshot
-                } else {
-                    DiagnosticMessageKind.TreeDelta
+            eachArr(root, "windows targets", (v JsonElement) -> {
+                if v.ValueKind != JsonValueKind.Object { return }
+                let id = Text(v, "id windowId")
+                let w = DiagnosticWireWindow(){
+                    Id = id == "" ? "remote-window" : id, Title = Text(v, "title windowTitle name"),
+                    Dimensions = Text(v, "dimensions size"), Scale = Text(v, "scale displayScale"),
                 }
+                if let r = Element(v, "root node") { w.Root = Node(r, "") }
+                AddNodes(v, "nodes added", w.Nodes)
+                res.Windows.Add(w)
+            })
+            AddNodes(root, "nodes", res.Nodes)
+            AddNodes(root, "added", res.Added)
+            AddNodes(root, "updated", res.Updated)
+            eachArr(root, "removed removedIds", (v JsonElement) -> {
+                let id = Scalar(v)
+                if id != "" { res.Removed.Add(id) }
+            })
+            if res.Nodes.Count == 0 && res.Added.Count == 0 {
+                if let a = Element(root, "root node") { if let n = Node(a, "") { res.Nodes.Add(n) } }
+                else if let n = Node(root, "") { if n.Node.Id != "" { res.Nodes.Add(n) } }
             }
-            if value.Equals("selection", StringComparison.OrdinalIgnoreCase)
-            || value.Equals("select", StringComparison.OrdinalIgnoreCase)
-            || value.Equals("inspect.select", StringComparison.OrdinalIgnoreCase) {
-                return DiagnosticMessageKind.Selection
-            }
-            if value.Equals("hover", StringComparison.OrdinalIgnoreCase)
-            || value.Equals("inspect.hover", StringComparison.OrdinalIgnoreCase) {
-                return DiagnosticMessageKind.Hover
-            }
-            if value.Equals("override", StringComparison.OrdinalIgnoreCase)
-            || value.Equals("property.override", StringComparison.OrdinalIgnoreCase) {
-                return DiagnosticMessageKind.PropertyOverride
-            }
-            if value.Equals("input", StringComparison.OrdinalIgnoreCase)
-            || value.Equals("input.trace", StringComparison.OrdinalIgnoreCase) {
-                return DiagnosticMessageKind.InputTrace
-            }
-            if value.Equals("log", StringComparison.OrdinalIgnoreCase)
-            || value.Equals("logs", StringComparison.OrdinalIgnoreCase) {
-                return DiagnosticMessageKind.Log
-            }
-            if value.Equals("capture", StringComparison.OrdinalIgnoreCase)
-            || value.Equals("screenshot", StringComparison.OrdinalIgnoreCase) {
-                return DiagnosticMessageKind.Screenshot
-            }
-            if value.Equals("window.added", StringComparison.OrdinalIgnoreCase) {
-                return DiagnosticMessageKind.WindowAdded
-            }
-            if value.Equals("window.removed", StringComparison.OrdinalIgnoreCase) {
-                return DiagnosticMessageKind.WindowRemoved
-            }
-            if value.Equals("hot-reload", StringComparison.OrdinalIgnoreCase)
-            || value.Equals("hotReload", StringComparison.OrdinalIgnoreCase) {
-                return DiagnosticMessageKind.HotReload
-            }
-            return if value.Equals("error", StringComparison.OrdinalIgnoreCase) {
-                DiagnosticMessageKind.Error
-            } else {
-                DiagnosticMessageKind.Unknown
-            }
-        }
-
-        private func Snapshot(root JsonElement, fallbackWindowId string, fullDefault bool) DiagnosticWireSnapshot {
-            let result = DiagnosticWireSnapshot(
-                Bool(root, "full", fullDefault),
-                Text(root, []string{"windowId", "window", "targetWindowId"}),
-                Text(root, []string{"rootId", "root"}),
-                Text(root, []string{"hoveredId", "hoveredNodeId"}),
-                Text(root, []string{"selectedId", "selectedNodeId"}),
-                Text(root, []string{"title", "windowTitle"}),
-                Text(root, []string{"dimensions", "size"}),
-                Text(root, []string{"scale", "displayScale"})
-            )
-            result.HasSelectedId = Element(root, []string{"selectedId", "selectedNodeId"}) != nil
-            result.HasHoveredId = Element(root, []string{"hoveredId", "hoveredNodeId"}) != nil
-            result.Sequence = Number(root, []string{"sequence", "seq", "revision"})
-            if result.WindowId == "" {
-                result.WindowId = fallbackWindowId
-            }
-            let windows = Element(root, []string{"windows", "targets"})
-            if let values = windows {
-                if values.ValueKind == JsonValueKind.Array {
-                    for value in values.EnumerateArray() {
-                        let parsed = Window(value)
-                        if let actual = parsed {
-                            result.Windows.Add(actual)
-                        }
-                    }
-                }
-            }
-            AddNodes(root, "nodes", result.Nodes)
-            AddNodes(root, "added", result.Added)
-            AddNodes(root, "updated", result.Updated)
-            let removed = Element(root, []string{"removed", "removedIds"})
-            if let values = removed {
-                if values.ValueKind == JsonValueKind.Array {
-                    for value in values.EnumerateArray() {
-                        let id = Scalar(value)
-                        if id != "" {
-                            result.Removed.Add(id)
-                        }
-                    }
-                }
-            }
-            if result.Nodes.Count == 0 && result.Added.Count == 0 {
-                let rootValue = Element(root, []string{"root", "node"})
-                if let actual = rootValue {
-                    let node = Node(actual, "")
-                    if let actualNode = node {
-                        result.Nodes.Add(actualNode)
-                    }
-                } else {
-                    let node = Node(root, "")
-                    if let actualNode = node {
-                        if actualNode.Id != "" {
-                            result.Nodes.Add(actualNode)
-                        }
-                    }
-                }
-            }
-            if result.RootId == "" && result.Nodes.Count != 0 {
-                for node in result.Nodes {
-                    if node.ParentId == "" {
-                        result.RootId = node.Id
+            if res.RootId == "" {
+                for n in res.Nodes {
+                    if n.ParentId == "" {
+                        res.RootId = n.Node.Id
                         break
                     }
                 }
             }
-            if result.Full && result.Nodes.Count == 0 && result.Added.Count != 0 {
-                result.Nodes.AddRange(result.Added)
-            }
-            return result
+            if res.Full && res.Nodes.Count == 0 && res.Added.Count != 0 { res.Nodes.AddRange(res.Added) }
+            return res
         }
 
-        private func Window(value JsonElement) DiagnosticWireWindow? {
-            if value.ValueKind != JsonValueKind.Object {
-                return nil
+        private func eachArr(root JsonElement, keys string, fn Action[JsonElement]) {
+            if let a = Element(root, keys) {
+                if a.ValueKind == JsonValueKind.Array { for v in a.EnumerateArray() { fn(v) } }
             }
-            let result = DiagnosticWireWindow(
-                Text(value, []string{"id", "windowId"}),
-                Text(value, []string{"title", "windowTitle", "name"}),
-                Text(value, []string{"dimensions", "size"}),
-                Text(value, []string{"scale", "displayScale"})
+        }
+
+        private func AddNodes(root JsonElement, keys string, dst List[DiagnosticWireNode]) {
+            eachArr(root, keys, (v JsonElement) -> { if let n = Node(v, "") { dst.Add(n) } })
+        }
+
+        private func Node(v JsonElement, parentId string) DiagnosticWireNode? {
+            if v.ValueKind != JsonValueKind.Object { return nil }
+            let id = Text(v, "id nodeId uid")
+            if id == "" { return nil }
+            let kind = Text(v, "kind type typeName class")
+            let rType = kind == "" ? "Node" : kind
+            let disp = Text(v, "content displayName name text label")
+            let pId = Text(v, "parentId parent")
+            let pref = (a string, b string) -> a == "" ? b : a
+            let objTxt = (keys string) -> {
+                guard let a = Element(v, keys) else { return "" }
+                return a.ValueKind == JsonValueKind.String ? a.GetString() ?? ""
+                    : a.ValueKind != JsonValueKind.Null && a.ValueKind != JsonValueKind.Undefined
+                        ? a.GetRawText() : ""
+            }
+            let flds = (names[]string) -> {
+                let sb = StringBuilder()
+                for n in names { AppendField(sb, n, Text(v, n)) }
+                return sb.ToString()
+            }
+            let a11y = StringBuilder()
+            for lbl in A11yLabels {
+                let k = "accessibility" + Char.ToUpperInvariant(lbl[0]).ToString() + lbl.Substring(1)
+                AppendField(a11y, lbl, Text(v, k))
+            }
+            let lay = StringBuilder()
+            let boxTxt = (keys string) -> {
+                guard let a = Element(v, keys) else { return "" }
+                return a.ValueKind == JsonValueKind.String ? a.GetString() ?? ""
+                    : a.ValueKind == JsonValueKind.Object ? FormatBounds(a) : ""
+            }
+            AppendField(lay, "borderBox", boxTxt("borderBox bounds rect"))
+            for n in "paddingBox contentBox marginBox clipBox".Split(' ') { AppendField(lay, n, boxTxt(n)) }
+            for n in LayoutFields { AppendField(lay, n, Text(v, n)) }
+            AppendField(lay, "scrollOffset", PairText(v, "scrollOffset", ", "))
+            AppendField(lay, "contentSize", PairText(v, "contentSize", " × "))
+            let node = DiagnosticTreeNode(
+                id, rType, disp == "" ? rType : disp,
+                Text(v, "ownerType cellName owner"), Text(v, "key idKey"), FormatBounds(v),
+                pref(flds(ConfigFields), objTxt("properties configuration")),
+                pref(flds(ComputedFields), objTxt("computed")),
+                pref(lay.ToString(), objTxt("layout")),
+                pref(flds(StateFields), objTxt("state")),
+                pref(flds(EventFields), objTxt("events")),
+                pref(a11y.ToString(), objTxt("accessibility accessibilityState")),
+                objTxt("changes change")
             )
-            let root = Element(value, []string{"root", "node"})
-            if let actual = root {
-                result.Root = Node(actual, "")
-            }
-            let nodes = Element(value, []string{"nodes", "added"})
-            if let values = nodes {
-                if values.ValueKind == JsonValueKind.Array {
-                    for nodeValue in values.EnumerateArray() {
-                        let node = Node(nodeValue, "")
-                        if let actual = node {
-                            result.Nodes.Add(actual)
-                        }
-                    }
+            node.Visible = Bool(v, "visible", true)
+            node.Clipped = Bool(v, "clipped", false)
+            node.Actionable = Bool(v, "actionable", false)
+            node.ActionStatus = Text(v, "actionStatus")
+            node.ActionPoint = PairText(v, "actionPoint", ", ")
+            node.TextValue = Text(v, "text")
+            node.TextLength = int32(Number(v, "textLength"))
+            node.Caret = optI32(v, "caret")
+            node.SelectionLength = optI32(v, "selectionLength")
+            node.LayerReasons = Text(v, "layerReasons")
+            let res = DiagnosticWireNode(node, pId == "" ? parentId : pId, int32(Number(v, "childIndex index")))
+            eachArr(v, "children", (c JsonElement) -> {
+                if c.ValueKind == JsonValueKind.Object { if let ch = Node(c, id) { res.Children.Add(ch) } }
+                else {
+                    let cid = Scalar(c)
+                    if cid != "" { res.ChildIds.Add(cid) }
                 }
-            }
-            if result.Id == "" {
-                result.Id = "remote-window"
-            }
-            return result
+            })
+            eachArr(v, "childIds childrenIds", (c JsonElement) -> {
+                let cid = Scalar(c)
+                if cid != "" && !res.ChildIds.Contains(cid) { res.ChildIds.Add(cid) }
+            })
+            return res
         }
 
-        private func AddNodes(root JsonElement, name string, destination List[DiagnosticWireNode]) {
-            let values = Element(root, []string{name})
-            if let actual = values {
-                if actual.ValueKind == JsonValueKind.Array {
-                    for value in actual.EnumerateArray() {
-                        let node = Node(value, "")
-                        if let actual = node {
-                            destination.Add(actual)
-                        }
-                    }
-                }
+        private func optI32(v JsonElement, k string) int32? {
+            if let el = Element(v, k) {
+                if el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out var n) { return n }
             }
+            return nil
         }
 
-        private func Node(value JsonElement, parentId string) DiagnosticWireNode? {
-            if value.ValueKind != JsonValueKind.Object {
-                return nil
-            }
-            let id = ScalarField(value, []string{"id", "nodeId", "uid"})
-            if id == "" {
-                return nil
-            }
-            let result = DiagnosticWireNode(
-                id,
-                ScalarField(value, []string{"parentId", "parent"}),
-                int32(Number(value, []string{"childIndex", "index"})),
-                ScalarField(value, []string{"kind", "type", "typeName", "class"}),
-                ScalarField(value, []string{"content", "displayName", "name", "text", "label"}),
-                ScalarField(value, []string{"ownerType", "cellName", "owner"}),
-                ScalarField(value, []string{"key", "idKey"}),
-                FormatBounds(value),
-                PreferText(ConfigurationText(value), ObjectText(value, []string{"properties", "configuration"})),
-                PreferText(ComputedText(value), ObjectText(value, []string{"computed"})),
-                PreferText(LayoutText(value), ObjectText(value, []string{"layout"})),
-                PreferText(StateText(value), ObjectText(value, []string{"state"})),
-                PreferText(EventsText(value), ObjectText(value, []string{"events"})),
-                PreferText(
-                    AccessibilityText(value),
-                    ObjectText(value, []string{"accessibility", "accessibilityState"})
-                ),
-                ObjectText(value, []string{"changes", "change"})
-            )
-            result.Visible = Bool(value, "visible", true)
-            result.Clipped = Bool(value, "clipped", false)
-            result.Actionable = Bool(value, "actionable", false)
-            result.ActionStatus = ScalarField(value, []string{"actionStatus"})
-            result.ActionPoint = PairText(value, "actionPoint", ", ")
-            result.TextValue = ScalarField(value, []string{"text"})
-            result.TextLength = int32(Number(value, []string{"textLength"}))
-            result.Caret = OptionalInt(value, "caret")
-            result.SelectionLength = OptionalInt(value, "selectionLength")
-            result.LayerReasons = ScalarField(value, []string{"layerReasons"})
-            if result.ParentId == "" {
-                result.ParentId = parentId
-            }
-            if result.TypeName == "" {
-                result.TypeName = "Node"
-            }
-            if result.DisplayName == "" {
-                result.DisplayName = result.TypeName
-            }
-            let childValues = Element(value, []string{"children"})
-            if let children = childValues {
-                if children.ValueKind == JsonValueKind.Array {
-                    for childValue in children.EnumerateArray() {
-                        if childValue.ValueKind == JsonValueKind.Object {
-                            let child = Node(childValue, result.Id)
-                            if let actual = child {
-                                result.Children.Add(actual)
-                            }
-                        } else {
-                            let childId = Scalar(childValue)
-                            if childId != "" {
-                                result.ChildIds.Add(childId)
-                            }
-                        }
-                    }
-                }
-            }
-            let childIds = Element(value, []string{"childIds", "childrenIds"})
-            if let ids = childIds {
-                if ids.ValueKind == JsonValueKind.Array {
-                    for childValue in ids.EnumerateArray() {
-                        let childId = Scalar(childValue)
-                        if childId != "" && !result.ChildIds.Contains(childId) {
-                            result.ChildIds.Add(childId)
-                        }
-                    }
-                }
-            }
-            return result
-        }
-
-        private func PreferText(synthesized string, provided string) string -> if synthesized == "" {
-            provided
-        } else {
-            synthesized
-        }
-
-        private func ConfigurationText(root JsonElement) string {
-            let builder = StringBuilder()
-            AppendField(builder, "width", ScalarField(root, []string{"width"}))
-            AppendField(builder, "height", ScalarField(root, []string{"height"}))
-            AppendField(builder, "minWidth", ScalarField(root, []string{"minWidth"}))
-            AppendField(builder, "minHeight", ScalarField(root, []string{"minHeight"}))
-            AppendField(builder, "maxWidth", ScalarField(root, []string{"maxWidth"}))
-            AppendField(builder, "maxHeight", ScalarField(root, []string{"maxHeight"}))
-            AppendField(builder, "padding", ScalarField(root, []string{"padding"}))
-            AppendField(builder, "paddingLeft", ScalarField(root, []string{"paddingLeft"}))
-            AppendField(builder, "paddingTop", ScalarField(root, []string{"paddingTop"}))
-            AppendField(builder, "paddingRight", ScalarField(root, []string{"paddingRight"}))
-            AppendField(builder, "paddingBottom", ScalarField(root, []string{"paddingBottom"}))
-            AppendField(builder, "margin", ScalarField(root, []string{"margin"}))
-            AppendField(builder, "marginLeft", ScalarField(root, []string{"marginLeft"}))
-            AppendField(builder, "marginTop", ScalarField(root, []string{"marginTop"}))
-            AppendField(builder, "marginRight", ScalarField(root, []string{"marginRight"}))
-            AppendField(builder, "marginBottom", ScalarField(root, []string{"marginBottom"}))
-            AppendField(builder, "gap", ScalarField(root, []string{"gap"}))
-            AppendField(builder, "rowGap", ScalarField(root, []string{"rowGap"}))
-            AppendField(builder, "columnGap", ScalarField(root, []string{"columnGap"}))
-            AppendField(builder, "flexBasis", ScalarField(root, []string{"flexBasis"}))
-            AppendField(builder, "left", ScalarField(root, []string{"left"}))
-            AppendField(builder, "top", ScalarField(root, []string{"top"}))
-            AppendField(builder, "right", ScalarField(root, []string{"right"}))
-            AppendField(builder, "bottom", ScalarField(root, []string{"bottom"}))
-            AppendField(builder, "flexDirection", ScalarField(root, []string{"flexDirection"}))
-            AppendField(builder, "flexWrap", ScalarField(root, []string{"flexWrap"}))
-            AppendField(builder, "justifyContent", ScalarField(root, []string{"justifyContent"}))
-            AppendField(builder, "alignItems", ScalarField(root, []string{"alignItems"}))
-            AppendField(builder, "alignSelf", ScalarField(root, []string{"alignSelf"}))
-            AppendField(builder, "alignContent", ScalarField(root, []string{"alignContent"}))
-            AppendField(builder, "position", ScalarField(root, []string{"position"}))
-            AppendField(builder, "flexGrow", ScalarField(root, []string{"flexGrow"}))
-            AppendField(builder, "flexShrink", ScalarField(root, []string{"flexShrink"}))
-            AppendField(builder, "aspectRatio", ScalarField(root, []string{"aspectRatio"}))
-            return builder.ToString()
-        }
-
-        private func ComputedText(root JsonElement) string {
-            let builder = StringBuilder()
-            AppendField(builder, "display", ScalarField(root, []string{"display"}))
-            AppendField(builder, "direction", ScalarField(root, []string{"direction"}))
-            AppendField(builder, "overflowX", ScalarField(root, []string{"overflowX"}))
-            AppendField(builder, "overflowY", ScalarField(root, []string{"overflowY"}))
-            AppendField(builder, "opacity", ScalarField(root, []string{"opacity"}))
-            AppendField(builder, "backgroundColor", ScalarField(root, []string{"backgroundColor"}))
-            AppendField(builder, "borderColor", ScalarField(root, []string{"borderColor"}))
-            AppendField(builder, "borderWidth", ScalarField(root, []string{"borderWidth"}))
-            AppendField(builder, "borderRadius", ScalarField(root, []string{"borderRadius"}))
-            AppendField(builder, "fontFamily", ScalarField(root, []string{"fontFamily"}))
-            AppendField(builder, "fontSize", ScalarField(root, []string{"fontSize"}))
-            AppendField(builder, "fontWeight", ScalarField(root, []string{"fontWeight"}))
-            AppendField(builder, "fontStyle", ScalarField(root, []string{"fontStyle"}))
-            AppendField(builder, "color", ScalarField(root, []string{"color"}))
-            AppendField(builder, "textAlign", ScalarField(root, []string{"textAlign"}))
-            AppendField(builder, "textWrap", ScalarField(root, []string{"textWrap"}))
-            AppendField(builder, "textTrimming", ScalarField(root, []string{"textTrimming"}))
-            AppendField(builder, "layerReasons", ScalarField(root, []string{"layerReasons"}))
-            return builder.ToString()
-        }
-
-        private func LayoutText(root JsonElement) string {
-            let builder = StringBuilder()
-            AppendBox(builder, "borderBox", root, []string{"borderBox", "bounds", "rect"})
-            AppendBox(builder, "paddingBox", root, []string{"paddingBox"})
-            AppendBox(builder, "contentBox", root, []string{"contentBox"})
-            AppendBox(builder, "marginBox", root, []string{"marginBox"})
-            AppendBox(builder, "clipBox", root, []string{"clipBox"})
-            AppendField(builder, "width", ScalarField(root, []string{"width"}))
-            AppendField(builder, "height", ScalarField(root, []string{"height"}))
-            AppendField(builder, "padding", ScalarField(root, []string{"padding"}))
-            AppendField(builder, "paddingLeft", ScalarField(root, []string{"paddingLeft"}))
-            AppendField(builder, "paddingTop", ScalarField(root, []string{"paddingTop"}))
-            AppendField(builder, "paddingRight", ScalarField(root, []string{"paddingRight"}))
-            AppendField(builder, "paddingBottom", ScalarField(root, []string{"paddingBottom"}))
-            AppendField(builder, "margin", ScalarField(root, []string{"margin"}))
-            AppendField(builder, "marginLeft", ScalarField(root, []string{"marginLeft"}))
-            AppendField(builder, "marginTop", ScalarField(root, []string{"marginTop"}))
-            AppendField(builder, "marginRight", ScalarField(root, []string{"marginRight"}))
-            AppendField(builder, "marginBottom", ScalarField(root, []string{"marginBottom"}))
-            AppendField(builder, "gap", ScalarField(root, []string{"gap"}))
-            AppendField(builder, "rowGap", ScalarField(root, []string{"rowGap"}))
-            AppendField(builder, "columnGap", ScalarField(root, []string{"columnGap"}))
-            AppendField(builder, "scrollOffset", PairText(root, "scrollOffset", ", "))
-            AppendField(builder, "contentSize", PairText(root, "contentSize", " × "))
-            return builder.ToString()
-        }
-
-        private func StateText(root JsonElement) string {
-            let builder = StringBuilder()
-            AppendField(builder, "hovered", ScalarField(root, []string{"hovered"}))
-            AppendField(builder, "pressed", ScalarField(root, []string{"pressed"}))
-            AppendField(builder, "focused", ScalarField(root, []string{"focused"}))
-            AppendField(builder, "disabled", ScalarField(root, []string{"disabled"}))
-            AppendField(builder, "focusable", ScalarField(root, []string{"focusable"}))
-            AppendField(builder, "hitTestSelf", ScalarField(root, []string{"hitTestSelf"}))
-            return builder.ToString()
-        }
-
-        private func EventsText(root JsonElement) string {
-            let builder = StringBuilder()
-            AppendField(builder, "hasClickHandler", ScalarField(root, []string{"hasClickHandler"}))
-            AppendField(builder, "hasPointerHandlers", ScalarField(root, []string{"hasPointerHandlers"}))
-            AppendField(builder, "hasKeyboardHandlers", ScalarField(root, []string{"hasKeyboardHandlers"}))
-            return builder.ToString()
-        }
-
-        private func AccessibilityText(root JsonElement) string {
-            let builder = StringBuilder()
-            AppendField(builder, "role", ScalarField(root, []string{"accessibilityRole"}))
-            AppendField(builder, "customRole", ScalarField(root, []string{"accessibilityCustomRole"}))
-            AppendField(builder, "name", ScalarField(root, []string{"accessibilityName"}))
-            AppendField(builder, "description", ScalarField(root, []string{"accessibilityDescription"}))
-            AppendField(builder, "value", ScalarField(root, []string{"accessibilityValue"}))
-            AppendField(builder, "hidden", ScalarField(root, []string{"accessibilityHidden"}))
-            AppendField(builder, "checked", ScalarField(root, []string{"accessibilityChecked"}))
-            AppendField(builder, "selected", ScalarField(root, []string{"accessibilitySelected"}))
-            AppendField(builder, "expanded", ScalarField(root, []string{"accessibilityExpanded"}))
-            AppendField(builder, "readOnly", ScalarField(root, []string{"accessibilityReadOnly"}))
-            AppendField(builder, "required", ScalarField(root, []string{"accessibilityRequired"}))
-            AppendField(builder, "invalid", ScalarField(root, []string{"accessibilityInvalid"}))
-            AppendField(builder, "busy", ScalarField(root, []string{"accessibilityBusy"}))
-            AppendField(builder, "state", ScalarField(root, []string{"accessibilityState"}))
-            return builder.ToString()
-        }
-
-        private func AppendBox(builder StringBuilder, label string, root JsonElement, names[]string) {
-            let box = BoxText(root, names)
-            AppendField(builder, label, box)
-        }
-
-        private func BoxText(root JsonElement, names[]string) string {
-            let value = Element(root, names)
-            if let actual = value {
-                if actual.ValueKind == JsonValueKind.String {
-                    return actual.GetString() ?? ""
-                }
-                if actual.ValueKind == JsonValueKind.Object {
-                    return FormatBounds(actual)
-                }
-            }
-            return ""
-        }
-
-        private func AppendField(builder StringBuilder, label string, value string) {
-            if value == "" {
-                return
-            }
-            if builder.Length != 0 {
-                builder.Append("; ")
-            }
-            builder.Append(label).Append(" = ").Append(value)
+        private func AppendField(sb StringBuilder, label string, value string) {
+            if value == "" { return }
+            if sb.Length != 0 { sb.Append("; ") }
+            sb.Append(label).Append(" = ").Append(value)
         }
 
         private func FormatBounds(root JsonElement) string {
-            let value = Element(root, []string{"bounds", "borderBox", "rect"})
-            if let actual = value {
-                if actual.ValueKind == JsonValueKind.String {
-                    return actual.GetString() ?? ""
-                }
-                if actual.ValueKind == JsonValueKind.Object {
-                    let x = MetricField(actual, []string{"x", "left"})
-                    let y = MetricField(actual, []string{"y", "top"})
-                    let width = MetricField(actual, []string{"width", "w"})
-                    let height = MetricField(actual, []string{"height", "h"})
-                    return x + ", " + y + " · " + width + " × " + height
-                }
+            let fmt = (el JsonElement, allowEmpty bool) -> {
+                let x = MetricField(el, "x left")
+                let y = MetricField(el, "y top")
+                let w = MetricField(el, "width w")
+                let h = MetricField(el, "height h")
+                return allowEmpty || x != "" || y != "" || w != "" || h != "" ? "$x, $y · $w × $h" : ""
             }
-            let x = MetricField(root, []string{"x", "left"})
-            let y = MetricField(root, []string{"y", "top"})
-            let width = MetricField(root, []string{"width", "w"})
-            let height = MetricField(root, []string{"height", "h"})
-            return if x != "" || y != "" || width != "" || height != "" {
-                x + ", " + y + " · " + width + " × " + height
-            } else {
-                ""
+            if let a = Element(root, "bounds borderBox rect") {
+                if a.ValueKind == JsonValueKind.String { return a.GetString() ?? "" }
+                if a.ValueKind == JsonValueKind.Object { return fmt(a, true) }
             }
+            return fmt(root, false)
         }
 
-        private func ObjectText(root JsonElement, names[]string) string {
-            let value = Element(root, names)
-            if let actual = value {
-                if actual.ValueKind == JsonValueKind.String {
-                    return actual.GetString() ?? ""
-                }
-                if actual.ValueKind != JsonValueKind.Null && actual.ValueKind != JsonValueKind.Undefined {
-                    return actual.GetRawText()
-                }
-            }
-            return ""
+        private func PairText(root JsonElement, name string, sep string) string {
+            guard let v = Element(root, name) else { return "" }
+            return v.ValueKind != JsonValueKind.Object
+                ? Text(root, name) : MetricField(v, "x") + sep + MetricField(v, "y")
         }
 
-        private func PairText(root JsonElement, name string, separator string) string {
-            guard let value = Element(root, []string{name}) else {
-                return ""
+        private func ArrayText(root JsonElement, payload JsonElement, keys string) string {
+            guard let a = Element(root, keys) ?? Element(payload, keys) else { return "" }
+            if a.ValueKind != JsonValueKind.Array { return Scalar(a) }
+            let items = List[string]()
+            for v in a.EnumerateArray() {
+                let s = Scalar(v)
+                if s != "" { items.Add(s) }
             }
-            if value.ValueKind != JsonValueKind.Object {
-                return ScalarField(root, []string{name})
-            }
-            return MetricField(value, []string{"x"}) + separator + MetricField(value, []string{"y"})
+            return String.Join(",", items)
         }
 
-        private func CapabilityText(root JsonElement, payload JsonElement) string -> ArrayText(
-            root,
-            payload,
-            []string{"capabilities", "features"}
-        )
-
-        private func ArrayText(root JsonElement, payload JsonElement, names[]string) string {
-            var values = Element(root, names)
-            if values == nil {
-                values = Element(payload, names)
-            }
-            if let actual = values {
-                if actual.ValueKind == JsonValueKind.Array {
-                    var result = ""
-                    for value in actual.EnumerateArray() {
-                        let item = Scalar(value)
-                        if item == "" {
-                            continue
-                        }
-                        if result != "" {
-                            result = result + ","
-                        }
-                        result = result + item
-                    }
-                    return result
-                }
-                return Scalar(actual)
-            }
-            return ""
-        }
-
-        private func ParseElement(value string) JsonElement {
-            try {
-                using let document = JsonDocument.Parse(value)
-                return document.RootElement.Clone()
-            } catch (_ Exception) {
-                using let empty = JsonDocument.Parse("{}")
-                return empty.RootElement.Clone()
-            }
-        }
-
-        private func Element(root JsonElement, names[]string) JsonElement? {
-            if root.ValueKind != JsonValueKind.Object {
-                return nil
-            }
-            for name in names {
-                if root.TryGetProperty(name, out var value) {
-                    return value
-                }
-            }
+        private func Element(root JsonElement, keys string) JsonElement? {
+            if root.ValueKind != JsonValueKind.Object { return nil }
+            if !keys.Contains(' ') { return root.TryGetProperty(keys, out var v) ? v : nil }
+            for name in keys.Split(' ') { if root.TryGetProperty(name, out var v) { return v } }
             return nil
         }
 
-        private func Raw(root JsonElement, name string) string {
-            let value = Element(root, []string{name})
-            if let actual = value {
-                return actual.GetRawText()
-            }
-            return ""
+        private func Text(root JsonElement, keys string) string {
+            guard let a = Element(root, keys) else { return "" }
+            let s = Scalar(a)
+            if s != "" || a.ValueKind == JsonValueKind.String { return s }
+            return a.ValueKind == JsonValueKind.Object && keys.Contains("error", DevToolsTheme.Ord)
+                ? Text(a, "message detail") : ""
         }
 
-        private func Text(root JsonElement, names[]string) string {
-            let value = Element(root, names)
-            if let actual = value {
-                if actual.ValueKind == JsonValueKind.String {
-                    return actual.GetString() ?? ""
-                }
-                if actual.ValueKind == JsonValueKind.Number || actual.ValueKind == JsonValueKind.True
-                || actual.ValueKind == JsonValueKind.False {
-                    return actual.ToString()
-                }
-                if actual.ValueKind == JsonValueKind.Object && names.Contains("error") {
-                    return Text(actual, []string{"message", "detail"})
+        private func MetricField(root JsonElement, keys string) string {
+            if let a = Element(root, keys) {
+                if a.ValueKind == JsonValueKind.Number && a.TryGetDouble(out var n) {
+                    return n.ToString("0.#", DevToolsTheme.Inv)
                 }
             }
-            return ""
+            return Text(root, keys)
         }
 
-        private func ScalarField(root JsonElement, names[]string) string -> Text(root, names)
-
-        private func MetricField(root JsonElement, names[]string) string {
-            let value = Element(root, names)
-            if let actual = value {
-                if actual.ValueKind == JsonValueKind.Number && actual.TryGetDouble(out var number) {
-                    return number.ToString("0.#", CultureInfo.InvariantCulture)
-                }
-            }
-            return ScalarField(root, names)
+        private func Scalar(v JsonElement) string -> switch v.ValueKind {
+            case JsonValueKind.String: v.GetString() ?? ""
+            case JsonValueKind.Number, JsonValueKind.True, JsonValueKind.False: v.ToString()
+            default: ""
         }
 
-        private func Scalar(value JsonElement) string {
-            if value.ValueKind == JsonValueKind.String {
-                return value.GetString() ?? ""
-            }
-            if value.ValueKind == JsonValueKind.Number || value.ValueKind == JsonValueKind.True
-            || value.ValueKind == JsonValueKind.False {
-                return value.ToString()
-            }
-            return ""
-        }
-
-        private func Number(root JsonElement, names[]string) int64 {
-            let value = Element(root, names)
-            if let actual = value {
-                if actual.ValueKind == JsonValueKind.Number {
-                    if actual.TryGetInt64(out var number) {
-                        return number
-                    }
-                }
-                if actual.ValueKind == JsonValueKind.String {
-                    if Int64.TryParse(
-                        actual.GetString(),
-                        NumberStyles.Integer,
-                        CultureInfo.InvariantCulture,
-                        out var parsed
-                    ) {
-                        return parsed
-                    }
-                }
-            }
-            return 0
-        }
-
-        private func OptionalInt(root JsonElement, name string) int32? {
-            guard let value = Element(root, []string{name}) else {
-                return nil
-            }
-            if value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) {
-                return number
-            }
-            return nil
+        private func Number(root JsonElement, keys string) int64 {
+            guard let a = Element(root, keys) else { return 0 }
+            if a.ValueKind == JsonValueKind.Number && a.TryGetInt64(out var n) { return n }
+            return a.ValueKind == JsonValueKind.String
+                && Int64.TryParse(a.GetString(), NumberStyles.Integer, DevToolsTheme.Inv, out var v) ? v : 0
         }
 
         private func Bool(root JsonElement, name string, fallback bool) bool {
-            let value = Element(root, []string{name})
-            if let actual = value {
-                if actual.ValueKind == JsonValueKind.True || actual.ValueKind == JsonValueKind.False {
-                    return actual.GetBoolean()
-                }
-                if actual.ValueKind == JsonValueKind.String {
-                    if Boolean.TryParse(actual.GetString(), out var parsed) {
-                        return parsed
-                    }
-                }
-            }
-            return fallback
+            guard let a = Element(root, name) else { return fallback }
+            if a.ValueKind == JsonValueKind.True || a.ValueKind == JsonValueKind.False { return a.GetBoolean() }
+            return a.ValueKind == JsonValueKind.String && Boolean.TryParse(a.GetString(), out var p) ? p : fallback
         }
     }
 }
 
 class DiagnosticWireNode {
-    var Id string
+    var Node DiagnosticTreeNode
     var ParentId string
     var ChildIndex int32
-    var TypeName string
-    var DisplayName string
-    var CellName string
-    var Key string
-    var Bounds string
-    var Properties string
-    var Computed string
-    var Layout string
-    var State string
-    var Events string
-    var Accessibility string
-    var Changes string
-    var Visible bool = true
-    var Clipped bool
-    var Actionable bool
-    var ActionStatus string = ""
-    var ActionPoint string = ""
-    var TextValue string = ""
-    var TextLength int32
-    var Caret int32?
-    var SelectionLength int32?
-    var LayerReasons string = ""
-    let ChildIds List[string]
-    let Children List[DiagnosticWireNode]
+    let ChildIds List[string] = List[string]()
+    let Children List[DiagnosticWireNode] = List[DiagnosticWireNode]()
 
-    init(
-        id string,
-        parentId string,
-        childIndex int32,
-        typeName string,
-        displayName string,
-        cellName string,
-        key string,
-        bounds string,
-        properties string,
-        computed string,
-        layout string,
-        state string,
-        events string,
-        accessibility string,
-        changes string
-    ) {
-        Id = id
+    init(node DiagnosticTreeNode, parentId string, childIndex int32) {
+        Node = node
         ParentId = parentId
         ChildIndex = childIndex
-        TypeName = typeName
-        DisplayName = displayName
-        CellName = cellName
-        Key = key
-        Bounds = bounds
-        Properties = properties
-        Computed = computed
-        Layout = layout
-        State = state
-        Events = events
-        Accessibility = accessibility
-        Changes = changes
-        ChildIds = List[string]()
-        Children = List[DiagnosticWireNode]()
     }
 }
 
 class DiagnosticWireWindow {
-    var Id string
-    var Title string
-    var Dimensions string
-    var Scale string
+    var Id string = ""
+    var Title string = ""
+    var Dimensions string = ""
+    var Scale string = ""
     var Root DiagnosticWireNode?
-    let Nodes List[DiagnosticWireNode]
-
-    init(id string, title string, dimensions string, scale string) {
-        Id = id
-        Title = title
-        Dimensions = dimensions
-        Scale = scale
-        Nodes = List[DiagnosticWireNode]()
-    }
+    let Nodes List[DiagnosticWireNode] = List[DiagnosticWireNode]()
 }
 
 class DiagnosticWireSnapshot {
     var Full bool
     var Sequence int64
-    var WindowId string
-    var RootId string
-    var HoveredId string
-    var SelectedId string
+    var WindowId string = ""
+    var RootId string = ""
+    var HoveredId string = ""
+    var SelectedId string = ""
     var HasSelectedId bool
     var HasHoveredId bool
-    var Title string
-    var Dimensions string
-    var Scale string
-    let Windows List[DiagnosticWireWindow]
-    let Nodes List[DiagnosticWireNode]
-    let Added List[DiagnosticWireNode]
-    let Updated List[DiagnosticWireNode]
-    let Removed List[string]
-
-    init(
-        full bool,
-        windowId string,
-        rootId string,
-        hoveredId string,
-        selectedId string,
-        title string,
-        dimensions string,
-        scale string
-    ) {
-        Full = full
-        WindowId = windowId
-        RootId = rootId
-        HoveredId = hoveredId
-        SelectedId = selectedId
-        Title = title
-        Dimensions = dimensions
-        Scale = scale
-        Windows = List[DiagnosticWireWindow]()
-        Nodes = List[DiagnosticWireNode]()
-        Added = List[DiagnosticWireNode]()
-        Updated = List[DiagnosticWireNode]()
-        Removed = List[string]()
-    }
+    var Title string = ""
+    var Dimensions string = ""
+    var Scale string = ""
+    let Windows List[DiagnosticWireWindow] = List[DiagnosticWireWindow]()
+    let Nodes List[DiagnosticWireNode] = List[DiagnosticWireNode]()
+    let Added List[DiagnosticWireNode] = List[DiagnosticWireNode]()
+    let Updated List[DiagnosticWireNode] = List[DiagnosticWireNode]()
+    let Removed List[string] = List[string]()
 }
 
-data struct DiagnosticWireSelection {
-    var SelectedId string
-    var HoveredId string
-    var HasSelectedId bool
-    var HasHoveredId bool
-}
-
-data struct DiagnosticWireLog {
-    var Timestamp string
-    var Level string
-    var Source string
-    var Message string
-}
-
-data struct DiagnosticWireCapture {
-    var WindowName string
-    var CapturedAt string
-    var Dimensions string
-    var Bytes string
-    var Pending bool
-    var Image ImageSource?
-}
+data struct DiagnosticWireSelection(
+    SelectedId string, HoveredId string, HasSelectedId bool, HasHoveredId bool
+) {}
+data struct DiagnosticWireLog(Timestamp string, Level string, Source string, Message string) {}
+data struct DiagnosticWireCapture(
+    WindowName string, CapturedAt string, Dimensions string, Bytes string, Pending bool, Image ImageSource?
+) {}
 
 class DiagnosticPipeTransport : DiagnosticTransport {
     private let endpoint DiagnosticEndpoint
-    private let gate object
-    private let pending Queue[DiagnosticMessage]
-    private var state DiagnosticConnectionState
+    private let gate object = Object()
+    private let pending Queue[DiagnosticMessage] = Queue[DiagnosticMessage]()
+    private var state DiagnosticConnectionState = DiagnosticConnectionState.Disconnected
     private var capabilities DiagnosticCapabilities
     private var wake Action?
-    private var connectionGeneration int32
+    private var connGen int32
     private var stream Stream?
     private var reader StreamReader?
     private var stopRequested bool
-    private var requestSequence int64
+    private var reqSeq int64
     private var outgoing chan[DiagnosticMessage]?
     private var snapshotPending bool
     private var snapshotsEnabled bool = true
     private var snapshotDue int64
-    private var snapshotRequestId string = ""
+    private var snapshotReqId string = ""
     private var pendingBytes int64
 
-    init(value DiagnosticEndpoint) {
-        endpoint = value
-        gate = Object()
-        pending = Queue[DiagnosticMessage]()
-        state = DiagnosticConnectionState.Disconnected
-        capabilities = DiagnosticCapabilities{}
-    }
+    init(value DiagnosticEndpoint) { endpoint = value }
 
-    prop State DiagnosticConnectionState {
-        get {
-            lock gate {
-                return state
-            }
-        }
-    }
+    prop State DiagnosticConnectionState { get { lock gate { return state } } }
+    prop Endpoint DiagnosticEndpoint { get -> endpoint }
+    prop Capabilities DiagnosticCapabilities { get { lock gate { return capabilities } } }
+    prop IsSample bool { get -> false }
 
-    prop Endpoint DiagnosticEndpoint {
-        get -> endpoint
-    }
-
-    prop Capabilities DiagnosticCapabilities {
-        get {
-            lock gate {
-                return capabilities
-            }
-        }
-    }
-
-    prop IsSample bool {
-        get -> false
-    }
+    private func errMsg(msg string) DiagnosticMessage ->
+        DiagnosticMessage(endpoint.Protocol, DiagnosticMessageKind.Error, 0, "", "", msg)
 
     func Connect() bool {
-        var generation int32
+        var gen int32
         lock gate {
             if state == DiagnosticConnectionState.Connected || state == DiagnosticConnectionState.Connecting {
                 return true
             }
             stopRequested = false
             state = DiagnosticConnectionState.Connecting
-            connectionGeneration++
-            generation = connectionGeneration
+            connGen++
+            gen = connGen
         }
         try {
-            go Run(generation)
+            go Run(gen)
             Signal()
             return true
-        } catch (error Exception) {
-            lock gate {
-                state = DiagnosticConnectionState.Faulted
-            }
-            Enqueue(DiagnosticMessage(endpoint.Protocol, DiagnosticMessageKind.Error, 0, "", "", error.Message))
+        } catch (err Exception) {
+            lock gate { state = DiagnosticConnectionState.Faulted }
+            Enqueue(errMsg(err.Message))
             return false
         }
     }
 
     func Disconnect() {
-        var current Stream?
+        var cur Stream?
         lock gate {
             stopRequested = true
             state = DiagnosticConnectionState.Disconnected
-            current = stream
+            cur = stream
             stream = nil
             reader = nil
         }
-        if let pipe = current {
-            pipe.Dispose()
-        }
+        cur?.Dispose()
         Signal()
     }
 
     func Poll() List[DiagnosticMessage] {
-        let result = List[DiagnosticMessage]()
+        let res = List[DiagnosticMessage]()
         lock gate {
             while pending.Count != 0 {
-                let value = pending.Dequeue()
-                result.Add(value)
-                if value.IsResponse && snapshotPending && value.RequestId == snapshotRequestId {
+                let v = pending.Dequeue()
+                res.Add(v)
+                if v.IsResponse && snapshotPending && v.RequestId == snapshotReqId {
                     snapshotPending = false
                     snapshotDue = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 10L
                 }
             }
             pendingBytes = 0L
         }
-        return result
+        return res
     }
 
-    func Send(message DiagnosticMessage) bool {
+    func Send(msg DiagnosticMessage) bool {
         var queue chan[DiagnosticMessage]?
         lock gate {
-            if state != DiagnosticConnectionState.Connected {
-                return false
-            }
+            if state != DiagnosticConnectionState.Connected { return false }
             queue = outgoing
         }
-        guard let active = queue else {
-            return false
-        }
-        if Encoding.UTF8.GetByteCount(message.Raw == "" ? message.Payload : message.Raw) > 64 * 1024 {
-            return false
-        }
+        guard let active = queue else { return false }
+        if Encoding.UTF8.GetByteCount(msg.Raw == "" ? msg.Payload : msg.Raw) > 64 * 1024 { return false }
         select {
-            case active <- message {
-                return true
-            }
-            default {
-                return false
-            }
+            case active <- msg { return true }
+            default { return false }
         }
     }
 
-    func SetWake(callback Action?) {
-        lock gate {
-            wake = callback
-        }
+    func SetWake(callback Action?) { lock gate { wake = callback } }
+
+    private func isCurrent(pipe Stream) bool {
+        lock gate { return !stopRequested && Object.ReferenceEquals(stream, pipe) }
     }
 
-    private func Run(generation int32) {
-        var current Stream?
+    private func Run(gen int32) {
+        var cur Stream?
         try {
             let created = await DiagnosticClientTransport.ConnectStreamAsync(
-                endpoint.PipeName,
-                endpoint.Transport,
-                TimeSpan.FromMilliseconds(3000),
-                CancellationToken.None
+                endpoint.PipeName, endpoint.Transport, TimeSpan.FromMilliseconds(3000), CancellationToken.None
             )
-            current = created
+            cur = created
             lock gate {
-                if stopRequested || generation != connectionGeneration {
-                    return
-                }
+                if stopRequested || gen != connGen { return }
                 stream = created
             }
-            using let localReader = StreamReader(created, Encoding.UTF8, false, 16 * 1024, true)
-            using let localWriter = StreamWriter(created, Encoding.UTF8, 16 * 1024, true)
-            localWriter.AutoFlush = true
-            localWriter.NewLine = "\n"
+            using let lr = StreamReader(created, Encoding.UTF8, false, 16 * 1024, true)
+            using let lw = StreamWriter(created, Encoding.UTF8, 16 * 1024, true)
+            lw.AutoFlush = true
+            lw.NewLine = "\n"
             let queue = chan[DiagnosticMessage](64)
             lock gate {
-                if stopRequested || !Object.ReferenceEquals(stream, created) {
-                    return
-                }
-                reader = localReader
+                if stopRequested || !Object.ReferenceEquals(stream, created) { return }
+                reader = lr
                 state = DiagnosticConnectionState.Connected
                 outgoing = queue
                 snapshotsEnabled = true
                 snapshotPending = true
             }
-            await localWriter.WriteLineAsync(Handshake())
-            await localWriter.WriteLineAsync(RequestLine("snapshot", "{\"full\":true}"))
-            go WriteRequests(created, localWriter, queue)
+            await lw.WriteLineAsync(
+                "{\"type\":\"hello\",\"protocol\":\"goo.devtools/1\",\"client\":\"goo-devtools\","
+                + "\"version\":\"${DiagnosticWire.Version}\",\"capabilities\":[\"tree\",\"properties\","
+                + "\"layout\",\"events\",\"logs\",\"accessibility\",\"capture\",\"source-navigation\",\"hot-reload\"]}"
+            )
+            await lw.WriteLineAsync(RequestLine("snapshot", "{\"full\":true}"))
+            go WriteRequests(created, lw, queue)
             Signal()
-            while true {
-                lock gate {
-                    if stopRequested || !Object.ReferenceEquals(stream, created) {
-                        return
-                    }
-                }
-                let line = await localReader.ReadLineAsync()
-                if line == nil {
-                    return
-                }
-                let message = DiagnosticWire.ParseMessage(line)
-                if message == nil {
+            while isCurrent(created) {
+                let line = await lr.ReadLineAsync()
+                if line == nil { return }
+                guard let v = DiagnosticWire.ParseMessage(line) else {
                     throw InvalidDataException("Invalid diagnostics message")
                 }
-                {
-                    let value = message
-                    UpdateCapabilities(value)
-                    Enqueue(value)
-                    lock gate {
-                        if value.Command.StartsWith("profiler.", StringComparison.Ordinal) && !value.Succeeded
-                        || value.Command == "profiler.start" && value.ProfilerState != "Recording"
-                        || value.Command == "profiler.read" && value.ProfilerState == "Complete" && !value.More {
-                            snapshotsEnabled = true
-                        }
+                UpdateCapabilities(v)
+                Enqueue(v)
+                lock gate {
+                    if v.Command.StartsWith("profiler.", DevToolsTheme.Ord) && !v.Succeeded
+                        || v.Command == "profiler.start" && v.ProfilerState != "Recording"
+                        || v.Command == "profiler.read" && v.ProfilerState == "Complete" && !v.More {
+                        snapshotsEnabled = true
                     }
                 }
             }
-        } catch (error Exception) {
+        } catch (err Exception) {
             lock gate {
-                if !stopRequested && generation == connectionGeneration {
+                if !stopRequested && gen == connGen {
                     state = DiagnosticConnectionState.Faulted
-                    pending.Enqueue(
-                        DiagnosticMessage(endpoint.Protocol, DiagnosticMessageKind.Error, 0, "", "", error.Message)
-                    )
+                    pending.Enqueue(errMsg(err.Message))
                 }
             }
         } finally {
-            if let pipe = current {
-                pipe.Dispose()
-            }
+            cur?.Dispose()
             lock gate {
-                if current != nil && Object.ReferenceEquals(stream, current) {
+                if cur != nil && Object.ReferenceEquals(stream, cur) {
                     stream = nil
                     reader = nil
                     outgoing = nil
-                    if state == DiagnosticConnectionState.Connected || state == DiagnosticConnectionState.Connecting {
+                    if state == DiagnosticConnectionState.Connected
+                        || state == DiagnosticConnectionState.Connecting {
                         state = DiagnosticConnectionState.Disconnected
                     }
                 }
@@ -1313,228 +663,127 @@ class DiagnosticPipeTransport : DiagnosticTransport {
     private func WriteRequests(pipe Stream, output StreamWriter, queue chan[DiagnosticMessage]) {
         try {
             using let pulse = tick(TimeSpan.FromMilliseconds(100))
-            var delayed DiagnosticMessage? = nil
-            var due int64 = 0L
-            while true {
-                lock gate {
-                    if stopRequested || !Object.ReferenceEquals(stream, pipe) {
-                        return
-                    }
-                }
-                var request DiagnosticMessage? = nil
+            var delayed DiagnosticMessage?
+            var due = 0L
+            while isCurrent(pipe) {
+                var req DiagnosticMessage?
                 select {
-                    case let message = <- queue {
-                        request = message
-                    }
+                    case let msg = <- queue { req = msg }
                     case <- pulse {
                         let now = Stopwatch.GetTimestamp()
                         if delayed != nil && now >= due {
-                            request = delayed
+                            req = delayed
                             delayed = nil
                         } else {
                             lock gate {
                                 if snapshotsEnabled && !snapshotPending && now >= snapshotDue {
                                     let next = DiagnosticMessage(
-                                        endpoint.Protocol,
-                                        DiagnosticMessageKind.Unknown,
-                                        0,
-                                        "",
-                                        "",
-                                        "{\"full\":true}"
+                                        endpoint.Protocol, DiagnosticMessageKind.Unknown,
+                                        0, "", "", "{\"full\":true}"
                                     )
                                     next.Command = "snapshot"
-                                    request = next
+                                    req = next
                                     snapshotPending = true
                                 }
                             }
                         }
                     }
                 }
-                if let message = request {
-                    if message.DelayMs > 0 {
-                        delayed = message
-                        due = Stopwatch.GetTimestamp() + int64(message.DelayMs) * Stopwatch.Frequency / 1000L
-                        message.DelayMs = 0
+                if let m = req {
+                    if m.DelayMs > 0 {
+                        delayed = m
+                        due = Stopwatch.GetTimestamp() + int64(m.DelayMs) * Stopwatch.Frequency / 1000L
+                        m.DelayMs = 0
                     } else {
-                        if message.Command == "profiler.start" {
-                            lock gate {
-                                snapshotsEnabled = false
-                            }
-                        }
-                        await output.WriteLineAsync(
-                            message.Raw == "" ? RequestLine(message.Command, message.Payload) : message.Raw
-                        )
+                        if m.Command == "profiler.start" { lock gate { snapshotsEnabled = false } }
+                        await output.WriteLineAsync(m.Raw == "" ? RequestLine(m.Command, m.Payload) : m.Raw)
                     }
                 }
             }
-        } catch (error Exception) {
+        } catch (err Exception) {
             lock gate {
-                if stopRequested || !Object.ReferenceEquals(stream, pipe) {
-                    return
-                }
+                if stopRequested || !Object.ReferenceEquals(stream, pipe) { return }
                 state = DiagnosticConnectionState.Faulted
             }
-            Enqueue(DiagnosticMessage(endpoint.Protocol, DiagnosticMessageKind.Error, 0, "", "", error.Message))
+            Enqueue(errMsg(err.Message))
             pipe.Dispose()
         }
     }
 
-    private func Handshake() string -> "{\"type\":\"hello\",\"protocol\":\"goo.devtools/1\",\"client\":\"goo-devtools\",\"version\":\"${DiagnosticWire.Version}\",\"capabilities\":[\"tree\",\"properties\",\"layout\",\"events\",\"logs\",\"accessibility\",\"capture\",\"source-navigation\",\"hot-reload\"]}"
-
     private func RequestLine(command string, payload string) string {
-        requestSequence = requestSequence + 1
-        let id = "goo-devtools-" + requestSequence.ToString(CultureInfo.InvariantCulture)
-        if command == "snapshot" || command == "tree.snapshot" {
-            lock gate {
-                snapshotRequestId = id
-            }
-        }
-        return DiagnosticJson.Write(
-            (w Utf8JsonWriter) -> {
-                w.WriteStartObject()
-                w.WriteString("type", "request")
-                w.WriteString("id", id)
-                w.WriteString("command", command)
-                w.WritePropertyName("payload")
-                w.WriteRawValue(payload)
-                w.WriteEndObject()
-            }
-        )
+        reqSeq++
+        let id = "goo-devtools-" + reqSeq.ToString(DevToolsTheme.Inv)
+        if command == "snapshot" || command == "tree.snapshot" { lock gate { snapshotReqId = id } }
+        return DiagnosticWire.WriteRequest(id, command, payload)
     }
 
-    private func UpdateCapabilities(message DiagnosticMessage) {
-        if message.CapabilitiesText == "" {
-            return
-        }
-        let values = message.CapabilitiesText.Split(",", StringSplitOptions.RemoveEmptyEntries)
+    private func UpdateCapabilities(msg DiagnosticMessage) {
+        if msg.CapabilitiesText == "" { return }
         lock gate {
             var next = capabilities
-            for value in values {
-                let item = value.Trim().ToLowerInvariant()
-                if item == "tree" || item == "tree.snapshot" {
-                    next.TreeSnapshots = true
-                    next.TreeDeltas = true
-                }
-                if item == "tree.delta" || item == "deltas" {
-                    next.TreeDeltas = true
-                }
-                if item == "properties" {
-                    next.Properties = true
-                }
-                if item == "layout" {
-                    next.Layout = true
-                }
-                if item == "events" {
-                    next.Events = true
-                }
-                if item == "logs" || item == "log" {
-                    next.Logs = true
-                }
-                if item == "runtime-overrides" || item == "override" {
-                    next.RuntimeOverrides = true
-                }
-                if item == "capture" || item == "capture.rgba8" || item == "screenshots" {
-                    next.Screenshots = true
-                }
-                if item == "input" || item == "input-trace" {
-                    next.InputTrace = true
-                }
-                if item == "accessibility" {
-                    next.Accessibility = true
-                }
-                if item == "source-navigation" {
-                    next.SourceNavigation = true
-                }
-                if item == "hot-reload" {
-                    next.HotReload = true
-                }
-                if item == "profiler.trace.v1" {
-                    next.ProfilerTrace = true
+            for v in msg.CapabilitiesText.Split(",", StringSplitOptions.RemoveEmptyEntries) {
+                switch v.Trim().ToLowerInvariant() {
+                    case "tree", "tree.snapshot": { next.TreeSnapshots = true }
+                    case "tree.delta", "deltas": next.TreeDeltas = true
+                    case "properties": next.Properties = true
+                    case "layout": next.Layout = true
+                    case "events": next.Events = true
+                    case "logs", "log": next.Logs = true
+                    case "runtime-overrides", "override": next.RuntimeOverrides = true
+                    case "capture", "capture.rgba8", "screenshots": next.Screenshots = true
+                    case "input", "input-trace": next.InputTrace = true
+                    case "accessibility": next.Accessibility = true
+                    case "source-navigation": next.SourceNavigation = true
+                    case "hot-reload": next.HotReload = true
+                    case "profiler.trace.v1": next.ProfilerTrace = true
+                    default: { }
                 }
             }
+            if next.TreeSnapshots { next.TreeDeltas = true }
             capabilities = next
         }
     }
 
-    private func Enqueue(message DiagnosticMessage) {
-        var disconnect Stream?
+    private func Enqueue(msg DiagnosticMessage) {
+        var disc Stream?
         lock gate {
-            pendingBytes += int64(message.Raw.Length + message.Payload.Length) * 2L
+            pendingBytes += int64(msg.Raw.Length + msg.Payload.Length) * 2L
             if pendingBytes > 16L * 1024L * 1024L {
                 state = DiagnosticConnectionState.Faulted
                 stopRequested = true
-                disconnect = stream
+                disc = stream
                 pending.Clear()
                 pendingBytes = 0L
-                pending.Enqueue(
-                    DiagnosticMessage(
-                        endpoint.Protocol,
-                        DiagnosticMessageKind.Error,
-                        0,
-                        "",
-                        "",
-                        "Diagnostics pending-message budget exceeded"
-                    )
-                )
-            } else {
-                pending.Enqueue(message)
-            }
+                pending.Enqueue(errMsg("Diagnostics pending-message budget exceeded"))
+            } else { pending.Enqueue(msg) }
         }
-        disconnect?.Dispose()
+        disc?.Dispose()
         Signal()
     }
 
     private func Signal() {
-        var callback Action?
-        lock gate {
-            callback = wake
-        }
-        if let action = callback {
-            action()
-        }
+        var cb Action?
+        lock gate { cb = wake }
+        cb?.Invoke()
     }
 }
 
 class DiagnosticDisconnectedTransport : DiagnosticTransport {
-    private let endpoint DiagnosticEndpoint
+    private let endpoint DiagnosticEndpoint = DiagnosticEndpoint{
+        ProcessName: "No live target", PipeName: "discovery pending",
+        Protocol: DiagnosticProtocolVersion(1, 0), Transport: "disconnected",
+        DescriptorPath: "", ApplicationName: "", WindowTitle: "", StartedAt: "",
+    }
     private var wake Action?
 
-    init() {
-        endpoint = DiagnosticEndpoint{
-            ProcessId: 0,
-            ProcessName: "No live target",
-            PipeName: "discovery pending",
-            Protocol: DiagnosticProtocolVersion{Major: 1, Minor: 0},
-            Transport: "disconnected",
-            DescriptorPath: "",
-            ApplicationName: "",
-            WindowTitle: "",
-            StartedAt: "",
-        }
-    }
-
-    prop State DiagnosticConnectionState {
-        get -> DiagnosticConnectionState.Disconnected
-    }
-    prop Endpoint DiagnosticEndpoint {
-        get -> endpoint
-    }
-    prop Capabilities DiagnosticCapabilities {
-        get -> DiagnosticCapabilities{}
-    }
-    prop IsSample bool {
-        get -> false
-    }
+    prop State DiagnosticConnectionState { get -> DiagnosticConnectionState.Disconnected }
+    prop Endpoint DiagnosticEndpoint { get -> endpoint }
+    prop Capabilities DiagnosticCapabilities { get -> DiagnosticCapabilities{} }
+    prop IsSample bool { get -> false }
 
     func Connect() bool -> false
-
     func Disconnect() { }
-
     func Poll() List[DiagnosticMessage] -> List[DiagnosticMessage]()
-
     func Send(message DiagnosticMessage) bool -> false
-
-    func SetWake(callback Action?) {
-        wake = callback
-    }
+    func SetWake(callback Action?) { wake = callback }
 }

@@ -2,269 +2,186 @@ package Goo
 
 import System
 
-internal data struct SceneExtent2D {
+internal struct SceneExtent2D {
   internal var Width uint32
   internal var Height uint32
+  internal init(width uint32, height uint32) {
+    Width = width
+    Height = height
+  }
 }
 
 internal shared class SceneGpuPacking {
   internal const PathMinPixelsPerUnit float32 = 0.0000152587890625F
 
-  internal func SnapBorderWidth(value float32) float32 ->
-    value > 0.0F ? MathF.Max(MathF.Round(value, MidpointRounding.AwayFromZero), 1.0F) : 0.0F
+  internal func SnapBorderWidth(v float32) float32 ->
+    v > 0.0F ? MathF.Max(MathF.Round(v, MidpointRounding.AwayFromZero), 1.0F) : 0.0F
 
-  internal func Quantize(value float32, maximum uint32) uint32 ->
-    uint32(int32(Math.Clamp(value, 0.0F, 1.0F) * float32(maximum) + 0.5F))
+  internal func Quantize(v float32, maximum uint32) uint32 ->
+    uint32(int32(Math.Clamp(v, 0.0F, 1.0F) * float32(maximum) + 0.5F))
 
-  internal func PackColor(value uint32, opacity float32) PackedPrimitiveColor {
-    let rgba = int32(value)
-    let red = (rgba >> 24) & 255
-    let green = (rgba >> 16) & 255
-    let blue = (rgba >> 8) & 255
-    let effectiveAlpha = Math.Clamp(float32(rgba & 255) / 255.0F * opacity, 0.0F, 1.0F)
-    let packedRed = Quantize(float32(red) / 255.0F * effectiveAlpha, 2047u)
-    let packedGreen = Quantize(float32(green) / 255.0F * effectiveAlpha, 2047u)
-    let packedBlue = Quantize(float32(blue) / 255.0F * effectiveAlpha, 1023u)
-    let packedAlpha = Quantize(effectiveAlpha, 1023u)
-    let packedRgb = uint32(int32(packedRed) | (int32(packedGreen) << 11) | (int32(packedBlue) << 22))
-    return PackedPrimitiveColor{ Rgb: packedRgb, Alpha: packedAlpha }
+  internal func PackColor(v uint32, op float32) PackedPrimitiveColor {
+    let rgba = int32(v)
+    let eff = Math.Clamp(float32(rgba & 255) / 255.0F * op, 0.0F, 1.0F)
+    let r = int32(Quantize(float32((rgba >> 24) & 255) / 255.0F * eff, 2047u))
+    let g = int32(Quantize(float32((rgba >> 16) & 255) / 255.0F * eff, 2047u))
+    let b = int32(Quantize(float32((rgba >> 8) & 255) / 255.0F * eff, 1023u))
+    return PackedPrimitiveColor{ Rgb: uint32(r | (g << 11) | (b << 22)), Alpha: Quantize(eff, 1023u) }
   }
 
-  internal func PackAlphaTriplet(first uint32, second uint32, third uint32) uint32 ->
-    uint32((int32(first) & 1023) | ((int32(second) & 1023) << 10) | ((int32(third) & 1023) << 20))
+  internal func PackAlphaTriplet(a uint32, b uint32, c uint32) uint32 ->
+    uint32((int32(a) & 1023) | ((int32(b) & 1023) << 10) | ((int32(c) & 1023) << 20))
 
-  internal func PackBatchedUiHeader(kind uint32, expandQuad bool) float32 {
-    let bits = (expandQuad ? 1u : 0u) | ((kind & 7u) << 1)
-    return BitConverter.UInt32BitsToSingle(bits)
+  internal func PackBatchedUiHeader(kind uint32, expandQuad bool) float32 ->
+    BitConverter.UInt32BitsToSingle((expandQuad ? 1u : 0u) | ((kind & 7u) << 1))
+
+  internal func FillContentTransform(ref push VulkanPrimitiveGpuRecord, b ConservativeBounds, t PrimitiveTransform, slot uint32) {
+    push.rect_x = BitConverter.UInt32BitsToSingle(slot)
+    push.rect_y = 0.0F
+    push.rect_z = b.Width
+    push.rect_w = b.Height
+    push.transform0_x = t.A
+    push.transform0_y = t.C
+    push.transform0_z = t.A * b.X + t.C * b.Y + t.TX
+    push.transform0_w = 0.0F
+    push.transform1_x = t.B
+    push.transform1_y = t.D
+    push.transform1_z = t.B * b.X + t.D * b.Y + t.TY
+    push.transform1_w = 0.0F
   }
 
-  internal func FillContentTransform(
-    ref push VulkanPrimitiveGpuRecord,
-    bounds ConservativeBounds,
-    contentTransform PrimitiveTransform,
-    transformSlot uint32) {
-      let originX = contentTransform.A * bounds.X + contentTransform.C * bounds.Y + contentTransform.TX
-      let originY = contentTransform.B * bounds.X + contentTransform.D * bounds.Y + contentTransform.TY
-      push.rect_x = BitConverter.UInt32BitsToSingle(transformSlot)
-      push.rect_y = 0.0F
-      push.rect_z = bounds.Width
-      push.rect_w = bounds.Height
-      push.transform0_x = contentTransform.A
-      push.transform0_y = contentTransform.C
-      push.transform0_z = originX
-      push.transform0_w = 0.0F
-      push.transform1_x = contentTransform.B
-      push.transform1_y = contentTransform.D
-      push.transform1_z = originY
-      push.transform1_w = 0.0F
+  private func FillFourColors(ref p VulkanPrimitiveGpuRecord, c0 uint32, c1 uint32, c2 uint32, c3 uint32, op float32) {
+    let p0 = PackColor(c0, op)
+    let p1 = PackColor(c1, op)
+    let p2 = PackColor(c2, op)
+    let p3 = PackColor(c3, op)
+    p.packedColors_x = p0.Rgb
+    p.packedColors_y = p1.Rgb
+    p.packedColors_z = p2.Rgb
+    p.packedColors_w = PackAlphaTriplet(p0.Alpha, p1.Alpha, p2.Alpha)
+    p.packedColorsExtra_x = p3.Rgb
+    p.packedColorsExtra_y = p3.Alpha
+  }
+
+  private func InitUi(
+    b ConservativeBounds, t PrimitiveTransform, slot uint32, kind uint32, exp bool,
+    r0 float32, r1 float32, r2 float32, r3 float32,
+    p0 float32 = 0.0F, p1 float32 = 0.0F, p2 float32 = 0.0F, p3 float32 = 0.0F,
+    c uint32 = 0u, op float32 = 0.0F, fillCol bool = false) VulkanPrimitiveGpuRecord {
+    let pc = fillCol ? PackColor(c, op) : PackedPrimitiveColor{}
+    var p = VulkanPrimitiveGpuRecord{
+      radii_x: r0, radii_y: r1, radii_z: r2, radii_w: r3,
+      params_x: p0, params_y: p1, params_z: p2, params_w: p3,
+      packedColors_x: pc.Rgb, packedColors_w: pc.Alpha,
     }
+    FillContentTransform(ref p, b, t, slot)
+    p.transform1_w = PackBatchedUiHeader(kind, exp)
+    return p
+  }
+
+  private func NeedsExpand(r0 float32, r1 float32, r2 float32, r3 float32, t PrimitiveTransform) bool ->
+    r0 > 0.0F || r1 > 0.0F || r2 > 0.0F || r3 > 0.0F || t.B != 0.0F || t.C != 0.0F
 
   internal func PackSolid(
-    bounds ConservativeBounds,
-    radiusTopLeft float32, radiusTopRight float32,
-    radiusBottomRight float32, radiusBottomLeft float32,
-    opaqueBorderWidth float32, opaqueBorderHeight float32,
-    color uint32, opacity float32,
-    contentTransform PrimitiveTransform, transformSlot uint32) VulkanPrimitiveGpuRecord {
-      var push = VulkanPrimitiveGpuRecord{}
-      FillContentTransform(ref push, bounds, contentTransform, transformSlot)
-      let expand = radiusTopLeft > 0.0F || radiusTopRight > 0.0F
-        || radiusBottomRight > 0.0F || radiusBottomLeft > 0.0F
-        || contentTransform.B != 0.0F || contentTransform.C != 0.0F
-      push.transform1_w = PackBatchedUiHeader(VulkanShaderAbi.GooUiKindSolid, expand)
-      push.radii_x = radiusTopLeft
-      push.radii_y = radiusTopRight
-      push.radii_z = radiusBottomRight
-      push.radii_w = radiusBottomLeft
-      push.params_x = SnapBorderWidth(opaqueBorderWidth)
-      push.params_y = SnapBorderWidth(opaqueBorderHeight)
-      let packed = PackColor(color, opacity)
-      push.packedColors_x = packed.Rgb
-      push.packedColors_w = packed.Alpha
-      return push
-    }
+    b ConservativeBounds, r0 float32, r1 float32, r2 float32, r3 float32,
+    obw float32, obh float32, col uint32, op float32, t PrimitiveTransform, slot uint32) VulkanPrimitiveGpuRecord ->
+    InitUi(b, t, slot, VulkanShaderAbi.GooUiKindSolid, NeedsExpand(r0, r1, r2, r3, t), r0, r1, r2, r3,
+      SnapBorderWidth(obw), SnapBorderWidth(obh), 0.0F, 0.0F, col, op, true)
 
   internal func PackBorder(
-    value PerEdgeBorderRecord,
-    topWidth float32, rightWidth float32, bottomWidth float32, leftWidth float32,
-    contentTransform PrimitiveTransform, transformSlot uint32,
-    rounded bool, rotated bool) VulkanPrimitiveGpuRecord {
-      var push = VulkanPrimitiveGpuRecord{}
-      FillContentTransform(ref push, value.Bounds, contentTransform, transformSlot)
-      push.transform1_w = PackBatchedUiHeader(VulkanShaderAbi.GooUiKindBorder, rounded || rotated)
-      push.radii_x = topWidth
-      push.radii_y = rightWidth
-      push.radii_z = bottomWidth
-      push.radii_w = leftWidth
-      push.stopPositions_x = value.RadiusTopLeft
-      push.stopPositions_y = value.RadiusTopRight
-      push.stopPositions_z = value.RadiusBottomRight
-      push.stopPositions_w = value.RadiusBottomLeft
-      let top = PackColor(value.TopColor, 1.0F)
-      let right = PackColor(value.RightColor, 1.0F)
-      let bottom = PackColor(value.BottomColor, 1.0F)
-      let left = PackColor(value.LeftColor, 1.0F)
-      push.packedColors_x = top.Rgb
-      push.packedColors_y = right.Rgb
-      push.packedColors_z = bottom.Rgb
-      push.packedColors_w = PackAlphaTriplet(top.Alpha, right.Alpha, bottom.Alpha)
-      push.packedColorsExtra_x = left.Rgb
-      push.packedColorsExtra_y = left.Alpha
-      push.packedColorsExtra_z = value.ClipOwnsOuterCoverage ? 1u : 0u
-      push.packedColorsExtra_w = value.Style
-      return push
-    }
+    v PerEdgeBorderRecord, tw float32, rw float32, bw float32, lw float32,
+    t PrimitiveTransform, slot uint32, rounded bool, rotated bool) VulkanPrimitiveGpuRecord {
+    var p = InitUi(v.Bounds, t, slot, VulkanShaderAbi.GooUiKindBorder, rounded || rotated, tw, rw, bw, lw)
+    p.stopPositions_x = v.RadiusTopLeft
+    p.stopPositions_y = v.RadiusTopRight
+    p.stopPositions_z = v.RadiusBottomRight
+    p.stopPositions_w = v.RadiusBottomLeft
+    FillFourColors(ref p, v.TopColor, v.RightColor, v.BottomColor, v.LeftColor, 1.0F)
+    p.packedColorsExtra_z = v.ClipOwnsOuterCoverage ? 1u : 0u
+    p.packedColorsExtra_w = v.Style
+    return p
+  }
 
   internal func PackGradient(
-    bounds ConservativeBounds,
-    rTL float32, rTR float32, rBR float32, rBL float32,
+    b ConservativeBounds, rTL float32, rTR float32, rBR float32, rBL float32,
     p0 float32, p1 float32, p2 float32, p3 float32,
-    frame SceneFrame, stopStart int32, stopCount int32, opacity float32,
-    contentTransform PrimitiveTransform, transformSlot uint32,
-    kind uint32) VulkanPrimitiveGpuRecord {
-      var push = VulkanPrimitiveGpuRecord{}
-      FillContentTransform(ref push, bounds, contentTransform, transformSlot)
-      let expand = rTL > 0.0F || rTR > 0.0F || rBR > 0.0F || rBL > 0.0F
-        || contentTransform.B != 0.0F || contentTransform.C != 0.0F
-      push.transform1_w = PackBatchedUiHeader(kind, expand)
-      push.radii_x = rTL
-      push.radii_y = rTR
-      push.radii_z = rBR
-      push.radii_w = rBL
-      push.params_x = p0
-      push.params_y = p1
-      push.params_z = p2
-      push.params_w = p3
-      FillGradientStops(ref push, frame, stopStart, stopCount, opacity)
-      return push
-    }
+    frame SceneFrame, stopStart int32, stopCount int32, op float32,
+    t PrimitiveTransform, slot uint32, kind uint32) VulkanPrimitiveGpuRecord {
+    var p = InitUi(b, t, slot, kind, NeedsExpand(rTL, rTR, rBR, rBL, t), rTL, rTR, rBR, rBL, p0, p1, p2, p3)
+    FillGradientStops(ref p, frame, stopStart, stopCount, op)
+    return p
+  }
 
-  internal func FillGradientStops(
-    ref push VulkanPrimitiveGpuRecord,
-    frame SceneFrame, start int32, count int32, opacity float32) {
-      let first = frame.GradientStops[start]
-      let second = frame.GradientStops[start + Math.Min(1, count - 1)]
-      let third = count >= 3 ? frame.GradientStops[start + 2] : second
-      let fourth = count >= 4 ? frame.GradientStops[start + 3] : second
-      push.stopPositions_x = first.Offset
-      push.stopPositions_y = second.Offset
-      push.stopPositions_z = third.Offset
-      push.stopPositions_w = fourth.Offset
-      let packedFirst = PackColor(first.Color, opacity)
-      let packedSecond = PackColor(second.Color, opacity)
-      let packedThird = PackColor(third.Color, opacity)
-      let packedFourth = PackColor(fourth.Color, opacity)
-      push.packedColors_x = packedFirst.Rgb
-      push.packedColors_y = packedSecond.Rgb
-      push.packedColors_z = packedThird.Rgb
-      push.packedColors_w = PackAlphaTriplet(packedFirst.Alpha, packedSecond.Alpha, packedThird.Alpha)
-      push.packedColorsExtra_x = packedFourth.Rgb
-      push.packedColorsExtra_y = packedFourth.Alpha
-      push.packedColorsExtra_z = uint32(count)
-      push.packedColorsExtra_w = 0u
-    }
+  internal func FillGradientStops(ref push VulkanPrimitiveGpuRecord, frame SceneFrame, start int32, count int32, op float32) {
+    let s0 = frame.GradientStops[start]
+    let s1 = frame.GradientStops[start + Math.Min(1, count - 1)]
+    let s2 = count >= 3 ? frame.GradientStops[start + 2] : s1
+    let s3 = count >= 4 ? frame.GradientStops[start + 3] : s1
+    push.stopPositions_x = s0.Offset
+    push.stopPositions_y = s1.Offset
+    push.stopPositions_z = s2.Offset
+    push.stopPositions_w = s3.Offset
+    FillFourColors(ref push, s0.Color, s1.Color, s2.Color, s3.Color, op)
+    push.packedColorsExtra_z = uint32(count)
+    push.packedColorsExtra_w = 0u
+  }
 
-  internal func TryPackShadowBase(
-    value ShadowRecord,
-    contentTransform PrimitiveTransform, transformSlot uint32,
-    out push VulkanPrimitiveGpuRecord) bool {
-      push = VulkanPrimitiveGpuRecord{}
-      if value.Bounds.IsEmpty { return false }
-      let sourceWidth = value.Bounds.Width + value.Spread + value.Spread
-      let sourceHeight = value.Bounds.Height + value.Spread + value.Spread
-      if !value.Inset && (sourceWidth <= 0.0F || sourceHeight <= 0.0F) { return false }
-      let spread = value.Spread
-      let blurExtent = value.Blur > 0.0F ? value.Blur * 2.0F + 2.0F : 0.0F
-      let offsetExtent = MathF.Max(MathF.Abs(value.OffsetX), MathF.Abs(value.OffsetY))
-      let expansion = value.Inset ? MathF.Max(blurExtent, offsetExtent) : blurExtent + MathF.Max(spread, 0.0F)
-      let shadowBounds = ConservativeBounds{
-        X: value.Bounds.X + value.OffsetX - expansion,
-        Y: value.Bounds.Y + value.OffsetY - expansion,
-        Width: value.Bounds.Width + expansion + expansion,
-        Height: value.Bounds.Height + expansion + expansion,
-      }
-      if shadowBounds.IsEmpty { return false }
-      FillContentTransform(ref push, shadowBounds, contentTransform, transformSlot)
-      push.transform1_w = PackBatchedUiHeader(VulkanShaderAbi.GooUiKindShadow, false)
-      push.radii_x = value.RadiusTopLeft
-      push.radii_y = value.RadiusTopRight
-      push.radii_z = value.RadiusBottomRight
-      push.radii_w = value.RadiusBottomLeft
-      push.params_x = spread
-      push.params_y = value.Blur
-      push.params_z = value.OffsetX
-      push.params_w = value.OffsetY
-      let packed = PackColor(value.Color, 1.0F)
-      push.packedColors_x = packed.Rgb
-      push.packedColors_w = packed.Alpha
-      push.packedColorsExtra_x = value.Inset ? 1u : 0u
-      return true
-    }
+  internal func TryPackShadowBase(v ShadowRecord, t PrimitiveTransform, slot uint32, out push VulkanPrimitiveGpuRecord) bool {
+    push = VulkanPrimitiveGpuRecord{}
+    if v.Bounds.IsEmpty || (!v.Inset && (v.Bounds.Width + v.Spread * 2.0F <= 0.0F
+      || v.Bounds.Height + v.Spread * 2.0F <= 0.0F)) { return false }
+    let blur = v.Blur > 0.0F ? v.Blur * 2.0F + 2.0F : 0.0F
+    let exp = v.Inset ? MathF.Max(blur, MathF.Max(MathF.Abs(v.OffsetX), MathF.Abs(v.OffsetY)))
+      : blur + MathF.Max(v.Spread, 0.0F)
+    let sb = ConservativeBounds(v.Bounds.X + v.OffsetX - exp, v.Bounds.Y + v.OffsetY - exp,
+      v.Bounds.Width + exp * 2.0F, v.Bounds.Height + exp * 2.0F)
+    if sb.IsEmpty { return false }
+    push = InitUi(sb, t, slot, VulkanShaderAbi.GooUiKindShadow, false,
+      v.RadiusTopLeft, v.RadiusTopRight, v.RadiusBottomRight, v.RadiusBottomLeft,
+      v.Spread, v.Blur, v.OffsetX, v.OffsetY, v.Color, 1.0F, true)
+    push.packedColorsExtra_x = v.Inset ? 1u : 0u
+    return true
+  }
 
   internal func StrokeSampleInflation(
-    transform PrimitiveTransform,
-    scaleX float32, scaleY float32,
-    stroke PathStrokeStyle, includeStroke bool,
-    frameScaleX float32, frameScaleY float32) (float32, float32) {
-      let matrix00 = transform.A * scaleX
-      let matrix01 = transform.C * scaleY
-      let matrix10 = transform.B * scaleX
-      let matrix11 = transform.D * scaleY
-      let determinant = matrix00 * matrix11 - matrix01 * matrix10
-      if MathF.Abs(determinant) <= 0.0000001F { return (0.0F, 0.0F) }
-      let inverseDeterminant = 1.0F / MathF.Abs(determinant)
-      var inflationX = (MathF.Abs(matrix11) + MathF.Abs(matrix01)) * inverseDeterminant
-      var inflationY = (MathF.Abs(matrix10) + MathF.Abs(matrix00)) * inverseDeterminant
-      if includeStroke {
-        let extent = resolveShapeStrokeExtent(stroke.Width, stroke.Join, stroke.MiterLimit, stroke.Cap)
-        let padding = extent * MathF.Max(frameScaleX, frameScaleY) + 1.0F
-        inflationX *= padding
-        inflationY *= padding
-      }
-      return (inflationX, inflationY)
-    }
+    t PrimitiveTransform, sx float32, sy float32, stroke PathStrokeStyle, includeStroke bool,
+    fsx float32, fsy float32) (float32, float32) {
+    let m00 = t.A * sx
+    let m01 = t.C * sy
+    let m10 = t.B * sx
+    let m11 = t.D * sy
+    let det = MathF.Abs(m00 * m11 - m01 * m10)
+    if det <= 0.0000001F { return (0.0F, 0.0F) }
+    let ext = includeStroke
+      ? resolveShapeStrokeExtent(stroke.Width, stroke.Join, stroke.MiterLimit, stroke.Cap) : 0.0F
+    let sc = (includeStroke ? ext * MathF.Max(fsx, fsy) + 1.0F : 1.0F) / det
+    return ((MathF.Abs(m11) + MathF.Abs(m01)) * sc, (MathF.Abs(m10) + MathF.Abs(m00)) * sc)
+  }
 
   internal func PackPathBand(
-    value AnalyticPathBandRecord,
-    encoding PathBandEncoding,
-    contentTransform PrimitiveTransform, transformSlot uint32,
-    stroke bool, styleOffset uint32,
-    frameScaleX float32, frameScaleY float32) VulkanPrimitiveGpuRecord {
-      let m00 = contentTransform.A * value.ScaleX
-      let m01 = contentTransform.C * value.ScaleY
-      let m10 = contentTransform.B * value.ScaleX
-      let m11 = contentTransform.D * value.ScaleY
-      let (inflationX, inflationY) = StrokeSampleInflation(
-        contentTransform, value.ScaleX, value.ScaleY, value.Stroke, stroke, frameScaleX, frameScaleY)
-      let rgba = int32(value.FillColor)
-      let red = (rgba >> 24) & 255
-      let green = (rgba >> 16) & 255
-      let blue = (rgba >> 8) & 255
-      let alpha = float32(rgba & 255) / 255.0F
-      let effectiveAlpha = Math.Clamp(alpha * value.Opacity, 0.0F, 1.0F)
-      return VulkanPrimitiveGpuRecord{
-        rect_x: encoding.MinimumX,
-        rect_y: encoding.MinimumY,
-        rect_z: encoding.MaximumX,
-        rect_w: encoding.MaximumY,
-        transform0_x: m00,
-        transform0_y: m01,
-        transform0_z: contentTransform.A * value.TranslateX + contentTransform.C * value.TranslateY + contentTransform.TX,
-        transform1_x: m10,
-        transform1_y: m11,
-        transform1_z: contentTransform.B * value.TranslateX + contentTransform.D * value.TranslateY + contentTransform.TY,
-        radii_x: MathF.Max(MathF.Sqrt(m00 * m00 + m10 * m10), PathMinPixelsPerUnit),
-        radii_y: MathF.Max(MathF.Sqrt(m01 * m01 + m11 * m11), PathMinPixelsPerUnit),
-        radii_z: inflationX,
-        radii_w: inflationY,
-        params_x: float32(red) / 255.0F * effectiveAlpha,
-        params_y: float32(green) / 255.0F * effectiveAlpha,
-        params_z: float32(blue) / 255.0F * effectiveAlpha,
-        params_w: effectiveAlpha,
-        packedColors_x: value.AtlasWordOffset,
-        packedColors_y: value.FillRule == 1u ? 1u : 0u,
-        packedColors_z: stroke ? styleOffset : 0u,
-        packedColors_w: transformSlot,
-      }
+    v AnalyticPathBandRecord, enc PathBandEncoding, t PrimitiveTransform, slot uint32, stroke bool,
+    styleOffset uint32, fsx float32, fsy float32) VulkanPrimitiveGpuRecord {
+    let m00 = t.A * v.ScaleX
+    let m01 = t.C * v.ScaleY
+    let m10 = t.B * v.ScaleX
+    let m11 = t.D * v.ScaleY
+    let (infX, infY) = StrokeSampleInflation(t, v.ScaleX, v.ScaleY, v.Stroke, stroke, fsx, fsy)
+    let rgba = int32(v.FillColor)
+    let eff = Math.Clamp(float32(rgba & 255) / 255.0F * v.Opacity, 0.0F, 1.0F)
+    return VulkanPrimitiveGpuRecord{
+      rect_x: enc.MinimumX, rect_y: enc.MinimumY, rect_z: enc.MaximumX, rect_w: enc.MaximumY,
+      transform0_x: m00, transform0_y: m01,
+      transform0_z: t.A * v.TranslateX + t.C * v.TranslateY + t.TX,
+      transform1_x: m10, transform1_y: m11,
+      transform1_z: t.B * v.TranslateX + t.D * v.TranslateY + t.TY,
+      radii_x: MathF.Max(MathF.Sqrt(m00 * m00 + m10 * m10), PathMinPixelsPerUnit),
+      radii_y: MathF.Max(MathF.Sqrt(m01 * m01 + m11 * m11), PathMinPixelsPerUnit),
+      radii_z: infX, radii_w: infY,
+      params_x: float32((rgba >> 24) & 255) / 255.0F * eff,
+      params_y: float32((rgba >> 16) & 255) / 255.0F * eff,
+      params_z: float32((rgba >> 8) & 255) / 255.0F * eff, params_w: eff,
+      packedColors_x: v.AtlasWordOffset, packedColors_y: v.FillRule == 1u ? 1u : 0u,
+      packedColors_z: stroke ? styleOffset : 0u, packedColors_w: slot,
     }
+  }
 }

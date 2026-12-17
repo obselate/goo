@@ -5,18 +5,15 @@ import System
 internal class NodeLifecycle {
   shared {
     internal func DisposeTree(n Node) {
-      let firstError = disposeTree(n)
-      if let error = firstError {
+      if let error = disposeTree(n) {
         System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw()
       }
     }
 
     internal func ResetForReuse(n Node) {
-      cleanupSharedResources(n, resetReuse: true)
+      cleanupSharedResources(n, true)
       n.ResetForReuse()
-      for i in 0 ... n.Children.Count {
-        ResetForReuse(n.Children[i])
-      }
+      for i in 0 ... n.Children.Count { ResetForReuse(n.Children[i]) }
     }
 
     private func cleanupSharedResources(n Node, resetReuse bool) {
@@ -29,11 +26,8 @@ internal class NodeLifecycle {
         InputCallbacks.SetFocusTarget(n, nil)
         if resetReuse { InputCallbacks.Remove(n) }
       }
-      if n.HasGpuSurfaceState {
-        GpuSurfaceLayouts.Dispose(n)
-      } else if n.HasDirectImageSourceState || n.Kind == NodeKind.Image {
-        ImageLayouts.Dispose(n)
-      }
+      if n.HasGpuSurfaceState { GpuSurfaceLayouts.Dispose(n) }
+      else if n.HasDirectImageSourceState || n.Kind == NodeKind.Image { ImageLayouts.Dispose(n) }
       if n.HasVectorState { VectorLayouts.Dispose(n) }
       if n.HasBackgroundImageState { BackgroundImageLayouts.Dispose(n) }
       if n.RareStyle?.ShaderEffect != nil { ShaderEffectStyles.Dispose(n) }
@@ -42,28 +36,24 @@ internal class NodeLifecycle {
         painter.Dispose()
         n.ShapePainter = nil
       }
+      n.LastShapeBlob = nil
       Stacking.Remove(n)
-      if n.HasPortalState { Portals.Remove(n) }
+      if n.po != nil { Portals.Remove(n) }
       n.IsPortal = false
       if n.ContainerFocusScopeState != nil { ContainerFocusScopes.Remove(n) }
-      if resetReuse && n.RareStyle != nil {
-        n.RareStyle = nil
-      }
+      if resetReuse { n.RareStyle = nil }
     }
 
     private func disposeTree(n Node) Exception? {
       var firstError Exception?
       if let cell = n.Fiber {
         n.Fiber = nil
-        try {
-          cell.DisposeMounted()
-        } catch (error Exception) { firstError = error }
+        try { cell.DisposeMounted() } catch (error Exception) { firstError = error }
       }
       if !n.Retired && FrameRecorder.Current != nil {
-        if Virtualization.State(n) != nil {
-          FrameWorkCounters.VirtualDiscards += n.Children.Count
-        } else if let parent = n.Parent {
-          if Virtualization.State(parent) != nil { FrameWorkCounters.VirtualDiscards++ }
+        if Virtualization.State(n) != nil { FrameWorkCounters.VirtualDiscards += n.Children.Count }
+        else if let parent = n.Parent && Virtualization.State(parent) != nil {
+          FrameWorkCounters.VirtualDiscards++
         }
       }
       n.Retired = true
@@ -75,15 +65,9 @@ internal class NodeLifecycle {
       if n.HasAccessibilityDeclaration || n.AccessibilityAttachmentSource != nil {
         AccessibilityMetadata.Remove(n)
       }
-      if n.HasAccessibilityNodeState {
-        AccessibilityNodeStates.Remove(n)
-      }
+      if n.HasAccessibilityNodeState { AccessibilityNodeStates.Remove(n) }
       if n.SolverMode == LayoutSolverMode.Virtual {
-        try {
-          Virtualization.Dispose(n)
-        } catch (error Exception) {
-          firstError ??= error
-        }
+        try { Virtualization.Dispose(n) } catch (error Exception) { firstError ??= error }
       }
       if n.TextLayout != nil || n.PriorTextLayout != nil || n.TextLayoutCache != nil
         || n.TextAnalysis != nil || n.PassiveTextPresentation != nil || n.EntryShape != nil {
@@ -94,13 +78,9 @@ internal class NodeLifecycle {
         editor.Dispose()
       }
       if n.RetainedLayoutTransition != nil { LayoutTransitions.Dispose(n) }
-      cleanupSharedResources(n, resetReuse: false)
+      cleanupSharedResources(n, false)
       for i in 0 ... n.Children.Count {
-        if let error = disposeTree(n.Children[i]) {
-          if firstError == nil {
-            firstError = error
-          }
-        }
+        if let error = disposeTree(n.Children[i]) { firstError ??= error }
       }
       return firstError
     }

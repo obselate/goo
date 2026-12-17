@@ -8,441 +8,225 @@ import System.Runtime.InteropServices
 @UnmanagedFunctionPointer(CallingConvention.Cdecl)
 internal delegate SoundPull(userData nint, stream nint, additional int32, total int32);
 
-internal unsafe class SoundVoice {
-    internal var Stream SDLAudioStreamPtr
-    internal let Bytes int32
-    internal var Level float32
-    internal var Progress SoundPlaybackStatus = SoundPlaybackStatus.Playing
-    internal var Ended bool
-    private let channels int32
-    private let read Func[[]float32, int32, int32]?
-    private let buffer[]float32
-    private var pin GCHandle
-    private let callback SoundPull?
+internal unsafe class SoundVoice : SoundVoiceBase {
+  internal var Stream SDLAudioStreamPtr
+  internal var Ended bool
+  private var pin GCHandle
+  private let callback SoundPull?
 
-    internal init(
-        stream SDLAudioStreamPtr,
-        bytes int32,
-        gain float32,
-        channels int32,
-        read Func[[]float32, int32, int32]?
-    ) {
-        Stream = stream
-        Bytes = bytes
-        Level = gain
-        this.channels = channels
-        this.read = read
-        buffer = if read != nil {
-            [SoundRuntime.StreamFrames * channels]float32
-        } else {
-            Array.Empty[float32]()
-        }
-        if read != nil {
-            callback = Pull
-            pin = GCHandle.Alloc(buffer, GCHandleType.Pinned)
-        }
+  internal init(stream SDLAudioStreamPtr, bytes int32, gain float32, channels int32,
+    read Func[[]float32, int32, int32]?) : base(bytes, gain, channels, read, read != nil) {
+    Stream = stream
+    if read != nil {
+      callback = pull
+      pin = GCHandle.Alloc(Buffer, GCHandleType.Pinned)
     }
+  }
 
-    internal func Attach() bool {
-        guard let current = callback else {
-            return false
-        }
-        return SetCallback(nint(Stream.Handle), Marshal.GetFunctionPointerForDelegate(current), nint(0)) != 0
-    }
+  internal func Attach() bool -> if let cb = callback {
+    SetCallback(nint(Stream.Handle), Marshal.GetFunctionPointerForDelegate(cb), nint(0)) != 0
+  } else { false }
 
-    internal func Destroy() {
-        SDL.DestroyAudioStream(Stream)
-        Stream = SDLAudioStreamPtr.Null
-        if pin.IsAllocated {
-            pin.Free()
-        }
-    }
+  internal func Destroy() {
+    SDL.DestroyAudioStream(Stream)
+    Stream = SDLAudioStreamPtr.Null
+    if pin.IsAllocated { pin.Free() }
+  }
 
-    private func Pull(userData nint, stream nint, additional int32, total int32) {
-        if Ended || additional <= 0 {
-            return
-        }
-        try {
-            guard let reader = read else {
-                return
-            }
-            let frames = Math.Min(SoundRuntime.StreamFrames, (additional - 1) / (channels * 4) + 1)
-            let count = reader(buffer, frames)
-            if count < 0 || count > frames {
-                throw ArgumentOutOfRangeException("frames")
-            }
-            if count == 0 {
-                Ended = true
-                if !SDL.FlushAudioStream(Stream) {
-                    Progress = SoundPlaybackStatus.NativeFailure
-                }
-                return
-            }
-            for i in 0 ... count * channels {
-                buffer[i] = SoundSource.Clamp(buffer[i])
-            }
-            if !SDL.PutAudioStreamData(Stream, pin.AddrOfPinnedObject(), count * channels * 4) {
-                Progress = SoundPlaybackStatus.NativeFailure
-                Ended = true
-            }
-        } catch (error Exception) {
-            Progress = SoundPlaybackStatus.SourceFailure
-            Ended = true
-        }
+  private func pull(userData nint, stream nint, additional int32, total int32) {
+    if Ended || additional <= 0 { return }
+    try {
+      let count = ReadStream(Math.Min(SoundBackend.StreamFrames, (additional - 1) / (Channels * 4) + 1), 1.0F)
+      if count == 0 {
+        Ended = true
+        if !SDL.FlushAudioStream(Stream) { Progress = SoundPlaybackStatus.NativeFailure }
+        return
+      }
+      if !SDL.PutAudioStreamData(Stream, pin.AddrOfPinnedObject(), count * Channels * 4) {
+        Progress = SoundPlaybackStatus.NativeFailure
+        Ended = true
+      }
+    } catch (_ Exception) {
+      Progress = SoundPlaybackStatus.SourceFailure
+      Ended = true
     }
+  }
 
-    shared {
-        @DllImport("SDL3", EntryPoint: "SDL_SetAudioStreamGetCallback", CallingConvention: CallingConvention.Cdecl)
-        private func SetCallback(stream nint, callback nint, userData nint) uint8;
-    }
+  shared {
+    @DllImport("SDL3", EntryPoint: "SDL_SetAudioStreamGetCallback", CallingConvention: CallingConvention.Cdecl)
+    private func SetCallback(stream nint, callback nint, userData nint) uint8;
+  }
 }
 
-internal unsafe class SoundRuntime : SoundBackend {
-    private let gate object = Object()
-    private let voices List[SoundPlayback] = List[SoundPlayback]()
-    private let device uint32
-    private let requestedDevice uint32
-    private var references int32 = 1
-    private var queuedBytes int32
+internal unsafe class SoundRuntime(device uint32, requestedDevice uint32) : SoundBackend {
+  shared {
+    private const AudioFlag uint32 = uint32(SDLInitFlags.Audio)
+    private let sharedGate object = Object()
+    private let sharedRuntimes Dictionary[uint32, SoundRuntime] = Dictionary[uint32, SoundRuntime]()
+    private var sdlResolverRegistered bool
 
-    private init(device uint32, requestedDevice uint32) {
-        this.device = device
-        this.requestedDevice = requestedDevice
-    }
-
-    shared {
-        internal const StreamFrames int32 = 1024
-        private const DefaultPlaybackDevice uint32 = 0xFFFFFFFFu
-        private let sharedGate object = Object()
-        private let sharedRuntimes Dictionary[uint32, SoundRuntime] = Dictionary[uint32, SoundRuntime]()
-        private var sdlResolverRegistered bool
-
-        private func EnsureSdlResolver() {
-            if sdlResolverRegistered { return }
+    private func trySdl[T](caller string, fallback T, body Func[T]) T {
+      if OperatingSystem.IsAndroid()
+        || (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) {
+        return fallback
+      }
+      try {
+        SdlRuntime.RequireMainThread(caller)
+        lock sharedGate {
+          if !sdlResolverRegistered {
             SdlRuntime.RegisterDllImportResolver(typeof(SoundVoice).Assembly)
             sdlResolverRegistered = true
+          }
+          return body()
         }
-
-        internal func Open() SoundPlayer? -> Open(DefaultPlaybackDevice, nil)
-
-        internal func Open(requested uint32, outputs SoundOutputDevices?) SoundPlayer? {
-            if OperatingSystem.IsAndroid()
-            || (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) {
-                return nil
-            }
-            try {
-                SdlRuntime.RequireMainThread("SoundPlayer.TryOpen")
-                lock sharedGate {
-                    EnsureSdlResolver()
-                    if outputs?.Disposed == true {
-                        throw ObjectDisposedException("SoundOutputDevices")
-                    }
-                    if outputs != nil && String.IsNullOrEmpty(SDL.GetAudioDeviceNameS(requested)) {
-                        return nil
-                    }
-                    if sharedRuntimes.TryGetValue(requested, out var current) {
-                        current.references++
-                        return SoundPlayer(current)
-                    }
-                    if !SDL.InitSubSystem(uint32(SDLInitFlags.Audio)) {
-                        return nil
-                    }
-                    let device = SDL.OpenAudioDevice(requested, SDLAudioSpecPtr.Null)
-                    if device == 0u {
-                        SDL.QuitSubSystem(uint32(SDLInitFlags.Audio))
-                        return nil
-                    }
-                    if !SDL.ResumeAudioDevice(device) {
-                        SDL.CloseAudioDevice(device)
-                        SDL.QuitSubSystem(uint32(SDLInitFlags.Audio))
-                        return nil
-                    }
-                    let runtime = SoundRuntime(device, requested)
-                    sharedRuntimes.Add(requested, runtime)
-                    return SoundPlayer(runtime)
-                }
-            } catch (error DllNotFoundException) {
-                return nil
-            } catch (error EntryPointNotFoundException) {
-                return nil
-            } catch (error TypeInitializationException) {
-                if error.InnerException is DllNotFoundException or EntryPointNotFoundException {
-                    return nil
-                }
-                rethrow
-            }
-        }
-
-        internal func EnumerateOutputs() SoundOutputDevices {
-            if OperatingSystem.IsAndroid()
-            || (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) {
-                return SoundOutputDevices()
-            }
-            try {
-                SdlRuntime.RequireMainThread("SoundPlayer.EnumerateOutputDevices")
-                lock sharedGate {
-                    EnsureSdlResolver()
-                    if !SDL.InitSubSystem(uint32(SDLInitFlags.Audio)) {
-                        return SoundOutputDevices()
-                    }
-                    var count int32
-                    let ids = SDL.GetAudioPlaybackDevices(&count)
-                    var accepted = false
-                    try {
-                        if nint(ids) == nint(0) {
-                            return SoundOutputDevices()
-                        }
-                        let devices = [count]SoundOutputDevice
-                        let result = SoundOutputDevices(devices, true)
-                        for i in 0 ... count {
-                            let name = SDL.GetAudioDeviceNameS(ids[i])
-                            if String.IsNullOrEmpty(name) {
-                                return SoundOutputDevices()
-                            }
-                            devices[i] = SoundOutputDevice(result, ids[i], name)
-                        }
-                        accepted = true
-                        return result
-                    } finally {
-                        SDL.Free(ids)
-                        if !accepted {
-                            SDL.QuitSubSystem(uint32(SDLInitFlags.Audio))
-                        }
-                    }
-                }
-            } catch (error DllNotFoundException) {
-                return SoundOutputDevices()
-            } catch (error EntryPointNotFoundException) {
-                return SoundOutputDevices()
-            } catch (error TypeInitializationException) {
-                if error.InnerException is DllNotFoundException or EntryPointNotFoundException {
-                    return SoundOutputDevices()
-                }
-                rethrow
-            }
-        }
-
-        internal func ReleaseOutputs(outputs SoundOutputDevices) {
-            if outputs.Initialized {
-                SdlRuntime.RequireMainThread("SoundOutputDevices.Dispose")
-            }
-            lock sharedGate {
-                if outputs.Disposed {
-                    return
-                }
-                outputs.Disposed = true
-                if outputs.Initialized {
-                    SDL.QuitSubSystem(uint32(SDLInitFlags.Audio))
-                }
-            }
-        }
+      } catch (e Exception) when e is DllNotFoundException || e is EntryPointNotFoundException
+        || (e is TypeInitializationException
+          && e.InnerException is DllNotFoundException or EntryPointNotFoundException) { return fallback }
     }
 
-    public func Release(owner SoundPlayer) {
-        SdlRuntime.RequireMainThread("SoundPlayer.Dispose")
-        lock sharedGate {
-            lock gate {
-                if owner.Disposed {
-                    return
-                }
-                owner.Disposed = true
-                StopOwner(owner)
-                references--
-                if references == 0 {
-                    SDL.CloseAudioDevice(device)
-                    SDL.QuitSubSystem(uint32(SDLInitFlags.Audio))
-                    sharedRuntimes.Remove(requestedDevice)
-                }
-            }
-        }
-    }
+    internal func Open() SoundPlayer? -> Open(0xFFFFFFFFu, nil)
 
-    public func Play(
-        owner SoundPlayer,
-        sampleRate int32,
-        channels int32,
-        samples([]float32)?,
-        read Func[[]float32, int32, int32]?,
-        gain float32
-    ) SoundPlayback? {
-        SoundPlayer.ValidateGain(gain)
-        lock gate {
-            if owner.Disposed {
-                throw ObjectDisposedException("SoundPlayer")
-            }
-            var index = voices.Count - 1
-            while index >= 0 {
-                Status(voices[index])
-                index--
-            }
-            let bytes = if let pcm = samples {
-                pcm.Length * 4
-            } else {
-                StreamFrames * channels * 4
-            }
-            if voices.Count >= SoundPlayer.MaxVoices {
-                return nil
-            }
-            if bytes > SoundPlayer.MaxQueueBytes - queuedBytes {
-                return nil
-            }
-            var spec = SDLAudioSpec{
-                Format: BitConverter.IsLittleEndian ? SDLAudioFormat.F32Le: SDLAudioFormat.F32Be,
-                Channels: channels,
-                Freq: sampleRate,
-            }
-            let stream = SDL.CreateAudioStream(in spec, SDLAudioSpecPtr.Null)
-            if stream.IsNull {
-                return nil
-            }
-            let state = SoundVoice(stream, bytes, gain, channels, read)
-            var accepted = false
-            try {
-                if !SDL.SetAudioStreamGain(stream, gain) || !SDL.BindAudioStream(device, stream) {
-                    return nil
-                }
-                if let pcm = samples {
-                    let pin = GCHandle.Alloc(pcm, GCHandleType.Pinned)
-                    try {
-                        if !SDL.PutAudioStreamData(stream, pin.AddrOfPinnedObject(), bytes) {
-                            return nil
-                        }
-                    } finally {
-                        pin.Free()
-                    }
-                    state.Ended = true
-                    if !SDL.FlushAudioStream(stream) {
-                        return nil
-                    }
-                } else if !state.Attach() {
-                    return nil
-                }
-                let playback = SoundPlayback(owner, state)
-                voices.Add(playback)
-                queuedBytes += bytes
-                accepted = true
-                return playback
-            } finally {
-                if !accepted {
-                    state.Destroy()
-                }
-            }
+    internal func Open(requested uint32, outputs SoundOutputDevices?) SoundPlayer? ->
+      trySdl[SoundPlayer?]("SoundPlayer.TryOpen", nil, () -> {
+        if outputs?.Disposed == true { throw ObjectDisposedException("SoundOutputDevices") }
+        if outputs != nil && String.IsNullOrEmpty(SDL.GetAudioDeviceNameS(requested)) { return nil }
+        if sharedRuntimes.TryGetValue(requested, out var cur) {
+          cur.references++
+          return SoundPlayer(cur)
         }
-    }
+        if !SDL.InitSubSystem(AudioFlag) { return nil }
+        let dev = SDL.OpenAudioDevice(requested, SDLAudioSpecPtr.Null)
+        if dev == 0u || !SDL.ResumeAudioDevice(dev) {
+          if dev != 0u { SDL.CloseAudioDevice(dev) }
+          SDL.QuitSubSystem(AudioFlag)
+          return nil
+        }
+        let rt = SoundRuntime(dev, requested)
+        sharedRuntimes.Add(requested, rt)
+        return SoundPlayer(rt)
+      })
 
-    public func Status(playback SoundPlayback) SoundPlaybackStatus {
-        lock gate {
-            let state = SoundVoice(playback.State)
-            if state.Stream.IsNull {
-                return state.Progress
-            }
-            if !SDL.LockAudioStream(state.Stream) {
-                StopVoice(playback, SoundPlaybackStatus.NativeFailure)
-                return state.Progress
-            }
-            var progress = state.Progress
-            try {
-                if progress == SoundPlaybackStatus.Playing || progress == SoundPlaybackStatus.Paused {
-                    let queued = SDL.GetAudioStreamQueued(state.Stream)
-                    let available = SDL.GetAudioStreamAvailable(state.Stream)
-                    if queued < 0 || available < 0 {
-                        progress = SoundPlaybackStatus.NativeFailure
-                    } else if state.Ended && queued == 0 && available == 0 {
-                        progress = SoundPlaybackStatus.Completed
-                    }
-                }
-            } finally {
-                SDL.UnlockAudioStream(state.Stream)
-            }
-            if progress != SoundPlaybackStatus.Playing && progress != SoundPlaybackStatus.Paused {
-                StopVoice(playback, progress)
-            }
-            return progress
+    internal func EnumerateOutputs() SoundOutputDevices ->
+      trySdl[SoundOutputDevices]("SoundPlayer.EnumerateOutputDevices", SoundOutputDevices(), () -> {
+        if !SDL.InitSubSystem(AudioFlag) { return SoundOutputDevices() }
+        var count int32
+        let ids = SDL.GetAudioPlaybackDevices(&count)
+        var ok = false
+        try {
+          if nint(ids) == nint(0) { return SoundOutputDevices() }
+          let devices = [count]SoundOutputDevice
+          let res = SoundOutputDevices(devices, true)
+          for i in 0 ... count {
+            let name = SDL.GetAudioDeviceNameS(ids[i])
+            if String.IsNullOrEmpty(name) { return SoundOutputDevices() }
+            devices[i] = SoundOutputDevice(res, ids[i], name)
+          }
+          ok = true
+          return res
+        } finally {
+          SDL.Free(ids)
+          if !ok { SDL.QuitSubSystem(AudioFlag) }
         }
-    }
+      })
 
-    public func Gain(playback SoundPlayback) float32 {
-        lock gate {
-            return SoundVoice(playback.State).Level
-        }
+    internal func ReleaseOutputs(outputs SoundOutputDevices) {
+      if outputs.Initialized { SdlRuntime.RequireMainThread("SoundOutputDevices.Dispose") }
+      lock sharedGate {
+        if outputs.Disposed { return }
+        outputs.Disposed = true
+        if outputs.Initialized { SDL.QuitSubSystem(AudioFlag) }
+      }
     }
+  }
 
-    public func SetGain(playback SoundPlayback, gain float32) {
-        SoundPlayer.ValidateGain(gain)
-        lock gate {
-            let state = SoundVoice(playback.State)
-            if state.Stream.IsNull {
-                return
-            }
-            if SDL.SetAudioStreamGain(state.Stream, gain) {
-                state.Level = gain
-            } else {
-                StopVoice(playback, SoundPlaybackStatus.NativeFailure)
-            }
-        }
+  internal override func Release(owner SoundPlayer) {
+    SdlRuntime.RequireMainThread("SoundPlayer.Dispose")
+    lock sharedGate {
+      ReleaseOwner(owner, () -> {
+        SDL.CloseAudioDevice(device)
+        SDL.QuitSubSystem(AudioFlag)
+        sharedRuntimes.Remove(requestedDevice)
+      })
     }
+  }
 
-    public func Pause(playback SoundPlayback, paused bool) {
-        lock gate {
-            let state = SoundVoice(playback.State)
-            if state.Stream.IsNull {
-                return
-            }
-            if paused {
-                SDL.UnbindAudioStream(state.Stream)
-            }
-            if !SDL.LockAudioStream(state.Stream) {
-                StopVoice(playback, SoundPlaybackStatus.NativeFailure)
-                return
-            }
-            var resume = false
-            try {
-                if paused && state.Progress == SoundPlaybackStatus.Playing {
-                    state.Progress = SoundPlaybackStatus.Paused
-                } else if !paused && state.Progress == SoundPlaybackStatus.Paused {
-                    state.Progress = SoundPlaybackStatus.Playing
-                    resume = true
-                }
-            } finally {
-                SDL.UnlockAudioStream(state.Stream)
-            }
-            if resume && !SDL.BindAudioStream(device, state.Stream) {
-                StopVoice(playback, SoundPlaybackStatus.NativeFailure)
-            }
-        }
+  protected override func CreateVoice(sampleRate int32, channels int32, samples([]float32)?,
+    read Func[[]float32, int32, int32]?, gain float32, bytes int32) SoundVoiceBase? {
+    var spec = SDLAudioSpec{
+      Format: BitConverter.IsLittleEndian ? SDLAudioFormat.F32Le : SDLAudioFormat.F32Be,
+      Channels: channels, Freq: sampleRate,
     }
+    let stream = SDL.CreateAudioStream(in spec, SDLAudioSpecPtr.Null)
+    if stream.IsNull { return nil }
+    let state = SoundVoice(stream, bytes, gain, channels, read)
+    var ok = false
+    try {
+      if !SDL.SetAudioStreamGain(stream, gain) || !SDL.BindAudioStream(device, stream) { return nil }
+      if let pcm = samples {
+        let pin = GCHandle.Alloc(pcm, GCHandleType.Pinned)
+        try { if !SDL.PutAudioStreamData(stream, pin.AddrOfPinnedObject(), bytes) { return nil } }
+        finally { pin.Free() }
+        state.Ended = true
+        if !SDL.FlushAudioStream(stream) { return nil }
+      } else if !state.Attach() { return nil }
+      ok = true
+      return state
+    } finally { if !ok { state.Destroy() } }
+  }
 
-    public func Stop(playback SoundPlayback) {
-        lock gate {
-            StopVoice(playback, SoundPlaybackStatus.Stopped)
-        }
-    }
+  protected override func PollStatus(state SoundVoiceBase) SoundPlaybackStatus {
+    let v = SoundVoice(state)
+    if v.Stream.IsNull { return v.Progress }
+    if !SDL.LockAudioStream(v.Stream) { return SoundPlaybackStatus.NativeFailure }
+    try {
+      let p = v.Progress
+      if p != SoundPlaybackStatus.Playing && p != SoundPlaybackStatus.Paused { return p }
+      let (q, a) = (SDL.GetAudioStreamQueued(v.Stream), SDL.GetAudioStreamAvailable(v.Stream))
+      if q < 0 || a < 0 { return SoundPlaybackStatus.NativeFailure }
+      return v.Ended && q == 0 && a == 0 ? SoundPlaybackStatus.Completed : p
+    } finally { SDL.UnlockAudioStream(v.Stream) }
+  }
 
-    public func StopAll(owner SoundPlayer) {
-        lock gate {
-            StopOwner(owner)
-        }
-    }
+  internal override func Gain(playback SoundPlayback) float32 { lock gate { return playback.State.Level } }
 
-    private func StopOwner(owner SoundPlayer) {
-        var index = voices.Count - 1
-        while index >= 0 {
-            let voice = voices[index]
-            if Object.ReferenceEquals(voice.Owner, owner) {
-                StopVoice(voice, SoundPlaybackStatus.Stopped)
-            }
-            index--
-        }
+  internal override func SetGain(playback SoundPlayback, gain float32) {
+    SoundPlayer.ValidateGain(gain)
+    lock gate {
+      let s = SoundVoice(playback.State)
+      if s.Stream.IsNull { return }
+      if SDL.SetAudioStreamGain(s.Stream, gain) { s.Level = gain }
+      else { StopVoice(playback, SoundPlaybackStatus.NativeFailure) }
     }
+  }
 
-    private func StopVoice(playback SoundPlayback, progress SoundPlaybackStatus) {
-        let state = SoundVoice(playback.State)
-        if state.Stream.IsNull {
-            return
+  internal override func Pause(playback SoundPlayback, paused bool) {
+    lock gate {
+      let s = SoundVoice(playback.State)
+      if s.Stream.IsNull { return }
+      if paused { SDL.UnbindAudioStream(s.Stream) }
+      if !SDL.LockAudioStream(s.Stream) {
+        StopVoice(playback, SoundPlaybackStatus.NativeFailure)
+        return
+      }
+      var resume = false
+      try {
+        if paused && s.Progress == SoundPlaybackStatus.Playing { s.Progress = SoundPlaybackStatus.Paused }
+        else if !paused && s.Progress == SoundPlaybackStatus.Paused {
+          s.Progress = SoundPlaybackStatus.Playing
+          resume = true
         }
-        state.Destroy()
-        state.Progress = progress
-        queuedBytes -= state.Bytes
-        voices.Remove(playback)
+      } finally { SDL.UnlockAudioStream(s.Stream) }
+      if resume && !SDL.BindAudioStream(device, s.Stream) {
+        StopVoice(playback, SoundPlaybackStatus.NativeFailure)
+      }
     }
+  }
+
+  protected override func DetachVoice(state SoundVoiceBase, progress SoundPlaybackStatus) bool {
+    let v = SoundVoice(state)
+    if v.Stream.IsNull { return false }
+    v.Destroy()
+    v.Progress = progress
+    return true
+  }
 }

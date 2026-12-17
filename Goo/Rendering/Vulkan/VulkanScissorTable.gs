@@ -26,42 +26,10 @@ internal data struct VulkanScissorTableTotals {
   var RetainedReuse uint64
 }
 
-private struct VulkanScissorChainKey : IEquatable[VulkanScissorChainKey] {
-  internal let RectClipIndex int32
-  internal let PathClipChainId int32
-  internal let ScaleXBits uint32
-  internal let ScaleYBits uint32
-  internal let OriginXBits uint32
-  internal let OriginYBits uint32
-
-  internal init(
-    rectClipIndex int32, pathClipChainId int32,
-    scaleXBits uint32, scaleYBits uint32, originXBits uint32, originYBits uint32
-  ) {
-    RectClipIndex = rectClipIndex
-    PathClipChainId = pathClipChainId
-    ScaleXBits = scaleXBits
-    ScaleYBits = scaleYBits
-    OriginXBits = originXBits
-    OriginYBits = originYBits
-  }
-
-  public func Equals(other VulkanScissorChainKey) bool ->
-    RectClipIndex == other.RectClipIndex
-      && PathClipChainId == other.PathClipChainId
-      && ScaleXBits == other.ScaleXBits
-      && ScaleYBits == other.ScaleYBits
-      && OriginXBits == other.OriginXBits
-      && OriginYBits == other.OriginYBits
-
-  public override func Equals(obj object?) bool ->
-    if let other = obj as VulkanScissorChainKey? { Equals(other) } else { false }
-
-  public override func GetHashCode() int32 ->
-    HashCode.Combine(RectClipIndex, PathClipChainId, ScaleXBits, ScaleYBits, OriginXBits, OriginYBits)
-}
-
-private data struct VulkanMergedRectRecord(RecordIndex int32, Bounds ConservativeBounds) { }
+private data struct ScissorChainKey(
+  RectIdx int32, PathChain int32, SX uint32, SY uint32, OX uint32, OY uint32) { }
+private data struct MergedRectRecord(RecordIndex int32, Bounds ConservativeBounds) { }
+private data struct ScissorBinding(Gen uint64, PathBuf VkBuffer, PathGen uint64) { }
 
 internal sealed class VulkanScissorEncoder {
   private const HeaderWords int32 = 4
@@ -75,47 +43,39 @@ internal sealed class VulkanScissorEncoder {
   private var chainHasPathBand []bool = [256]bool
   private var chainCount int32
   private var recordCount int32
-  private var maskRecordIndices []int32 = [64]int32
-  private var rectRecordIndices []int32 = [64]int32
-  private var tempRecordIndices []int32 = [MaxDepth * 2]int32
-  private var textClipChainOverrides []int32 = [64]int32
-  private var textLayerStack []int32 = [32]int32
-  private let mergedRects List[VulkanMergedRectRecord] = List[VulkanMergedRectRecord](16)
-  private let chainMap Dictionary[VulkanScissorChainKey, uint32] = Dictionary[VulkanScissorChainKey, uint32](16)
+  private var maskRecs []int32 = [64]int32
+  private var rectRecs []int32 = [64]int32
+  private var tempRecs []int32 = [MaxDepth * 2]int32
+  private var textOverrides []int32 = [64]int32
+  private var textLayers []int32 = [32]int32
+  private let mergedRects List[MergedRectRecord] = List[MergedRectRecord](16)
+  private let chainMap Dictionary[ScissorChainKey, uint32] = Dictionary[ScissorChainKey, uint32](16)
   private var hasLastChain bool
-  private var lastChainKey VulkanScissorChainKey
+  private var lastKey ScissorChainKey
   private var lastChainId uint32
   private var activeFrame SceneFrame?
-  private var activePathWordCapacity uint64
+  private var activePathCap uint64
 
   internal prop ChainCount int32 { get -> chainCount }
   internal prop RecordCount int32 { get -> recordCount }
   internal prop ActiveFrame SceneFrame? { get -> activeFrame }
 
   internal func BeginBuild(frame SceneFrame, pathWordCapacity uint64) {
-    if frame.ClipMaskCount < 0 || frame.ClipMaskCount > frame.ClipMasks.Length
-      || frame.ClipChainCount < 0 || frame.ClipChainCount > frame.ClipChains.Length
-      || frame.RectClipCount < 0 || frame.RectClipCount > frame.RectClips.Length {
-      throw ArgumentOutOfRangeException("clip table frame counts")
-    }
     activeFrame = frame
-    activePathWordCapacity = pathWordCapacity
+    activePathCap = pathWordCapacity
     chainCount = 0
     recordCount = frame.ClipMaskCount
     chainMap.Clear()
     mergedRects.Clear()
     hasLastChain = false
-    maskRecordIndices = GrowArray(maskRecordIndices, maskRecordIndices.Length, frame.ClipMaskCount, 64)
-    rectRecordIndices = GrowArray(rectRecordIndices, rectRecordIndices.Length, frame.RectClipCount, 64)
-    for i in 0 ... frame.ClipMaskCount { maskRecordIndices[i] = i }
-    Array.Fill(rectRecordIndices, -1, 0, frame.RectClipCount)
-    let rootChainCount = Math.Max(frame.ClipChainCount, 1)
-    let oneBits = FloatBits(1.0F)
-    let zeroBits = FloatBits(0.0F)
-    for pathChainId in 0 ... rootChainCount {
-      if AppendChain(frame, -1, pathChainId, oneBits, oneBits, zeroBits, zeroBits) != uint32(pathChainId) {
-        throw InvalidOperationException("Vulkan scissor root chain order mismatch")
-      }
+    maskRecs = GrowArray(maskRecs, maskRecs.Length, frame.ClipMaskCount, 64)
+    rectRecs = GrowArray(rectRecs, rectRecs.Length, frame.RectClipCount, 64)
+    for i in 0 ... frame.ClipMaskCount { maskRecs[i] = i }
+    Array.Fill(rectRecs, -1, 0, frame.RectClipCount)
+    let one = FloatBits(1.0F)
+    let zero = FloatBits(0.0F)
+    for id in 0 ... Math.Max(frame.ClipChainCount, 1) {
+      vkCheck(AppendChain(frame, -1, id, one, one, zero, zero) == uint32(id), "Root chain order mismatch")
     }
   }
 
@@ -123,363 +83,257 @@ internal sealed class VulkanScissorEncoder {
     chainId < uint32(chainCount) && chainHasPathBand[int32(chainId)]
 
   internal func MaskRecordIndex(maskIndex int32) uint32 {
-    guard let frame = activeFrame else { throw InvalidOperationException("Vulkan scissor table is not building") }
-    if maskIndex < 0 || maskIndex >= frame.ClipMaskCount { throw ArgumentOutOfRangeException("maskIndex") }
-    return uint32(maskRecordIndices[maskIndex])
+    guard let frame = activeFrame else { throw InvalidOperationException("Scissor table not building") }
+    vkRange(maskIndex >= 0 && maskIndex < frame.ClipMaskCount, "maskIndex")
+    return uint32(maskRecs[maskIndex])
   }
 
   internal func ResolveChainId(
-    rectClipIndex int32, pathClipChainId int32,
-    layerOriginX float32, layerOriginY float32,
-    logicalExtent SceneExtent2D, physicalExtent SceneExtent2D
-  ) uint32 -> ResolveChainId(
+    rectClipIndex int32, pathClipChainId int32, layerOriginX float32, layerOriginY float32,
+    logicalExtent SceneExtent2D, physicalExtent SceneExtent2D) uint32 -> ResolveChainId(
     rectClipIndex, pathClipChainId, layerOriginX, layerOriginY,
     VkExtent2D{ width: logicalExtent.Width, height: logicalExtent.Height },
-    VkExtent2D{ width: physicalExtent.Width, height: physicalExtent.Height }
-  )
+    VkExtent2D{ width: physicalExtent.Width, height: physicalExtent.Height })
 
   internal func ResolveChainId(
-    rectClipIndex int32, pathClipChainId int32,
-    layerOriginX float32, layerOriginY float32,
-    logicalExtent VkExtent2D, physicalExtent VkExtent2D
-  ) uint32 {
-    guard let frame = activeFrame else { throw InvalidOperationException("Vulkan scissor table is not building") }
-    if rectClipIndex < -1 || rectClipIndex >= frame.RectClipCount { throw ArgumentOutOfRangeException("rectClipIndex") }
-    if pathClipChainId < 0 || (pathClipChainId > 0 && pathClipChainId >= frame.ClipChainCount) {
-      throw ArgumentOutOfRangeException("pathClipChainId")
-    }
+    rectClipIndex int32, pathClipChainId int32, layerOriginX float32, layerOriginY float32,
+    logicalExtent VkExtent2D, physicalExtent VkExtent2D) uint32 {
+    guard let frame = activeFrame else { throw InvalidOperationException("Scissor table not building") }
+    vkRange(rectClipIndex >= -1 && rectClipIndex < frame.RectClipCount
+      && pathClipChainId >= 0 && (pathClipChainId == 0 || pathClipChainId < frame.ClipChainCount),
+      "clipChain")
     if rectClipIndex < 0 && pathClipChainId == 0 { return 0u }
-    if rectClipIndex < 0 && layerOriginX == 0.0F && layerOriginY == 0.0F
-      && (physicalExtent.width == logicalExtent.width || physicalExtent.width == 0u || logicalExtent.width == 0u)
-      && (physicalExtent.height == logicalExtent.height || physicalExtent.height == 0u || logicalExtent.height == 0u) {
+    let sameX = physicalExtent.width == logicalExtent.width
+      || physicalExtent.width == 0u || logicalExtent.width == 0u
+    let sameY = physicalExtent.height == logicalExtent.height
+      || physicalExtent.height == 0u || logicalExtent.height == 0u
+    if rectClipIndex < 0 && layerOriginX == 0.0F && layerOriginY == 0.0F && sameX && sameY {
       return uint32(pathClipChainId)
     }
-    let scaleX = physicalExtent.width > 0u && logicalExtent.width > 0u
-      ? float32(logicalExtent.width) / float32(physicalExtent.width) : 1.0F
-    let scaleY = physicalExtent.height > 0u && logicalExtent.height > 0u
-      ? float32(logicalExtent.height) / float32(physicalExtent.height) : 1.0F
-    let key = VulkanScissorChainKey(
-      rectClipIndex, pathClipChainId, FloatBits(scaleX), FloatBits(scaleY), FloatBits(layerOriginX), FloatBits(layerOriginY)
-    )
-    if hasLastChain && lastChainKey.Equals(key) { return lastChainId }
-    if chainMap.TryGetValue(key, out var existing) {
-      hasLastChain = true
-      lastChainKey = key
-      lastChainId = existing
-      return existing
-    }
-    let created = AppendChain(frame, rectClipIndex, pathClipChainId, key.ScaleXBits, key.ScaleYBits, key.OriginXBits, key.OriginYBits)
+    let sx = !sameX ? float32(logicalExtent.width) / float32(physicalExtent.width) : 1.0F
+    let sy = !sameY ? float32(logicalExtent.height) / float32(physicalExtent.height) : 1.0F
+    let key = ScissorChainKey(rectClipIndex, pathClipChainId,
+      FloatBits(sx), FloatBits(sy), FloatBits(layerOriginX), FloatBits(layerOriginY))
+    if hasLastChain && lastKey.Equals(key) { return lastChainId }
+    let id = if chainMap.TryGetValue(key, out var existing) { existing }
+      else { AppendChain(frame, rectClipIndex, pathClipChainId, key.SX, key.SY, key.OX, key.OY) }
     hasLastChain = true
-    lastChainKey = key
-    lastChainId = created
-    return created
+    lastKey = key
+    lastChainId = id
+    return id
   }
 
   internal func ResolveTextClipChains(frame SceneFrame, layerPool VulkanOffscreenLayerPool?) ([]int32)? {
     if frame.CachedTextSegmentCount <= 0 || frame.LayerCount <= 0 { return nil }
-    textClipChainOverrides = GrowArray(textClipChainOverrides, textClipChainOverrides.Length, frame.CachedTextSegmentCount, 64)
-    let overrides = textClipChainOverrides
-    Array.Clear(overrides, 0, frame.CachedTextSegmentCount)
-    var stackDepth = 0
-    for drawIndex in 0 ... frame.DrawRefCount {
-      let drawRef = frame.DrawRefs[drawIndex]
-      if drawRef.Kind == SceneDrawKind.LayerBegin {
-        if stackDepth >= textLayerStack.Length {
-          textLayerStack = GrowArray(textLayerStack, textLayerStack.Length, stackDepth + 1, 32)
-        }
-        textLayerStack[stackDepth] = drawRef.Index
-        stackDepth++
-      } else if drawRef.Kind == SceneDrawKind.LayerEnd {
-        if stackDepth > 0 { stackDepth-- }
-      } else if drawRef.Kind == SceneDrawKind.CachedTextSegment {
-        if drawRef.ClipChainId <= 0 || stackDepth <= 0 {
-          overrides[drawRef.Index] = drawRef.ClipChainId
-        } else {
-          let layerIndex = textLayerStack[stackDepth - 1]
-          let layer = frame.Layer(layerIndex)
+    textOverrides = GrowArray(textOverrides, textOverrides.Length, frame.CachedTextSegmentCount, 64)
+    Array.Clear(textOverrides, 0, frame.CachedTextSegmentCount)
+    var depth = 0
+    for i in 0 ... frame.DrawRefCount {
+      let r = frame.DrawRefs[i]
+      if r.Kind == SceneDrawKind.LayerBegin {
+        if depth >= textLayers.Length { textLayers = GrowArray(textLayers, textLayers.Length, depth + 1, 32) }
+        textLayers[depth++] = r.Index
+      } else if r.Kind == SceneDrawKind.LayerEnd { if depth > 0 { depth-- } }
+      else if r.Kind == SceneDrawKind.CachedTextSegment {
+        if r.ClipChainId <= 0 || depth <= 0 { textOverrides[r.Index] = r.ClipChainId }
+        else {
+          let layerIdx = textLayers[depth - 1]
+          let layer = frame.Layer(layerIdx)
           let logical = VkExtent2D{ width: layer.ExtentWidth, height: layer.ExtentHeight }
-          let phys = layerPool?.LayerExtent(layerIndex) ?? logical
-          overrides[drawRef.Index] = int32(ResolveChainId(-1, drawRef.ClipChainId, layer.OriginX, layer.OriginY, logical, phys))
+          textOverrides[r.Index] = int32(ResolveChainId(
+            -1, r.ClipChainId, layer.OriginX, layer.OriginY, logical, layerPool?.LayerExtent(layerIdx) ?? logical))
         }
       }
     }
-    return overrides
+    return textOverrides
   }
 
   internal func FinishBuild(
-    strokeData VulkanPathStrokeFrameData?, textScaleX float32, textScaleY float32, out totalWords int32
-  ) []uint32 -> FinishBuild(strokeData?.Encoder, textScaleX, textScaleY, out totalWords)
+    strokeData VulkanPathStrokeFrameData?, textScaleX float32, textScaleY float32,
+    out totalWords int32) []uint32 -> FinishBuild(strokeData?.Encoder, textScaleX, textScaleY, out totalWords)
 
   internal func FinishBuild(
-    strokeData VulkanPathStrokeEncoder?, textScaleX float32, textScaleY float32, out totalWords int32
-  ) []uint32 {
-    guard let frame = activeFrame else { throw InvalidOperationException("Vulkan scissor table build has not started") }
-    totalWords = HeaderWords + chainCount * ChainWords + recordCount * RecordWords
+    strokeData VulkanPathStrokeEncoder?, textScaleX float32, textScaleY float32,
+    out totalWords int32) []uint32 {
+    guard let frame = activeFrame else { throw InvalidOperationException("Scissor build not started") }
+    let recBase = HeaderWords + chainCount * ChainWords
+    totalWords = recBase + recordCount * RecordWords
     stagingWords = GrowArray(stagingWords, stagingWords.Length, totalWords, 512)
     Array.Clear(stagingWords, 0, totalWords)
-
-    let chainBase = HeaderWords
-    let recordBase = HeaderWords + chainCount * ChainWords
     stagingWords[0] = uint32(chainCount)
-    stagingWords[1] = uint32(chainBase)
+    stagingWords[1] = uint32(HeaderWords)
     stagingWords[2] = uint32(recordCount)
-    stagingWords[3] = uint32(recordBase)
-    if chainCount > 0 { Array.Copy(chains, 0, stagingWords, chainBase, chainCount * ChainWords) }
-
-    for maskIndex in 0 ... frame.ClipMaskCount {
-      WriteClipMaskRecord(frame, maskIndex, recordBase + maskIndex * RecordWords, activePathWordCapacity, strokeData, textScaleX, textScaleY)
+    stagingWords[3] = uint32(recBase)
+    if chainCount > 0 { Array.Copy(chains, 0, stagingWords, HeaderWords, chainCount * ChainWords) }
+    for m in 0 ... frame.ClipMaskCount {
+      WriteClipMaskRecord(frame, m, recBase + m * RecordWords, strokeData, textScaleX, textScaleY)
     }
-    for rectIndex in 0 ... frame.RectClipCount {
-      let assigned = rectRecordIndices[rectIndex]
-      if assigned >= 0 { WriteRectClipRecord(frame, rectIndex, recordBase + assigned * RecordWords) }
+    for r in 0 ... frame.RectClipCount {
+      let assigned = rectRecs[r]
+      if assigned >= 0 {
+        let v = frame.RectClips[r]
+        WriteAnalyticRecord(recBase + assigned * RecordWords, v.Bounds,
+          0.0F, 0.0F, 0.0F, 0.0F, ResolveTransform(frame, v.TransformIndex), false)
+      }
     }
-    let identity = PrimitiveTransform{ A: 1.0F, D: 1.0F }
-    for m in 0 ... mergedRects.Count {
-      let merged = mergedRects[m]
-      WriteRoundedBoxRecord(recordBase + merged.RecordIndex * RecordWords, merged.Bounds, 0.0F, 0.0F, 0.0F, 0.0F, identity)
+    let id = PrimitiveTransform{ A: 1.0F, D: 1.0F }
+    for merged in mergedRects {
+      WriteAnalyticRecord(
+        recBase + merged.RecordIndex * RecordWords, merged.Bounds, 0.0F, 0.0F, 0.0F, 0.0F, id, false)
     }
     return stagingWords
   }
 
   internal func ClearActiveBuild() {
     activeFrame = nil
-    activePathWordCapacity = 0uL
+    activePathCap = 0uL
     hasLastChain = false
   }
 
+  private func PushTemp(ref count int32, value int32) {
+    if count >= tempRecs.Length { tempRecs = GrowArray(tempRecs, tempRecs.Length, count + 1, MaxDepth * 2) }
+    tempRecs[count++] = value
+  }
+
   private func AppendChain(
-    frame SceneFrame, rectClipIndex int32, pathClipChainId int32,
-    scaleXBits uint32, scaleYBits uint32, originXBits uint32, originYBits uint32
-  ) uint32 {
-    let index = chainCount
-    chains = GrowArray(chains, chainCount * ChainWords, (index + 1) * ChainWords, 64 * ChainWords)
-    chainHasPathBand = GrowArray(chainHasPathBand, chainCount, index + 1, 64)
-    let baseOffset = index * ChainWords
-    Array.Clear(chains, baseOffset, ChainWords)
-    var forceZero = false
-    var hasPathBand = false
+    frame SceneFrame, rectIdx int32, pathChain int32,
+    sx uint32, sy uint32, ox uint32, oy uint32) uint32 {
+    let idx = chainCount
+    chains = GrowArray(chains, chainCount * ChainWords, (idx + 1) * ChainWords, 64 * ChainWords)
+    chainHasPathBand = GrowArray(chainHasPathBand, chainCount, idx + 1, 64)
+    let off = idx * ChainWords
+    Array.Clear(chains, off, ChainWords)
+    var zero = false
+    var hasBand = false
     var depth = 0
-
-    // Collect path/rounded clip chain records outer-to-inner.
     var pathDepth = 0
-    var chainCursor = pathClipChainId
-    var chainSteps = 0
-    while chainCursor > 0 {
-      if chainCursor >= frame.ClipChainCount || chainSteps >= frame.ClipChainCount {
-        throw ArgumentOutOfRangeException("clip chain parent index")
-      }
-      let record = frame.ClipChains[chainCursor]
-      if (record.Flags & uint32(SceneClipChainFlags.Zero)) != 0u || record.MaskIndex < 0 {
-        forceZero = true
-      } else {
-        if pathDepth >= tempRecordIndices.Length {
-          tempRecordIndices = GrowArray(tempRecordIndices, tempRecordIndices.Length, pathDepth + 1, MaxDepth * 2)
-        }
-        tempRecordIndices[pathDepth] = record.MaskIndex
-        pathDepth++
-      }
-      chainCursor = record.ParentIndex
-      chainSteps++
+    var cur = pathChain
+    var steps = 0
+    while cur > 0 {
+      vkRange(cur < frame.ClipChainCount && steps++ < frame.ClipChainCount, "clip chain parent")
+      let rec = frame.ClipChains[cur]
+      if (rec.Flags & uint32(SceneClipChainFlags.Zero)) != 0u || rec.MaskIndex < 0 { zero = true }
+      else { PushTemp(ref pathDepth, rec.MaskIndex) }
+      cur = rec.ParentIndex
     }
-    if !forceZero {
-      var p = pathDepth - 1
-      while p >= 0 && depth < MaxDepth {
-        let maskIdx = tempRecordIndices[p]
-        if !frame.ClipMasks[maskIdx].IsAnalytic { hasPathBand = true }
-        chains[baseOffset + 1 + depth] = uint32(maskRecordIndices[maskIdx])
-        depth++
-        p--
-      }
-      if p >= 0 { forceZero = true }
+    var p = pathDepth - 1
+    while !zero && p >= 0 && depth < MaxDepth {
+      let mIdx = tempRecs[p--]
+      if !frame.ClipMasks[mIdx].IsAnalytic { hasBand = true }
+      chains[off + 1 + depth++] = uint32(maskRecs[mIdx])
     }
-
-    // Collect rect clip records, collapsing axis-aligned rects into one intersected screen AABB.
+    if !zero && p >= 0 { zero = true }
     var rectDepth = 0
-    var rectCursor = rectClipIndex
-    var rectSteps = 0
+    cur = rectIdx
+    steps = 0
     var aaCount = 0
-    var singleAaRectIndex = -1
+    var singleAa = -1
     var aaMinX = Single.NegativeInfinity
     var aaMinY = Single.NegativeInfinity
     var aaMaxX = Single.PositiveInfinity
     var aaMaxY = Single.PositiveInfinity
-    while rectCursor >= 0 && !forceZero {
-      if rectCursor >= frame.RectClipCount || rectSteps >= frame.RectClipCount {
-        throw ArgumentOutOfRangeException("rect clip parent index")
-      }
-      let rectClip = frame.RectClips[rectCursor]
-      if rectClip.Bounds.IsEmpty {
-        forceZero = true
-      } else {
-        let transform = ResolveFrameTransform(frame, rectClip.TransformIndex)
-        if transform.B == 0.0F && transform.C == 0.0F && transform.A != 0.0F && transform.D != 0.0F {
-          TransformScreenAabb(rectClip.Bounds, transform, 0.0F, out var sMinX, out var sMinY, out var sMaxX, out var sMaxY)
-          aaMinX = MathF.Max(aaMinX, sMinX)
-          aaMinY = MathF.Max(aaMinY, sMinY)
-          aaMaxX = MathF.Min(aaMaxX, sMaxX)
-          aaMaxY = MathF.Min(aaMaxY, sMaxY)
-          if aaMaxX <= aaMinX || aaMaxY <= aaMinY {
-            forceZero = true
-          } else {
+    while cur >= 0 && !zero {
+      vkRange(cur < frame.RectClipCount && steps++ < frame.RectClipCount, "rect clip parent")
+      let rc = frame.RectClips[cur]
+      if rc.Bounds.IsEmpty { zero = true }
+      else {
+        let t = ResolveTransform(frame, rc.TransformIndex)
+        if t.B == 0.0F && t.C == 0.0F && t.A != 0.0F && t.D != 0.0F {
+          ScreenAabb(rc.Bounds, t, 0.0F, out var x0, out var y0, out var x1, out var y1)
+          aaMinX = MathF.Max(aaMinX, x0)
+          aaMinY = MathF.Max(aaMinY, y0)
+          aaMaxX = MathF.Min(aaMaxX, x1)
+          aaMaxY = MathF.Min(aaMaxY, y1)
+          if aaMaxX <= aaMinX || aaMaxY <= aaMinY { zero = true }
+          else {
             aaCount++
-            singleAaRectIndex = rectCursor
+            singleAa = cur
           }
-        } else {
-          if rectDepth >= tempRecordIndices.Length {
-            tempRecordIndices = GrowArray(tempRecordIndices, tempRecordIndices.Length, rectDepth + 1, MaxDepth * 2)
-          }
-          tempRecordIndices[rectDepth] = EnsureRectRecordIndex(rectCursor)
-          rectDepth++
-        }
+        } else { PushTemp(ref rectDepth, EnsureRectRec(cur)) }
       }
-      rectCursor = rectClip.ParentIndex
-      rectSteps++
+      cur = rc.ParentIndex
     }
-    if !forceZero {
+    if !zero {
       if aaCount > 0 {
-        if depth >= MaxDepth {
-          forceZero = true
-        } else {
-          var recIdx = -1
+        if depth >= MaxDepth { zero = true }
+        else {
+          var rIdx = -1
           if aaCount > 1 {
-            recIdx = recordCount
-            recordCount++
-            mergedRects.Add(VulkanMergedRectRecord(
-              recIdx, ConservativeBounds{ X: aaMinX, Y: aaMinY, Width: aaMaxX - aaMinX, Height: aaMaxY - aaMinY }
-            ))
-          } else if singleAaRectIndex >= 0 {
-            recIdx = EnsureRectRecordIndex(singleAaRectIndex)
-          }
-          chains[baseOffset + 1 + depth] = uint32(recIdx)
-          depth++
+            rIdx = recordCount++
+            mergedRects.Add(MergedRectRecord(rIdx, ConservativeBounds{
+              X: aaMinX, Y: aaMinY, Width: aaMaxX - aaMinX, Height: aaMaxY - aaMinY,
+            }))
+          } else if singleAa >= 0 { rIdx = EnsureRectRec(singleAa) }
+          chains[off + 1 + depth++] = uint32(rIdx)
         }
       }
       var r = rectDepth - 1
-      while !forceZero && r >= 0 && depth < MaxDepth {
-        chains[baseOffset + 1 + depth] = uint32(tempRecordIndices[r])
-        depth++
-        r--
-      }
-      if r >= 0 { forceZero = true }
+      while !zero && r >= 0 && depth < MaxDepth { chains[off + 1 + depth++] = uint32(tempRecs[r--]) }
+      if r >= 0 { zero = true }
     }
-
-    chains[baseOffset + 0] = forceZero ? 0u : uint32(depth)
-    chains[baseOffset + 11] = forceZero ? VulkanShaderAbi.GooScissorChainFlagForceZero : 0u
-    chains[baseOffset + 12] = scaleXBits
-    chains[baseOffset + 13] = scaleYBits
-    chains[baseOffset + 14] = originXBits
-    chains[baseOffset + 15] = originYBits
-    chainHasPathBand[index] = !forceZero && hasPathBand
+    chains[off] = zero ? 0u : uint32(depth)
+    chains[off + 11] = zero ? VulkanShaderAbi.GooScissorChainFlagForceZero : 0u
+    chains[off + 12] = sx
+    chains[off + 13] = sy
+    chains[off + 14] = ox
+    chains[off + 15] = oy
+    chainHasPathBand[idx] = !zero && hasBand
     chainCount++
-    let key = VulkanScissorChainKey(rectClipIndex, pathClipChainId, scaleXBits, scaleYBits, originXBits, originYBits)
-    if !chainMap.ContainsKey(key) { chainMap.Add(key, uint32(index)) }
-    return uint32(index)
+    chainMap.TryAdd(ScissorChainKey(rectIdx, pathChain, sx, sy, ox, oy), uint32(idx))
+    return uint32(idx)
   }
 
-  private func EnsureRectRecordIndex(rectClipIndex int32) int32 {
-    let existing = rectRecordIndices[rectClipIndex]
-    if existing >= 0 { return existing }
-    let assigned = recordCount
-    recordCount++
-    rectRecordIndices[rectClipIndex] = assigned
-    return assigned
-  }
-
-  private func WriteRectClipRecord(frame SceneFrame, rectClipIndex int32, entryBase int32) {
-    let value = frame.RectClips[rectClipIndex]
-    WriteRoundedBoxRecord(entryBase, value.Bounds, 0.0F, 0.0F, 0.0F, 0.0F, ResolveFrameTransform(frame, value.TransformIndex))
+  private func EnsureRectRec(i int32) int32 {
+    if rectRecs[i] < 0 { rectRecs[i] = recordCount++ }
+    return rectRecs[i]
   }
 
   private func WriteClipMaskRecord(
-    frame SceneFrame, maskIndex int32, entryBase int32, pathWordCapacity uint64,
-    strokeData VulkanPathStrokeEncoder?, textScaleX float32, textScaleY float32
-  ) {
-    let mask = frame.ClipMasks[maskIndex]
-    let transform = ResolveFrameTransform(frame, mask.TransformIndex)
-    if mask.AnalyticBox {
-      WriteRoundedBoxRecord(entryBase, mask.Bounds, mask.RadiusTopLeft, mask.RadiusTopRight,
-        mask.RadiusBottomRight, mask.RadiusBottomLeft, transform)
+    frame SceneFrame, maskIdx int32, off int32,
+    stroke VulkanPathStrokeEncoder?, scaleX float32, scaleY float32) {
+    let m = frame.ClipMasks[maskIdx]
+    let t = ResolveTransform(frame, m.TransformIndex)
+    if m.AnalyticBox || m.LinearMask {
+      WriteAnalyticRecord(off, m.Bounds, m.RadiusTopLeft, m.RadiusTopRight,
+        m.RadiusBottomRight, m.RadiusBottomLeft, t, m.LinearMask)
       return
     }
-    if mask.LinearMask {
-      WriteLinearMaskRecord(entryBase, mask.Bounds, mask.RadiusTopLeft, mask.RadiusTopRight,
-        mask.RadiusBottomRight, mask.RadiusBottomLeft, transform)
+    if m.ScaleX == 0.0F || m.ScaleY == 0.0F || m.Bounds.IsEmpty {
+      stagingWords[off + 20] = VulkanShaderAbi.GooScissorKindZero
       return
     }
-    if mask.ScaleX == 0.0F || mask.ScaleY == 0.0F || mask.Bounds.IsEmpty {
-      stagingWords[entryBase + 20] = VulkanShaderAbi.GooScissorKindZero
+    let aOff = uint64(m.AtlasWordOffset)
+    let aCnt = uint64(m.AtlasWordCount)
+    vkRange(m.Encoding != nil && aCnt != 0uL && aOff < activePathCap && aCnt <= activePathCap - aOff,
+      "clip mask path atlas range")
+    let pt = PrimitiveTransform{
+      A: t.A * m.ScaleX, B: t.B * m.ScaleX, C: t.C * m.ScaleY, D: t.D * m.ScaleY,
+      TX: t.A * m.TranslateX + t.C * m.TranslateY + t.TX,
+      TY: t.B * m.TranslateX + t.D * m.TranslateY + t.TY,
+    }
+    let px = MathF.Max(MathF.Sqrt(pt.A * pt.A + pt.B * pt.B), PathMinPixelsPerUnit)
+    let py = MathF.Max(MathF.Sqrt(pt.C * pt.C + pt.D * pt.D), PathMinPixelsPerUnit)
+    let pad = if m.Stroke.Width > 0.0F {
+      let ext = resolveShapeStrokeExtent(m.Stroke.Width, m.Stroke.Join, m.Stroke.MiterLimit, m.Stroke.Cap)
+      ext * MathF.Max(scaleX, scaleY) + 2.0F
+    } else { 2.0F }
+    if !WriteInvRows(off + 4, pt, 0.0F, 0.0F, px, py)
+      || !WriteScreenBounds(off, m.Bounds, m.PathBounds, t, 2.0F, pad) {
+      stagingWords[off + 20] = VulkanShaderAbi.GooScissorKindZero
       return
     }
-    let atlasOffset = uint64(mask.AtlasWordOffset)
-    let atlasCount = uint64(mask.AtlasWordCount)
-    if mask.Encoding == nil || atlasCount == 0uL || atlasOffset >= pathWordCapacity || atlasCount > pathWordCapacity - atlasOffset {
-      throw ArgumentOutOfRangeException("clip mask path atlas range")
-    }
-    let pathTransform = PrimitiveTransform{
-      A: transform.A * mask.ScaleX, B: transform.B * mask.ScaleX,
-      C: transform.C * mask.ScaleY, D: transform.D * mask.ScaleY,
-      TX: transform.A * mask.TranslateX + transform.C * mask.TranslateY + transform.TX,
-      TY: transform.B * mask.TranslateX + transform.D * mask.TranslateY + transform.TY,
-    }
-    let pixelsPerPathX = MathF.Max(MathF.Sqrt(pathTransform.A * pathTransform.A + pathTransform.B * pathTransform.B), PathMinPixelsPerUnit)
-    let pixelsPerPathY = MathF.Max(MathF.Sqrt(pathTransform.C * pathTransform.C + pathTransform.D * pathTransform.D), PathMinPixelsPerUnit)
-    if !TryWriteInverseRows(entryBase + 4, pathTransform, 0.0F, 0.0F, pixelsPerPathX, pixelsPerPathY) {
-      stagingWords[entryBase + 20] = VulkanShaderAbi.GooScissorKindZero
-      return
-    }
-    let strokePadding = mask.Stroke.Width > 0.0F
-      ? resolveShapeStrokeExtent(mask.Stroke.Width, mask.Stroke.Join, mask.Stroke.MiterLimit, mask.Stroke.Cap) * MathF.Max(textScaleX, textScaleY) + 2.0F
-      : 2.0F
-    if !WriteIntersectedScreenBounds(entryBase, mask.Bounds, mask.PathBounds, transform, 2.0F, strokePadding) {
-      stagingWords[entryBase + 20] = VulkanShaderAbi.GooScissorKindZero
-      return
-    }
-    let _ = TryWriteInverseRows(entryBase + 12, transform, mask.Bounds.X, mask.Bounds.Y, mask.Bounds.Width, mask.Bounds.Height)
-    stagingWords[entryBase + 20] = VulkanShaderAbi.GooScissorKindPathBand
-    stagingWords[entryBase + 21] = mask.AtlasWordOffset
-    stagingWords[entryBase + 22] = mask.FillRule == 1u ? 1u : 0u
-    stagingWords[entryBase + 23] = mask.Stroke.Width > 0.0F ? (strokeData?.StyleOffset(maskIndex, true) ?? 0u) : 0u
+    let _ = WriteInvRows(off + 12, t, m.Bounds.X, m.Bounds.Y, m.Bounds.Width, m.Bounds.Height)
+    stagingWords[off + 20] = VulkanShaderAbi.GooScissorKindPathBand
+    stagingWords[off + 21] = m.AtlasWordOffset
+    stagingWords[off + 22] = m.FillRule == 1u ? 1u : 0u
+    stagingWords[off + 23] = m.Stroke.Width > 0.0F ? (stroke?.StyleOffset(maskIdx, true) ?? 0u) : 0u
   }
 
-  private func WriteRoundedBoxRecord(
-    entryBase int32, bounds ConservativeBounds,
-    topLeft float32, topRight float32, bottomRight float32, bottomLeft float32,
-    transform PrimitiveTransform
-  ) {
-    if bounds.IsEmpty || !TryWriteInverseRows(entryBase + 4, transform, bounds.X, bounds.Y, bounds.Width, bounds.Height) {
-      stagingWords[entryBase + 20] = VulkanShaderAbi.GooScissorKindZero
-      return
-    }
-    TransformScreenAabb(bounds, transform, 2.0F, out var minX, out var minY, out var maxX, out var maxY)
-    WriteFloat4(entryBase, minX, minY, maxX, maxY)
-    var inMinX = 1.0e30F
-    var inMinY = 1.0e30F
-    var inMaxX = -1.0e30F
-    var inMaxY = -1.0e30F
-    if transform.B == 0.0F && transform.C == 0.0F && transform.A != 0.0F && transform.D != 0.0F {
-      TransformScreenAabb(bounds, transform, 0.0F, out var sMinX, out var sMinY, out var sMaxX, out var sMaxY)
-      let maxR = MathF.Max(0.0F, MathF.Max(MathF.Max(topLeft, topRight), MathF.Max(bottomRight, bottomLeft)))
-      let inX = maxR * MathF.Abs(transform.A) + 1.5F
-      let inY = maxR * MathF.Abs(transform.D) + 1.5F
-      if sMinX + inX <= sMaxX - inX && sMinY + inY <= sMaxY - inY {
-        inMinX = sMinX + inX
-        inMinY = sMinY + inY
-        inMaxX = sMaxX - inX
-        inMaxY = sMaxY - inY
-      }
-    }
-    WriteFloat4(entryBase + 12, topLeft, topRight, bottomRight, bottomLeft)
-    WriteFloat4(entryBase + 16, inMinX, inMinY, inMaxX, inMaxY)
-    stagingWords[entryBase + 20] = VulkanShaderAbi.GooScissorKindRoundedBox
-  }
-
-  private func WriteLinearMaskRecord(
-    entryBase int32, bounds ConservativeBounds,
-    fadeTop float32, fadeRight float32, fadeBottom float32, fadeLeft float32,
-    transform PrimitiveTransform
-  ) {
-    if bounds.IsEmpty || !TryWriteInverseRows(entryBase + 4, transform, bounds.X, bounds.Y, bounds.Width, bounds.Height) {
-      stagingWords[entryBase + 20] = VulkanShaderAbi.GooScissorKindZero
+  private func WriteAnalyticRecord(
+    off int32, b ConservativeBounds, p0 float32, p1 float32, p2 float32, p3 float32,
+    t PrimitiveTransform, linear bool) {
+    if b.IsEmpty || !WriteInvRows(off + 4, t, b.X, b.Y, b.Width, b.Height) {
+      stagingWords[off + 20] = VulkanShaderAbi.GooScissorKindZero
       return
     }
     let far = 1.0e30F
@@ -491,159 +345,139 @@ internal sealed class VulkanScissorEncoder {
     var inMinY = far
     var inMaxX = -far
     var inMaxY = -far
-    if transform.B == 0.0F && transform.C == 0.0F && transform.A > 0.0F && transform.D > 0.0F {
-      TransformScreenAabb(bounds, transform, 0.0F, out var sMinX, out var sMinY, out var sMaxX, out var sMaxY)
-      if fadeLeft > 0.0F { minX = sMinX - 2.0F }
-      if fadeTop > 0.0F { minY = sMinY - 2.0F }
-      if fadeRight > 0.0F { maxX = sMaxX + 2.0F }
-      if fadeBottom > 0.0F { maxY = sMaxY + 2.0F }
-      let candMinX = fadeLeft > 0.0F ? sMinX + fadeLeft * transform.A + 1.5F : -far
-      let candMinY = fadeTop > 0.0F ? sMinY + fadeTop * transform.D + 1.5F : -far
-      let candMaxX = fadeRight > 0.0F ? sMaxX - fadeRight * transform.A - 1.5F : far
-      let candMaxY = fadeBottom > 0.0F ? sMaxY - fadeBottom * transform.D - 1.5F : far
-      if candMinX <= candMaxX && candMinY <= candMaxY {
-        inMinX = candMinX
-        inMinY = candMinY
-        inMaxX = candMaxX
-        inMaxY = candMaxY
-      }
-    }
-    WriteFloat4(entryBase, minX, minY, maxX, maxY)
-    WriteFloat4(entryBase + 12, fadeTop, fadeRight, fadeBottom, fadeLeft)
-    WriteFloat4(entryBase + 16, inMinX, inMinY, inMaxX, inMaxY)
-    stagingWords[entryBase + 20] = VulkanShaderAbi.GooScissorKindLinearMask
-  }
-
-  private func WriteFloat4(wordOffset int32, x float32, y float32, z float32, w float32) {
-    stagingWords[wordOffset + 0] = FloatBits(x)
-    stagingWords[wordOffset + 1] = FloatBits(y)
-    stagingWords[wordOffset + 2] = FloatBits(z)
-    stagingWords[wordOffset + 3] = FloatBits(w)
-  }
-
-  private func TryWriteInverseRows(
-    wordOffset int32, transform PrimitiveTransform,
-    originX float32, originY float32, extra0 float32, extra1 float32
-  ) bool {
-    let det = transform.A * transform.D - transform.B * transform.C
-    if MathF.Abs(det) <= 1e-7F { return false }
-    let invDet = 1.0F / det
-    let inv00 = transform.D * invDet
-    let inv01 = -transform.C * invDet
-    let inv10 = -transform.B * invDet
-    let inv11 = transform.A * invDet
-    WriteFloat4(wordOffset + 0, inv00, inv01, -(inv00 * transform.TX + inv01 * transform.TY) - originX, extra0)
-    WriteFloat4(wordOffset + 4, inv10, inv11, -(inv10 * transform.TX + inv11 * transform.TY) - originY, extra1)
-    return true
-  }
-
-  private func WriteIntersectedScreenBounds(
-    entryBase int32, bounds ConservativeBounds, pathBounds ConservativeBounds,
-    transform PrimitiveTransform, boundsInflation float32, pathInflation float32
-  ) bool {
-    TransformScreenAabb(bounds, transform, boundsInflation, out var minX, out var minY, out var maxX, out var maxY)
-    if !pathBounds.IsEmpty {
-      TransformScreenAabb(pathBounds, transform, pathInflation, out var pMinX, out var pMinY, out var pMaxX, out var pMaxY)
-      minX = MathF.Max(minX, pMinX)
-      minY = MathF.Max(minY, pMinY)
-      maxX = MathF.Min(maxX, pMaxX)
-      maxY = MathF.Min(maxY, pMaxY)
-      if maxX <= minX || maxY <= minY { return false }
-    }
-    WriteFloat4(entryBase, minX, minY, maxX, maxY)
-    return true
-  }
-
-  private func TransformScreenAabb(
-    bounds ConservativeBounds, transform PrimitiveTransform, inflation float32,
-    out minX float32, out minY float32, out maxX float32, out maxY float32
-  ) {
-    let x0 = bounds.X
-    let y0 = bounds.Y
-    let x1 = bounds.Right
-    let y1 = bounds.Bottom
-    let ax0 = transform.A * x0
-    let ax1 = transform.A * x1
-    let cx0 = transform.C * y0 + transform.TX
-    let cx1 = transform.C * y1 + transform.TX
-    let bx0 = transform.B * x0
-    let bx1 = transform.B * x1
-    let dy0 = transform.D * y0 + transform.TY
-    let dy1 = transform.D * y1 + transform.TY
-    minX = MathF.Min(MathF.Min(ax0 + cx0, ax1 + cx0), MathF.Min(ax1 + cx1, ax0 + cx1)) - inflation
-    minY = MathF.Min(MathF.Min(bx0 + dy0, bx1 + dy0), MathF.Min(bx1 + dy1, bx0 + dy1)) - inflation
-    maxX = MathF.Max(MathF.Max(ax0 + cx0, ax1 + cx0), MathF.Max(ax1 + cx1, ax0 + cx1)) + inflation
-    maxY = MathF.Max(MathF.Max(bx0 + dy0, bx1 + dy0), MathF.Max(bx1 + dy1, bx0 + dy1)) + inflation
-  }
-
-  private func ResolveFrameTransform(frame SceneFrame, index int32) PrimitiveTransform {
-    var result = PrimitiveTransform{ A: 1.0F, D: 1.0F }
-    var current = index
-    var steps = 0
-    var scrollX = 0.0F
-    var scrollY = 0.0F
-    while current >= 0 {
-      if current >= frame.TransformCount || steps >= frame.TransformCount {
-        throw InvalidOperationException("Vulkan scissor transform chain is invalid")
-      }
-      let value = frame.Transforms[current]
-      if value.IsScrollPlacement {
-        scrollX += value.TX
-        scrollY += value.TY
+    if !linear { ScreenAabb(b, t, 2.0F, out minX, out minY, out maxX, out maxY) }
+    let aa = t.B == 0.0F && t.C == 0.0F && (linear ? (t.A > 0.0F && t.D > 0.0F) : (t.A != 0.0F && t.D != 0.0F))
+    if aa {
+      ScreenAabb(b, t, 0.0F, out var sMinX, out var sMinY, out var sMaxX, out var sMaxY)
+      if linear {
+        if p3 > 0.0F { minX = sMinX - 2.0F }
+        if p0 > 0.0F { minY = sMinY - 2.0F }
+        if p1 > 0.0F { maxX = sMaxX + 2.0F }
+        if p2 > 0.0F { maxY = sMaxY + 2.0F }
+        let c0 = p3 > 0.0F ? sMinX + p3 * t.A + 1.5F : -far
+        let c1 = p0 > 0.0F ? sMinY + p0 * t.D + 1.5F : -far
+        let c2 = p1 > 0.0F ? sMaxX - p1 * t.A - 1.5F : far
+        let c3 = p2 > 0.0F ? sMaxY - p2 * t.D - 1.5F : far
+        if c0 <= c2 && c1 <= c3 {
+          inMinX = c0
+          inMinY = c1
+          inMaxX = c2
+          inMaxY = c3
+        }
       } else {
-        result = PrimitiveTransform{
-          A: value.A * result.A + value.C * result.B, B: value.B * result.A + value.D * result.B,
-          C: value.A * result.C + value.C * result.D, D: value.B * result.C + value.D * result.D,
-          TX: value.A * result.TX + value.C * result.TY + value.TX,
-          TY: value.B * result.TX + value.D * result.TY + value.TY,
+        let maxR = MathF.Max(0.0F, MathF.Max(MathF.Max(p0, p1), MathF.Max(p2, p3)))
+        let inX = maxR * MathF.Abs(t.A) + 1.5F
+        let inY = maxR * MathF.Abs(t.D) + 1.5F
+        if sMinX + inX <= sMaxX - inX && sMinY + inY <= sMaxY - inY {
+          inMinX = sMinX + inX
+          inMinY = sMinY + inY
+          inMaxX = sMaxX - inX
+          inMaxY = sMaxY - inY
         }
       }
-      current = value.ParentIndex
-      steps++
     }
-    result.TX -= scrollX
-    result.TY -= scrollY
-    return result
+    WriteFloat4(off, minX, minY, maxX, maxY)
+    WriteFloat4(off + 12, p0, p1, p2, p3)
+    WriteFloat4(off + 16, inMinX, inMinY, inMaxX, inMaxY)
+    stagingWords[off + 20] = linear
+      ? VulkanShaderAbi.GooScissorKindLinearMask : VulkanShaderAbi.GooScissorKindRoundedBox
   }
 
-  private func FloatBits(value float32) uint32 -> uint32(BitConverter.SingleToInt32Bits(value))
+  private func WriteFloat4(off int32, x float32, y float32, z float32, w float32) {
+    stagingWords[off] = FloatBits(x)
+    stagingWords[off + 1] = FloatBits(y)
+    stagingWords[off + 2] = FloatBits(z)
+    stagingWords[off + 3] = FloatBits(w)
+  }
+
+  private func WriteInvRows(
+    off int32, t PrimitiveTransform, ox float32, oy float32, e0 float32, e1 float32) bool {
+    let det = t.A * t.D - t.B * t.C
+    if MathF.Abs(det) <= 1e-7F { return false }
+    let inv = 1.0F / det
+    let i00 = t.D * inv
+    let i01 = -t.C * inv
+    let i10 = -t.B * inv
+    let i11 = t.A * inv
+    WriteFloat4(off, i00, i01, -(i00 * t.TX + i01 * t.TY) - ox, e0)
+    WriteFloat4(off + 4, i10, i11, -(i10 * t.TX + i11 * t.TY) - oy, e1)
+    return true
+  }
+
+  private func WriteScreenBounds(
+    off int32, b ConservativeBounds, pb ConservativeBounds,
+    t PrimitiveTransform, bInf float32, pInf float32) bool {
+    ScreenAabb(b, t, bInf, out var x0, out var y0, out var x1, out var y1)
+    if !pb.IsEmpty {
+      ScreenAabb(pb, t, pInf, out var px0, out var py0, out var px1, out var py1)
+      x0 = MathF.Max(x0, px0)
+      y0 = MathF.Max(y0, py0)
+      x1 = MathF.Min(x1, px1)
+      y1 = MathF.Min(y1, py1)
+      if x1 <= x0 || y1 <= y0 { return false }
+    }
+    WriteFloat4(off, x0, y0, x1, y1)
+    return true
+  }
+
+  private func ScreenAabb(
+    b ConservativeBounds, t PrimitiveTransform, inf float32,
+    out minX float32, out minY float32, out maxX float32, out maxY float32) {
+    let ax0 = t.A * b.X
+    let ax1 = t.A * b.Right
+    let cx0 = t.C * b.Y + t.TX
+    let cx1 = t.C * b.Bottom + t.TX
+    let bx0 = t.B * b.X
+    let bx1 = t.B * b.Right
+    let dy0 = t.D * b.Y + t.TY
+    let dy1 = t.D * b.Bottom + t.TY
+    minX = MathF.Min(MathF.Min(ax0 + cx0, ax1 + cx0), MathF.Min(ax1 + cx1, ax0 + cx1)) - inf
+    minY = MathF.Min(MathF.Min(bx0 + dy0, bx1 + dy0), MathF.Min(bx1 + dy1, bx0 + dy1)) - inf
+    maxX = MathF.Max(MathF.Max(ax0 + cx0, ax1 + cx0), MathF.Max(ax1 + cx1, ax0 + cx1)) + inf
+    maxY = MathF.Max(MathF.Max(bx0 + dy0, bx1 + dy0), MathF.Max(bx1 + dy1, bx0 + dy1)) + inf
+  }
+
+  private func ResolveTransform(frame SceneFrame, index int32) PrimitiveTransform {
+    var r = PrimitiveTransform{ A: 1.0F, D: 1.0F }
+    var cur = index
+    var steps = 0
+    var sx = 0.0F
+    var sy = 0.0F
+    while cur >= 0 {
+      vkCheck(cur < frame.TransformCount && steps++ < frame.TransformCount, "Invalid transform chain")
+      let v = frame.Transforms[cur]
+      if v.IsScrollPlacement {
+        sx += v.TX
+        sy += v.TY
+      } else {
+        r = PrimitiveTransform{
+          A: v.A * r.A + v.C * r.B, B: v.B * r.A + v.D * r.B,
+          C: v.A * r.C + v.C * r.D, D: v.B * r.C + v.D * r.D,
+          TX: v.A * r.TX + v.C * r.TY + v.TX, TY: v.B * r.TX + v.D * r.TY + v.TY,
+        }
+      }
+      cur = v.ParentIndex
+    }
+    r.TX -= sx
+    r.TY -= sy
+    return r
+  }
+
+  private func FloatBits(v float32) uint32 -> uint32(BitConverter.SingleToInt32Bits(v))
 }
 
-internal unsafe sealed class VulkanScissorTable : IDisposable {
-  private const MinimumSlotBytes VkDeviceSize = 4096uL
-  private const FallbackPathBufferBytes VkDeviceSize = 16uL
-
-  private let device VkDevice
-  private let dispatch VkDeviceDispatch
+internal unsafe sealed class VulkanScissorTable : VulkanResidentFrameBase {
   private let allocator VulkanMemoryAllocator
-  private let descriptorSetLayout VkDescriptorSetLayout
-  private let maxStorageBufferRange VkDeviceSize
-  private let slotCount int32
-  private let objectAccounting VulkanObjectAccounting?
-  private let ownerId uint64
-  private let buffer VulkanResidentGpuBuffer
-  private var descriptors VulkanFrameDescriptorOwner
-  private var boundBufferGenerations []uint64 = [2]uint64
-  private var boundPathAtlasBuffers []VkBuffer = [2]VkBuffer
-  private var boundPathAtlasGenerations []uint64 = [2]uint64
-  private var lastBoundBufferGeneration uint64
-  private var lastBoundPathAtlasBuffer VkBuffer = VkBuffer.Null
-  private var lastBoundPathAtlasGeneration uint64
-  private var historyWords []uint32 = Array.Empty[uint32]()
-  private var historyWordCount int32
-  private var historyGeneration uint64
+  private var bound []ScissorBinding = [2]ScissorBinding
+  private var lastBound ScissorBinding
   private var lastCompletedSerial uint64
-  private var fallbackPathBuffer VkBuffer = VkBuffer.Null
-  private var fallbackPathAllocation VulkanMemoryAllocation?
-  private var fallbackPathAccounted bool
+  private var fallbackBuf VkBuffer = VkBuffer.Null
+  private var fallbackAlloc VulkanMemoryAllocation?
   private let encoder VulkanScissorEncoder = VulkanScissorEncoder()
-
-  private var activePathBuffer VkBuffer = VkBuffer.Null
-  private var activePathBufferGeneration uint64
-  private var activeSlot int32 = -1
+  private var activePathBuf VkBuffer = VkBuffer.Null
+  private var activePathGen uint64
   private var lastStats VulkanScissorTableStats
   private var totals VulkanScissorTableTotals
-  private var disposed bool
 
   internal prop LastStats VulkanScissorTableStats { get -> lastStats }
   internal prop Totals VulkanScissorTableTotals { get -> totals }
@@ -651,289 +485,130 @@ internal unsafe sealed class VulkanScissorTable : IDisposable {
   internal init(
     nativeDevice VkDevice, nativeDispatch VkDeviceDispatch, nativeAllocator VulkanMemoryAllocator,
     nativeDescriptorSetLayout VkDescriptorSetLayout, nativeMaxStorageBufferRange VkDeviceSize,
-    nativeSlotCount int32, nativeObjectAccounting VulkanObjectAccounting?, memoryOwnerId uint64 = 0uL
-  ) {
-    if nativeDevice == VkDevice.Null { throw ArgumentException("Vulkan device is null", "nativeDevice") }
-    if nativeAllocator == nil { throw ArgumentNullException("nativeAllocator") }
-    if nativeDescriptorSetLayout == VkDescriptorSetLayout.Null {
-      throw ArgumentException("Vulkan scissor descriptor set layout is null", "nativeDescriptorSetLayout")
-    }
-    if nativeMaxStorageBufferRange < 256uL { throw ArgumentOutOfRangeException("nativeMaxStorageBufferRange") }
-    if nativeSlotCount < 1 || nativeSlotCount > 2 { throw ArgumentOutOfRangeException("nativeSlotCount") }
-    device = nativeDevice
-    dispatch = nativeDispatch
+    nativeSlotCount int32, nativeObjectAccounting VulkanObjectAccounting?, memoryOwnerId uint64 = 0uL)
+    : base(nativeDevice, nativeDispatch, nativeAllocator, nativeMaxStorageBufferRange,
+      nativeSlotCount, nativeObjectAccounting, 4096uL, memoryOwnerId,
+      "VulkanScissorTable", "scissor table", 256uL, nativeSlotCount) {
+    vkArg(nativeDescriptorSetLayout != VkDescriptorSetLayout.Null, "Scissor descriptor set layout is null")
     allocator = nativeAllocator
-    descriptorSetLayout = nativeDescriptorSetLayout
-    maxStorageBufferRange = nativeMaxStorageBufferRange
-    slotCount = nativeSlotCount
-    objectAccounting = nativeObjectAccounting
-    ownerId = memoryOwnerId
-    buffer = VulkanResidentGpuBuffer(
-      device, dispatch, allocator, maxStorageBufferRange, slotCount, objectAccounting, MinimumSlotBytes, ownerId
-    )
-    descriptors = VulkanFrameDescriptorOwner{
-      Device: device, Dispatch: dispatch, ObjectAccounting: objectAccounting, Sets: [slotCount]VkDescriptorSet,
-    }
     try {
-      CreateFallbackPathBuffer()
-      CreateDescriptorResources()
+      let c = VulkanBufferFactory.CreateMapped(
+        nativeDevice, nativeDispatch, nativeAllocator, nativeObjectAccounting, 16uL,
+        uint32(VkConstants.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT),
+        VulkanMemoryPolicy.HostVisibleCoherentCached, ownerId: memoryOwnerId)
+      fallbackBuf = c.Buffer
+      fallbackAlloc = c.Allocation
+      Span[uint32](c.Allocation.mapped, 4).Clear()
+      let _ = allocator.FlushBeforeSubmit(c.Allocation, 0uL, 16uL)
+      descriptors.InitStoragePool(nativeDescriptorSetLayout, descriptorsPerSet: 2)
     } catch (_ Exception) {
-      descriptors.Destroy()
-      DestroyFallbackPathBuffer()
-      buffer.Dispose()
+      Dispose()
       rethrow
     }
   }
 
-  internal func InvalidateRetention() {
-    historyWordCount = 0
-    historyGeneration = 0uL
-  }
+  internal func InvalidateRetention() -> history.Reset()
 
-  internal func Collect(completedSubmissionSerial uint64) {
+  internal override func Collect(completedSubmissionSerial uint64) {
     if disposed { return }
-    if completedSubmissionSerial > lastCompletedSerial {
-      lastCompletedSerial = completedSubmissionSerial
-    }
+    lastCompletedSerial = Math.Max(lastCompletedSerial, completedSubmissionSerial)
     buffer.Collect(lastCompletedSerial)
   }
 
   internal func BeginBuild(
-    frame SceneFrame, pathBuffer VkBuffer, pathWordCapacity uint64, slotIndex int32, completedSubmissionSerial uint64
-  ) -> BeginBuild(frame, pathBuffer, 0uL, pathWordCapacity, slotIndex, completedSubmissionSerial)
+    frame SceneFrame, pathBuffer VkBuffer, pathWordCapacity uint64,
+    slotIndex int32, completedSubmissionSerial uint64) ->
+    BeginBuild(frame, pathBuffer, 0uL, pathWordCapacity, slotIndex, completedSubmissionSerial)
 
   internal func BeginBuild(
     frame SceneFrame, pathBuffer VkBuffer, pathBufferGeneration uint64,
-    pathWordCapacity uint64, slotIndex int32, completedSubmissionSerial uint64
-  ) {
-    EnsureOpen()
-    if slotIndex < 0 || slotIndex >= slotCount { throw ArgumentOutOfRangeException("slotIndex") }
+    pathWordCapacity uint64, slotIndex int32, completedSubmissionSerial uint64) {
+    CheckSlot(slotIndex)
     Collect(completedSubmissionSerial)
-    let lifecycle = buffer.SlotLifecycle(slotIndex)
-    if lifecycle.LastUseSerial > completedSubmissionSerial { throw InvalidOperationException("Vulkan scissor table slot is still in flight") }
-    if lifecycle.Prepared || lifecycle.Recorded { throw InvalidOperationException("Vulkan scissor table slot already has prepared work") }
+    buffer.EnsureSlotIdle(slotIndex, completedSubmissionSerial, "scissor table")
     encoder.BeginBuild(frame, pathWordCapacity)
-    activePathBuffer = pathBuffer
-    activePathBufferGeneration = pathBufferGeneration
+    activePathBuf = pathBuffer
+    activePathGen = pathBufferGeneration
     activeSlot = slotIndex
   }
 
   internal func ChainHasPathBand(chainId uint32) bool -> encoder.ChainHasPathBand(chainId)
-
   internal func MaskRecordIndex(maskIndex int32) uint32 -> encoder.MaskRecordIndex(maskIndex)
 
   internal func ResolveChainId(
-    rectClipIndex int32, pathClipChainId int32,
-    layerOriginX float32, layerOriginY float32,
-    logicalExtent VkExtent2D, physicalExtent VkExtent2D
-  ) uint32 -> encoder.ResolveChainId(rectClipIndex, pathClipChainId, layerOriginX, layerOriginY, logicalExtent, physicalExtent)
+    rectClipIndex int32, pathClipChainId int32, layerOriginX float32, layerOriginY float32,
+    logicalExtent VkExtent2D, physicalExtent VkExtent2D) uint32 ->
+    encoder.ResolveChainId(
+      rectClipIndex, pathClipChainId, layerOriginX, layerOriginY, logicalExtent, physicalExtent)
 
   internal func ResolveTextClipChains(frame SceneFrame, layerPool VulkanOffscreenLayerPool?) ([]int32)? ->
     encoder.ResolveTextClipChains(frame, layerPool)
 
-  internal func FinishPrepare(strokeData VulkanPathStrokeFrameData?, textScaleX float32, textScaleY float32) VulkanScissorTableStats {
+  internal func FinishPrepare(
+    strokeData VulkanPathStrokeFrameData?, textScaleX float32, textScaleY float32) VulkanScissorTableStats {
     EnsureOpen()
-    guard let frame = encoder.ActiveFrame else { throw InvalidOperationException("Vulkan scissor table build has not started") }
-    if activeSlot < 0 { throw InvalidOperationException("Vulkan scissor table slot is invalid") }
-    let stagingWords = encoder.FinishBuild(strokeData, textScaleX, textScaleY, out var totalWords)
-    let chainCount = encoder.ChainCount
-    let recordCount = encoder.RecordCount
-
-    let pathBuffer = activePathBuffer != VkBuffer.Null ? activePathBuffer : fallbackPathBuffer
-    let pathGeneration = activePathBuffer != VkBuffer.Null ? activePathBufferGeneration : 0uL
+    guard let frame = encoder.ActiveFrame else { throw InvalidOperationException("Scissor build not started") }
+    vkCheck(activeSlot >= 0, "Scissor table slot is invalid")
+    let words = encoder.FinishBuild(strokeData, textScaleX, textScaleY, out var totalWords)
+    let pathBuf = activePathBuf != VkBuffer.Null ? activePathBuf : fallbackBuf
+    let pathGen = activePathBuf != VkBuffer.Null ? activePathGen : 0uL
     let byteCount = VkDeviceSize(totalWords) * 4uL
-    if byteCount > maxStorageBufferRange { throw InvalidOperationException("Vulkan scissor table exceeds maxStorageBufferRange") }
-    let grew = buffer.BeginPrepare(activeSlot, byteCount, lastCompletedSerial, VkDeviceSize(historyWordCount) * 4uL)
-    var stagedBytes VkDeviceSize = 0uL
-    fixed source *uint32 = stagingWords {
-      stagedBytes = buffer.StageChangedBlocks(
-        activeSlot, source, totalWords, ref historyWords, ref historyWordCount, ref historyGeneration
-      )
-    }
-    if buffer.FlushBeforeSubmit(activeSlot, out _) != VkConstants.VK_SUCCESS {
-      throw InvalidOperationException("vkFlushMappedMemoryRanges failed for Vulkan scissor table")
-    }
-    let retained = !grew
-      && stagedBytes == 0uL
-      && lastBoundBufferGeneration == buffer.Generation
-      && lastBoundPathAtlasBuffer == pathBuffer
-      && lastBoundPathAtlasGeneration == pathGeneration
+    vkCheck(byteCount <= maxRange, "Scissor table exceeds maxStorageBufferRange")
+    let grew = buffer.BeginPrepare(
+      activeSlot, byteCount, lastCompletedSerial, VkDeviceSize(history.WordCount) * 4uL)
+    let staged = history.Stage(buffer, activeSlot, words, totalWords)
+    buffer.FlushOrThrow(activeSlot, "scissor table")
+    let cur = ScissorBinding(buffer.Generation, pathBuf, pathGen)
+    let retained = !grew && staged == 0uL && lastBound.Equals(cur)
     if retained {
       totals.SkippedBytes += byteCount
       totals.RetainedReuse += 1uL
     } else {
-      totals.WrittenBytes += stagedBytes
-      totals.SkippedBytes += byteCount - stagedBytes
+      totals.WrittenBytes += staged
+      totals.SkippedBytes += byteCount - staged
       totals.MappedWrites += 1uL
       totals.Flushes += 1uL
     }
-    UpdateDescriptorIfNeeded(activeSlot, pathBuffer, pathGeneration)
-    lastBoundBufferGeneration = buffer.Generation
-    lastBoundPathAtlasBuffer = pathBuffer
-    lastBoundPathAtlasGeneration = pathGeneration
+    if !bound[activeSlot].Equals(cur) {
+      descriptors.WriteStorage(activeSlot, 0u, buffer.Buffer)
+      descriptors.WriteStorage(activeSlot, 1u, pathBuf)
+      bound[activeSlot] = cur
+    }
+    lastBound = cur
     lastStats = VulkanScissorTableStats{
       SlotIndex: activeSlot, DrawCount: frame.DrawRefCount, MaskCount: frame.ClipMaskCount,
-      ClipChainCount: chainCount, RecordCount: recordCount, ByteCount: byteCount,
+      ClipChainCount: encoder.ChainCount, RecordCount: encoder.RecordCount, ByteCount: byteCount,
       Capacity: buffer.Capacity, BufferGeneration: buffer.Generation,
       LastUseSerial: buffer.SlotLifecycle(activeSlot).LastUseSerial,
-      RetentionEligible: true, Retained: retained, RetentionValid: historyGeneration == buffer.Generation,
+      RetentionEligible: true, Retained: retained, RetentionValid: history.Generation == buffer.Generation,
     }
     return lastStats
   }
 
-  internal func Record(commandBuffer VkCommandBuffer) {
-    EnsureOpen()
-    if commandBuffer == VkCommandBuffer.Null { throw ArgumentException("Command buffer is null", "commandBuffer") }
-    if activeSlot < 0 || !buffer.SlotLifecycle(activeSlot).Prepared {
-      throw InvalidOperationException("Vulkan scissor table slot is not prepared")
-    }
-    let lifecycle = buffer.SlotLifecycle(activeSlot)
-    if lifecycle.Recorded {
-      if lifecycle.RecordedCommandBuffer != commandBuffer {
-        throw InvalidOperationException("Vulkan scissor table belongs to another command buffer")
-      }
-      return
-    }
-    let _ = buffer.RecordUpload(commandBuffer, activeSlot, VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT)
+  internal func Record(commandBuffer VkCommandBuffer) ->
+    RecordCore(commandBuffer, VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT)
+  internal func Bind(commandBuffer VkCommandBuffer, layout VkPipelineLayout, setIndex uint32) ->
+    BindCore(commandBuffer, layout, setIndex)
+
+  protected override func OnAfterSubmit(serial uint64) {
+    lastStats.LastUseSerial = serial
+    OnClearActive()
   }
 
-  internal func Bind(commandBuffer VkCommandBuffer, layout VkPipelineLayout, setIndex uint32) {
-    EnsureOpen()
-    if commandBuffer == VkCommandBuffer.Null || layout == VkPipelineLayout.Null {
-      throw ArgumentException("Vulkan scissor descriptor binding arguments are invalid")
-    }
-    if activeSlot < 0 || !buffer.SlotLifecycle(activeSlot).Prepared {
-      throw InvalidOperationException("Vulkan scissor table is not prepared")
-    }
-    descriptors.Bind(activeSlot, commandBuffer, layout, setIndex)
-  }
-
-  internal func ValidateSubmission(slotIndex int32, submissionSerial uint64) {
-    EnsureOpen()
-    if slotIndex < 0 || slotIndex >= slotCount || submissionSerial == 0uL {
-      throw ArgumentOutOfRangeException("submissionSerial")
-    }
-    if activeSlot != slotIndex {
-      throw InvalidOperationException("Vulkan scissor table slot has no prepared work")
-    }
-    buffer.ValidateSubmission(slotIndex, submissionSerial)
-  }
-
-  internal func MarkSubmitted(slotIndex int32, submissionSerial uint64) {
-    ValidateSubmission(slotIndex, submissionSerial)
-    buffer.MarkSubmitted(slotIndex, submissionSerial)
-    lastStats.LastUseSerial = submissionSerial
-    ClearActiveBuild()
-  }
-
-  internal func ReconcileSubmitted(slotIndex int32, submissionSerial uint64) {
-    EnsureOpen()
-    if slotIndex < 0 || slotIndex >= slotCount || submissionSerial == 0uL { throw ArgumentOutOfRangeException("submissionSerial") }
-    if activeSlot == slotIndex && buffer.SlotLifecycle(slotIndex).Prepared {
-      buffer.ReconcileSubmitted(slotIndex, submissionSerial)
-      lastStats.LastUseSerial = submissionSerial
-      ClearActiveBuild()
-    }
-  }
-
-  internal func Abort(slotIndex int32) {
-    if disposed { return }
-    if slotIndex >= 0 && slotIndex < slotCount && buffer.SlotLifecycle(slotIndex).Prepared {
-      if buffer.SlotUsedBytes(slotIndex) > 0uL {
-        historyGeneration = 0uL
-      }
-      buffer.Abort(slotIndex)
-    }
-    if activeSlot == slotIndex { ClearActiveBuild() }
-  }
-
-  internal func DisposeAfterDeviceLoss() {
-    if disposed { return }
-    buffer.ResetAfterDeviceLoss()
-    Array.Clear(boundBufferGenerations)
-    Array.Clear(boundPathAtlasBuffers)
-    Array.Clear(boundPathAtlasGenerations)
-    lastBoundBufferGeneration = 0uL
-    lastBoundPathAtlasBuffer = VkBuffer.Null
-    lastBoundPathAtlasGeneration = 0uL
-    historyWordCount = 0
-    historyGeneration = 0uL
-    ClearActiveBuild()
-    Dispose()
-  }
-
-  public func Dispose() {
-    if disposed { return }
-    if activeSlot >= 0 { Abort(activeSlot) }
-    disposed = true
-    descriptors.Destroy()
-    DestroyFallbackPathBuffer()
-    buffer.Dispose()
-  }
-
-  private func ClearActiveBuild() {
+  protected override func OnClearActive() {
     activeSlot = -1
-    activePathBuffer = VkBuffer.Null
-    activePathBufferGeneration = 0uL
+    activePathBuf = VkBuffer.Null
+    activePathGen = 0uL
     encoder.ClearActiveBuild()
   }
 
-  private func UpdateDescriptorIfNeeded(slotIndex int32, pathBuffer VkBuffer, pathBufferGeneration uint64) {
-    if boundBufferGenerations[slotIndex] == buffer.Generation
-      && boundPathAtlasBuffers[slotIndex] == pathBuffer
-      && boundPathAtlasGenerations[slotIndex] == pathBufferGeneration { return }
-    let descriptorSet = descriptors.Sets[slotIndex]
-    VulkanDescriptorFactory.WriteStorageBuffer(device, dispatch, descriptorSet, 0u, buffer.Buffer, 0uL, VkDeviceSize(VkConstants.VK_WHOLE_SIZE))
-    VulkanDescriptorFactory.WriteStorageBuffer(device, dispatch, descriptorSet, 1u, pathBuffer, 0uL, VkDeviceSize(VkConstants.VK_WHOLE_SIZE))
-    boundBufferGenerations[slotIndex] = buffer.Generation
-    boundPathAtlasBuffers[slotIndex] = pathBuffer
-    boundPathAtlasGenerations[slotIndex] = pathBufferGeneration
+  protected override func OnDeviceLoss() {
+    Array.Clear(bound)
+    lastBound = ScissorBinding{}
   }
 
-  private func CreateDescriptorResources() {
-    var poolSize = VkDescriptorPoolSize{
-      _type: VkConstants.VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, descriptorCount: uint32(2 * slotCount),
-    }
-    let layouts *VkDescriptorSetLayout = stackalloc[2]VkDescriptorSetLayout
-    for slot in 0 ... slotCount {
-      layouts[slot] = descriptorSetLayout
-    }
-    fixed descriptorPointer *VkDescriptorSet = descriptors.Sets {
-      descriptors.Adopt(VulkanDescriptorFactory.CreatePoolAndAllocate(
-        device, dispatch, objectAccounting, &poolSize, 1u, layouts, uint32(slotCount), descriptorPointer
-      ))
-    }
-  }
-
-  private func CreateFallbackPathBuffer() {
-    let creation = VulkanBufferFactory.CreateMapped(
-      device, dispatch, allocator, objectAccounting, FallbackPathBufferBytes,
-      uint32(VkConstants.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT), VulkanMemoryPolicy.HostVisibleCoherentCached,
-      ownerId: ownerId
-    )
-    fallbackPathBuffer = creation.Buffer
-    fallbackPathAllocation = creation.Allocation
-    fallbackPathAccounted = objectAccounting != nil
-    let pointer = *uint32(nint(creation.Allocation.mapped))
-    for i in 0 ... 4 { pointer[i] = 0u }
-    let _ = allocator.FlushBeforeSubmit(creation.Allocation, 0uL, FallbackPathBufferBytes)
-  }
-
-  private func DestroyFallbackPathBuffer() {
-    if fallbackPathBuffer != VkBuffer.Null {
-      let stale = fallbackPathBuffer
-      fallbackPathBuffer = VkBuffer.Null
-      try { dispatch.vkDestroyBuffer(device, stale, nil) } catch (e Exception) { let _ = e }
-      if fallbackPathAccounted {
-        if let accounting = objectAccounting { try { accounting.Release() } catch (e Exception) { let _ = e } }
-        fallbackPathAccounted = false
-      }
-    }
-    if let allocation = fallbackPathAllocation {
-      fallbackPathAllocation = nil
-      try { allocator.Release(allocation) } catch (e Exception) { let _ = e }
-    }
-  }
-
-  private func EnsureOpen() { if disposed { throw ObjectDisposedException("VulkanScissorTable") } }
+  protected override func OnDisposeResources() ->
+    VulkanBufferFactory.Destroy(
+      descriptors.Device, descriptors.Dispatch, allocator, descriptors.ObjectAccounting,
+      ref fallbackBuf, ref fallbackAlloc, descriptors.ObjectAccounting != nil)
 }

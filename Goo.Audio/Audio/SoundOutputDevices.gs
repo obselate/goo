@@ -20,10 +20,11 @@ public struct SoundOutputDevice : IEquatable[SoundOutputDevice] {
 
     /// Reports whether this device equals another.
     public func Equals(other SoundOutputDevice) bool ->
-        Object.ReferenceEquals(Owner, other.Owner) && Id == other.Id && String.Equals(Name, other.Name, StringComparison.Ordinal)
+        Object.ReferenceEquals(Owner, other.Owner) && Id == other.Id
+        && String.Equals(Name, other.Name, StringComparison.Ordinal)
 
     /// Reports whether this device equals another object.
-    public override func Equals(obj object?) bool -> if obj is SoundOutputDevice other { Equals(other) } else { false }
+    public override func Equals(obj object?) bool -> obj is SoundOutputDevice other && Equals(other)
 
     /// Returns a hash code consistent with value equality.
     public override func GetHashCode() int32 -> HashCode.Combine(Owner, Id, Name)

@@ -2,89 +2,45 @@ package Goo
 
 import System
 import System.Collections.Generic
-import System.Runtime.CompilerServices
 
-// Value snapshots keep the common single-paragraph path allocation-neutral.
-internal data struct TextSourceSnapshot(Source string, Display string, Transform TextTransform) { }
+/// Specifies the visual side of a text position at a directional boundary.
+public enum TextAffinity { Downstream; Upstream }
+
+internal data struct RenderSubFontKey(Family string, Lang string, Size float32, Weight float64,
+  Italic bool, Spacing float32, Dir Direction) {
+  shared {
+    internal func From(n Node) RenderSubFontKey -> RenderSubFontKey(n.FontFamily, n.Language,
+      TextLayouts.fontSize(n), n.FontWeight, n.FontStyle == FontStyle.Italic,
+      TextLayouts.letterSpacing(n), n.Direction)
+  }
+}
 
 internal data struct TextParagraphAnalysis(Start int32, End int32, Text string,
   Resolution BidiResolution?, FontFamily string, FontSize float32, FontWeight float64,
-  Italic bool, LetterSpacing float32, Direction Direction, Language string = "") { }
+  Italic bool, LetterSpacing float32, Direction Direction, Language string = "")
 
 internal class TextAnalysis {
-  internal prop Snapshot TextSourceSnapshot{ get; set; }
-  internal prop FontFamily string{ get; set; }
-  internal prop Language string{ get; set; }
-  internal prop FontSize float32{ get; set; }
-  internal prop FontWeight float64{ get; set; }
-  internal prop Italic bool{ get; set; }
-  internal prop LetterSpacing float32{ get; set; }
-  internal prop Direction Direction{ get; set; }
-  internal prop First TextParagraphAnalysis{ get; set; }
-  internal prop Additional [] ? TextParagraphAnalysis{ get; set; }
-  internal prop ParagraphCount int32{ get; set; }
-  internal init() {
-    Snapshot = TextSourceSnapshot("", "", TextTransform.None)
-    FontFamily = ""
-    Language = ""
-  }
-
-  internal func Paragraph(index int32) TextParagraphAnalysis -> if index == 0 { First } else { Additional!! [index - 1] }
-
-  internal func SetParagraph(index int32, value TextParagraphAnalysis) {
-    if index == 0 {
-      First = value
-    } else {
-      Additional!! [index - 1] = value
-    }
-  }
+  internal var Source string = ""
+  internal var Display string = ""
+  internal var Transform TextTransform
+  internal var Font RenderSubFontKey
+  internal var First TextParagraphAnalysis
+  internal var Additional []?TextParagraphAnalysis
+  internal var ParagraphCount int32
+  internal func Paragraph(index int32) TextParagraphAnalysis -> index == 0 ? First : Additional!![index - 1]
 }
 
-internal class PassiveTextRangeBlob {
-  internal prop Ranges []TextStyleRange{ get; init; }
-
-  internal init(ranges []TextStyleRange) {
-    Ranges = ranges
-  }
-}
-
-internal class TextPresentationPlan {
-  internal prop Ranges []TextStyleRange{ get; init; }
-
-  internal init(ranges []TextStyleRange) {
-    Ranges = ranges
-  }
-}
-
-internal class PassiveTextPresentation {
-  internal prop Content string{ get; init; }
-  internal prop Transform TextTransform{ get; init; }
-  internal prop Ranges []TextStyleRange{ get; init; }
-  internal prop Plan TextPresentationPlan{ get; init; }
-  internal prop Signature uint64{ get; init; }
-
-  internal init(content string, transform TextTransform, ranges []TextStyleRange,
-    displayRanges []TextStyleRange, signature uint64) {
-      Content = content
-      Transform = transform
-      Ranges = ranges
-      Plan = TextPresentationPlan(displayRanges)
-      Signature = signature
-    }
-}
-
-internal data struct PassiveTextPresentationChange(Changed bool, FlowChanged bool) { }
+internal sealed data class PassiveTextRangeBlob(Ranges []TextStyleRange)
+internal sealed data class PassiveTextPresentation(Content string, Transform TextTransform,
+  Ranges []TextStyleRange, DisplayRanges []TextStyleRange, Signature uint64)
+internal data struct PassiveTextPresentationChange(Changed bool, FlowChanged bool)
 
 internal class PassiveTextRangeBlobs {
   shared {
     private let empty []TextStyleRange = []TextStyleRange{}
-
-    internal func Read(text Text) []TextStyleRange {
-      guard let value = Values(text) else { return empty }
-      return copyPassiveTextStyleRanges(value)
-    }
-
-    internal func Values(text Text) [] ? TextStyleRange -> text.Rare?.PassiveTextRanges?.Ranges
+    internal func Read(text Text) []TextStyleRange ->
+      if let v = Values(text) { v.AsSpan().ToArray() } else { empty }
+    internal func Values(text Text) []?TextStyleRange -> text.Rare?.PassiveTextRanges?.Ranges
 
     internal func Write(text Text, ranges IReadOnlyList[TextStyleRange]?) {
       guard let value = ranges else { throw ArgumentNullException("StyleRanges") }
@@ -103,157 +59,113 @@ internal class PassiveTextRangeBlobs {
 
 internal class PassiveTextPresentations {
   shared {
-    internal func Apply(n Node, content string,
-      ranges [] ? TextStyleRange) PassiveTextPresentationChange{
-        if ranges == nil || ranges.Length == 0 {
-          if let prior = n.PassiveTextPresentation {
-            n.PassiveTextPresentation = nil
-            return PassiveTextPresentationChange{ Changed: true,
-              FlowChanged: rangesAffectFlow(prior.Ranges) }
-          }
-          return PassiveTextPresentationChange{}
-        }
-        if let current = n.PassiveTextPresentation {
-          if current.Content == content
-            && current.Transform == n.TextTransform && sameRanges(current.Ranges, ranges) {
-              return PassiveTextPresentationChange{}
-            }
-        }
-        validateRanges(content, ranges)
-        let displayRanges = mapDisplayRanges(n, content, ranges)
-        let oldFlow = if let prior = n.PassiveTextPresentation { rangesAffectFlow(prior.Ranges) } else { false }
-        let flowChanged = rangesAffectFlow(ranges) || oldFlow
-        n.PassiveTextPresentation = PassiveTextPresentation(content, n.TextTransform,
-          copyPassiveTextStyleRanges(ranges), displayRanges, computeSignature(displayRanges))
-        return PassiveTextPresentationChange{ Changed: true, FlowChanged: flowChanged }
+    internal func Apply(n Node, content string, ranges []?TextStyleRange) PassiveTextPresentationChange {
+      if ranges == nil || ranges.Length == 0 {
+        guard let prior = n.PassiveTextPresentation else { return PassiveTextPresentationChange{} }
+        n.PassiveTextPresentation = nil
+        return PassiveTextPresentationChange(true, rangesAffectFlow(prior.Ranges))
       }
-
-    internal func Read(n Node) [] ? TextStyleRange -> n.PassiveTextPresentation?.Plan.Ranges
-
-    internal func Signature(n Node) uint64 -> n.PassiveTextPresentation?.Signature ?? 0uL
-
-    internal func SameDisplayRanges(left [] ? TextStyleRange, right [] ? TextStyleRange) bool {
-      if left == nil || right == nil { return left == nil && right == nil }
-      if Object.ReferenceEquals(left, right) { return true }
-      return sameRanges(left, right)
+      if let cur = n.PassiveTextPresentation && cur.Content == content
+        && cur.Transform == n.TextTransform && sameRanges(cur.Ranges, ranges) {
+        return PassiveTextPresentationChange{}
+      }
+      validateRanges(content, ranges)
+      let display = [ranges.Length]TextStyleRange
+      for i in 0 ... ranges.Length {
+        let r = ranges[i].Range
+        let s = TextLayouts.transformText(content.Substring(0, r.Start), n.TextTransform).Length
+        let e = TextLayouts.transformText(content.Substring(0, r.Start + r.Length), n.TextTransform).Length
+        display[i] = TextStyleRange{ Range: TextRange{ Start: s, Length: e - s }, Style: ranges[i].Style }
+      }
+      let oldFlow = n.PassiveTextPresentation != nil && rangesAffectFlow(n.PassiveTextPresentation!!.Ranges)
+      n.PassiveTextPresentation = PassiveTextPresentation(content, n.TextTransform,
+        ranges.AsSpan().ToArray(), display, computeSignature(display))
+      return PassiveTextPresentationChange(true, rangesAffectFlow(ranges) || oldFlow)
     }
+
+    internal func Read(n Node) []?TextStyleRange -> n.PassiveTextPresentation?.DisplayRanges
+    internal func Signature(n Node) uint64 -> n.PassiveTextPresentation?.Signature ?? 0uL
+    internal func Remove(n Node) { n.PassiveTextPresentation = nil }
+    internal func SameDisplayRanges(l []?TextStyleRange, r []?TextStyleRange) bool ->
+      l == nil || r == nil ? l == nil && r == nil : Object.ReferenceEquals(l, r) || sameRanges(l, r)
 
     private func computeSignature(ranges []TextStyleRange) uint64 {
-      let h1 = HashCode()
-      let h2 = HashCode()
+      var (h1, h2) = (HashCode(), HashCode())
       h1.Add(ranges.Length)
       h2.Add(ranges.Length * 17)
-      for i in 0 ... ranges.Length {
-        let r = ranges[i]
-        h1.Add(r.Range.Start)
-        h1.Add(r.Range.Length)
+      for r in ranges {
+        h1.Add(HashCode.Combine(r.Range.Start, r.Range.Length))
         h2.Add(r.Range.Length ^ (r.Range.Start << 5))
-        if let entries = r.Style.Entries() {
-          var cursor = entries.Cursor()
-          while cursor.MoveNext() {
-            let e = cursor.Current
-            h1.Add(int32(e.Field))
-            h1.Add(e.A)
-            h1.Add(e.B)
-            h2.Add(e.C)
-            h2.Add(e.D)
-            if let t = entryText(e) {
-              h1.Add(t, StringComparer.Ordinal)
-              h2.Add(t.Length)
-            }
-            if isRelativeStyleLength(e) {
-              let lenVal = entryLength(e)
-              h2.Add(int32(lenVal.Unit))
-              h2.Add(lenVal.Value)
-            }
-            if let shadows = entryShadows(e) {
-              let count = textShadowCount(shadows)
-              h2.Add(count)
-              for s in 0 ... count {
-                let sh = textShadowAt(shadows, s)
-                h1.Add(sh.Color.R)
-                h1.Add(sh.Color.G)
-                h2.Add(sh.Color.B)
-                h2.Add(sh.Color.A)
-              }
+        guard let entries = r.Style.Entries() else { continue }
+        var cur = entries.Cursor()
+        while cur.MoveNext() {
+          let e = cur.Current
+          h1.Add(HashCode.Combine(int32(e.Field), e.A, e.B))
+          h2.Add(HashCode.Combine(e.C, e.D))
+          if let t = entryText(e) {
+            h1.Add(t, StringComparer.Ordinal)
+            h2.Add(t.Length)
+          }
+          if isRelativeStyleLength(e) {
+            let lv = entryLength(e)
+            h2.Add(HashCode.Combine(int32(lv.Unit), lv.Value))
+          }
+          if let sh = entryShadows(e) {
+            let cnt = textShadowCount(sh)
+            h2.Add(cnt)
+            for s in 0 ... cnt {
+              let c = textShadowAt(sh, s).Color
+              h1.Add(HashCode.Combine(c.R, c.G))
+              h2.Add(HashCode.Combine(c.B, c.A))
             }
           }
         }
       }
-      let combined = (uint64(uint32(h1.ToHashCode())) << 32) | uint64(uint32(h2.ToHashCode()))
-      return combined == 0uL ? 1uL : combined
-    }
-
-    internal func Remove(n Node) {
-      n.PassiveTextPresentation = nil
+      let c = (uint64(uint32(h1.ToHashCode())) << 32) | uint64(uint32(h2.ToHashCode()))
+      return c == 0uL ? 1uL : c
     }
 
     private func validateRanges(content string, ranges []TextStyleRange) {
-      for i in 0 ... ranges.Length {
-        let value = ranges[i]
-        let textRange = value.Range
-        if textRange.Start < 0 || textRange.Length < 0
-          || textRange.Start > content.Length - textRange.Length{
-            throw ArgumentOutOfRangeException("StyleRanges")
+      for v in ranges {
+        let r = v.Range
+        if r.Start < 0 || r.Length < 0 || r.Start > content.Length - r.Length {
+          throw ArgumentOutOfRangeException("StyleRanges")
+        }
+        let style = v.Style
+        guard let entries = style.Entries() else { continue }
+        var cur = entries.Cursor()
+        while cur.MoveNext() {
+          let f = cur.Current.Field
+          if f == StyleField.TextTransform {
+            throw ArgumentException("Text style ranges do not support TextTransform", "StyleRanges")
           }
-        let style = value.Style
-        if style == nil { throw ArgumentNullException("StyleRanges") }
-        if let entries = style.Entries() {
-          var cursor = entries.Cursor()
-          while cursor.MoveNext() {
-            let field = cursor.Current.Field
-            if field == StyleField.TextTransform {
-              throw ArgumentException("Text style ranges do not support TextTransform", "StyleRanges")
-            }
-            if cursor.Current.Payload is PaintBinding || !inlinePresentationStyleField(field) {
-              throw ArgumentException("Text style ranges support inline text fields only",
-                "StyleRanges")
-            }
+          if cur.Current.Payload is PaintBinding || !inlinePresentationStyleField(f) {
+            throw ArgumentException("Text style ranges support inline text fields only", "StyleRanges")
           }
         }
       }
     }
 
-    private func sameRanges(left []TextStyleRange, right []TextStyleRange) bool {
-      if left.Length != right.Length { return false }
-      for i in 0 ... left.Length {
-        if left[i].Range != right[i].Range
-          || !sameStyleEntries(left[i].Style.Entries(), right[i].Style.Entries()) {
-            return false
-          }
+    private func sameRanges(l []TextStyleRange, r []TextStyleRange) bool {
+      if l.Length != r.Length { return false }
+      for i in 0 ... l.Length {
+        if l[i].Range != r[i].Range || !sameStyleEntries(l[i].Style.Entries(), r[i].Style.Entries()) {
+          return false
+        }
       }
       return true
     }
 
-    private func mapDisplayRanges(n Node, content string,
-      ranges []TextStyleRange) []TextStyleRange{
-        let result = [ranges.Length]TextStyleRange
-        for i in 0 ... ranges.Length {
-          let textRange = ranges[i].Range
-          let start = TextLayouts.transformText(content.Substring(0, textRange.Start),
-            n.TextTransform).Length
-          let end = TextLayouts.transformText(content.Substring(0,
-            textRange.Start + textRange.Length),
-            n.TextTransform).Length
-          result[i] = TextStyleRange{ Range: TextRange{ Start: start, Length: end - start },
-            Style: ranges[i].Style }
-        }
-        return result
-      }
-
     private func rangesAffectFlow(ranges []TextStyleRange) bool {
-      for i in 0 ... ranges.Length {
-        if let entries = ranges[i].Style.Entries() {
-          var cursor = entries.Cursor()
-          while cursor.MoveNext() {
-            let field = cursor.Current.Field
-            if field == StyleField.Language || field == StyleField.FontFamily || field == StyleField.FontSize
-              || field == StyleField.FontWeight || field == StyleField.FontStyle
-              || field == StyleField.LetterSpacing || field == StyleField.LineHeight
-              || field == StyleField.Direction || field == StyleField.TextTransform{
-                return true
-              }
-          }
+      for r in ranges {
+        guard let entries = r.Style.Entries() else { continue }
+        var cur = entries.Cursor()
+        while cur.MoveNext() {
+          let f = cur.Current.Field
+          if f == StyleField.Language || f == StyleField.FontFamily || f == StyleField.FontSize
+            || f == StyleField.FontWeight || f == StyleField.FontStyle || f == StyleField.LetterSpacing
+            || f == StyleField.LineHeight || f == StyleField.Direction
+            || f == StyleField.TextTransform { return true }
         }
       }
       return false
@@ -261,190 +173,136 @@ internal class PassiveTextPresentations {
   }
 }
 
-internal func copyPassiveTextStyleRanges(values []TextStyleRange) []TextStyleRange {
-  let result = [values.Length]TextStyleRange
-  for i in 0 ... values.Length { result[i] = values[i] }
-  return result
-}
-
 internal data class TextResolvedStyle {
-  internal prop Color Color{ get; set; }
-  internal prop BackgroundColor Color{ get; set; }
-  internal prop FontFamily string{ get; set; }
-  internal prop Language string{ get; set; }
-  internal prop FontSize float32{ get; set; }
-  internal prop FontWeight float64{ get; set; }
-  internal prop FontStyle FontStyle{ get; set; }
-  internal prop LetterSpacing float32{ get; set; }
-  internal prop LineHeight float32{ get; set; }
-  internal prop Decoration TextDecoration{ get; set; }
-  internal prop StrokeWidth float32{ get; set; }
-  internal prop StrokeColor Color{ get; set; }
+  internal prop Color Color { get; set; }
+  internal prop BackgroundColor Color { get; set; }
+  internal prop FontFamily string { get; set; }
+  internal prop Language string { get; set; }
+  internal prop FontSize float32 { get; set; }
+  internal prop FontWeight float64 { get; set; }
+  internal prop FontStyle FontStyle { get; set; }
+  internal prop LetterSpacing float32 { get; set; }
+  internal prop LineHeight float32 { get; set; }
+  internal prop Decoration TextDecoration { get; set; }
+  internal prop StrokeWidth float32 { get; set; }
+  internal prop StrokeColor Color { get; set; }
   internal prop Shadows []?BoxShadow { get; set; }
-  internal prop Direction Direction{ get; set; }
-  internal prop Transform TextTransform{ get; set; }
-  internal prop TextScaleFactor float32{ get; set; }
+  internal prop Direction Direction { get; set; }
+  internal prop Transform TextTransform { get; set; }
+  internal prop TextScaleFactor float32 { get; set; }
+  internal func Clone() TextResolvedStyle -> cast[TextResolvedStyle](MemberwiseClone())
 }
 
 internal class TextPaintRun {
-  internal prop Shape ShapedText? { get; init; }
-  internal prop X float32{ get; init; }
-  internal prop DisplayStart int32{ get; init; }
-  internal prop DisplayLength int32{ get; init; }
-  internal prop Style TextResolvedStyle{ get; init; }
-  internal prop DecorationSegments [] ? float32{ get; set; }
+  internal var Shape ShapedText?
+  internal var X float32
+  internal var DisplayStart int32
+  internal var DisplayLength int32
+  internal var Style TextResolvedStyle
+  internal var DecorationSegments []?float32
 }
 
-internal class TextRichLine {
-  internal prop DisplayStart int32{ get; init; }
-  internal prop Width float32{ get; set; }
-  internal prop Ascent float32{ get; set; }
-  internal prop Descent float32{ get; set; }
-  internal prop Height float32{ get; set; }
-  internal prop PaintTop float32{ get; set; }
-  internal prop PaintBottom float32{ get; set; }
-  internal prop PaintPad float32{ get; set; }
-  internal prop Runs List[TextPaintRun]{ get; init; }
-
-  internal init(displayStart int32, width float32, ascent float32, descent float32,
-    height float32) {
-      DisplayStart = displayStart
-      Width = width
-      Ascent = ascent
-      Descent = descent
-      Height = height
-      Runs = List[TextPaintRun]()
-    }
+internal class TextRichLine(displayStart int32, width float32, ascent float32,
+  descent float32, height float32) {
+  internal let DisplayStart int32 = displayStart
+  internal var Width float32 = width
+  internal var Ascent float32 = ascent
+  internal var Descent float32 = descent
+  internal var Height float32 = height
+  internal var PaintTop float32
+  internal var PaintBottom float32
+  internal var PaintPad float32
+  internal let Runs List[TextPaintRun] = List[TextPaintRun]()
 }
 
 internal func textPaintPad(strokeWidth float32, shadows []?BoxShadow) float32 {
   var pad = strokeWidth > 0.0F ? strokeWidth * 0.5F + 1.0F : 0.0F
   for i in 0 ... textShadowCount(shadows) {
-    let shadow = textShadowAt(shadows, i)
-    let blur = float32(shadow.Blur)
-    let x = float32(shadow.OffsetX)
-    let y = float32(shadow.OffsetY)
-    let reach = (blur > 0.0F ? blur * 2.0F + 2.0F : 0.0F)
-    +(x < 0.0F ? -x : x) + (y < 0.0F ? -y : y)
-    if reach > pad { pad = reach }
+    let sh = textShadowAt(shadows, i)
+    let b = float32(sh.Blur)
+    pad = MathF.Max(pad, (b > 0.0F ? b * 2.0F + 2.0F : 0.0F)
+      + MathF.Abs(float32(sh.OffsetX)) + MathF.Abs(float32(sh.OffsetY)))
   }
   return pad
 }
 
-internal func textDecorationBottom(decoration TextDecoration, ascent float32,
-  descent float32) float32{
-    var bottom = descent
-    if decoration == TextDecoration.None { return bottom }
-    var thickness = (descent - ascent) * 0.06F
-    if thickness < 1.0F { thickness = 1.0F }
-    var offset = descent * 0.45F
-    if offset < thickness { offset = thickness }
-    let underline = offset + thickness
-    if underline > bottom { bottom = underline }
-    return bottom
-  }
-
-internal class TextRichLayout {
-  internal prop Lines List[TextRichLine]{ get; init; }
-
-  internal init() {
-    Lines = List[TextRichLine]()
-  }
+internal func textDecorationBottom(decoration TextDecoration, ascent float32, descent float32) float32 {
+  if decoration == TextDecoration.None { return descent }
+  let t = MathF.Max(1.0F, (descent - ascent) * 0.06F)
+  return MathF.Max(descent, MathF.Max(t, descent * 0.45F) + t)
 }
+
+internal class TextRichLayout { internal let Lines List[TextRichLine] = List[TextRichLine]() }
 
 internal class TextResolvedStyles {
   shared {
-    internal func Base(n Node) TextResolvedStyle -> TextResolvedStyle { Color: n.Color, BackgroundColor: Color.Transparent,
-      FontFamily: n.FontFamily, Language: n.Language,
-      FontSize: TextLayouts.fontSize(n), FontWeight: n.FontWeight,
+    internal func Base(n Node) TextResolvedStyle -> TextResolvedStyle{
+      Color: n.Color, BackgroundColor: Color.Transparent, FontFamily: n.FontFamily,
+      Language: n.Language, FontSize: TextLayouts.fontSize(n), FontWeight: n.FontWeight,
       FontStyle: n.FontStyle, LetterSpacing: TextLayouts.letterSpacing(n),
       LineHeight: float32(n.LineHeight), Decoration: n.TextDecoration,
-      StrokeWidth: n.TextStrokeWidth.PxValue,
-      StrokeColor: n.TextStrokeColor, Shadows: n.TextShadows, Direction: n.Direction,
-      Transform: n.TextTransform, TextScaleFactor: n.TextScaleFactor }
+      StrokeWidth: n.TextStrokeWidth.PxValue, StrokeColor: n.TextStrokeColor,
+      Shadows: n.TextShadows, Direction: n.Direction, Transform: n.TextTransform,
+      TextScaleFactor: n.TextScaleFactor }
 
-    internal func Copy(source TextResolvedStyle) TextResolvedStyle -> TextResolvedStyle { Color: source.Color, BackgroundColor: source.BackgroundColor,
-      FontFamily: source.FontFamily, Language: source.Language,
-      FontSize: source.FontSize, FontWeight: source.FontWeight, FontStyle: source.FontStyle,
-      LetterSpacing: source.LetterSpacing, LineHeight: source.LineHeight,
-      Decoration: source.Decoration, StrokeWidth: source.StrokeWidth,
-      StrokeColor: source.StrokeColor, Shadows: source.Shadows, Direction: source.Direction,
-      Transform: source.Transform, TextScaleFactor: source.TextScaleFactor }
+    internal func Copy(s TextResolvedStyle) TextResolvedStyle -> s.Clone()
 
     internal func At(n Node, ranges []TextStyleRange, offset int32) TextResolvedStyle {
-      let result = Base(n)
-      for i in 0 ... ranges.Length {
-        let current = ranges[i]
-        let end = current.Range.Start + current.Range.Length
-        if offset < current.Range.Start || offset >= end { continue }
-        Apply(result, current.Style, n)
+      let res = Base(n)
+      for cur in ranges {
+        if offset >= cur.Range.Start && offset < cur.Range.Start + cur.Range.Length { Apply(res, cur.Style, n) }
       }
-      return result
+      return res
     }
 
     internal func NextBoundary(ranges []TextStyleRange, offset int32, limit int32) int32 {
-      var result = limit
-      for i in 0 ... ranges.Length {
-        let current = ranges[i].Range
-        let end = current.Start + current.Length
-        if current.Start > offset && current.Start < result { result = current.Start }
-        if end > offset && end < result { result = end }
+      var res = limit
+      for item in ranges {
+        let s = item.Range.Start
+        let e = s + item.Range.Length
+        if s > offset && s < res { res = s }
+        if e > offset && e < res { res = e }
       }
-      return result
+      return res
     }
 
-    internal func AffectsWidth(left TextResolvedStyle, right TextResolvedStyle) bool -> left.Language != right.Language || left.FontFamily != right.FontFamily || left.FontSize != right.FontSize
-      || left.FontWeight != right.FontWeight || left.FontStyle != right.FontStyle
-      || left.LetterSpacing != right.LetterSpacing || left.Direction != right.Direction
-      || left.Transform != right.Transform
+    internal func AffectsWidth(l TextResolvedStyle, r TextResolvedStyle) bool ->
+      l.Language != r.Language || l.FontFamily != r.FontFamily || l.FontSize != r.FontSize
+        || l.FontWeight != r.FontWeight || l.FontStyle != r.FontStyle || l.LetterSpacing != r.LetterSpacing
+        || l.Direction != r.Direction || l.Transform != r.Transform
 
-    internal func Apply(result TextResolvedStyle, style Style, n Node) {
-      let parentFont = result.FontSize
-      if let entries = style.Entries() {
-        var cursor = entries.Cursor()
-        while cursor.MoveNext() {
-          let entry = cursor.Current
-          switch entry.Field {
-            case StyleField.Color {
-              result.Color = Color.FromNormalized(entry.A, entry.B, entry.C, entry.D)
+    internal func Apply(r TextResolvedStyle, style Style, n Node) {
+      let parentFont = r.FontSize
+      guard let entries = style.Entries() else { return }
+      var cur = entries.Cursor()
+      while cur.MoveNext() {
+        let e = cur.Current
+        switch e.Field {
+          case StyleField.Color { r.Color = Color.FromNormalized(e.A, e.B, e.C, e.D) }
+          case StyleField.BackgroundColor { r.BackgroundColor = Color.FromNormalized(e.A, e.B, e.C, e.D) }
+          case StyleField.Language { r.Language = entryText(e) ?? r.Language }
+          case StyleField.FontFamily { r.FontFamily = entryText(e) ?? r.FontFamily }
+          case StyleField.FontSize {
+            if LengthUnit(int32(e.B)) == LengthUnit.Px { r.FontSize = e.A * r.TextScaleFactor }
+            else if isRelativeStyleLength(e) {
+              let lv = entryLength(e)
+              var root = n
+              while let p = root.Parent { root = p }
+              r.FontSize = lv.Unit == LengthUnit.Em ? lv.Value * parentFont
+                : (lv.Unit == LengthUnit.Rem ? lv.Value * root.FontSize.Px : lv.Value) * r.TextScaleFactor
             }
-            case StyleField.BackgroundColor {
-              result.BackgroundColor = Color.FromNormalized(entry.A, entry.B, entry.C, entry.D)
-            }
-            case StyleField.Language { result.Language = entryText(entry) ?? result.Language }
-            case StyleField.FontFamily { result.FontFamily = entryText(entry) ?? result.FontFamily }
-            case StyleField.FontSize {
-              if LengthUnit(int32(entry.B)) == LengthUnit.Px { result.FontSize = entry.A * result.TextScaleFactor }
-              else if isRelativeStyleLength(entry) {
-                let value = entryLength(entry)
-                var root = n
-                while let parent = root.Parent { root = parent }
-                let rootFont = root.FontSize.Px * result.TextScaleFactor
-                result.FontSize = switch value.Unit {
-                  case LengthUnit.Em: value.Value * parentFont
-                  case LengthUnit.Rem: value.Value * rootFont
-                  case _: value.Value * result.TextScaleFactor
-                }
-              }
-            }
-            case StyleField.FontWeight { result.FontWeight = float64(entry.A) }
-            case StyleField.FontStyle { result.FontStyle = FontStyle(int32(entry.A)) }
-            case StyleField.LetterSpacing {
-              if LengthUnit(int32(entry.B)) == LengthUnit.Px { result.LetterSpacing = entry.A }
-            }
-            case StyleField.LineHeight { result.LineHeight = entry.A }
-            case StyleField.TextDecoration { result.Decoration = TextDecoration(int32(entry.A)) }
-            case StyleField.TextStrokeWidth {
-              if LengthUnit(int32(entry.B)) == LengthUnit.Px { result.StrokeWidth = entry.A }
-            }
-            case StyleField.TextStrokeColor {
-              result.StrokeColor = Color.FromNormalized(entry.A, entry.B, entry.C, entry.D)
-            }
-            case StyleField.TextShadows { result.Shadows = entryShadows(entry) }
-            case StyleField.Direction { result.Direction = Direction(int32(entry.A)) }
-            case StyleField.TextTransform { result.Transform = TextTransform(int32(entry.A)) }
-            case _ { }
           }
+          case StyleField.FontWeight { r.FontWeight = float64(e.A) }
+          case StyleField.FontStyle { r.FontStyle = FontStyle(int32(e.A)) }
+          case StyleField.LetterSpacing { if LengthUnit(int32(e.B)) == LengthUnit.Px { r.LetterSpacing = e.A } }
+          case StyleField.LineHeight { r.LineHeight = e.A }
+          case StyleField.TextDecoration { r.Decoration = TextDecoration(int32(e.A)) }
+          case StyleField.TextStrokeWidth { if LengthUnit(int32(e.B)) == LengthUnit.Px { r.StrokeWidth = e.A } }
+          case StyleField.TextStrokeColor { r.StrokeColor = Color.FromNormalized(e.A, e.B, e.C, e.D) }
+          case StyleField.TextShadows { r.Shadows = entryShadows(e) }
+          case StyleField.Direction { r.Direction = Direction(int32(e.A)) }
+          case StyleField.TextTransform { r.Transform = TextTransform(int32(e.A)) }
+          case _ { }
         }
       }
     }
@@ -453,183 +311,244 @@ internal class TextResolvedStyles {
 
 internal class TextLineShaper {
   shared {
-    internal func Base(paragraph TextParagraphAnalysis, start int32, end int32) ShapedText -> TextShaping.ShapeLine(paragraph.Text, start, end - start, paragraph.FontFamily,
-      paragraph.FontSize, int32(paragraph.FontWeight), paragraph.Italic,
-      paragraph.LetterSpacing, int32(paragraph.Direction), paragraph.Resolution, paragraph.Language)
+    internal func Base(p TextParagraphAnalysis, start int32, end int32) ShapedText ->
+      TextShaping.ShapeLine(p.Text, start, end - start, p.FontFamily, p.FontSize, int32(p.FontWeight),
+        p.Italic, p.LetterSpacing, int32(p.Direction), p.Resolution, p.Language)
 
-    internal func Styled(paragraph TextParagraphAnalysis, start int32, end int32,
-      style TextResolvedStyle) ShapedText{
-        let resolution = if style.Direction == paragraph.Direction { paragraph.Resolution }
-        else { TextShaping.ResolveParagraph(paragraph.Text, int32(style.Direction)) }
-        return shapeStyled(paragraph.Text, resolution, start, end, style)
-      }
+    internal func Styled(p TextParagraphAnalysis, start int32, end int32, style TextResolvedStyle) ShapedText ->
+      Styled(p.Text, p.Resolution, p.Direction, start, end, style)
 
-    internal func Styled(text string, resolution BidiResolution?, baseDirection Direction,
-      start int32, end int32, style TextResolvedStyle) ShapedText{
-        let activeResolution = if style.Direction == baseDirection { resolution }
-        else { TextShaping.ResolveParagraph(text, int32(style.Direction)) }
-        return shapeStyled(text, activeResolution, start, end, style)
-      }
+    internal func Styled(text string, resolution BidiResolution?, baseDir Direction,
+      start int32, end int32, s TextResolvedStyle) ShapedText ->
+      TextShaping.ShapeLine(text, start, end - start, s.FontFamily, s.FontSize, int32(s.FontWeight),
+        s.FontStyle == FontStyle.Italic, s.LetterSpacing, int32(s.Direction),
+        s.Direction == baseDir ? resolution : TextShaping.ResolveParagraph(text, int32(s.Direction)), s.Language)
 
-    private func shapeStyled(text string, resolution BidiResolution?, start int32, end int32,
-      style TextResolvedStyle) ShapedText -> TextShaping.ShapeLine(text, start, end - start, style.FontFamily, style.FontSize,
-        int32(style.FontWeight), style.FontStyle == FontStyle.Italic, style.LetterSpacing,
-        int32(style.Direction), resolution, style.Language)
-
-    internal func Entry(n Node, text string) ShapedText {
-      let paragraph = TextParagraphAnalysis(0, text.Length, text,
-        TextShaping.ResolveParagraph(text, int32(n.Direction)), n.FontFamily,
-        TextLayouts.fontSize(n), n.FontWeight, n.FontStyle == FontStyle.Italic,
-        TextLayouts.letterSpacing(n), n.Direction, n.Language)
-      return Base(paragraph, 0, text.Length)
-    }
+    internal func Entry(n Node, text string) ShapedText -> Base(TextParagraphAnalysis(0, text.Length, text,
+      TextShaping.ResolveParagraph(text, int32(n.Direction)), n.FontFamily, TextLayouts.fontSize(n),
+      n.FontWeight, n.FontStyle == FontStyle.Italic, TextLayouts.letterSpacing(n), n.Direction, n.Language),
+      0, text.Length)
   }
 }
+
+internal data struct TextFlowCandidate(Fit int32, Preferred int32, Overflowed bool, Stop bool)
 
 internal class TextFlow {
   shared {
-    private const MaximumWidthMeasurements int32 = 512
     internal func Consider(cursor int32, fit int32, preferred int32, overflowed bool,
-      candidate int32, width float32, limit float32, breakable bool) TextFlowCandidate{
-        let exceeds = width > limit
-        if exceeds && fit != cursor {
-          return TextFlowCandidate(fit, preferred, true, true)
-        }
-        return TextFlowCandidate(candidate, breakable ? candidate : preferred,
-          overflowed || exceeds, false)
-      }
+      candidate int32, width float32, limit float32, breakable bool) TextFlowCandidate ->
+      width > limit && fit != cursor ? TextFlowCandidate(fit, preferred, true, true)
+        : TextFlowCandidate(candidate, breakable ? candidate : preferred, overflowed || width > limit, false)
 
-    internal func Resolve(cursor int32, fit int32, preferred int32, overflowed bool) int32 -> if overflowed && preferred > cursor { preferred } else { fit }
+    internal func Resolve(cursor int32, fit int32, preferred int32, overflowed bool) int32 ->
+      overflowed && preferred > cursor ? preferred : fit
 
-    internal func Measure(paragraph TextParagraphAnalysis, start int32, end int32,
-      style TextResolvedStyle) float32{
-        using let shape = TextLineShaper.Styled(paragraph, start, end, style)
-        return shape.Width
-      }
+    internal func Measure(p TextParagraphAnalysis, start int32, end int32, style TextResolvedStyle) float32 {
+      using let shape = TextLineShaper.Styled(p, start, end, style)
+      return shape.Width
+    }
 
-    internal func MeasureBase(paragraph TextParagraphAnalysis, start int32, end int32,
+    internal func MeasureBase(p TextParagraphAnalysis, start int32, end int32,
       measurements Dictionary[int64, float32]? = nil) float32 {
-      let key = (int64(paragraph.Start + start) << 32) | int64(paragraph.Start + end)
+      let key = (int64(p.Start + start) << 32) | int64(p.Start + end)
       if measurements?.TryGetValue(key, out var cached) == true { return cached }
-      let width = TextShaping.MeasureLineUncached(paragraph.Text, start, end - start, paragraph.FontFamily,
-        paragraph.FontSize, int32(paragraph.FontWeight), paragraph.Italic, paragraph.LetterSpacing,
-        int32(paragraph.Direction), paragraph.Language, paragraph.Resolution)
-      if measurements != nil && measurements.Count < MaximumWidthMeasurements { measurements.TryAdd(key, width) }
-      return width
+      let w = TextShaping.MeasureLineUncached(p.Text, start, end - start, p.FontFamily, p.FontSize,
+        int32(p.FontWeight), p.Italic, p.LetterSpacing, int32(p.Direction), p.Language, p.Resolution)
+      if measurements != nil && measurements.Count < 512 { measurements.TryAdd(key, w) }
+      return w
     }
   }
 }
 
-internal data struct TextFlowCandidate(Fit int32, Preferred int32, Overflowed bool,
-  Stop bool) { }
-
 internal class TextAnalyses {
   shared {
+    private let newlines []char = []char{ '\n', '\r' }
+
     internal func For(n Node) TextAnalysis {
-      if let current = n.TextAnalysis {
-        if matches(current, n) {
-          return current
-        }
-        return buildInto(current, n.Content, n.TextTransform, n.FontFamily,
-          TextLayouts.fontSize(n), n.FontWeight, n.FontStyle == FontStyle.Italic,
-          TextLayouts.letterSpacing(n), n.Direction, n.Language)
+      let fk = RenderSubFontKey.From(n)
+      if let cur = n.TextAnalysis {
+        return cur.Source == n.Content && cur.Transform == n.TextTransform
+          && cur.Font == fk ? cur : buildInto(cur, n, fk)
       }
-      let next = build(n.Content, n.TextTransform, n.FontFamily, TextLayouts.fontSize(n),
-        n.FontWeight, n.FontStyle == FontStyle.Italic, TextLayouts.letterSpacing(n), n.Direction, n.Language)
+      let next = buildInto(TextAnalysis(), n, fk)
       n.TextAnalysis = next
       return next
     }
 
-    internal func Remove(n Node) {
-      n.TextAnalysis = nil
-    }
-
-    internal func ShapeLine(paragraph TextParagraphAnalysis, start int32,
-      end int32) ShapedText -> TextLineShaper.Base(paragraph, start, end)
-
+    internal func Remove(n Node) { n.TextAnalysis = nil }
+    internal func ShapeLine(p TextParagraphAnalysis, start int32, end int32) ShapedText ->
+      TextLineShaper.Base(p, start, end)
     internal func ShapeEntry(n Node, text string) ShapedText -> TextLineShaper.Entry(n, text)
 
-    private func matches(value TextAnalysis, n Node) bool -> value.Snapshot.Source == n.Content && value.Snapshot.Transform == n.TextTransform
-      && value.Language == n.Language && value.FontFamily == n.FontFamily && value.FontSize == TextLayouts.fontSize(n)
-      && value.FontWeight == n.FontWeight && value.Italic == (n.FontStyle == FontStyle.Italic)
-      && value.LetterSpacing == TextLayouts.letterSpacing(n) && value.Direction == n.Direction
-
-    private func build(source string, transform TextTransform, fontFamily string,
-      fontSize float32, fontWeight float64, italic bool, letterSpacing float32,
-      direction Direction, language string) TextAnalysis -> buildInto(TextAnalysis(), source, transform, fontFamily, fontSize, fontWeight,
-        italic, letterSpacing, direction, language)
-
-    private func buildInto(result TextAnalysis, source string, transform TextTransform,
-      fontFamily string, fontSize float32, fontWeight float64, italic bool,
-      letterSpacing float32, direction Direction, language string) TextAnalysis{
-        let snapshot = TextSourceSnapshot(source, TextLayouts.transformText(source, transform),
-          transform)
-        result.Snapshot = snapshot
-        result.Language = language
-        result.FontFamily = fontFamily
-        result.FontSize = fontSize
-        result.FontWeight = fontWeight
-        result.Italic = italic
-        result.LetterSpacing = letterSpacing
-        result.Direction = direction
-        result.ParagraphCount = paragraphCount(snapshot.Display)
-        if result.ParagraphCount > 1 {
-          let required = result.ParagraphCount - 1
-          if result.Additional == nil || result.Additional!!.Length < required {
-            result.Additional = [required]TextParagraphAnalysis
-          } else if result.Additional!!.Length > required {
-            Array.Clear(result.Additional!!, required, result.Additional!!.Length - required)
-          }
-        } else {
-          result.Additional = nil
-        }
-        var start int32 = 0
-        var index int32 = 0
-        while start < snapshot.Display.Length {
-          var end = start
-          while end < snapshot.Display.Length && !TextLayouts.isNewline(snapshot.Display[end]) {
-            end++
-          }
-          analyzeParagraph(result, index, start, end)
-          index++
-          if end == snapshot.Display.Length {
-            start = end
-          } else {
-            start = end + 1
-            if snapshot.Display[end] == '\r' && start < snapshot.Display.Length
-              && snapshot.Display[start] == '\n' {
-                start++
-              }
-            if start == snapshot.Display.Length {
-              analyzeParagraph(result, index, start, start)
-            }
-          }
-        }
-        if snapshot.Display == "" { analyzeParagraph(result, 0, 0, 0) }
-        return result
+    private func buildInto(r TextAnalysis, n Node, fk RenderSubFontKey) TextAnalysis {
+      let d = TextLayouts.transformText(n.Content, n.TextTransform)
+      r.Source = n.Content
+      r.Display = d
+      r.Transform = n.TextTransform
+      r.Font = fk
+      if d.IndexOfAny(newlines) < 0 {
+        r.ParagraphCount = 1
+        r.Additional = nil
+        r.First = makePara(r, 0, d.Length)
+        return r
       }
-
-    private func paragraphCount(text string) int32 {
-      var count int32 = 1
-      var index int32 = 0
-      while index < text.Length {
-        if TextLayouts.isNewline(text[index]) {
-          count++
-          if text[index] == '\r' && index + 1 < text.Length && text[index + 1] == '\n' {
-            index++
-          }
-        }
-        index++
+      let list = List[TextParagraphAnalysis]()
+      var start int32 = 0
+      while start <= d.Length {
+        let nl = d.IndexOfAny(newlines, start)
+        let end = nl < 0 ? d.Length : nl
+        list.Add(makePara(r, start, end))
+        if nl < 0 { break }
+        start = end + (d[end] == '\r' && end + 1 < d.Length && d[end + 1] == '\n' ? 2 : 1)
       }
-      return count
+      r.ParagraphCount = list.Count
+      r.First = list[0]
+      let req = list.Count - 1
+      if r.Additional == nil || r.Additional!!.Length < req { r.Additional = [req]TextParagraphAnalysis }
+      else if r.Additional!!.Length > req { Array.Clear(r.Additional!!, req, r.Additional!!.Length - req) }
+      for i in 0 ... req { r.Additional!![i] = list[i + 1] }
+      return r
     }
 
-    private func analyzeParagraph(analysis TextAnalysis, index int32, start int32, end int32) {
-      let text = analysis.Snapshot.Display.Substring(start, end - start)
-      analysis.SetParagraph(index, TextParagraphAnalysis(start, end, text,
-        TextShaping.ResolveParagraph(text, int32(analysis.Direction)), analysis.FontFamily,
-        analysis.FontSize, analysis.FontWeight, analysis.Italic, analysis.LetterSpacing,
-        analysis.Direction, analysis.Language))
+    private func makePara(a TextAnalysis, s int32, e int32) TextParagraphAnalysis {
+      let text = a.Display.Substring(s, e - s)
+      let f = a.Font
+      return TextParagraphAnalysis(s, e, text, TextShaping.ResolveParagraph(text, int32(f.Dir)),
+        f.Family, f.Size, f.Weight, f.Italic, f.Spacing, f.Dir, f.Lang)
     }
   }
+}
+
+internal class EntryShapeState {
+  internal var Content string = ""
+  internal var Display string = ""
+  internal var SourceStarts []int32 = []int32{}
+  internal var Font RenderSubFontKey
+  internal var Password bool
+  internal var Shape ShapedText?
+  internal var Placeholder string = ""
+  internal var PlaceholderShape ShapedText?
+  internal func Matches(n Node) bool ->
+    Content == n.Buffer && Password == n.Password && Font == RenderSubFontKey.From(n)
+}
+
+internal func protectedTextMask(v string) string -> String('•', UnicodeGraphemes.Starts(v).Length)
+internal func protectedTextDisplayOffset(v string, s int32, aff TextAffinity) int32 ->
+  mappedDisplayOffset(v, UnicodeGraphemes.Starts(v), s, aff)
+internal func protectedTextSourceOffset(v string, d int32) int32 ->
+  mappedSourceOffset(v, UnicodeGraphemes.Starts(v), d)
+internal func entryDisplayOffset(s EntryShapeState, src int32, aff TextAffinity) int32 ->
+  s.Password ? mappedDisplayOffset(s.Content, s.SourceStarts, src, aff) : src
+internal func entrySourceOffset(s EntryShapeState, disp int32) int32 ->
+  s.Password ? mappedSourceOffset(s.Content, s.SourceStarts, disp) : disp
+
+private func mappedDisplayOffset(v string, starts []int32, src int32, aff TextAffinity) int32 {
+  if src <= 0 { return 0 }
+  if src >= v.Length { return starts.Length }
+  for i in 0 ... starts.Length {
+    if starts[i] == src { return i }
+    if starts[i] > src { return aff == TextAffinity.Upstream ? i - 1 : i }
+  }
+  return starts.Length
+}
+
+private func mappedSourceOffset(v string, starts []int32, d int32) int32 ->
+  d <= 0 ? 0 : (d >= starts.Length ? v.Length : starts[d])
+
+internal class TextMetrics {
+  shared { internal let Shared TextMetrics = TextMetrics() }
+  internal func Spacing(n Node) float32 -> n.LetterSpacing.Unit == LengthUnit.Px ? n.LetterSpacing.Value : 0.0F
+  internal func Shape(n Node, text string) ShapedText -> TextAnalyses.ShapeEntry(n, text)
+
+  internal func BufferShape(n Node) ShapedText {
+    if let c = n.EntryShape {
+      if let s = c.Shape {
+        if c.Matches(n) { return s }
+        s.Dispose()
+      }
+      c.PlaceholderShape?.Dispose()
+      n.EntryShape = nil
+    }
+    let starts = n.Password ? UnicodeGraphemes.Starts(n.Buffer) : []int32{}
+    let disp = n.Password ? String('•', starts.Length) : n.Buffer
+    let shaped = Shape(n, disp)
+    n.EntryShape = EntryShapeState{ Content: n.Buffer, Display: disp, SourceStarts: starts,
+      Font: RenderSubFontKey.From(n), Password: n.Password, Shape: shaped }
+    return shaped
+  }
+
+  internal func PlaceholderShape(n Node) ShapedText? {
+    if n.Placeholder == "" {
+      if let c = n.EntryShape {
+        c.PlaceholderShape?.Dispose()
+        c.PlaceholderShape = nil
+        c.Placeholder = ""
+      }
+      return nil
+    }
+    BufferShape(n)
+    guard let c = n.EntryShape else { return nil }
+    if c.PlaceholderShape == nil || c.Placeholder != n.Placeholder {
+      c.PlaceholderShape?.Dispose()
+      c.PlaceholderShape = Shape(n, n.Placeholder)
+      c.Placeholder = n.Placeholder
+    }
+    return c.PlaceholderShape
+  }
+
+  internal func EntryOffset(n Node, shaped ShapedText) float32 ->
+    TextLayouts.lineOffset(n, shaped.Width, shaped.RightToLeft, BoxGeometry.ContentWidth(n))
+  internal func EntryOriginX(n Node, shaped ShapedText) float32 ->
+    BoxGeometry.ContentLeft(n) + EntryOffset(n, shaped) - n.EditScrollX
+  internal func CaretX(n Node, index int32) float32 ->
+    BufferShape(n).CaretX(entryDisplayOffset(n.EntryShape!!, index, n.CaretAffinity), int32(n.CaretAffinity))
+
+  private func mapHit(s EntryShapeState, h TextHit) TextHit ->
+    TextHit{ Index: entrySourceOffset(s, h.Index), Affinity: h.Affinity }
+
+  private func shape(n Node, out s EntryShapeState) ShapedText {
+    let sh = BufferShape(n)
+    s = n.EntryShape!!
+    return sh
+  }
+
+  internal func HitAt(n Node, localX float32, inside bool = false) TextHit {
+    let sh = shape(n, out var s)
+    return mapHit(s, sh.HitTest(localX - EntryOffset(n, sh) + n.EditScrollX, inside))
+  }
+
+  internal func MoveCaret(n Node, delta int32) TextHit {
+    let sh = shape(n, out var s)
+    return mapHit(s, sh.MoveCaret(entryDisplayOffset(s, n.Caret, n.CaretAffinity), int32(n.CaretAffinity), delta))
+  }
+
+  internal func LineEdge(n Node, end bool) TextHit -> mapHit(n.EntryShape!!, BufferShape(n).LineEdge(end))
+
+  internal func Collapse(n Node, delta int32) TextHit {
+    let sh = shape(n, out var s)
+    return mapHit(s, sh.Collapse(entryDisplayOffset(s, n.Caret, n.CaretAffinity), int32(n.CaretAffinity),
+      entryDisplayOffset(s, n.Anchor, n.AnchorAffinity), int32(n.AnchorAffinity), delta))
+  }
+
+  internal func SelectionRects(n Node) []float32 {
+    let sh = shape(n, out var s)
+    return sh.SelectionRects(entryDisplayOffset(s, n.Caret, n.CaretAffinity),
+      entryDisplayOffset(s, n.Anchor, n.AnchorAffinity))
+  }
+}
+
+// Keeps the caret inside the padded view with a 2px margin.
+internal func FollowCaret(n Node) {
+  let m = TextMetrics.Shared
+  let viewW = BoxGeometry.ContentWidth(n)
+  if viewW <= 0.0F { return }
+  if m.BufferShape(n).Width <= viewW {
+    n.EditScrollX = 0.0F
+    return
+  }
+  let cx = m.CaretX(n, n.Caret)
+  var sx = n.EditScrollX
+  if cx - sx > viewW - 2.0F { sx = cx - viewW + 2.0F }
+  if cx - sx < 2.0F { sx = cx - 2.0F }
+  n.EditScrollX = MathF.Max(0.0F, sx)
 }

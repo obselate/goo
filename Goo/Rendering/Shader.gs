@@ -1,47 +1,324 @@
 package Goo
 
 import System
+import System.Collections.Concurrent
 import System.Diagnostics
 import System.IO
 import System.Numerics
 import System.Reflection
+import System.Runtime.CompilerServices
 import System.Runtime.InteropServices
+import System.Security.Cryptography
+import System.Text
+import System.Threading
+
+private func nextPositiveId(ref seq int64, msg string) uint64 {
+  let id = Interlocked.Increment(ref seq)
+  return id <= 0L ? throw OverflowException(msg) : uint64(id)
+}
+
+internal func RenderSubModAction(gate object, ref target Action?, cb Action, add bool) {
+  lock gate {
+    target = cast[Action?](add ? Delegate.Combine(target, cb) : Delegate.Remove(target, cb))
+  }
+}
+
+private func copyBytes(bytes ReadOnlySpan[uint8]) []uint8 {
+  if bytes.Length <= 0 || bytes.Length > ShaderData.MaximumBytes { throw ArgumentOutOfRangeException("values") }
+  return bytes.ToArray()
+}
+
+internal sealed class ShaderProgram {
+  internal const MaximumProgramByteCount int32 = 8388608
+  private const ResourcePrefix = "Goo.Shaders."
+  private const BuiltInPrefix = "Goo.Shaders.Internal."
+
+  internal let ProgramId uint64
+  internal let SourceIndependent bool
+  internal let ReplacesBackdrop bool
+  internal let IsBuiltIn bool
+  internal let VulkanSpirv []uint8
+  internal let VulkanSpirvDigest []uint8
+  internal let WebGpuWgsl string
+  internal var CachedRgbaPipelineEntry VulkanShaderEffectPipelineEntry?
+  internal var CachedBgraPipelineEntry VulkanShaderEffectPipelineEntry?
+
+  shared {
+    private var nextProgramId int64
+    private var replacesCount int32
+    private let asmCache ConditionalWeakTable[Assembly, ConcurrentDictionary[string, ShaderProgram]] =
+      ConditionalWeakTable[Assembly, ConcurrentDictionary[string, ShaderProgram]]()
+    private let builtInCache ConcurrentDictionary[string, ShaderProgram] =
+      ConcurrentDictionary[string, ShaderProgram](StringComparer.Ordinal)
+
+    internal prop HasReplacesBackdropPrograms bool {
+      get -> Interlocked.CompareExchange(ref replacesCount, 0, 0) != 0
+    }
+
+    internal func TryCanonicalizeName(name string, out canonical string) bool {
+      canonical = ""
+      if String.IsNullOrWhiteSpace(name) { return false }
+      var n = name.Trim().Replace('\\', '/')
+      while n.StartsWith("./", StringComparison.Ordinal) { n = n.Substring(2) }
+      if n.Length == 0 || n[0] == '/' || (n.Length >= 2 && n[1] == ':')
+        || ("/" + n + "/").Contains("/../", StringComparison.Ordinal) { return false }
+      if n.EndsWith(".slang", StringComparison.OrdinalIgnoreCase) { n = n.Substring(0, n.Length - 6) }
+      else if n.EndsWith(".gsp", StringComparison.OrdinalIgnoreCase) { n = n.Substring(0, n.Length - 4) }
+      if n.EndsWith(".frag", StringComparison.OrdinalIgnoreCase) { n = n.Substring(0, n.Length - 5) }
+      if n.Length == 0 || n.EndsWith("/", StringComparison.Ordinal) { return false }
+      canonical = n
+      return true
+    }
+
+    internal func HasEmbeddedResource(assembly Assembly, canonicalName string) bool ->
+      assembly.GetManifestResourceInfo(ResourcePrefix + canonicalName) != nil
+
+    private func loadRes(asm Assembly, res string, key string, builtIn bool, msg string) ShaderProgram {
+      using let s = asm.GetManifestResourceStream(res) ?? throw FileNotFoundException(msg, key)
+      return ShaderProgram(BoundedInput.ReadAll(s, MaximumProgramByteCount, "Shader program"), nil, builtIn)
+    }
+
+    internal func LoadFromAssembly(assembly Assembly, canonicalName string) ShaderProgram ->
+      asmCache.GetOrCreateValue(assembly).GetOrAdd(canonicalName, k ->
+        loadRes(assembly, ResourcePrefix + k, k, false, "Compiled Goo shader resource is missing: " + k))
+
+    internal func LoadBuiltIn(name string) ShaderProgram ->
+      builtInCache.GetOrAdd(name, k ->
+        loadRes(typeof(ShaderProgram).Assembly, BuiltInPrefix + k, k, true, "Built-in Goo shader is missing"))
+  }
+
+  private func bad(msg string) { throw ArgumentException(msg, "program") }
+
+  internal init(program []uint8, replacesBackdropOverride bool?, isBuiltIn bool) {
+    ArgumentNullException.ThrowIfNull(program)
+    if program.Length < 16 || program.Length > MaximumProgramByteCount || word(program, 0) != 0x52444853u {
+      bad("Shader program header is invalid, recompile with Goo.ShaderTool")
+    }
+    let flags = word(program, 4)
+    if (flags & ~3u) != 0u { bad("Shader program flags are invalid") }
+    let (sLen, wLen) = (word(program, 8), word(program, 12))
+    if sLen == 0u || sLen > 4194304u || wLen == 0u || wLen > 4194304u
+      || 16L + int64(sLen) + int64(wLen) != int64(program.Length) {
+      bad("Shader program lengths are invalid, recompile with Goo.ShaderTool")
+    }
+    let spirv = program.AsSpan(16, int32(sLen)).ToArray()
+    validateSpirv(spirv)
+    WebGpuWgsl = validateWgsl(program.AsSpan(16 + spirv.Length, int32(wLen)).ToArray())
+    VulkanSpirv = spirv
+    VulkanSpirvDigest = SHA256.HashData(spirv)
+    SourceIndependent = (flags & 1u) != 0u
+    ReplacesBackdrop = replacesBackdropOverride ?? ((flags & 2u) != 0u)
+    if ReplacesBackdrop && !isBuiltIn { Interlocked.Increment(ref replacesCount) }
+    IsBuiltIn = isBuiltIn
+    ProgramId = nextPositiveId(ref nextProgramId, "Shader program identity overflow")
+  }
+
+  private func word(b []uint8, o int32) uint32 ->
+    uint32(b[o]) | (uint32(b[o + 1]) << 8) | (uint32(b[o + 2]) << 16) | (uint32(b[o + 3]) << 24)
+
+  private func validateSpirv(b []uint8) {
+    if b.Length < 20 || (b.Length & 3) != 0 || word(b, 0) != 0x07230203u {
+      bad("Shader Vulkan SPIR-V artifact is invalid")
+    }
+    let ver = word(b, 4)
+    if ver < 0x00010000u || ver > 0x00010600u || word(b, 12) == 0u || word(b, 16) != 0u {
+      bad("Shader Vulkan SPIR-V header is invalid")
+    }
+    var off int32 = 20
+    while off + 4 <= b.Length {
+      let hdr = word(b, off)
+      let (words, op) = (int32(hdr >> 16), hdr & 0xFFFFu)
+      if words <= 0 || off + words * 4 > b.Length { bad("Shader Vulkan SPIR-V instruction is truncated") }
+      if op == 54u { break }
+      if op == 71u && words >= 4 && word(b, off + 8) == 34u && word(b, off + 12) > 2u {
+        bad("Shader program uses a legacy descriptor set, recompile with Goo.ShaderTool")
+      }
+      off += words * 4
+    }
+  }
+
+  private func validateWgsl(b []uint8) string {
+    let msg = "Shader WebGPU WGSL artifact is invalid"
+    if b.Length == 0 || Array.IndexOf[uint8](b, uint8(0)) >= 0 { bad(msg) }
+    var text = ""
+    try { text = UTF8Encoding(false, true).GetString(b) }
+    catch (_ DecoderFallbackException) { bad(msg) }
+    if !text.Contains("@fragment", StringComparison.Ordinal) { bad(msg) }
+    return text
+  }
+}
+
+internal sealed class ShaderEffectDataGeneration(source []uint8, copy bool, released Action?) {
+  private let gate object = Object()
+  private var bytes ([]uint8)? = copy ? source.AsSpan().ToArray() : source
+  private var refs int32 = 1
+
+  internal prop ByteLength int32 { get { lock gate { return bytes?.Length ?? 0 } } }
+
+  internal func Retain() bool {
+    lock gate {
+      if bytes == nil || refs <= 0 { return false }
+      refs++
+      return true
+    }
+  }
+
+  internal func CopyTo(dest []uint8, off int32) {
+    lock gate {
+      guard let src = bytes else { throw ObjectDisposedException("ShaderEffectDataGeneration") }
+      Array.Copy(src, 0, dest, off, src.Length)
+    }
+  }
+
+  internal func Release() {
+    var cb Action?
+    lock gate {
+      if refs <= 0 { return }
+      refs--
+      if refs == 0 {
+        bytes = nil
+        cb = released
+      }
+    }
+    if let cur = cb { try { cur.Invoke() } catch (_ Exception) { } }
+  }
+}
+
+internal data struct ShaderEffectDataCapture(Generation ShaderEffectDataGeneration?,
+  Identity uint64, Version uint64, ByteLength int32) {
+  internal func CopyTo(destination []uint8, offset int32) { Generation?.CopyTo(destination, offset) }
+  internal func Release() { Generation?.Release() }
+}
+
+/// Owns one retained byte sequence for Shader data inputs.
+public class ShaderData : IDisposable {
+  internal const MaximumBytes int32 = 16777216
+  private let gate object = Object()
+  private let identity uint64
+  private var current ShaderEffectDataGeneration?
+  private var changed Action?
+  private var version int64 = 1L
+  private var disposed bool
+
+  shared {
+    private var nextId int64
+
+    /// Creates a source that takes ownership of bytes without copying them.
+    /// @param bytes The non-empty byte sequence transferred to Goo.
+    /// @param released Called once Goo no longer reads the transferred array.
+    /// @returns The retained data source.
+    public func Transfer(bytes []uint8, released Action) ShaderData ->
+      ShaderData(bytes, false, released ?? throw ArgumentNullException("released"))
+
+    private func validate(bytes []uint8) {
+      ArgumentNullException.ThrowIfNull(bytes)
+      if bytes.Length <= 0 || bytes.Length > MaximumBytes { throw ArgumentOutOfRangeException("bytes") }
+    }
+  }
+
+  /// Copies bytes into the initial retained publication.
+  public convenience init(bytes []uint8) { init(bytes, true, nil) }
+  internal convenience init(bytes []uint8, copy bool) { init(bytes, copy, nil) }
+
+  private init(bytes []uint8, copy bool, released Action?) {
+    validate(bytes)
+    identity = nextPositiveId(ref nextId, "Shader data identity overflow")
+    current = ShaderEffectDataGeneration(bytes, copy, released)
+  }
+
+  /// Gets the current publication byte length, or zero after disposal.
+  public prop ByteLength int32 { get { lock gate { return current?.ByteLength ?? 0 } } }
+  /// Gets the monotonically increasing publication version.
+  public prop ContentVersion int64 { get { lock gate { return version } } }
+  /// Gets whether this source has released its current publication.
+  public prop IsDisposed bool { get { lock gate { return disposed } } }
+  internal prop Identity uint64 { get -> identity }
+
+  /// Copies and publishes a complete replacement byte sequence.
+  /// @param bytes The non-empty replacement byte sequence.
+  public func Publish(bytes []uint8) { replace(bytes, true, nil) }
+
+  /// Copies unmanaged values into a complete replacement publication using their native memory layout.
+  /// The caller must match the shader's element layout and alignment.
+  /// @typeparam T The unmanaged element type copied into the publication.
+  /// @param values The non-empty replacement values.
+  public func Publish[T unmanaged](values ReadOnlySpan[T]) ->
+    replace(copyBytes(MemoryMarshal.AsBytes[T](values)), false, nil)
+
+  /// Publishes a complete replacement by taking ownership of its array.
+  /// @param bytes The non-empty replacement byte sequence transferred to Goo.
+  /// @param released Called once Goo no longer reads the transferred array.
+  public func PublishTransferred(bytes []uint8, released Action) ->
+    replace(bytes, false, released ?? throw ArgumentNullException("released"))
+
+  /// Releases the current owner reference. Captured publications remain valid until released.
+  public func Dispose() {
+    var (prev, cbs) = (cast[ShaderEffectDataGeneration?](nil), cast[Action?](nil))
+    lock gate {
+      if disposed { return }
+      disposed = true
+      prev = current
+      current = nil
+      cbs = changed
+      changed = nil
+    }
+    prev?.Release()
+    cbs?.Invoke()
+  }
+
+  internal func Capture() ShaderEffectDataCapture {
+    lock gate {
+      return if let g = current && g.Retain() {
+        ShaderEffectDataCapture(g, identity, uint64(version), g.ByteLength)
+      } else { ShaderEffectDataCapture{ Identity: identity, Version: uint64(version) } }
+    }
+  }
+
+  internal func SetChanged(cb Action, add bool) -> RenderSubModAction(gate, ref changed, cb, add)
+
+  private func replace(bytes []uint8, copy bool, released Action?) {
+    validate(bytes)
+    var (prev, cbs) = (cast[ShaderEffectDataGeneration?](nil), cast[Action?](nil))
+    lock gate {
+      ObjectDisposedException.ThrowIf(disposed, "ShaderData")
+      if version == Int64.MaxValue { throw OverflowException("Shader data version overflow") }
+      prev = current
+      current = ShaderEffectDataGeneration(bytes, copy, released)
+      version++
+      cbs = changed
+    }
+    prev?.Release()
+    cbs?.Invoke()
+  }
+}
 
 /// Owns retained parameter, data, and backdrop configuration for one compiled Slang fragment shader.
 public class Shader {
-  private const MaximumBackdropOutset float64 = 256.0
-  private const ParameterCount int32 = 8
-  private const DataInputCount int32 = 4
-
-  private let gate object
+  private let gate object = Object()
   private let program ShaderProgram
-  private let parameters []Vector4
-  private let dataSources []ShaderData?
+  private let parameters []Vector4 = [8]Vector4
+  private let dataSources []ShaderData? = [4]ShaderData?
   private let dataChanged Action
-  private let changedObservers ShaderEffectObservers
-  private let programId uint64
+  private var changed Action?
   private var samplesBackdrop bool
   private var backdropOutset float64
   private var backdropBlur float64
-  private var version uint64
+  private var version uint64 = 1uL
   private var playing bool
   private var elapsedSeconds float64
   private var playbackTimestamp int64
 
   shared {
+    private func loadFile(path string) ShaderProgram -> ShaderProgram(
+      BoundedInput.ReadFile(path, ShaderProgram.MaximumProgramByteCount, "Shader program"), nil, false)
     /// Loads a compiled shader bundle (.gsp) from disk.
     /// @param path The compiled shader file path.
     /// @returns A retained shader instance.
-    public func FromFile(path string) Shader ->
-      Shader(ShaderProgram(
-        BoundedInput.ReadFile(path, ShaderProgram.MaximumProgramByteCount, "Shader program"), nil, false))
-
+    public func FromFile(path string) Shader -> Shader(loadFile(path))
     /// Creates a retained shader from raw compiled shader bundle bytes.
     /// @param program The compiled shader bundle bytes.
     /// @returns A retained shader instance.
-    public func FromBytes(program []uint8) Shader ->
-      Shader(ShaderProgram(program, nil, false))
-
+    public func FromBytes(program []uint8) Shader -> Shader(ShaderProgram(program, nil, false))
     /// Creates a retained shader from raw compiled shader bundle bytes with an explicit backdrop replacement override.
     /// @param program The compiled shader bundle bytes.
     /// @param replacesBackdrop Whether the shader replaces the target instead of source-over compositing.
@@ -50,69 +327,79 @@ public class Shader {
       Shader(ShaderProgram(program, replacesBackdrop, false))
 
     private func resolveProgram(name string, assembly Assembly?) ShaderProgram {
-      if Object.ReferenceEquals(name, nil) { throw ArgumentNullException("name") }
-      if String.IsNullOrWhiteSpace(name) { throw ArgumentException("Shader name is required", "name") }
-      if ShaderProgram.TryCanonicalizeName(name, out var canonical) {
-        if let explicitAssembly = assembly {
-          return ShaderProgram.LoadFromAssembly(explicitAssembly, canonical)
-        }
-        if let entry = Assembly.GetEntryAssembly() {
-          if ShaderProgram.HasEmbeddedResource(entry, canonical) {
-            return ShaderProgram.LoadFromAssembly(entry, canonical)
-          }
-        }
-        let executing = Assembly.GetExecutingAssembly()
-        if ShaderProgram.HasEmbeddedResource(executing, canonical) {
-          return ShaderProgram.LoadFromAssembly(executing, canonical)
-        }
-      } else if assembly != nil {
-        throw FileNotFoundException("Compiled Goo shader resource was not found: " + name, name)
+      if String.IsNullOrWhiteSpace(name ?? throw ArgumentNullException("name")) {
+        throw ArgumentException("Shader name is required", "name")
       }
-      if assembly == nil && File.Exists(name) {
-        return ShaderProgram(
-          BoundedInput.ReadFile(name, ShaderProgram.MaximumProgramByteCount, "Shader program"), nil, false)
+      if ShaderProgram.TryCanonicalizeName(name, out var can) {
+        if let exp = assembly { return ShaderProgram.LoadFromAssembly(exp, can) }
+        if let e = Assembly.GetEntryAssembly() && ShaderProgram.HasEmbeddedResource(e, can) {
+          return ShaderProgram.LoadFromAssembly(e, can)
+        }
+        let ex = Assembly.GetExecutingAssembly()
+        if ShaderProgram.HasEmbeddedResource(ex, can) { return ShaderProgram.LoadFromAssembly(ex, can) }
       }
+      if assembly == nil && File.Exists(name) { return loadFile(name) }
       throw FileNotFoundException("Compiled Goo shader resource was not found: " + name, name)
     }
   }
 
-  /// Creates a retained shader by project-relative name (for example "Shaders/glass.slang") from embedded assembly resources or disk.
-  /// @param name The shader path or logical name, with or without the .slang extension.
-  /// @param assembly Optional assembly containing the embedded shader resource. Defaults to the entry assembly.
-  public convenience init(name string, assembly Assembly? = nil) {
-    init(resolveProgram(name, assembly))
-  }
+  /// Creates a retained shader by project-relative name from embedded assembly resources or disk.
+  public convenience init(name string, assembly Assembly? = nil) { init(resolveProgram(name, assembly)) }
 
   internal init(program ShaderProgram) {
-    if Object.ReferenceEquals(program, nil) { throw ArgumentNullException("program") }
-    gate = Object()
-    changedObservers = ShaderEffectObservers()
+    ArgumentNullException.ThrowIfNull(program)
     this.program = program
-    parameters = [ParameterCount]Vector4
-    dataSources = [DataInputCount]ShaderData?
-    dataChanged = () -> { OnDataChanged() }
-    programId = program.ProgramId
-    version = 1uL
+    dataChanged = () -> { let _ = commitChange(true, () -> true) }
+  }
+
+  private func commitChange(bump bool, mutate Func[bool]) bool {
+    var cbs Action?
+    var ok bool
+    lock gate {
+      ok = mutate()
+      if ok {
+        if bump { version = version == UInt64.MaxValue ? 1uL : version + 1uL }
+        cbs = changed
+      }
+    }
+    cbs?.Invoke()
+    return ok
+  }
+
+  private func requireBackdrop(v bool) {
+    if v && program.SourceIndependent {
+      throw ArgumentException("Source-independent shaders cannot sample the backdrop", "value")
+    }
+  }
+
+  private func setBackdropMetric(isBlur bool, v float64) {
+    if !Double.IsFinite(v) || v < 0.0 || v > (isBlur ? 256.0 / 3.0 : 256.0) {
+      throw ArgumentOutOfRangeException("value")
+    }
+    requireBackdrop(v > 0.0)
+    let _ = commitChange(true, () -> {
+      let next = samplesBackdrop || v > 0.0
+      if (isBlur ? backdropBlur : backdropOutset) == v && samplesBackdrop == next { return false }
+      if isBlur { backdropBlur = v } else { backdropOutset = v }
+      samplesBackdrop = next
+      return true
+    })
   }
 
   /// Gets or sets whether Goo captures the existing target behind the element for shader backdrop sampling.
   public prop SamplesBackdrop bool {
     get { lock gate { return samplesBackdrop } }
     set(v) {
-      if v && program.SourceIndependent {
-        throw ArgumentException("Source-independent shaders cannot sample the backdrop", "value")
-      }
-      var callbacks([]Action)?
-      lock gate {
+      requireBackdrop(v)
+      let _ = commitChange(true, () -> {
         if !v && (backdropOutset > 0.0 || backdropBlur > 0.0) {
-          throw ArgumentException("Cannot disable backdrop sampling while BackdropOutset or BackdropBlur is positive", "value")
+          throw ArgumentException(
+            "Cannot disable backdrop sampling while BackdropOutset or BackdropBlur is positive", "value")
         }
-        if samplesBackdrop == v { return }
+        if samplesBackdrop == v { return false }
         samplesBackdrop = v
-        AdvanceVersion()
-        callbacks = changedObservers.Snapshot()
-      }
-      changedObservers.Notify(callbacks)
+        return true
+      })
     }
   }
 
@@ -120,94 +407,42 @@ public class Shader {
   /// Setting a positive value automatically enables SamplesBackdrop.
   public prop BackdropOutset float64 {
     get { lock gate { return backdropOutset } }
-    set(v) {
-      if !Double.IsFinite(v) || v < 0.0 || v > MaximumBackdropOutset {
-        throw ArgumentOutOfRangeException("value")
-      }
-      if v > 0.0 && program.SourceIndependent {
-        throw ArgumentException("Source-independent shaders cannot sample the backdrop", "value")
-      }
-      var callbacks([]Action)?
-      lock gate {
-        let nextSamples = samplesBackdrop || v > 0.0
-        if backdropOutset == v && samplesBackdrop == nextSamples { return }
-        backdropOutset = v
-        samplesBackdrop = nextSamples
-        AdvanceVersion()
-        callbacks = changedObservers.Snapshot()
-      }
-      changedObservers.Notify(callbacks)
-    }
+    set(v) { setBackdropMetric(false, v) }
   }
 
   /// Gets or sets the finite Gaussian backdrop prefilter standard deviation in layout units, from 0 through 256/3.
   /// Setting a positive value automatically enables SamplesBackdrop and captures at least three standard deviations.
   public prop BackdropBlur float64 {
     get { lock gate { return backdropBlur } }
-    set(v) {
-      if !Double.IsFinite(v) || v < 0.0 || v > MaximumBackdropOutset / 3.0 {
-        throw ArgumentOutOfRangeException("value")
-      }
-      if v > 0.0 && program.SourceIndependent {
-        throw ArgumentException("Source-independent shaders cannot sample the backdrop", "value")
-      }
-      var callbacks([]Action)?
-      lock gate {
-        let nextSamples = samplesBackdrop || v > 0.0
-        if backdropBlur == v && samplesBackdrop == nextSamples { return }
-        backdropBlur = v
-        samplesBackdrop = nextSamples
-        AdvanceVersion()
-        callbacks = changedObservers.Snapshot()
-      }
-      changedObservers.Notify(callbacks)
-    }
+    set(v) { setBackdropMetric(true, v) }
   }
 
   /// Gets whether the compiled shader replaces the backdrop instead of source-over compositing.
   public prop ReplacesBackdrop bool { get -> program.ReplacesBackdrop }
+
+  private func requireSlot(slot int32, count int32) int32 ->
+    if slot < 0 || slot >= count { throw ArgumentOutOfRangeException("slot") } else { slot }
 
   /// Updates one retained shader parameter slot without allocating on the warm path.
   /// @param slot The parameter slot from 0 through 7.
   /// @param value The four finite parameter values.
   /// @returns True when the retained value changed.
   public func SetParameter(slot int32, value Vector4) bool {
-    if slot < 0 || slot >= ParameterCount {
-      throw ArgumentOutOfRangeException("slot")
-    }
-    if !finite(value.X) || !finite(value.Y) || !finite(value.Z) || !finite(value.W) {
+    let _ = requireSlot(slot, 8)
+    if !Single.IsFinite(value.X) || !Single.IsFinite(value.Y)
+      || !Single.IsFinite(value.Z) || !Single.IsFinite(value.W) {
       throw ArgumentOutOfRangeException("value")
     }
-    var changed bool
-    var callbacks([]Action)?
-    lock gate {
-      if parameters[slot] != value {
-        parameters[slot] = value
-        AdvanceVersion()
-        changed = true
-        callbacks = changedObservers.Snapshot()
-      }
-    }
-    changedObservers.Notify(callbacks)
-    return changed
+    return commitChange(true, () -> {
+      if parameters[slot] == value { return false }
+      parameters[slot] = value
+      return true
+    })
   }
 
   /// Updates one retained shader parameter slot from scalar coordinates.
-  /// @param slot The parameter slot from 0 through 7.
-  /// @param x The finite X component.
-  /// @param y The finite Y component.
-  /// @param z The finite Z component.
-  /// @param w The finite W component.
-  /// @returns True when the retained value changed.
-  public func SetParameter(slot int32, x float64, y float64 = 0.0, z float64 = 0.0, w float64 = 0.0) bool {
-    if slot < 0 || slot >= ParameterCount {
-      throw ArgumentOutOfRangeException("slot")
-    }
-    if !Double.IsFinite(x) || !Double.IsFinite(y) || !Double.IsFinite(z) || !Double.IsFinite(w) {
-      throw ArgumentOutOfRangeException("value")
-    }
-    return SetParameter(slot, Vector4(float32(x), float32(y), float32(z), float32(w)))
-  }
+  public func SetParameter(slot int32, x float64, y float64 = 0.0, z float64 = 0.0,
+    w float64 = 0.0) bool -> SetParameter(slot, Vector4(float32(x), float32(y), float32(z), float32(w)))
 
   /// Updates one retained shader parameter slot from a 2D vector and optional Z and W components.
   /// @param slot The parameter slot from 0 through 7.
@@ -215,275 +450,154 @@ public class Shader {
   /// @param z The finite Z component.
   /// @param w The finite W component.
   /// @returns True when the retained value changed.
-  public func SetParameter(slot int32, value Vector2, z float64 = 0.0, w float64 = 0.0) bool {
-    if slot < 0 || slot >= ParameterCount {
-      throw ArgumentOutOfRangeException("slot")
-    }
-    if !finite(value.X) || !finite(value.Y) || !Double.IsFinite(z) || !Double.IsFinite(w) {
-      throw ArgumentOutOfRangeException("value")
-    }
-    return SetParameter(slot, Vector4(value.X, value.Y, float32(z), float32(w)))
-  }
+  public func SetParameter(slot int32, value Vector2, z float64 = 0.0, w float64 = 0.0) bool ->
+    SetParameter(slot, Vector4(value.X, value.Y, float32(z), float32(w)))
 
-  /// Updates one retained shader parameter slot from a premultiplied display-encoded sRGB color.
+  /// Updates one retained shader parameter slot from a premultiplied RGBA color.
   /// @param slot The parameter slot from 0 through 7.
-  /// @param color The color converted to premultiplied 0..1 sRGB channels.
+  /// @param color The color converted into premultiplied normalized RGBA components.
   /// @returns True when the retained value changed.
   public func SetParameter(slot int32, color Color) bool {
     let a = float32(color.A) / 255.0F
-    return SetParameter(slot, Vector4(
-      float32(color.R) / 255.0F * a,
-      float32(color.G) / 255.0F * a,
-      float32(color.B) / 255.0F * a,
-      a))
+    return SetParameter(slot, Vector4(float32(color.R) / 255.0F * a,
+      float32(color.G) / 255.0F * a, float32(color.B) / 255.0F * a, a))
   }
 
   /// Gets the retained parameter value stored at one shader parameter slot.
   /// @param slot The parameter slot from 0 through 7.
   /// @returns The current parameter vector.
-  public func GetParameter(slot int32) Vector4 {
-    if slot < 0 || slot >= ParameterCount {
-      throw ArgumentOutOfRangeException("slot")
-    }
-    lock gate { return parameters[slot] }
-  }
+  public func GetParameter(slot int32) Vector4 { lock gate { return parameters[requireSlot(slot, 8)] } }
 
   /// Gets the retained data source bound to one fixed shader input slot.
   /// @param slot The data slot from 0 through 3.
   /// @returns The bound data source, or nil when unbound.
-  public func GetData(slot int32) ShaderData? {
-    if slot < 0 || slot >= DataInputCount {
-      throw ArgumentOutOfRangeException("slot")
-    }
-    lock gate { return dataSources[slot] }
-  }
+  public func GetData(slot int32) ShaderData? { lock gate { return dataSources[requireSlot(slot, 4)] } }
 
   /// Binds one retained data source to a fixed shader input slot.
   /// @param slot The data slot from 0 through 3.
   /// @param value The retained source, or nil to unbind the slot.
   /// @returns True when the binding changed.
   public func SetData(slot int32, value ShaderData?) bool {
-    if slot < 0 || slot >= DataInputCount {
-      throw ArgumentOutOfRangeException("slot")
-    }
-    var callbacks([]Action)?
-    lock gate {
-      let previous = dataSources[slot]
-      if Object.ReferenceEquals(previous, value) { return false }
-      let previousUsedElsewhere = ContainsDataSource(previous, slot)
-      let valueAlreadyUsed = ContainsDataSource(value, slot)
+    let _ = requireSlot(slot, 4)
+    return commitChange(true, () -> {
+      let prev = dataSources[slot]
+      if Object.ReferenceEquals(prev, value) { return false }
+      let (prevUsed, valUsed) = (containsData(prev, slot), containsData(value, slot))
       dataSources[slot] = value
-      if let previousSource = previous {
-        if !previousUsedElsewhere { previousSource.RemoveChanged(dataChanged) }
-      }
-      if let nextSource = value {
-        if !valueAlreadyUsed { nextSource.AddChanged(dataChanged) }
-      }
-      AdvanceVersion()
-      callbacks = changedObservers.Snapshot()
-    }
-    changedObservers.Notify(callbacks)
-    return true
+      if let p = prev && !prevUsed { p.SetChanged(dataChanged, false) }
+      if let n = value && !valUsed { n.SetChanged(dataChanged, true) }
+      return true
+    })
   }
 
-  /// Copies a byte sequence into a retained data source and binds it to one shader input slot.
+  /// Copies raw bytes into a retained data source and binds it to one shader input slot.
   /// @param slot The data slot from 0 through 3.
-  /// @param bytes The non-empty byte sequence to copy.
+  /// @param bytes The non-empty byte array to copy.
   /// @returns True when the binding changed.
-  public func SetData(slot int32, bytes []uint8) bool {
-    if slot < 0 || slot >= DataInputCount {
-      throw ArgumentOutOfRangeException("slot")
-    }
-    return SetData(slot, ShaderData(bytes))
-  }
+  public func SetData(slot int32, bytes []uint8) bool -> SetData(requireSlot(slot, 4), ShaderData(bytes))
 
   /// Copies unmanaged values into a retained data source and binds it to one shader input slot.
   /// @typeparam T The unmanaged element type copied into the data buffer.
   /// @param slot The data slot from 0 through 3.
   /// @param values The non-empty values to copy using native memory layout.
   /// @returns True when the binding changed.
-  public func SetData[T unmanaged](slot int32, values ReadOnlySpan[T]) bool {
-    if slot < 0 || slot >= DataInputCount {
-      throw ArgumentOutOfRangeException("slot")
-    }
-    let bytes = MemoryMarshal.AsBytes[T](values)
-    if bytes.Length <= 0 || bytes.Length > ShaderData.MaximumBytes {
-      throw ArgumentOutOfRangeException("values")
-    }
-    return SetData(slot, ShaderData(bytes.ToArray(), false))
-  }
+  public func SetData[T unmanaged](slot int32, values ReadOnlySpan[T]) bool ->
+    SetData(requireSlot(slot, 4), ShaderData(copyBytes(MemoryMarshal.AsBytes[T](values)), false))
 
   /// Gets or sets whether Goo advances Elapsed and renders attached shaders continuously.
   /// Playback is disabled by default.
   public prop Playing bool {
-    get {
-      lock gate { return playing }
-    }
+    get { lock gate { return playing } }
     set(v) {
-      var callbacks([]Action)?
-      lock gate {
-        if playing == v { return }
-        if playing {
-          elapsedSeconds = elapsedAt(Stopwatch.GetTimestamp())
-        }
+      let _ = commitChange(false, () -> {
+        if playing == v { return false }
+        if playing { elapsedSeconds = elapsedAt(Stopwatch.GetTimestamp()) }
         playing = v
         playbackTimestamp = v ? Stopwatch.GetTimestamp() : 0L
-        callbacks = changedObservers.Snapshot()
-      }
-      changedObservers.Notify(callbacks)
+        return true
+      })
     }
   }
 
   /// Gets or sets the elapsed playback position.
   public prop Elapsed TimeSpan {
-    get {
-      lock gate { return TimeSpan.FromSeconds(elapsedAt(Stopwatch.GetTimestamp())) }
-    }
+    get { lock gate { return TimeSpan.FromSeconds(elapsedAt(Stopwatch.GetTimestamp())) } }
     set(v) {
-      let seconds = v.TotalSeconds
-      if Double.IsNaN(seconds) || Double.IsInfinity(seconds) || !finite(float32(seconds)) || seconds < 0.0 {
+      let s = v.TotalSeconds
+      if !Double.IsFinite(s) || !Single.IsFinite(float32(s)) || s < 0.0 {
         throw ArgumentOutOfRangeException("value")
       }
-      var callbacks([]Action)?
-      lock gate {
-        if elapsedAt(Stopwatch.GetTimestamp()) == seconds { return }
-        elapsedSeconds = seconds
+      let _ = commitChange(false, () -> {
+        if elapsedAt(Stopwatch.GetTimestamp()) == s { return false }
+        elapsedSeconds = s
         playbackTimestamp = playing ? Stopwatch.GetTimestamp() : 0L
-        callbacks = changedObservers.Snapshot()
-      }
-      changedObservers.Notify(callbacks)
+        return true
+      })
     }
   }
 
-  internal func AddChanged(callback Action) {
-    lock gate { changedObservers.Add(callback) }
-  }
-
-  internal func RemoveChanged(callback Action) {
-    lock gate { changedObservers.Remove(callback) }
-  }
-
-  internal prop ProgramId uint64 { get -> programId }
+  internal func SetChanged(cb Action, add bool) -> RenderSubModAction(gate, ref changed, cb, add)
+  internal prop ProgramId uint64 { get -> program.ProgramId }
   internal prop SourceIndependent bool { get -> program.SourceIndependent }
   internal prop Program ShaderProgram { get -> program }
   internal prop EffectiveBackdropOutset float32 {
     get { lock gate { return float32(Math.Max(backdropOutset, backdropBlur * 3.0)) } }
   }
-
-  internal prop PlaybackActive bool {
-    get { lock gate { return playing } }
-  }
+  internal prop PlaybackActive bool { get { lock gate { return playing } } }
 
   internal func CopySnapshot(out snapshot ShaderEffectSnapshot) {
     lock gate {
-      snapshot = ShaderEffectSnapshot{
-        Program: this,
-        ProgramId: programId,
-        Version: version,
-        SamplesBackdrop: samplesBackdrop,
-        BackdropOutset: float32(Math.Max(backdropOutset, backdropBlur * 3.0)),
-        BackdropBlur: float32(backdropBlur),
-        ElapsedSeconds: float32(elapsedAt(Stopwatch.GetTimestamp())),
-        Parameter0: parameters[0],
-        Parameter1: parameters[1],
-        Parameter2: parameters[2],
-        Parameter3: parameters[3],
-        Parameter4: parameters[4],
-        Parameter5: parameters[5],
-        Parameter6: parameters[6],
-        Parameter7: parameters[7],
-        Data0: CaptureData(0),
-        Data1: CaptureData(1),
-        Data2: CaptureData(2),
-        Data3: CaptureData(3),
-      }
+      snapshot = ShaderEffectSnapshot(this, program.ProgramId, version, samplesBackdrop,
+        float32(Math.Max(backdropOutset, backdropBlur * 3.0)), float32(backdropBlur),
+        float32(elapsedAt(Stopwatch.GetTimestamp())),
+        parameters[0], parameters[1], parameters[2], parameters[3],
+        parameters[4], parameters[5], parameters[6], parameters[7],
+        capData(0), capData(1), capData(2), capData(3))
     }
   }
 
-  private func OnDataChanged() {
-    var callbacks([]Action)?
-    lock gate {
-      AdvanceVersion()
-      callbacks = changedObservers.Snapshot()
-    }
-    changedObservers.Notify(callbacks)
-  }
-
-  private func ContainsDataSource(value ShaderData?, exceptSlot int32) bool {
+  private func containsData(value ShaderData?, exceptSlot int32) bool {
     if value == nil { return false }
-    var index int32
-    while index < dataSources.Length {
-      if index != exceptSlot && Object.ReferenceEquals(dataSources[index], value) {
-        return true
-      }
-      index++
+    for i in 0 ... dataSources.Length {
+      if i != exceptSlot && Object.ReferenceEquals(dataSources[i], value) { return true }
     }
     return false
   }
 
-  private func CaptureData(slot int32) ShaderEffectDataCapture {
-    if let source = dataSources[slot] { return source.Capture() }
-    return ShaderEffectDataCapture{}
-  }
+  private func capData(slot int32) ShaderEffectDataCapture ->
+    dataSources[slot]?.Capture() ?? ShaderEffectDataCapture{}
 
-  private func AdvanceVersion() {
-    if version == UInt64.MaxValue {
-      version = 1uL
-    } else {
-      version++
-    }
-  }
-
-  private func elapsedAt(timestamp int64) float64 -> if !playing { elapsedSeconds } else { elapsedSeconds + float64(timestamp - playbackTimestamp) / float64(Stopwatch.Frequency) }
-
-  private func finite(value float32) bool -> !Single.IsNaN(value) && !Single.IsInfinity(value)
+  private func elapsedAt(ts int64) float64 ->
+    playing ? elapsedSeconds + float64(ts - playbackTimestamp) / float64(Stopwatch.Frequency) : elapsedSeconds
 }
 
-internal data struct ShaderEffectSnapshot {
-  internal var Program Shader?
-  internal var ProgramId uint64
-  internal var Version uint64
-  internal var SamplesBackdrop bool
-  internal var BackdropOutset float32
-  internal var BackdropBlur float32
-  internal var ElapsedSeconds float32
-  internal var Parameter0 Vector4
-  internal var Parameter1 Vector4
-  internal var Parameter2 Vector4
-  internal var Parameter3 Vector4
-  internal var Parameter4 Vector4
-  internal var Parameter5 Vector4
-  internal var Parameter6 Vector4
-  internal var Parameter7 Vector4
-  internal var Data0 ShaderEffectDataCapture
-  internal var Data1 ShaderEffectDataCapture
-  internal var Data2 ShaderEffectDataCapture
-  internal var Data3 ShaderEffectDataCapture
-}
+internal data struct ShaderEffectSnapshot(Program Shader?, ProgramId uint64, Version uint64,
+  SamplesBackdrop bool, BackdropOutset float32, BackdropBlur float32, ElapsedSeconds float32,
+  Parameter0 Vector4, Parameter1 Vector4, Parameter2 Vector4, Parameter3 Vector4,
+  Parameter4 Vector4, Parameter5 Vector4, Parameter6 Vector4, Parameter7 Vector4,
+  Data0 ShaderEffectDataCapture, Data1 ShaderEffectDataCapture,
+  Data2 ShaderEffectDataCapture, Data3 ShaderEffectDataCapture)
 
 internal class ShaderEffectStyles {
   shared {
     internal func Get(n Node) Shader? -> n.RareStyle?.ShaderEffect?.Effect
 
     internal func Set(n Node, effect Shader?, invalidated Action?) {
-      if let value = n.RareStyle?.ShaderEffect {
-        if Object.ReferenceEquals(value.Effect, effect) {
-          value.Invalidated = invalidated
+      if let v = n.RareStyle?.ShaderEffect {
+        if Object.ReferenceEquals(v.Effect, effect) {
+          v.Invalidated = invalidated
           return
         }
-        n.RareStyle!!.ShaderEffect = nil
-        NodeRareStyle.Prune(n)
-        value.Dispose()
+        Dispose(n)
       }
-      if effect == nil { return }
-      NodeRareStyle.Ensure(n).ShaderEffect = ShaderEffectBinding(n, effect, invalidated)
+      if effect != nil { NodeRareStyle.Ensure(n).ShaderEffect = ShaderEffectBinding(n, effect, invalidated) }
     }
 
     internal func Dispose(n Node) {
-      guard let rare = n.RareStyle, let value = rare.ShaderEffect else { return }
+      guard let rare = n.RareStyle, let v = rare.ShaderEffect else { return }
       rare.ShaderEffect = nil
       NodeRareStyle.Prune(n)
-      value.Dispose()
+      v.Dispose()
     }
   }
 }
@@ -491,24 +605,20 @@ internal class ShaderEffectStyles {
 internal sealed class ShaderEffectBinding : IDisposable {
   internal let Effect Shader
   internal var Invalidated Action?
-  private let node Node
   private let changed Action
   private var disposed bool
 
   internal init(n Node, effect Shader, invalidated Action?) {
-    node = n
     Effect = effect
     Invalidated = invalidated
-    changed = () -> {
-      if !disposed && !node.Retired { Invalidated?.Invoke() }
-    }
-    effect.AddChanged(changed)
+    changed = () -> { if !disposed && !n.Retired { Invalidated?.Invoke() } }
+    effect.SetChanged(changed, true)
   }
 
   public func Dispose() {
     if disposed { return }
     disposed = true
-    try { Effect.RemoveChanged(changed) } catch (error Exception) { }
+    try { Effect.SetChanged(changed, false) } catch (_ Exception) { }
     Invalidated = nil
   }
 }

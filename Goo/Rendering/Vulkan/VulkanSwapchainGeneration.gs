@@ -1,24 +1,45 @@
 package Goo
 
 import System
+import System.Collections.Generic
+import System.Runtime.InteropServices
 
-internal unsafe partial class VulkanSwapchainGeneration : IDisposable {
+private struct SwapchainPresentState {
+  internal let Fences []VkFence
+  internal let Prepared []bool
+  internal let Pending []bool
+  internal let PresentIds []uint64
+
+  internal init(imageCount int32) {
+    Fences = [imageCount]VkFence
+    Prepared = [imageCount]bool
+    Pending = [imageCount]bool
+    PresentIds = [imageCount]uint64
+  }
+}
+
+internal unsafe sealed class VulkanSwapchainGeneration : IDisposable {
   private let device VkDevice
   private let dispatch VkDeviceDispatch
   private let surface VkSurfaceKHR
   private let surfaceFormat VkSurfaceFormatKHR
   private let presentMode VkPresentModeKHR
-  private let preTransform VkSurfaceTransformFlagBitsKHR
   private let suboptimalExpected bool
   private var extent VkExtent2D
   private let generation uint64
-  private let swapchainMaintenanceEnabled bool
-  private let objectAccounting VulkanObjectAccounting?
+  private let accounting VulkanObjectAccounting?
   private let requestedImageCount uint32
-  private let graphicsFamilyIndex uint32
-  private let presentFamilyIndex uint32
+  private let graphicsFamily uint32
+  private let presentFamily uint32
   private var swapchain VkSwapchainKHR
-  private var imageSet VulkanSwapchainImageSet? = nil
+  private var images []VkImage = Array.Empty[VkImage]()
+  private var imageViews []VkImageView = Array.Empty[VkImageView]()
+  private var renderSemaphores []VkSemaphore = Array.Empty[VkSemaphore]()
+  private var presentState SwapchainPresentState?
+  private var imageLayouts []VkImageLayout = Array.Empty[VkImageLayout]()
+  private var appliedVersions []uint64 = Array.Empty[uint64]()
+  private var pendingVersions []uint64 = Array.Empty[uint64]()
+  private var trackedImages int32
   private var disposed bool
   private let imageUsage uint32
   private var profileTraceId string?
@@ -27,83 +48,86 @@ internal unsafe partial class VulkanSwapchainGeneration : IDisposable {
   internal let OpaqueClear bool
   internal let IsTransparent bool
   internal let Composition VulkanCompositionPresentation?
-  // Set when acquired images do not retain contents (macOS) so Goo renders into PersistentTarget.
   internal let UsesPersistentTarget bool
   private var persistentTarget VulkanPersistentColorTarget? = nil
 
-  internal func Profile(recorder FrameRecorder, eventId uint64 = 0uL, retired bool = false) {
-    if swapchain == VkSwapchainKHR.Null { return }
-    let baseline = eventId == 0uL
-    if retired { profileRetired = true }
-    if baseline && profileTraceId == recorder.TraceId && profileBaseline == recorder.BaselineVersion { return }
-    if !baseline && profileTraceId != recorder.TraceId && eventId != VulkanDiagnosticEventIds.SwapchainCreate {
-      Profile(recorder)
+  internal init(
+    nativeDevice VkDevice, nativeDispatch VkDeviceDispatch, nativeSurface VkSurfaceKHR,
+    capabilities VkSurfaceCapabilitiesKHR, chosenSurfaceFormat VkSurfaceFormatKHR,
+    chosenPresentMode VkPresentModeKHR, resolvedExtent VkExtent2D,
+    chosenCompositeAlpha VkCompositeAlphaFlagBitsKHR, oldSwapchain VkSwapchainKHR,
+    generationId uint64, enablePresentFence bool, nativeObjectAccounting VulkanObjectAccounting?,
+    nativeDiagnostics VulkanDiagnostics? = nil, opaqueClear bool = false, transparent bool = false,
+    minimumImageCount bool = false, nativeGraphicsFamilyIndex uint32 = 0u,
+    nativePresentFamilyIndex uint32 = 0u, composition VulkanCompositionPresentation? = nil,
+    persistentPresentation bool = false) {
+    vkArg(nativeDevice != VkDevice.Null && nativeSurface != VkSurfaceKHR.Null, "Invalid device/surface")
+    vkRange(resolvedExtent.width != 0u && resolvedExtent.height != 0u, "resolvedExtent")
+    vkCheck((capabilities.supportedUsageFlags & uint32(VkConstants.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)) != 0u
+      && (capabilities.supportedTransforms & uint32(VkConstants.VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)) != 0u
+      && (capabilities.maxImageCount == 0u || capabilities.maxImageCount >= capabilities.minImageCount)
+      && capabilities.minImageCount != uint32.MaxValue, "Unsupported surface capabilities")
+    vkArg((capabilities.supportedCompositeAlpha & uint32(chosenCompositeAlpha)) != 0u, "Unsupported alpha")
+    var reqCount = capabilities.minImageCount + (minimumImageCount ? 0u : 1u)
+    if capabilities.maxImageCount != 0u && reqCount > capabilities.maxImageCount {
+      reqCount = capabilities.maxImageCount
     }
-    profileTraceId = recorder.TraceId
-    profileBaseline = recorder.BaselineVersion
-    let count = imageSet?.Count ?? 0u
-    recorder.Publish(FrameTraceRecord{
-      Kind: if baseline { FrameTraceKind.ResourceBaseline } else { FrameTraceKind.ResourceLifecycle },
-      Ticks: System.Diagnostics.Stopwatch.GetTimestamp() - recorder.Origin,
-      ThreadId: Environment.CurrentManagedThreadId,
-      Context: FrameTraceContext{DeviceId: uint64(device), Generation: generation},
-      ResourceId: recorder.NativeResource(FrameResourceKind.Swapchain, uint64(device), swapchain.Raw,
-        remove: eventId == VulkanDiagnosticEventIds.SwapchainDestroy),
-      ResourceKind: int32(FrameResourceKind.Swapchain), ResourceGeneration: generation,
-      EventId: if baseline { VulkanDiagnosticEventIds.SwapchainCreate } else { eventId },
-      Category: VulkanDiagnosticCategories.Resource, Width: int32(extent.width), Height: int32(extent.height),
-      Value0: if count != 0u { uint64(count) } else { nil }, Value1: uint64(surfaceFormat.format),
-      PayloadBytes: EstimatedPayloadBytes,
-      Source: "swapchain.estimated-payload",
-      Validity: if baseline { if profileRetired { "already-retired" } else { "already-live" } } else { "estimated" },
-    })
-  }
-
-  internal func ProfileRetire() {
-    if let recorder = FrameRecorder.Current {
-      Profile(recorder, VulkanDiagnosticEventIds.ResourceRetire)
-      profileRetired = true
-    }
-  }
-
-  internal prop Handle VkSwapchainKHR{
-    get {
-      EnsureUsable()
-      return swapchain
-    }
-  }
-
-  internal prop Generation uint64{
-    get {
-      EnsureUsable()
-      return generation
-    }
-  }
-
-  internal prop SuboptimalExpected bool{ get -> suboptimalExpected }
-
-  internal prop Extent VkExtent2D{
-    get {
-      EnsureUsable()
-      return extent
-    }
-  }
-
-  internal prop SurfaceFormat VkSurfaceFormatKHR{
-    get {
-      EnsureUsable()
-      return surfaceFormat
+    vkCheck(reqCount != 0u && reqCount <= 2147483647u, "Invalid swapchain image count")
+    device = nativeDevice
+    dispatch = nativeDispatch
+    surface = nativeSurface
+    surfaceFormat = chosenSurfaceFormat
+    presentMode = chosenPresentMode
+    suboptimalExpected = capabilities.currentTransform != VkConstants.VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
+      || (capabilities.currentExtent.width != uint32.MaxValue
+        && (resolvedExtent.width != capabilities.currentExtent.width
+          || resolvedExtent.height != capabilities.currentExtent.height))
+    extent = resolvedExtent
+    generation = generationId
+    accounting = nativeObjectAccounting
+    UsesPersistentTarget = persistentPresentation && composition == nil
+      && (capabilities.supportedUsageFlags & uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_DST_BIT)) != 0u
+    imageUsage = uint32(VkConstants.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
+      | (composition != nil ? uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
+         : (capabilities.supportedUsageFlags & uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_SRC_BIT)))
+      | (UsesPersistentTarget ? uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_DST_BIT) : 0u)
+    requestedImageCount = reqCount
+    graphicsFamily = nativeGraphicsFamilyIndex
+    presentFamily = nativePresentFamilyIndex
+    OpaqueClear = opaqueClear
+    IsTransparent = transparent
+    Composition = composition
+    try {
+      if let presenter = composition {
+        InitImageArrays(1, false)
+        images[0] = presenter.Image
+        CreateImageViews(VkConstants.VK_FORMAT_B8G8R8A8_UNORM, false)
+        return
+      }
+      CreateSwapchain(
+        chosenPresentMode, chosenCompositeAlpha, oldSwapchain, enablePresentFence, nativeDiagnostics)
+    } catch (_ Exception) {
+      vkIgnore(() -> { let _ = DisposeAfterDeviceLoss() })
+      rethrow
     }
   }
 
-  internal prop PresentMode VkPresentModeKHR{
-    get {
-      EnsureUsable()
-      return presentMode
-    }
+  private func Usable[T](v T) T {
+    EnsureUsable()
+    return v
   }
 
-  internal prop Format VkFormat{
+  internal prop Handle VkSwapchainKHR { get -> Usable(swapchain) }
+  internal prop Generation uint64 { get -> Usable(generation) }
+  internal prop SuboptimalExpected bool { get -> suboptimalExpected }
+  internal prop Extent VkExtent2D { get -> Usable(extent) }
+  internal prop SurfaceFormat VkSurfaceFormatKHR { get -> Usable(surfaceFormat) }
+  internal prop PresentMode VkPresentModeKHR { get -> Usable(presentMode) }
+  internal prop PersistentTarget VulkanPersistentColorTarget? { get -> persistentTarget }
+  internal prop ImageCount uint32 { get -> Usable(uint32(images.Length)) }
+  internal prop PresentFenceEnabled bool { get -> Usable(presentState != nil) }
+
+  internal prop Format VkFormat {
     get {
       EnsureUsable()
       return switch surfaceFormat.format {
@@ -114,69 +138,70 @@ internal unsafe partial class VulkanSwapchainGeneration : IDisposable {
     }
   }
 
-  internal prop SupportsTransferSource bool{
+  internal prop SupportsTransferSource bool {
     get -> UsesPersistentTarget || (imageUsage & uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) != 0u
-  }
-
-  internal prop ImageCount uint32{
-    get -> RequireImageSet().Count
   }
 
   internal prop EstimatedPayloadBytes uint64? {
     get {
-      if let comp = Composition {
-        return uint64(comp.CapacityWidth) * uint64(comp.CapacityHeight) * 4uL * 4uL
+      if let comp = Composition { return uint64(comp.CapacityWidth) * uint64(comp.CapacityHeight) * 16uL }
+      let count = uint32(images.Length)
+      let f = surfaceFormat.format
+      if count == 0u || (f != VkConstants.VK_FORMAT_R8G8B8A8_SRGB && f != VkConstants.VK_FORMAT_B8G8R8A8_SRGB
+        && f != VkConstants.VK_FORMAT_R8G8B8A8_UNORM && f != VkConstants.VK_FORMAT_B8G8R8A8_UNORM) {
+        return nil
       }
-      let count = imageSet?.Count ?? 0u
-      if count == 0u { return nil }
-      if surfaceFormat.format != VkConstants.VK_FORMAT_R8G8B8A8_SRGB
-        && surfaceFormat.format != VkConstants.VK_FORMAT_B8G8R8A8_SRGB
-        && surfaceFormat.format != VkConstants.VK_FORMAT_R8G8B8A8_UNORM
-        && surfaceFormat.format != VkConstants.VK_FORMAT_B8G8R8A8_UNORM { return nil }
       return uint64(extent.width) * uint64(extent.height) * 4uL * uint64(count)
     }
   }
 
-  internal prop PresentFenceEnabled bool{
-    get -> RequireImageSet().PresentFenceEnabled
+  internal func Image(index uint32) VkImage -> images[CheckIndex(index)]
+  internal func ImageView(index uint32) VkImageView -> imageViews[CheckIndex(index)]
+  internal func RenderImage(index uint32) VkImage -> persistentTarget?.Image ?? Image(index)
+  internal func RenderImageView(index uint32) VkImageView -> persistentTarget?.ImageView ?? ImageView(index)
+  internal func RenderSemaphore(index uint32) VkSemaphore -> renderSemaphores[CheckIndex(index)]
+  internal func AppliedSceneVersion(index uint32) uint64 -> appliedVersions[CheckIndex(index)]
+  internal func CurrentLayout(index uint32) VkImageLayout -> imageLayouts[CheckIndex(index)]
+  internal func CommitLayout(index uint32, layout VkImageLayout) { imageLayouts[CheckIndex(index)] = layout }
+
+  internal func PendingPresentFence(index uint32) VkFence {
+    let off = CheckIndex(index)
+    return if let present = presentState { present.Fences[off] } else { VkFence.Null }
   }
 
-  internal func AppliedSceneVersion(index uint32) uint64
-  -> RequireImageSet().AppliedSceneVersion(index)
-
-  internal func PendingSceneVersion(index uint32) uint64
-  -> RequireImageSet().PendingSceneVersion(index)
-
-  internal func PromoteAcquiredSceneVersion(index uint32) bool
-  -> RequireImageSet().PromoteAcquiredSceneVersion(index)
+  internal func PromoteAcquiredSceneVersion(index uint32) bool {
+    let off = CheckIndex(index)
+    if imageLayouts[off] != VkConstants.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR || pendingVersions[off] == 0uL {
+      return false
+    }
+    appliedVersions[off] = pendingVersions[off]
+    pendingVersions[off] = 0uL
+    return true
+  }
 
   internal func SetPendingSceneVersion(index uint32, version uint64) {
-    RequireImageSet().SetPendingSceneVersion(index, version)
+    let off = CheckIndex(index)
+    vkRange(version != 0uL, "version")
+    vkCheck(pendingVersions[off] == 0uL, "Swapchain image already has pending scene version")
+    pendingVersions[off] = version
   }
 
   internal func ResetSceneVersions() {
-    RequireImageSet().ResetSceneVersions()
+    EnsureUsable()
+    Array.Clear(appliedVersions)
+    Array.Clear(pendingVersions)
     if let target = persistentTarget { target.SceneVersion = 0uL }
   }
 
-  internal prop PersistentTarget VulkanPersistentColorTarget? { get -> persistentTarget }
-
   internal func EnsurePersistentTarget(
-    allocator VulkanMemoryAllocator,
-    memoryOwnerId uint64 = 0uL
-  ) VulkanPersistentColorTarget {
+    allocator VulkanMemoryAllocator, memoryOwnerId uint64 = 0uL) VulkanPersistentColorTarget {
     EnsureUsable()
     if let target = persistentTarget { return target }
     let created = VulkanPersistentColorTarget(
-      device, dispatch, allocator, objectAccounting, extent, Format, memoryOwnerId
-    )
+      device, dispatch, allocator, accounting, extent, Format, memoryOwnerId)
     persistentTarget = created
     return created
   }
-
-  internal func RenderImage(index uint32) VkImage -> persistentTarget?.Image ?? Image(index)
-
-  internal func RenderImageView(index uint32) VkImageView -> persistentTarget?.ImageView ?? ImageView(index)
 
   internal func TryResizeComposition(width int32, height int32, requestedVsync bool) bool {
     EnsureUsable()
@@ -189,273 +214,526 @@ internal unsafe partial class VulkanSwapchainGeneration : IDisposable {
     return true
   }
 
-  internal init(
-    nativeDevice VkDevice,
-    nativeDispatch VkDeviceDispatch,
-    nativeSurface VkSurfaceKHR,
-    capabilities VkSurfaceCapabilitiesKHR,
-    chosenSurfaceFormat VkSurfaceFormatKHR,
-    chosenPresentMode VkPresentModeKHR,
-    resolvedExtent VkExtent2D,
-    chosenCompositeAlpha VkCompositeAlphaFlagBitsKHR,
-    oldSwapchain VkSwapchainKHR,
-    generationId uint64,
-    enablePresentFence bool,
-    nativeObjectAccounting VulkanObjectAccounting?,
-    nativeDiagnostics VulkanDiagnostics? = nil,
-    opaqueClear bool = false, transparent bool = false, minimumImageCount bool = false,
-    nativeGraphicsFamilyIndex uint32 = 0u, nativePresentFamilyIndex uint32 = 0u,
-    composition VulkanCompositionPresentation? = nil, persistentPresentation bool = false) {
-      if nativeDevice == VkDevice.Null {
-        throw ArgumentException("Vulkan device is null", "nativeDevice")
-      }
-      if nativeSurface == VkSurfaceKHR.Null {
-        throw ArgumentException("Vulkan surface is null", "nativeSurface")
-      }
-      if resolvedExtent.width == 0u || resolvedExtent.height == 0u {
-        throw ArgumentOutOfRangeException("resolvedExtent")
-      }
-      if (capabilities.supportedUsageFlags & uint32(VkConstants.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)) == 0u {
-        throw InvalidOperationException("Vulkan surface does not support color attachment swapchain images")
-      }
-      if (capabilities.supportedCompositeAlpha & uint32(chosenCompositeAlpha)) == 0u {
-        throw ArgumentException("Chosen composite alpha is not supported by the Vulkan surface", "chosenCompositeAlpha")
-      }
-      if capabilities.maxImageCount != 0u && capabilities.maxImageCount < capabilities.minImageCount {
-        throw InvalidOperationException("Vulkan surface image count limits are invalid")
-      }
-      if capabilities.minImageCount == uint32.MaxValue {
-        throw InvalidOperationException("Vulkan surface minimum image count cannot be incremented")
-      }
-
-      var requestedImageCount = capabilities.minImageCount + (minimumImageCount ? 0u : 1u)
-      if capabilities.maxImageCount != 0u && requestedImageCount > capabilities.maxImageCount {
-        requestedImageCount = capabilities.maxImageCount
-      }
-      if requestedImageCount == 0u || requestedImageCount > 2147483647u {
-        throw InvalidOperationException("Vulkan surface image count cannot be represented by a managed array")
-      }
-      if (capabilities.supportedTransforms & uint32(VkConstants.VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)) == 0u {
-        throw InvalidOperationException("Vulkan surface does not support unrotated presentation")
-      }
-
-      this.device = nativeDevice
-      this.dispatch = nativeDispatch
-      this.surface = nativeSurface
-      this.surfaceFormat = chosenSurfaceFormat
-      this.presentMode = chosenPresentMode
-      this.preTransform = VkConstants.VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
-      this.suboptimalExpected = capabilities.currentTransform != VkConstants.VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
-        || (capabilities.currentExtent.width != uint32.MaxValue
-          && (resolvedExtent.width != capabilities.currentExtent.width
-            || resolvedExtent.height != capabilities.currentExtent.height))
-      this.extent = resolvedExtent
-      this.generation = generationId
-      this.swapchainMaintenanceEnabled = enablePresentFence
-      objectAccounting = nativeObjectAccounting
-      UsesPersistentTarget = persistentPresentation && composition == nil
-        && (capabilities.supportedUsageFlags & uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_DST_BIT)) != 0u
-      imageUsage = uint32(VkConstants.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
-      | if composition != nil { uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_SRC_BIT) }
-        else { capabilities.supportedUsageFlags & uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_SRC_BIT) }
-      | if UsesPersistentTarget { uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_DST_BIT) } else { 0u }
-      this.requestedImageCount = requestedImageCount
-      this.graphicsFamilyIndex = nativeGraphicsFamilyIndex
-      this.presentFamilyIndex = nativePresentFamilyIndex
-      OpaqueClear = opaqueClear
-      IsTransparent = transparent
-      Composition = composition
-      if let presenter = composition {
-        imageSet = VulkanSwapchainImageSet(device, dispatch, VkSwapchainKHR.Null, 1,
-          VkConstants.VK_FORMAT_B8G8R8A8_UNORM, false, objectAccounting, presenter.Image)
-        return
-      }
-      Create(chosenPresentMode, chosenCompositeAlpha, oldSwapchain, nativeDiagnostics)
+  internal func TryCompletePendingPresent(index uint32, out completedPresentId uint64) VkResult {
+    let off = CheckIndex(index)
+    completedPresentId = 0uL
+    guard let present = presentState else { return VkConstants.VK_SUCCESS }
+    vkCheck(!present.Prepared[off], "Present fence is still prepared")
+    if present.Pending[off] {
+      let status = dispatch.vkGetFenceStatus(device, present.Fences[off])
+      if status != VkConstants.VK_SUCCESS { return status }
+      completedPresentId = present.PresentIds[off]
+      present.Pending[off] = false
+      present.PresentIds[off] = 0uL
     }
+    return VkConstants.VK_SUCCESS
+  }
 
-  internal func Image(index uint32) VkImage -> RequireImageSet().Image(index)
-
-  internal func ImageView(index uint32) VkImageView -> RequireImageSet().ImageView(index)
-
-  internal func RenderSemaphore(index uint32) VkSemaphore
-  -> RequireImageSet().RenderSemaphore(index)
-
-  internal func PendingPresentFence(index uint32) VkFence
-  -> RequireImageSet().PendingPresentFence(index)
-
-  internal func TryPreparePresent(index uint32, out fence VkFence,
-    out completedPresentId uint64) VkResult
-  -> RequireImageSet().TryPreparePresent(index, out fence, out completedPresentId)
-
-  internal func TryCompletePendingPresent(index uint32, out completedPresentId uint64) VkResult
-  -> RequireImageSet().TryCompletePendingPresent(index, out completedPresentId)
+  internal func TryPreparePresent(index uint32, out fence VkFence, out completedPresentId uint64) VkResult {
+    fence = VkFence.Null
+    let comp = TryCompletePendingPresent(index, out completedPresentId)
+    if comp != VkConstants.VK_SUCCESS { return comp }
+    guard let present = presentState else { return VkConstants.VK_SUCCESS }
+    let off = int32(index)
+    fence = present.Fences[off]
+    let r = dispatch.vkResetFences(device, 1u, &fence)
+    if r == VkConstants.VK_SUCCESS { present.Prepared[off] = true }
+    return r
+  }
 
   internal func ReconcilePreparedPresent(index uint32, presentAttempted bool) {
-    RequireImageSet().ReconcilePreparedPresent(index, presentAttempted)
+    let off = CheckIndex(index)
+    guard let present = presentState else { return }
+    if !present.Prepared[off] { return }
+    var fence = present.Fences[off]
+    let r = presentAttempted
+      ? dispatch.vkWaitForFences(device, 1u, &fence, VkConstants.VK_TRUE, VkConstants.VK_WHOLE_SIZE)
+      : dispatch.vkResetFences(device, 1u, &fence)
+    vkCheck(r == VkConstants.VK_SUCCESS, "Failed reconciling Vulkan present fence: $r")
+    present.Prepared[off] = false
+    present.Pending[off] = false
+    present.PresentIds[off] = 0uL
   }
 
-  internal func MarkPresented(index uint32, result VkResult, presentId uint64) VkResult
-  -> RequireImageSet().MarkPresented(index, result, presentId)
-
-  internal func WaitForPresentCompletion(retirement VulkanPresentationRetirement) VkResult
-  -> RequireImageSet().WaitForPresentCompletion(retirement)
-
-  internal func PollForPresentCompletion(retirement VulkanPresentationRetirement) VkResult
-  -> RequireImageSet().PollForPresentCompletion(retirement)
-
-  internal func CurrentLayout(index uint32) VkImageLayout
-  -> RequireImageSet().CurrentLayout(index)
-
-  internal func CommitLayout(index uint32, layout VkImageLayout) {
-    RequireImageSet().CommitLayout(index, layout)
+  internal func MarkPresented(index uint32, result VkResult, presentId uint64) VkResult {
+    let off = CheckIndex(index)
+    let ok = result == VkConstants.VK_SUCCESS || result == VkConstants.VK_SUBOPTIMAL_KHR
+    vkCheck(ok == (presentId != 0uL), "Invalid present id for presentation result")
+    guard let present = presentState else { return result }
+    vkCheck(present.Prepared[off], "Present fence was not prepared")
+    present.Pending[off] = ok
+      || result == VkConstants.VK_ERROR_OUT_OF_DATE_KHR || result == VkConstants.VK_ERROR_SURFACE_LOST_KHR
+    present.PresentIds[off] = ok ? presentId : 0uL
+    present.Prepared[off] = false
+    return result
   }
 
-  public func Dispose() {
+  private func CompletePresentFences(retirement VulkanPresentationRetirement, wait bool) VkResult {
+    EnsureUsable()
+    guard let present = presentState else { return VkConstants.VK_SUCCESS }
+    for i in 0 ... images.Length {
+      vkCheck(!present.Prepared[i], "Present fence is prepared but not submitted")
+      if !present.Pending[i] { continue }
+      var fence = present.Fences[i]
+      let r = wait
+        ? dispatch.vkWaitForFences(device, 1u, &fence, VkConstants.VK_TRUE, VkConstants.VK_WHOLE_SIZE)
+        : dispatch.vkGetFenceStatus(device, fence)
+      if r != VkConstants.VK_SUCCESS { return r }
+      if present.PresentIds[i] != 0uL { retirement.CompletePresent(present.PresentIds[i]) }
+      present.Pending[i] = false
+      present.PresentIds[i] = 0uL
+    }
+    return VkConstants.VK_SUCCESS
+  }
+
+  internal func WaitForPresentCompletion(retirement VulkanPresentationRetirement) VkResult ->
+    CompletePresentFences(retirement, true)
+  internal func PollForPresentCompletion(retirement VulkanPresentationRetirement) VkResult ->
+    CompletePresentFences(retirement, false)
+
+  internal func Profile(recorder FrameRecorder, eventId uint64 = 0uL, retired bool = false) {
+    if swapchain == VkSwapchainKHR.Null { return }
+    let baseline = eventId == 0uL
+    if retired { profileRetired = true }
+    if baseline && profileTraceId == recorder.TraceId && profileBaseline == recorder.BaselineVersion { return }
+    if !baseline && profileTraceId != recorder.TraceId && eventId != VulkanDiagnosticEventIds.SwapchainCreate {
+      Profile(recorder)
+    }
+    profileTraceId = recorder.TraceId
+    profileBaseline = recorder.BaselineVersion
+    let count = uint32(images.Length)
+    recorder.Publish(FrameTraceRecord{
+      Kind: baseline ? FrameTraceKind.ResourceBaseline : FrameTraceKind.ResourceLifecycle,
+      Ticks: System.Diagnostics.Stopwatch.GetTimestamp() - recorder.Origin,
+      ThreadId: Environment.CurrentManagedThreadId,
+      Context: FrameTraceContext{ DeviceId: uint64(device), Generation: generation },
+      ResourceId: recorder.NativeResource(FrameResourceKind.Swapchain, uint64(device), swapchain.Raw,
+        remove: eventId == VulkanDiagnosticEventIds.SwapchainDestroy),
+      ResourceKind: int32(FrameResourceKind.Swapchain), ResourceGeneration: generation,
+      EventId: baseline ? VulkanDiagnosticEventIds.SwapchainCreate : eventId,
+      Category: VulkanDiagnosticCategories.Resource,
+      Width: int32(extent.width), Height: int32(extent.height),
+      Value0: count != 0u ? uint64(count) : nil, Value1: uint64(surfaceFormat.format),
+      PayloadBytes: EstimatedPayloadBytes, Source: "swapchain.estimated-payload",
+      Validity: baseline ? (profileRetired ? "already-retired" : "already-live") : "estimated",
+    })
+  }
+
+  internal func ProfileRetire() {
+    if let recorder = FrameRecorder.Current {
+      Profile(recorder, VulkanDiagnosticEventIds.ResourceRetire)
+      profileRetired = true
+    }
+  }
+
+  private func DisposeCore(afterDeviceLoss bool) string? {
     if disposed {
-      return
+      return afterDeviceLoss && swapchain != VkSwapchainKHR.Null ? "Swapchain destruction incomplete" : nil
+    }
+    if !afterDeviceLoss {
+      if let present = presentState {
+        for i in 0 ... images.Length {
+          vkCheck(!present.Prepared[i] && !present.Pending[i], "Present fence is still in use")
+        }
+      }
     }
     if let recorder = FrameRecorder.Current { Profile(recorder, VulkanDiagnosticEventIds.SwapchainDestroy) }
-    if let storage = imageSet {
-      storage.Dispose()
-    }
     disposed = true
-    imageSet = nil
-    Composition?.Dispose()
-    persistentTarget?.Dispose()
+    DestroyImageResources(afterDeviceLoss)
+    var failure string?
+    if let comp = Composition {
+      if afterDeviceLoss {
+        try { failure = comp.DisposeAfterDeviceLoss() } catch (e Exception) { failure = e.Message }
+      } else { comp.Dispose() }
+    }
+    if afterDeviceLoss { persistentTarget?.DisposeAfterDeviceLoss() } else { persistentTarget?.Dispose() }
     persistentTarget = nil
     if swapchain != VkSwapchainKHR.Null {
-      let destroySwapchain = dispatch.vkDestroySwapchainKHR
-      destroySwapchain(device, swapchain, nil)
-      if let accounting = objectAccounting {
-        accounting.Release()
+      let stale = swapchain
+      if afterDeviceLoss {
+        try {
+          dispatch.vkDestroySwapchainKHR(device, stale, nil)
+          swapchain = VkSwapchainKHR.Null
+        } catch (e Exception) { return e.Message }
+        vkIgnore(() -> accounting?.Release())
+      } else {
+        dispatch.vkDestroySwapchainKHR(device, stale, nil)
+        accounting?.Release()
+        swapchain = VkSwapchainKHR.Null
       }
+    }
+    return failure
+  }
+
+  public func Dispose() { let _ = DisposeCore(false) }
+  internal func DisposeAfterDeviceLoss() string? -> DisposeCore(true)
+
+  private func InitImageArrays(count int32, enablePresentFence bool) {
+    images = [count]VkImage
+    imageViews = [count]VkImageView
+    renderSemaphores = [count]VkSemaphore
+    presentState = enablePresentFence ? SwapchainPresentState(count) : nil
+    imageLayouts = [count]VkImageLayout
+    appliedVersions = [count]uint64
+    pendingVersions = [count]uint64
+  }
+
+  private func CreateImageViews(format VkFormat, createSemaphores bool) {
+    for i in 0 ... images.Length {
+      imageViews[i] = VulkanImageFactory.CreateView(device, dispatch, accounting, images[i],
+        VkConstants.VK_IMAGE_VIEW_TYPE_2D, format, uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT), 0u, 1u)
+      imageLayouts[i] = VkConstants.VK_IMAGE_LAYOUT_UNDEFINED
+      if createSemaphores {
+        renderSemaphores[i] = VulkanSynchronizationFactory.CreateSemaphore(device, dispatch, accounting)
+      }
+      if let present = presentState {
+        present.Fences[i] = VulkanSynchronizationFactory.CreateFence(device, dispatch, accounting, 0u)
+      }
+    }
+  }
+
+  private func DestroyImageResources(bestEffort bool) {
+    for i in 0 ... renderSemaphores.Length {
+      let s = renderSemaphores[i]
+      if s == VkSemaphore.Null { continue }
+      renderSemaphores[i] = VkSemaphore.Null
+      vkTry(bestEffort, () -> dispatch.vkDestroySemaphore(device, s, nil))
+      VulkanImageFactory.ReleaseAccounting(accounting, 1, bestEffort)
+    }
+    if let present = presentState {
+      for i in 0 ... present.Fences.Length {
+        let f = present.Fences[i]
+        if f == VkFence.Null { continue }
+        present.Fences[i] = VkFence.Null
+        vkTry(bestEffort, () -> dispatch.vkDestroyFence(device, f, nil))
+        VulkanImageFactory.ReleaseAccounting(accounting, 1, bestEffort)
+      }
+    }
+    for i in 0 ... imageViews.Length {
+      var v = imageViews[i]
+      imageViews[i] = VkImageView.Null
+      VulkanImageFactory.DestroyImageView(device, dispatch, ref v, accounting, bestEffort)
+    }
+    let count = trackedImages
+    trackedImages = 0
+    VulkanImageFactory.ReleaseAccounting(accounting, count, bestEffort)
+  }
+
+  private func CreateSwapchain(
+    chosenPresentMode VkPresentModeKHR, chosenCompositeAlpha VkCompositeAlphaFlagBitsKHR,
+    oldSwapchain VkSwapchainKHR, enablePresentFence bool, diagnostics VulkanDiagnostics?) {
+    let viewFormats *VkFormat = stackalloc[2]VkFormat{ surfaceFormat.format, Format }
+    var formatList = VkImageFormatListCreateInfo{
+      sType: 1000147000, viewFormatCount: 2u, pViewFormats: viewFormats,
+    }
+    let families *uint32 = stackalloc[2]uint32{ graphicsFamily, presentFamily }
+    let concurrent = graphicsFamily != presentFamily
+      let shMode = concurrent
+        ? VkConstants.VK_SHARING_MODE_CONCURRENT : VkConstants.VK_SHARING_MODE_EXCLUSIVE
+      var createInfo = VkSwapchainCreateInfoKHR{
+      sType: VkConstants.VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
+      pNext: surfaceFormat.format != Format ? *void(&formatList) : nil,
+      flags: surfaceFormat.format != Format ? 4u : 0u,
+      surface: surface, minImageCount: requestedImageCount,
+      imageFormat: surfaceFormat.format, imageColorSpace: surfaceFormat.colorSpace,
+      imageExtent: extent, imageArrayLayers: 1u, imageUsage: imageUsage,
+      imageSharingMode: shMode,
+      queueFamilyIndexCount: concurrent ? 2u : 0u, pQueueFamilyIndices: concurrent ? families : nil,
+      preTransform: VkConstants.VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR,
+      compositeAlpha: chosenCompositeAlpha, presentMode: chosenPresentMode,
+      clipped: VkConstants.VK_TRUE, oldSwapchain: oldSwapchain,
+    }
+    var created VkSwapchainKHR
+    let r = dispatch.vkCreateSwapchainKHR(device, &createInfo, nil, &created)
+    if r != VkConstants.VK_SUCCESS || created == VkSwapchainKHR.Null {
+      diagnostics?.RecordSimple(VulkanDiagnosticEventIds.SwapchainCreate, VulkanDiagnosticCategories.Window,
+        1uL, int32(r), created.Raw, oldSwapchain.Raw, reqW: extent.width, reqH: extent.height)
+      if let rec = FrameRecorder.Current {
+        rec.Publish(FrameTraceRecord{
+          Kind: FrameTraceKind.Instant, Ticks: System.Diagnostics.Stopwatch.GetTimestamp() - rec.Origin,
+          Context: FrameTraceContext{ DeviceId: uint64(device), Generation: generation },
+          EventId: VulkanDiagnosticEventIds.SwapchainCreate, Category: VulkanDiagnosticCategories.Window,
+          Result: int32(r), Value0: created.Raw, Value1: oldSwapchain.Raw,
+          Width: int32(extent.width), Height: int32(extent.height), Source: "vkCreateSwapchainKHR",
+        })
+      }
+      throw ExternalException(
+        "vkCreateSwapchainKHR failed: $r, extent=${extent.width}x${extent.height}", int32(r))
+    }
+    swapchain = created
+    try { accounting?.Allocate() } catch (_ Exception) {
+      dispatch.vkDestroySwapchainKHR(device, swapchain, nil)
       swapchain = VkSwapchainKHR.Null
+      rethrow
     }
+    var queried = 0u
+    vkCheck(dispatch.vkGetSwapchainImagesKHR(device, swapchain, &queried, nil) == VkConstants.VK_SUCCESS
+      && queried != 0u && queried <= 2147483647u, "Swapchain images unavailable")
+    InitImageArrays(int32(queried), enablePresentFence)
+    var count = uint32(images.Length)
+    fixed ptr *VkImage = images {
+      vkCheck(dispatch.vkGetSwapchainImagesKHR(device, swapchain, &count, ptr) == VkConstants.VK_SUCCESS
+        && count == uint32(images.Length), "Swapchain image enumeration failed")
+    }
+    while trackedImages < images.Length {
+      accounting?.Allocate()
+      trackedImages++
+    }
+    CreateImageViews(Format, true)
+    if let rec = FrameRecorder.Current { Profile(rec, VulkanDiagnosticEventIds.SwapchainCreate) }
   }
 
-  private func EnsureUsable() {
-    if disposed {
-      throw ObjectDisposedException("VulkanSwapchainGeneration")
-    }
-  }
+  private func EnsureUsable() -> ObjectDisposedException.ThrowIf(disposed, "VulkanSwapchainGeneration")
 
-  private func RequireImageSet() VulkanSwapchainImageSet {
+  private func CheckIndex(index uint32) int32 {
     EnsureUsable()
-    guard let storage = imageSet else {
-      throw InvalidOperationException("Vulkan swapchain images are unavailable")
-    }
-    return storage
+    vkRange(index < uint32(images.Length), "index")
+    return int32(index)
   }
 
   shared {
-    internal func ResolveExtent(capabilities VkSurfaceCapabilitiesKHR, desired VkExtent2D,
-      preferRequestedExtent bool) VkExtent2D {
-      if !preferRequestedExtent && capabilities.currentExtent.width != uint32.MaxValue {
-        return capabilities.currentExtent
+    internal func ResolveExtent(
+      caps VkSurfaceCapabilitiesKHR, desired VkExtent2D, preferRequested bool) VkExtent2D {
+      if !preferRequested && caps.currentExtent.width != uint32.MaxValue { return caps.currentExtent }
+      return VkExtent2D{
+        width: Math.Clamp(desired.width, caps.minImageExtent.width, caps.maxImageExtent.width),
+        height: Math.Clamp(desired.height, caps.minImageExtent.height, caps.maxImageExtent.height),
       }
-      var resolved = desired
-      if resolved.width < capabilities.minImageExtent.width {
-        resolved.width = capabilities.minImageExtent.width
-      } else if resolved.width > capabilities.maxImageExtent.width {
-        resolved.width = capabilities.maxImageExtent.width
-      }
-      if resolved.height < capabilities.minImageExtent.height {
-        resolved.height = capabilities.minImageExtent.height
-      } else if resolved.height > capabilities.maxImageExtent.height {
-        resolved.height = capabilities.maxImageExtent.height
-      }
-      return resolved
+    }
+  }
+}
+
+internal sealed class VulkanRetiredSwapchainSet {
+  private let capacity int32
+  private let generations List[VulkanSwapchainGeneration]
+  private var releaseFailure string?
+
+  internal init(capacity int32) {
+    vkRange(capacity > 0, "capacity")
+    this.capacity = capacity
+    generations = List[VulkanSwapchainGeneration](capacity)
+  }
+
+  internal prop Count int32 { get -> generations.Count }
+
+  internal func Generation(index int32) VulkanSwapchainGeneration {
+    vkRange(index >= 0 && index < generations.Count, "index")
+    return generations[index]
+  }
+
+  internal func Enqueue(generation VulkanSwapchainGeneration, retirement VulkanPresentationRetirement) {
+    ArgumentNullException.ThrowIfNull(generation, "generation")
+    if generations.Count >= capacity { throw OverflowException("Retired swapchain capacity exceeded") }
+    retirement.QueueRetiredGeneration(generation.Generation)
+    generations.Add(generation)
+    generation.ProfileRetire()
+  }
+
+  internal func CollectReady(retirement VulkanPresentationRetirement) {
+    while retirement.TryPopRetiredGeneration(out var id) {
+      let found = generations.FindIndex((g VulkanSwapchainGeneration) -> g.Generation == id)
+      vkCheck(found >= 0, "Retired swapchain generation is missing")
+      generations[found].Dispose()
+      generations.RemoveAt(found)
     }
   }
 
-  private func Create(
-    chosenPresentMode VkPresentModeKHR,
-    chosenCompositeAlpha VkCompositeAlphaFlagBitsKHR,
-    oldSwapchain VkSwapchainKHR, diagnostics VulkanDiagnostics?) {
-      try {
-        var createInfo = VkSwapchainCreateInfoKHR{}
-        createInfo.sType = VkConstants.VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR
-        let viewFormats * VkFormat = stackalloc[2]VkFormat{surfaceFormat.format, Format}
-        var formatList = VkImageFormatListCreateInfo{
-          sType: 1000147000, viewFormatCount: 2u, pViewFormats: viewFormats }
-        if surfaceFormat.format != Format {
-          createInfo.flags = 4u
-          createInfo.pNext = *void(&formatList)
-        }
-        createInfo.surface = surface
-        createInfo.minImageCount = requestedImageCount
-        createInfo.imageFormat = surfaceFormat.format
-        createInfo.imageColorSpace = surfaceFormat.colorSpace
-        createInfo.imageExtent = extent
-        createInfo.imageArrayLayers = 1u
-        createInfo.imageUsage = imageUsage
-        let queueFamilies * uint32 = stackalloc[2]uint32{graphicsFamilyIndex, presentFamilyIndex}
-        if graphicsFamilyIndex != presentFamilyIndex {
-          createInfo.imageSharingMode = VkConstants.VK_SHARING_MODE_CONCURRENT
-          createInfo.queueFamilyIndexCount = 2u
-          createInfo.pQueueFamilyIndices = queueFamilies
-        } else {
-          createInfo.imageSharingMode = VkConstants.VK_SHARING_MODE_EXCLUSIVE
-        }
-        createInfo.preTransform = preTransform
-        createInfo.compositeAlpha = chosenCompositeAlpha
-        createInfo.presentMode = chosenPresentMode
-        createInfo.clipped = VkConstants.VK_TRUE
-        createInfo.oldSwapchain = oldSwapchain
-        let createSwapchain = dispatch.vkCreateSwapchainKHR
-        var createdSwapchain VkSwapchainKHR
-        let createResult = createSwapchain(device, &createInfo, nil, &createdSwapchain)
-        if createResult != VkConstants.VK_SUCCESS || createdSwapchain == VkSwapchainKHR.Null {
-          diagnostics?.Record(0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL,
-            VulkanDiagnosticEventIds.SwapchainCreate, VulkanDiagnosticCategories.Window, 1uL,
-            int32(createResult), createdSwapchain.Raw, oldSwapchain.Raw, extent.width, extent.height)
-          if let recorder = FrameRecorder.Current {
-            recorder.Publish(FrameTraceRecord{Kind: FrameTraceKind.Instant,
-              Ticks: System.Diagnostics.Stopwatch.GetTimestamp() - recorder.Origin,
-              Context: FrameTraceContext{DeviceId: uint64(device), Generation: generation},
-              EventId: VulkanDiagnosticEventIds.SwapchainCreate, Category: VulkanDiagnosticCategories.Window,
-              Result: int32(createResult), Value0: createdSwapchain.Raw, Value1: oldSwapchain.Raw,
-              Width: int32(extent.width), Height: int32(extent.height), Source: "vkCreateSwapchainKHR"})
-          }
-          throw System.Runtime.InteropServices.ExternalException(
-            "vkCreateSwapchainKHR failed: result=${createResult}, handle=${createdSwapchain}, extent=${extent.width}x${extent.height}, oldSwapchain=${oldSwapchain}",
-            int32(createResult))
-        }
-        swapchain = createdSwapchain
-        try {
-          if let accounting = objectAccounting {
-            accounting.Allocate()
-          }
-        } catch (error Exception) {
-          let destroySwapchain = dispatch.vkDestroySwapchainKHR
-          destroySwapchain(device, swapchain, nil)
-          swapchain = VkSwapchainKHR.Null
-          rethrow
-        }
+  internal func CollectCompleted(index int32, retirement VulkanPresentationRetirement) {
+    let gen = Generation(index)
+    let id = gen.Generation
+    gen.Dispose()
+    retirement.RetireGenerationNow(id)
+    generations.RemoveAt(index)
+  }
 
-        var queriedImageCount uint32 = 0u
-        let getSwapchainImages = dispatch.vkGetSwapchainImagesKHR
-        let queryResult = getSwapchainImages(device, swapchain, &queriedImageCount, nil)
-        if queryResult != VkConstants.VK_SUCCESS || queriedImageCount == 0u {
-          throw InvalidOperationException("Swapchain images are unavailable")
-        }
-        if queriedImageCount > 2147483647u {
-          throw InvalidOperationException("Vulkan swapchain image count changed during enumeration")
-        }
-        let capacity = int32(queriedImageCount)
-        imageSet = VulkanSwapchainImageSet(
-          device,
-          dispatch,
-          swapchain,
-          capacity,
-          Format,
-          swapchainMaintenanceEnabled,
-          objectAccounting)
-        if let recorder = FrameRecorder.Current { Profile(recorder, VulkanDiagnosticEventIds.SwapchainCreate) }
-      } catch (error Exception) {
-        Dispose()
-        rethrow
+  internal func TryWaitAndDisposeNext(retirement VulkanPresentationRetirement, out result VkResult) bool {
+    result = VkConstants.VK_SUCCESS
+    if generations.Count == 0 { return false }
+    let gen = generations[0]
+    let id = gen.Generation
+    try { result = gen.WaitForPresentCompletion(retirement) } catch (_ Exception) { }
+    try { gen.Dispose() } catch (e Exception) { releaseFailure ??= e.Message }
+    retirement.RetireGenerationNow(id)
+    generations.RemoveAt(0)
+    return true
+  }
+
+  internal func DisposeAfterDeviceLoss() string? {
+    for gen in generations {
+      try { releaseFailure ??= gen.DisposeAfterDeviceLoss() }
+      catch (e Exception) { releaseFailure ??= e.Message }
+    }
+    generations.Clear()
+    return releaseFailure
+  }
+}
+
+private struct PresentationRec {
+  var Gen uint64
+  var PresentId uint64
+  var ImageIndex uint32
+  var Slot uint32
+  var Serial uint64
+  var HasCompletion bool
+}
+
+private struct RetiredGenRec {
+  var Gen uint64
+  var AnchorId uint64
+  var HasAnchor bool
+  var AnchorDone bool
+}
+
+internal sealed class VulkanPresentationRetirement {
+  private let presentCap int32
+  private let retiredCap int32
+  private let presentations List[PresentationRec]
+  private let completed List[(uint64, uint64)]
+  private let retired List[RetiredGenRec]
+  private var nextPresentId uint64 = 1uL
+  private var newestGen uint64
+
+  internal init(presentationCapacity uint32, retiredGenerationCapacity uint32) {
+    vkRange(presentationCapacity != 0u && presentationCapacity <= uint32(Int32.MaxValue)
+      && retiredGenerationCapacity != 0u && retiredGenerationCapacity <= uint32(Int32.MaxValue), "capacity")
+    presentCap = int32(presentationCapacity)
+    retiredCap = int32(retiredGenerationCapacity)
+    presentations = List[PresentationRec](presentCap)
+    completed = List[(uint64, uint64)](presentCap)
+    retired = List[RetiredGenRec](retiredCap)
+  }
+
+  internal func RecordPresent(generation uint64, imageIndex uint32) uint64 {
+    vkCheck(generation != 0uL && generation >= newestGen, "Invalid presentation generation")
+    if nextPresentId == uint64.MaxValue || presentations.Count >= presentCap {
+      throw OverflowException("Presentation history capacity exceeded")
+    }
+    if generation > newestGen {
+      newestGen = generation
+      completed.RemoveAll((r (uint64, uint64)) -> r.Item1 < generation)
+    }
+    let id = nextPresentId++
+    presentations.Add(PresentationRec{ Gen: generation, PresentId: id, ImageIndex: imageIndex })
+    return id
+  }
+
+  internal func TryBindPriorSameImageToCompletion(
+    generation uint64, imageIndex uint32, completionSlot uint32, completionSerial uint64) bool {
+    vkCheck(generation != 0uL && completionSerial != 0uL, "Invalid completion binding")
+    for i in 0 ... presentations.Count {
+      var r = presentations[i]
+      if r.Gen == generation && r.ImageIndex == imageIndex && !r.HasCompletion {
+        r.Slot = completionSlot
+        r.Serial = completionSerial
+        r.HasCompletion = true
+        presentations[i] = r
+        return true
       }
     }
+    return false
+  }
 
+  private func FinishPresent(index int32) {
+    let r = presentations[index]
+    var isFirst = true
+    for p in presentations { if p.Gen == r.Gen && p.PresentId < r.PresentId { isFirst = false } }
+    for (g, pid) in completed { if g == r.Gen && pid < r.PresentId { isFirst = false } }
+    if isFirst && !completed.Exists((c (uint64, uint64)) -> c.Item2 == r.PresentId) {
+      if completed.Count >= presentCap { throw OverflowException("Completed presentation capacity exceeded") }
+      completed.Add((r.Gen, r.PresentId))
+    }
+    for i in 0 ... retired.Count {
+      var e = retired[i]
+      if e.HasAnchor && e.AnchorId == r.PresentId {
+        e.AnchorDone = true
+        retired[i] = e
+      }
+    }
+    presentations.RemoveAt(index)
+  }
+
+  internal func CompletePresent(presentId uint64) {
+    vkCheck(presentId != 0uL, "Presentation id must be nonzero")
+    let i = presentations.FindIndex((p PresentationRec) -> p.PresentId == presentId)
+    vkCheck(i >= 0, "Unknown Vulkan presentation id")
+    FinishPresent(i)
+  }
+
+  internal func CollectCompleted(completionSlot uint32, lastCompletedSerial uint64) int32 {
+    var n = 0
+    var i = 0
+    while i < presentations.Count {
+      let r = presentations[i]
+      if r.HasCompletion && r.Slot == completionSlot && r.Serial <= lastCompletedSerial {
+        FinishPresent(i)
+        n++
+      } else { i++ }
+    }
+    return n
+  }
+
+  internal func QueueRetiredGeneration(generation uint64) {
+    vkCheck(generation != 0uL && !retired.Exists((r RetiredGenRec) -> r.Gen == generation),
+      "Invalid retired generation")
+    if retired.Count >= retiredCap { throw OverflowException("Retired generation capacity exceeded") }
+    retired.Add(RetiredGenRec{ Gen: generation })
+  }
+
+  internal func AnchorRetiredGenerations(newestGeneration uint64) {
+    vkCheck(newestGeneration != 0uL, "Newest generation must be nonzero")
+    var first = 0uL
+    for r in presentations {
+      if r.Gen == newestGeneration && (first == 0uL || r.PresentId < first) { first = r.PresentId }
+    }
+    for (g, pid) in completed {
+      if g == newestGeneration && (first == 0uL || pid < first) { first = pid }
+    }
+    vkCheck(first != 0uL, "Newest generation has no successful presentation")
+    let done = completed.Exists((c (uint64, uint64)) -> c.Item2 == first)
+    for i in 0 ... retired.Count {
+      var e = retired[i]
+      if !e.HasAnchor {
+        vkCheck(e.Gen < newestGeneration, "Retired generation not older than anchor")
+        e.AnchorId = first
+        e.HasAnchor = true
+        e.AnchorDone = done
+        retired[i] = e
+      }
+    }
+  }
+
+  private func DropGen(gen uint64) {
+    presentations.RemoveAll((r PresentationRec) -> r.Gen == gen)
+    completed.RemoveAll((c (uint64, uint64)) -> c.Item1 == gen)
+  }
+
+  internal func RetireGenerationNow(generation uint64) {
+    let i = retired.FindIndex((r RetiredGenRec) -> r.Gen == generation)
+    vkCheck(i >= 0, "Retired generation is missing")
+    retired.RemoveAt(i)
+    DropGen(generation)
+  }
+
+  internal func HasReadyRetiredGeneration() bool ->
+    retired.Exists((e RetiredGenRec) -> e.HasAnchor && e.AnchorDone)
+
+  internal func TryPopRetiredGeneration(out generation uint64) bool {
+    let i = retired.FindIndex((e RetiredGenRec) -> e.HasAnchor && e.AnchorDone)
+    if i < 0 {
+      generation = 0uL
+      return false
+    }
+    generation = retired[i].Gen
+    DropGen(generation)
+    retired.RemoveAt(i)
+    return true
+  }
+
+  internal func ResetAfterDeviceLoss() {
+    presentations.Clear()
+    completed.Clear()
+    retired.Clear()
+    nextPresentId = 1uL
+    newestGen = 0uL
+  }
 }

@@ -36,37 +36,37 @@ public struct LayoutConstraint : IEquatable[LayoutConstraint] {
   public func Equals(other LayoutConstraint) bool -> mode == other.mode && size.Equals(other.size)
 
   /// Reports whether this constraint equals another object.
-  public override func Equals(obj object?) bool -> if obj is LayoutConstraint other { Equals(other) } else { false }
+  public override func Equals(obj object?) bool ->
+    if obj is LayoutConstraint other { Equals(other) } else { false }
 
   /// Returns a hash code consistent with value equality.
   public override func GetHashCode() int32 -> HashCode.Combine(int32(mode), size)
 
   shared {
     /// Returns an unconstrained measurement constraint.
-    public prop Unbounded LayoutConstraint { get -> LayoutConstraint(LayoutMeasureMode.Unbounded, Double.PositiveInfinity) }
+    public prop Unbounded LayoutConstraint {
+      get -> LayoutConstraint(LayoutMeasureMode.Unbounded, Double.PositiveInfinity)
+    }
     /// Returns a minimum-content intrinsic measurement constraint.
     public prop MinContent LayoutConstraint { get -> LayoutConstraint(LayoutMeasureMode.MinContent, 0.0) }
+
+    private func makeFinite(mode LayoutMeasureMode, size float64) LayoutConstraint {
+      if !Double.IsFinite(size) || size < 0.0 || size > float64(Single.MaxValue) {
+        throw ArgumentOutOfRangeException("size")
+      }
+      return LayoutConstraint(mode, size)
+    }
 
     /// Returns a constraint that caps the child to at most the given finite, nonnegative size.
     /// @param size Maximum size in layout units, or positive infinity for Unbounded.
     /// @returns A LayoutConstraint for the axis.
-    public func AtMost(size float64) LayoutConstraint {
-      if Double.IsPositiveInfinity(size) { return Unbounded }
-      if !Double.IsFinite(size) || size < 0.0 || size > float64(Single.MaxValue) {
-        throw ArgumentOutOfRangeException("size")
-      }
-      return LayoutConstraint(LayoutMeasureMode.AtMost, size)
-    }
+    public func AtMost(size float64) LayoutConstraint ->
+      Double.IsPositiveInfinity(size) ? Unbounded : makeFinite(LayoutMeasureMode.AtMost, size)
 
     /// Returns a constraint that forces the child to the exact finite, nonnegative size.
     /// @param size Exact size in layout units.
     /// @returns A LayoutConstraint for the axis.
-    public func Exactly(size float64) LayoutConstraint {
-      if !Double.IsFinite(size) || size < 0.0 || size > float64(Single.MaxValue) {
-        throw ArgumentOutOfRangeException("size")
-      }
-      return LayoutConstraint(LayoutMeasureMode.Exactly, size)
-    }
+    public func Exactly(size float64) LayoutConstraint -> makeFinite(LayoutMeasureMode.Exactly, size)
   }
 }
 
@@ -137,7 +137,8 @@ public class LayoutContext {
   /// @param index The zero-based child index, excluding Portals.
   /// @param key The trait key.
   /// @returns True when the child declared the trait.
-  public func HasChildTrait[T any](index int32, key LayoutKey[T]) bool -> state.TryGetChildTrait(index, key, out _)
+  public func HasChildTrait[T any](index int32, key LayoutKey[T]) bool ->
+    state.TryGetChildTrait(index, key, out _)
   /// Reads a typed layout trait attached to a retained child, or returns the key's default value when absent.
   /// @typeparam T The trait value type.
   /// @param index The zero-based child index, excluding Portals.
@@ -154,13 +155,15 @@ public class LayoutContext {
   /// @param width Horizontal measurement constraint.
   /// @param height Vertical measurement constraint.
   /// @returns The child's desired margin-box size under these constraints.
-  public func MeasureChild(index int32, width LayoutConstraint, height LayoutConstraint) LayoutSize -> state.MeasureChild(index, width, height)
+  public func MeasureChild(index int32, width LayoutConstraint, height LayoutConstraint) LayoutSize ->
+    state.MeasureChild(index, width, height)
   /// Measures a retained child subtree and returns its first text baseline offset from its margin box top, when available.
   /// @param index The zero-based child index, excluding Portals.
   /// @param width Horizontal measurement constraint.
   /// @param height Vertical measurement constraint.
   /// @returns Baseline offset from margin-box top, or nil when the child has no text baseline.
-  public func MeasureChildBaseline(index int32, width LayoutConstraint, height LayoutConstraint) float64? -> state.MeasureChildBaseline(index, width, height)
+  public func MeasureChildBaseline(index int32, width LayoutConstraint, height LayoutConstraint) float64? ->
+    state.MeasureChildBaseline(index, width, height)
   /// Resolves a length to layout units during the current callback.
   /// Em uses this container's font size. Percent uses the available size of the current callback.
   /// @param value The pixel or relative length.

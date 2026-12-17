@@ -2,571 +2,317 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Numerics
 import System.Runtime.CompilerServices
 import System.Runtime.InteropServices
 
 @DllImport("goo-harfbuzz", CallingConvention: CallingConvention.Cdecl)
 internal func hb_draw_funcs_create() nint;
-
 @DllImport("goo-harfbuzz", CallingConvention: CallingConvention.Cdecl)
 internal func hb_draw_funcs_destroy(funcs nint);
-
 @DllImport("goo-harfbuzz", CallingConvention: CallingConvention.Cdecl)
-internal func hb_draw_funcs_set_move_to_func(funcs nint, callback nint, data nint, destroy nint);
-
+internal func hb_draw_funcs_set_move_to_func(funcs nint, cb nint, data nint, destroy nint);
 @DllImport("goo-harfbuzz", CallingConvention: CallingConvention.Cdecl)
-internal func hb_draw_funcs_set_line_to_func(funcs nint, callback nint, data nint, destroy nint);
-
+internal func hb_draw_funcs_set_line_to_func(funcs nint, cb nint, data nint, destroy nint);
 @DllImport("goo-harfbuzz", CallingConvention: CallingConvention.Cdecl)
-internal func hb_draw_funcs_set_quadratic_to_func(funcs nint, callback nint, data nint, destroy nint);
-
+internal func hb_draw_funcs_set_quadratic_to_func(funcs nint, cb nint, data nint, destroy nint);
 @DllImport("goo-harfbuzz", CallingConvention: CallingConvention.Cdecl)
-internal func hb_draw_funcs_set_cubic_to_func(funcs nint, callback nint, data nint, destroy nint);
-
+internal func hb_draw_funcs_set_cubic_to_func(funcs nint, cb nint, data nint, destroy nint);
 @DllImport("goo-harfbuzz", CallingConvention: CallingConvention.Cdecl)
-internal func hb_draw_funcs_set_close_path_func(funcs nint, callback nint, data nint, destroy nint);
-
+internal func hb_draw_funcs_set_close_path_func(funcs nint, cb nint, data nint, destroy nint);
 @DllImport("goo-harfbuzz", CallingConvention: CallingConvention.Cdecl)
 internal func hb_font_draw_glyph(font nint, glyph uint32, funcs nint, data nint);
-
 @DllImport("goo-harfbuzz", CallingConvention: CallingConvention.Cdecl)
-internal func hb_ot_metrics_get_position_with_fallback(font nint, tag uint32, ref position int32);
-
+internal func hb_ot_metrics_get_position_with_fallback(font nint, tag uint32, ref pos int32);
 @DllImport("goo-harfbuzz", CallingConvention: CallingConvention.Cdecl)
-internal func hb_draw_move_to(funcs nint, data nint, ref state VulkanHarfBuzzDrawState, x float32, y float32);
-
+internal func hb_draw_move_to(funcs nint, data nint, ref st VulkanHarfBuzzDrawState, x float32, y float32);
 @DllImport("goo-harfbuzz", CallingConvention: CallingConvention.Cdecl)
-internal func hb_draw_line_to(funcs nint, data nint, ref state VulkanHarfBuzzDrawState, x float32, y float32);
-
+internal func hb_draw_line_to(funcs nint, data nint, ref st VulkanHarfBuzzDrawState, x float32, y float32);
 @DllImport("goo-harfbuzz", CallingConvention: CallingConvention.Cdecl)
-internal func hb_draw_quadratic_to(
-    funcs nint,
-    data nint,
-    ref state VulkanHarfBuzzDrawState,
-    cx float32,
-    cy float32,
-    x float32,
-    y float32
-);
-
+internal func hb_draw_quadratic_to(funcs nint, data nint, ref st VulkanHarfBuzzDrawState,
+  cx float32, cy float32, x float32, y float32);
 @DllImport("goo-harfbuzz", CallingConvention: CallingConvention.Cdecl)
-internal func hb_draw_cubic_to(
-    funcs nint,
-    data nint,
-    ref state VulkanHarfBuzzDrawState,
-    cx float32,
-    cy float32,
-    dx float32,
-    dy float32,
-    x float32,
-    y float32
-);
-
+internal func hb_draw_cubic_to(funcs nint, data nint, ref st VulkanHarfBuzzDrawState,
+  cx float32, cy float32, dx float32, dy float32, x float32, y float32);
 @DllImport("goo-harfbuzz", CallingConvention: CallingConvention.Cdecl)
-internal func hb_draw_close_path(funcs nint, data nint, ref state VulkanHarfBuzzDrawState);
+internal func hb_draw_close_path(funcs nint, data nint, ref st VulkanHarfBuzzDrawState);
 
-internal data struct VulkanTextHintSegment {
-    internal let Kind int32
-    internal let X float32
-    internal let Y float32
-    internal let CX float32
-    internal let CY float32
-    internal let DX float32
-    internal let DY float32
-}
-
-internal data struct VulkanTextHintHorizontalEdge {
-    internal let Y float32
-    internal let StartX float32
-    internal let EndX float32
-}
+private data struct HintSeg(Kind int32, P Vector2, C Vector2, D Vector2) { }
+private data struct HintHEdge(Y float32, StartX float32, EndX float32) { }
 
 internal sealed class VulkanTextHinting : IDisposable {
-    private let segments List[VulkanTextHintSegment] = List[VulkanTextHintSegment](128)
-    private let edges List[float32] = List[float32](32)
-    private let fitted List[float32] = List[float32](32)
-    private let horizontalEdges List[VulkanTextHintHorizontalEdge] = List[VulkanTextHintHorizontalEdge](32)
-    private var callbackState GCHandle
-    private var funcs nint
-    private var currentX float32
-    private var currentY float32
-    private var startX float32
-    private var startY float32
-    private var failed bool
-    private var designUnitsPerPixel float32
-    private var area float32
-    private let units float32
-    private let xHeight float32
-    private let xHeightOvershoot float32
-    private let capHeight float32
+  private let segments List[HintSeg] = List[HintSeg](128)
+  private let edges List[float32] = List[float32](32)
+  private let fitted List[float32] = List[float32](32)
+  private let hEdges List[HintHEdge] = List[HintHEdge](32)
+  private var cbState GCHandle
+  private var funcs nint
+  private var cur Vector2
+  private var start Vector2
+  private var failed bool
+  private var unitsPerPx float32
+  private var area float32
+  private let units float32
+  private let xHeight float32
+  private let xHeightOver float32
+  private let capHeight float32
 
-    shared {
-        private let HorizontalHeightOrder Comparison[VulkanTextHintHorizontalEdge] =
-        (first VulkanTextHintHorizontalEdge, second VulkanTextHintHorizontalEdge) -> first.Y.CompareTo(second.Y)
+  shared {
+    private let HOrder Comparison[HintHEdge] = (a HintHEdge, b HintHEdge) -> a.Y.CompareTo(b.Y)
+    private func Target(ctx nint) VulkanTextHinting -> cast[VulkanTextHinting](GCHandle.FromIntPtr(ctx).Target!!)
+    private func RoundAway(v float32) float32 -> MathF.Round(v, MidpointRounding.AwayFromZero)
 
-        private func CallbackTarget(context nint) VulkanTextHinting ->
-        cast[VulkanTextHinting](GCHandle.FromIntPtr(context).Target!!)
-
-        @UnmanagedCallersOnly(CallConvs: []Type{typeof(CallConvCdecl)})
-        private func DrawMove(callbacks nint, data nint, state nint, x float32, y float32, context nint) {
-            CallbackTarget(context).Move(callbacks, data, state, x, y, context)
-        }
-
-        @UnmanagedCallersOnly(CallConvs: []Type{typeof(CallConvCdecl)})
-        private func DrawLine(callbacks nint, data nint, state nint, x float32, y float32, context nint) {
-            CallbackTarget(context).Line(callbacks, data, state, x, y, context)
-        }
-
-        @UnmanagedCallersOnly(CallConvs: []Type{typeof(CallConvCdecl)})
-        private func DrawQuadratic(
-            callbacks nint,
-            data nint,
-            state nint,
-            cx float32,
-            cy float32,
-            x float32,
-            y float32,
-            context nint
-        ) {
-            CallbackTarget(context).Quadratic(callbacks, data, state, cx, cy, x, y, context)
-        }
-
-        @UnmanagedCallersOnly(CallConvs: []Type{typeof(CallConvCdecl)})
-        private func DrawCubic(
-            callbacks nint,
-            data nint,
-            state nint,
-            cx float32,
-            cy float32,
-            dx float32,
-            dy float32,
-            x float32,
-            y float32,
-            context nint
-        ) {
-            CallbackTarget(context).Cubic(callbacks, data, state, cx, cy, dx, dy, x, y, context)
-        }
-
-        @UnmanagedCallersOnly(CallConvs: []Type{typeof(CallConvCdecl)})
-        private func DrawClose(callbacks nint, data nint, state nint, context nint) {
-            CallbackTarget(context).Close(callbacks, data, state, context)
-        }
+    private func TryYBearing(font nint, ch char, out yb int32) bool {
+      var (g, ext) = (0u, VulkanTextGlyphExtents{})
+      let ok = hb_font_get_nominal_glyph(font, uint32(ch), ref g) != 0u
+        && hb_font_get_glyph_extents(font, g, ref ext) != 0u
+      yb = ok ? ext.YBearing : 0
+      return ok
     }
 
-    internal init(font nint, designScale int32) {
-        units = float32(designScale)
-        var value int32 = 0
-        var glyph uint32 = 0u
-        var extents = VulkanTextGlyphExtents{}
-        hb_ot_metrics_get_position_with_fallback(font, VulkanTextTag("xhgt"), ref value)
-        xHeight = if hb_font_get_nominal_glyph(font, uint32('x'), ref glyph) != 0u
-        && hb_font_get_glyph_extents(font, glyph, ref extents) != 0u
-        && extents.YBearing > 0 && extents.YBearing <= value {
-            float32(extents.YBearing)
-        } else {
-            float32(value)
-        }
-        hb_ot_metrics_get_position_with_fallback(font, VulkanTextTag("cpht"), ref value)
-        capHeight = float32(value)
-        if xHeight > 0.0F && hb_font_get_nominal_glyph(font, uint32('o'), ref glyph) != 0u
-        && hb_font_get_glyph_extents(font, glyph, ref extents) != 0u
-        && float32(extents.YBearing) >= xHeight && float32(extents.YBearing) <= xHeight + units * 0.025F {
-            xHeightOvershoot = float32(extents.YBearing)
-        }
-        funcs = hb_draw_funcs_create()
-        if funcs == nint(0) {
-            throw InvalidOperationException("HarfBuzz outline callbacks are unavailable")
-        }
-        try {
-            callbackState = GCHandle.Alloc(this)
-            let context = GCHandle.ToIntPtr(callbackState)
-            unsafe {
-                hb_draw_funcs_set_move_to_func(funcs, nint(&DrawMove), context, nint(0))
-                hb_draw_funcs_set_line_to_func(funcs, nint(&DrawLine), context, nint(0))
-                hb_draw_funcs_set_quadratic_to_func(funcs, nint(&DrawQuadratic), context, nint(0))
-                hb_draw_funcs_set_cubic_to_func(funcs, nint(&DrawCubic), context, nint(0))
-                hb_draw_funcs_set_close_path_func(funcs, nint(&DrawClose), context, nint(0))
-            }
-        } catch {
-            Dispose()
-            rethrow
-        }
-    }
+    @UnmanagedCallersOnly(CallConvs: []Type{typeof(CallConvCdecl)})
+    private func DrawMove(cb nint, d nint, s nint, x float32, y float32, ctx nint) ->
+      Target(ctx).Move(Vector2(x, y))
+    @UnmanagedCallersOnly(CallConvs: []Type{typeof(CallConvCdecl)})
+    private func DrawLine(cb nint, d nint, s nint, x float32, y float32, ctx nint) ->
+      Target(ctx).Line(Vector2(x, y))
+    @UnmanagedCallersOnly(CallConvs: []Type{typeof(CallConvCdecl)})
+    private func DrawQuadratic(cb nint, d nint, s nint, cx float32, cy float32, x float32, y float32, ctx nint) ->
+      Target(ctx).Quadratic(Vector2(cx, cy), Vector2(x, y))
+    @UnmanagedCallersOnly(CallConvs: []Type{typeof(CallConvCdecl)})
+    private func DrawCubic(cb nint, d nint, s nint, cx float32, cy float32, dx float32, dy float32,
+      x float32, y float32, ctx nint) -> Target(ctx).Cubic(Vector2(cx, cy), Vector2(dx, dy), Vector2(x, y))
+    @UnmanagedCallersOnly(CallConvs: []Type{typeof(CallConvCdecl)})
+    private func DrawClose(cb nint, d nint, s nint, ctx nint) -> Target(ctx).Close()
+  }
 
-    internal func Draw(font nint, glyph uint32, draw nint, ppem int32) bool {
-        segments.Clear()
-        edges.Clear()
-        fitted.Clear()
-        horizontalEdges.Clear()
-        area = 0.0F
-        failed = false
-        hb_font_draw_glyph(font, glyph, funcs, nint(0))
-        if failed {
-            return false
-        }
-        let scale = float32(ppem) / (64.0F * units)
-        designUnitsPerPixel = 1.0F / scale
-        if segments.Count > 0 {
-            var minimum = segments[0].Y
-            var maximum = minimum
-            for segment in segments {
-                minimum = MathF.Min(minimum, segment.Y)
-                maximum = MathF.Max(maximum, segment.Y)
-            }
-            Edge(minimum)
-            Edge(maximum)
-        }
-        Edge(0.0F)
-        if xHeight > 0.0F {
-            Edge(xHeight)
-        }
-        if capHeight > 0.0F {
-            Edge(capHeight)
-        }
-        if failed {
-            return false
-        }
-        edges.Sort()
-        var uniqueCount = 0
-        for i in 0 ... edges.Count {
-            let value = edges[i]
-            if uniqueCount == 0 || value != edges[uniqueCount - 1] {
-                edges[uniqueCount] = value
-                uniqueCount++
-            }
-        }
-        edges.RemoveRange(uniqueCount, edges.Count - uniqueCount)
-        let zone = MathF.Min(units * 0.025F, 0.5F / scale)
-        let xHeightPixels = if xHeightOvershoot > 0.0F {
-            MathF.Floor(xHeightOvershoot * scale + 0.625F)
-        } else {
-            MathF.Round(xHeight * scale, MidpointRounding.AwayFromZero)
-        }
-        for edge in edges {
-            let anchor = Anchor(edge, zone)
-            let pixel = if anchor == xHeight {
-                xHeightPixels
-            } else {
-                MathF.Round(anchor * scale, MidpointRounding.AwayFromZero)
-            }
-            fitted.Add(
-                if fitted.Count == 0 {
-                    pixel
-                } else {
-                    MathF.Max(pixel, fitted[fitted.Count - 1])
-                }
-            )
-        }
-        horizontalEdges.Sort(HorizontalHeightOrder)
-        for i in 0 ... horizontalEdges.Count {
-            let first = horizontalEdges[i]
-            for j in(i + 1) ... horizontalEdges.Count {
-                let second = horizontalEdges[j]
-                if second.Y <= first.Y
-                || (first.EndX - first.StartX) * (second.EndX - second.StartX) >= 0.0F
-                || MathF.Min(first.StartX, first.EndX) >= MathF.Max(second.StartX, second.EndX)
-                || MathF.Min(second.StartX, second.EndX) >= MathF.Max(first.StartX, first.EndX) {
-                    continue
-                }
-                let lower = edges.BinarySearch(first.Y)
-                let upper = edges.BinarySearch(second.Y)
-                let ink = (first.EndX - first.StartX) * area > 0.0F
-                let lowerFixed = lower == 0 || InZone(first.Y, zone)
-                let upperFixed = upper + 1 == edges.Count || InZone(second.Y, zone)
-                let width = (second.Y - first.Y) * scale
-                if ink && upperFixed && !lowerFixed {
-                    fitted[lower] = MathF.Max(fitted[lower - 1], fitted[upper] - width)
-                } else if ink && lowerFixed && !upperFixed {
-                    fitted[upper] = MathF.Min(fitted[upper + 1], fitted[lower] + width)
-                } else if ink && !lowerFixed && !upperFixed {
-                    let rounded = MathF.Max(1.0F, MathF.Round(width, MidpointRounding.AwayFromZero))
-                    let start = MathF.Round(
-                        (first.Y + second.Y) * 0.5F * scale - rounded * 0.5F,
-                        MidpointRounding.AwayFromZero
-                    )
-                    fitted[lower] = MathF.Max(fitted[lower - 1], start)
-                    fitted[upper] = MathF.Min(fitted[upper + 1], fitted[lower] + rounded)
-                } else if fitted[lower] == fitted[upper] && Anchor(first.Y, zone) != Anchor(second.Y, zone) {
-                    let moveLower = !InZone(first.Y, zone) && (lower == 0 || fitted[lower] - 1.0F >= fitted[lower - 1])
-                    let moveUpper = !InZone(second.Y, zone) &&
-                        (upper + 1 == edges.Count || fitted[upper] + 1.0F <= fitted[upper + 1])
-                    if moveLower && (!moveUpper || (first.Y + second.Y) * 0.5F * scale <= fitted[upper]) {
-                        fitted[lower] = fitted[lower] - 1.0F
-                    } else if moveUpper {
-                        fitted[upper] = fitted[upper] + 1.0F
-                    }
-                }
-                break
-            }
-        }
-        hb_gpu_draw_clear(draw)
-        let output = hb_gpu_draw_get_funcs(draw)
-        var state = VulkanHarfBuzzDrawState{}
-        for segment in segments {
-            switch segment.Kind {
-                case 0 {
-                    hb_draw_move_to(output, draw, ref state, segment.X, Fit(segment.Y))
-                }
-                case 1 {
-                    hb_draw_line_to(output, draw, ref state, segment.X, Fit(segment.Y))
-                }
-                case 2 {
-                    hb_draw_quadratic_to(
-                        output,
-                        draw,
-                        ref state,
-                        segment.CX,
-                        Fit(segment.CY),
-                        segment.X,
-                        Fit(segment.Y)
-                    )
-                }
-                case 3 {
-                    hb_draw_cubic_to(
-                        output,
-                        draw,
-                        ref state,
-                        segment.CX,
-                        Fit(segment.CY),
-                        segment.DX,
-                        Fit(segment.DY),
-                        segment.X,
-                        Fit(segment.Y)
-                    )
-                }
-                case 4 {
-                    hb_draw_close_path(output, draw, ref state)
-                }
-            }
-        }
-        return true
+  internal init(font nint, designScale int32) {
+    units = float32(designScale)
+    var val = 0
+    hb_ot_metrics_get_position_with_fallback(font, VulkanTextTag("xhgt"), ref val)
+    xHeight = TryYBearing(font, 'x', out var xb) && xb > 0 && xb <= val ? float32(xb) : float32(val)
+    hb_ot_metrics_get_position_with_fallback(font, VulkanTextTag("cpht"), ref val)
+    capHeight = float32(val)
+    if xHeight > 0.0F && TryYBearing(font, 'o', out var ob)
+      && float32(ob) >= xHeight && float32(ob) <= xHeight + units * 0.025F { xHeightOver = float32(ob) }
+    funcs = hb_draw_funcs_create()
+    if funcs == nint(0) { throw InvalidOperationException("HarfBuzz outline callbacks are unavailable") }
+    try {
+      cbState = GCHandle.Alloc(this)
+      let ctx = GCHandle.ToIntPtr(cbState)
+      unsafe {
+        hb_draw_funcs_set_move_to_func(funcs, nint(&DrawMove), ctx, nint(0))
+        hb_draw_funcs_set_line_to_func(funcs, nint(&DrawLine), ctx, nint(0))
+        hb_draw_funcs_set_quadratic_to_func(funcs, nint(&DrawQuadratic), ctx, nint(0))
+        hb_draw_funcs_set_cubic_to_func(funcs, nint(&DrawCubic), ctx, nint(0))
+        hb_draw_funcs_set_close_path_func(funcs, nint(&DrawClose), ctx, nint(0))
+      }
+    } catch {
+      Dispose()
+      rethrow
     }
+  }
 
-    private func InZone(y float32, zone float32) bool ->
-    (y >= -zone && y <= 0.0F) || (xHeight > 0.0F && y >= xHeight && y <= xHeight + zone)
-    || (capHeight > 0.0F && y >= capHeight && y <= capHeight + zone)
-
-    private func Anchor(y float32, zone float32) float32 {
-        if y >= -zone && y <= 0.0F {
-            return 0.0F
-        }
-        if xHeight > 0.0F && y >= xHeight && y <= xHeight + zone {
-            return xHeight
-        }
-        if capHeight > 0.0F && y >= capHeight && y <= capHeight + zone {
-            return capHeight
-        }
-        return y
+  internal func Draw(font nint, glyph uint32, draw nint, ppem int32) bool {
+    segments.Clear()
+    edges.Clear()
+    fitted.Clear()
+    hEdges.Clear()
+    area = 0.0F
+    failed = false
+    hb_font_draw_glyph(font, glyph, funcs, nint(0))
+    if failed { return false }
+    let sc = float32(ppem) / (64.0F * units)
+    unitsPerPx = 1.0F / sc
+    if segments.Count > 0 {
+      var (lo, hi) = (segments[0].P.Y, segments[0].P.Y)
+      for seg in segments {
+        lo = MathF.Min(lo, seg.P.Y)
+        hi = MathF.Max(hi, seg.P.Y)
+      }
+      Edge(lo)
+      Edge(hi)
     }
-
-    private func Horizontal(y float32, start float32, end float32) {
-        Edge(y)
-        if horizontalEdges.Count < 32768 {
-            horizontalEdges.Add(VulkanTextHintHorizontalEdge{Y: y, StartX: start, EndX: end})
-        } else {
-            failed = true
-        }
+    Edge(0.0F)
+    if xHeight > 0.0F { Edge(xHeight) }
+    if capHeight > 0.0F { Edge(capHeight) }
+    if failed { return false }
+    edges.Sort()
+    var u = 0
+    for i in 0 ... edges.Count {
+      if u == 0 || edges[i] != edges[u - 1] {
+        edges[u] = edges[i]
+        u++
+      }
     }
-
-    private func Fit(y float32) float32 {
-        if edges.Count == 0 {
-            return y
-        }
-        if y <= edges[0] {
-            return y + fitted[0] * designUnitsPerPixel - edges[0]
-        }
-        let index = edges.BinarySearch(y)
-        if index >= 0 {
-            return fitted[index] * designUnitsPerPixel
-        }
-        let upper = ~index
-        if upper < edges.Count {
-            let weight = (y - edges[upper - 1]) / (edges[upper] - edges[upper - 1])
-            return (fitted[upper - 1] + weight * (fitted[upper] - fitted[upper - 1])) * designUnitsPerPixel
-        }
-        let last = edges.Count - 1
-        return y + fitted[last] * designUnitsPerPixel - edges[last]
+    edges.RemoveRange(u, edges.Count - u)
+    let zone = MathF.Min(units * 0.025F, 0.5F / sc)
+    let xhPx = xHeightOver > 0.0F ? MathF.Floor(xHeightOver * sc + 0.625F) : RoundAway(xHeight * sc)
+    for e in edges {
+      let anc = Anchor(e, zone)
+      let px = anc == xHeight ? xhPx : RoundAway(anc * sc)
+      fitted.Add(fitted.Count == 0 ? px : MathF.Max(px, fitted[fitted.Count - 1]))
     }
-
-    private func Add(
-        kind int32,
-        x float32,
-        y float32,
-        cx float32 = 0.0F,
-        cy float32 = 0.0F,
-        dx float32 = 0.0F,
-        dy float32 = 0.0F
-    ) {
-        if segments.Count >= 16384 {
-            failed = true
-            return
+    FitHorizontalStems(sc, zone)
+    hb_gpu_draw_clear(draw)
+    let outF = hb_gpu_draw_get_funcs(draw)
+    var st = VulkanHarfBuzzDrawState{}
+    for seg in segments {
+      switch seg.Kind {
+        case 0 { hb_draw_move_to(outF, draw, ref st, seg.P.X, Fit(seg.P.Y)) }
+        case 1 { hb_draw_line_to(outF, draw, ref st, seg.P.X, Fit(seg.P.Y)) }
+        case 2 { hb_draw_quadratic_to(outF, draw, ref st, seg.C.X, Fit(seg.C.Y), seg.P.X, Fit(seg.P.Y)) }
+        case 3 {
+          hb_draw_cubic_to(outF, draw, ref st, seg.C.X, Fit(seg.C.Y), seg.D.X, Fit(seg.D.Y),
+            seg.P.X, Fit(seg.P.Y))
         }
-        segments.Add(VulkanTextHintSegment{Kind: kind, X: x, Y: y, CX: cx, CY: cy, DX: dx, DY: dy})
-        if kind != 0 {
-            area = area + currentX * y - x * currentY
-        }
-        currentX = x
-        currentY = y
+        case 4 { hb_draw_close_path(outF, draw, ref st) }
+      }
     }
+    return true
+  }
 
-    private func Edge(y float32) {
-        if edges.Count < 32768 {
-            edges.Add(y)
-        } else {
-            failed = true
+  private func FitHorizontalStems(sc float32, zone float32) {
+    hEdges.Sort(HOrder)
+    for i in 0 ... hEdges.Count {
+      let a = hEdges[i]
+      for j in (i + 1) ... hEdges.Count {
+        let b = hEdges[j]
+        if b.Y <= a.Y || (a.EndX - a.StartX) * (b.EndX - b.StartX) >= 0.0F
+          || MathF.Min(a.StartX, a.EndX) >= MathF.Max(b.StartX, b.EndX)
+          || MathF.Min(b.StartX, b.EndX) >= MathF.Max(a.StartX, a.EndX) { continue }
+        let (lo, hi) = (edges.BinarySearch(a.Y), edges.BinarySearch(b.Y))
+        let ink = (a.EndX - a.StartX) * area > 0.0F
+        let (loIn, hiIn) = (InZone(a.Y, zone), InZone(b.Y, zone))
+        let (loFix, hiFix, w) = (lo == 0 || loIn, hi + 1 == edges.Count || hiIn, (b.Y - a.Y) * sc)
+        if ink && hiFix && !loFix { fitted[lo] = MathF.Max(fitted[lo - 1], fitted[hi] - w) }
+        else if ink && loFix && !hiFix { fitted[hi] = MathF.Min(fitted[hi + 1], fitted[lo] + w) }
+        else if ink && !loFix && !hiFix {
+          let rnd = MathF.Max(1.0F, RoundAway(w))
+          fitted[lo] = MathF.Max(fitted[lo - 1], RoundAway((a.Y + b.Y) * 0.5F * sc - rnd * 0.5F))
+          fitted[hi] = MathF.Min(fitted[hi + 1], fitted[lo] + rnd)
+        } else if fitted[lo] == fitted[hi] && Anchor(a.Y, zone) != Anchor(b.Y, zone) {
+          let mLo = !loIn && (lo == 0 || fitted[lo] - 1.0F >= fitted[lo - 1])
+          let mHi = !hiIn && (hi + 1 == edges.Count || fitted[hi] + 1.0F <= fitted[hi + 1])
+          if mLo && (!mHi || (a.Y + b.Y) * 0.5F * sc <= fitted[hi]) { fitted[lo] -= 1.0F }
+          else if mHi { fitted[hi] += 1.0F }
         }
+        break
+      }
     }
+  }
 
-    private func Move(callbacks nint, data nint, state nint, x float32, y float32, userData nint) {
-        startX = x
-        startY = y
-        Add(0, x, y)
-    }
+  private func InZone(y float32, z float32) bool ->
+    (y >= -z && y <= 0.0F) || (xHeight > 0.0F && y >= xHeight && y <= xHeight + z)
+      || (capHeight > 0.0F && y >= capHeight && y <= capHeight + z)
 
-    private func Line(callbacks nint, data nint, state nint, x float32, y float32, userData nint) {
-        if y == currentY && x != currentX {
-            Horizontal(y, currentX, x)
-        }
-        Add(1, x, y)
-    }
+  private func Anchor(y float32, z float32) float32 ->
+    y >= -z && y <= 0.0F ? 0.0F : (xHeight > 0.0F && y >= xHeight && y <= xHeight + z ? xHeight
+      : (capHeight > 0.0F && y >= capHeight && y <= capHeight + z ? capHeight : y))
 
-    private func Quadratic(
-        callbacks nint,
-        data nint,
-        state nint,
-        cx float32,
-        cy float32,
-        x float32,
-        y float32,
-        userData nint
-    ) {
-        let denominator = currentY - 2.0F * cy + y
-        let t = if denominator != 0.0F {
-            (currentY - cy) / denominator
-        } else {
-            0.0F
-        }
-        if t > 0.0F && t < 1.0F {
-            let ax = currentX + t * (cx - currentX)
-            let ay = currentY + t * (cy - currentY)
-            let bx = cx + t * (x - cx)
-            let by = cy + t * (y - cy)
-            let mx = ax + t * (bx - ax)
-            let my = ay + t * (by - ay)
-            AddQuadratic(ax, ay, mx, my)
-            Horizontal(my, ax, bx)
-            AddQuadratic(bx, by, x, y)
-        } else {
-            AddQuadratic(cx, cy, x, y)
-        }
-    }
+  private func Horiz(y float32, sx float32, ex float32) {
+    Edge(y)
+    if hEdges.Count < 32768 { hEdges.Add(HintHEdge(y, sx, ex)) } else { failed = true }
+  }
 
-    private func AddQuadratic(cx float32, cy float32, x float32, y float32) {
-        if cy == currentY && cx != currentX {
-            Horizontal(currentY, currentX, cx)
-        }
-        if cy == y && cx != x {
-            Horizontal(y, cx, x)
-        }
-        Add(2, x, y, cx, cy)
+  private func Fit(y float32) float32 {
+    if edges.Count == 0 { return y }
+    if y <= edges[0] { return y + fitted[0] * unitsPerPx - edges[0] }
+    let idx = edges.BinarySearch(y)
+    if idx >= 0 { return fitted[idx] * unitsPerPx }
+    let hi = ~idx
+    if hi < edges.Count {
+      let w = (y - edges[hi - 1]) / (edges[hi] - edges[hi - 1])
+      return (fitted[hi - 1] + w * (fitted[hi] - fitted[hi - 1])) * unitsPerPx
     }
+    let last = edges.Count - 1
+    return y + fitted[last] * unitsPerPx - edges[last]
+  }
 
-    private func Cubic(
-        callbacks nint,
-        data nint,
-        state nint,
-        cx float32,
-        cy float32,
-        dx float32,
-        dy float32,
-        x float32,
-        y float32,
-        userData nint
-    ) {
-        let a = -currentY + 3.0F * cy - 3.0F * dy + y
-        let b = 2.0F * (currentY - 2.0F * cy + dy)
-        let c = cy - currentY
-        let discriminant = b * b - 4.0F * a * c
-        var first = 0.0F
-        var second = 0.0F
-        if a == 0.0F {
-            if b != 0.0F {
-                first = -c / b
-            }
-        } else if discriminant >= 0.0F {
-            let root = MathF.Sqrt(discriminant)
-            first = (-b - root) / (2.0F * a)
-            second = (-b + root) / (2.0F * a)
-            if first > second {
-                let temporary = first
-                first = second
-                second = temporary
-            }
-        }
-        if first > 0.0F && first < 1.0F {
-            SplitCubic(cx, cy, dx, dy, x, y, first, second)
-        } else if second > 0.0F && second < 1.0F {
-            SplitCubic(cx, cy, dx, dy, x, y, second, 0.0F)
-        } else {
-            AddCubic(cx, cy, dx, dy, x, y)
-        }
+  private func Add(kind int32, p Vector2, c Vector2 = default(Vector2), d Vector2 = default(Vector2)) {
+    if segments.Count >= 16384 {
+      failed = true
+      return
     }
+    segments.Add(HintSeg(kind, p, c, d))
+    if kind != 0 { area += cur.X * p.Y - p.X * cur.Y }
+    cur = p
+  }
 
-    private func SplitCubic(
-        cx float32,
-        cy float32,
-        dx float32,
-        dy float32,
-        x float32,
-        y float32,
-        t float32,
-        next float32
-    ) {
-        let ax = currentX + t * (cx - currentX)
-        let ay = currentY + t * (cy - currentY)
-        let bx = cx + t * (dx - cx)
-        let by = cy + t * (dy - cy)
-        let ex = dx + t * (x - dx)
-        let ey = dy + t * (y - dy)
-        let fx = ax + t * (bx - ax)
-        let fy = ay + t * (by - ay)
-        let gx = bx + t * (ex - bx)
-        let gy = by + t * (ey - by)
-        let mx = fx + t * (gx - fx)
-        let my = fy + t * (gy - fy)
-        AddCubic(ax, ay, fx, fy, mx, my)
-        Horizontal(my, fx, gx)
-        if next > t && next < 1.0F {
-            SplitCubic(gx, gy, ex, ey, x, y, (next - t) / (1.0F - t), 0.0F)
-        } else {
-            AddCubic(gx, gy, ex, ey, x, y)
-        }
-    }
+  private func Edge(y float32) { if edges.Count < 32768 { edges.Add(y) } else { failed = true } }
 
-    private func AddCubic(cx float32, cy float32, dx float32, dy float32, x float32, y float32) {
-        if cy == currentY && cx != currentX {
-            Horizontal(currentY, currentX, cx)
-        }
-        if dy == y && dx != x {
-            Horizontal(y, dx, x)
-        }
-        Add(3, x, y, cx, cy, dx, dy)
-    }
+  private func Move(p Vector2) {
+    start = p
+    Add(0, p)
+  }
 
-    private func Close(callbacks nint, data nint, state nint, userData nint) {
-        if currentY == startY && currentX != startX {
-            Horizontal(startY, currentX, startX)
-        }
-        Add(4, startX, startY)
-    }
+  private func Line(p Vector2) {
+    if p.Y == cur.Y && p.X != cur.X { Horiz(p.Y, cur.X, p.X) }
+    Add(1, p)
+  }
 
-    public func Dispose() {
-        if funcs != nint(0) {
-            hb_draw_funcs_destroy(funcs)
-            funcs = nint(0)
-        }
-        if callbackState.IsAllocated {
-            callbackState.Free()
-        }
+  private func Quadratic(c Vector2, p Vector2) {
+    let d = cur.Y - 2.0F * c.Y + p.Y
+    let t = d != 0.0F ? (cur.Y - c.Y) / d : 0.0F
+    if t > 0.0F && t < 1.0F {
+      let (a, b) = (Vector2.Lerp(cur, c, t), Vector2.Lerp(c, p, t))
+      let m = Vector2.Lerp(a, b, t)
+      AddQuad(a, m)
+      Horiz(m.Y, a.X, b.X)
+      AddQuad(b, p)
+    } else { AddQuad(c, p) }
+  }
+
+  private func AddQuad(c Vector2, p Vector2) {
+    if c.Y == cur.Y && c.X != cur.X { Horiz(cur.Y, cur.X, c.X) }
+    if c.Y == p.Y && c.X != p.X { Horiz(p.Y, c.X, p.X) }
+    Add(2, p, c)
+  }
+
+  private func Cubic(c Vector2, d Vector2, p Vector2) {
+    let a = -cur.Y + 3.0F * c.Y - 3.0F * d.Y + p.Y
+    let b = 2.0F * (cur.Y - 2.0F * c.Y + d.Y)
+    let k = c.Y - cur.Y
+    let disc = b * b - 4.0F * a * k
+    var (t0, t1) = (0.0F, 0.0F)
+    if a == 0.0F { if b != 0.0F { t0 = -k / b } }
+    else if disc >= 0.0F {
+      let r = MathF.Sqrt(disc)
+      let (r0, r1) = ((-b - r) / (2.0F * a), (-b + r) / (2.0F * a))
+      t0 = MathF.Min(r0, r1)
+      t1 = MathF.Max(r0, r1)
     }
+    if t0 > 0.0F && t0 < 1.0F { SplitCubic(c, d, p, t0, t1) }
+    else if t1 > 0.0F && t1 < 1.0F { SplitCubic(c, d, p, t1, 0.0F) }
+    else { AddCubic(c, d, p) }
+  }
+
+  private func SplitCubic(c Vector2, d Vector2, p Vector2, t float32, next float32) {
+    let (a, b, e) = (Vector2.Lerp(cur, c, t), Vector2.Lerp(c, d, t), Vector2.Lerp(d, p, t))
+    let (f, g) = (Vector2.Lerp(a, b, t), Vector2.Lerp(b, e, t))
+    let m = Vector2.Lerp(f, g, t)
+    AddCubic(a, f, m)
+    Horiz(m.Y, f.X, g.X)
+    if next > t && next < 1.0F { SplitCubic(g, e, p, (next - t) / (1.0F - t), 0.0F) }
+    else { AddCubic(g, e, p) }
+  }
+
+  private func AddCubic(c Vector2, d Vector2, p Vector2) {
+    if c.Y == cur.Y && c.X != cur.X { Horiz(cur.Y, cur.X, c.X) }
+    if d.Y == p.Y && d.X != p.X { Horiz(p.Y, d.X, p.X) }
+    Add(3, p, c, d)
+  }
+
+  private func Close() {
+    if cur.Y == start.Y && cur.X != start.X { Horiz(start.Y, cur.X, start.X) }
+    Add(4, start)
+  }
+
+  public func Dispose() {
+    if funcs != nint(0) {
+      hb_draw_funcs_destroy(funcs)
+      funcs = nint(0)
+    }
+    if cbState.IsAllocated { cbState.Free() }
+  }
 }

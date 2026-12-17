@@ -4,808 +4,293 @@ import System.Collections.Generic
 import System.Linq
 import System.Text
 
-internal class SpirvInterface {
-    prop Location int32 {
-        get;
-    }
+internal data class SpirvInterface(Location int32, Type string) { }
+internal data class SpirvPushConstantMember(Offset int32, Type string) { }
+internal data class SpirvPushConstant(Size int32, Members IReadOnlyList[SpirvPushConstantMember]) { }
+internal data class SpirvStorageMember(Offset int32, Type string) { }
 
-    prop Type string {
-        get;
-    }
+internal data class SpirvDescriptor(
+    Set int32, Binding int32, Type string, Count int32, StorageStride int32?,
+    StorageMembers IReadOnlyList[SpirvStorageMember], ImageDimension string?, ImageArrayed bool?
+) { }
 
-    init(location int32, type string) {
-        Location = location
-        Type = type
-    }
-}
-
-internal class SpirvPushConstantMember {
-    prop Offset int32 {
-        get;
-    }
-
-    prop Type string {
-        get;
-    }
-
-    init(offset int32, type string) {
-        Offset = offset
-        Type = type
-    }
-}
-
-internal class SpirvPushConstant {
-    prop Size int32 {
-        get;
-    }
-
-    prop Members IReadOnlyList[SpirvPushConstantMember] {
-        get;
-    }
-
-    init(size int32, members IReadOnlyList[SpirvPushConstantMember]) {
-        Size = size
-        Members = members
-    }
-}
-
-internal class SpirvStorageMember {
-    prop Offset int32 {
-        get;
-    }
-
-    prop Type string {
-        get;
-    }
-
-    init(offset int32, type string) {
-        Offset = offset
-        Type = type
-    }
-}
-
-internal class SpirvDescriptor {
-    prop Set int32 {
-        get;
-    }
-
-    prop Binding int32 {
-        get;
-    }
-
-    prop Type string {
-        get;
-    }
-
-    prop Count int32 {
-        get;
-    }
-
-    prop StorageStride int32? {
-        get;
-    }
-
-    prop StorageMembers IReadOnlyList[SpirvStorageMember] {
-        get;
-    }
-
-    prop ImageDimension string? {
-        get;
-    }
-
-    prop ImageArrayed bool? {
-        get;
-    }
-
-    init(
-        set int32,
-        binding int32,
-        type string,
-        count int32,
-        storageStride int32?,
-        storageMembers IReadOnlyList[SpirvStorageMember],
-        imageDimension string?,
-        imageArrayed bool?
-    ) {
-        Set = set
-        Binding = binding
-        Type = type
-        Count = count
-        StorageStride = storageStride
-        StorageMembers = storageMembers
-        ImageDimension = imageDimension
-        ImageArrayed = imageArrayed
-    }
-}
-
-internal class SpirvModuleReflection {
-    prop Stage string {
-        get;
-    }
-
-    prop EntryPoint string {
-        get;
-    }
-
-    prop Inputs IReadOnlyList[SpirvInterface] {
-        get;
-    }
-
-    prop Outputs IReadOnlyList[SpirvInterface] {
-        get;
-    }
-
-    prop PushConstant SpirvPushConstant? {
-        get;
-    }
-
-    prop DescriptorCount int32 {
-        get;
-    }
-
-    prop Descriptors IReadOnlyList[SpirvDescriptor] {
-        get;
-    }
-
-    prop Capabilities IReadOnlyList[uint32] {
-        get;
-    }
-
-    prop Extensions IReadOnlyList[string] {
-        get;
-    }
-
-    init(
-        stage string,
-        entryPoint string,
-        inputs IReadOnlyList[SpirvInterface],
-        outputs IReadOnlyList[SpirvInterface],
-        pushConstant SpirvPushConstant?,
-        descriptorCount int32,
-        descriptors IReadOnlyList[SpirvDescriptor],
-        capabilities IReadOnlyList[uint32],
-        extensions IReadOnlyList[string]
-    ) {
-        Stage = stage
-        EntryPoint = entryPoint
-        Inputs = inputs
-        Outputs = outputs
-        PushConstant = pushConstant
-        DescriptorCount = descriptorCount
-        Descriptors = descriptors
-        Capabilities = capabilities
-        Extensions = extensions
-    }
-}
+internal data class SpirvModuleReflection(
+    Stage string, EntryPoint string, Inputs IReadOnlyList[SpirvInterface],
+    Outputs IReadOnlyList[SpirvInterface], PushConstant SpirvPushConstant?,
+    DescriptorCount int32, Descriptors IReadOnlyList[SpirvDescriptor],
+    Capabilities IReadOnlyList[uint32], Extensions IReadOnlyList[string]
+) { }
 
 internal shared class SpirvReflection {
-    private class TypeInfo {
-        prop Opcode uint32 {
-            get;
-        }
+    func Read(bytes[]uint8, allowVersion15 bool = false) SpirvModuleReflection ->
+        SpirvReader().Read(bytes, allowVersion15)
+}
 
-        prop Operands[]uint32 {
-            get;
-        }
-
-        init(opcode uint32, operands[]uint32) {
-            Opcode = opcode
-            Operands = operands
-        }
+internal class SpirvReader {
+    data struct TypeInfo(Op uint32, Args[]uint32) { }
+    data struct VarInfo(TypeId uint32, Sc uint32) { }
+    data struct EpInfo(Model uint32, Name string, Ifaces[]uint32) { }
+    class Dec {
+        var Loc int32?
+        var Bind int32?
+        var Set int32?
     }
 
-    private class Decorations {
-        prop Location int32?
-        prop Binding int32?
-        prop DescriptorSet int32?
+    let types Dictionary[uint32, TypeInfo] = Dictionary[uint32, TypeInfo]()
+    let vars Dictionary[uint32, VarInfo] = Dictionary[uint32, VarInfo]()
+    let decs Dictionary[uint32, Dec] = Dictionary[uint32, Dec]()
+    let offs Dictionary[(uint32, uint32), int32] = Dictionary[(uint32, uint32), int32]()
+    let strides Dictionary[uint32, int32] = Dictionary[uint32, int32]()
+    let consts Dictionary[uint32, uint64] = Dictionary[uint32, uint64]()
+    let eps List[EpInfo] = List[EpInfo]()
+    let caps List[uint32] = List[uint32]()
+    let exts List[string] = List[string]()
+
+    func Fail(m string) Exception -> InvalidOperationException(m)
+    func Req(ok bool, m string) { if !ok { throw Fail(m) } }
+    func I32(v uint32) int32 -> checked(int32(v))
+    func Ty(id uint32) TypeInfo ->
+        types.TryGetValue(id, out var t) ? t : throw Fail("SPIR-V type %$id is missing")
+    func Cst(id uint32, m string) uint64 -> consts.TryGetValue(id, out var v) ? v : throw Fail(m)
+    func Off(sid uint32, i uint32, m string) int32 -> offs.TryGetValue((sid, i), out var o) ? o : throw Fail(m)
+    func Ptr(id uint32, sc uint32?, m string) uint32 {
+        let p = Ty(id)
+        Req(p.Op == 32u && p.Args.Length == 2 && (sc == nil || p.Args[0] == sc), m)
+        return p.Args[1]
+    }
+    func GetDec(id uint32) Dec {
+        if !decs.TryGetValue(id, out var d) {
+            d = Dec()
+            decs.Add(id, d)
+        }
+        return d
     }
 
-    private data struct Variable(TypeId uint32, StorageClass uint32) : IEquatable[Variable] { }
-
-    private data struct EntryPoint(Model uint32, Name string, Interfaces[]uint32) : IEquatable[EntryPoint] { }
-
-    private const Magic uint32 = uint32(0x07230203)
-    private const Version16 uint32 = uint32(0x00010600)
-    private const OpCapability uint32 = uint32(17)
-    private const OpExtension uint32 = uint32(10)
-    private const OpEntryPoint uint32 = uint32(15)
-    private const OpDecorate uint32 = uint32(71)
-    private const OpMemberDecorate uint32 = uint32(72)
-    private const OpTypeInt uint32 = uint32(21)
-    private const OpTypeFloat uint32 = uint32(22)
-    private const OpTypeVector uint32 = uint32(23)
-    private const OpTypeMatrix uint32 = uint32(24)
-    private const OpTypeImage uint32 = uint32(25)
-    private const OpTypeSampler uint32 = uint32(26)
-    private const OpTypeArray uint32 = uint32(28)
-    private const OpTypeRuntimeArray uint32 = uint32(29)
-    private const OpTypeStruct uint32 = uint32(30)
-    private const OpTypePointer uint32 = uint32(32)
-    private const OpTypeSampledImage uint32 = uint32(27)
-    private const OpConstant uint32 = uint32(43)
-    private const OpVariable uint32 = uint32(59)
-    private const DecorationLocation uint32 = uint32(30)
-    private const DecorationBinding uint32 = uint32(33)
-    private const DecorationDescriptorSet uint32 = uint32(34)
-    private const DecorationOffset uint32 = uint32(35)
-    private const DecorationArrayStride uint32 = uint32(6)
-    private const StorageUniformConstant uint32 = uint32(0)
-    private const StorageInput uint32 = uint32(1)
-    private const StorageUniform uint32 = uint32(2)
-    private const StorageOutput uint32 = uint32(3)
-    private const StoragePushConstant uint32 = uint32(9)
-    private const StorageStorageBuffer uint32 = uint32(12)
-    private const DimBuffer uint32 = uint32(5)
-
-    func Read(bytes[]uint8, allowVersion15 bool = false) SpirvModuleReflection {
-        if bytes.Length < 20 || (bytes.Length & 3) != 0 {
-            throw InvalidOperationException("SPIR-V byte length is invalid")
+    func Read(bytes[]uint8, allowV15 bool) SpirvModuleReflection {
+        Req(bytes.Length >= 20 && (bytes.Length & 3) == 0, "SPIR-V byte length is invalid")
+        let w = [bytes.Length / 4]uint32
+        for i in 0 ... w.Length { w[i] = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(i * 4, 4)) }
+        Req(w[0] == 0x07230203u, "SPIR-V magic is invalid")
+        Req(w[1] == 0x00010600u || (allowV15 && w[1] == 0x00010500u),
+            "SPIR-V version must be ${allowV15 ? "1.5 or 1.6" : "1.6"}, found 0x${w[1]:x8}")
+        var cur = 5
+        while cur < w.Length {
+            let wc = int32(w[cur] >> 16)
+            Req(wc > 0 && cur + wc <= w.Length, "Invalid SPIR-V instruction at word $cur")
+            ReadOp(w, cur, wc, w[cur] & 0xffffu)
+            cur += wc
         }
-        let words = [bytes.Length / 4]uint32
-        for var index = 0; index < words.Length; index++ {
-            words[index] = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(index * 4, 4))
-        }
-        if words[0] != Magic {
-            throw InvalidOperationException("SPIR-V magic is invalid")
-        }
-        if words[1] != Version16 && !(allowVersion15 && words[1] == uint32(0x00010500)) {
-            throw InvalidOperationException(
-                "SPIR-V version must be ${(if allowVersion15 { "1.5 or 1.6" } else { "1.6" })}, found 0x${words[1]:x8}"
-            )
-        }
-        let types = Dictionary[uint32, TypeInfo]()
-        let variables = Dictionary[uint32, Variable]()
-        let decorations = Dictionary[uint32, Decorations]()
-        let memberOffsets = Dictionary[(StructId uint32, Member uint32), int32]()
-        let arrayStrides = Dictionary[uint32, int32]()
-        let constants = Dictionary[uint32, uint64]()
-        let entryPoints = List[EntryPoint]()
-        let capabilities = List[uint32]()
-        let extensions = List[string]()
-        var cursor = 5
-        while cursor < words.Length {
-            let header = words[cursor]
-            let wordCount = int32((header >> 16))
-            let opcode = header & uint32(0xffff)
-            if wordCount <= 0 || cursor + wordCount > words.Length {
-                throw InvalidOperationException("Invalid SPIR-V instruction at word $cursor")
-            }
-            ReadInstruction(
-                words,
-                cursor,
-                wordCount,
-                opcode,
-                types,
-                variables,
-                decorations,
-                memberOffsets,
-                arrayStrides,
-                constants,
-                entryPoints,
-                capabilities,
-                extensions
-            )
-            cursor += wordCount
-        }
-        if entryPoints.Count != 1 {
-            throw InvalidOperationException("SPIR-V module must contain one entry point, found ${entryPoints.Count}")
-        }
-        let entryPoint = entryPoints[0]
-        let stage = switch entryPoint.Model {
+        Req(eps.Count == 1, "SPIR-V module must contain one entry point, found ${eps.Count}")
+        let ep = eps[0]
+        let stage = switch ep.Model {
             case 0: "vertex"
             case 4: "fragment"
             case 5: "compute"
-            default: throw InvalidOperationException("Unsupported SPIR-V execution model ${entryPoint.Model}")
+            default: throw Fail("Unsupported SPIR-V execution model ${ep.Model}")
         }
-        let entryInterfaces = HashSet[uint32](entryPoint.Interfaces)
-        let inputs = List[SpirvInterface]()
-        let outputs = List[SpirvInterface]()
-        var pushConstant SpirvPushConstant? = nil
-        let descriptors = List[SpirvDescriptor]()
-        for (id, variable) in variables.OrderBy((pair KeyValuePair[uint32, Variable]) -> pair.Key) {
-            if (variable.StorageClass is StorageUniformConstant or StorageUniform or StorageStorageBuffer) {
-                let value = GetDecorations(decorations, id)
-                if value.Binding == nil || value.DescriptorSet == nil {
-                    throw InvalidOperationException("Descriptor variable %$id lacks set or binding")
-                }
-                let descriptor = ReflectDescriptor(
-                    value.DescriptorSet!!,
-                    value.Binding!!,
-                    variable.TypeId,
-                    variable.StorageClass,
-                    types,
-                    memberOffsets,
-                    arrayStrides,
-                    constants
-                )
-                descriptors.Add(descriptor)
-                continue
-            }
-            if variable.StorageClass == StoragePushConstant {
-                if pushConstant != nil {
-                    throw InvalidOperationException("SPIR-V module has multiple push-constant variables")
-                }
-                pushConstant = ReflectPushConstant(variable.TypeId, types, memberOffsets, arrayStrides, constants)
-                continue
-            }
-            if !entryInterfaces.Contains(id) || variable.StorageClass is not(StorageInput or StorageOutput) {
-                continue
-            }
-            let interfaceDecorations = GetDecorations(decorations, id)
-            if interfaceDecorations.Location == nil {
-                continue
-            }
-            let type = RenderVariableType(variable.TypeId, types, constants)
-            let reflected = SpirvInterface(interfaceDecorations.Location!!, type)
-            if variable.StorageClass == StorageInput {
-                inputs.Add(reflected)
-            } else {
-                outputs.Add(reflected)
+        let (ifaces, ins, outs, descs) = (HashSet[uint32](ep.Ifaces), List[SpirvInterface](),
+            List[SpirvInterface](), List[SpirvDescriptor]())
+        var pc SpirvPushConstant? = nil
+        for (id, v) in vars.OrderBy(p -> p.Key) {
+            if v.Sc is 0u or 2u or 12u {
+                let d = GetDec(id)
+                Req(d.Bind != nil && d.Set != nil, "Descriptor variable %$id lacks set or binding")
+                descs.Add(ReflectDesc(d.Set!!, d.Bind!!, v.TypeId, v.Sc))
+            } else if v.Sc == 9u {
+                Req(pc == nil, "SPIR-V module has multiple push-constant variables")
+                pc = ReflectPush(v.TypeId)
+            } else if ifaces.Contains(id) && (v.Sc is 1u or 3u) {
+                let d = GetDec(id)
+                if d.Loc == nil { continue }
+                let item = SpirvInterface(d.Loc!!,
+                    RenderType(Ptr(v.TypeId, nil, "Interface type %${v.TypeId} is not a pointer")))
+                if v.Sc == 1u { ins.Add(item) } else { outs.Add(item) }
             }
         }
-        let orderedDescriptors = descriptors
-            .OrderBy((value SpirvDescriptor) -> value.Set)
-            .ThenBy((value SpirvDescriptor) -> value.Binding)
-            .ToArray()
+        let ord = descs.OrderBy(d -> d.Set).ThenBy(d -> d.Binding).ToArray()
         return SpirvModuleReflection(
-            stage,
-            entryPoint.Name,
-            inputs.OrderBy((value SpirvInterface) -> value.Location).ToArray(),
-            outputs.OrderBy((value SpirvInterface) -> value.Location).ToArray(),
-            pushConstant,
-            orderedDescriptors.Length,
-            orderedDescriptors,
-            capabilities.Distinct().OrderBy((value uint32) -> value).ToArray(),
-            extensions
-                .Distinct(StringComparer.Ordinal)
-                .OrderBy((value string) -> value, StringComparer.Ordinal)
-                .ToArray()
-        )
+            stage, ep.Name, ins.OrderBy(v -> v.Location).ToArray(), outs.OrderBy(v -> v.Location).ToArray(),
+            pc, ord.Length, ord, caps.Distinct().Order().ToArray(),
+            exts.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray())
     }
 
-    private func ReadInstruction(
-        words[]uint32,
-        cursor int32,
-        wordCount int32,
-        opcode uint32,
-        types Dictionary[uint32, TypeInfo],
-        variables Dictionary[uint32, Variable],
-        decorations Dictionary[uint32, Decorations],
-        memberOffsets Dictionary[(StructId uint32, Member uint32), int32],
-        arrayStrides Dictionary[uint32, int32],
-        constants Dictionary[uint32, uint64],
-        entryPoints List[EntryPoint],
-        capabilities List[uint32],
-        extensions List[string]
-    ) {
-        if opcode == OpCapability {
-            capabilities.Add(words[cursor + 1])
-            return
-        }
-        if opcode == OpExtension {
-            let (extension, _) = ReadString(words, cursor + 1, cursor + wordCount)
-            extensions.Add(extension)
-            return
-        }
-        if opcode == OpEntryPoint {
-            let model = words[cursor + 1]
-            let (name, nextWord) = ReadString(words, cursor + 3, cursor + wordCount)
-            let interfaces = words[nextWord .. (cursor + wordCount)]
-            entryPoints.Add(EntryPoint(model, name, interfaces))
-            return
-        }
-        if opcode == OpDecorate {
-            let target = words[cursor + 1]
-            let decoration = words[cursor + 2]
-            let value = GetDecorations(decorations, target)
-            if decoration == DecorationLocation {
-                value.Location = checked(int32(words[cursor + 3]))
-            } else if decoration == DecorationBinding {
-                value.Binding = checked(int32(words[cursor + 3]))
-            } else if decoration == DecorationDescriptorSet {
-                value.DescriptorSet = checked(int32(words[cursor + 3]))
-            } else if decoration == DecorationArrayStride {
-                arrayStrides[target] = checked(int32(words[cursor + 3]))
+    func ReadOp(w[]uint32, c int32, wc int32, op uint32) {
+        switch op {
+            case 17u { caps.Add(w[c + 1]) }
+            case 10u { exts.Add(ReadStr(w, c + 1, c + wc).Val) }
+            case 15u {
+                let (name, nx) = ReadStr(w, c + 3, c + wc)
+                eps.Add(EpInfo(w[c + 1], name, w[nx .. (c + wc)]))
             }
-            return
-        }
-        if opcode == OpMemberDecorate && words[cursor + 3] == DecorationOffset {
-            memberOffsets[(words[cursor + 1], words[cursor + 2])] = checked(int32(words[cursor + 4]))
-            return
-        }
-        if opcode == OpTypeInt ||
-            opcode == OpTypeFloat ||
-            opcode == OpTypeVector ||
-            opcode == OpTypeMatrix ||
-            opcode == OpTypeImage ||
-            opcode == OpTypeSampler ||
-            opcode == OpTypeArray ||
-            opcode == OpTypeRuntimeArray ||
-            opcode == OpTypeStruct ||
-            opcode == OpTypePointer ||
-            opcode == OpTypeSampledImage {
-            let resultId = words[cursor + 1]
-            types[resultId] = TypeInfo(opcode, words[(cursor + 2) .. (cursor + wordCount)])
-            return
-        }
-        if opcode == OpConstant {
-            let resultType = words[cursor + 1]
-            let resultId = words[cursor + 2]
-            let type = RequireType(types, resultType)
-            let width = checked(int32(type.Operands[0]))
-            constants[resultId] = if width <= 32 {
-                uint64(words[cursor + 3])
-            } else {
-                uint64(words[cursor + 3]) | (uint64(words[cursor + 4]) << 32)
-            }
-            return
-        }
-        if opcode == OpVariable {
-            variables[words[cursor + 2]] = Variable(words[cursor + 1], words[cursor + 3])
-        }
-    }
-
-    private func ReflectDescriptor(
-        set int32,
-        binding int32,
-        pointerTypeId uint32,
-        storageClass uint32,
-        types IReadOnlyDictionary[uint32, TypeInfo],
-        memberOffsets IReadOnlyDictionary[(StructId uint32, Member uint32), int32],
-        arrayStrides IReadOnlyDictionary[uint32, int32],
-        constants IReadOnlyDictionary[uint32, uint64]
-    ) SpirvDescriptor {
-        let pointer = RequireType(types, pointerTypeId)
-        if pointer.Opcode != OpTypePointer || pointer.Operands.Length != 2 || pointer.Operands[0] != storageClass {
-            throw InvalidOperationException("Descriptor variable has an invalid pointer type")
-        }
-        let (descriptorType, descriptorCount) = ReflectDescriptorPointee(
-            pointer.Operands[1],
-            storageClass,
-            types,
-            constants
-        )
-        let (imageDimension, imageArrayed) = ReflectImageShape(pointer.Operands[1], types)
-        var storageStride int32? = nil
-        var storageMembers IReadOnlyList[SpirvStorageMember] = Array.Empty[SpirvStorageMember]()
-        if storageClass == StorageStorageBuffer {
-            storageStride,
-            storageMembers = ReflectStorageRecord(pointer.Operands[1], types, memberOffsets, arrayStrides, constants)
-        }
-        return SpirvDescriptor(
-            set,
-            binding,
-            descriptorType,
-            descriptorCount,
-            storageStride,
-            storageMembers,
-            imageDimension,
-            imageArrayed
-        )
-    }
-
-    private func ReflectImageShape(typeId uint32, types IReadOnlyDictionary[uint32, TypeInfo])(
-        Dimension string?,
-        Arrayed bool?
-    ) {
-        var type = RequireType(types, typeId)
-        while type.Opcode == OpTypeArray {
-            type = RequireType(types, type.Operands[0])
-        }
-        if type.Opcode == OpTypeSampledImage {
-            type = RequireType(types, type.Operands[0])
-        }
-        if type.Opcode != OpTypeImage {
-            return (nil, nil)
-        }
-        let dimension = switch type.Operands[1] {
-            case 0: "1d"
-            case 1: "2d"
-            case 2: "3d"
-            case 3: "cube"
-            case 4: "rect"
-            case 5: "buffer"
-            case 6: "subpass-data"
-            default: throw InvalidOperationException("Image type has unsupported dimension ${type.Operands[1]}")
-        }
-        return (dimension, type.Operands[3] != uint32(0))
-    }
-
-    private func ReflectStorageRecord(
-        pointeeTypeId uint32,
-        types IReadOnlyDictionary[uint32, TypeInfo],
-        memberOffsets IReadOnlyDictionary[(StructId uint32, Member uint32), int32],
-        arrayStrides IReadOnlyDictionary[uint32, int32],
-        constants IReadOnlyDictionary[uint32, uint64]
-    )(Stride int32?, Members IReadOnlyList[SpirvStorageMember]) {
-        let block = RequireType(types, pointeeTypeId)
-        if block.Opcode != OpTypeStruct {
-            return (nil, Array.Empty[SpirvStorageMember]())
-        }
-        for var index uint32 = uint32(0); int64(index) < int64(block.Operands.Length); index++ {
-            let memberTypeId = block.Operands[index]
-            let memberType = RequireType(types, memberTypeId)
-            if memberType.Opcode != OpTypeRuntimeArray {
-                continue
-            }
-            if !arrayStrides.TryGetValue(memberTypeId, out var stride) {
-                throw InvalidOperationException("Storage-buffer runtime array %$memberTypeId lacks an ArrayStride")
-            }
-            let elementTypeId = memberType.Operands[0]
-            let elementType = RequireType(types, elementTypeId)
-            if elementType.Opcode != OpTypeStruct {
-                return (stride, Array.Empty[SpirvStorageMember]())
-            }
-            let members = List[SpirvStorageMember]()
-            for var elementIndex uint32 = uint32(0);
-                int64(elementIndex) < int64(elementType.Operands.Length);
-                elementIndex++ {
-                if !memberOffsets.TryGetValue((elementTypeId, elementIndex), out var offset) {
-                    throw InvalidOperationException("Storage-buffer member $elementIndex lacks an offset")
-                }
-                let type = RenderType(elementType.Operands[elementIndex], types, constants)
-                members.Add(SpirvStorageMember(offset, type))
-            }
-            return (stride, members)
-        }
-        return (nil, Array.Empty[SpirvStorageMember]())
-    }
-
-    private func ReflectDescriptorPointee(
-        typeId uint32,
-        storageClass uint32,
-        types IReadOnlyDictionary[uint32, TypeInfo],
-        constants IReadOnlyDictionary[uint32, uint64]
-    )(Type string, Count int32) {
-        let type = RequireType(types, typeId)
-        if type.Opcode == OpTypeArray {
-            if !constants.TryGetValue(type.Operands[1], out var length) || length > uint64(int32.MaxValue) {
-                throw InvalidOperationException("Descriptor array %$typeId has an invalid length")
-            }
-            let (elementType, elementCount) = ReflectDescriptorPointee(type.Operands[0], storageClass, types, constants)
-            return (elementType, checked(int32(length) * elementCount))
-        }
-        if type.Opcode == OpTypeSampledImage {
-            return ("combined-image-sampler", 1)
-        }
-        if type.Opcode == OpTypeImage {
-            if type.Operands.Length <= 5 {
-                throw InvalidOperationException("Image descriptor %$typeId lacks its sampled operand")
-            }
-            if type.Operands[1] == DimBuffer && type.Operands[5] == uint32(1) {
-                return ("uniform-texel-buffer", 1)
-            }
-            return switch type.Operands[5] {
-                case 1: ("sampled-image", 1)
-                case 2: ("storage-image", 1)
-                default: throw InvalidOperationException(
-                    "Image descriptor %$typeId has unsupported sampled operand ${type.Operands[5]}"
-                )
-            }
-        }
-        if type.Opcode == OpTypeSampler {
-            return ("sampler", 1)
-        }
-        if type.Opcode == OpTypeStruct {
-            return switch storageClass {
-                case StorageUniform: ("uniform-buffer", 1)
-                case StorageStorageBuffer: ("storage-buffer", 1)
-                default: throw InvalidOperationException(
-                    "Struct descriptor %$typeId has unsupported storage class $storageClass"
-                )
-            }
-        }
-        throw InvalidOperationException("Unsupported descriptor SPIR-V type opcode ${type.Opcode}")
-    }
-
-    private func ReflectPushConstant(
-        pointerTypeId uint32,
-        types IReadOnlyDictionary[uint32, TypeInfo],
-        memberOffsets IReadOnlyDictionary[(StructId uint32, Member uint32), int32],
-        arrayStrides IReadOnlyDictionary[uint32, int32],
-        constants IReadOnlyDictionary[uint32, uint64]
-    ) SpirvPushConstant {
-        let pointer = RequireType(types, pointerTypeId)
-        if pointer.Opcode != OpTypePointer ||
-            pointer
-            .Operands
-            .Length != 2 ||
-            pointer.Operands[0] != StoragePushConstant {
-            throw InvalidOperationException("Push-constant variable has an invalid pointer type")
-        }
-        let structId = pointer.Operands[1]
-        let structure = RequireType(types, structId)
-        if structure.Opcode != OpTypeStruct {
-            throw InvalidOperationException("Push-constant pointer does not reference a struct")
-        }
-        let members = List[SpirvPushConstantMember]()
-        var size = 0
-        for var index uint32 = uint32(0); int64(index) < int64(structure.Operands.Length); index++ {
-            if !memberOffsets.TryGetValue((structId, index), out var offset) {
-                throw InvalidOperationException("Push-constant member $index lacks an offset")
-            }
-            let memberTypeId = UnwrapPushConstantMember(
-                structure.Operands[index],
-                types,
-                memberOffsets,
-                arrayStrides,
-                constants
-            )
-            let type = RenderType(memberTypeId, types, constants)
-            let memberSize = SizeOf(memberTypeId, types, constants)
-            members.Add(SpirvPushConstantMember(offset, type))
-            size = Math.Max(size, checked(offset + memberSize))
-        }
-        return SpirvPushConstant(size, members)
-    }
-
-    private func UnwrapPushConstantMember(
-        typeId uint32,
-        types IReadOnlyDictionary[uint32, TypeInfo],
-        memberOffsets IReadOnlyDictionary[(StructId uint32, Member uint32), int32],
-        arrayStrides IReadOnlyDictionary[uint32, int32],
-        constants IReadOnlyDictionary[uint32, uint64]
-    ) uint32 {
-        let wrapper = RequireType(types, typeId)
-        if wrapper.Opcode != OpTypeStruct {
-            return typeId
-        }
-        if wrapper.Operands.Length != 1 {
-            throw InvalidOperationException("Push-constant wrapper %$typeId must contain exactly one member")
-        }
-        if !memberOffsets.TryGetValue((typeId, uint32(0)), out var offset) || offset != 0 {
-            throw InvalidOperationException("Push-constant wrapper %$typeId member must have offset zero")
-        }
-        let memberTypeId = wrapper.Operands[0]
-        let member = RequireType(types, memberTypeId)
-        if member.Opcode != OpTypeArray || member.Operands.Length != 2 {
-            throw InvalidOperationException("Push-constant wrapper %$typeId must contain one fixed array")
-        }
-        if !arrayStrides.TryGetValue(memberTypeId, out var stride) {
-            throw InvalidOperationException("Push-constant wrapper array %$memberTypeId lacks an ArrayStride")
-        }
-        let elementSize = SizeOf(member.Operands[0], types, constants)
-        if stride != elementSize {
-            throw InvalidOperationException("Push-constant wrapper array %$memberTypeId has unsupported stride $stride")
-        }
-        return memberTypeId
-    }
-
-    private func RenderVariableType(
-        pointerTypeId uint32,
-        types IReadOnlyDictionary[uint32, TypeInfo],
-        constants IReadOnlyDictionary[uint32, uint64]
-    ) string {
-        let pointer = RequireType(types, pointerTypeId)
-        if pointer.Opcode != OpTypePointer || pointer.Operands.Length != 2 {
-            throw InvalidOperationException("Interface type %$pointerTypeId is not a pointer")
-        }
-        return RenderType(pointer.Operands[1], types, constants)
-    }
-
-    private func RenderType(
-        typeId uint32,
-        types IReadOnlyDictionary[uint32, TypeInfo],
-        constants IReadOnlyDictionary[uint32, uint64]
-    ) string {
-        let type = RequireType(types, typeId)
-        if type.Opcode == OpTypeFloat {
-            return if type.Operands[0] == uint32(32) {
-                "float"
-            } else {
-                "float${type.Operands[0]}"
-            }
-        }
-        if type.Opcode == OpTypeInt {
-            let prefix = if type.Operands[1] == uint32(0) {
-                "u"
-            } else {
-                string.Empty
-            }
-            return if type.Operands[0] == uint32(32) {
-                prefix + "int"
-            } else {
-                prefix + "int" + type.Operands[0].ToString()
-            }
-        }
-        if type.Opcode == OpTypeVector {
-            let element = RenderType(type.Operands[0], types, constants)
-            let prefix = if element == "float" {
-                "vec"
-            } else {
-                (
-                    if element == "int" {
-                        "ivec"
-                    } else {
-                        (
-                            if element == "uint" {
-                                "uvec"
-                            } else {
-                                element + "vec"
-                            }
-                        )
-                    }
-                )
-            }
-            return prefix + type.Operands[1].ToString()
-        }
-        if type.Opcode == OpTypeMatrix {
-            let column = RequireType(types, type.Operands[0])
-            if column.Opcode == OpTypeVector && column.Operands.Length == 2 {
-                let scalar = RenderType(column.Operands[0], types, constants)
-                if scalar == "float" {
-                    return if type.Operands[1] == column.Operands[1] {
-                        "mat" + type.Operands[1].ToString()
-                    } else {
-                        "mat" + type.Operands[1].ToString() + "x" + column.Operands[1].ToString()
-                    }
+            case 71u {
+                let (t, d) = (w[c + 1], GetDec(w[c + 1]))
+                switch w[c + 2] {
+                    case 30u { d.Loc = I32(w[c + 3]) }
+                    case 33u { d.Bind = I32(w[c + 3]) }
+                    case 34u { d.Set = I32(w[c + 3]) }
+                    case 6u { strides[t] = I32(w[c + 3]) }
+                    case _ { }
                 }
             }
-            throw InvalidOperationException("Unsupported matrix type %$typeId")
-        }
-        if type.Opcode == OpTypeArray {
-            if !constants.TryGetValue(type.Operands[1], out var length) {
-                throw InvalidOperationException("Array type %$typeId has an unknown length")
+            case 72u { if w[c + 3] == 35u { offs[(w[c + 1], w[c + 2])] = I32(w[c + 4]) } }
+            case 21u, 22u, 23u, 24u, 25u, 26u, 27u, 28u, 29u, 30u, 32u {
+                types[w[c + 1]] = TypeInfo(op, w[(c + 2) .. (c + wc)])
             }
-            return RenderType(type.Operands[0], types, constants) + "[" + length.ToString() + "]"
-        }
-        throw InvalidOperationException("Unsupported reflected SPIR-V type opcode ${type.Opcode}")
-    }
-
-    private func SizeOf(
-        typeId uint32,
-        types IReadOnlyDictionary[uint32, TypeInfo],
-        constants IReadOnlyDictionary[uint32, uint64]
-    ) int32 {
-        let type = RequireType(types, typeId)
-        if (type.Opcode is OpTypeFloat or OpTypeInt) {
-            return checked(int32(type.Operands[0]) / 8)
-        }
-        if (type.Opcode is OpTypeVector or OpTypeMatrix) {
-            return checked(SizeOf(type.Operands[0], types, constants) * int32(type.Operands[1]))
-        }
-        if type.Opcode == OpTypeArray {
-            if !constants.TryGetValue(type.Operands[1], out var length) {
-                throw InvalidOperationException("Array type %$typeId has an unknown length")
+            case 43u {
+                let bits = I32(Ty(w[c + 1]).Args[0])
+                consts[w[c + 2]] = bits <= 32 ? uint64(w[c + 3])
+                    : uint64(w[c + 3]) | (uint64(w[c + 4]) << 32)
             }
-            return checked(SizeOf(type.Operands[0], types, constants) * int32(length))
+            case 59u { vars[w[c + 2]] = VarInfo(w[c + 1], w[c + 3]) }
+            case _ { }
         }
-        throw InvalidOperationException("Unsupported SPIR-V size opcode ${type.Opcode}")
     }
 
-    private func RequireType(types IReadOnlyDictionary[uint32, TypeInfo], id uint32) TypeInfo {
-        if types.TryGetValue(id, out var type) {
-            return type
-        }
-        throw InvalidOperationException("SPIR-V type %$id is missing")
+    func ReflectDesc(set int32, bind int32, ptrId uint32, sc uint32) SpirvDescriptor {
+        let pt = Ptr(ptrId, sc, "Descriptor variable has an invalid pointer type")
+        let (dt, cnt) = ReflectPointee(pt, sc)
+        let (dim, arr) = ReflectImg(pt)
+        let (stride, mems) = sc == 12u ? ReflectStorage(pt)
+            : (default(int32?), IReadOnlyList[SpirvStorageMember](Array.Empty[SpirvStorageMember]()))
+        return SpirvDescriptor(set, bind, dt, cnt, stride, mems, dim, arr)
     }
 
-    private func GetDecorations(values Dictionary[uint32, Decorations], id uint32) Decorations {
-        if !values.TryGetValue(id, out var value) {
-            value = Decorations()
-            values.Add(id, value)
-        }
-        return value
+    func ReflectImg(id uint32) (string?, bool?) {
+        var t = Ty(id)
+        while t.Op == 28u { t = Ty(t.Args[0]) }
+        if t.Op == 27u { t = Ty(t.Args[0]) }
+        if t.Op != 25u { return (nil, nil) }
+        let dims = "1d 2d 3d cube rect buffer subpass-data".Split(' ')
+        Req(t.Args[1] < uint32(dims.Length), "Image type has unsupported dimension ${t.Args[1]}")
+        return (dims[t.Args[1]], t.Args[3] != 0u)
     }
 
-    private func ReadString(words[]uint32, start int32, end int32)(Value string, NextWord int32) {
-        let bytes = List[uint8]()
-        var cursor = start
-        var terminated = false
-        while cursor < end && !terminated {
-            let word = words[cursor++]
-            for var shift = 0; shift < 32; shift += 8 {
-                let value = uint8((word >> shift))
-                if value == uint8(0) {
-                    terminated = true
-                    break
+    func ReflectStorage(id uint32) (int32?, IReadOnlyList[SpirvStorageMember]) {
+        let blk = Ty(id)
+        let empty IReadOnlyList[SpirvStorageMember] = Array.Empty[SpirvStorageMember]()
+        if blk.Op != 30u { return (nil, empty) }
+        for mId in blk.Args {
+            let mt = Ty(mId)
+            if mt.Op != 29u { continue }
+            Req(strides.TryGetValue(mId, out var stride),
+                "Storage-buffer runtime array %$mId lacks an ArrayStride")
+            let (elId, el) = (mt.Args[0], Ty(mt.Args[0]))
+            if el.Op != 30u { return (stride, empty) }
+            let list = List[SpirvStorageMember]()
+            for i in 0 ... el.Args.Length {
+                list.Add(SpirvStorageMember(
+                    Off(elId, uint32(i), "Storage-buffer member $i lacks an offset"), RenderType(el.Args[i])))
+            }
+            return (stride, list)
+        }
+        return (nil, empty)
+    }
+
+    func ReflectPointee(id uint32, sc uint32) (string, int32) {
+        let t = Ty(id)
+        switch t.Op {
+            case 28u {
+                let msg = "Descriptor array %$id has an invalid length"
+                let len = Cst(t.Args[1], msg)
+                Req(len <= uint64(int32.MaxValue), msg)
+                let (et, ec) = ReflectPointee(t.Args[0], sc)
+                return (et, checked(int32(len) * ec))
+            }
+            case 27u { return ("combined-image-sampler", 1) }
+            case 26u { return ("sampler", 1) }
+            case 25u {
+                Req(t.Args.Length > 5, "Image descriptor %$id lacks its sampled operand")
+                if t.Args[1] == 5u && t.Args[5] == 1u { return ("uniform-texel-buffer", 1) }
+                return switch t.Args[5] {
+                    case 1u: ("sampled-image", 1)
+                    case 2u: ("storage-image", 1)
+                    default: throw Fail("Image descriptor %$id has unsupported sampled operand ${t.Args[5]}")
                 }
-                bytes.Add(value)
+            }
+            case 30u {
+                return switch sc {
+                    case 2u: ("uniform-buffer", 1)
+                    case 12u: ("storage-buffer", 1)
+                    default: throw Fail("Struct descriptor %$id has unsupported storage class $sc")
+                }
+            }
+            case _ { throw Fail("Unsupported descriptor SPIR-V type opcode ${t.Op}") }
+        }
+    }
+
+    func ReflectPush(ptrId uint32) SpirvPushConstant {
+        let sid = Ptr(ptrId, 9u, "Push-constant variable has an invalid pointer type")
+        let st = Ty(sid)
+        Req(st.Op == 30u, "Push-constant pointer does not reference a struct")
+        let mems = List[SpirvPushConstantMember]()
+        var sz = 0
+        for i in 0 ... st.Args.Length {
+            let off = Off(sid, uint32(i), "Push-constant member $i lacks an offset")
+            let mId = UnwrapPush(st.Args[i])
+            mems.Add(SpirvPushConstantMember(off, RenderType(mId)))
+            sz = Math.Max(sz, checked(off + SizeOf(mId)))
+        }
+        return SpirvPushConstant(sz, mems)
+    }
+
+    func UnwrapPush(id uint32) uint32 {
+        let w = Ty(id)
+        if w.Op != 30u { return id }
+        const pw = "Push-constant wrapper "
+        Req(w.Args.Length == 1, "$pw%$id must contain exactly one member")
+        Req(offs.TryGetValue((id, 0u), out var off) && off == 0, "$pw%$id member must have offset zero")
+        let (mId, m) = (w.Args[0], Ty(w.Args[0]))
+        Req(m.Op == 28u && m.Args.Length == 2, "$pw%$id must contain one fixed array")
+        Req(strides.TryGetValue(mId, out var st), "${pw}array %$mId lacks an ArrayStride")
+        Req(st == SizeOf(m.Args[0]), "${pw}array %$mId has unsupported stride $st")
+        return mId
+    }
+
+    func RenderType(id uint32) string {
+        let t = Ty(id)
+        if t.Op == 22u { return t.Args[0] == 32u ? "float" : "float${t.Args[0]}" }
+        if t.Op == 21u {
+            let p = t.Args[1] == 0u ? "u" : ""
+            return t.Args[0] == 32u ? "${p}int" : "${p}int${t.Args[0]}"
+        }
+        if t.Op == 23u {
+            let el = RenderType(t.Args[0])
+            let p = switch el { case "float": "vec" case "int": "ivec" case "uint": "uvec" default: "${el}vec" }
+            return "$p${t.Args[1]}"
+        }
+        if t.Op == 24u {
+            let col = Ty(t.Args[0])
+            Req(col.Op == 23u && col.Args.Length == 2 && RenderType(col.Args[0]) == "float",
+                "Unsupported matrix type %$id")
+            return t.Args[1] == col.Args[1] ? "mat${t.Args[1]}" : "mat${t.Args[1]}x${col.Args[1]}"
+        }
+        if t.Op == 28u {
+            return "${RenderType(t.Args[0])}[${Cst(t.Args[1], "Array type %$id has an unknown length")}]"
+        }
+        throw Fail("Unsupported reflected SPIR-V type opcode ${t.Op}")
+    }
+
+    func SizeOf(id uint32) int32 {
+        let t = Ty(id)
+        return switch t.Op {
+            case 21u, 22u: I32(t.Args[0]) / 8
+            case 23u, 24u: checked(SizeOf(t.Args[0]) * I32(t.Args[1]))
+            case 28u: checked(SizeOf(t.Args[0]) * int32(Cst(t.Args[1], "Array type %$id has an unknown length")))
+            default: throw Fail("Unsupported SPIR-V size opcode ${t.Op}")
+        }
+    }
+
+    func ReadStr(w[]uint32, start int32, end int32) (Val string, Next int32) {
+        let b = List[uint8]()
+        var c = start
+        while c < end {
+            let word = w[c++]
+            for var s = 0; s < 32; s += 8 {
+                let v = uint8(word >> s)
+                if v == 0 { return (Encoding.UTF8.GetString(b.ToArray()), c) }
+                b.Add(v)
             }
         }
-        if !terminated {
-            throw InvalidOperationException("SPIR-V string is unterminated")
-        }
-        return (Encoding.UTF8.GetString(bytes.ToArray()), cursor)
+        throw Fail("SPIR-V string is unterminated")
     }
 }

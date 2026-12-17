@@ -1,8 +1,9 @@
 package Goo
 
 import System
-import System.Threading
+import System.Collections.Generic
 import System.Diagnostics
+import System.Threading
 
 internal data struct VulkanSharedDeviceFacts {
   var ApiVersion uint32
@@ -30,382 +31,220 @@ internal data struct VulkanSharedDeviceFacts {
   }
 }
 
-internal data struct VulkanGraphicsQueueCore(Timeline VkSemaphore, Worker VulkanQueueWorker) { }
+internal unsafe struct VulkanSharedRuntimeInit {
+  internal var Instance VkInstance
+  internal var InstanceDispatch VkInstanceDispatch
+  internal var PhysicalDevice VkPhysicalDevice
+  internal var Device VkDevice
+  internal var Dispatch VkDeviceDispatch
+  internal var GraphicsQueue VkQueue
+  internal var PresentQueue VkQueue
+  internal var GraphicsFamilyIndex uint32
+  internal var PresentFamilyIndex uint32
+  internal var DeviceWaitIdleAddress nint
+  internal var InstanceMaintenanceVariant VulkanSwapchainMaintenanceVariant
+  internal var SwapchainMaintenanceVariant VulkanSwapchainMaintenanceVariant
+  internal var Facts VulkanSharedDeviceFacts
+  internal var MemoryBudgetAvailable bool
+  internal var Diagnostics VulkanDiagnostics?
+  internal var DebugUtilsEnabled bool
+  internal var Validation VulkanDiagnosticsValidation?
+  internal var ValidationMessenger VkDebugUtilsMessengerEXT
+  internal var ValidationMessengerCreated bool
+  internal var InstanceDestroyAvailable bool
+  internal var DeviceDestroyAvailable bool
+  internal var ObjectAccounting VulkanObjectAccounting?
+  internal var SharedObjectAccounting VulkanObjectAccounting?
+  internal var Host VulkanSurfaceHost
+  internal var EnabledInstanceExtensions ([]string)?
+  internal var SurfacePresentationReady bool
+}
+
+private func recordRuntimeStage(diag VulkanDiagnostics?, t0 uint64, id uint32, cat uint32) {
+  if t0 != 0uL {
+    diag?.RecordStage(0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL,
+      id, cat, t0, uint64(Stopwatch.GetTimestamp()))
+  }
+}
 
 internal unsafe sealed class VulkanSharedRuntime : IDisposable {
-  private let instance VkInstance
-  private let instanceDispatch VkInstanceDispatch
-  private let physicalDevice VkPhysicalDevice
-  private let device VkDevice
-  private let dispatch VkDeviceDispatch
-  private let graphicsQueue VkQueue
-  private let presentQueue VkQueue
-  private let graphicsTimeline VkSemaphore
-  private var lastTracedGraphicsSerial uint64
-  private var highestMacIdleSerial uint64
-  private let queueWorker VulkanQueueWorker
-  private let processExit EventHandler
-  private let graphicsFamilyIndex uint32
-  private let presentFamilyIndex uint32
-  private let deviceWaitIdleAddress nint
-  private let instanceMaintenanceVariant VulkanSwapchainMaintenanceVariant
-  private let swapchainMaintenanceVariant VulkanSwapchainMaintenanceVariant
-  private let facts VulkanSharedDeviceFacts
-  private let maxStorageBufferRange VkDeviceSize
-  private let resourcePolicy VulkanResourcePolicy
-  private let memoryAllocator VulkanMemoryAllocator
-  private let imageResources VulkanImageResources
-  private let pipelineCache VulkanPipelineCache
-  private let primitiveState VulkanSharedPrimitiveState
-  private let imageIdentityRegistry VulkanImageIdentityRegistry
-  private let objectAccounting VulkanObjectAccounting?
-  private let sharedObjectAccounting VulkanObjectAccounting?
-  private let diagnostics VulkanDiagnostics?
-  private let debugUtilsEnabled bool
+  internal let Instance VkInstance
+  internal let InstanceDispatch VkInstanceDispatch
+  internal let PhysicalDevice VkPhysicalDevice
+  internal let Device VkDevice
+  internal let Dispatch VkDeviceDispatch
+  internal let GraphicsQueue VkQueue
+  internal let PresentQueue VkQueue
+  internal let GraphicsTimeline VkSemaphore
+  internal let QueueWorker VulkanQueueWorker
+  internal let GraphicsFamilyIndex uint32
+  internal let PresentFamilyIndex uint32
+  internal let DeviceWaitIdleAddress nint
+  internal let InstanceMaintenanceVariant VulkanSwapchainMaintenanceVariant
+  internal let SwapchainMaintenanceVariant VulkanSwapchainMaintenanceVariant
+  internal let Facts VulkanSharedDeviceFacts
+  internal let MaxStorageBufferRange VkDeviceSize
+  internal let ResourcePolicy VulkanResourcePolicy
+  internal let MemoryAllocator VulkanMemoryAllocator
+  internal let ImageResources VulkanImageResources
+  internal let PipelineCache VulkanPipelineCache
+  internal let PrimitiveState VulkanSharedPrimitiveState
+  internal let ImageIdentityRegistry VulkanImageIdentityRegistry
+  internal let ObjectAccounting VulkanObjectAccounting?
+  internal let Diagnostics VulkanDiagnostics?
+  internal let DebugUtilsEnabled bool
+  internal let Generation uint64
+
+  private let sharedAcc VulkanObjectAccounting?
   private let validation VulkanDiagnosticsValidation?
-  private let validationMessenger VkDebugUtilsMessengerEXT
-  private let validationMessengerCreated bool
-  private let instanceDestroyAvailable bool
-  private let deviceDestroyAvailable bool
-  private let enabledInstanceExtensions []string
-  private let surfacePresentationReady bool
+  private let messenger VkDebugUtilsMessengerEXT
+  private let messengerCreated bool
+  private let canDestroyInst bool
+  private let canDestroyDev bool
+  private let instExts []string
+  private let canPresent bool
   private let releaseLoader Action
-  private let generation uint64
-  private var references int32
+  private let processExit EventHandler
+  private var lastTracedSerial uint64
+  private var maxMacIdleSerial uint64
+  private var refs int32 = 1
   private var deviceLost bool
   private var terminal bool
-  private var terminalIdleResult VkResult = VkConstants.VK_SUCCESS
+  private var termResult VkResult = VkConstants.VK_SUCCESS
   private var disposed bool
   private var published bool
 
+  internal prop DeviceLost bool { get -> deviceLost }
+  internal prop Disposed bool { get -> disposed }
+  internal prop Terminal bool { get -> terminal }
+  internal prop TerminalIdleResult VkResult { get -> termResult }
+
   shared {
     private var current VulkanSharedRuntime?
-    private var generationSeed uint64
-    private var logicalImageIdentityRegistry VulkanImageIdentityRegistry?
-    private var terminalFailure bool
-    private var terminalFailureResult VkResult = VkConstants.VK_SUCCESS
-    private var testFailNextGraphicsSubmission int32
+    private var genSeed uint64
+    private var retainedRegistry VulkanImageIdentityRegistry?
+    private var termFail bool
+    private var termFailResult VkResult = VkConstants.VK_SUCCESS
+    private var failNextSubmit int32
 
-    private func CreateGraphicsQueueCore(device VkDevice, dispatch VkDeviceDispatch,
-      queue VkQueue, presentQueue VkQueue, accounting VulkanObjectAccounting?) VulkanGraphicsQueueCore{
-        var timeline VkSemaphore
-        var accounted bool
-        var typeInfo = VkSemaphoreTypeCreateInfo{
-          sType: VkConstants.VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
-          pNext: nil,
-          semaphoreType: VkConstants.VK_SEMAPHORE_TYPE_TIMELINE,
-          initialValue: 0uL,
-        }
-        var createInfo = VkSemaphoreCreateInfo{
-          sType: VkConstants.VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
-          pNext: *void(&typeInfo),
-          flags: 0u,
-        }
-        try {
-          let createSemaphore = dispatch.vkCreateSemaphore
-          let result = createSemaphore(device, &createInfo, nil, &timeline)
-          if result != VkConstants.VK_SUCCESS || timeline == VkSemaphore.Null {
-            throw InvalidOperationException("vkCreateSemaphore failed for graphics timeline: "
-              +result.ToString())
-          }
-          if let objects = accounting {
-            objects.Allocate()
-            accounted = true
-          }
-          return VulkanGraphicsQueueCore(timeline,
-            VulkanQueueWorker(queue, dispatch, timeline, presentQueue))
-        } catch (error Exception) {
-          if timeline != VkSemaphore.Null {
-            let destroySemaphore = dispatch.vkDestroySemaphore
-            try { destroySemaphore(device, timeline, nil) } catch (cleanup Exception) { }
-          }
-          if accounted {
-            if let objects = accounting {
-              try { objects.Release() } catch (cleanup Exception) { }
-            }
-          }
-          rethrow
-        }
-      }
-
-    internal func FailNextGraphicsSubmissionForTest() {
-      Interlocked.Exchange(ref testFailNextGraphicsSubmission, 1)
+    internal func TryDispose(item IDisposable?) {
+      if let t = item { vkIgnore(() -> { t.Dispose() }) }
     }
 
-    internal func TakeTestGraphicsSubmissionFailure() bool -> Interlocked.Exchange(ref testFailNextGraphicsSubmission, 0) != 0
-
-    internal func DrainTestGraphicsSubmissionFailure() VkResult {
-      if let owner = current {
-        return owner.WaitDeviceIdleResult()
-      }
-      return VkConstants.VK_ERROR_INITIALIZATION_FAILED
+    internal func FailNextGraphicsSubmissionForTest() { Interlocked.Exchange(ref failNextSubmit, 1) }
+    internal func TakeTestGraphicsSubmissionFailure() bool ->
+      Interlocked.Exchange(ref failNextSubmit, 0) != 0
+    internal func DrainTestGraphicsSubmissionFailure() VkResult ->
+      current?.WaitDeviceIdleResult() ?? VkConstants.VK_ERROR_INITIALIZATION_FAILED
+    internal func EnsureMacCommandBuffersRetired(dev VkDevice, serial uint64) {
+      if !OperatingSystem.IsMacOS() || serial == 0uL || dev == VkDevice.Null { return }
+      if let owner = current && owner.Device == dev { owner.EnsureMacCommandBuffersRetired(serial) }
     }
-
-    internal func EnsureMacCommandBuffersRetired(device VkDevice, serial uint64) {
-      if !OperatingSystem.IsMacOS() || serial == 0uL || device == VkDevice.Null { return }
-      if let owner = current {
-        if owner.device == device { owner.EnsureMacCommandBuffersRetired(serial) }
-      }
-    }
-
-    internal func HoldQueueSubmitForMailboxForTest(mailbox VulkanQueueMailbox) {
-      VulkanQueueWorker.HoldSubmitForMailboxForTest(mailbox)
-    }
-
-    internal func HoldQueuePresentForMailboxForTest(mailbox VulkanQueueMailbox) {
-      VulkanQueueWorker.HoldPresentForMailboxForTest(mailbox)
-    }
-
-    internal func ReleaseHeldQueueCallForTest() {
-      VulkanQueueWorker.ReleaseHeldQueueCallForTest()
-    }
-
-    internal func WaitForHeldQueueCallForTest(timeoutMs int32) bool -> VulkanQueueWorker.WaitForHeldQueueCallForTest(timeoutMs)
-
-    internal func DeferNextQueueEnqueueForTest() {
-      VulkanQueueWorker.DeferNextEnqueueForTest()
-    }
-
-    internal prop QueueEnqueueDeferralCountForTest int64{
+    internal func HoldQueueSubmitForMailboxForTest(m VulkanQueueMailbox) ->
+      VulkanQueueWorker.HoldSubmitForMailboxForTest(m)
+    internal func HoldQueuePresentForMailboxForTest(m VulkanQueueMailbox) ->
+      VulkanQueueWorker.HoldPresentForMailboxForTest(m)
+    internal func ReleaseHeldQueueCallForTest() -> VulkanQueueWorker.ReleaseHeldQueueCallForTest()
+    internal func WaitForHeldQueueCallForTest(ms int32) bool ->
+      VulkanQueueWorker.WaitForHeldQueueCallForTest(ms)
+    internal func DeferNextQueueEnqueueForTest() -> VulkanQueueWorker.DeferNextEnqueueForTest()
+    internal prop QueueEnqueueDeferralCountForTest int64 {
       get -> VulkanQueueWorker.EnqueueDeferralCountForTest
     }
-
     internal prop HasPublishedRuntime bool { get -> current != nil }
 
     internal func TryAcquire() VulkanSharedLease? {
       if current?.DeviceLost == true {
-        if let failure = VulkanDeviceRecoveryCoordinator.Recover(VkConstants.VK_ERROR_DEVICE_LOST) {
-          throw failure.Error
-        }
+        if let f = VulkanDeviceRecoveryCoordinator.Recover(VkConstants.VK_ERROR_DEVICE_LOST) { throw f.Error }
       }
       if let owner = current {
-        if owner.DeviceLost {
-          throw InvalidOperationException("Vulkan shared runtime device is lost")
-        }
-        if owner.Terminal {
-          throw InvalidOperationException("Vulkan shared runtime is terminal after idle failure")
-        }
+        owner.EnsureActive()
         return owner.AcquireLease()
       }
-      if terminalFailure {
-        throw InvalidOperationException(
-          "Vulkan shared runtime is terminal after idle failure: "
-          +int32(terminalFailureResult).ToString())
-      }
+      vkCheck(!termFail,
+        "Vulkan shared runtime is terminal after idle failure: ${int32(termFailResult)}")
       return nil
     }
 
-    internal func Create(nativeInstance VkInstance, nativeInstanceDispatch VkInstanceDispatch,
-      nativePhysicalDevice VkPhysicalDevice, nativeDevice VkDevice,
-      nativeDispatch VkDeviceDispatch, nativeGraphicsQueue VkQueue,
-      nativeGraphicsFamilyIndex uint32,
-      nativeDeviceWaitIdleAddress nint,
-      nativeInstanceMaintenanceVariant VulkanSwapchainMaintenanceVariant,
-      nativeSwapchainMaintenanceVariant VulkanSwapchainMaintenanceVariant,
-      nativeFacts VulkanSharedDeviceFacts,
-      nativePipelineCacheUuid * uint8,
-      nativeMemoryProperties VkPhysicalDeviceMemoryProperties,
-      nativeMaxMemoryAllocationCount uint32,
-      nativeMaxStorageBufferRange uint32,
-      nativeNonCoherentAtomSize VkDeviceSize,
-      nativeBufferImageGranularity VkDeviceSize,
-      nativeMemoryBudgetAvailable bool,
-      nativeDiagnostics VulkanDiagnostics?,
-      nativeDebugUtilsEnabled bool,
-      nativeValidation VulkanDiagnosticsValidation?,
-      nativeValidationMessenger VkDebugUtilsMessengerEXT,
-      nativeValidationMessengerCreated bool,
-      nativeInstanceDestroyAvailable bool,
-      nativeDeviceDestroyAvailable bool,
-      nativeObjectAccounting VulkanObjectAccounting?,
-      nativeSharedObjectAccounting VulkanObjectAccounting?,
-      nativeHost VulkanSurfaceHost,
-      nativePresentQueue VkQueue = default(VkQueue),
-      nativePresentFamilyIndex uint32 = 0u,
-      nativeEnabledInstanceExtensions ([]string)? = nil,
-      nativeSurfacePresentationReady bool = true) VulkanSharedLease{
-        if current != nil {
-          throw InvalidOperationException("Vulkan shared runtime is already published")
+    internal func Create(ref spec VulkanSharedRuntimeInit) VulkanSharedLease {
+      vkCheck(current == nil, "Vulkan shared runtime already published")
+      vkCheck(!termFail,
+        "Vulkan shared runtime is terminal after idle failure: ${int32(termFailResult)}")
+      if genSeed == uint64.MaxValue { throw OverflowException("Vulkan runtime generation overflow") }
+      var phys = VkPhysicalDeviceProperties{}
+      var mem = VkPhysicalDeviceMemoryProperties{}
+      spec.InstanceDispatch.vkGetPhysicalDeviceProperties(spec.PhysicalDevice, &phys)
+      spec.InstanceDispatch.vkGetPhysicalDeviceMemoryProperties(spec.PhysicalDevice, &mem)
+      let maxStor = phys.limits.maxStorageBufferRange
+      vkRng(maxStor != 0u, "maxStorageBufferRange")
+      genSeed++
+      var alloc VulkanMemoryAllocator?
+      var imgs VulkanImageResources?
+      var cache VulkanPipelineCache?
+      var prims VulkanSharedPrimitiveState?
+      var reg VulkanImageIdentityRegistry?
+      var newReg = false
+      var dropLoader Action?
+      let t0 = spec.Diagnostics == nil ? 0uL : uint64(Stopwatch.GetTimestamp())
+      try {
+        let bgt = VulkanMemoryBudgetState(
+          spec.PhysicalDevice, spec.InstanceDispatch, mem.memoryHeapCount, spec.MemoryBudgetAvailable)
+        alloc = VulkanMemoryAllocator(spec.Device, spec.Dispatch, mem,
+          phys.limits.maxMemoryAllocationCount, phys.limits.nonCoherentAtomSize,
+          phys.limits.bufferImageGranularity, bgt, spec.SharedObjectAccounting)
+        alloc.ProfileGeneration = genSeed
+        alloc.RefreshBudget()
+        let pol = VulkanResourcePolicy()
+        imgs = VulkanImageResources(spec.Device, spec.Dispatch, alloc, pol.ImageInitialResourceCapacity,
+          pol.ImageInitialLogicalCapacity, pol.ImageStagingInitialBytes, pol.ImageStagingHardBytes,
+          pol.ImageUploadInitialRangeCapacity, spec.Diagnostics, genSeed, spec.SharedObjectAccounting)
+        let ct0 = spec.Diagnostics == nil ? 0uL : uint64(Stopwatch.GetTimestamp())
+        cache = VulkanPipelineCache(spec.Device, spec.Dispatch, spec.Facts.VendorId,
+          spec.Facts.DeviceId, spec.Facts.DriverVersion, &phys.pipelineCacheUUID[0],
+          spec.SharedObjectAccounting)
+        recordRuntimeStage(spec.Diagnostics, ct0, VulkanDiagnosticEventIds.PipelineCacheLoad, VulkanDiagnosticCategories.Pipeline)
+        prims = VulkanSharedPrimitiveState(
+          spec.Device, spec.Dispatch, cache, imgs!!, genSeed, spec.SharedObjectAccounting)
+        reg = retainedRegistry ?? VulkanImageIdentityRegistry(pol.ImageIdentityInitialCapacity)
+        if retainedRegistry == nil {
+          retainedRegistry = reg
+          newReg = true
         }
-        if terminalFailure {
-          throw InvalidOperationException(
-            "Vulkan shared runtime is terminal after idle failure: "
-            +int32(terminalFailureResult).ToString())
+        dropLoader = spec.Host.RetainVulkanLibrary()
+        let owner = VulkanSharedRuntime(
+          ref spec, maxStor, pol, alloc!!, imgs!!, cache, prims, reg, genSeed, dropLoader)
+        recordRuntimeStage(spec.Diagnostics, t0, VulkanDiagnosticEventIds.SharedResources, VulkanDiagnosticCategories.Runtime)
+        return VulkanSharedLease(owner)
+      } catch (_ Exception) {
+        if newReg {
+          TryDispose(reg)
+          retainedRegistry = nil
         }
-        if generationSeed == uint64.MaxValue {
-          throw OverflowException("Vulkan shared runtime generation overflow")
-        }
-        if nativeMaxStorageBufferRange == 0u {
-          throw ArgumentOutOfRangeException("nativeMaxStorageBufferRange")
-        }
-        generationSeed = generationSeed + 1uL
-        var allocator VulkanMemoryAllocator? = nil
-        var imageResources VulkanImageResources? = nil
-        var pipelineCache VulkanPipelineCache? = nil
-        var primitiveState VulkanSharedPrimitiveState? = nil
-        var imageIdentityRegistry VulkanImageIdentityRegistry? = nil
-        var createdImageIdentityRegistry bool = false
-        var releaseLoader Action?
-        let sharedStart = if nativeDiagnostics == nil { 0uL } else { uint64(Stopwatch.GetTimestamp()) }
-        try {
-          let createdBudget = VulkanMemoryBudgetState(
-            nativePhysicalDevice,
-            nativeInstanceDispatch,
-            nativeMemoryProperties.memoryHeapCount,
-            nativeMemoryBudgetAvailable)
-          let createdAllocator = VulkanMemoryAllocator(
-            nativeDevice,
-            nativeDispatch,
-            nativeMemoryProperties,
-            nativeMaxMemoryAllocationCount,
-            nativeNonCoherentAtomSize,
-            nativeBufferImageGranularity,
-            createdBudget,
-            nativeSharedObjectAccounting)
-          allocator = createdAllocator
-          createdAllocator.ProfileGeneration = generationSeed
-          createdAllocator.RefreshBudget()
-          let createdResourcePolicy = CreateVulkanResourcePolicy(nativeMaxStorageBufferRange)
-          let createdImageResources = VulkanImageResources(
-            nativeDevice,
-            nativeDispatch,
-            createdAllocator,
-            createdResourcePolicy.ImageInitialResourceCapacity,
-            createdResourcePolicy.ImageInitialLogicalCapacity,
-            createdResourcePolicy.ImageStagingInitialBytes,
-            createdResourcePolicy.ImageStagingHardBytes,
-            createdResourcePolicy.ImageUploadInitialRangeCapacity,
-            nativeDiagnostics,
-            generationSeed,
-            nativeSharedObjectAccounting)
-          imageResources = createdImageResources
-          let cacheStart = if nativeDiagnostics == nil { 0uL } else { uint64(Stopwatch.GetTimestamp()) }
-          let createdPipelineCache = VulkanPipelineCache(
-            nativeDevice,
-            nativeDispatch,
-            nativeFacts.VendorId,
-            nativeFacts.DeviceId,
-            nativeFacts.DriverVersion,
-            nativePipelineCacheUuid,
-            nativeSharedObjectAccounting)
-          pipelineCache = createdPipelineCache
-          if cacheStart != 0uL {
-            if let current = nativeDiagnostics {
-              current.RecordStage(
-                0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL,
-                VulkanDiagnosticEventIds.PipelineCacheLoad,
-                VulkanDiagnosticCategories.Pipeline,
-                cacheStart,
-                uint64(Stopwatch.GetTimestamp()))
-            }
-          }
-          let createdPrimitiveState = VulkanSharedPrimitiveState(
-            nativeDevice,
-            nativeDispatch,
-            createdPipelineCache,
-            createdImageResources,
-            generationSeed,
-            nativeSharedObjectAccounting)
-          primitiveState = createdPrimitiveState
-          let identityRegistry = if let retained = logicalImageIdentityRegistry {
-            retained
-          } else {
-            let created = VulkanImageIdentityRegistry(createdResourcePolicy.ImageIdentityInitialCapacity)
-            logicalImageIdentityRegistry = created
-            createdImageIdentityRegistry = true
-            created
-          }
-          imageIdentityRegistry = identityRegistry
-          releaseLoader = nativeHost.RetainVulkanLibrary()
-          let owner = VulkanSharedRuntime(
-            nativeInstance,
-            nativeInstanceDispatch,
-            nativePhysicalDevice,
-            nativeDevice,
-            nativeDispatch,
-            nativeGraphicsQueue,
-            nativeGraphicsFamilyIndex,
-            nativeDeviceWaitIdleAddress,
-            nativeInstanceMaintenanceVariant,
-            nativeSwapchainMaintenanceVariant,
-            nativeFacts,
-            nativeMaxStorageBufferRange,
-            createdResourcePolicy,
-            createdAllocator,
-            createdImageResources,
-            createdPipelineCache,
-            createdPrimitiveState,
-            identityRegistry,
-            nativeDiagnostics,
-            nativeDebugUtilsEnabled,
-            nativeValidation,
-            nativeValidationMessenger,
-            nativeValidationMessengerCreated,
-            nativeInstanceDestroyAvailable,
-            nativeDeviceDestroyAvailable,
-            generationSeed,
-            nativeObjectAccounting,
-            nativeSharedObjectAccounting,
-            releaseLoader,
-            nativePresentQueue,
-            nativePresentFamilyIndex,
-            nativeEnabledInstanceExtensions ?? Array.Empty[string](),
-            nativeSurfacePresentationReady)
-          if sharedStart != 0uL {
-            if let current = nativeDiagnostics {
-              current.RecordStage(
-                0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL, 0uL,
-                VulkanDiagnosticEventIds.SharedResources,
-                VulkanDiagnosticCategories.Runtime,
-                sharedStart,
-                uint64(Stopwatch.GetTimestamp()))
-            }
-          }
-          return VulkanSharedLease(owner)
-        } catch (error Exception) {
-          if createdImageIdentityRegistry {
-            if let createdIdentityRegistry = imageIdentityRegistry {
-              try { createdIdentityRegistry.Dispose() } catch (cleanup Exception) { }
-            }
-            logicalImageIdentityRegistry = nil
-          }
-          if let createdPrimitiveState = primitiveState {
-            try { createdPrimitiveState.Dispose() } catch (cleanup Exception) { }
-          }
-          if let createdPipelineCache = pipelineCache {
-            try { createdPipelineCache.Dispose() } catch (cleanup Exception) { }
-          }
-          if let createdImageResources = imageResources {
-            try { createdImageResources.Dispose() } catch (cleanup Exception) { }
-          }
-          if let createdAllocator = allocator {
-            try { createdAllocator.Dispose() } catch (cleanup Exception) { }
-          }
-          releaseLoader?.Invoke()
-          rethrow
-        }
+        TryDispose(prims)
+        TryDispose(cache)
+        TryDispose(imgs)
+        TryDispose(alloc)
+        dropLoader?.Invoke()
+        rethrow
       }
+    }
 
-    internal func MarkGlobalTerminalFailure(result VkResult) {
-      terminalFailure = true
-      terminalFailureResult = result
-      if current == nil {
-        DisposeRetainedLogicalImageIdentityRegistry()
-      }
+    internal func MarkGlobalTerminalFailure(r VkResult) {
+      termFail = true
+      termFailResult = r
+      if current == nil { DisposeRetainedRegistry() }
     }
 
     internal func ClearTerminalFailureForTest() {
-      terminalFailure = false
-      terminalFailureResult = VkConstants.VK_SUCCESS
-      Interlocked.Exchange(ref testFailNextGraphicsSubmission, 0)
+      termFail = false
+      termFailResult = VkConstants.VK_SUCCESS
+      Interlocked.Exchange(ref failNextSubmit, 0)
     }
 
-    private func DisposeRetainedLogicalImageIdentityRegistry() {
-      let retained = logicalImageIdentityRegistry
-      logicalImageIdentityRegistry = nil
-      if let registry = retained {
-        try { registry.Dispose() } catch (cleanup Exception) { }
-      }
+    private func DisposeRetainedRegistry() {
+      let kept = retainedRegistry
+      retainedRegistry = nil
+      TryDispose(kept)
     }
 
     internal func QuiescePublishedQueueAfterDeviceLoss() {
@@ -414,534 +253,419 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
     }
 
     internal func DiscardAfterDeviceLoss() {
-      if let owner = current {
-        owner.DisposeAfterDeviceLoss()
-        current = nil
-      }
+      current?.DisposeAfterDeviceLoss()
+      current = nil
     }
   }
 
-  internal init(nativeInstance VkInstance, nativeInstanceDispatch VkInstanceDispatch,
-    nativePhysicalDevice VkPhysicalDevice, nativeDevice VkDevice,
-    nativeDispatch VkDeviceDispatch, nativeGraphicsQueue VkQueue,
-    nativeGraphicsFamilyIndex uint32,
-    nativeDeviceWaitIdleAddress nint,
-    nativeInstanceMaintenanceVariant VulkanSwapchainMaintenanceVariant,
-    nativeSwapchainMaintenanceVariant VulkanSwapchainMaintenanceVariant,
-    nativeFacts VulkanSharedDeviceFacts, nativeMaxStorageBufferRange uint32,
-    nativeResourcePolicy VulkanResourcePolicy,
-    nativeAllocator VulkanMemoryAllocator,
-    nativeImageResources VulkanImageResources,
-    nativePipelineCache VulkanPipelineCache,
-    nativePrimitiveState VulkanSharedPrimitiveState,
-    nativeImageIdentityRegistry VulkanImageIdentityRegistry,
-    nativeDiagnostics VulkanDiagnostics?,
-    nativeDebugUtilsEnabled bool,
-    nativeValidation VulkanDiagnosticsValidation?,
-    nativeValidationMessenger VkDebugUtilsMessengerEXT,
-    nativeValidationMessengerCreated bool,
-    nativeInstanceDestroyAvailable bool,
-    nativeDeviceDestroyAvailable bool, nativeGeneration uint64,
-    nativeObjectAccounting VulkanObjectAccounting?,
-    nativeSharedObjectAccounting VulkanObjectAccounting?,
-    nativeReleaseLoader Action,
-    nativePresentQueue VkQueue = default(VkQueue),
-    nativePresentFamilyIndex uint32 = 0u,
-    nativeEnabledInstanceExtensions ([]string)? = nil,
-    nativeSurfacePresentationReady bool = true) {
-      if nativeInstance == VkInstance.Null || nativePhysicalDevice == VkPhysicalDevice.Null || nativeDevice == VkDevice.Null {
-        throw ArgumentException("Vulkan shared runtime handles cannot be null")
-      }
-      if nativeMaxStorageBufferRange == 0u {
-        throw ArgumentOutOfRangeException("nativeMaxStorageBufferRange")
-      }
-      if nativeGraphicsQueue == VkQueue.Null {
-        throw ArgumentException("Vulkan shared runtime queues cannot be null")
-      }
-      if nativeImageResources == nil {
-        throw ArgumentNullException("nativeImageResources")
-      }
-      if nativePrimitiveState == nil {
-        throw ArgumentNullException("nativePrimitiveState")
-      }
-      if nativePipelineCache == nil {
-        throw ArgumentNullException("nativePipelineCache")
-      }
-      if nativePrimitiveState.Generation != nativeImageResources.Generation
-        || nativePrimitiveState.Generation == 0uL {
-          throw ArgumentOutOfRangeException("nativePrimitiveState")
-        }
-      if nativeImageIdentityRegistry == nil {
-        throw ArgumentNullException("nativeImageIdentityRegistry")
-      }
-      if nativeObjectAccounting == nil && nativeSharedObjectAccounting != nil {
-        throw ArgumentException("Vulkan shared object accounting parent is unavailable")
-      }
-      instance = nativeInstance
-      instanceDispatch = nativeInstanceDispatch
-      physicalDevice = nativePhysicalDevice
-      device = nativeDevice
-      dispatch = nativeDispatch
-      graphicsQueue = nativeGraphicsQueue
-      let resolvedPresentQueue = if nativePresentQueue == VkQueue.Null { nativeGraphicsQueue } else { nativePresentQueue }
-      let resolvedPresentFamilyIndex = if nativePresentQueue == VkQueue.Null { nativeGraphicsFamilyIndex } else { nativePresentFamilyIndex }
-      presentQueue = resolvedPresentQueue
-      let queueCore = VulkanSharedRuntime.CreateGraphicsQueueCore(
-        nativeDevice, nativeDispatch, nativeGraphicsQueue, resolvedPresentQueue, nativeSharedObjectAccounting)
-      graphicsTimeline = queueCore.Timeline
-      queueWorker = queueCore.Worker
-      graphicsFamilyIndex = nativeGraphicsFamilyIndex
-      presentFamilyIndex = resolvedPresentFamilyIndex
-      deviceWaitIdleAddress = nativeDeviceWaitIdleAddress
-      instanceMaintenanceVariant = nativeInstanceMaintenanceVariant
-      swapchainMaintenanceVariant = nativeSwapchainMaintenanceVariant
-      facts = nativeFacts
-      maxStorageBufferRange = VkDeviceSize(nativeMaxStorageBufferRange)
-      resourcePolicy = nativeResourcePolicy
-      memoryAllocator = nativeAllocator
-      imageResources = nativeImageResources
-      pipelineCache = nativePipelineCache
-      primitiveState = nativePrimitiveState
-      imageIdentityRegistry = nativeImageIdentityRegistry
-      objectAccounting = nativeObjectAccounting
-      sharedObjectAccounting = nativeSharedObjectAccounting
-      diagnostics = nativeDiagnostics
-      debugUtilsEnabled = nativeDebugUtilsEnabled
-      validation = nativeValidation
-      validationMessenger = nativeValidationMessenger
-      validationMessengerCreated = nativeValidationMessengerCreated
-      instanceDestroyAvailable = nativeInstanceDestroyAvailable
-      deviceDestroyAvailable = nativeDeviceDestroyAvailable
-      enabledInstanceExtensions = nativeEnabledInstanceExtensions ?? Array.Empty[string]()
-      surfacePresentationReady = nativeSurfacePresentationReady
-      releaseLoader = nativeReleaseLoader
-      generation = nativeGeneration
-      references = 1
-      processExit = (_, _) -> {
-        primitiveState.StopPipelinePreparation()
-        if !queueWorker.Stop(presentTimeoutMs: 5000) {
-          let submitted = queueWorker.LastSubmittedGraphicsSubmissionSerial
-          if submitted != 0uL { WaitGraphicsSubmission(submitted, UInt64.MaxValue) }
-          return
-        }
-        if WaitDeviceIdleResult() == VkConstants.VK_SUCCESS { pipelineCache.Persist() }
-      }
-      AppDomain.CurrentDomain.ProcessExit += processExit
+  private init(
+    ref spec VulkanSharedRuntimeInit, maxStor uint32, pol VulkanResourcePolicy,
+    alloc VulkanMemoryAllocator, imgs VulkanImageResources, cache VulkanPipelineCache,
+    prims VulkanSharedPrimitiveState, reg VulkanImageIdentityRegistry,
+    gen uint64, releaseLoader Action) {
+    if spec.Instance == VkInstance.Null || spec.PhysicalDevice == VkPhysicalDevice.Null
+      || spec.Device == VkDevice.Null || spec.GraphicsQueue == VkQueue.Null {
+      throw ArgumentException("Vulkan shared runtime handles cannot be null")
     }
-
-  internal prop Instance VkInstance{ get -> instance }
-  internal prop ResourcePolicy VulkanResourcePolicy{ get -> resourcePolicy }
-  internal prop InstanceDispatch VkInstanceDispatch{ get -> instanceDispatch }
-  internal prop PhysicalDevice VkPhysicalDevice{ get -> physicalDevice }
-  internal prop Device VkDevice{ get -> device }
-  internal prop Dispatch VkDeviceDispatch{ get -> dispatch }
-  internal prop GraphicsQueue VkQueue{ get -> graphicsQueue }
-  internal prop PresentQueue VkQueue{ get -> presentQueue }
-  internal prop GraphicsTimeline VkSemaphore{ get -> graphicsTimeline }
-  internal prop QueueWorker VulkanQueueWorker{ get -> queueWorker }
-  internal prop GraphicsFamilyIndex uint32{ get -> graphicsFamilyIndex }
-  internal prop PresentFamilyIndex uint32{ get -> presentFamilyIndex }
-  internal prop DeviceWaitIdleAddress nint{ get -> deviceWaitIdleAddress }
-  internal prop InstanceMaintenanceVariant VulkanSwapchainMaintenanceVariant{
-    get -> instanceMaintenanceVariant
-  }
-  internal prop SwapchainMaintenanceVariant VulkanSwapchainMaintenanceVariant{
-    get -> swapchainMaintenanceVariant
-  }
-  internal prop Facts VulkanSharedDeviceFacts{ get -> facts }
-  internal prop MaxStorageBufferRange VkDeviceSize{ get -> maxStorageBufferRange }
-  internal prop MemoryAllocator VulkanMemoryAllocator{ get -> memoryAllocator }
-  internal prop ImageResources VulkanImageResources{ get -> imageResources }
-  internal prop PipelineCache VulkanPipelineCache{ get -> pipelineCache }
-  internal prop PrimitiveState VulkanSharedPrimitiveState{ get -> primitiveState }
-  internal prop ImageIdentityRegistry VulkanImageIdentityRegistry{
-    get -> imageIdentityRegistry
-  }
-  internal prop ObjectAccounting VulkanObjectAccounting? { get -> objectAccounting }
-  internal prop Diagnostics VulkanDiagnostics? { get -> diagnostics }
-  internal prop DebugUtilsEnabled bool{ get -> debugUtilsEnabled }
-  internal prop DeviceLost bool{ get -> deviceLost }
-  internal prop Disposed bool{ get -> disposed }
-  internal prop Terminal bool{ get -> terminal }
-  internal prop TerminalIdleResult VkResult{ get -> terminalIdleResult }
-  internal prop Generation uint64{ get -> generation }
-
-  internal func SupportsPresentation(requiredInstanceExtensions []string) bool {
-    if !surfacePresentationReady { return false }
-    for index in 0 ... requiredInstanceExtensions.Length {
-      let ext = requiredInstanceExtensions[index]
-      if ext == VkConstants.VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME { continue }
-      if !VulkanDeviceBootstrap.ContainsExtensionName(enabledInstanceExtensions, ext) {
-        return false
+    if spec.ObjectAccounting == nil && spec.SharedObjectAccounting != nil {
+      throw ArgumentException("Vulkan shared object accounting parent is unavailable")
+    }
+    let hasPres = spec.PresentQueue != VkQueue.Null
+    let pQueue = hasPres ? spec.PresentQueue : spec.GraphicsQueue
+    Instance = spec.Instance
+    InstanceDispatch = spec.InstanceDispatch
+    PhysicalDevice = spec.PhysicalDevice
+    Device = spec.Device
+    Dispatch = spec.Dispatch
+    GraphicsQueue = spec.GraphicsQueue
+    PresentQueue = pQueue
+    GraphicsTimeline = VulkanSynchronizationFactory.CreateTimelineSemaphore(
+      spec.Device, spec.Dispatch, spec.SharedObjectAccounting)
+    QueueWorker = VulkanQueueWorker(spec.GraphicsQueue, spec.Dispatch, GraphicsTimeline, pQueue)
+    GraphicsFamilyIndex = spec.GraphicsFamilyIndex
+    PresentFamilyIndex = hasPres ? spec.PresentFamilyIndex : spec.GraphicsFamilyIndex
+    DeviceWaitIdleAddress = spec.DeviceWaitIdleAddress
+    InstanceMaintenanceVariant = spec.InstanceMaintenanceVariant
+    SwapchainMaintenanceVariant = spec.SwapchainMaintenanceVariant
+    Facts = spec.Facts
+    MaxStorageBufferRange = VkDeviceSize(maxStor)
+    ResourcePolicy = pol
+    MemoryAllocator = alloc
+    ImageResources = imgs
+    PipelineCache = cache
+    PrimitiveState = prims
+    ImageIdentityRegistry = reg
+    ObjectAccounting = spec.ObjectAccounting
+    sharedAcc = spec.SharedObjectAccounting
+    Diagnostics = spec.Diagnostics
+    DebugUtilsEnabled = spec.DebugUtilsEnabled
+    validation = spec.Validation
+    messenger = spec.ValidationMessenger
+    messengerCreated = spec.ValidationMessengerCreated
+    canDestroyInst = spec.InstanceDestroyAvailable
+    canDestroyDev = spec.DeviceDestroyAvailable
+    instExts = spec.EnabledInstanceExtensions ?? Array.Empty[string]()
+    canPresent = spec.SurfacePresentationReady
+    this.releaseLoader = releaseLoader
+    Generation = gen
+    processExit = (_, _) -> {
+      PrimitiveState.StopPipelinePreparation()
+      if !QueueWorker.Stop(presentTimeoutMs: 5000) {
+        let sub = QueueWorker.LastSubmittedGraphicsSubmissionSerial
+        if sub != 0uL { WaitGraphicsSubmission(sub, UInt64.MaxValue) }
+        return
       }
+      if WaitDeviceIdleResult() == VkConstants.VK_SUCCESS { PipelineCache.Persist() }
+    }
+    AppDomain.CurrentDomain.ProcessExit += processExit
+  }
+
+  private func EnsureActive() {
+    ObjectDisposedException.ThrowIf(disposed, "VulkanSharedRuntime")
+    vkCheck(!deviceLost, "Vulkan shared runtime device is lost")
+    vkCheck(!terminal, "Vulkan shared runtime is terminal")
+  }
+
+  private func Unavailable() VkResult ->
+    if disposed { VkConstants.VK_ERROR_INITIALIZATION_FAILED }
+    else if deviceLost { VkConstants.VK_ERROR_DEVICE_LOST }
+    else if terminal { termResult }
+    else { VkConstants.VK_SUCCESS }
+
+  internal func SupportsPresentation(requiredExts []string) bool {
+    if !canPresent { return false }
+    for ext in requiredExts {
+      if ext != VkConstants.VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME
+        && Array.IndexOf(instExts, ext) < 0 { return false }
     }
     return true
   }
 
   internal func Publish() {
-    if current != nil || disposed || published {
-      throw InvalidOperationException("Vulkan shared runtime cannot be published")
-    }
+    vkCheck(current == nil && !disposed && !published, "Vulkan shared runtime cannot be published")
     published = true
     current = this
   }
 
-  internal func EnqueueGraphicsSubmission(mailbox VulkanQueueMailbox,
-    validate Action[uint64]) bool{
-      if Object.ReferenceEquals(validate, nil) { throw ArgumentNullException("validate") }
-      if disposed {
-        throw ObjectDisposedException("VulkanSharedRuntime")
-      }
-      if deviceLost {
-        throw InvalidOperationException("Vulkan shared runtime device is lost")
-      }
-      if terminal {
-        throw InvalidOperationException("Vulkan shared runtime is terminal after idle failure")
-      }
-      return queueWorker.EnqueueSubmit(mailbox, validate)
-    }
+  internal func EnqueueGraphicsSubmission(mailbox VulkanQueueMailbox, validate Action[uint64]) bool {
+    vkNotNull(!Object.ReferenceEquals(validate, nil), "validate")
+    EnsureActive()
+    return QueueWorker.EnqueueSubmit(mailbox, validate)
+  }
 
-  internal func DrainAcquiredSemaphore(semaphore VkSemaphore) VkResult {
-    if semaphore == VkSemaphore.Null {
-      throw ArgumentException("semaphore")
-    }
-    if disposed {
-      return VkConstants.VK_ERROR_INITIALIZATION_FAILED
-    }
-    if deviceLost {
-      return VkConstants.VK_ERROR_DEVICE_LOST
-    }
-    if terminal {
-      return terminalIdleResult
-    }
-    let mailbox = queueWorker.CreateMailbox(nil)
-    mailbox.PrepareSubmit(VkCommandBuffer.Null, semaphore, VkSemaphore.Null)
-    if !mailbox.BeginSubmit() {
-      throw InvalidOperationException("Vulkan acquire drain mailbox was not idle")
-    }
+  internal func DrainAcquiredSemaphore(sem VkSemaphore) VkResult {
+    if sem == VkSemaphore.Null { throw ArgumentException("semaphore") }
+    let bad = Unavailable()
+    if bad != VkConstants.VK_SUCCESS { return bad }
+    let mb = QueueWorker.CreateMailbox(nil)
+    mb.PrepareSubmit(VkCommandBuffer.Null, sem, VkSemaphore.Null)
+    vkCheck(mb.BeginSubmit(), "Vulkan acquire drain mailbox busy")
     var serial uint64
-    while !queueWorker.EnqueueSubmit(mailbox, (value uint64) -> { serial = value }) {
-      if disposed {
-        mailbox.CancelSubmit()
-        return VkConstants.VK_ERROR_INITIALIZATION_FAILED
-      }
-      if deviceLost {
-        mailbox.CancelSubmit()
-        return VkConstants.VK_ERROR_DEVICE_LOST
-      }
-      if terminal {
-        mailbox.CancelSubmit()
-        return terminalIdleResult
+    while !QueueWorker.EnqueueSubmit(mb, (v uint64) -> { serial = v }) {
+      let st = Unavailable()
+      if st != VkConstants.VK_SUCCESS {
+        mb.CancelSubmit()
+        return st
       }
       Thread.Yield()
     }
-    var submitResult VkResult
-    while !mailbox.TakeSubmitCompletion(out submitResult) {
-      Thread.Yield()
-    }
-    mailbox.ResetSubmitCompletion()
-    if submitResult != VkConstants.VK_SUCCESS {
-      if submitResult == VkConstants.VK_ERROR_DEVICE_LOST {
-        MarkDeviceLost()
-      }
-      return submitResult
-    }
-    return WaitGraphicsSubmission(serial, VkConstants.VK_WHOLE_SIZE)
+    var sub VkResult
+    while !mb.TakeSubmitCompletion(out sub) { Thread.Yield() }
+    mb.ResetSubmitCompletion()
+    if sub == VkConstants.VK_ERROR_DEVICE_LOST { MarkDeviceLost() }
+    return sub != VkConstants.VK_SUCCESS ? sub : WaitGraphicsSubmission(serial, VkConstants.VK_WHOLE_SIZE)
   }
 
   internal func GetCompletedGraphicsSubmissionSerial(out value uint64) VkResult {
     value = 0uL
-    if disposed {
-      return VkConstants.VK_ERROR_INITIALIZATION_FAILED
+    let bad = Unavailable()
+    if bad != VkConstants.VK_SUCCESS { return bad }
+    let r = Dispatch.vkGetSemaphoreCounterValue(Device, GraphicsTimeline, &value)
+    if r == VkConstants.VK_ERROR_DEVICE_LOST { MarkDeviceLost() }
+    if let rec = FrameRecorder.Current && r == VkConstants.VK_SUCCESS && value > lastTracedSerial {
+      lastTracedSerial = value
+      rec.Instant(VulkanDiagnosticEventIds.Submit, VulkanDiagnosticCategories.Timing,
+        FrameTraceContext{ SubmissionId: value, DeviceId: uint64(Device), DeviceGeneration: Generation },
+        source: "graphics.completion-observed")
     }
-    if deviceLost {
-      return VkConstants.VK_ERROR_DEVICE_LOST
-    }
-    if terminal {
-      return terminalIdleResult
-    }
-    let getCounter = dispatch.vkGetSemaphoreCounterValue
-    let result = getCounter(device, graphicsTimeline, &value)
-    if result == VkConstants.VK_ERROR_DEVICE_LOST {
-      MarkDeviceLost()
-    }
-    if let recorder = FrameRecorder.Current {
-      if result == VkConstants.VK_SUCCESS && value > lastTracedGraphicsSerial {
-        lastTracedGraphicsSerial = value
-        recorder.Instant(VulkanDiagnosticEventIds.Submit, VulkanDiagnosticCategories.Timing,
-          FrameTraceContext{SubmissionId: value, DeviceId: uint64(device), DeviceGeneration: generation},
-          source: "graphics.completion-observed")
-      }
-    }
-    return result
+    return r
   }
 
   internal func PollGraphicsSubmission(serial uint64) VkResult {
-    if serial == 0uL { throw ArgumentOutOfRangeException("serial") }
-    let result = GetCompletedGraphicsSubmissionSerial(out var completed)
-    if result != VkConstants.VK_SUCCESS { return result }
-    return if completed >= serial { VkConstants.VK_SUCCESS } else { VkConstants.VK_NOT_READY }
+    vkRng(serial != 0uL, "serial")
+    let r = GetCompletedGraphicsSubmissionSerial(out var done)
+    return r != VkConstants.VK_SUCCESS ? r : (done >= serial ? VkConstants.VK_SUCCESS : VkConstants.VK_NOT_READY)
   }
 
   internal func WaitGraphicsSubmission(serial uint64, timeout uint64) VkResult {
-    if serial == 0uL { throw ArgumentOutOfRangeException("serial") }
-    if disposed { return VkConstants.VK_ERROR_INITIALIZATION_FAILED }
-    if deviceLost { return VkConstants.VK_ERROR_DEVICE_LOST }
-    if terminal { return terminalIdleResult }
-    var semaphore = graphicsTimeline
-    var value = serial
-    var waitInfo = VkSemaphoreWaitInfo{
-      sType: VkConstants.VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
-      pNext: nil,
-      flags: 0u,
-      semaphoreCount: 1u,
-      pSemaphores: &semaphore,
-      pValues: &value,
-    }
-    let waitSemaphores = dispatch.vkWaitSemaphores
-    let result = waitSemaphores(device, &waitInfo, timeout)
-    if result == VkConstants.VK_ERROR_DEVICE_LOST { MarkDeviceLost() }
-    return result
+    vkRng(serial != 0uL, "serial")
+    let bad = Unavailable()
+    if bad != VkConstants.VK_SUCCESS { return bad }
+    let r = vkWaitSem(Device, Dispatch, GraphicsTimeline, serial, timeout)
+    if r == VkConstants.VK_ERROR_DEVICE_LOST { MarkDeviceLost() }
+    return r
   }
 
   private func AcquireLease() VulkanSharedLease {
-    if disposed {
-      throw ObjectDisposedException("VulkanSharedRuntime")
-    }
-    if deviceLost {
-      throw InvalidOperationException("Vulkan shared runtime device is lost")
-    }
-    if terminal {
-      throw InvalidOperationException("Vulkan shared runtime is terminal after idle failure")
-    }
-    if references == Int32.MaxValue {
-      throw OverflowException("Vulkan shared runtime reference count overflow")
-    }
-    references = references + 1
+    EnsureActive()
+    if refs == Int32.MaxValue { throw OverflowException("Vulkan runtime ref count overflow") }
+    refs++
     return VulkanSharedLease(this)
   }
 
-  private func ReleaseLeaseCore(alreadyIdle bool) bool {
-    if disposed {
-      return false
-    }
-    if references <= 0 {
-      throw InvalidOperationException("Vulkan shared runtime lease count is invalid")
-    }
-    references = references - 1
-    if references == 0 {
-      DisposeWithIdleState(alreadyIdle)
-      if disposed {
-        return true
-      }
-      return false
-    }
-    return false
+  private func DecLease(dispose bool, idle bool) bool {
+    if disposed { return false }
+    vkCheck(refs > 0, "Vulkan runtime lease count is invalid")
+    refs--
+    if !dispose || refs != 0 { return false }
+    DisposeCore(false, idle)
+    return disposed
   }
 
-  internal func ReleaseLease() bool -> ReleaseLeaseCore(false)
-
-  internal func ReleaseLeaseAfterIdle() bool -> ReleaseLeaseCore(true)
-
-  internal func AbandonLeaseAfterDeviceLoss() {
-    if disposed {
-      return
-    }
-    if references <= 0 {
-      throw InvalidOperationException("Vulkan shared runtime lease count is invalid")
-    }
-    references = references - 1
-  }
+  internal func ReleaseLease() bool -> DecLease(true, false)
+  internal func ReleaseLeaseAfterIdle() bool -> DecLease(true, true)
+  internal func AbandonLeaseAfterDeviceLoss() { let _ = DecLease(false, true) }
 
   internal func MarkDeviceLost() {
-    if !disposed {
-      deviceLost = true
-      queueWorker.MarkFaulted()
-    }
+    if disposed { return }
+    deviceLost = true
+    QueueWorker.MarkFaulted()
   }
 
-  internal func QuiesceQueueAfterDeviceLoss() {
-    queueWorker.QuiesceAfterDeviceLoss()
-  }
+  internal func QuiesceQueueAfterDeviceLoss() -> QueueWorker.QuiesceAfterDeviceLoss()
 
-  internal func MarkTeardownFailed(result VkResult) {
-    if disposed {
-      return
-    }
+  internal func MarkTeardownFailed(r VkResult) {
+    if disposed { return }
     terminal = true
-    terminalIdleResult = result
-    terminalFailure = true
-    terminalFailureResult = result
-    queueWorker.MarkFaulted()
-    VulkanSharedRuntime.DisposeRetainedLogicalImageIdentityRegistry()
-    if result == VkConstants.VK_ERROR_DEVICE_LOST {
-      deviceLost = true
-    }
+    termResult = r
+    termFail = true
+    termFailResult = r
+    QueueWorker.MarkFaulted()
+    DisposeRetainedRegistry()
+    if r == VkConstants.VK_ERROR_DEVICE_LOST { deviceLost = true }
   }
 
   internal func WaitDeviceIdleResult() VkResult {
-    if terminal {
-      return terminalIdleResult
-    }
-    if deviceLost {
-      return VkConstants.VK_ERROR_DEVICE_LOST
-    }
-    if disposed || device == VkDevice.Null || deviceWaitIdleAddress == nint(0) {
-      return VkConstants.VK_ERROR_INITIALIZATION_FAILED
-    }
-    let nullable = deviceWaitIdleAddress as (unmanaged[Cdecl](VkDevice) -> VkResult)?
-    if nullable == nil {
-      return VkConstants.VK_ERROR_INITIALIZATION_FAILED
-    }
-    let deviceWaitIdleFunction = nullable
-    let submitted = queueWorker.LastSubmittedGraphicsSubmissionSerial
-    var result VkResult
+    let bad = Unavailable()
+    if bad != VkConstants.VK_SUCCESS { return bad }
+    let waitFn = Device != VkDevice.Null && DeviceWaitIdleAddress != nint(0)
+      ? (DeviceWaitIdleAddress as (unmanaged[Cdecl](VkDevice) -> VkResult)?) : nil
+    if waitFn == nil { return VkConstants.VK_ERROR_INITIALIZATION_FAILED }
+    let sub = QueueWorker.LastSubmittedGraphicsSubmissionSerial
+    var r VkResult
     {
-      using let profile = FrameProfileScope(FrameProfileStage.DeviceIdle)
-      if Object.ReferenceEquals(queueWorker.GraphicsQueueGate, queueWorker.PresentQueueGate) {
-        lock queueWorker.GraphicsQueueGate { result = deviceWaitIdleFunction(device) }
-      } else {
-        lock queueWorker.GraphicsQueueGate {
-          lock queueWorker.PresentQueueGate { result = deviceWaitIdleFunction(device) }
-        }
-      }
+      using let _ = FrameProfileScope(FrameProfileStage.DeviceIdle)
+      let (g, p) = (QueueWorker.GraphicsQueueGate, QueueWorker.PresentQueueGate)
+      if Object.ReferenceEquals(g, p) { lock g { r = waitFn(Device) } }
+      else { lock g { lock p { r = waitFn(Device) } } }
     }
-    if result == VkConstants.VK_SUCCESS && submitted > highestMacIdleSerial {
-      highestMacIdleSerial = submitted
-    }
-    if result == VkConstants.VK_ERROR_DEVICE_LOST {
-      MarkDeviceLost()
-    }
-    return result
+    if r == VkConstants.VK_SUCCESS && sub > maxMacIdleSerial { maxMacIdleSerial = sub }
+    if r == VkConstants.VK_ERROR_DEVICE_LOST { MarkDeviceLost() }
+    return r
   }
 
   internal func EnsureMacCommandBuffersRetired(serial uint64) {
-    if !OperatingSystem.IsMacOS() || serial == 0uL || serial <= highestMacIdleSerial
-      || disposed || deviceLost || terminal {
-      return
-    }
-    let result = WaitDeviceIdleResult()
-    if result == VkConstants.VK_SUCCESS && serial > highestMacIdleSerial {
-      highestMacIdleSerial = serial
+    if !OperatingSystem.IsMacOS() || serial == 0uL || serial <= maxMacIdleSerial
+      || Unavailable() != VkConstants.VK_SUCCESS { return }
+    if WaitDeviceIdleResult() == VkConstants.VK_SUCCESS && serial > maxMacIdleSerial {
+      maxMacIdleSerial = serial
     }
   }
 
-  private func DisposeWithIdleState(alreadyIdle bool) {
-    if disposed || terminal {
-      return
-    }
-    var idleResult VkResult = VkConstants.VK_SUCCESS
-    if !alreadyIdle {
-      idleResult = WaitDeviceIdleResult()
-    }
-    if idleResult != VkConstants.VK_SUCCESS {
-      MarkTeardownFailed(idleResult)
-      return
+  private func DisposeCore(afterLoss bool, idle bool) {
+    if disposed || (!afterLoss && terminal) { return }
+    if !afterLoss && !idle {
+      let r = WaitDeviceIdleResult()
+      if r != VkConstants.VK_SUCCESS {
+        MarkTeardownFailed(r)
+        return
+      }
     }
     disposed = true
     AppDomain.CurrentDomain.ProcessExit -= processExit
-    try { queueWorker.Dispose() } catch (cleanup Exception) { }
-    try { primitiveState.Dispose() } catch (cleanup Exception) { }
-    try { pipelineCache.Dispose() } catch (cleanup Exception) { }
-    try { imageResources.Collect(uint64.MaxValue) } catch (cleanup Exception) { }
-    try { imageResources.Dispose() } catch (cleanup Exception) { }
-    try { imageIdentityRegistry.Dispose() } catch (cleanup Exception) { }
-    if Object.ReferenceEquals(logicalImageIdentityRegistry, imageIdentityRegistry) {
-      logicalImageIdentityRegistry = nil
+    if afterLoss { refs = 0 }
+    TryDispose(QueueWorker)
+    TryDispose(PrimitiveState)
+    if afterLoss {
+      vkIgnore(() -> { PipelineCache.DisposeAfterDeviceLoss() })
+      vkIgnore(() -> { ImageResources.DisposeAfterDeviceLoss() })
+    } else {
+      TryDispose(PipelineCache)
+      vkIgnore(() -> { ImageResources.Collect(uint64.MaxValue) })
+      TryDispose(ImageResources)
+      TryDispose(ImageIdentityRegistry)
+      if Object.ReferenceEquals(retainedRegistry, ImageIdentityRegistry) { retainedRegistry = nil }
     }
-    try { memoryAllocator.Dispose() } catch (cleanup Exception) { }
-    DestroyNativeResources()
-  }
-
-  internal func DisposeAfterDeviceLoss() {
-    if disposed {
-      return
+    TryDispose(MemoryAllocator)
+    if GraphicsTimeline != VkSemaphore.Null {
+      vkIgnore(() -> { Dispatch.vkDestroySemaphore(Device, GraphicsTimeline, nil) })
+      vkIgnore(() -> { sharedAcc?.Release() })
     }
-    disposed = true
-    AppDomain.CurrentDomain.ProcessExit -= processExit
-    references = 0
-    try { queueWorker.Dispose() } catch (cleanup Exception) { }
-    try { primitiveState.Dispose() } catch (cleanup Exception) { }
-    try { pipelineCache.DisposeAfterDeviceLoss() } catch (cleanup Exception) { }
-    try { imageResources.DisposeAfterDeviceLoss() } catch (cleanup Exception) { }
-    try { memoryAllocator.Dispose() } catch (cleanup Exception) { }
-    DestroyNativeResources()
-  }
-
-  private func DestroyNativeResources() {
-    if graphicsTimeline != VkSemaphore.Null {
-      let destroySemaphore = dispatch.vkDestroySemaphore
-      try { destroySemaphore(device, graphicsTimeline, nil) } catch (cleanup Exception) { }
-      if let accounting = sharedObjectAccounting {
-        try { accounting.Release() } catch (cleanup Exception) { }
-      }
+    let dropAcc = (cond bool, fn Action) -> {
+      if !cond { return }
+      fn()
+      sharedAcc?.Release()
     }
-    if device != VkDevice.Null && deviceDestroyAvailable {
-      let destroyDevice = dispatch.vkDestroyDevice
-      destroyDevice(device, nil)
-      if let accounting = sharedObjectAccounting {
-        accounting.Release()
-      }
-    }
-    if published && validationMessengerCreated && instance != VkInstance.Null
-      && instanceDispatch.vkDestroyDebugUtilsMessengerEXT != nil {
-        let destroyMessenger = instanceDispatch.vkDestroyDebugUtilsMessengerEXT
-        destroyMessenger(instance, validationMessenger, nil)
-        if let accounting = sharedObjectAccounting {
-          accounting.Release()
-        }
-      }
-    if published && instance != VkInstance.Null && instanceDestroyAvailable {
-      let destroyInstance = instanceDispatch.vkDestroyInstance
-      destroyInstance(instance, nil)
-      if let accounting = sharedObjectAccounting {
-        accounting.Release()
-      }
-    }
-    if let currentValidation = validation {
-      currentValidation.KeepAlive()
-    }
+    dropAcc(Device != VkDevice.Null && canDestroyDev, () -> { Dispatch.vkDestroyDevice(Device, nil) })
+    dropAcc(published && messengerCreated && Instance != VkInstance.Null
+      && InstanceDispatch.vkDestroyDebugUtilsMessengerEXT != nil,
+      () -> { InstanceDispatch.vkDestroyDebugUtilsMessengerEXT(Instance, messenger, nil) })
+    dropAcc(published && Instance != VkInstance.Null && canDestroyInst,
+      () -> { InstanceDispatch.vkDestroyInstance(Instance, nil) })
+    validation?.KeepAlive()
     if Object.ReferenceEquals(current, this) { current = nil }
-    try { releaseLoader() } catch (cleanup Exception) { }
+    vkIgnore(releaseLoader)
   }
 
-  public func Dispose() {
-    DisposeWithIdleState(false)
-  }
-
+  internal func DisposeAfterDeviceLoss() -> DisposeCore(true, true)
+  public func Dispose() -> DisposeCore(false, false)
 }
 
 internal unsafe sealed class VulkanSharedLease : IDisposable {
   internal let Runtime VulkanSharedRuntime
   private var disposed bool
 
-  internal init(nativeOwner VulkanSharedRuntime) {
-    Runtime = nativeOwner
-  }
+  internal init(nativeOwner VulkanSharedRuntime) { Runtime = nativeOwner }
+  internal prop Disposed bool { get -> disposed || Runtime.Disposed }
 
-  internal prop Disposed bool{ get -> disposed || Runtime.Disposed }
-
-  private func ReleaseCore(alreadyIdle bool) bool {
-    if disposed {
-      return false
-    }
+  private func ReleaseCore(idle bool) bool {
+    if disposed { return false }
     disposed = true
-    return if alreadyIdle { Runtime.ReleaseLeaseAfterIdle() } else { Runtime.ReleaseLease() }
+    return idle ? Runtime.ReleaseLeaseAfterIdle() : Runtime.ReleaseLease()
   }
 
   internal func Release() bool -> ReleaseCore(false)
-
   internal func ReleaseAfterIdle() bool -> ReleaseCore(true)
 
   internal func AbandonAfterDeviceLoss() {
-    if disposed {
-      return
-    }
+    if disposed { return }
     disposed = true
     Runtime.AbandonLeaseAfterDeviceLoss()
   }
 
-  public func Dispose() {
-    Release()
+  public func Dispose() -> Release()
+}
+
+internal sealed class VulkanTerminalFailure(error Exception, sharedRuntime bool) {
+  internal let Error Exception = error
+  internal let SharedRuntime bool = sharedRuntime
+  internal var Reported bool
+  internal var Propagate bool
+}
+
+internal interface IVulkanRecoveryParticipant {
+  func DrainStartupForRecovery() bool;
+  func RecoveryRuntime() VulkanSharedLease?;
+  func ServiceRecoveryQueueCompletion();
+  func ServiceExternalImageCompletion();
+  func AbandonForDeviceRecovery();
+  func RebuildAfterDeviceRecovery();
+  func FinishDeviceRecovery();
+  func RecordDeviceRecovery(result VkResult, oldGeneration uint64, targetCount int32);
+  func RecordDeviceRecoveryFailure(result VkResult);
+  func CleanupFailedDeviceRecovery();
+  func MarkRecoveryTerminal(failure VulkanTerminalFailure);
+}
+
+internal class VulkanDeviceRecoveryCoordinator {
+  shared {
+    private let targets List[IVulkanRecoveryParticipant] = List[IVulkanRecoveryParticipant](8)
+    private var inProgress bool
+    private var sharedFailure VulkanTerminalFailure?
+    private var prevLoss int64
+    private var lastLoss int64
+
+    internal prop PendingFailure VulkanTerminalFailure? {
+      get -> sharedFailure?.Reported == false ? sharedFailure : nil
+    }
+    internal prop Count int32 { get -> targets.Count }
+
+    internal func ResetForTest() {
+      sharedFailure = nil
+      prevLoss = 0L
+      lastLoss = 0L
+      VulkanSharedRuntime.ClearTerminalFailureForTest()
+    }
+
+    private func FailShared(r VkResult, err InvalidOperationException) VulkanTerminalFailure {
+      if let cur = sharedFailure { return cur }
+      let f = VulkanTerminalFailure(err, true)
+      sharedFailure = f
+      VulkanSharedRuntime.MarkGlobalTerminalFailure(r)
+      return f
+    }
+
+    internal func Register(target IVulkanRecoveryParticipant) {
+      vkNotNull(!Object.ReferenceEquals(target, nil), "target")
+      for t in targets { if Object.ReferenceEquals(t, target) { return } }
+      targets.Add(target)
+    }
+
+    internal func Unregister(target IVulkanRecoveryParticipant) {
+      for i in 0 ... targets.Count {
+        if Object.ReferenceEquals(targets[i], target) {
+          targets.RemoveAt(i)
+          return
+        }
+      }
+    }
+
+    internal func ServiceQueueCompletions(excluding IVulkanRecoveryParticipant?) {
+      for t in targets {
+        if !Object.ReferenceEquals(t, excluding) { t.ServiceRecoveryQueueCompletion() }
+      }
+    }
+
+    internal func ServiceExternalImageCompletions() {
+      for t in targets { t.ServiceExternalImageCompletion() }
+    }
+
+    internal func Recover(r VkResult) VulkanTerminalFailure? {
+      if let f = sharedFailure { return f }
+      if inProgress || targets.Count == 0 {
+        return FailShared(r, InvalidOperationException("Vulkan device recovery failed"))
+      }
+      let first = targets[0]
+      var desktop = false
+      for t in targets {
+        if !t.DrainStartupForRecovery() { return nil }
+        desktop = desktop || (t as VulkanWindowTarget?)?.HasDesktopHost == true
+      }
+      inProgress = true
+      try {
+        let old = vkReq(first.RecoveryRuntime(), "Vulkan shared runtime is unavailable during recovery")
+        old.Runtime.MarkDeviceLost()
+        old.Runtime.QuiesceQueueAfterDeviceLoss()
+        if desktop && RendererSelection.Resolve() == RendererPreference.Automatic
+          && !VulkanDrivers.ExplicitlyConfigured && SdlHost.SupportsBuiltinSoftwarePresentation() {
+          let now = Stopwatch.GetTimestamp()
+          vkCheck(prevLoss == 0L || now - prevLoss >= 30L * Stopwatch.Frequency,
+            "Vulkan device lost three times within 30 seconds")
+          prevLoss = lastLoss
+          lastLoss = now
+        }
+        for t in targets { t.AbandonForDeviceRecovery() }
+        VulkanSharedRuntime.DiscardAfterDeviceLoss()
+        first.RebuildAfterDeviceRecovery()
+        for t in targets {
+          if !Object.ReferenceEquals(t, first) { t.RebuildAfterDeviceRecovery() }
+        }
+        if let f = sharedFailure { throw f.Error }
+        for t in targets { t.FinishDeviceRecovery() }
+        first.RecordDeviceRecovery(r, old.Runtime.Generation, targets.Count)
+        inProgress = false
+        return nil
+      } catch (err Exception) {
+        first.RecordDeviceRecoveryFailure(r)
+        VulkanSharedRuntime.QuiescePublishedQueueAfterDeviceLoss()
+        for t in targets { t.CleanupFailedDeviceRecovery() }
+        vkIgnore(() -> { VulkanSharedRuntime.DiscardAfterDeviceLoss() })
+        inProgress = false
+        let f = FailShared(r,
+          InvalidOperationException("Vulkan device recovery failed: " + err.Message, err))
+        for t in targets { t.MarkRecoveryTerminal(f) }
+        return f
+      }
+    }
   }
 }

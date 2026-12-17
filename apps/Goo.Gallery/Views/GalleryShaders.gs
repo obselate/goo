@@ -5,140 +5,67 @@ import System
 import System.Collections.Generic
 import System.Numerics
 
-internal sealed class ShaderLab : IEquatable[ShaderLab] {
-    internal var Programs GalleryShaderPrograms?
-    internal var Compact bool
-    internal var Showcase int32
-    internal var Active bool
-
-    public func Equals(other ShaderLab?) bool ->
-    other != nil && Object.Equals(Programs, other.Programs) && Compact == other.Compact
-    && Showcase == other.Showcase && Active == other.Active
-
-    public override func Equals(obj object?) bool -> Equals(obj as ShaderLab?)
-
-    public override func GetHashCode() int32 -> HashCode.Combine(Programs, Compact, Showcase, Active)
-}
+internal data struct ShaderLab(
+    Programs GalleryShaderPrograms?, Compact bool, Showcase int32, Active bool
+) {}
 
 class ShaderLabCell : Cell[ShaderLab] {
     protected override func PropsChanged(previous ShaderLab) {
         Programs = Props.Programs
         Compact = Props.Compact
-        showcase = Props.Showcase
         setActiveState(Props.Active)
     }
 
     /// Gets or sets the compiled shader program suite.
     public var Programs GalleryShaderPrograms?
     /// Gets or sets whether shader animations are currently playing.
-    public var Playing bool
+    public var Playing bool = true
     /// Gets or sets whether shader cards use compact single-column sizing.
     public var Compact bool
     /// Gets or sets whether this chapter owns live shader surfaces.
     public prop Active bool {
         get -> active
-        set {
-            if setActiveState(value) {
-                Rebuild()
-            }
-        }
+        set { if setActiveState(value) { Rebuild() } }
+    }
+
+    private let clock Anim[float64]
+    private let RadialCanvas ElementHandle = ElementHandle{}
+    private let DitherCanvas ElementHandle = ElementHandle{}
+    private var active bool
+    private var baseTime float64
+    private var radialPt Point = Point{X: 0.5, Y: 0.5}
+    private var radialPressure float64
+    private var radialDown bool
+    private var ditherPt Point = Point{X: 0.5, Y: 0.5}
+    private var ditherDown bool
+    private var ditherYaw float64 = 0.35
+    private var ditherPitch float64
+    private var ditherShape int32
+    private var ditherLevels int32 = 4
+
+    public init() { clock = Animate(0.0, updateClock) }
+
+    private func startClock() {
+        clock.To(baseTime + 1000000000.0, (_, _, _) -> GalleryClockSimulation(baseTime))
     }
 
     private func setActiveState(value bool) bool {
-        if active == value {
-            return false
-        }
+        if active == value { return false }
         active = value
-        if active && Playing {
-            clock.To(
-                baseTime + 1000000000.0,
-                (start float64, target float64, velocity float64) -> {
-                    return GalleryClockSimulation(baseTime)
-                }
-            )
-        } else if !active {
+        if active && Playing { startClock() } else if !active {
             baseTime = clock.Value
             clock.Set(baseTime)
         }
         return true
     }
 
-    internal prop Showcase int32 {
-        get -> showcase
-        set {
-            if showcase == value {
-                return
-            }
-            showcase = value
-            Rebuild()
-        }
-    }
-
-    private let clock Anim[float64]
-    private let RadialCanvas ElementHandle
-    private let DitherCanvas ElementHandle
-    private var active bool
-    private var showcase int32
-    private var baseTime float64
-    private var radialPointerX float64
-    private var radialPointerY float64
-    private var radialPointerPressure float64
-    private var radialPointerDown bool
-    private var ditherPointerX float64
-    private var ditherPointerY float64
-    private var ditherPointerDown bool
-    private var ditherDragging bool
-    private var ditherYaw float64
-    private var ditherPitch float64
-    private var ditherShape int32
-    private var ditherLevels int32
-    private var fov float64
-    private var contrast float64
-    private var fog float64
-
-    public init() {
-        Programs = nil
-        Playing = true
-        showcase = 0
-        Compact = false
-        active = false
-        clock = Animate(0.0, updateClock)
-        RadialCanvas = ElementHandle{}
-        DitherCanvas = ElementHandle{}
-        baseTime = 0.0
-        radialPointerX = 0.5
-        radialPointerY = 0.5
-        radialPointerPressure = 0.0
-        radialPointerDown = false
-        ditherPointerX = 0.5
-        ditherPointerY = 0.5
-        ditherPointerDown = false
-        ditherDragging = false
-        ditherYaw = 0.35
-        ditherPitch = 0.0
-        ditherShape = 0
-        ditherLevels = 4
-        fov = 1.0
-        contrast = 1.0
-        fog = 0.35
-    }
-
     private func updateClock(time float64) {
         if Active {
             if let programs = Programs {
-                if Showcase == 1 {
-                    writeFrame(
-                        programs.Lab(1),
-                        time,
-                        radialPointerX,
-                        radialPointerY,
-                        radialPointerPressure,
-                        radialPointerDown
-                    )
-                    return
-                }
-                if Showcase == 2 {
-                    writeFrame(programs.Lab(2), time, ditherPointerX, ditherPointerY, 0.0, ditherPointerDown)
+                let sc = Props.Showcase
+                if sc == 1 || sc == 2 {
+                    writeFrame(programs.Lab(sc), time, sc == 1 ? radialPt : ditherPt,
+                        sc == 1 ? radialPressure : 0.0, sc == 1 ? radialDown : ditherDown)
                     return
                 }
             }
@@ -146,419 +73,147 @@ class ShaderLabCell : Cell[ShaderLab] {
         Rebuild()
     }
 
-    private func frameValue() float32 -> if Playing {
-        1.0F
-    } else {
-        0.0F
+    private func writeFrame(effect Shader, time float64, pt Point, pressure float64, down bool) {
+        effect.SetParameter(0, Vector4(float32(time), 960.0F, 540.0F, Playing ? 1.0F : 0.0F))
+        effect.SetParameter(1, Vector4(
+            float32(Math.Clamp(pt.X, 0.0, 1.0)), float32(Math.Clamp(pt.Y, 0.0, 1.0)),
+            float32(Math.Clamp(pressure, 0.0, 1.0)), down ? 1.0F : 0.0F
+        ))
     }
 
-    private func writeFrame(
-        effect Shader,
-        time float64,
-        pointerX float64,
-        pointerY float64,
-        pointerPressure float64,
-        pointerDown bool
-    ) {
-        let down = if pointerDown {
-            1.0F
-        } else {
-            0.0F
-        }
-        effect.SetParameter(0, Vector4(float32(time), 960.0F, 540.0F, frameValue()))
-        effect.SetParameter(
-            1,
-            Vector4(
-                float32(Math.Clamp(pointerX, 0.0, 1.0)),
-                float32(Math.Clamp(pointerY, 0.0, 1.0)),
-                float32(Math.Clamp(pointerPressure, 0.0, 1.0)),
-                down
-            )
-        )
-    }
-
-    private func activeEffect(effect Shader) Shader? {
-        if Active {
-            return effect
-        }
-        return nil
-    }
-
-    private func buildRadial(programs GalleryShaderPrograms, time float64) Container {
-        let effect = programs.Lab(1)
-        writeFrame(effect, time, radialPointerX, radialPointerY, radialPointerPressure, radialPointerDown)
-        effect.SetParameter(2, Vector4(0.45F, 0.9F, 2.0F, 0.0F))
-        return Container{
-            Key: if Active {
-                "radial-live"
-            } else {
-                "radial-idle"
-            },
-            Width: Length.Percent(100),
-            AspectRatio: 16.0 / 9.0,
-            Handle: RadialCanvas,
-            BackgroundColor: GalleryTheme.SurfaceRaised,
-            Shader: activeEffect(effect),
-            Focusable: true,
-            OnPointerDown: func (e PointerEvent) {
-                e.Capture()
-                e.PreventDefault()
-                radialPointerDown = true
-                let bounds = RadialCanvas.BorderBox
-                radialPointerX = Math.Clamp(e.Position.X / Math.Max(bounds.Width, 1.0), 0.0, 1.0)
-                radialPointerY = Math.Clamp(e.Position.Y / Math.Max(bounds.Height, 1.0), 0.0, 1.0)
-                radialPointerPressure = e.Pressure
-                Rebuild()
-            },
-            OnPointerMove: func (e PointerEvent) {
-                let bounds = RadialCanvas.BorderBox
-                radialPointerX = Math.Clamp(e.Position.X / Math.Max(bounds.Width, 1.0), 0.0, 1.0)
-                radialPointerY = Math.Clamp(e.Position.Y / Math.Max(bounds.Height, 1.0), 0.0, 1.0)
-                radialPointerPressure = e.Pressure
-                Rebuild()
-            },
-            OnPointerUp: func (e PointerEvent) {
-                radialPointerDown = false
-                radialPointerPressure = 0.0
-                e.ReleaseCapture()
-                Rebuild()
-            },
-            OnPointerCancel: func (e PointerEvent) {
-                radialPointerDown = false
-                radialPointerPressure = 0.0
-                e.ReleaseCapture()
-                Rebuild()
-            },
-        }
-    }
-
-    private func buildDither(programs GalleryShaderPrograms, time float64) Container {
-        let effect = programs.Lab(2)
-        writeFrame(effect, time, ditherPointerX, ditherPointerY, 0.0, ditherPointerDown)
-        effect.SetParameter(
-            2,
-            Vector4(float32(ditherYaw), float32(ditherPitch), float32(ditherShape), float32(ditherLevels))
-        )
-        return Container{
-            Key: if Active {
-                "dither-live"
-            } else {
-                "dither-idle"
-            },
-            Width: Length.Percent(100),
-            AspectRatio: 16.0 / 9.0,
-            Handle: DitherCanvas,
-            Position: PositionType.Relative,
-            BackgroundColor: Color.Rgb(6, 8, 13),
-            Shader: activeEffect(effect),
-            Focusable: true,
-            OnPointerDown: func (e PointerEvent) {
-                e.Capture()
-                e.PreventDefault()
-                ditherDragging = true
-                ditherPointerDown = true
-                let bounds = DitherCanvas.BorderBox
-                ditherPointerX = Math.Clamp(e.Position.X / Math.Max(bounds.Width, 1.0), 0.0, 1.0)
-                ditherPointerY = Math.Clamp(e.Position.Y / Math.Max(bounds.Height, 1.0), 0.0, 1.0)
-                Rebuild()
-            },
-            OnPointerMove: func (e PointerEvent) {
-                let bounds = DitherCanvas.BorderBox
-                ditherPointerX = Math.Clamp(e.Position.X / Math.Max(bounds.Width, 1.0), 0.0, 1.0)
-                ditherPointerY = Math.Clamp(e.Position.Y / Math.Max(bounds.Height, 1.0), 0.0, 1.0)
-                if ditherDragging {
-                    ditherYaw = ditherYaw + e.Delta.X * 0.008
-                    ditherPitch = Math.Clamp(ditherPitch + e.Delta.Y * 0.006, -0.9, 0.9)
-                }
-                Rebuild()
-            },
-            OnPointerUp: func (e PointerEvent) {
-                ditherDragging = false
-                ditherPointerDown = false
-                e.ReleaseCapture()
-                Rebuild()
-            },
-            OnPointerCancel: func (e PointerEvent) {
-                ditherDragging = false
-                ditherPointerDown = false
-                e.ReleaseCapture()
-                Rebuild()
-            },
-        }
-    }
-
-    private func ditherChoice(label string, selected bool, onClick Action) Button -> Button{
-        Height: 34,
-        MinWidth: 72,
-        FlexGrow: 1.0,
-        BackgroundColor: if selected {
-            GalleryTheme.Accent
-        } else {
-            GalleryTheme.SurfaceRaised
+    private func shaderCanvas(
+        key string, handle ElementHandle, bg Color, effect Shader,
+        onDown Action[PointerEvent], onMove Action[PointerEvent], onEnd Action[PointerEvent]
+    ) Container -> Container{
+        Key: key, Width: GalleryTheme.Full, AspectRatio: 16.0 / 9.0, Handle: handle,
+        Position: PositionType.Relative, BackgroundColor: bg, Shader: Active ? effect : nil, Focusable: true,
+        OnPointerDown: (e PointerEvent) -> {
+            e.Capture()
+            e.PreventDefault()
+            onDown(e)
+            Rebuild()
         },
-        BorderWidth: 1,
-        BorderColor: if selected {
-            GalleryTheme.AccentStrong
-        } else {
-            GalleryTheme.Border
+        OnPointerMove: (e PointerEvent) -> {
+            onMove(e)
+            Rebuild()
         },
-        BorderRadius: 6,
-        Cursor: Cursor.Pointer,
-        Focusable: true,
-        AlignItems: AlignItems.Center,
-        JustifyContent: JustifyContent.Center,
-        TransitionDuration: TimeSpan.FromMilliseconds(100.0),
-        HoverStyle: Style{
-            BackgroundColor: if selected {
-                GalleryTheme.Accent
-            } else {
-                GalleryTheme.Border
-            },
-            BorderColor: if selected {
-                GalleryTheme.AccentStrong
-            } else {
-                GalleryTheme.BorderStrong
-            },
-        },
-        FocusStyle: Style{OutlineWidth: 1, OutlineColor: GalleryTheme.AccentStrong},
-        OnClick: onClick,
-        Text{
-            Content: label,
-            FontSize: 12,
-            FontWeight: if selected {
-                700
-            } else {
-                600
-            },
-            Color: if selected {
-                Color.Rgb(255, 255, 255)
-            } else {
-                GalleryTheme.InkMuted
-            },
-        },
-    }
-
-    private func ditherShapeControls() Container -> Container{
-        Key: "dither-shape-controls",
-        MinWidth: 0,
-        FlexGrow: 1.0,
-        FlexDirection: FlexDirection.Column,
-        Gap: 7,
-        Text{Content: "SHAPE", FontSize: 10, FontWeight: 700, LetterSpacing: 0.8, Color: GalleryTheme.InkMuted,},
-        Container{
-            Width: Length.Percent(100),
-            FlexDirection: FlexDirection.Row,
-            Gap: 6,
-            ditherChoice(
-                "Sphere",
-                ditherShape == 0,
-                func () {
-                    ditherShape = 0
-                    Rebuild()
-                }
-            ),
-            ditherChoice(
-                "Cube",
-                ditherShape == 1,
-                func () {
-                    ditherShape = 1
-                    Rebuild()
-                }
-            ),
-            ditherChoice(
-                "Pyramid",
-                ditherShape == 2,
-                func () {
-                    ditherShape = 2
-                    Rebuild()
-                }
-            ),
-        },
-    }
-
-    private func ditherLevelControls() Container -> Container{
-        Key: "dither-level-controls",
-        MinWidth: 0,
-        FlexGrow: 1.0,
-        FlexDirection: FlexDirection.Column,
-        Gap: 7,
-        Text{Content: "DITHER LEVEL", FontSize: 10, FontWeight: 700, LetterSpacing: 0.8, Color: GalleryTheme.InkMuted,},
-        Container{
-            Width: Length.Percent(100),
-            FlexDirection: FlexDirection.Row,
-            Gap: 6,
-            ditherChoice(
-                "2",
-                ditherLevels == 2,
-                func () {
-                    ditherLevels = 2
-                    Rebuild()
-                }
-            ),
-            ditherChoice(
-                "4",
-                ditherLevels == 4,
-                func () {
-                    ditherLevels = 4
-                    Rebuild()
-                }
-            ),
-            ditherChoice(
-                "8",
-                ditherLevels == 8,
-                func () {
-                    ditherLevels = 8
-                    Rebuild()
-                }
-            ),
-        },
-    }
-
-    private func selectedSpecimen(programs GalleryShaderPrograms, time float64, out name string, out hint string) Blob {
-        if Showcase == 0 {
-            name = "3D World"
-            hint = "W/S move; A/D strafe; drag to look; click to fire; R reload"
-            var wolf Blob = Container{
-                Width: Length.Percent(100),
-                AspectRatio: 16.0 / 9.0,
-                BackgroundColor: GalleryTheme.SurfaceRaised,
-            }
-            if Active {
-                wolf = Cell.Mount[World3D, World3DCell](
-                    World3D(){Effect = programs.Lab(0), Fov = fov, Contrast = contrast, Fog = fog, Playing = true},
-                    "world-3d-live"
-                )
-            }
-            return wolf
-        }
-        if Showcase == 1 {
-            name = "Radial Light"
-            hint = "Move the source with the pointer"
-            return buildRadial(programs, time)
-        }
-        name = "Dither"
-        hint = "Drag to orbit the selected form"
-        return buildDither(programs, time)
-    }
-
-    private func buildContent(programs GalleryShaderPrograms) Container {
-        let time = if Active {
-            clock.Value
-        } else {
-            baseTime
-        }
-        let controls = List[Blob]()
-        if Showcase == 1 {
-            controls.Add(
-                Container{
-                    Key: "lab-play",
-                    Width: Length.Percent(100),
-                    GalleryTheme.GhostButton(
-                        if Playing {
-                            "Pause ambient motion"
-                        } else {
-                            "Play ambient motion"
-                        },
-                        func () {
-                            TogglePlaying()
-                        }
-                    ),
-                }
-            )
-        } else if Showcase == 2 {
-            controls.Add(ditherShapeControls())
-            controls.Add(ditherLevelControls())
-        }
-
-        var name = ""
-        var hint = ""
-        let specimenCanvas = selectedSpecimen(programs, time, out name, out hint)
-        let controlsWidth Length = 260
-        let controlsMinWidth Length = 0
-        let bodyChildren = List[Blob]()
-        bodyChildren.Add(
-            Container{
-                Key: "lab-specimen",
-                MinWidth: 0,
-                MinHeight: 0,
-                FlexGrow: 1.0,
-                FlexShrink: 1.0,
-                AlignItems: AlignItems.Center,
-                JustifyContent: JustifyContent.Center,
-                specimenCanvas,
-            }
-        )
-        if controls.Count > 0 {
-            bodyChildren.Add(
-                Container{
-                    Key: "lab-controls",
-                    Width: if Compact || Showcase == 2 {
-                        Length.Percent(100)
-                    } else {
-                        controlsWidth
-                    },
-                    MinWidth: if Compact || Showcase == 2 {
-                        controlsMinWidth
-                    } else {
-                        controlsWidth
-                    },
-                    FlexShrink: 0.0,
-                    FlexDirection: if Showcase == 2 && !Compact {
-                        FlexDirection.Row
-                    } else {
-                        FlexDirection.Column
-                    },
-                    Gap: 12,
-                    Children: controls,
-                }
-            )
-        }
-
-        let body = Container{
-            Width: Length.Percent(100),
-            FlexGrow: 1.0,
-            FlexShrink: 1.0,
-            MinHeight: 0,
-            FlexDirection: if Compact || Showcase == 2 {
-                FlexDirection.Column
-            } else {
-                FlexDirection.Row
-            },
-            Gap: 16,
-            AlignItems: AlignItems.Center,
-            Children: bodyChildren,
-        }
-        return GallerySpecimen(name, hint, body)
-    }
-
-    private func TogglePlaying() {
-        if Playing {
-            let pausedAt = clock.Value
-            baseTime = pausedAt
-            Playing = false
-            clock.Set(pausedAt)
-        } else {
-            Playing = true
-            if Active {
-                clock.To(
-                    baseTime + 1000000000.0,
-                    (start float64, target float64, velocity float64) -> {
-                        return GalleryClockSimulation(baseTime)
-                    }
-                )
-            }
-        }
-        Rebuild()
+        OnPointerUp: onEnd, OnPointerCancel: onEnd,
     }
 
     protected override func Build() Blob {
-        if let programs = Programs {
-            return buildContent(programs)
+        guard let programs = Programs else {
+            return GallerySpecimen("Shader Lab", "Shader programs are loading",
+                Container{Width: GalleryTheme.Full, Height: 120, BackgroundColor: GalleryTheme.SurfaceRaised})
         }
-        return GallerySpecimen(
-            "Shader Lab",
-            "Shader programs are loading",
-            Container{Width: Length.Percent(100), Height: 120, BackgroundColor: GalleryTheme.SurfaceRaised,}
-        )
+        let sc = Props.Showcase
+        let time = Active ? clock.Value : baseTime
+        let controls = List[Blob]()
+        var name = "3D World"
+        var hint = "W/S move; A/D strafe; drag to look; click to fire; R reload"
+        var canvas Blob = Active
+            ? Cell.Mount[World3D, World3DCell](World3D(programs.Lab(0), 1.0, 1.0, 0.35, true), "world-3d-live")
+            : Container{Width: GalleryTheme.Full, AspectRatio: 16.0 / 9.0, BackgroundColor: GalleryTheme.SurfaceRaised}
+        if sc == 1 {
+            name = "Radial Light"
+            hint = "Move the source with the pointer"
+            let fx = programs.Lab(1)
+            writeFrame(fx, time, radialPt, radialPressure, radialDown)
+            fx.SetParameter(2, Vector4(0.45F, 0.9F, 2.0F, 0.0F))
+            let upd = (e PointerEvent) -> {
+                radialPt = GalleryTheme.PointerUv(RadialCanvas, e)
+                radialPressure = e.Pressure
+            }
+            canvas = shaderCanvas(Active ? "radial-live" : "radial-idle", RadialCanvas, GalleryTheme.SurfaceRaised, fx,
+                (e PointerEvent) -> {
+                    radialDown = true
+                    upd(e)
+                }, upd, (e PointerEvent) -> {
+                    radialDown = false
+                    radialPressure = 0.0
+                    e.ReleaseCapture()
+                    Rebuild()
+                })
+            controls.Add(Container{
+                Key: "lab-play", Width: GalleryTheme.Full,
+                GalleryTheme.GhostButton(Playing ? "Pause ambient motion" : "Play ambient motion", () -> {
+                    Playing = !Playing
+                    if Playing { if Active { startClock() } } else {
+                        baseTime = clock.Value
+                        clock.Set(baseTime)
+                    }
+                    Rebuild()
+                }),
+            })
+        } else if sc == 2 {
+            name = "Dither"
+            hint = "Drag to orbit the selected form"
+            let fx = programs.Lab(2)
+            writeFrame(fx, time, ditherPt, 0.0, ditherDown)
+            fx.SetParameter(2, Vector4(
+                float32(ditherYaw), float32(ditherPitch), float32(ditherShape), float32(ditherLevels)
+            ))
+            canvas = shaderCanvas(Active ? "dither-live" : "dither-idle", DitherCanvas, rgb(6, 8, 13), fx,
+                (e PointerEvent) -> {
+                    ditherDown = true
+                    ditherPt = GalleryTheme.PointerUv(DitherCanvas, e)
+                },
+                (e PointerEvent) -> {
+                    ditherPt = GalleryTheme.PointerUv(DitherCanvas, e)
+                    if ditherDown {
+                        ditherYaw += e.Delta.X * 0.008
+                        ditherPitch = Math.Clamp(ditherPitch + e.Delta.Y * 0.006, -0.9, 0.9)
+                    }
+                },
+                (e PointerEvent) -> {
+                    ditherDown = false
+                    e.ReleaseCapture()
+                    Rebuild()
+                })
+            let grp = (k string, h string, labels[]string, cur int32, onPick Action[int32]) -> {
+                let btns = List[Blob]()
+                for i in 0 ... labels.Length {
+                    let idx = i
+                    let b = GalleryTheme.ChoiceBtn(labels[idx], cur == idx, () -> {
+                        onPick(idx)
+                        Rebuild()
+                    }, 34, 0, 6, 12, mutedInactive: true)
+                    b.MinWidth = 72
+                    b.FlexGrow = 1
+                    btns.Add(b)
+                }
+                return Column{
+                    Key: k, MinWidth: 0, FlexGrow: 1, Gap: 7,
+                    Text{Content: h, FontSize: 10, FontWeight: 700, LetterSpacing: 0.8, Color: GalleryTheme.InkMuted},
+                    Row{Width: GalleryTheme.Full, Gap: 6, Children: btns},
+                }
+            }
+            let lvls = []int32{2, 4, 8}
+            controls.AddRange([]Blob{
+                grp("dither-shape-controls", "SHAPE", "Sphere Cube Pyramid".Split(' '), ditherShape,
+                    (i int32) -> { ditherShape = i }),
+                grp("dither-level-controls", "DITHER LEVEL", "2 4 8".Split(' '), Array.IndexOf(lvls, ditherLevels),
+                    (i int32) -> { ditherLevels = lvls[i] }),
+            })
+        }
+        let fullCtrls = Compact || sc == 2
+        let body = List[Blob](){
+            Container{
+                Key: "lab-specimen", MinWidth: 0, MinHeight: 0, FlexGrow: 1, FlexShrink: 1,
+                AlignItems: AlignItems.Center, JustifyContent: JustifyContent.Center, canvas,
+            },
+        }
+        if controls.Count > 0 {
+            body.Add(Container{
+                Key: "lab-controls", Width: fullCtrls ? GalleryTheme.Full : Length.Px(260),
+                MinWidth: fullCtrls ? Length.Px(0) : Length.Px(260), FlexShrink: 0,
+                FlexDirection: sc == 2 && !Compact ? FlexDirection.Row : FlexDirection.Column,
+                Gap: 12, Children: controls,
+            })
+        }
+        return GallerySpecimen(name, hint, Container{
+            Width: GalleryTheme.Full, FlexGrow: 1, FlexShrink: 1, MinHeight: 0,
+            FlexDirection: fullCtrls ? FlexDirection.Column : FlexDirection.Row,
+            Gap: 16, AlignItems: AlignItems.Center, Children: body,
+        })
     }
 }

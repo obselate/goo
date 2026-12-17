@@ -4,271 +4,166 @@ import System
 
 /// Describes one frame of a custom window theme overlay transition.
 public struct ThemeTransitionFrame : IEquatable[ThemeTransitionFrame] {
-  private let outgoing ImageSource
-  private let size LayoutSize
-  private let progress float64
-
   /// Creates a theme transition frame snapshot.
   /// @param outgoing The captured outgoing window image before the theme changed.
   /// @param size The current logical viewport size of the window.
   /// @param progress The simulation progress from 0 to 1 (springs may overshoot).
   public init(outgoing ImageSource, size LayoutSize, progress float64) {
-    if Object.ReferenceEquals(outgoing, nil) { throw ArgumentNullException("outgoing") }
-    this.outgoing = outgoing
-    this.size = size
-    this.progress = progress
+    ArgumentNullException.ThrowIfNull(outgoing, "outgoing")
+    Outgoing = outgoing
+    Size = size
+    Progress = progress
   }
 
   /// Gets the captured outgoing window image before the theme changed.
-  public prop Outgoing ImageSource { get -> outgoing }
+  public prop Outgoing ImageSource { get; }
   /// Gets the current logical viewport size of the window.
-  public prop Size LayoutSize { get -> size }
+  public prop Size LayoutSize { get; }
   /// Gets the simulation progress, starting at 0 and settling at 1.
-  public prop Progress float64 { get -> progress }
+  public prop Progress float64 { get; }
 
   /// Reports whether this frame equals another.
   public func Equals(other ThemeTransitionFrame) bool ->
-    Object.Equals(outgoing, other.outgoing) && size == other.size && progress.Equals(other.progress)
-
+    Object.Equals(Outgoing, other.Outgoing) && Size == other.Size && Progress.Equals(other.Progress)
   /// Reports whether this frame equals another object.
-  public override func Equals(obj object?) bool -> if obj is ThemeTransitionFrame other { Equals(other) } else { false }
-
+  public override func Equals(obj object?) bool ->
+    obj is ThemeTransitionFrame other ? Equals(other) : false
   /// Returns a hash code consistent with value equality.
-  public override func GetHashCode() int32 -> HashCode.Combine(outgoing, size, progress)
+  public override func GetHashCode() int32 -> HashCode.Combine(Outgoing, Size, Progress)
 }
 
 /// Reports whether two theme transition frames are equal.
 public func (left ThemeTransitionFrame) operator == (right ThemeTransitionFrame) bool -> left.Equals(right)
-
 /// Reports whether two theme transition frames differ.
 public func (left ThemeTransitionFrame) operator != (right ThemeTransitionFrame) bool -> !left.Equals(right)
 
-internal sealed class WindowThemeMotionParticle : MotionParticle {
-  private let owner Window
-  private var fromBg Color
-  private var toBg Color
-  private var fromFg Color
-  private var toFg Color
-  private var simulation Simulation?
+private sealed class WinSubThemeParticle(owner Window) : MotionParticle {
+  private var sim Simulation?
   private var startTime float64
   private var active bool
+  private var onStep Func[float64, bool]?
+  private var onComplete Action?
+  private var onCancel Action?
 
-  internal init(owner Window) {
-    this.owner = owner
-  }
-
-  internal func Start(fromBg Color, toBg Color, fromFg Color, toFg Color,
-    factory (float64, float64, float64) -> Simulation, pump MotionPump) {
-    let sim = factory(0.0, 1.0, 0.0)
-    if Object.ReferenceEquals(sim, nil) {
-      throw InvalidOperationException("ThemeTransition simulation factory returned nil")
-    }
-    this.fromBg = fromBg
-    this.toBg = toBg
-    this.fromFg = fromFg
-    this.toFg = toFg
-    simulation = sim
+  internal func Start(factory (float64, float64, float64) -> Simulation, pump MotionPump,
+    step Func[float64, bool], complete Action?, cancel Action?, runInitial bool = false) {
+    let s = factory(0.0, 1.0, 0.0)
+    WinSubCheck(!Object.ReferenceEquals(s, nil), "ThemeTransition simulation factory returned nil")
+    sim = s
     startTime = pump.Now
-    if sim.Done(TimeSpan.Zero) {
-      Cancel()
-      owner.SetColors(toBg, toFg)
-      return
+    onStep = step
+    onComplete = complete
+    onCancel = cancel
+    if s.Done(TimeSpan.Zero) { finish(true) }
+    else if runInitial && !step(s.Position(TimeSpan.Zero)) { finish(false) }
+    else {
+      active = true
+      pump.Register(this)
     }
-    active = true
-    pump.Register(this)
   }
 
-  internal func Cancel() {
+  internal func Cancel() -> finish(false)
+
+  private func finish(completed bool) {
+    let cb = completed ? onComplete : onCancel
     active = false
-    simulation = nil
+    sim = nil
+    onStep = nil
+    onComplete = nil
+    onCancel = nil
     registrationPump?.Deregister(this)
+    cb?.Invoke()
   }
 
   internal override func Tick(now float64) bool {
     if !active { return false }
-    guard let sim = simulation else {
-      active = false
+    guard let s = sim, let step = onStep else {
+      finish(false)
       return false
     }
     let scale = Motion.TimeScale
-    let reduced = owner.Preferences.ReducedMotion == true
     let elapsed = secondsToTimeSpan(Math.Max(0.0, (now - startTime) * scale))
-    if reduced || scale <= 0.0 || sim.Done(elapsed) {
-      active = false
-      simulation = nil
-      owner.SetColors(toBg, toFg)
+    if owner.Preferences.ReducedMotion == true || scale <= 0.0 || s.Done(elapsed) {
+      finish(true)
       return false
     }
-    let progress = float32(sim.Position(elapsed))
-    owner.SetColors(interpolateStyleColor(fromBg, toBg, progress), interpolateStyleColor(fromFg, toFg, progress))
-    return true
+    if step(s.Position(elapsed)) { return true }
+    finish(false)
+    return false
   }
 
   internal override func RequestsFrame() bool -> active
-  internal override func Dispose() { Cancel() }
+  internal override func Dispose() -> finish(false)
   internal override func Bind(pump MotionPump) { }
 }
 
-internal sealed class WindowThemeOverlayParticle : MotionParticle {
-  private let owner Window
-  private var snapshot ImageSource?
-  private var simulation Simulation?
-  private var builder ((ThemeTransitionFrame) -> Blob?)?
-  private var startTime float64
-  private var active bool
-
-  internal init(owner Window) {
-    this.owner = owner
-  }
-
-  internal func Start(snapshot ImageSource, factory (float64, float64, float64) -> Simulation,
-    builder (ThemeTransitionFrame) -> Blob?, pump MotionPump) {
-    let sim = factory(0.0, 1.0, 0.0)
-    if Object.ReferenceEquals(sim, nil) {
-      throw InvalidOperationException("ThemeTransition simulation factory returned nil")
-    }
-    this.snapshot = snapshot
-    simulation = sim
-    this.builder = builder
-    startTime = pump.Now
-    if sim.Done(TimeSpan.Zero) {
-      Cancel()
-      return
-    }
-    let initialProgress = sim.Position(TimeSpan.Zero)
-    if !owner.updateThemeOverlayPortal(snapshot, initialProgress, builder) {
-      Cancel()
-      return
-    }
-    active = true
-    pump.Register(this)
-  }
-
-  internal func Cancel() {
-    active = false
-    simulation = nil
-    snapshot = nil
-    builder = nil
-    registrationPump?.Deregister(this)
-    owner.clearThemeOverlayPortal()
-  }
-
-  internal override func Tick(now float64) bool {
-    if !active { return false }
-    guard let sim = simulation, let img = snapshot, let fn = builder else {
-      Cancel()
-      return false
-    }
-    let scale = Motion.TimeScale
-    let reduced = owner.Preferences.ReducedMotion == true
-    let elapsed = secondsToTimeSpan(Math.Max(0.0, (now - startTime) * scale))
-    if reduced || scale <= 0.0 || sim.Done(elapsed) {
-      Cancel()
-      return false
-    }
-    let progress = sim.Position(elapsed)
-    if !owner.updateThemeOverlayPortal(img, progress, fn) {
-      Cancel()
-      return false
-    }
-    return true
-  }
-
-  internal override func RequestsFrame() bool -> active
-  internal override func Dispose() { Cancel() }
-  internal override func Bind(pump MotionPump) { }
+private struct WinSubPendingOverlay {
+  internal var Active bool
+  internal var Theme Theme?
+  internal var Transition ((float64, float64, float64) -> Simulation)?
+  internal var Builder ((ThemeTransitionFrame) -> Blob?)?
 }
 
 private func clearOverlayInteraction(n Node) {
   n.HitTestSelf = false
   n.Focusable = false
   n.TabStop = false
-  for i in 0 ... n.Children.Count {
-    clearOverlayInteraction(n.Children[i])
-  }
+  for child in n.Children { clearOverlayInteraction(child) }
 }
 
-private func synthesizeSolidSnapshot(color Color) ImageSource {
-  let a = color.A01
-  let r = uint8(Math.Clamp(MathF.Round(color.R01 * a * 255.0F), 0.0F, 255.0F))
-  let g = uint8(Math.Clamp(MathF.Round(color.G01 * a * 255.0F), 0.0F, 255.0F))
-  let b = uint8(Math.Clamp(MathF.Round(color.B01 * a * 255.0F), 0.0F, 255.0F))
-  return ImageSource.Adopt(1, 1, []uint8{ r, g, b, color.A })
-}
-
+/// Hosts a Goo tree on one process-wide UI thread.
+/// After Open or Attach, only RequestClose is safe from another thread. Use Application.Post or Application.InvokeAsync to marshal work to the UI thread.
+/// Each instance has one lifetime. Create a new Window after closing.
+/// State, IsFocused, Size, Metrics, UiScale, PixelScale, Preferences and Modifiers track reads in Build and retained builders.
+/// Other mutable window getters keep automatic callback rebuilding.
 public partial class Window {
   private var declaredTheme Theme?
   private var effectiveTheme Theme?
   private var themeMode ThemeMode = ThemeMode.System
   private var themeTransition ((float64, float64, float64) -> Simulation)?
   private var themeTransitionOverlay ((ThemeTransitionFrame) -> Blob?)?
-  private var themeColorParticle WindowThemeMotionParticle?
-  private var themeOverlayParticle WindowThemeOverlayParticle?
+  private var themeColorParticle WinSubThemeParticle?
+  private var themeOverlayParticle WinSubThemeParticle?
   internal var themeOverlayPortal Node?
-  private var pendingOverlayTheme Theme?
-  private var pendingOverlayTransition ((float64, float64, float64) -> Simulation)?
-  private var pendingOverlayBuilder ((ThemeTransitionFrame) -> Blob?)?
-  private var hasPendingOverlayCapture bool
+  private var pendingOverlay WinSubPendingOverlay
   private var themeVariantEpoch int32
 
-  private func bumpThemeVariantEpoch() {
-    themeVariantEpoch++
-    Theme.ThemeVariantEpochKey.Set(this, themeVariantEpoch)
-  }
-
   /// Gets the window's resolved active theme, or nil when unthemed.
-  public prop EffectiveTheme Theme? {
-    get {
-      requireUiThread("Window.EffectiveTheme")
-      return effectiveTheme
-    }
-  }
+  public prop EffectiveTheme Theme? { get -> ui("Window.EffectiveTheme", effectiveTheme) }
   internal prop EffectiveThemeInternal Theme? { get -> effectiveTheme }
   internal prop PortalRootForTest Node { get -> portalRoot }
 
   internal func ConfigureNodeLayoutTransition(n Node, value LayoutTransition?) {
     if !sameLayoutTransition(LayoutTransitions.Value(n), value) {
-      LayoutTransitions.Configure(n, value, motionPump, retainedInvalidationHook)
+      LayoutTransitions.Configure(n, value, motionPump, hooks.RetainedInvalidation)
     }
   }
 
-  internal func themeOverlayCapturePending() bool ->
-    hasPendingOverlayCapture && captureOwner == WindowCaptureOwner.ThemeTransition
+  internal func themeOverlayCapturePending() bool -> pendingOverlay.Active && capture.Owner == CapTheme
 
   /// Gets or sets the window-wide cascading theme. Nil restores blank-slate defaults.
   /// Changing this property uses ThemeTransition (and ThemeTransitionOverlay when set), or cuts immediately when nil.
   public prop Theme Theme? {
-    get -> declaredTheme
-    set(value) {
-      requireUiThread("Window.Theme")
-      SetTheme(value, themeTransition, themeTransitionOverlay)
-    }
+    get -> declaredTheme set(v) -> SetTheme(v, themeTransition, themeTransitionOverlay)
   }
 
   /// Gets or sets how this window resolves light and dark variants of Theme. Defaults to System.
   public prop ThemeMode ThemeMode {
     get -> themeMode
-    set(value) {
+    set(v) {
       requireUiThread("Window.ThemeMode")
-      if !Enum.IsDefined[ThemeMode](value) { throw ArgumentOutOfRangeException("value") }
-      if themeMode == value { return }
-      themeMode = value
-      syncFrameTheme()
-      bumpThemeVariantEpoch()
-      if declaredTheme != nil || node != nil {
-        applyThemeResolved(declaredTheme, themeTransition, themeTransitionOverlay, true)
-      }
+      WinSubRange(Enum.IsDefined[ThemeMode](v), "value")
+      if themeMode == v { return }
+      themeMode = v
+      sdl?.SetFrameTheme(resolvedFrameTheme())
+      refreshThemeForPreferences()
     }
   }
 
   /// Gets or sets the default simulation factory used when Theme or ThemeMode changes.
   /// Nil switches themes immediately in one frame.
   public prop ThemeTransition ((float64, float64, float64) -> Simulation)? {
-    get -> themeTransition
-    set(value) {
-      requireUiThread("Window.ThemeTransition")
-      themeTransition = value
-    }
+    get -> themeTransition set(v) -> setField("Window.ThemeTransition", ref themeTransition, v)
   }
 
   /// Gets or sets an optional custom overlay builder for window theme transitions.
@@ -277,13 +172,10 @@ public partial class Window {
   /// above the scene for each Simulation step until Done.
   public prop ThemeTransitionOverlay ((ThemeTransitionFrame) -> Blob?)? {
     get -> themeTransitionOverlay
-    set(value) {
-      requireUiThread("Window.ThemeTransitionOverlay")
-      themeTransitionOverlay = value
-    }
+    set(v) -> setField("Window.ThemeTransitionOverlay", ref themeTransitionOverlay, v)
   }
 
-  /// Applies a window theme using an explicit one-shot transition override without changing ThemeTransition.
+  /// Applies a window theme using an explicit one-shot simulation override.
   /// Pass nil for transition to force an immediate cut.
   /// @param theme The theme to apply, or nil to clear theming.
   /// @param transition The simulation factory for this switch, or nil for an immediate cut.
@@ -298,18 +190,20 @@ public partial class Window {
   public func SetTheme(theme Theme?, transition ((float64, float64, float64) -> Simulation)?,
     overlay ((ThemeTransitionFrame) -> Blob?)?) {
     requireUiThread("Window.SetTheme")
-    if let next = theme { next.FreezeStyle(typeof(Window)) }
-    let sameDeclared = Object.ReferenceEquals(declaredTheme, theme)
-    let nextEffective = theme?.ResolveFor(this)
-    if sameDeclared && Object.ReferenceEquals(effectiveTheme, nextEffective) && !hasPendingOverlayCapture { return }
+    theme?.FreezeStyle(typeof(Window))
+    if Object.ReferenceEquals(declaredTheme, theme)
+      && Object.ReferenceEquals(effectiveTheme, theme?.ResolveFor(this))
+      && !pendingOverlay.Active { return }
     declaredTheme = theme
     applyThemeResolved(theme, transition, overlay, false)
   }
 
   internal func refreshThemeForPreferences() {
-    bumpThemeVariantEpoch()
-    if declaredTheme == nil && node == nil { return }
-    applyThemeResolved(declaredTheme, themeTransition, themeTransitionOverlay, true)
+    themeVariantEpoch++
+    Theme.ThemeVariantEpochKey.Set(this, themeVariantEpoch)
+    if declaredTheme != nil || node != nil {
+      applyThemeResolved(declaredTheme, themeTransition, themeTransitionOverlay, true)
+    }
   }
 
   internal func RegisterThemeFonts(source Theme?) {
@@ -318,64 +212,37 @@ public partial class Window {
   }
 
   private func cancelPendingThemeOverlayCapture() {
-    hasPendingOverlayCapture = false
-    pendingOverlayTheme = nil
-    pendingOverlayTransition = nil
-    pendingOverlayBuilder = nil
-    if captureOwner == WindowCaptureOwner.ThemeTransition {
-      if let target = windowTarget {
-        if target.PollCapture() == WindowReadbackPollStatus.Complete { target.TakeCaptureResult() }
-      }
-      captureOwner = WindowCaptureOwner.None
-      capturePending = false
-      captureStatus = WindowReadbackPollStatus.NotReady
-    }
+    pendingOverlay = WinSubPendingOverlay{}
+    if capture.Owner != CapTheme { return }
+    if windowTarget?.PollCapture() == CapDone { windowTarget?.TakeCaptureResult() }
+    resetCapture()
   }
 
   internal func updateThemeOverlayPortal(snapshot ImageSource, progress float64,
     builder (ThemeTransitionFrame) -> Blob?) bool {
-    let viewW = LayoutWidth > 0.0F ? float64(LayoutWidth) : float64(width)
-    let viewH = LayoutHeight > 0.0F ? float64(LayoutHeight) : float64(height)
-    guard let content = builder(ThemeTransitionFrame(snapshot, LayoutSize(viewW, viewH), progress)) else {
+    let vw = LayoutWidth > 0.0F ? float64(LayoutWidth) : float64(width)
+    let vh = LayoutHeight > 0.0F ? float64(LayoutHeight) : float64(height)
+    guard let content = builder(ThemeTransitionFrame(snapshot, LayoutSize(vw, vh), progress)) else {
       return false
     }
     let wrapper = Portal{
-      ZIndex: Int32.MaxValue,
-      Width: Length.Percent(100.0),
-      Height: Length.Percent(100.0),
+      ZIndex: Int32.MaxValue, Width: Length.Percent(100.0), Height: Length.Percent(100.0),
       Children: []Blob{ content },
     }
     wrapper.Freeze()
-    let rec = Reconciler{
-      Owner: this,
-      CellInvalidated: cellHook,
-      ImageCompleted: imageCompletionHook,
-      RetainedInvalidated: retainedInvalidationHook,
-      Res: resolver,
-      ChildScratch: childDiffScratch,
-      DeferStyleFlush: true,
-      Pump: motionPump,
-    }
-    if let existing = themeOverlayPortal {
-      themeOverlayPortal = rec.Diff(existing, wrapper)
-    } else {
-      themeOverlayPortal = rec.Mount(wrapper)
-    }
+    let rec = makeReconciler()
+    themeOverlayPortal = themeOverlayPortal != nil
+      ? rec.Diff(themeOverlayPortal!!, wrapper) : rec.Mount(wrapper)
     rec.FlushStyles()
-    if let overlayNode = themeOverlayPortal {
-      clearOverlayInteraction(overlayNode)
-    }
+    if let ov = themeOverlayPortal { clearOverlayInteraction(ov) }
     Portals.Sync(node, portalRoot, themeOverlayPortal)
     layout.MarkStructureDirty()
-    if let rootNode = node {
-      if LayoutWidth > 0.0F && LayoutHeight > 0.0F {
-        layout.Calculate(rootNode, portalRoot, LayoutWidth, LayoutHeight)
-        layout.RefreshRects(rootNode, portalRoot)
-      }
+    if let rn = node && LayoutWidth > 0.0F && LayoutHeight > 0.0F {
+      layout.Calculate(rn, portalRoot, LayoutWidth, LayoutHeight)
+      layout.RefreshRects(rn, portalRoot)
     }
     resolver.VisualDirty = true
-    requestRender()
-    host?.Wake()
+    wakeRender()
     return true
   }
 
@@ -386,168 +253,117 @@ public partial class Window {
     NodeLifecycle.DisposeTree(existing)
     layout.MarkStructureDirty()
     resolver.VisualDirty = true
-    requestRender()
-    host?.Wake()
+    wakeRender()
+  }
+
+  private func startThemeOverlay(snap ImageSource, theme Theme?,
+    factory (float64, float64, float64) -> Simulation, builder (ThemeTransitionFrame) -> Blob?,
+    refreshSubtrees bool) {
+    themeOverlayParticle?.Cancel()
+    applyThemeImmediateOrLerp(theme, nil, refreshSubtrees)
+    (themeOverlayParticle ??= WinSubThemeParticle(this)).Start(factory, motionPump,
+      progress -> updateThemeOverlayPortal(snap, progress, builder),
+      clearThemeOverlayPortal, clearThemeOverlayPortal, true)
   }
 
   internal func completePendingThemeOverlayCapture() {
-    let targetDeclared = pendingOverlayTheme
-    let factory = pendingOverlayTransition
-    let builder = pendingOverlayBuilder
-    hasPendingOverlayCapture = false
-    pendingOverlayTheme = nil
-    pendingOverlayTransition = nil
-    pendingOverlayBuilder = nil
-
+    let p = pendingOverlay
+    pendingOverlay = WinSubPendingOverlay{}
     let captured = takeThemeTransitionCapture()
-    if captured == nil || factory == nil || builder == nil || node == nil
+    if captured == nil || p.Transition == nil || p.Builder == nil || node == nil
       || preferences.ReducedMotion == true || Motion.TimeScale <= 0.0 {
-      applyThemeImmediateOrLerp(targetDeclared, nil, false)
-      if node != nil { UpdateTree(0.0) }
-      return
-    }
-    let snapshot = captured.ToImageSource()
-    themeOverlayParticle?.Cancel()
-    applyThemeImmediateOrLerp(targetDeclared, nil, false)
-    themeOverlayParticle ??= WindowThemeOverlayParticle(this)
-    themeOverlayParticle!!.Start(snapshot, factory, builder, motionPump)
+      applyThemeImmediateOrLerp(p.Theme, nil, false)
+    } else { startThemeOverlay(captured.ToImageSource(), p.Theme, p.Transition!!, p.Builder!!, false) }
     if node != nil { UpdateTree(0.0) }
   }
 
+  private func canAnimateTheme(transition ((float64, float64, float64) -> Simulation)?) bool ->
+    node != nil && transition != nil && preferences.ReducedMotion != true && Motion.TimeScale > 0.0
+
   private func refreshSubtreeThemeVariants(transition ((float64, float64, float64) -> Simulation)?) {
-    guard let rootNode = node else { return }
-    let useTransition = transition != nil && preferences.ReducedMotion != true && Motion.TimeScale > 0.0
-    let driver = if useTransition { ThemeSimulationDriver(transition!!) } else { nil }
-    if resolver.ApplySubtreeThemeVariants(rootNode, !useTransition, driver) {
-      requestReconcile()
-      requestRender()
-      host?.Wake()
+    guard let rn = node else { return }
+    let anim = canAnimateTheme(transition)
+    if resolver.ApplySubtreeThemeVariants(rn, !anim, anim ? ThemeSimulationDriver(transition!!) : nil) {
+      dirtyRender()
     }
   }
 
   private func applyThemeResolved(nextDeclared Theme?,
     transition ((float64, float64, float64) -> Simulation)?,
-    overlay ((ThemeTransitionFrame) -> Blob?)?,
-    refreshSubtreesWhenUnchanged bool) {
-    let nextEffective = nextDeclared?.ResolveFor(this)
-    let changedEffective = !Object.ReferenceEquals(effectiveTheme, nextEffective)
-    if !changedEffective && !hasPendingOverlayCapture {
+    overlay ((ThemeTransitionFrame) -> Blob?)?, refreshSubtreesWhenUnchanged bool) {
+    if Object.ReferenceEquals(effectiveTheme, nextDeclared?.ResolveFor(this)) && !pendingOverlay.Active {
       if refreshSubtreesWhenUnchanged { refreshSubtreeThemeVariants(transition) }
       return
     }
-
-    let canOverlay = node != nil && transition != nil && overlay != nil
-      && preferences.ReducedMotion != true && Motion.TimeScale > 0.0
-    if canOverlay {
+    if canAnimateTheme(transition) && overlay != nil {
       if let target = windowTarget {
-        if hasPendingOverlayCapture && captureOwner == WindowCaptureOwner.ThemeTransition {
-          pendingOverlayTheme = nextDeclared
-          pendingOverlayTransition = transition
-          pendingOverlayBuilder = overlay
+        let reuse = pendingOverlay.Active && capture.Owner == CapTheme
+        if reuse || (capture.Owner == CapNone && startCapture(target, CapTheme) == CapReqOk) {
+          pendingOverlay = WinSubPendingOverlay{Active: true, Theme: nextDeclared,
+            Transition: transition, Builder: overlay}
+          if !reuse { wakeRender() }
           return
         }
-        if captureOwner == WindowCaptureOwner.None {
-          let status = startCapture(target, WindowCaptureOwner.ThemeTransition)
-          if status == WindowReadbackRequestStatus.Accepted {
-            hasPendingOverlayCapture = true
-            pendingOverlayTheme = nextDeclared
-            pendingOverlayTransition = transition
-            pendingOverlayBuilder = overlay
-            requestRender()
-            host?.Wake()
-            return
-          }
-        }
       } else {
-        let snapshot = synthesizeSolidSnapshot(background)
+        let ch = (v float32) -> uint8(Math.Clamp(MathF.Round(v * background.A01 * 255.0F), 0.0F, 255.0F))
+        let snap = ImageSource.Adopt(1, 1,
+          []uint8{ ch(background.R01), ch(background.G01), ch(background.B01), background.A })
         cancelPendingThemeOverlayCapture()
-        themeOverlayParticle?.Cancel()
-        applyThemeImmediateOrLerp(nextDeclared, nil, refreshSubtreesWhenUnchanged)
-        themeOverlayParticle ??= WindowThemeOverlayParticle(this)
-        themeOverlayParticle!!.Start(snapshot, transition!!, overlay!!, motionPump)
+        startThemeOverlay(snap, nextDeclared, transition!!, overlay, refreshSubtreesWhenUnchanged)
         return
       }
     }
-
     cancelPendingThemeOverlayCapture()
     themeOverlayParticle?.Cancel()
     applyThemeImmediateOrLerp(nextDeclared, transition, refreshSubtreesWhenUnchanged)
   }
 
   private func applyThemeImmediateOrLerp(nextDeclared Theme?,
-    transition ((float64, float64, float64) -> Simulation)?,
-    refreshSubtreesWhenUnchanged bool) {
-    let nextEffective = nextDeclared?.ResolveFor(this)
-    let changedEffective = !Object.ReferenceEquals(effectiveTheme, nextEffective)
-    if !changedEffective {
+    transition ((float64, float64, float64) -> Simulation)?, refreshSubtreesWhenUnchanged bool) {
+    let nextEff = nextDeclared?.ResolveFor(this)
+    if Object.ReferenceEquals(effectiveTheme, nextEff) {
       if refreshSubtreesWhenUnchanged { refreshSubtreeThemeVariants(transition) }
       return
     }
-    effectiveTheme = nextEffective
-    Theme.ThemeContextKey.Set(this, nextEffective)
+    effectiveTheme = nextEff
+    Theme.ThemeContextKey.Set(this, nextEff)
     RegisterThemeFonts(nextDeclared)
-    if !Object.ReferenceEquals(nextEffective, nextDeclared) { RegisterThemeFonts(nextEffective) }
-
-    var fallbackOpaqueBg = false
-    if let eff = nextEffective {
+    if !Object.ReferenceEquals(nextEff, nextDeclared) { RegisterThemeFonts(nextEff) }
+    if let eff = nextEff {
       if let under = eff.ContentUnderTitlebar { ContentUnderTitlebar = under }
       if let fb = eff.BackdropFallbackColor { BackdropFallbackColor = fb }
-      if let bd = eff.Backdrop {
-        let canBlur = if let native = host as SdlHost? { native.Transparent && IsTransparent } else { !IsOpen || IsTransparent }
-        if bd == WindowBackdrop.Blurred && !canBlur {
-          fallbackOpaqueBg = true
-          if backdrop != WindowBackdrop.Opaque { Backdrop = WindowBackdrop.Opaque }
-        } else {
-          Backdrop = bd
-        }
-      } else if backdrop != WindowBackdrop.Opaque {
-        Backdrop = WindowBackdrop.Opaque
-      }
-    } else if backdrop != WindowBackdrop.Opaque {
-      Backdrop = WindowBackdrop.Opaque
     }
-
-    var targetBg = Color.White
-    var targetFg = Color.Black
-    if let eff = nextEffective {
-      if let bg = eff.BackgroundColor { targetBg = bg }
-      if let fg = eff.Color { targetFg = fg }
-      if fallbackOpaqueBg {
-        if let fb = eff.BackdropFallbackColor {
-          targetBg = fb
-        } else if targetBg.A < uint8(255) {
-          targetBg = targetBg.WithOpacity(1.0)
-        }
-      }
+    let bd = nextEff?.Backdrop ?? WindowBackdrop.Opaque
+    let canBlur = sdl != nil ? (sdl!!.Transparent && IsTransparent) : (!IsOpen || IsTransparent)
+    let fallbackOpaqueBg = bd == WindowBackdrop.Blurred && !canBlur
+    let nextBd = fallbackOpaqueBg ? WindowBackdrop.Opaque : bd
+    if backdrop != nextBd { Backdrop = nextBd }
+    var targetBg = nextEff?.BackgroundColor ?? Color.White
+    let targetFg = nextEff?.Color ?? Color.Black
+    if fallbackOpaqueBg {
+      targetBg = nextEff?.BackdropFallbackColor
+        ?? (targetBg.A < uint8(255) ? targetBg.WithOpacity(1.0) : targetBg)
     }
-
-    let canAnimate = node != nil && transition != nil
-      && preferences.ReducedMotion != true && Motion.TimeScale > 0.0
-    if !canAnimate {
+    if !canAnimateTheme(transition) {
       themeColorParticle?.Cancel()
       SetColors(targetBg, targetFg)
-      if let rootNode = node {
-        resolver.ApplyThemeChange(rootNode, true, nil)
-        requestReconcile()
-        requestRender()
-        host?.Wake()
+      if let rn = node {
+        resolver.ApplyThemeChange(rn, true, nil)
+        dirtyRender()
       }
       return
     }
-
     let factory = transition!!
-    let driver = ThemeSimulationDriver(factory)
     if background != targetBg || foreground != targetFg {
-      themeColorParticle ??= WindowThemeMotionParticle(this)
-      themeColorParticle!!.Start(background, targetBg, foreground, targetFg, factory, motionPump)
-    } else {
-      themeColorParticle?.Cancel()
-    }
-    if let rootNode = node {
-      resolver.ApplyThemeChange(rootNode, false, driver)
-    }
-    requestReconcile()
-    requestRender()
-    host?.Wake()
+      let fromBg = background
+      let fromFg = foreground
+      (themeColorParticle ??= WinSubThemeParticle(this)).Start(factory, motionPump, p -> {
+        let t = float32(p)
+        SetColors(interpolateStyleColor(fromBg, targetBg, t), interpolateStyleColor(fromFg, targetFg, t))
+        return true
+      }, () -> SetColors(targetBg, targetFg), nil)
+    } else { themeColorParticle?.Cancel() }
+    if let rn = node { resolver.ApplyThemeChange(rn, false, ThemeSimulationDriver(factory)) }
+    dirtyRender()
   }
 }

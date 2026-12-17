@@ -12,14 +12,8 @@ public data struct Point {
   }
 
   /// Gets the x coordinate.
-  public prop X float64{
-    get -> x
-    init -> x = value
-  }
+  public prop X float64 { get -> x; init -> x = value }
 
   /// Gets the y coordinate.
-  public prop Y float64{
-    get -> y
-    init -> y = value
-  }
+  public prop Y float64 { get -> y; init -> y = value }
 }

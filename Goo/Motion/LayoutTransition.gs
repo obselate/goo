@@ -1,43 +1,21 @@
 package Goo
 
 import System
+import System.Collections.Generic
 import System.Numerics
-import System.Runtime.CompilerServices
 
 internal enum LayoutCause { None; Application; Environment }
 
-internal class LayoutOrigin {
-  shared {
-    @ThreadStatic
-    private var current LayoutCause
-    @ThreadStatic
-    internal var Baseline bool
-    @ThreadStatic
-    internal var TrackPresentation bool
-
-    internal prop Current LayoutCause {
-      get -> current == LayoutCause.None ? LayoutCause.Application : current
-      set(v) -> current = v
-    }
-
-    internal func Combine(left LayoutCause, right LayoutCause) LayoutCause ->
-      LayoutCause(int32(left) | int32(right))
-
-    internal func IsApplication(cause LayoutCause) bool ->
-      (int32(cause) & int32(LayoutCause.Application)) != 0
-
-    internal func EnterScope(cause LayoutCause) LayoutOriginScope {
-      let previous = current
-      current = cause
-      return LayoutOriginScope(previous)
-    }
+internal shared class LayoutOrigin {
+  @ThreadStatic private var current LayoutCause
+  @ThreadStatic internal var Baseline bool
+  @ThreadStatic internal var TrackPresentation bool
+  internal prop Current LayoutCause {
+    get -> current == LayoutCause.None ? LayoutCause.Application : current
+    set(v) -> current = v
   }
-}
-
-internal struct LayoutOriginScope : IDisposable {
-  private let previous LayoutCause
-  internal init(previous LayoutCause) { this.previous = previous }
-  public func Dispose() { LayoutOrigin.Current = previous }
+  internal func Combine(a LayoutCause, b LayoutCause) LayoutCause -> LayoutCause(int32(a) | int32(b))
+  internal func IsApplication(c LayoutCause) bool -> (int32(c) & int32(LayoutCause.Application)) != 0
 }
 
 internal enum LayoutTransitionPhase { Immediate; Staged; StandaloneSizes; StandalonePositions }
@@ -65,8 +43,7 @@ public struct LayoutTransition : IEquatable[LayoutTransition] {
 
   /// Initializes a layout transition driven by a custom simulation factory.
   public init(simulationFactory (float64, float64, float64) -> Simulation) {
-    if simulationFactory == nil { throw ArgumentNullException("simulationFactory") }
-    SimulationFactory = simulationFactory
+    SimulationFactory = simulationFactory ?? throw ArgumentNullException("simulationFactory")
   }
 
   /// Reports whether this layout transition equals another.
@@ -75,7 +52,7 @@ public struct LayoutTransition : IEquatable[LayoutTransition] {
       && Object.Equals(SimulationFactory, other.SimulationFactory)
 
   /// Reports whether this layout transition equals another object.
-  public override func Equals(obj object?) bool -> if obj is LayoutTransition other { Equals(other) } else { false }
+  public override func Equals(obj object?) bool -> if obj is LayoutTransition o { Equals(o) } else { false }
 
   /// Returns a hash code consistent with value equality.
   public override func GetHashCode() int32 -> HashCode.Combine(Duration, int32(Easing), SimulationFactory)
@@ -83,394 +60,269 @@ public struct LayoutTransition : IEquatable[LayoutTransition] {
 
 /// Reports whether two layout transitions are equal.
 public func (left LayoutTransition) operator == (right LayoutTransition) bool -> left.Equals(right)
-
 /// Reports whether two layout transitions differ.
 public func (left LayoutTransition) operator != (right LayoutTransition) bool -> !left.Equals(right)
 
-internal sealed class LayoutTransitionState : MotionParticle {
-  private let node Node
-  private var invalidated Action[ReconcileEffects]?
-  private var target Rect
-  private var idealPosition Vector2
-  private var placement Vector2
-  private var offsetX float32
-  private var offsetY float32
-  private var offsetWidth float32
-  private var offsetHeight float32
-  private var simulationX Simulation?
-  private var simulationY Simulation?
-  private var simulationWidth Simulation?
-  private var simulationHeight Simulation?
-  private var startX float64
-  private var startY float64
-  private var startWidth float64
-  private var startHeight float64
+private data struct TransitionAxis(Sim Simulation?, Offset float32, Start float64)
+private data struct LayoutSnap(Target Rect, Ideal Vector2, Place Vector2)
+
+internal sealed class LayoutTransitionState(n Node) : MotionParticle {
+  internal let Node Node = n
+  private var onInvalid Action[ReconcileEffects]?
+  private var cur LayoutSnap
+  private var baseSnap LayoutSnap
+  private let axes []TransitionAxis = [4]TransitionAxis
   private var hasBounds bool
   private var disposed bool
   private var pump MotionPump?
-  private var value LayoutTransition
-  private var baseline Rect
-  private var baselineIdealPosition Vector2
-  private var baselinePlacement Vector2
-  private var baselineValid bool
+  internal var Value LayoutTransition
+  private var baseValid bool
   private var stagedFresh bool
-  internal var Previous LayoutTransitionState?
-  internal var Next LayoutTransitionState?
-  private var window Window?
 
-  internal prop Value LayoutTransition{ get -> value }
-  internal prop SizeOffset Vector2 { get -> Vector2(offsetWidth, offsetHeight) }
-  internal prop HasSizeOffset bool { get -> offsetWidth != 0.0F || offsetHeight != 0.0F }
-  internal prop IsPortal bool { get -> node.IsPortal }
+  internal prop SizeOffset Vector2 { get -> Vector2(axes[2].Offset, axes[3].Offset) }
+  internal prop HasSizeOffset bool { get -> axes[2].Offset != 0.0F || axes[3].Offset != 0.0F }
 
-  internal init(n Node) {
-    node = n
-  }
-
-  internal func Configure(value LayoutTransition, pump MotionPump?,
-    callback Action[ReconcileEffects]?) {
-      invalidated = callback
-      this.value = value
-      if let owner = registrationPump {
-        if pump != owner { owner.Deregister(this) }
-      }
-      if this.pump != pump {
-        window?.RemoveLayoutTransition(this)
-        window = pump?.Owner
-        window?.AddLayoutTransition(this)
-        snap()
-      }
+  internal func Configure(value LayoutTransition, pump MotionPump?, cb Action[ReconcileEffects]?) {
+    onInvalid = cb
+    Value = value
+    if let o = registrationPump && pump != o { o.Deregister(this) }
+    if this.pump != pump {
+      this.pump?.Owner?.RemoveLayoutTransition(this)
+      pump?.Owner?.AddLayoutTransition(this)
+      Array.Clear(axes, 0, 4)
       this.pump = pump
     }
-
-  internal func Resolve(baseX float32, baseY float32, localX float32,
-    localY float32, width float32, height float32, phase LayoutTransitionPhase,
-    placementX float32 = 0.0F, placementY float32 = 0.0F,
-    idealX float32 = 0.0F, idealY float32 = 0.0F) Rect {
-      if phase == LayoutTransitionPhase.StandaloneSizes && !baselineValid && !stagedFresh {
-        if let owner = pump { sample(owner.Now) }
-        BeginApplication()
-      }
-      if phase == LayoutTransitionPhase.Staged && !hasBounds { stagedFresh = true }
-      hasBounds = true
-      let previous = target
-      target = Rect{X: localX, Y: localY, W: width, H: height}
-      idealPosition = Vector2(localX + idealX, localY + idealY)
-      if node.LogicalLayout.Valid {
-        idealPosition.X += node.LogicalLayout.Raw.X - node.LogicalLayout.Snapped.X
-        idealPosition.Y += node.LogicalLayout.Raw.Y - node.LogicalLayout.Snapped.Y
-      }
-      placement = Vector2(placementX, placementY)
-      if phase == LayoutTransitionPhase.StandaloneSizes { commitSize(previous) }
-      else if phase == LayoutTransitionPhase.StandalonePositions { CommitApplication() }
-      return Rect{
-        X: baseX + offsetX, Y: baseY + offsetY,
-        W: MathF.Max(0.0F, width + offsetWidth), H: MathF.Max(0.0F, height + offsetHeight),
-      }
-    }
-
-  internal func BeginApplication() {
-    baseline = target
-    baselineIdealPosition = idealPosition
-    baselineValid = hasBounds && !node.Retired
-    stagedFresh = !hasBounds
-    baselinePlacement = placement
   }
 
-  internal func CommitSize() { commitSize(baseline) }
+  internal func Resolve(baseX float32, baseY float32, localX float32, localY float32,
+    width float32, height float32, phase LayoutTransitionPhase,
+    placementX float32 = 0.0F, placementY float32 = 0.0F,
+    idealX float32 = 0.0F, idealY float32 = 0.0F) Rect {
+    if phase == LayoutTransitionPhase.StandaloneSizes && !baseValid && !stagedFresh {
+      if let p = pump { let _ = sample(p.Now) }
+      BeginApplication()
+    }
+    if phase == LayoutTransitionPhase.Staged && !hasBounds { stagedFresh = true }
+    hasBounds = true
+    let prev = cur.Target
+    let ll = Node.LogicalLayout
+    let rawOff = ll.Valid ? Vector2(ll.Raw.X - ll.Snapped.X, ll.Raw.Y - ll.Snapped.Y) : Vector2.Zero
+    cur = LayoutSnap(Rect{ X: localX, Y: localY, W: width, H: height },
+      Vector2(localX + idealX, localY + idealY) + rawOff, Vector2(placementX, placementY))
+    if phase == LayoutTransitionPhase.StandaloneSizes { commitSize(prev) }
+    else if phase == LayoutTransitionPhase.StandalonePositions { CommitApplication() }
+    return Rect{ X: baseX + axes[0].Offset, Y: baseY + axes[1].Offset,
+      W: MathF.Max(0.0F, width + axes[2].Offset), H: MathF.Max(0.0F, height + axes[3].Offset) }
+  }
 
-  private func commitSize(sizeBaseline Rect) {
-    if !baselineValid || !hasBounds || node.Retired
-      || (sizeBaseline.W == target.W && sizeBaseline.H == target.H) || !canAnimate() { return }
-    retarget(ref simulationWidth, ref offsetWidth, ref startWidth, offsetWidth + (sizeBaseline.W - target.W))
-    retarget(ref simulationHeight, ref offsetHeight, ref startHeight, offsetHeight + (sizeBaseline.H - target.H))
-    updateRegistration()
+  internal func BeginApplication() {
+    baseSnap = cur
+    baseValid = hasBounds && !Node.Retired
+    stagedFresh = !hasBounds
+  }
+
+  internal func CommitSize() -> commitSize(baseSnap.Target)
+
+  private func animatePair(a int32, d0 float32, d1 float32) {
+    if (d0 == 0.0F && d1 == 0.0F) || !canAnimate() { return }
+    retarget(a, axes[a].Offset + d0)
+    retarget(a + 1, axes[a + 1].Offset + d1)
+    guard let p = pump else { return }
+    if sample(p.Now) { p.Register(this) } else { p.Deregister(this) }
+    notify()
+  }
+
+  private func commitSize(b Rect) {
+    if baseValid && hasBounds && !Node.Retired { animatePair(2, b.W - cur.Target.W, b.H - cur.Target.H) }
   }
 
   internal func CommitApplication() {
     stagedFresh = false
-    let valid = baselineValid
-    baselineValid = false
-    if !valid || !hasBounds || node.Retired { return }
-    let deltaX = positionDelta(baseline.X - target.X + (baselinePlacement.X - placement.X), baselineIdealPosition.X, idealPosition.X)
-    let deltaY = positionDelta(baseline.Y - target.Y + (baselinePlacement.Y - placement.Y), baselineIdealPosition.Y, idealPosition.Y)
-    if (deltaX == 0.0F && deltaY == 0.0F) || !canAnimate() { return }
-    retarget(ref simulationX, ref offsetX, ref startX, offsetX + deltaX)
-    retarget(ref simulationY, ref offsetY, ref startY, offsetY + deltaY)
-    updateRegistration()
+    let ok = baseValid
+    baseValid = false
+    if !ok || !hasBounds || Node.Retired { return }
+    let d = Vector2(baseSnap.Target.X - cur.Target.X, baseSnap.Target.Y - cur.Target.Y)
+      + baseSnap.Place - cur.Place
+    animatePair(0, posDelta(d.X, baseSnap.Ideal.X, cur.Ideal.X),
+      posDelta(d.Y, baseSnap.Ideal.Y, cur.Ideal.Y))
   }
 
   internal func AbortApplication() {
-    if stagedFresh {
-      hasBounds = false
-      stagedFresh = false
-    }
-    if !baselineValid { return }
-    baselineValid = false
-    target = baseline
-    idealPosition = baselineIdealPosition
-    placement = baselinePlacement
+    if stagedFresh { hasBounds = false }
+    stagedFresh = false
+    if baseValid { cur = baseSnap }
+    baseValid = false
   }
 
-  private func positionDelta(visualDelta float32, oldIdeal float32, newIdeal float32) float32 {
-    let scale = MathF.Max(MathF.Abs(oldIdeal), MathF.Abs(newIdeal))
-    let roundoff = 4.0F * (MathF.BitIncrement(scale) - scale)
-    return MathF.Abs(oldIdeal - newIdeal) <= roundoff ? 0.0F : visualDelta
+  private func posDelta(vis float32, o float32, n float32) float32 {
+    let s = MathF.Max(MathF.Abs(o), MathF.Abs(n))
+    return MathF.Abs(o - n) <= 4.0F * (MathF.BitIncrement(s) - s) ? 0.0F : vis
   }
 
   private func canAnimate() bool {
-    if pump == nil || pump?.ReducedMotion == true || Motion.TimeScale <= 0.0
-      || (value.SimulationFactory == nil && value.Duration <= TimeSpan.Zero) {
-      snap()
-      pump?.Deregister(this)
-      return false
-    }
-    return true
+    if pump != nil && pump?.ReducedMotion != true && Motion.TimeScale > 0.0
+      && (Value.SimulationFactory != nil || Value.Duration > TimeSpan.Zero) { return true }
+    Array.Clear(axes, 0, 4)
+    pump?.Deregister(this)
+    return false
   }
 
-  private func retarget(ref simulation Simulation?, ref offset float32, ref start float64, next float32) {
-    if next == offset { return }
+  private func elapsed(now float64, start float64) TimeSpan ->
+    secondsToTimeSpan(Math.Max(0.0, now - start) * Motion.TimeScale)
+
+  private func retarget(i int32, next float32) {
+    if next == axes[i].Offset { return }
     let now = pump?.Now ?? 0.0
-    let elapsed = secondsToTimeSpan(Math.Max(0.0, now - start) * Motion.TimeScale)
-    let velocity = simulation?.Velocity(elapsed) ?? 0.0
-    simulation = createSimulation(next, velocity)
-    offset = next
-    start = now
+    let vel = axes[i].Sim?.Velocity(elapsed(now, axes[i].Start)) ?? 0.0
+    let sim Simulation? = if next == 0.0F && vel == 0.0 { nil }
+      else if let fn = Value.SimulationFactory {
+        fn(float64(next), 0.0, vel)
+          ?? throw InvalidOperationException("LayoutTransition simulation factory returned null")
+      } else { LinearTimed(Value.Duration.TotalSeconds, float64(next), 0.0, Value.Easing) }
+    axes[i] = TransitionAxis(sim, next, now)
   }
 
-  private func updateRegistration() {
-    guard let owner = pump else { return }
-    if sample(owner.Now) { owner.Register(this) }
-    else { owner.Deregister(this) }
-    invalidated?.Invoke(ReconcileEffects.Rect | ReconcileEffects.Paint
+  private func notify() ->
+    onInvalid?.Invoke(ReconcileEffects.Rect | ReconcileEffects.Paint
       | ReconcileEffects.Input | ReconcileEffects.Accessibility)
-  }
-
-  private func createSimulation(offset float32, velocity float64) Simulation? {
-    if offset == 0.0F && velocity == 0.0 { return nil }
-    guard let create = value.SimulationFactory else {
-      return LinearTimed(value.Duration.TotalSeconds, float64(offset), 0.0, value.Easing)
-    }
-    let simulation = create(float64(offset), 0.0, velocity)
-    if simulation == nil { throw InvalidOperationException("LayoutTransition simulation factory returned null") }
-    return simulation
-  }
 
   internal override func Tick(now float64) bool {
-    if disposed || node.Retired {
-      return false
-    }
-    let running = if pump?.ReducedMotion == true || Motion.TimeScale <= 0.0 {
-      snap()
-      false
-    } else {
-      sample(now)
-    }
-    invalidated?.Invoke(ReconcileEffects.Rect | ReconcileEffects.Paint
-      | ReconcileEffects.Input | ReconcileEffects.Accessibility)
-    return running
+    if disposed || Node.Retired { return false }
+    let run = pump?.ReducedMotion != true && Motion.TimeScale > 0.0 && sample(now)
+    if !run { Array.Clear(axes, 0, 4) }
+    notify()
+    return run
   }
 
   private func sample(now float64) bool {
-    let elapsedX = secondsToTimeSpan(Math.Max(0.0, now - startX) * Motion.TimeScale)
-    let elapsedY = secondsToTimeSpan(Math.Max(0.0, now - startY) * Motion.TimeScale)
-    let elapsedWidth = secondsToTimeSpan(Math.Max(0.0, now - startWidth) * Motion.TimeScale)
-    let elapsedHeight = secondsToTimeSpan(Math.Max(0.0, now - startHeight) * Motion.TimeScale)
-    if let simulation = simulationX {
-      if simulation.Done(elapsedX) {
-        offsetX = 0.0F
-        simulationX = nil
-      } else {
-        offsetX = float32(simulation.Position(elapsedX))
-      }
+    var active = false
+    for i in 0 ... 4 {
+      guard let sim = axes[i].Sim else { continue }
+      let dt = elapsed(now, axes[i].Start)
+      let done = sim.Done(dt)
+      axes[i] = done ? TransitionAxis{} : TransitionAxis(sim, float32(sim.Position(dt)), axes[i].Start)
+      if !done { active = true }
     }
-    if let simulation = simulationY {
-      if simulation.Done(elapsedY) {
-        offsetY = 0.0F
-        simulationY = nil
-      } else {
-        offsetY = float32(simulation.Position(elapsedY))
-      }
-    }
-    if let simulation = simulationWidth {
-      if simulation.Done(elapsedWidth) {
-        offsetWidth = 0.0F
-        simulationWidth = nil
-      } else {
-        offsetWidth = float32(simulation.Position(elapsedWidth))
-      }
-    }
-    if let simulation = simulationHeight {
-      if simulation.Done(elapsedHeight) {
-        offsetHeight = 0.0F
-        simulationHeight = nil
-      } else {
-        offsetHeight = float32(simulation.Position(elapsedHeight))
-      }
-    }
-    return simulationX != nil || simulationY != nil || simulationWidth != nil || simulationHeight != nil
-  }
-
-  private func snap() {
-    simulationX = nil
-    simulationY = nil
-    offsetX = 0.0F
-    offsetY = 0.0F
-    simulationWidth = nil
-    simulationHeight = nil
-    offsetWidth = 0.0F
-    offsetHeight = 0.0F
-  }
-
-  internal override func Bind(pump MotionPump) {
+    return active
   }
 
   internal override func Dispose() {
     if disposed { return }
     disposed = true
     registrationPump?.Deregister(this)
-    window?.RemoveLayoutTransition(this)
-    window = nil
-    baselineValid = false
-    snap()
+    pump?.Owner?.RemoveLayoutTransition(this)
+    baseValid = false
+    Array.Clear(axes, 0, 4)
     pump = nil
-    invalidated = nil
+    onInvalid = nil
   }
 }
 
-internal class LayoutTransitions {
-  shared {
-    internal var ActiveCount int32
+internal shared class LayoutTransitions {
+  internal var ActiveCount int32
+  internal func Value(n Node) LayoutTransition? -> n.RetainedLayoutTransition?.Value
 
-    internal func Value(n Node) LayoutTransition? -> n.RetainedLayoutTransition?.Value
-
-    private func clearRectSyncedUp(n Node) {
-      var current Node? = n
-      while let item = current {
-        item.LogicalLayout.RectSynced = false
-        current = item.Parent
-      }
+  private func unsyncUp(n Node) {
+    var c Node? = n
+    while let item = c {
+      item.LogicalLayout.RectSynced = false
+      c = item.Parent
     }
+  }
 
-    internal func Configure(n Node, value LayoutTransition?, pump MotionPump?,
-      invalidated Action[ReconcileEffects]?) {
-        guard let next = value else {
-          Dispose(n)
-          return
-        }
-        let state = if let current = n.RetainedLayoutTransition {
-          current
-        } else {
-          let created = LayoutTransitionState(n)
-          n.RetainedLayoutTransition = created
-          ActiveCount++
-          clearRectSyncedUp(n)
-          created
-        }
-        state.Configure(next, pump, invalidated)
-      }
-
-    internal func Resolve(n Node, baseX float32, baseY float32, localX float32,
-      localY float32, width float32, height float32, phase LayoutTransitionPhase,
-      placementX float32, placementY float32, idealX float32, idealY float32) Rect {
-        guard let state = n.RetainedLayoutTransition else {
-          return Rect{ X: baseX, Y: baseY, W: width, H: height }
-        }
-        return state.Resolve(baseX, baseY, localX, localY, width, height, phase, placementX, placementY, idealX, idealY)
-      }
-
-    internal func Dispose(n Node) {
-      guard let state = n.RetainedLayoutTransition else { return }
-      n.RetainedLayoutTransition = nil
-      if ActiveCount > 0 { ActiveCount-- }
-      clearRectSyncedUp(n)
-      state.Dispose()
+  internal func Configure(n Node, value LayoutTransition?, pump MotionPump?,
+    invalidated Action[ReconcileEffects]?) {
+    guard let next = value else {
+      Dispose(n)
+      return
     }
+    var s = n.RetainedLayoutTransition
+    if s == nil {
+      s = LayoutTransitionState(n)
+      n.RetainedLayoutTransition = s
+      ActiveCount++
+      unsyncUp(n)
+    }
+    s.Configure(next, pump, invalidated)
+  }
+
+  internal func Resolve(n Node, baseX float32, baseY float32, localX float32, localY float32,
+    width float32, height float32, phase LayoutTransitionPhase,
+    placementX float32, placementY float32, idealX float32, idealY float32) Rect ->
+    n.RetainedLayoutTransition?.Resolve(baseX, baseY, localX, localY, width, height, phase,
+      placementX, placementY, idealX, idealY) ?? Rect{ X: baseX, Y: baseY, W: width, H: height }
+
+  internal func Dispose(n Node) {
+    guard let s = n.RetainedLayoutTransition else { return }
+    n.RetainedLayoutTransition = nil
+    if ActiveCount > 0 { ActiveCount-- }
+    unsyncUp(n)
+    s.Dispose()
   }
 }
 
-/// Hosts a Goo tree in a native window.
+/// Hosts a Goo tree on one process-wide UI thread.
+/// After Open or Attach, only RequestClose is safe from another thread. Use Application.Post or Application.InvokeAsync to marshal work to the UI thread.
+/// Each instance has one lifetime. Create a new Window after closing.
+/// State, IsFocused, Size, Metrics, UiScale, PixelScale, Preferences and Modifiers track reads in Build and retained builders.
+/// Other mutable window getters keep automatic callback rebuilding.
 public partial class Window {
-  private var layoutTransitions LayoutTransitionState?
+  private var layoutTransitions List[LayoutTransitionState]?
+
   internal prop DeferLayoutTargets bool {
-    get -> layoutTransitions != nil && !cellTransactionActive
+    get -> layoutTransitions?.Count > 0 && !cellTransactionActive
       && layout.TransitionPhase == LayoutTransitionPhase.Immediate
   }
 
   internal func AddLayoutTransition(state LayoutTransitionState) {
-    state.Next = layoutTransitions
-    state.Previous = nil
-    if let first = layoutTransitions { first.Previous = state }
-    layoutTransitions = state
+    (layoutTransitions ??= List[LayoutTransitionState]()).Add(state)
     layout.HasWindowLayoutTransitions = true
   }
 
   internal func RemoveLayoutTransition(state LayoutTransitionState) {
-    if let previous = state.Previous { previous.Next = state.Next }
-    else if layoutTransitions == state { layoutTransitions = state.Next }
-    if let next = state.Next { next.Previous = state.Previous }
-    state.Previous = nil
-    state.Next = nil
-    layout.HasWindowLayoutTransitions = layoutTransitions != nil
+    layoutTransitions?.Remove(state)
+    layout.HasWindowLayoutTransitions = layoutTransitions?.Count > 0
+  }
+
+  private func walkTransitions(step int32) bool {
+    guard let list = layoutTransitions else { return false }
+    var hasPortal = false
+    for s in list {
+      switch step {
+        case 0: s.BeginApplication()
+        case 1: s.AbortApplication()
+        case 2: s.CommitSize()
+        case 3: if s.Node.IsPortal { hasPortal = true } else { s.CommitApplication() }
+        case _: if s.Node.IsPortal { s.CommitApplication() }
+      }
+    }
+    return hasPortal
   }
 
   private func beginLayoutApplication() {
-    var current = layoutTransitions
-    while let state = current {
-      state.BeginApplication()
-      current = state.Next
-    }
+    let _ = walkTransitions(0)
     layout.TransitionPhase = LayoutTransitionPhase.Staged
   }
 
-  private func abortLayoutApplication() {
-    var current = layoutTransitions
-    while let state = current {
-      state.AbortApplication()
-      current = state.Next
-    }
-  }
+  private func abortLayoutApplication() { let _ = walkTransitions(1) }
 
   private func commitLayoutApplication() {
-    var current = layoutTransitions
-    while let state = current {
-      state.CommitSize()
-      current = state.Next
-    }
+    let _ = walkTransitions(2)
     if let root = node { layout.RefreshRects(root, portalRoot) }
-    current = layoutTransitions
-    var portals = false
-    while let state = current {
-      if state.IsPortal { portals = true }
-      else { state.CommitApplication() }
-      current = state.Next
-    }
+    let portals = walkTransitions(3)
     layout.TransitionPhase = LayoutTransitionPhase.Immediate
     if !portals { return }
-    let previous = LayoutOrigin.Current
+    let prev = LayoutOrigin.Current
     LayoutOrigin.Current = LayoutCause.Environment
-    try {
-      if let root = node { layout.RefreshRects(root, portalRoot) }
-    } finally { LayoutOrigin.Current = previous }
-    current = layoutTransitions
-    while let state = current {
-      if state.IsPortal { state.CommitApplication() }
-      current = state.Next
-    }
+    try { if let root = node { layout.RefreshRects(root, portalRoot) } }
+    finally { LayoutOrigin.Current = prev }
+    let _ = walkTransitions(4)
   }
 }
 
-internal func validLayoutTransition(value LayoutTransition) bool {
-  let duration = value.Duration.TotalMilliseconds
-  let ordinal = int32(value.Easing)
-  return !Double.IsNaN(duration) && !Double.IsInfinity(duration) && duration >= 0.0
-    && ordinal >= 0 && ordinal <= 3
-}
+internal func validLayoutTransition(value LayoutTransition) bool ->
+  Double.IsFinite(value.Duration.TotalMilliseconds) && value.Duration >= TimeSpan.Zero
+    && int32(value.Easing) >= 0 && int32(value.Easing) <= 3
 
-internal func sameLayoutTransition(left LayoutTransition?, right LayoutTransition?) bool {
-  if left == nil { return right == nil }
-  let l = left
-  guard let r = right else { return false }
-  return l.Duration == r.Duration && l.Easing == r.Easing
-    && Object.Equals(l.SimulationFactory, r.SimulationFactory)
-}
+internal func sameLayoutTransition(left LayoutTransition?, right LayoutTransition?) bool ->
+  if let l = left, let r = right { l.Equals(r) } else { left == nil && right == nil }

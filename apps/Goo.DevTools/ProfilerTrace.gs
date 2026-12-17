@@ -2,7 +2,6 @@ package GooDevTools
 
 import System
 import System.Collections.Generic
-import System.Globalization
 import System.Text.Json
 
 internal data struct ProfilerRecord {
@@ -69,15 +68,11 @@ internal class ProfilerLane {
     }
 
     internal func Prepare(records List[ProfilerRecord]) {
-        if !Dirty {
-            return
-        }
-        Records.Sort(
-            (a int32, b int32) -> {
-                let order = records[a].Ticks.CompareTo(records[b].Ticks)
-                return order != 0 ? order : records[b].EndTicks.CompareTo(records[a].EndTicks)
-            }
-        )
+        if !Dirty { return }
+        Records.Sort((a int32, b int32) -> {
+            let o = records[a].Ticks.CompareTo(records[b].Ticks)
+            return o != 0 ? o : records[b].EndTicks.CompareTo(records[a].EndTicks)
+        })
         Dirty = false
     }
 }
@@ -151,106 +146,69 @@ internal partial class ProfilerTrace {
                 State == "Busy" ? "Another client is recording this target" : "Unsupported profiler trace schema"
             )
         }
-        Origin = Int64.Parse(Text(root, "originTicks"), CultureInfo.InvariantCulture)
-        Frequency = Int64.Parse(Text(root, "frequency"), CultureInfo.InvariantCulture)
-        if Frequency <= 0L {
-            throw InvalidOperationException("Invalid profiler clock frequency")
-        }
+        Origin = I64(root, "originTicks")
+        Frequency = I64(root, "frequency")
+        if Frequency <= 0L { throw InvalidOperationException("Invalid profiler clock frequency") }
         Process = Text(root, "pid") + " / " + Text(root, "sessionId")
-        let deviceNames = List[string]()
-        for device in root.GetProperty("devices").EnumerateArray() {
-            deviceNames.Add(Text(device, "name"))
+        let devNames = List[string]()
+        for dev in root.GetProperty("devices").EnumerateArray() {
+            devNames.Add(Text(dev, "name"))
+            if let id = Number(dev, "id") { DeviceIds.Add(id) }
         }
-        Devices = String.Join(", ", deviceNames)
-        for device in root.GetProperty("devices").EnumerateArray() {
-            if let id = Number(device, "id") {
-                DeviceIds.Add(id)
-            }
+        Devices = String.Join(", ", devNames)
+        for p in []string{"phaseNames", "ownerKinds", "resourceKinds"} {
+            let dst = p == "phaseNames" ? Phases : p == "ownerKinds" ? Owners : Resources
+            for item in root.GetProperty(p).EnumerateArray() { dst.Add(item.GetString() ?? "") }
         }
-        Names(root, "phaseNames", Phases)
-        Names(root, "ownerKinds", Owners)
-        Names(root, "resourceKinds", Resources)
         Revision++
         StartMetadata = root.GetRawText()
         RetainedBytes += int64(StartMetadata.Length) * 2L
     }
 
     internal func Append(root JsonElement) {
-        if Text(root, "traceId") != Id {
-            throw InvalidOperationException("Trace identity changed")
-        }
+        if Text(root, "traceId") != Id { throw InvalidOperationException("Trace identity changed") }
         for item in root.GetProperty("records").EnumerateArray() {
-            let seq = Int64.Parse(Text(item, "seq"), CultureInfo.InvariantCulture)
-            if seq <= LastSequence {
-                throw InvalidOperationException("Repeated or unordered profiler record")
-            }
+            let seq = I64(item, "seq")
+            if seq <= LastSequence { throw InvalidOperationException("Repeated or unordered profiler record") }
             LastSequence = seq
-            if BudgetFull {
-                continue
-            }
+            if BudgetFull { continue }
             if RetainedBytes + 1536L > BudgetBytes || strings.Count >= 8192 {
                 BudgetFull = true
                 Partial = true
                 Reason = "UI trace budget reached. Recording stopped. The retained prefix is partial."
                 continue
             }
-            let ticks = Int64.Parse(Text(item, "ticks"), CultureInfo.InvariantCulture)
-            let record = ProfilerRecord{
-                Sequence: seq,
-                Kind: Text(item, "kind"),
-                Ticks: ticks,
-                EndTicks: Text(item, "endTicks") == "" ? ticks : Int64.Parse(
-                    Text(item, "endTicks"),
-                    CultureInfo.InvariantCulture
-                ),
-                Window: Text(item, "windowId"),
-                Thread: Number(item, "threadId"),
-                Pump: Number(item, "pumpId"),
-                Frame: Number(item, "frameId"),
-                Submission: Number(item, "submissionId"),
-                Device: Number(item, "deviceId"),
-                DeviceGeneration: Number(item, "deviceGeneration"),
-                Scene: Number(item, "sceneVersion"),
-                Generation: Number(item, "generation"),
-                ImageIndex: Number(item, "imageIndex"),
-                Event: Int32.Parse(Text(item, "eventId"), CultureInfo.InvariantCulture),
-                Category: Int32.Parse(Text(item, "category"), CultureInfo.InvariantCulture),
-                Resource: Number(item, "resourceId"),
-                Parent: Number(item, "parentId"),
+            let ticks = I64(item, "ticks")
+            let endText = Text(item, "endTicks")
+            let ded = item.GetProperty("dedicated")
+            Store(ProfilerRecord{
+                Sequence: seq, Kind: Text(item, "kind"), Ticks: ticks,
+                EndTicks: endText == "" ? ticks : Int64.Parse(endText, DevToolsTheme.Inv),
+                Window: Text(item, "windowId"), Thread: Number(item, "threadId"),
+                Pump: Number(item, "pumpId"), Frame: Number(item, "frameId"),
+                Submission: Number(item, "submissionId"), Device: Number(item, "deviceId"),
+                DeviceGeneration: Number(item, "deviceGeneration"), Scene: Number(item, "sceneVersion"),
+                Generation: Number(item, "generation"), ImageIndex: Number(item, "imageIndex"),
+                Event: Int32.Parse(Text(item, "eventId"), DevToolsTheme.Inv),
+                Category: Int32.Parse(Text(item, "category"), DevToolsTheme.Inv),
+                Resource: Number(item, "resourceId"), Parent: Number(item, "parentId"),
                 ResourceGeneration: Number(item, "resourceGeneration"),
-                ResourceKind: Number(item, "resourceKind"),
-                Owner: Number(item, "ownerKind"),
+                ResourceKind: Number(item, "resourceKind"), Owner: Number(item, "ownerKind"),
                 Result: item.GetProperty("result").GetInt32(),
-                Allocated: Number(item, "allocatedBytes"),
-                GcPauseTicks: Number(item, "gcPauseTicks"),
-                Value: Number(item, "value0"),
-                Value1: Number(item, "value1"),
-                GpuNs: Number(item, "gpuElapsedNs"),
-                Payload: Number(item, "payloadBytes"),
-                Requirement: Number(item, "requirementBytes"),
-                Placement: Number(item, "placementBytes"),
-                Block: Number(item, "blockBytes"),
-                Width: Number(item, "width"),
-                Height: Number(item, "height"),
-                X: Signed(item, "x"),
-                Y: Signed(item, "y"),
-                MemoryType: Number(item, "memoryType"),
-                Heap: Number(item, "heapIndex"),
-                HeapFlags: Number(item, "heapFlags"),
-                Dedicated: item.GetProperty("dedicated").ValueKind == JsonValueKind.Null ? nil : item.GetProperty(
-                    "dedicated"
-                )
-                    .GetBoolean(),
-                SampleTicks: Signed(item, "sampleTicks"),
-                GcIndex: Signed(item, "gcIndex"),
-                Name: Text(item, "name"),
-                Source: Text(item, "source"),
-                Unit: Text(item, "unit"),
-                Validity: Text(item, "validity"),
-            }
-            Store(record)
+                Allocated: Number(item, "allocatedBytes"), GcPauseTicks: Number(item, "gcPauseTicks"),
+                Value: Number(item, "value0"), Value1: Number(item, "value1"),
+                GpuNs: Number(item, "gpuElapsedNs"), Payload: Number(item, "payloadBytes"),
+                Requirement: Number(item, "requirementBytes"), Placement: Number(item, "placementBytes"),
+                Block: Number(item, "blockBytes"), Width: Number(item, "width"), Height: Number(item, "height"),
+                X: Signed(item, "x"), Y: Signed(item, "y"), MemoryType: Number(item, "memoryType"),
+                Heap: Number(item, "heapIndex"), HeapFlags: Number(item, "heapFlags"),
+                Dedicated: ded.ValueKind == JsonValueKind.Null ? nil : ded.GetBoolean(),
+                SampleTicks: Signed(item, "sampleTicks"), GcIndex: Signed(item, "gcIndex"),
+                Name: Text(item, "name"), Source: Text(item, "source"),
+                Unit: Text(item, "unit"), Validity: Text(item, "validity"),
+            })
         }
-        Next = Int64.Parse(Text(root, "nextSeq"), CultureInfo.InvariantCulture)
+        Next = I64(root, "nextSeq")
         State = Text(root, "state")
         Dropped = Number(root, "dropped") ?? 0uL
         Partial = Partial || root.GetProperty("partial").GetBoolean()
@@ -261,97 +219,67 @@ internal partial class ProfilerTrace {
         if value.Ticks < 0L || value.EndTicks < value.Ticks {
             throw InvalidOperationException("Invalid profiler interval")
         }
-        var record = value
-        record.Kind = Intern(value.Kind ?? "")
-        record.Window = Intern(value.Window ?? "")
-        record.Name = Intern(value.Name ?? "")
-        record.Source = Intern(value.Source ?? "")
-        record.Unit = Intern(value.Unit ?? "")
-        record.Validity = Intern(value.Validity ?? "")
-        record.Chrome = value.Chrome ?? ""
-        let index = Records.Count
-        Records.Add(record)
-        RetainedBytes += 1536L + int64(record.Chrome.Length) * 2L
-        End = Math.Max(End, record.EndTicks)
-        if let resource = record.Resource {
-            if record.Name != "" {
-                ResourceNames[resource] = record.Name
-            }
-            if record.Kind == "resourcelifecycle" {
-                if record.Event == 203 || record.Event == 221 || record.Event == 121 {
-                    ResourceReleased[resource] = record.Ticks
-                }
-                if record.Event == 202 {
-                    ResourceRetired[resource] = record.Ticks
-                }
-                if record.Event == 200 || record.Event == 220 || record.Event == 120 {
-                    ResourceCreated[resource] = record.Ticks
+        var r = value
+        r.Kind = Intern(value.Kind ?? "")
+        r.Window = Intern(value.Window ?? "")
+        r.Name = Intern(value.Name ?? "")
+        r.Source = Intern(value.Source ?? "")
+        r.Unit = Intern(value.Unit ?? "")
+        r.Validity = Intern(value.Validity ?? "")
+        r.Chrome = value.Chrome ?? ""
+        let idx = Records.Count
+        Records.Add(r)
+        RetainedBytes += 1536L + int64(r.Chrome.Length) * 2L
+        End = Math.Max(End, r.EndTicks)
+        if let res = r.Resource {
+            if r.Name != "" { ResourceNames[res] = r.Name }
+            if r.Kind == "resourcelifecycle" {
+                switch r.Event {
+                    case 203, 221, 121: ResourceReleased[res] = r.Ticks
+                    case 202: ResourceRetired[res] = r.Ticks
+                    case 200, 220, 120: ResourceCreated[res] = r.Ticks
+                    case _: {}
                 }
             }
-            if !ResourceInfo.ContainsKey(resource) || record.Parent != nil || record.Owner != nil {
-                ResourceInfo[resource] = index
-            }
+            if !ResourceInfo.ContainsKey(res) || r.Parent != nil || r.Owner != nil { ResourceInfo[res] = idx }
         }
-        if record.Kind == "counter" {
-            if let number = record.Value {
-                if let device = record.Device {
-                    if let owner = record.Owner {
-                        if number > 0uL && owner < 8uL {
-                            PositiveOwners[device] = (PositiveOwners.TryGetValue(device, out var mask) ? mask : 0uL)
-                            | (1uL << int32(owner))
-                        }
-                    }
-                }
-            }
+        if r.Kind == "counter" && r.Value != nil && r.Device != nil && r.Owner != nil
+            && (r.Value ?? 0uL) > 0uL && (r.Owner ?? 0uL) < 8uL {
+            let dev = r.Device ?? 0uL
+            PositiveOwners[dev] = PositiveOwners.GetValueOrDefault(dev, 0uL) | (1uL << int32(r.Owner ?? 0uL))
         }
-        AddLane(index, record)
-        if let pump = record.Pump {
-            Attribute(index, record, record.Window + ":" + pump.ToString())
-        }
-        if record.Kind == "gap" {
-            Partial = true
-        }
+        AddLane(idx, r)
+        if let pump = r.Pump { Attribute(idx, r, "${r.Window}:$pump") }
+        if r.Kind == "gap" { Partial = true }
     }
 
     internal func PrepareLanes() {
-        for lane in Lanes {
-            if lane.Group == "Markers" || lane.Group == "Memory" {
-                lane.Prepare(Records)
-            }
-        }
+        for lane in Lanes { if lane.Group == "Markers" || lane.Group == "Memory" { lane.Prepare(Records) } }
         Revision++
     }
 
-    private func Attribute(index int32, record ProfilerRecord, key string) {
-        if record.GpuNs != nil {
-            if !PumpGpu.TryGetValue(key, out var gpu) {
-                gpu = List[int32]()
-                PumpGpu.Add(key, gpu)
-            }
-            gpu.Add(index)
+    private func addList[V](dict Dictionary[string, List[V]], key string, item V) {
+        if !dict.TryGetValue(key, out var list) {
+            list = List[V]()
+            dict.Add(key, list)
+        }
+        list.Add(item)
+    }
+
+    private func Attribute(index int32, r ProfilerRecord, key string) {
+        if r.GpuNs != nil {
+            addList(PumpGpu, key, index)
             return
         }
-        if record.Kind != "duration" || record.Source == "cpu.instrumented"
-        || record.Source.Contains("derived", StringComparison.Ordinal) || record.Source.EndsWith(
-            "-observed",
-            StringComparison.Ordinal
-        ) {
+        if r.Kind != "duration" || r.Source == "cpu.instrumented"
+            || r.Source.Contains("derived", DevToolsTheme.Ord)
+            || r.Source.EndsWith("-observed", DevToolsTheme.Ord) {
             return
         }
-        if record.Category == 0 && record.Event == 0 {
-            AddFrame(index, record, key)
-        } else if record.Category == 0 && PhaseName(record.Event) == "CapWait" {
-            if PumpFrames.TryGetValue(key, out var frame) {
-                let target = Frames[frame]
-                target.Wait += record.EndTicks - record.Ticks
-            }
-        } else {
-            if !pumpScopes.TryGetValue(key, out var scopes) {
-                scopes = List[int32]()
-                pumpScopes.Add(key, scopes)
-            }
-            scopes.Add(index)
-        }
+        if r.Category == 0 && r.Event == 0 { AddFrame(index, r, key) }
+        else if r.Category == 0 && PhaseName(r.Event) == "CapWait" {
+            if PumpFrames.TryGetValue(key, out var frame) { Frames[frame].Wait += r.EndTicks - r.Ticks }
+        } else { addList(pumpScopes, key, index) }
     }
 
     private func AddFrame(index int32, frame ProfilerRecord, key string) {
@@ -364,27 +292,27 @@ internal partial class ProfilerTrace {
                 }
             }
         }
-        scopes.Sort(
-            (a int32, b int32) -> {
-                let order = Records[a].Ticks.CompareTo(Records[b].Ticks)
-                return order != 0 ? order : Records[b].EndTicks.CompareTo(Records[a].EndTicks)
-            }
-        )
+        scopes.Sort((a int32, b int32) -> {
+            let o = Records[a].Ticks.CompareTo(Records[b].Ticks)
+            return o != 0 ? o : Records[b].EndTicks.CompareTo(Records[a].EndTicks)
+        })
         let totals = Dictionary[int32, int64]()
         let phases = List[int32]()
         let ends = List[int64]()
         var other = 0L
         var cursor = frame.Ticks
+        let popCredit = () -> {
+            let last = ends.Count - 1
+            totals[phases[last]] += ends[last] - cursor
+            cursor = ends[last]
+            phases.RemoveAt(last)
+            ends.RemoveAt(last)
+        }
         for item in scopes {
             let r = Records[item]
-            while ends.Count > 0 && ends[ends.Count - 1] <= r.Ticks {
-                cursor = Credit(totals, phases, ends, cursor)
-            }
-            if ends.Count > 0 {
-                totals[phases[phases.Count - 1]] += r.Ticks - cursor
-            } else {
-                other += r.Ticks - cursor
-            }
+            while ends.Count > 0 && ends[ends.Count - 1] <= r.Ticks { popCredit() }
+            if ends.Count > 0 { totals[phases[phases.Count - 1]] += r.Ticks - cursor }
+            else { other += r.Ticks - cursor }
             cursor = r.Ticks
             let name = r.Category == 0 ? PhaseName(r.Event) : r.Source
             if !framePhaseIds.TryGetValue(name, out var phase) {
@@ -394,32 +322,16 @@ internal partial class ProfilerTrace {
             }
             phases.Add(phase)
             ends.Add(ends.Count > 0 ? Math.Min(r.EndTicks, ends[ends.Count - 1]) : r.EndTicks)
-            if !totals.ContainsKey(phase) {
-                totals.Add(phase, 0L)
-            }
+            if !totals.ContainsKey(phase) { totals.Add(phase, 0L) }
         }
-        while ends.Count > 0 {
-            cursor = Credit(totals, phases, ends, cursor)
-        }
+        while ends.Count > 0 { popCredit() }
         other += frame.EndTicks - cursor
         let ids = List[int32](totals.Keys)
         ids.Sort()
         let ticks = [ids.Count]int64
-        for i in 0 ... ids.Count {
-            ticks[i] = totals[ids[i]]
-        }
-        let result = ProfilerFrame(index, ids.ToArray(), ticks, other)
+        for i in 0 ... ids.Count { ticks[i] = totals[ids[i]] }
         PumpFrames[key] = Frames.Count
-        Frames.Add(result)
-    }
-
-    private func Credit(totals Dictionary[int32, int64], phases List[int32], ends List[int64], cursor int64) int64 {
-        let last = ends.Count - 1
-        totals[phases[last]] += ends[last] - cursor
-        let next = ends[last]
-        phases.RemoveAt(last)
-        ends.RemoveAt(last)
-        return next
+        Frames.Add(ProfilerFrame(index, ids.ToArray(), ticks, other))
     }
 
     internal func FirstFrame(tick int64) int32 {
@@ -427,142 +339,96 @@ internal partial class ProfilerTrace {
         var hi = Frames.Count
         while lo < hi {
             let mid = lo + (hi - lo) / 2
-            let frame = Frames[mid]
-            if tick > Records[frame.Record].EndTicks {
-                lo = mid + 1
-            } else {
-                hi = mid
-            }
+            if tick > Records[Frames[mid].Record].EndTicks { lo = mid + 1 } else { hi = mid }
         }
         return lo
     }
 
-    private func AddLane(index int32, record ProfilerRecord) {
-        let group = record.Source.StartsWith("vulkan.timestamp", StringComparison.Ordinal) ? "GPU"
-        : record.Kind == "counter" ? "Memory"
-        : record.Kind == "resourcebaseline" ||
-            record.Kind == "resourcelifecycle" ||
-            record.Resource != nil ? "Resources"
-        : record.Source.StartsWith("submit.", StringComparison.Ordinal) || record.Source.StartsWith(
-            "present.",
-            StringComparison.Ordinal
-        )
-        || record.Source.StartsWith("graphics.", StringComparison.Ordinal) || record.Source.StartsWith(
-            "vkQueue",
-            StringComparison.Ordinal
-        ) ? "Queue"
-        : record.Source.StartsWith("capture.", StringComparison.Ordinal) ||
-            record.Source == "recording.stop" ? "Markers"
-        : record.Category == 0 || record.Source.StartsWith("chrome.", StringComparison.Ordinal) ? "CPU"
-        : record.Kind == "duration" ? "CPU" : "Frames"
-        let name = group == "Memory" ? record.Name + (record.Owner == nil ? "" : " / " + OwnerName(record.Owner))
-        + (record.Device == nil ? "" : " / device " + record.Device.ToString())
-        + (record.Heap == nil ? "" : " / heap " + record.Heap.ToString())
-        : group == "GPU" ? "GPU stages"
-        : group == "Resources" ? ResourceLaneName(record)
-        : group == "CPU" ? (
-            ThreadNames.TryGetValue(record.Thread ?? 0uL, out var title) ? title
-            : "CPU thread " + record.Thread.ToString()
-        )
-        : group == "Queue" ? (
-            record.Source.StartsWith("present.", StringComparison.Ordinal)
-            || record.Source == "vkQueuePresentKHR" ? "Present" : "Submit"
-        )
-        : group == "Markers" ? "Markers" : "Frame"
-        let window = group == "Frames" || group == "CPU" || group == "Queue" ? record.Window : ""
-        let key = group + ":" + name + ":" + window
+    private func AddLane(index int32, r ProfilerRecord) {
+        let s = r.Source
+        let sw = (p string) -> s.StartsWith(p, DevToolsTheme.Ord)
+        let group = sw("vulkan.timestamp") ? "GPU"
+            : r.Kind == "counter" ? "Memory"
+            : r.Kind == "resourcebaseline" || r.Kind == "resourcelifecycle" || r.Resource != nil ? "Resources"
+            : sw("submit.") || sw("present.") || sw("graphics.") || sw("vkQueue") ? "Queue"
+            : sw("capture.") || s == "recording.stop" ? "Markers"
+            : r.Category == 0 || sw("chrome.") || r.Kind == "duration" ? "CPU" : "Frames"
+        let name = switch group {
+            case "Memory": r.Name + (r.Owner == nil ? "" : " / " + OwnerName(r.Owner))
+                + (r.Device == nil ? "" : " / device ${r.Device}")
+                + (r.Heap == nil ? "" : " / heap ${r.Heap}")
+            case "GPU": "GPU stages"
+            case "Resources": ResourceLaneName(r)
+            case "CPU": ThreadNames.TryGetValue(r.Thread ?? 0uL, out var title) ? title : "CPU thread ${r.Thread}"
+            case "Queue": sw("present.") || s == "vkQueuePresentKHR" ? "Present" : "Submit"
+            case "Markers": "Markers"
+            case _: "Frame"
+        }
+        let win = group == "Frames" || group == "CPU" || group == "Queue" ? r.Window : ""
+        let key = "$group:$name:$win"
         if !lanesByKey.TryGetValue(key, out var lane) {
-            lane = ProfilerLane(name, group, window)
+            lane = ProfilerLane(name, group, win)
             lanesByKey.Add(key, lane)
             Lanes.Add(lane)
         }
         if lane.Records.Count > 0 {
             let last = Records[lane.Records[lane.Records.Count - 1]]
-            lane.Dirty = lane.Dirty ||
-                last.Ticks > record.Ticks ||
-                last.Ticks == record.Ticks &&
-                last.EndTicks < record.EndTicks
+            lane.Dirty = lane.Dirty || last.Ticks > r.Ticks
+                || (last.Ticks == r.Ticks && last.EndTicks < r.EndTicks)
         }
         lane.Records.Add(index)
     }
 
-    private func ResourceLaneName(record ProfilerRecord) string {
-        if record.Owner != nil {
-            return ResourceName(record.ResourceKind) + " / " + OwnerName(record.Owner)
+    private func ResourceLaneName(r ProfilerRecord) string {
+        let kind = ResourceName(r.ResourceKind)
+        if r.Owner != nil { return kind + " / " + OwnerName(r.Owner) }
+        let table = "MemoryBlock=Allocator blocks|Font=Font files (CPU)|FontFace=Font faces"
+            + "|ImageSource=Decoded images|Image=Image uploads|Shader=Shaders|Pipeline=Pipelines"
+            + "|PipelineCache=Pipeline caches|Swapchain=Swapchain (WSI, estimated payload)"
+        for entry in table.Split('|') {
+            if entry.StartsWith(kind + "=", DevToolsTheme.Ord) { return entry.Substring(kind.Length + 1) }
         }
-        let kind = ResourceName(record.ResourceKind)
-        return kind == "MemoryBlock" ? "Allocator blocks" : kind == "Font" ? "Font files (CPU)"
-        : kind == "FontFace" ? "Font faces" : kind == "ImageSource" ? "Decoded images"
-        : kind == "Image" ? "Image uploads" : kind == "Shader" ? "Shaders"
-        : kind == "Pipeline" ? "Pipelines" : kind == "PipelineCache" ? "Pipeline caches"
-        : kind == "Swapchain" ? "Swapchain (WSI, estimated payload)" : kind
+        return kind
     }
 
     internal func OwnerChain(record ProfilerRecord) string {
         let names = List[string]()
-        var current = record
+        var cur = record
         let seen = HashSet[uint64]()
-        if current.Owner != nil {
-            names.Add(OwnerName(current.Owner))
-        }
-        for depth in 0 ... 16 {
-            guard let parent = current.Parent else {
-                break
-            }
-            if !seen.Add(parent) {
-                break
-            }
+        if cur.Owner != nil { names.Add(OwnerName(cur.Owner)) }
+        for _ in 0 ... 16 {
+            guard let parent = cur.Parent else { break }
+            if !seen.Add(parent) { break }
             if ResourceNames.TryGetValue(parent, out var name) && name != ""
-            && !name.StartsWith("vulkan.", StringComparison.Ordinal) {
+                && !name.StartsWith("vulkan.", DevToolsTheme.Ord) {
                 names.Add(name)
             }
-            if !ResourceInfo.TryGetValue(parent, out var index) {
-                break
-            }
-            current = Records[index]
-            if current.Owner != nil {
-                names.Add(OwnerName(current.Owner))
-            }
+            if !ResourceInfo.TryGetValue(parent, out var idx) { break }
+            cur = Records[idx]
+            if cur.Owner != nil { names.Add(OwnerName(cur.Owner)) }
         }
         return String.Join(" ← ", names)
     }
 
-    internal func EventName(record ProfilerRecord) string {
-        if let resource = record.Resource {
-            if ResourceNames.TryGetValue(resource, out var name) && name != ""
-            && !name.StartsWith("vulkan.", StringComparison.Ordinal) {
-                return name
-            }
-            return ResourceName(record.ResourceKind)
+    internal func EventName(r ProfilerRecord) string {
+        if let res = r.Resource {
+            return ResourceNames.TryGetValue(res, out var name) && name != ""
+                && !name.StartsWith("vulkan.", DevToolsTheme.Ord) ? name : ResourceName(r.ResourceKind)
         }
-        return record.Category == 0 && record.Source == "cpu.phase" ? PhaseName(record.Event)
-        : record.Name != "" ? record.Name : record.Category == 0 ? PhaseName(record.Event) : record.Source
+        return r.Category == 0 && r.Source == "cpu.phase" ? PhaseName(r.Event)
+            : r.Name != "" ? r.Name : r.Category == 0 ? PhaseName(r.Event) : r.Source
     }
 
-    internal func PhaseName(index int32) string -> index >= 0 &&
-        index < Phases.Count ? Phases[index] : "Phase " +
-        index.ToString(CultureInfo.InvariantCulture)
-
-    internal func OwnerName(index uint64?) string {
-        guard let value = index else {
-            return "Unknown owner"
-        }
-        return value < uint64(Owners.Count) ? Owners[int32(value)] : "Unknown owner"
-    }
-
-    internal func ResourceName(index uint64?) string {
-        guard let value = index else {
-            return "Resource"
-        }
-        return value < uint64(Resources.Count) ? Resources[int32(value)] : "Resource"
-    }
-
+    internal func PhaseName(i int32) string ->
+        i >= 0 && i < Phases.Count ? Phases[i] : "Phase " + i.ToString(DevToolsTheme.Inv)
+    internal func OwnerName(i uint64?) string ->
+        i != nil && i < uint64(Owners.Count) ? Owners[int32(i)] : "Unknown owner"
+    internal func ResourceName(i uint64?) string ->
+        i != nil && i < uint64(Resources.Count) ? Resources[int32(i)] : "Resource"
     internal func Milliseconds(ticks int64) float64 -> float64(ticks) * 1000.0 / float64(Frequency)
 
     private func Intern(value string) string {
-        if strings.TryGetValue(value, out var existing) {
-            return existing
-        }
+        if strings.TryGetValue(value, out var existing) { return existing }
         strings.Add(value, value)
         RetainedBytes += int64(value.Length) * 2L + 64L
         return value
@@ -570,26 +436,18 @@ internal partial class ProfilerTrace {
 
     shared {
         internal func Text(root JsonElement, name string) string {
-            if !root.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null {
-                return ""
-            }
-            return value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : value.GetRawText()
+            if !root.TryGetProperty(name, out var v) || v.ValueKind == JsonValueKind.Null { return "" }
+            return v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : v.GetRawText()
         }
 
         internal func Number(root JsonElement, name string) uint64? {
-            let value = Text(root, name)
-            return value == "" ? nil : UInt64.Parse(value, CultureInfo.InvariantCulture)
+            let v = Text(root, name)
+            return v == "" ? nil : UInt64.Parse(v, DevToolsTheme.Inv)
         }
 
-        private func Signed(root JsonElement, name string) int64? {
-            let value = Text(root, name)
-            return value == "" ? nil : Int64.Parse(value, CultureInfo.InvariantCulture)
-        }
+        private func I64(root JsonElement, name string) int64 -> Int64.Parse(Text(root, name), DevToolsTheme.Inv)
 
-        private func Names(root JsonElement, name string, output List[string]) {
-            for item in root.GetProperty(name).EnumerateArray() {
-                output.Add(item.GetString() ?? "")
-            }
-        }
+        private func Signed(root JsonElement, name string) int64? ->
+            Text(root, name) == "" ? nil : Int64.Parse(Text(root, name), DevToolsTheme.Inv)
     }
 }

@@ -9,31 +9,20 @@ internal class CellOwnership {
     internal func Nearest(node Node) Cell? {
       var current Node? = node
       while let value = current {
-        if let owner = renderingCell(value) {
-          return owner
-        }
+        if let owner = renderingCell(value) { return owner }
         current = value.Parent
       }
       return nil
     }
 
     internal func Within(root Node?, target Node) Cell? {
-      if root == nil {
-        return nil
-      }
+      if root == nil { return nil }
       var current = target
       var owner Cell?
       while true {
         owner ??= renderingCell(current)
-        if current == root {
-          return target.CallbackOwner ?? owner
-        }
-        guard let parent = current.Parent else {
-          return nil
-        }
-        if !parent.Children.Contains(current) {
-          return nil
-        }
+        if current == root { return target.CallbackOwner ?? owner }
+        guard let parent = current.Parent && parent.Children.Contains(current) else { return nil }
         current = parent
       }
     }
@@ -41,13 +30,10 @@ internal class CellOwnership {
     // Event routes retain their ancestry even if a callback changes the live tree.
     internal func InRoute(route List[NodeMount], index int32) Cell? {
       if let owner = route[index].Captured?.CallbackOwner { return owner }
-      for var i = index;
-      i >= 0;
-      i-- {
-        guard let node = route[i].Captured else { continue }
-        if let owner = renderingCell(node) {
-          return owner
-        }
+      var i = index
+      while i >= 0 {
+        if let node = route[i].Captured, let owner = renderingCell(node) { return owner }
+        i--
       }
       return nil
     }
@@ -65,9 +51,7 @@ internal class CellOwnership {
 
     private func renderingCell(node Node) Cell? {
       var owner = node.Fiber
-      while let child = owner?.directChild {
-        owner = child
-      }
+      while let child = owner?.directChild { owner = child }
       return owner
     }
   }

@@ -13,11 +13,11 @@ public data struct TextRange(Start int32, Length int32) {
 /// Later overlapping ranges override earlier fields. Use Text.TextTransform for transformations.
 public struct TextStyleRange : IEquatable[TextStyleRange] {
   /// Gets or initializes the optional stable style key used by TextPresentationLayer and RichTextFragment.
-  public prop Key string? { get; init; }
+  public prop Key string? { get; init }
   /// Gets or initializes the UTF-16 text range.
-  public prop Range TextRange { get; init; }
+  public prop Range TextRange { get; init }
   /// Gets or initializes the inline text style declaration.
-  public prop Style Style { get; init; }
+  public prop Style Style { get; init }
 
   /// Creates a text style range.
   public init(textRange TextRange, style Style, key string? = nil) {
@@ -53,10 +53,12 @@ public struct TextStyleRange : IEquatable[TextStyleRange] {
 
   /// Reports whether this style range equals another.
   public func Equals(other TextStyleRange) bool ->
-    String.Equals(Key, other.Key, StringComparison.Ordinal) && Range == other.Range && Object.Equals(Style, other.Style)
+    String.Equals(Key, other.Key, StringComparison.Ordinal)
+      && Range == other.Range && Object.Equals(Style, other.Style)
 
   /// Reports whether this style range equals another object.
-  public override func Equals(obj object?) bool -> if obj is TextStyleRange other { Equals(other) } else { false }
+  public override func Equals(obj object?) bool ->
+    if obj is TextStyleRange other { Equals(other) } else { false }
 
   /// Returns a hash code consistent with value equality.
   public override func GetHashCode() int32 -> HashCode.Combine(Key, Range, Style)
@@ -71,9 +73,9 @@ public func (left TextStyleRange) operator != (right TextStyleRange) bool -> !le
 /// Specifies a caret position with an Offset and Affinity.
 public struct TextPosition : IEquatable[TextPosition] {
   /// Gets or initializes the UTF-16 offset.
-  public prop Offset int32 { get; init; }
+  public prop Offset int32 { get; init }
   /// Gets or initializes the caret affinity.
-  public prop Affinity TextAffinity { get; init; }
+  public prop Affinity TextAffinity { get; init }
 
   /// Initializes a caret position.
   public init(offset int32, affinity TextAffinity = TextAffinity.Downstream) {
@@ -88,7 +90,8 @@ public struct TextPosition : IEquatable[TextPosition] {
   public func Equals(other TextPosition) bool -> Offset == other.Offset && Affinity == other.Affinity
 
   /// Reports whether this text position equals another object.
-  public override func Equals(obj object?) bool -> if obj is TextPosition other { Equals(other) } else { false }
+  public override func Equals(obj object?) bool ->
+    if obj is TextPosition other { Equals(other) } else { false }
 
   /// Returns a hash code consistent with value equality.
   public override func GetHashCode() int32 -> HashCode.Combine(Offset, int32(Affinity))
@@ -103,9 +106,9 @@ public func (left TextPosition) operator != (right TextPosition) bool -> !left.E
 /// Specifies an Anchor and Active position for one text selection.
 public struct TextSelection : IEquatable[TextSelection] {
   /// Gets or initializes the anchor position.
-  public prop Anchor TextPosition { get; init; }
+  public prop Anchor TextPosition { get; init }
   /// Gets or initializes the active caret position.
-  public prop Active TextPosition { get; init; }
+  public prop Active TextPosition { get; init }
 
   /// Initializes a text selection.
   public init(anchor TextPosition, active TextPosition) {
@@ -117,7 +120,8 @@ public struct TextSelection : IEquatable[TextSelection] {
   public func Equals(other TextSelection) bool -> Anchor == other.Anchor && Active == other.Active
 
   /// Reports whether this selection equals another object.
-  public override func Equals(obj object?) bool -> if obj is TextSelection other { Equals(other) } else { false }
+  public override func Equals(obj object?) bool ->
+    if obj is TextSelection other { Equals(other) } else { false }
 
   /// Returns a hash code consistent with value equality.
   public override func GetHashCode() int32 -> HashCode.Combine(Anchor, Active)
@@ -133,7 +137,7 @@ public func (left TextSelection) operator != (right TextSelection) bool -> !left
 public struct TextChange : IEquatable[TextChange] {
   private var insertedText string?
   /// Gets or initializes the replaced UTF-16 range.
-  public prop Range TextRange { get; init; }
+  public prop Range TextRange { get; init }
   /// Gets or initializes the inserted replacement text.
   public prop InsertedText string { get -> insertedText ?? ""; init -> insertedText = value }
 
@@ -148,7 +152,8 @@ public struct TextChange : IEquatable[TextChange] {
     Range == other.Range && String.Equals(InsertedText, other.InsertedText, StringComparison.Ordinal)
 
   /// Reports whether this change equals another object.
-  public override func Equals(obj object?) bool -> if obj is TextChange other { Equals(other) } else { false }
+  public override func Equals(obj object?) bool ->
+    if obj is TextChange other { Equals(other) } else { false }
 
   /// Returns a hash code consistent with value equality.
   public override func GetHashCode() int32 -> HashCode.Combine(Range, InsertedText)
@@ -163,11 +168,11 @@ public func (left TextChange) operator != (right TextChange) bool -> !left.Equal
 /// Describes a transaction with BeforeVersion, AfterVersion, and Changes.
 public struct TextDocumentChange : IEquatable[TextDocumentChange] {
   /// Gets or initializes the document version before the transaction.
-  public prop BeforeVersion int64 { get; init; }
+  public prop BeforeVersion int64 { get; init }
   /// Gets or initializes the document version after the transaction.
-  public prop AfterVersion int64 { get; init; }
+  public prop AfterVersion int64 { get; init }
   /// Gets or initializes the ordered text replacements in the transaction.
-  public prop Changes IReadOnlyList[TextChange] { get; init; }
+  public prop Changes IReadOnlyList[TextChange] { get; init }
 
   /// Initializes a document change transaction.
   public init(beforeVersion int64, afterVersion int64, changes IReadOnlyList[TextChange]) {
@@ -178,10 +183,12 @@ public struct TextDocumentChange : IEquatable[TextDocumentChange] {
 
   /// Reports whether this transaction equals another.
   public func Equals(other TextDocumentChange) bool ->
-    BeforeVersion == other.BeforeVersion && AfterVersion == other.AfterVersion && Object.Equals(Changes, other.Changes)
+    BeforeVersion == other.BeforeVersion && AfterVersion == other.AfterVersion
+      && Object.Equals(Changes, other.Changes)
 
   /// Reports whether this transaction equals another object.
-  public override func Equals(obj object?) bool -> if obj is TextDocumentChange other { Equals(other) } else { false }
+  public override func Equals(obj object?) bool ->
+    if obj is TextDocumentChange other { Equals(other) } else { false }
 
   /// Returns a hash code consistent with value equality.
   public override func GetHashCode() int32 -> HashCode.Combine(BeforeVersion, AfterVersion, Changes)
@@ -192,5 +199,3 @@ public func (left TextDocumentChange) operator == (right TextDocumentChange) boo
 
 /// Reports whether two text document changes differ.
 public func (left TextDocumentChange) operator != (right TextDocumentChange) bool -> !left.Equals(right)
-
-internal func freezeTextChanges(values []TextChange) IReadOnlyList[TextChange] -> Array.AsReadOnly(values)

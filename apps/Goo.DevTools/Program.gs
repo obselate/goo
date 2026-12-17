@@ -8,71 +8,43 @@ import System.Globalization
 import System.IO
 import System.Linq
 import System.Threading
-import System.Threading.Tasks
 
 func Main() int32 {
     try {
-        let arguments = Environment.GetCommandLineArgs()[1 ..]
-        let commandLine = CommandLine.Parse(
-            if arguments.Length > 0 && arguments[0] == "--version" {
-                arguments
-            } else {
-                []string{"inspector"}.Concat(arguments).ToArray()
-            }
+        let args = Environment.GetCommandLineArgs()[1 ..]
+        let cli = CommandLine.Parse(
+            args.Length > 0 && args[0] == "--version" ? args : []string{"inspector"}.Concat(args).ToArray()
         )
-        if commandLine.Has("version") {
-            Console.WriteLine(DiagnosticWire.Version)
-            return 0
-        }
-        if commandLine.Has("help") {
-            Console.WriteLine(CommandLine.Help("inspector"))
+        if cli.Has("version") || cli.Has("help") {
+            Console.WriteLine(cli.Has("version") ? DiagnosticWire.Version : CommandLine.Help("inspector"))
             return 0
         }
         let sample = Environment.GetEnvironmentVariable("GOO_DEVTOOLS_SAMPLE") == "1"
-        var selected DiscoveryDescriptor? = nil
-        let pidText = commandLine.Get("pid")
-        var pid int32? = nil
-        if pidText != nil {
-            if !int32.TryParse(pidText, out var parsed) || parsed <= 0 {
-                throw CliException("--pid must be a positive integer.")
-            }
-            pid = parsed
+        var pid int32?
+        if let pidText = cli.Get("pid") {
+            if !int32.TryParse(pidText, out var p) || p <= 0 { throw CliException("--pid must be a positive integer.") }
+            pid = p
         }
         var seconds = 15.0
-        let wait = commandLine.Get("wait")
-        if wait != nil &&
-            (
-            !float64.TryParse(wait, NumberStyles.Float, CultureInfo.InvariantCulture, out seconds) || !float64.IsFinite(
-                seconds
-            ) ||
-                seconds <= 0 ||
-                seconds > 300
-        ) {
-            throw CliException("--wait must be a positive number of seconds, up to 300.")
+        if let wait = cli.Get("wait") {
+            if !float64.TryParse(wait, NumberStyles.Float, CultureInfo.InvariantCulture, out seconds)
+                || !float64.IsFinite(seconds) || seconds <= 0 || seconds > 300 {
+                throw CliException("--wait must be a positive number of seconds, up to 300.")
+            }
         }
-        let project = commandLine.Get("project") ?? Directory.GetCurrentDirectory()
+        let project = cli.Get("project") ?? Directory.GetCurrentDirectory()
         if !Directory.Exists(project) && !File.Exists(project) {
             throw CliException("Project path does not exist: $project")
         }
-        let directory = if Directory.Exists(project) {
-            project
-        } else {
-            Path.GetDirectoryName(Path.GetFullPath(project))!!
-        }
+        let dir = Directory.Exists(project) ? project : Path.GetDirectoryName(Path.GetFullPath(project))!!
+        var selected DiscoveryDescriptor?
         if !sample {
             let started = Stopwatch.GetTimestamp()
             while selected == nil && Stopwatch.GetElapsedTime(started).TotalSeconds < seconds {
                 selected = Discovery.Select(
-                    Discovery.Scan(directory),
-                    pid,
-                    commandLine.Get("pipe"),
-                    commandLine.Get("app"),
-                    commandLine.Get("window"),
-                    commandLine.Has("latest")
+                    Discovery.Scan(dir), pid, cli.Get("pipe"), cli.Get("app"), cli.Get("window"), cli.Has("latest")
                 )
-                if selected == nil {
-                    Thread.Sleep(100)
-                }
+                if selected == nil { Thread.Sleep(100) }
             }
         }
         return RunWindow(selected, sample)
@@ -84,46 +56,38 @@ func Main() int32 {
 
 private func RunWindow(descriptor DiscoveryDescriptor?, sample bool) int32 {
     Application.Configure("Goo DevTools", DiagnosticWire.Version, "io.github.obselate.goo.devtools")
-    using let sansRegular = RegisterFont("Vend Sans", "VendSans-VariableFont_wght.ttf", 400)
-    using let sansMedium = RegisterFont("Vend Sans", "VendSans-VariableFont_wght.ttf", 500)
-    using let sansSemibold = RegisterFont("Vend Sans", "VendSans-VariableFont_wght.ttf", 600)
-    using let mono = RegisterFont("JetBrains Mono", "JetBrainsMono-VariableFont_wght.ttf", 400)
-    let transport = if sample {
-        DiagnosticTransport(SampleDiagnosticTransport{})
-    } else if let endpoint = descriptor {
-        DiagnosticTransport(
-            DiagnosticPipeTransport(
-                DiagnosticEndpoint{
-                    ProcessId: endpoint.ProcessId,
-                    ProcessName: endpoint.ProcessName,
-                    PipeName: endpoint.Pipe,
-                    Protocol: DiagnosticProtocolVersion{Major: 1, Minor: 0},
-                    Transport: endpoint.Transport,
-                    DescriptorPath: endpoint.DescriptorPath,
-                    ApplicationName: endpoint.ApplicationName ?? "",
-                    WindowTitle: endpoint.WindowTitle ?? "",
-                    StartedAt: endpoint.StartedAt?.ToString("O") ?? ""
-                }
-            )
+    let regFont = (family string, file string, weight int32) -> {
+        let f = FontSource.FromPath(
+            family, Path.Combine(AppContext.BaseDirectory, "Fonts", file), weight, false, 0u,
+            []FontVariation{FontVariation("wght", float32(weight))}
         )
+        f.Register()
+        return f
+    }
+    using let f4 = regFont("Vend Sans", "VendSans-VariableFont_wght.ttf", 400)
+    using let f5 = regFont("Vend Sans", "VendSans-VariableFont_wght.ttf", 500)
+    using let f6 = regFont("Vend Sans", "VendSans-VariableFont_wght.ttf", 600)
+    using let fm = regFont("JetBrains Mono", "JetBrainsMono-VariableFont_wght.ttf", 400)
+    let transport DiagnosticTransport = if sample {
+        SampleDiagnosticTransport{}
+    } else if let ep = descriptor {
+        DiagnosticPipeTransport(DiagnosticEndpoint{
+            ProcessId: ep.ProcessId, ProcessName: ep.ProcessName, PipeName: ep.Pipe,
+            Protocol: DiagnosticProtocolVersion{Major: 1, Minor: 0}, Transport: ep.Transport,
+            DescriptorPath: ep.DescriptorPath, ApplicationName: ep.ApplicationName ?? "",
+            WindowTitle: ep.WindowTitle ?? "", StartedAt: ep.StartedAt?.ToString("O") ?? "",
+        })
     } else {
-        DiagnosticTransport(DiagnosticDisconnectedTransport{})
+        DiagnosticDisconnectedTransport{}
     }
     let session = DiagnosticSession(transport, sample)
     let root = DevToolsCell(session)
     let window = Window{
-        Title: "Goo DevTools",
-        Size: LayoutSize(1540, 960),
-        MinSize: LayoutSize(800, 560),
-        Backdrop: WindowBackdrop.Transparent,
-        ResizeBand: 8.0F,
-        Resizable: true,
-        VSync: true,
-        Background: Color.Transparent,
-        Foreground: DevToolsTheme.Ink.TextColor,
-        Root: root,
+        Title: "Goo DevTools", Size: LayoutSize(1540, 960), MinSize: LayoutSize(800, 560),
+        Backdrop: WindowBackdrop.Transparent, ResizeBand: 8.0F, Resizable: true, VSync: true,
+        Background: Color.Transparent, Foreground: DevToolsTheme.Ink.TextColor, Root: root,
     }
-    DevToolsWindowChrome.ReplaceTitlebar(window)
+    window.Decorated = false
     root.AttachWindow(window)
     if sample || descriptor != nil {
         session.Connect()
@@ -131,17 +95,4 @@ private func RunWindow(descriptor DiscoveryDescriptor?, sample bool) int32 {
     }
     Application.Run(window)
     return 0
-}
-
-private func RegisterFont(family string, file string, weight int32) FontSource {
-    let font = FontSource.FromPath(
-        family,
-        Path.Combine(AppContext.BaseDirectory, "Fonts", file),
-        weight,
-        false,
-        0u,
-        []FontVariation{FontVariation("wght", float32(weight))}
-    )
-    font.Register()
-    return font
 }

@@ -9,224 +9,124 @@ internal sealed class FileSystemFontResolver {
 
   private let gate object = Object()
   private let explicitFiles bool
-  private let queryCache Dictionary[(string, int32, bool), string?] = Dictionary[(string, int32, bool), string?]()
+  private let cache Dictionary[(string, int32, bool), string?] = Dictionary[(string, int32, bool), string?]()
   private var entries []FontEntry = []FontEntry{}
 
   internal init() { }
 
   internal init(fontFiles []string) {
     explicitFiles = true
-    entries = BuildEntries(fontFiles)
+    entries = [fontFiles.Length]FontEntry
+    for i in 0 ... fontFiles.Length { entries[i] = CreateEntry(fontFiles[i]) }
   }
 
   public func Find(family string, weight int32, italic bool) string? {
-    let requested = normalize(family)
-    let targetWeight = Math.Clamp(weight, 100, 900)
-    let key = (requested, targetWeight, italic)
-    lock gate {
-      if queryCache.TryGetValue(key, out var cached) { return cached }
-    }
+    let req = Norm(family)
+    let tw = Math.Clamp(weight, 100, 900)
+    let key = (req, tw, italic)
+    lock gate { if cache.TryGetValue(key, out var cached) { return cached } }
     if !explicitFiles && entries.Length == 0 {
-      if let direct = TryDirectLookup(requested, targetWeight, italic) {
-        lock gate { queryCache[key] = direct }
+      if let direct = TryDirect(req, tw, italic) {
+        lock gate { cache[key] = direct }
         return direct
       }
     }
-    let sansAliases = requested == "" || requested == "sansserif" || requested == "sans"
-      || requested == "systemui"
-    let monoAliases = requested == "monospace" || requested == "mono"
-    let segoeEmojiAlias = requested == "segoeuiemoji"
-    let emojiAlias = requested == "emoji"
     var best string?
-    var bestScore int32 = Int32.MinValue
-    var bestWeight int32
-    for entry in FontEntries() {
-      let stem = entry.Stem
-      var familyScore int32
-      if sansAliases {
-        if !stem.Contains("mono") && (stem.Contains("dejavusans") || stem.Contains("adwaitasans")
-          || stem.Contains("liberationsans") || stem.StartsWith("segoeui")
-          || stem.StartsWith("sfpro") || stem.StartsWith("sfns")
-          || stem.StartsWith("arial")) { familyScore = 50 }
-        if OperatingSystem.IsAndroid() {
-          if stem == "roboto" || stem == "robotoregular" || stem == "robotobold"
-            || stem == "robotoitalic" || stem == "robotobolditalic"
-            || stem.StartsWith("roboto[") { familyScore = 80 }
-          if stem == "notosans" || stem == "notosansregular" || stem == "notosansbold"
-            || stem == "notosansitalic" || stem == "notosansbolditalic" { familyScore = 60 }
-        }
-      } else if monoAliases {
-        if (stem.Contains("mono") && !stem.Contains("propo") && !stem.StartsWith("monotype"))
-          || stem.StartsWith("consola") || stem.StartsWith("couriernew")
-          || stem.StartsWith("menlo") || stem.StartsWith("monaco")
-          || stem.StartsWith("lucidaconsole") || stem.StartsWith("sourcecodepro") {
-            familyScore = 50
-          }
-      } else if segoeEmojiAlias {
-        if stem == "seguiemj" || stem.Contains("segoeuiemoji") {
-          familyScore = 100
-        }
-      } else if emojiAlias {
-        if stem.Contains("notocoloremoji") || stem == "seguiemj"
-          || stem.Contains("segoeuiemoji") || stem.Contains("applecoloremoji") {
-            familyScore = 100
-          }
-      } else if stem.Contains(requested)
-        || (requested == "consolas" && stem.StartsWith("consola"))
-        || (requested == "yugothic" && stem.StartsWith("yugoth"))
-        || (requested == "malgungothic" && stem.StartsWith("malgun"))
-        || (requested == "microsoftyahei" && stem.StartsWith("msyh"))
-        || (requested == "microsoftjhenghei" && stem.StartsWith("msjh")) {
-        familyScore = 100
+    var bestScore = Int32.MinValue
+    var bestW = 0
+    for e in FontEntries() {
+      let fs = FamilyScore(e.Stem, req)
+      if fs == 0 { continue }
+      let score = fs * 1000 - Math.Abs(tw - e.Weight) - (italic == e.Slanted ? 0 : 1000)
+      var take = best == nil || score > bestScore
+      if !take && score == bestScore {
+        take = e.Weight != bestW ? (tw <= 500 ? e.Weight < bestW : e.Weight > bestW)
+          : String.CompareOrdinal(e.File, best!!) < 0
       }
-      if familyScore == 0 { continue }
-      let faceWeight = entry.Weight
-      let stylePenalty = if italic == entry.Slanted { 0 } else { 1000 }
-      let score = familyScore * 1000 - Math.Abs(targetWeight - faceWeight)
-        - stylePenalty
-      var shouldReplace = best == nil || score > bestScore
-      if !shouldReplace && score == bestScore {
-        if faceWeight != bestWeight {
-          shouldReplace = if targetWeight <= 500 { faceWeight < bestWeight }
-            else { faceWeight > bestWeight }
-        } else if let current = best {
-          shouldReplace = String.CompareOrdinal(entry.File, current) < 0
-        }
-      }
-      if shouldReplace {
-        best = entry.File
+      if take {
+        best = e.File
         bestScore = score
-        bestWeight = faceWeight
+        bestW = e.Weight
       }
     }
-    lock gate { queryCache[key] = best }
+    lock gate { cache[key] = best }
     return best
   }
 
-  private func TryDirectLookup(requested string, weight int32, italic bool) string? {
-    let sans = requested == "" || requested == "sansserif" || requested == "sans" || requested == "systemui"
-    let mono = requested == "monospace" || requested == "mono"
-    let emoji = requested == "emoji"
-    if OperatingSystem.IsLinux() {
+  private func FamilyScore(stem string, req string) int32 {
+    if req == "" || req == "sansserif" || req == "sans" || req == "systemui" {
+      var s = !stem.Contains("mono") && (HasAny(stem, SansContains, false) || HasAny(stem, SansStarts, true))
+        ? 50 : 0
+      if PlatOs.Droid {
+        if stem.StartsWith("roboto[") || Array.IndexOf(DroidRoboto, stem) >= 0 { s = 80 }
+        if Array.IndexOf(DroidNoto, stem) >= 0 { s = 60 }
+      }
+      return s
+    }
+    if req == "monospace" || req == "mono" {
+      return (stem.Contains("mono") && !stem.Contains("propo") && !stem.StartsWith("monotype"))
+        || HasAny(stem, MonoStarts, true) ? 50 : 0
+    }
+    if req == "segoeuiemoji" { return stem == "seguiemj" || stem.Contains("segoeuiemoji") ? 100 : 0 }
+    if req == "emoji" { return stem == "seguiemj" || HasAny(stem, EmojiContains, false) ? 100 : 0 }
+    if stem.Contains(req) { return 100 }
+    for a in Aliases { if req == a.Item1 && stem.StartsWith(a.Item2) { return 100 } }
+    return 0
+  }
+
+  private func TryDirect(req string, w int32, italic bool) string? {
+    let sans = req == "" || req == "sansserif" || req == "sans" || req == "systemui"
+    let mono = req == "monospace" || req == "mono"
+    let emoji = req == "emoji"
+    let reg = !italic && w >= 350 && w <= 500
+    if PlatOs.Lin {
       if sans {
-        let candidates = if italic && weight >= 600 {
-          []string{
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf",
-            "/usr/share/fonts/TTF/DejaVuSans-BoldOblique.ttf",
-            "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-BoldOblique.ttf",
-            "/usr/share/fonts/liberation/LiberationSans-BoldItalic.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationSans-BoldItalic.ttf",
-          }
-        } else if italic {
-          []string{
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf",
-            "/usr/share/fonts/TTF/DejaVuSans-Oblique.ttf",
-            "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Oblique.ttf",
-            "/usr/share/fonts/liberation/LiberationSans-Italic.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationSans-Italic.ttf",
-          }
-        } else if weight >= 600 {
-          []string{
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-            "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
-            "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf",
-            "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-          }
-        } else if weight >= 350 && weight <= 500 {
-          []string{
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-            "/usr/share/fonts/TTF/DejaVuSans.ttf",
-            "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
-            "/usr/share/fonts/adwaita-sans-fonts/AdwaitaSans-Regular.ttf",
-            "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-          }
-        } else {
-          Array.Empty[string]()
-        }
-        return FirstExistingFont(candidates)
+        let idx = italic && w >= 600 ? 0 : italic ? 1 : w >= 600 ? 2 : reg ? 3 : -1
+        if idx < 0 { return nil }
+        let dj = LinuxDjSans[idx]
+        let lib = LinuxLibSans[idx]
+        return FirstExisting(
+          "/usr/share/fonts/truetype/dejavu/" + dj, "/usr/share/fonts/TTF/" + dj,
+          "/usr/share/fonts/dejavu-sans-fonts/" + dj,
+          reg ? "/usr/share/fonts/adwaita-sans-fonts/AdwaitaSans-Regular.ttf" : "",
+          "/usr/share/fonts/liberation/" + lib, "/usr/share/fonts/truetype/liberation/" + lib)
       }
-      if mono && !italic {
-        let candidates = if weight >= 600 {
-          []string{
-            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
-            "/usr/share/fonts/TTF/DejaVuSansMono-Bold.ttf",
-            "/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono-Bold.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationMono-Bold.ttf",
-          }
-        } else if weight >= 350 && weight <= 500 {
-          []string{
-            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-            "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
-            "/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
-          }
-        } else {
-          Array.Empty[string]()
-        }
-        return FirstExistingFont(candidates)
+      if mono && !italic && (w >= 600 || reg) {
+        let dj = w >= 600 ? "DejaVuSansMono-Bold.ttf" : "DejaVuSansMono.ttf"
+        let lib = w >= 600 ? "LiberationMono-Bold.ttf" : "LiberationMono-Regular.ttf"
+        return FirstExisting(
+          "/usr/share/fonts/truetype/dejavu/" + dj, "/usr/share/fonts/TTF/" + dj,
+          "/usr/share/fonts/dejavu-sans-mono-fonts/" + dj, "/usr/share/fonts/truetype/liberation/" + lib)
       }
-      if emoji {
-        return FirstExistingFont([]string{
-          "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
-          "/usr/share/fonts/noto/NotoColorEmoji.ttf",
-          "/usr/share/fonts/google-noto-emoji/NotoColorEmoji.ttf",
-        })
+      if emoji { return FirstExisting(LinuxEmoji) }
+    } else if PlatOs.Win {
+      var dir = Environment.GetFolderPath(Environment.SpecialFolder.Fonts)
+      if dir.Length == 0 { dir = "C:\\Windows\\Fonts" }
+      let n = sans ? (italic && w >= 600 ? "segoeuiz.ttf" : italic ? "segoeuii.ttf"
+          : w >= 650 ? "segoeuib.ttf" : w >= 550 ? "segoeuisb.ttf"
+          : w <= 350 ? "segoeuil.ttf" : "segoeui.ttf")
+        : mono || req == "consolas" ? (italic && w >= 600 ? "consolaz.ttf"
+          : italic ? "consolai.ttf" : w >= 600 ? "consolab.ttf" : "consola.ttf")
+        : emoji || req == "segoeuiemoji" ? "seguiemj.ttf" : ""
+      if n != "" { return FirstExisting(Path.Combine(dir, n)) }
+    } else if PlatOs.Mac {
+      if sans && reg {
+        return FirstExisting("/System/Library/Fonts/SFNS.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf")
       }
-    } else if OperatingSystem.IsWindows() {
-      var fontsDir = Environment.GetFolderPath(Environment.SpecialFolder.Fonts)
-      if fontsDir.Length == 0 { fontsDir = "C:\\Windows\\Fonts" }
-      if sans {
-        let name = if italic && weight >= 600 { "segoeuiz.ttf" }
-          else if italic { "segoeuii.ttf" }
-          else if weight >= 650 { "segoeuib.ttf" }
-          else if weight >= 550 { "segoeuisb.ttf" }
-          else if weight <= 350 { "segoeuil.ttf" }
-          else { "segoeui.ttf" }
-        return FirstExistingFont([]string{Path.Combine(fontsDir, name)})
-      }
-      if mono || requested == "consolas" {
-        let name = if italic && weight >= 600 { "consolaz.ttf" }
-          else if italic { "consolai.ttf" }
-          else if weight >= 600 { "consolab.ttf" }
-          else { "consola.ttf" }
-        return FirstExistingFont([]string{Path.Combine(fontsDir, name)})
-      }
-      if emoji || requested == "segoeuiemoji" {
-        return FirstExistingFont([]string{Path.Combine(fontsDir, "seguiemj.ttf")})
-      }
-    } else if OperatingSystem.IsMacOS() {
-      if sans && !italic && weight >= 350 && weight <= 500 {
-        return FirstExistingFont([]string{
-          "/System/Library/Fonts/SFNS.ttf",
-          "/System/Library/Fonts/Supplemental/Arial.ttf",
-        })
-      }
-      if mono && !italic && weight >= 350 && weight <= 500 {
-        return FirstExistingFont([]string{"/System/Library/Fonts/Menlo.ttc"})
-      }
-      if emoji {
-        return FirstExistingFont([]string{"/System/Library/Fonts/Apple Color Emoji.ttc"})
-      }
-    } else if OperatingSystem.IsAndroid() {
-      if sans && !italic && weight >= 350 && weight <= 500 {
-        return FirstExistingFont([]string{"/system/fonts/Roboto-Regular.ttf"})
-      }
-      if emoji {
-        return FirstExistingFont([]string{"/system/fonts/NotoColorEmoji.ttf"})
-      }
+      if mono && reg { return FirstExisting("/System/Library/Fonts/Menlo.ttc") }
+      if emoji { return FirstExisting("/System/Library/Fonts/Apple Color Emoji.ttc") }
+    } else if PlatOs.Droid {
+      if sans && reg { return FirstExisting("/system/fonts/Roboto-Regular.ttf") }
+      if emoji { return FirstExisting("/system/fonts/NotoColorEmoji.ttf") }
     }
     return nil
   }
 
-  private func FirstExistingFont(candidates []string) string? {
-    for candidate in candidates {
-      try {
-        if File.Exists(candidate) && FileInfo(candidate).Length <= VulkanTextFont.MaxFontBytes {
-          return candidate
-        }
-      } catch (error Exception) { }
+  private func FirstExisting(cands ...string) string? {
+    for c in cands {
+      if c.Length == 0 { continue }
+      try { if File.Exists(c) && FileInfo(c).Length <= VulkanTextFont.MaxFontBytes { return c } }
+      catch (_ Exception) { }
     }
     return nil
   }
@@ -234,109 +134,102 @@ internal sealed class FileSystemFontResolver {
   private func FontEntries() []FontEntry {
     lock gate {
       if explicitFiles || entries.Length != 0 { return entries }
-      let result = List[FontEntry]()
-      let profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
-      let roots = List[string]()
-      if OperatingSystem.IsWindows() {
-        roots.Add(Environment.GetFolderPath(Environment.SpecialFolder.Fonts))
-        roots.Add("C:\\Windows\\Fonts")
-        if profile.Length != 0 {
-          roots.Add(Path.Combine(profile, "AppData", "Local", "Microsoft", "Windows", "Fonts"))
+      let res = List[FontEntry]()
+      let home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
+      let roots = PlatOs.Win ? []string{
+          Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "C:\\Windows\\Fonts",
+          home.Length != 0 ? Path.Combine(home, "AppData", "Local", "Microsoft", "Windows", "Fonts") : "",
+        } : PlatOs.Mac ? []string{
+          "/System/Library/Fonts", "/System/Library/Fonts/Supplemental", "/Library/Fonts",
+          home.Length != 0 ? Path.Combine(home, "Library", "Fonts") : "",
+        } : PlatOs.Droid ? []string{ "/system/fonts", "/product/fonts" }
+        : []string{
+          "/usr/share/fonts", "/usr/local/share/fonts",
+          home.Length != 0 ? Path.Combine(home, ".fonts") : "",
+          home.Length != 0 ? Path.Combine(home, ".local", "share", "fonts") : "",
         }
-      } else if OperatingSystem.IsMacOS() {
-        roots.Add("/System/Library/Fonts")
-        roots.Add("/System/Library/Fonts/Supplemental")
-        roots.Add("/Library/Fonts")
-        if profile.Length != 0 { roots.Add(Path.Combine(profile, "Library", "Fonts")) }
-      } else if OperatingSystem.IsAndroid() {
-        roots.Add("/system/fonts")
-        roots.Add("/product/fonts")
-      } else {
-        roots.Add("/usr/share/fonts")
-        roots.Add("/usr/local/share/fonts")
-        if profile.Length != 0 {
-          roots.Add(Path.Combine(profile, ".fonts"))
-          roots.Add(Path.Combine(profile, ".local", "share", "fonts"))
-        }
-      }
-      let comparer = if OperatingSystem.IsWindows() { StringComparer.OrdinalIgnoreCase } else { StringComparer.Ordinal }
-      let seenRoots = HashSet[string](comparer)
+      let seen = HashSet[string](PlatOs.Win ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
+      let opts = EnumerationOptions{ RecurseSubdirectories: true, IgnoreInaccessible: true }
       for root in roots {
         if root.Length == 0 { continue }
-        let normalizedRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root))
-        if !seenRoots.Add(normalizedRoot) || !Directory.Exists(normalizedRoot) { continue }
+        let norm = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root))
+        if !seen.Add(norm) || !Directory.Exists(norm) { continue }
         try {
-          let options = EnumerationOptions{ RecurseSubdirectories: true, IgnoreInaccessible: true }
-          for file in Directory.EnumerateFiles(normalizedRoot, "*.*", options) {
-            if !IsFontExtension(file) { continue }
-            try {
-              if FileInfo(file).Length <= VulkanTextFont.MaxFontBytes {
-                result.Add(CreateEntry(file))
-              }
-            } catch (_ IOException) { } catch (_ UnauthorizedAccessException) { }
+          for file in Directory.EnumerateFiles(norm, "*.*", opts) {
+            let ext = Path.GetExtension(file).ToLowerInvariant()
+            if ext != ".ttf" && ext != ".otf" && ext != ".ttc" && ext != ".otc" { continue }
+            try { if FileInfo(file).Length <= VulkanTextFont.MaxFontBytes { res.Add(CreateEntry(file)) } }
+            catch (err Exception) when (err is IOException || err is UnauthorizedAccessException) { }
           }
-        } catch (_ IOException) { } catch (_ UnauthorizedAccessException) { }
+        } catch (err Exception) when (err is IOException || err is UnauthorizedAccessException) { }
       }
-      entries = result.ToArray()
+      entries = res.ToArray()
       return entries
     }
   }
 
-  private func BuildEntries(fontFiles []string) []FontEntry {
-    let built = [fontFiles.Length]FontEntry
-    for i in 0 ... fontFiles.Length { built[i] = CreateEntry(fontFiles[i]) }
-    return built
-  }
-
-  private func CreateEntry(file string) FontEntry {
-    let stem = normalize(Path.GetFileNameWithoutExtension(file))
-    let slanted = stem.Contains("italic") || stem.Contains("oblique")
-      || stem == "ariali" || stem == "arialbi" || stem == "segoeuii"
-      || stem == "segoeuili" || stem == "segoeuisli" || stem == "segoeuiz"
-      || stem == "consolai" || stem == "consolaz"
-    return FontEntry(file, stem, FontWeight(stem), slanted)
-  }
-
-  private func IsFontExtension(file string) bool {
-    let ext = Path.GetExtension(file)
-    return ext.Equals(".ttf", StringComparison.OrdinalIgnoreCase)
-      || ext.Equals(".otf", StringComparison.OrdinalIgnoreCase)
-      || ext.Equals(".ttc", StringComparison.OrdinalIgnoreCase)
-      || ext.Equals(".otc", StringComparison.OrdinalIgnoreCase)
-  }
-
-  private func normalize(value string) string ->
-  value.ToLowerInvariant().Replace(" ", "").Replace("-", "").Replace("_", "")
-
-  private func FontWeight(stem string) int32 {
-    if stem.Contains("thin") || stem.Contains("hairline") { return 100 }
-    if stem.Contains("extralight") || stem.Contains("ultralight") { return 200 }
-    if stem.Contains("demilight") { return 350 }
-    if stem.Contains("light") { return 300 }
-    if stem.Contains("black") || stem.Contains("heavy") { return 900 }
-    if stem.Contains("extrabold") || stem.Contains("ultrabold") { return 800 }
-    if stem.Contains("semibold") || stem.Contains("demibold") || stem == "segoeuisb" {
-      return 600
+  shared {
+    private let SansContains []string = "dejavusans adwaitasans liberationsans".Split(' ')
+    private let SansStarts []string = "segoeui sfpro sfns arial".Split(' ')
+    private let MonoStarts []string =
+      "consola couriernew menlo monaco lucidaconsole sourcecodepro".Split(' ')
+    private let EmojiContains []string = "notocoloremoji segoeuiemoji applecoloremoji".Split(' ')
+    private let DroidRoboto []string =
+      "roboto robotoregular robotobold robotoitalic robotobolditalic".Split(' ')
+    private let DroidNoto []string =
+      "notosans notosansregular notosansbold notosansitalic notosansbolditalic".Split(' ')
+    private let SlantedExact []string =
+      "ariali arialbi segoeuii segoeuili segoeuisli segoeuiz consolai consolaz".Split(' ')
+    private let BoldExact []string =
+      "arialbd arialbi segoeuib segoeuibl segoeuiz consolab consolaz".Split(' ')
+    private let Aliases [](string, string) = [](string, string){
+      ("consolas", "consola"), ("yugothic", "yugoth"), ("malgungothic", "malgun"),
+      ("microsoftyahei", "msyh"), ("microsoftjhenghei", "msjh"),
     }
-    if stem.Contains("bold") || stem == "arialbd" || stem == "arialbi"
-      || stem == "segoeuib" || stem == "segoeuibl" || stem == "segoeuiz"
-      || stem == "consolab" || stem == "consolaz" {
-        return 700
+    private let LinuxDjSans []string =
+      "DejaVuSans-BoldOblique.ttf DejaVuSans-Oblique.ttf DejaVuSans-Bold.ttf DejaVuSans.ttf".Split(' ')
+    private let LinuxLibSans []string =
+      "LiberationSans-BoldItalic.ttf LiberationSans-Italic.ttf LiberationSans-Bold.ttf LiberationSans-Regular.ttf"
+        .Split(' ')
+    private let LinuxEmoji []string = []string{
+      "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
+      "/usr/share/fonts/noto/NotoColorEmoji.ttf",
+      "/usr/share/fonts/google-noto-emoji/NotoColorEmoji.ttf",
+    }
+    private let Weights [](string, int32) = [](string, int32){
+      ("thin", 100), ("hairline", 100), ("extralight", 200), ("ultralight", 200), ("demilight", 350),
+      ("light", 300), ("black", 900), ("heavy", 900), ("extrabold", 800), ("ultrabold", 800),
+      ("semibold", 600), ("demibold", 600), ("bold", 700), ("medium", 500),
+    }
+
+    private func HasAny(s string, list []string, starts bool) bool {
+      for x in list { if starts ? s.StartsWith(x) : s.Contains(x) { return true } }
+      return false
+    }
+
+    private func Norm(v string) string ->
+      v.ToLowerInvariant().Replace(" ", "").Replace("-", "").Replace("_", "")
+
+    private func CreateEntry(file string) FontEntry {
+      let stem = Norm(Path.GetFileNameWithoutExtension(file))
+      let slanted = stem.Contains("italic") || stem.Contains("oblique")
+        || Array.IndexOf(SlantedExact, stem) >= 0
+      var w = 400
+      for p in Weights {
+        if stem.Contains(p.Item1) {
+          w = p.Item2
+          break
+        }
       }
-    if stem.Contains("medium") { return 500 }
-    return 400
+      if w == 400 { w = stem == "segoeuisb" ? 600 : Array.IndexOf(BoldExact, stem) >= 0 ? 700 : 400 }
+      return FontEntry(file, stem, w, slanted)
+    }
   }
 }
 
-internal class SystemFontResolvers {
-  shared {
-    private let current FileSystemFontResolver = FileSystemFontResolver()
-    private var testOverride FileSystemFontResolver?
-
-    internal func Current() FileSystemFontResolver -> testOverride ?? current
-
-    internal func SetTestOverride(resolver FileSystemFontResolver?) {
-      testOverride = resolver
-    }
-  }
+internal shared class SystemFontResolvers {
+  private let current FileSystemFontResolver = FileSystemFontResolver()
+  private var testOverride FileSystemFontResolver?
+  internal func Current() FileSystemFontResolver -> testOverride ?? current
+  internal func SetTestOverride(resolver FileSystemFontResolver?) { testOverride = resolver }
 }

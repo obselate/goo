@@ -11,483 +11,274 @@ internal data struct VulkanContentFitResult {
   internal var SourceHeight float32
 }
 
-internal data struct VulkanPendingImageUpload {
-  var ImageId ResourceId
-  var Decoded DecodedImage?
-  var ByteCount VkDeviceSize
-}
+private data struct PendingUpload(ImageId ResourceId, Decoded DecodedImage?, ByteCount VkDeviceSize) { }
 
 internal unsafe sealed class VulkanImageScene : IDisposable, ImageScene {
-  private const ImageFormat VkFormat = VkConstants.VK_FORMAT_R8G8B8A8_UNORM
-  private const CurrentReferenceCapacity int32 = 256
+  private const ImgFmt VkFormat = VkConstants.VK_FORMAT_R8G8B8A8_UNORM
+  private const FnvOff uint64 = 14695981039346656037uL
+  private const FnvPrime uint64 = 1099511628211uL
 
-  private let identities VulkanImageIdentityRegistry
-  private let imageResources VulkanImageResources
-  private let generation uint64
-  private var currentReferences HashSet[ResourceId]
-  private var pendingReferences HashSet[ResourceId]
-  private var pendingUploads []VulkanPendingImageUpload = [16]VulkanPendingImageUpload
-  private var pendingUploadCount int32
-  private var cachedProvider ImageSource? = nil
-  private var cachedVersion uint64
-  private var cachedLookup VulkanImageResourceLookup
-  private var cachedLookupState int32
-  private var referencesCommitted bool
-  private var redrawRequired bool
-  private var pendingImages bool
+  private let ids VulkanImageIdentityRegistry
+  private let res VulkanImageResources
+  private let gen uint64
+  private var curRefs HashSet[ResourceId] = HashSet[ResourceId](256)
+  private var pendRefs HashSet[ResourceId] = HashSet[ResourceId](256)
+  private let pendUps List[PendingUpload] = List[PendingUpload](16)
+  private var cachedProv ImageSource? = nil
+  private var cachedVer uint64
+  private var cachedLk VulkanImageResourceLookup
+  private var cachedSt int32
+  private var refsCommitted bool
+  private var redrawReq bool
   private var disposed bool
 
-  public prop RedrawRequired bool{
+  public prop RedrawRequired bool {
     get {
-      CommitCurrentReferences()
-      return redrawRequired || imageResources.DemotionPending
+      CommitRefs()
+      return redrawReq || res.DemotionPending
     }
   }
 
-  internal prop PendingImages bool { get -> pendingImages }
+  internal prop PendingImages bool { get; private set }
 
-  internal init(
-    nativeIdentities VulkanImageIdentityRegistry,
-    nativeImageResources VulkanImageResources,
-    nativeGeneration uint64) {
-      if nativeIdentities == nil {
-        throw ArgumentNullException("nativeIdentities")
-      }
-      if nativeImageResources == nil {
-        throw ArgumentNullException("nativeImageResources")
-      }
-      if nativeGeneration == 0uL || nativeImageResources.Generation != nativeGeneration {
-        throw ArgumentOutOfRangeException("nativeGeneration")
-      }
-      identities = nativeIdentities
-      imageResources = nativeImageResources
-      generation = nativeGeneration
-      currentReferences = HashSet[ResourceId](CurrentReferenceCapacity)
-      pendingReferences = HashSet[ResourceId](CurrentReferenceCapacity)
+  internal init(nativeIdentities VulkanImageIdentityRegistry,
+    nativeImageResources VulkanImageResources, nativeGeneration uint64) {
+    if nativeIdentities == nil { throw ArgumentNullException("nativeIdentities") }
+    if nativeImageResources == nil { throw ArgumentNullException("nativeImageResources") }
+    if nativeGeneration == 0uL || nativeImageResources.Generation != nativeGeneration {
+      throw ArgumentOutOfRangeException("nativeGeneration")
     }
+    ids = nativeIdentities
+    res = nativeImageResources
+    gen = nativeGeneration
+  }
 
   public func BeginCompile() {
-    if disposed {
-      return
-    }
-    ReleaseUncommittedReferences()
-    pendingReferences.Clear()
-    ClearPendingUploads()
-    imageResources.BeginCompile()
-    cachedProvider = nil
-    cachedVersion = 0uL
-    cachedLookup = VulkanImageResourceLookup{}
-    cachedLookupState = 0
-    referencesCommitted = false
-    redrawRequired = false
-    pendingImages = false
+    if disposed { return }
+    ReleaseUncommitted()
+    pendRefs.Clear()
+    pendUps.Clear()
+    res.BeginCompile()
+    Cache(nil, 0uL, VulkanImageResourceLookup{}, 0)
+    refsCommitted = false
+    redrawReq = false
+    PendingImages = false
+  }
+
+  private func IsRenderable(id ResourceId) bool ->
+    id.IsValid && res.Lookup(id, ids.LinearSamplerId, VulkanImageSamplerMode.Linear, gen).Renderable
+
+  private func Mix(k uint64, v uint64) uint64 -> (k ^ v) * FnvPrime
+
+  private func MixImg(k uint64, id ResourceId) uint64 {
+    let m = Mix(Mix(k, id.LogicalId), id.Version)
+    return id.IsValid ? Mix(m, IsRenderable(id) ? 1uL : 0uL) : m
   }
 
   public func IsBindingSettled(source ImageSourceBinding?) bool {
     if disposed { return true }
-    guard let binding = source else { return true }
-    guard let token = binding.CurrentToken() else { return true }
-    if token.Version == 0uL { return true }
-    let lease = token.Lease
-    if !lease.IsComplete { return false }
-    if lease.IsFailed { return true }
-    let id = identities.FindImage(token.Source, token.Version)
-    if !id.IsValid { return false }
-    return imageResources.Lookup(id, identities.LinearSamplerId,
-      VulkanImageSamplerMode.Linear, generation).Renderable
+    guard let b = source, let t = b.CurrentToken() && t.Version != 0uL else { return true }
+    return !t.Lease.IsComplete ? false : t.Lease.IsFailed || IsRenderable(ids.FindImage(t.Source, t.Version))
   }
 
   public func IsGpuSurfaceSettled(surface GpuSurfaceBinding?) bool {
     if disposed { return true }
-    guard let binding = surface else { return true }
-    guard let frame = binding.Frame else { return true }
-    if frame.Terminal || frame.Session.IsClosed
-      || frame.Texture.Native.Runtime.Runtime.Generation != generation {
-      return true
-    }
-    if !frame.Ready { return false }
-    let id = identities.FindGpuSurface(frame.Session, frame.FrameVersion)
-    if !id.IsValid { return false }
-    return imageResources.Lookup(id, identities.LinearSamplerId,
-      VulkanImageSamplerMode.Linear, generation).Renderable
+    guard let b = surface, let f = b.Frame else { return true }
+    if f.Terminal || f.Session.IsClosed || f.Texture.Native.Runtime.Runtime.Generation != gen { return true }
+    return f.Ready && IsRenderable(ids.FindGpuSurface(f.Session, f.FrameVersion))
   }
-
-  private const FnvHashOffset uint64 = 14695981039346656037uL
-  private const FnvHashPrime uint64 = 1099511628211uL
 
   public func GpuSurfaceStateKey(surface GpuSurfaceBinding?) uint64 {
     if disposed { return 0uL }
-    guard let binding = surface, let frame = binding.Frame else { return 0uL }
-    var key = FnvHashOffset
-    key = (key ^ frame.FrameVersion) * FnvHashPrime
-    key = (key ^ (frame.Ready ? 1uL : 0uL)) * FnvHashPrime
-    key = (key ^ (frame.Terminal ? 1uL : 0uL)) * FnvHashPrime
-    key = (key ^ (frame.Session.IsClosed ? 1uL : 0uL)) * FnvHashPrime
-    key = (key ^ frame.Texture.Native.Runtime.Runtime.Generation) * FnvHashPrime
-    let id = identities.FindGpuSurface(frame.Session, frame.FrameVersion)
-    key = (key ^ id.LogicalId) * FnvHashPrime
-    key = (key ^ id.Version) * FnvHashPrime
-    if id.IsValid {
-      let renderable = imageResources.Lookup(id, identities.LinearSamplerId,
-        VulkanImageSamplerMode.Linear, generation).Renderable
-      key = (key ^ (renderable ? 1uL : 0uL)) * FnvHashPrime
-    }
-    return key
+    guard let b = surface, let f = b.Frame else { return 0uL }
+    var k = Mix(Mix(Mix(Mix(Mix(FnvOff, f.FrameVersion), f.Ready ? 1uL : 0uL), f.Terminal ? 1uL : 0uL),
+      f.Session.IsClosed ? 1uL : 0uL), f.Texture.Native.Runtime.Runtime.Generation)
+    return MixImg(k, ids.FindGpuSurface(f.Session, f.FrameVersion))
   }
 
   public func BindingStateKey(source ImageSourceBinding?) uint64 {
     if disposed { return 0uL }
-    guard let binding = source else { return 0uL }
-    var key = FnvHashOffset
-    key = (key ^ uint64(BitConverter.DoubleToInt64Bits(binding.PixelsPerUnit))) * FnvHashPrime
-    key = (key ^ TokenStateKey(binding.CurrentToken())) * FnvHashPrime
-    key = (key ^ TokenStateKey(binding.RetainedFallback)) * FnvHashPrime
-    key = (key ^ (binding.Fallback?.Version ?? 0uL)) * FnvHashPrime
-    return key
+    guard let b = source else { return 0uL }
+    let k = Mix(FnvOff, uint64(BitConverter.DoubleToInt64Bits(b.PixelsPerUnit)))
+    return Mix(Mix(Mix(k, TokenKey(b.CurrentToken())), TokenKey(b.RetainedFallback)),
+      b.Fallback?.Version ?? 0uL)
   }
 
-  private func TokenStateKey(token ImageSourceBindingToken?) uint64 {
-    guard let current = token else { return 0uL }
-    var key = FnvHashOffset
-    key = (key ^ current.Version) * FnvHashPrime
-    let lease = current.Lease
-    let complete = lease.IsComplete
-    let failed = lease.IsFailed
-    key = (key ^ (complete ? 1uL : 0uL)) * FnvHashPrime
-    key = (key ^ (failed ? 1uL : 0uL)) * FnvHashPrime
-    if complete && !failed {
-      let id = identities.FindImage(current.Source, current.Version)
-      key = (key ^ id.LogicalId) * FnvHashPrime
-      key = (key ^ id.Version) * FnvHashPrime
-      if id.IsValid {
-        let renderable = imageResources.Lookup(id, identities.LinearSamplerId,
-          VulkanImageSamplerMode.Linear, generation).Renderable
-        key = (key ^ (renderable ? 1uL : 0uL)) * FnvHashPrime
-      }
-    }
-    return key
+  private func TokenKey(tok ImageSourceBindingToken?) uint64 {
+    guard let t = tok else { return 0uL }
+    let (ok, fail) = (t.Lease.IsComplete, t.Lease.IsFailed)
+    let k = Mix(Mix(Mix(FnvOff, t.Version), ok ? 1uL : 0uL), fail ? 1uL : 0uL)
+    return ok && !fail ? MixImg(k, ids.FindImage(t.Source, t.Version)) : k
   }
 
   public func TryRetain(value CachedImageRefRecord) bool {
     if disposed { return false }
-    let lookup = imageResources.Lookup(value.ImageId, value.SamplerId,
-      VulkanImageSamplerMode.Linear, generation)
-    if !lookup.Renderable || lookup.Id.LogicalId != value.ImageId.LogicalId
-      || lookup.Id.Version != value.ImageId.Version { return false }
-    AddPendingReference(value.ImageId)
+    let l = res.Lookup(value.ImageId, value.SamplerId, VulkanImageSamplerMode.Linear, gen)
+    if !l.Renderable || !l.Id.Equals(value.ImageId) { return false }
+    AddPendingRef(value.ImageId)
     return true
   }
 
-  public func Emit(
-    frame SceneFrame,
-    bounds ConservativeBounds,
-    source ImageSourceBinding?,
-    fit ContentFit,
-    opacity float32,
-    transformIndex int32,
-    sourceRect ConservativeBounds? = nil) {
-      if disposed || opacity <= 0.0F || bounds.IsEmpty {
-        return
-      }
-      guard let binding = source else {
-        return
-      }
-      let token = binding.CurrentToken()
-      if EmitCurrent(frame, bounds, token, fit, opacity, transformIndex, binding.PixelsPerUnit, sourceRect)
-        || (token?.Lease.IsFailed ?? true) {
-          binding.Fallback = nil
-          return
-        }
-      if let retained = binding.RetainedFallback {
-        EmitCurrent(frame, bounds, retained, fit, opacity, transformIndex, retained.Binding.PixelsPerUnit, sourceRect)
-        return
-      }
-      guard let prior = binding.Fallback else {
-        return
-      }
-      let lookup = imageResources.Lookup(
-        identities.FindImage(prior.Source, prior.Version),
-        identities.LinearSamplerId,
-        VulkanImageSamplerMode.Linear,
-        generation)
-      if lookup.Renderable {
-        EmitLookup(frame, bounds, lookup, fit, opacity, transformIndex, prior.Binding.PixelsPerUnit, 1u, sourceRect)
-      }
+  public func Emit(frame SceneFrame, bounds ConservativeBounds, source ImageSourceBinding?, fit ContentFit,
+    opacity float32, transformIndex int32, sourceRect ConservativeBounds? = nil) {
+    if disposed || opacity <= 0.0F || bounds.IsEmpty { return }
+    guard let b = source else { return }
+    let tok = b.CurrentToken()
+    if EmitCur(frame, bounds, tok, fit, opacity, transformIndex, b.PixelsPerUnit, sourceRect)
+      || (tok?.Lease.IsFailed ?? true) {
+      b.Fallback = nil
+      return
     }
-
-  private func EmitCurrent(
-    frame SceneFrame,
-    bounds ConservativeBounds,
-    token ImageSourceBindingToken?,
-    fit ContentFit,
-    opacity float32,
-    transformIndex int32, pixelsPerUnit float64,
-    sourceRect ConservativeBounds? = nil) bool{
-      guard let binding = token else {
-        return false
-      }
-      if binding.Version == 0uL {
-        return false
-      }
-      let lease = binding.Lease
-      if !lease.IsComplete {
-        pendingImages = true
-        return false
-      }
-      if lease.IsFailed {
-        return false
-      }
-      guard let decoded = lease.Result() else {
-        return false
-      }
-      if !decoded.IsValid || decoded.Width <= 0 || decoded.Height <= 0 {
-        return false
-      }
-      guard let pixels = decoded.Pixels() else {
-        return false
-      }
-      if pixels.Length == 0 {
-        return false
-      }
-      let width = uint32(decoded.Width)
-      let height = uint32(decoded.Height)
-      let byteCount = uint64(width) * uint64(height) * 4uL
-      if byteCount == 0uL || byteCount != uint64(pixels.Length) {
-        return false
-      }
-      if cachedLookupState != 0 && cachedVersion == binding.Version
-        && Object.ReferenceEquals(cachedProvider, binding.Source) {
-          return if cachedLookupState == 1 { false }
-            else { EmitLookup(frame, bounds, cachedLookup, fit, opacity, transformIndex, pixelsPerUnit, 1u, sourceRect) }
-        }
-      let identity = identities.ResolveImage(binding.Source, binding.Version,
-        generation, ImageFormat, decoded)
-      let source = VulkanResourceSource{
-        ProviderId: identity.ProviderId,
-        SourceId: identity.SourceId,
-        Version: binding.Version,
-        Bytes: VkDeviceSize(byteCount),
-      }
-      let lookup = imageResources.RegisterImage(
-        identity.ImageId,
-        width,
-        height,
-        source,
-        true,
-        identities.LinearSamplerId,
-        VulkanImageSamplerMode.Linear)
-      if !lookup.Renderable {
-        pendingImages = true
-        if lookup.Found {
-          AddPendingUpload(identity.ImageId, decoded, VkDeviceSize(byteCount))
-          redrawRequired = true
-        }
-        let prior = imageResources.PriorRenderableSourceVersion(source,
-          identities.LinearSamplerId, VulkanImageSamplerMode.Linear)
-        if prior.Renderable {
-          Cache(binding.Source, binding.Version, prior, 2)
-          return EmitLookup(frame, bounds, prior, fit, opacity, transformIndex, pixelsPerUnit, 1u, sourceRect)
-        }
-        Cache(binding.Source, binding.Version, VulkanImageResourceLookup{}, 1)
-        return false
-      }
-      Cache(binding.Source, binding.Version, lookup, 2)
-      let emitted = EmitLookup(frame, bounds, lookup, fit, opacity, transformIndex, pixelsPerUnit, 1u, sourceRect)
-      if emitted {
-        imageResources.PromoteSourceVersion(source)
-      }
-      return emitted
+    if let ret = b.RetainedFallback {
+      EmitCur(frame, bounds, ret, fit, opacity, transformIndex, ret.Binding.PixelsPerUnit, sourceRect)
+      return
     }
-
-  public func EmitGpuSurface(
-    frame SceneFrame,
-    bounds ConservativeBounds,
-    surface GpuSurfaceBinding?,
-    fit ContentFit,
-    opacity float32,
-    transformIndex int32) {
-      if disposed || opacity <= 0.0F || bounds.IsEmpty { return }
-      guard let binding = surface, let external = binding.Frame else { return }
-      if external.Terminal || external.Session.IsClosed
-        || external.Texture.Native.Runtime.Runtime.Generation != generation { return }
-      if !external.Ready {
-        pendingImages = true
-        return
-      }
-      let identity = identities.ResolveGpuSurface(external.Session, external.FrameVersion,
-        generation, external.Texture.Native.Format)
-      let source = VulkanResourceSource{
-        ProviderId: identity.ProviderId,
-        SourceId: identity.SourceId,
-        Version: external.FrameVersion,
-        Bytes: uint64(external.Texture.Width) * uint64(external.Texture.Height) * 4uL,
-      }
-      let lookup = imageResources.RegisterExternal(identity.ImageId, source, identities.LinearSamplerId, external)
-      if !lookup.Renderable {
-        pendingImages = true
-        return
-      }
-      if EmitLookup(frame, bounds, lookup, fit, opacity, transformIndex, binding.PixelsPerUnit,
-        if binding.Nearest { 0u } else { 1u }) {
-        imageResources.PromoteSourceVersion(source)
-      }
+    guard let prior = b.Fallback else { return }
+    let l = res.Lookup(ids.FindImage(prior.Source, prior.Version),
+      ids.LinearSamplerId, VulkanImageSamplerMode.Linear, gen)
+    if l.Renderable {
+      EmitLk(frame, bounds, l, fit, opacity, transformIndex, prior.Binding.PixelsPerUnit, 1u, sourceRect)
     }
+  }
 
-  private func Cache(provider ImageSource, version uint64,
-    lookup VulkanImageResourceLookup, state int32) {
-      cachedProvider = provider
-      cachedVersion = version
-      cachedLookup = lookup
-      cachedLookupState = state
+  private func EmitCur(frame SceneFrame, bounds ConservativeBounds, tok ImageSourceBindingToken?,
+    fit ContentFit, opacity float32, xform int32, ppu float64, srcRect ConservativeBounds? = nil) bool {
+    guard let b = tok && b.Version != 0uL else { return false }
+    if !b.Lease.IsComplete {
+      PendingImages = true
+      return false
     }
-
-  private func EmitLookup(frame SceneFrame, bounds ConservativeBounds,
-    lookup VulkanImageResourceLookup, fit ContentFit, opacity float32,
-    transformIndex int32, pixelsPerUnit float64, sampling uint32 = 1u,
-    sourceRect ConservativeBounds? = nil) bool{
-      AddPendingReference(lookup.Id)
-      let fitResult = SceneImage.ComputeFit(bounds, lookup.Width, lookup.Height, fit, pixelsPerUnit, sourceRect)
-      if fitResult.Bounds.IsEmpty {
-        return true
+    if b.Lease.IsFailed { return false }
+    guard let dec = b.Lease.Result() && dec.IsValid && dec.Width > 0 && dec.Height > 0 else { return false }
+    guard let px = dec.Pixels() else { return false }
+    let (w, h) = (uint32(dec.Width), uint32(dec.Height))
+    let bytes = uint64(w) * uint64(h) * 4uL
+    if px.Length == 0 || bytes == 0uL || bytes != uint64(px.Length) { return false }
+    if cachedSt != 0 && cachedVer == b.Version && Object.ReferenceEquals(cachedProv, b.Source) {
+      return cachedSt == 1 ? false : EmitLk(frame, bounds, cachedLk, fit, opacity, xform, ppu, 1u, srcRect)
+    }
+    let id = ids.ResolveImage(b.Source, b.Version, gen, ImgFmt, dec)
+    let src = VulkanResourceSource{
+      ProviderId: id.ProviderId, SourceId: id.SourceId, Version: b.Version, Bytes: VkDeviceSize(bytes),
+    }
+    let l = res.RegisterImage(id.ImageId, w, h, src, true, ids.LinearSamplerId, VulkanImageSamplerMode.Linear)
+    if !l.Renderable {
+      PendingImages = true
+      if l.Found {
+        AddPendingUp(id.ImageId, dec, VkDeviceSize(bytes))
+        redrawReq = true
       }
+      let prior = res.PriorRenderableSourceVersion(src, ids.LinearSamplerId, VulkanImageSamplerMode.Linear)
+      if prior.Renderable {
+        Cache(b.Source, b.Version, prior, 2)
+        return EmitLk(frame, bounds, prior, fit, opacity, xform, ppu, 1u, srcRect)
+      }
+      Cache(b.Source, b.Version, VulkanImageResourceLookup{}, 1)
+      return false
+    }
+    Cache(b.Source, b.Version, l, 2)
+    let ok = EmitLk(frame, bounds, l, fit, opacity, xform, ppu, 1u, srcRect)
+    if ok { res.PromoteSourceVersion(src) }
+    return ok
+  }
+
+  public func EmitGpuSurface(frame SceneFrame, bounds ConservativeBounds, surface GpuSurfaceBinding?,
+    fit ContentFit, opacity float32, transformIndex int32) {
+    if disposed || opacity <= 0.0F || bounds.IsEmpty { return }
+    guard let b = surface, let ext = b.Frame else { return }
+    if ext.Terminal || ext.Session.IsClosed || ext.Texture.Native.Runtime.Runtime.Generation != gen { return }
+    if !ext.Ready {
+      PendingImages = true
+      return
+    }
+    let id = ids.ResolveGpuSurface(ext.Session, ext.FrameVersion, gen, ext.Texture.Native.Format)
+    let src = VulkanResourceSource{
+      ProviderId: id.ProviderId, SourceId: id.SourceId, Version: ext.FrameVersion,
+      Bytes: uint64(ext.Texture.Width) * uint64(ext.Texture.Height) * 4uL,
+    }
+    let l = res.RegisterExternal(id.ImageId, src, ids.LinearSamplerId, ext)
+    if !l.Renderable {
+      PendingImages = true
+      return
+    }
+    if EmitLk(frame, bounds, l, fit, opacity, transformIndex, b.PixelsPerUnit, b.Nearest ? 0u : 1u) {
+      res.PromoteSourceVersion(src)
+    }
+  }
+
+  private func Cache(p ImageSource?, ver uint64, l VulkanImageResourceLookup, s int32) {
+    cachedProv = p
+    cachedVer = ver
+    cachedLk = l
+    cachedSt = s
+  }
+
+  private func EmitLk(frame SceneFrame, bounds ConservativeBounds, l VulkanImageResourceLookup,
+    fit ContentFit, opacity float32, xform int32, ppu float64, sampling uint32 = 1u,
+    srcRect ConservativeBounds? = nil) bool {
+    AddPendingRef(l.Id)
+    let r = SceneImage.ComputeFit(bounds, l.Width, l.Height, fit, ppu, srcRect)
+    if !r.Bounds.IsEmpty {
       frame.AddCachedImage(CachedImageRefRecord{
-        Bounds: fitResult.Bounds,
-        ImageId: lookup.Id,
-        SamplerId: lookup.SamplerId,
-        SourceX: fitResult.SourceX,
-        SourceY: fitResult.SourceY,
-        SourceWidth: fitResult.SourceWidth,
-        SourceHeight: fitResult.SourceHeight,
-        Opacity: opacity,
-        Sampling: sampling,
-        TransformIndex: transformIndex,
+        Bounds: r.Bounds, ImageId: l.Id, SamplerId: l.SamplerId, SourceX: r.SourceX, SourceY: r.SourceY,
+        SourceWidth: r.SourceWidth, SourceHeight: r.SourceHeight, Opacity: opacity,
+        Sampling: sampling, TransformIndex: xform,
       })
-      return true
     }
+    return true
+  }
+
+  private func ClearRefs(committed bool) {
+    pendUps.Clear()
+    ReleaseUncommitted()
+    for id in curRefs { res.ReleaseCurrentReference(id, gen) }
+    curRefs.Clear()
+    pendRefs.Clear()
+    refsCommitted = committed
+  }
 
   public func Dispose() {
-    if disposed {
-      return
-    }
+    if disposed { return }
     disposed = true
-    ClearPendingUploads()
-    ReleaseUncommittedReferences()
-    for id in currentReferences {
-      imageResources.ReleaseCurrentReference(id, generation)
-    }
-    currentReferences.Clear()
-    pendingReferences.Clear()
-    referencesCommitted = true
+    ClearRefs(true)
   }
 
-  internal func ResetReferences() {
-    if disposed {
-      return
-    }
-    ClearPendingUploads()
-    ReleaseUncommittedReferences()
-    for id in currentReferences {
-      imageResources.ReleaseCurrentReference(id, generation)
-    }
-    currentReferences.Clear()
-    pendingReferences.Clear()
-    referencesCommitted = false
-  }
+  internal func ResetReferences() { if !disposed { ClearRefs(false) } }
 
   internal func StageUploads(batch VulkanUploadBatch) {
-    if disposed || pendingUploadCount == 0 {
-      return
-    }
-    var index int32 = 0
-    while index < pendingUploadCount {
-      let item = pendingUploads[index]
-      if let decoded = item.Decoded {
-        if decoded.IsValid {
-          if let pixels = decoded.Pixels() {
-            if uint64(pixels.Length) == item.ByteCount {
-              fixed sourcePixels * uint8 = pixels {
-                let _ = batch.Stage(item.ImageId, sourcePixels, item.ByteCount, generation, decoded)
-              }
-            }
-          }
-        }
-      }
-      index++
+    if disposed || pendUps.Count == 0 { return }
+    for item in pendUps {
+      guard let dec = item.Decoded && dec.IsValid else { continue }
+      guard let px = dec.Pixels() else { continue }
+      if uint64(px.Length) != item.ByteCount { continue }
+      fixed sp * uint8 = px { let _ = batch.Stage(item.ImageId, sp, item.ByteCount, gen, dec) }
     }
   }
 
-  private func AddPendingUpload(id ResourceId, decoded DecodedImage, byteCount VkDeviceSize) {
-    var index int32 = 0
-    while index < pendingUploadCount {
-      let existing = pendingUploads[index].ImageId
-      if existing.Kind == id.Kind && existing.LogicalId == id.LogicalId && existing.Version == id.Version {
-        return
-      }
-      index++
-    }
-    if pendingUploadCount == pendingUploads.Length {
-      let expanded = [pendingUploads.Length * 2]VulkanPendingImageUpload
-      Array.Copy(pendingUploads, expanded, pendingUploads.Length)
-      pendingUploads = expanded
-    }
-    pendingUploads[pendingUploadCount] = VulkanPendingImageUpload{
-      ImageId: id,
-      Decoded: decoded,
-      ByteCount: byteCount,
-    }
-    pendingUploadCount++
+  private func AddPendingUp(id ResourceId, dec DecodedImage, bytes VkDeviceSize) {
+    for item in pendUps { if item.ImageId.Equals(id) { return } }
+    pendUps.Add(PendingUpload(id, dec, bytes))
   }
 
-  private func ClearPendingUploads() {
-    var index int32 = 0
-    while index < pendingUploadCount {
-      pendingUploads[index] = VulkanPendingImageUpload{}
-      index++
-    }
-    pendingUploadCount = 0
-  }
-
-  private func AddPendingReference(id ResourceId) {
-    if pendingReferences.Add(id) && !currentReferences.Contains(id)
-      && !imageResources.AddCurrentReference(id, generation) {
-        throw InvalidOperationException("Vulkan image current reference is not registered")
-      }
-  }
-
-  private func ReleaseUncommittedReferences() {
-    if referencesCommitted {
-      return
-    }
-    for id in pendingReferences {
-      if !currentReferences.Contains(id) {
-        imageResources.ReleaseCurrentReference(id, generation)
-      }
+  private func AddPendingRef(id ResourceId) {
+    if pendRefs.Add(id) && !curRefs.Contains(id) && !res.AddCurrentReference(id, gen) {
+      throw InvalidOperationException("Vulkan image current reference is not registered")
     }
   }
 
-  private func CommitCurrentReferences() {
-    if disposed || referencesCommitted {
-      return
-    }
-    for id in currentReferences {
-      if !pendingReferences.Contains(id) {
-        imageResources.ReleaseCurrentReference(id, generation)
-      }
-    }
-    let previous = currentReferences
-    currentReferences = pendingReferences
-    pendingReferences = previous
-    pendingReferences.Clear()
-    referencesCommitted = true
-    if identities.ReleaseDisposedProviders(imageResources) {
-      redrawRequired = true
-    }
+  private func ReleaseUncommitted() {
+    if refsCommitted { return }
+    for id in pendRefs { if !curRefs.Contains(id) { res.ReleaseCurrentReference(id, gen) } }
   }
 
-  private func Fit(
-    destination ConservativeBounds,
-    width uint32,
-    height uint32,
-    fit ContentFit, pixelsPerUnit float64) VulkanContentFitResult ->
-    SceneImage.ComputeFit(destination, width, height, fit, pixelsPerUnit)
+  private func CommitRefs() {
+    if disposed || refsCommitted { return }
+    for id in curRefs { if !pendRefs.Contains(id) { res.ReleaseCurrentReference(id, gen) } }
+    let prev = curRefs
+    curRefs = pendRefs
+    pendRefs = prev
+    pendRefs.Clear()
+    refsCommitted = true
+    if ids.ReleaseDisposedProviders(res) { redrawReq = true }
+  }
 }

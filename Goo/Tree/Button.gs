@@ -13,104 +13,37 @@ public class Button : Element, IEnumerable[Blob] {
   internal override func coreBlob() { }
 
   /// Gets or sets whether this button reports as the native window maximize/restore button for frameless titlebars.
-  public prop MaximizesWindow bool {
-    get -> maximizesWindow
-    set {
-      CheckMutable()
-      maximizesWindow = value
-    }
-  }
-
+  public prop MaximizesWindow bool { get -> maximizesWindow set -> setMut(&maximizesWindow, value) }
   /// Gets or sets the optional retained measure/arrange policy. Nil uses flex layout.
-  public prop Layout LayoutAlgorithm? {
-    get -> CustomLayouts.BlobValue(this)
-    set {
-      CheckMutable()
-      CustomLayouts.SetBlobValue(this, value)
-    }
-  }
-
+  public prop Layout LayoutAlgorithm? { get -> elLayout set -> elLayout = value }
   /// Gets or sets the mutable child list. Read-only lists supplied during initialization are copied.
-  public prop Children IList[Blob] {
-    get -> GetChildren()
-    set -> SetChildren(value)
-  }
+  public prop Children IList[Blob] { get -> GetChildren() set -> SetChildren(value) }
 
   /// Gets or sets the gap between rows and columns.
-  public prop Gap Length? { get -> styleStorage.GetLength(StyleField.Gap); set {
-    styleStorage.SetLength(StyleField.Gap, value, "Gap", false, true, false)
-    onEntriesMutated()
-  } }
+  public prop Gap Length? { get -> elGap set -> elGap = value }
   /// Gets or sets the gap between rows.
-  public prop RowGap Length? { get -> styleStorage.GetLength(StyleField.RowGap); set {
-    styleStorage.SetLength(StyleField.RowGap, value, "RowGap", false, true, false)
-    onEntriesMutated()
-  } }
+  public prop RowGap Length? { get -> elRowGap set -> elRowGap = value }
   /// Gets or sets the gap between columns.
-  public prop ColumnGap Length? { get -> styleStorage.GetLength(StyleField.ColumnGap); set {
-    styleStorage.SetLength(StyleField.ColumnGap, value, "ColumnGap", false, true, false)
-    onEntriesMutated()
-  } }
+  public prop ColumnGap Length? { get -> elColGap set -> elColGap = value }
   /// Gets or sets the main-axis direction.
-  public prop FlexDirection FlexDirection? {
-    get -> if let o = styleStorage.GetEnumOrdinal(StyleField.FlexDirection) { FlexDirection(o) } else { nil }
-    set {
-      styleStorage.SetEnum(StyleField.FlexDirection, if let v = value { int32(v) } else { nil }, int32(FlexDirection.RowReverse), "FlexDirection")
-      onEntriesMutated()
-    }
-  }
+  public prop FlexDirection FlexDirection? { get -> elFlexDir set -> elFlexDir = value }
   /// Gets or sets whether items wrap onto multiple lines.
-  public prop FlexWrap FlexWrap? {
-    get -> if let o = styleStorage.GetEnumOrdinal(StyleField.FlexWrap) { FlexWrap(o) } else { nil }
-    set {
-      styleStorage.SetEnum(StyleField.FlexWrap, if let v = value { int32(v) } else { nil }, int32(FlexWrap.WrapReverse), "FlexWrap")
-      onEntriesMutated()
-    }
-  }
+  public prop FlexWrap FlexWrap? { get -> elFlexWrap set -> elFlexWrap = value }
   /// Gets or sets main-axis item distribution.
-  public prop JustifyContent JustifyContent? {
-    get -> if let o = styleStorage.GetEnumOrdinal(StyleField.JustifyContent) { JustifyContent(o) } else { nil }
-    set {
-      styleStorage.SetEnum(StyleField.JustifyContent, if let v = value { int32(v) } else { nil }, int32(JustifyContent.SpaceEvenly), "JustifyContent")
-      onEntriesMutated()
-    }
-  }
+  public prop JustifyContent JustifyContent? { get -> elJustify set -> elJustify = value }
   /// Gets or sets cross-axis alignment for child items.
-  public prop AlignItems AlignItems? {
-    get -> if let o = styleStorage.GetEnumOrdinal(StyleField.AlignItems) { AlignItems(o) } else { nil }
-    set {
-      styleStorage.SetEnum(StyleField.AlignItems, if let v = value { int32(v) } else { nil }, int32(AlignItems.Baseline), "AlignItems")
-      onEntriesMutated()
-    }
-  }
+  public prop AlignItems AlignItems? { get -> elAlignItems set -> elAlignItems = value }
   /// Gets or sets cross-axis line distribution.
-  public prop AlignContent AlignContent? {
-    get -> if let o = styleStorage.GetEnumOrdinal(StyleField.AlignContent) { AlignContent(o) } else { nil }
-    set {
-      styleStorage.SetEnum(StyleField.AlignContent, if let v = value { int32(v) } else { nil }, int32(AlignContent.SpaceAround), "AlignContent")
-      onEntriesMutated()
-    }
-  }
+  public prop AlignContent AlignContent? { get -> elAlignContent set -> elAlignContent = value }
   /// Gets or sets scrollbar presentation on both axes.
-  public prop Scrollbar Scrollbar? { get -> styleStorage.GetScrollbarPair(); set {
-    styleStorage.SetScrollbarPair(value)
-    onEntriesMutated()
-  } }
+  public prop Scrollbar Scrollbar? { get -> elScroll set -> elScroll = value }
   /// Gets or sets horizontal scrollbar presentation.
-  public prop ScrollbarX Scrollbar? { get -> styleStorage.GetScrollbar(StyleField.ScrollbarX); set {
-    styleStorage.SetScrollbar(StyleField.ScrollbarX, value)
-    onEntriesMutated()
-  } }
+  public prop ScrollbarX Scrollbar? { get -> elScrollX set -> elScrollX = value }
   /// Gets or sets vertical scrollbar presentation.
-  public prop ScrollbarY Scrollbar? { get -> styleStorage.GetScrollbar(StyleField.ScrollbarY); set {
-    styleStorage.SetScrollbar(StyleField.ScrollbarY, value)
-    onEntriesMutated()
-  } }
+  public prop ScrollbarY Scrollbar? { get -> elScrollY set -> elScrollY = value }
 
   /// Initializes an empty focusable button.
-  public init() : base(BlobKind.Button) {
-    Focusable = true
-  }
+  public init() : base(BlobKind.Button) { Focusable = true }
 
   /// Initializes a focusable button with ordered children.
   /// @param children The ordered child blobs.
@@ -179,7 +112,6 @@ public class Button : Element, IEnumerable[Blob] {
 
   /// Returns a value-type enumerator over the ordered children.
   public func GetEnumerator() ArraySegment[Blob].Enumerator -> GetChildEnumerator()
-
   func (IEnumerable[Blob]) GetEnumerator() IEnumerator[Blob] -> GetChildEnumerator()
   func (IEnumerable) GetEnumerator() IEnumerator -> GetChildEnumerator()
 }

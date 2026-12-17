@@ -170,19 +170,7 @@ internal unsafe struct VkCommandBufferBeginInfo {
   var sType VkStructureType
   var pNext * void
   var flags VkCommandBufferUsageFlags
-  var pInheritanceInfo * VkCommandBufferInheritanceInfo
-}
-
-@StructLayout(LayoutKind.Sequential)
-internal unsafe struct VkCommandBufferInheritanceInfo {
-  var sType VkStructureType
-  var pNext * void
-  var renderPass VkRenderPass
-  var subpass uint32
-  var framebuffer VkFramebuffer
-  var occlusionQueryEnable VkBool32
-  var queryFlags VkQueryControlFlags
-  var pipelineStatistics VkQueryPipelineStatisticFlags
+  var pInheritanceInfo * void
 }
 
 @StructLayout(LayoutKind.Sequential)
@@ -210,27 +198,6 @@ internal unsafe struct VkComponentMapping {
 }
 
 @StructLayout(LayoutKind.Sequential)
-internal unsafe struct VkCopyDescriptorSet {
-  var sType VkStructureType
-  var pNext * void
-  var srcSet VkDescriptorSet
-  var srcBinding uint32
-  var srcArrayElement uint32
-  var dstSet VkDescriptorSet
-  var dstBinding uint32
-  var dstArrayElement uint32
-  var descriptorCount uint32
-}
-
-@StructLayout(LayoutKind.Sequential)
-internal unsafe struct VkDebugUtilsLabelEXT {
-  var sType VkStructureType
-  var pNext * void
-  var pLabelName * int8
-  fixed color[4]float32
-}
-
-@StructLayout(LayoutKind.Sequential)
 internal unsafe struct VkDebugUtilsMessengerCallbackDataEXT {
   var sType VkStructureType
   var pNext * void
@@ -239,11 +206,11 @@ internal unsafe struct VkDebugUtilsMessengerCallbackDataEXT {
   var messageIdNumber int32
   var pMessage * int8
   var queueLabelCount uint32
-  var pQueueLabels * VkDebugUtilsLabelEXT
+  var pQueueLabels * void
   var cmdBufLabelCount uint32
-  var pCmdBufLabels * VkDebugUtilsLabelEXT
+  var pCmdBufLabels * void
   var objectCount uint32
-  var pObjects * VkDebugUtilsObjectNameInfoEXT
+  var pObjects * void
 }
 
 @StructLayout(LayoutKind.Sequential)
@@ -258,21 +225,12 @@ internal unsafe struct VkDebugUtilsMessengerCreateInfoEXT {
 }
 
 @StructLayout(LayoutKind.Sequential)
-internal unsafe struct VkDebugUtilsObjectNameInfoEXT {
-  var sType VkStructureType
-  var pNext * void
-  var objectType VkObjectType
-  var objectHandle uint64
-  var pObjectName * int8
-}
-
-@StructLayout(LayoutKind.Sequential)
 internal unsafe struct VkDependencyInfo {
   var sType VkStructureType
   var pNext * void
   var dependencyFlags VkDependencyFlags
   var memoryBarrierCount uint32
-  var pMemoryBarriers * VkMemoryBarrier2
+  var pMemoryBarriers * void
   var bufferMemoryBarrierCount uint32
   var pBufferMemoryBarriers * VkBufferMemoryBarrier2
   var imageMemoryBarrierCount uint32
@@ -402,11 +360,11 @@ internal unsafe struct VkGraphicsPipelineCreateInfo {
   var pStages * VkPipelineShaderStageCreateInfo
   var pVertexInputState * VkPipelineVertexInputStateCreateInfo
   var pInputAssemblyState * VkPipelineInputAssemblyStateCreateInfo
-  var pTessellationState * VkPipelineTessellationStateCreateInfo
+  var pTessellationState * void
   var pViewportState * VkPipelineViewportStateCreateInfo
   var pRasterizationState * VkPipelineRasterizationStateCreateInfo
   var pMultisampleState * VkPipelineMultisampleStateCreateInfo
-  var pDepthStencilState * VkPipelineDepthStencilStateCreateInfo
+  var pDepthStencilState * void
   var pColorBlendState * VkPipelineColorBlendStateCreateInfo
   var pDynamicState * VkPipelineDynamicStateCreateInfo
   var layout VkPipelineLayout
@@ -563,16 +521,6 @@ internal unsafe struct VkMemoryAllocateInfo {
 }
 
 @StructLayout(LayoutKind.Sequential)
-internal unsafe struct VkMemoryBarrier2 {
-  var sType VkStructureType
-  var pNext * void
-  var srcStageMask VkPipelineStageFlags2
-  var srcAccessMask VkAccessFlags2
-  var dstStageMask VkPipelineStageFlags2
-  var dstAccessMask VkAccessFlags2
-}
-
-@StructLayout(LayoutKind.Sequential)
 internal unsafe struct VkMemoryDedicatedAllocateInfo {
   var sType VkStructureType
   var pNext * void
@@ -629,61 +577,7 @@ internal unsafe struct VkOffset3D {
 
 @StructLayout(LayoutKind.Sequential)
 internal unsafe struct VkPhysicalDeviceFeatures {
-  var robustBufferAccess VkBool32
-  var fullDrawIndexUint32 VkBool32
-  var imageCubeArray VkBool32
-  var independentBlend VkBool32
-  var geometryShader VkBool32
-  var tessellationShader VkBool32
-  var sampleRateShading VkBool32
-  var dualSrcBlend VkBool32
-  var logicOp VkBool32
-  var multiDrawIndirect VkBool32
-  var drawIndirectFirstInstance VkBool32
-  var depthClamp VkBool32
-  var depthBiasClamp VkBool32
-  var fillModeNonSolid VkBool32
-  var depthBounds VkBool32
-  var wideLines VkBool32
-  var largePoints VkBool32
-  var alphaToOne VkBool32
-  var multiViewport VkBool32
-  var samplerAnisotropy VkBool32
-  var textureCompressionETC2 VkBool32
-  var textureCompressionASTC_LDR VkBool32
-  var textureCompressionBC VkBool32
-  var occlusionQueryPrecise VkBool32
-  var pipelineStatisticsQuery VkBool32
-  var vertexPipelineStoresAndAtomics VkBool32
-  var fragmentStoresAndAtomics VkBool32
-  var shaderTessellationAndGeometryPointSize VkBool32
-  var shaderImageGatherExtended VkBool32
-  var shaderStorageImageExtendedFormats VkBool32
-  var shaderStorageImageMultisample VkBool32
-  var shaderStorageImageReadWithoutFormat VkBool32
-  var shaderStorageImageWriteWithoutFormat VkBool32
-  var shaderUniformBufferArrayDynamicIndexing VkBool32
-  var shaderSampledImageArrayDynamicIndexing VkBool32
-  var shaderStorageBufferArrayDynamicIndexing VkBool32
-  var shaderStorageImageArrayDynamicIndexing VkBool32
-  var shaderClipDistance VkBool32
-  var shaderCullDistance VkBool32
-  var shaderFloat64 VkBool32
-  var shaderInt64 VkBool32
-  var shaderInt16 VkBool32
-  var shaderResourceResidency VkBool32
-  var shaderResourceMinLod VkBool32
-  var sparseBinding VkBool32
-  var sparseResidencyBuffer VkBool32
-  var sparseResidencyImage2D VkBool32
-  var sparseResidencyImage3D VkBool32
-  var sparseResidency2Samples VkBool32
-  var sparseResidency4Samples VkBool32
-  var sparseResidency8Samples VkBool32
-  var sparseResidency16Samples VkBool32
-  var sparseResidencyAliased VkBool32
-  var variableMultisampleRate VkBool32
-  var inheritedQueries VkBool32
+  fixed _features[55]VkBool32
 }
 
 @StructLayout(LayoutKind.Sequential)
@@ -695,110 +589,24 @@ internal unsafe struct VkPhysicalDeviceFeatures2 {
 
 @StructLayout(LayoutKind.Sequential)
 internal unsafe struct VkPhysicalDeviceLimits {
-  var maxImageDimension1D uint32
+  var _maxImageDimension1D uint32
   var maxImageDimension2D uint32
-  var maxImageDimension3D uint32
-  var maxImageDimensionCube uint32
-  var maxImageArrayLayers uint32
+  fixed _pad0[3]uint32
   var maxTexelBufferElements uint32
-  var maxUniformBufferRange uint32
+  var _maxUniformBufferRange uint32
   var maxStorageBufferRange uint32
-  var maxPushConstantsSize uint32
+  var _maxPushConstantsSize uint32
   var maxMemoryAllocationCount uint32
-  var maxSamplerAllocationCount uint32
+  var _maxSamplerAllocationCount uint32
   var bufferImageGranularity VkDeviceSize
-  var sparseAddressSpaceSize VkDeviceSize
-  var maxBoundDescriptorSets uint32
-  var maxPerStageDescriptorSamplers uint32
-  var maxPerStageDescriptorUniformBuffers uint32
-  var maxPerStageDescriptorStorageBuffers uint32
-  var maxPerStageDescriptorSampledImages uint32
-  var maxPerStageDescriptorStorageImages uint32
-  var maxPerStageDescriptorInputAttachments uint32
-  var maxPerStageResources uint32
-  var maxDescriptorSetSamplers uint32
-  var maxDescriptorSetUniformBuffers uint32
-  var maxDescriptorSetUniformBuffersDynamic uint32
-  var maxDescriptorSetStorageBuffers uint32
-  var maxDescriptorSetStorageBuffersDynamic uint32
-  var maxDescriptorSetSampledImages uint32
-  var maxDescriptorSetStorageImages uint32
-  var maxDescriptorSetInputAttachments uint32
-  var maxVertexInputAttributes uint32
-  var maxVertexInputBindings uint32
-  var maxVertexInputAttributeOffset uint32
-  var maxVertexInputBindingStride uint32
-  var maxVertexOutputComponents uint32
-  var maxTessellationGenerationLevel uint32
-  var maxTessellationPatchSize uint32
-  var maxTessellationControlPerVertexInputComponents uint32
-  var maxTessellationControlPerVertexOutputComponents uint32
-  var maxTessellationControlPerPatchOutputComponents uint32
-  var maxTessellationControlTotalOutputComponents uint32
-  var maxTessellationEvaluationInputComponents uint32
-  var maxTessellationEvaluationOutputComponents uint32
-  var maxGeometryShaderInvocations uint32
-  var maxGeometryInputComponents uint32
-  var maxGeometryOutputComponents uint32
-  var maxGeometryOutputVertices uint32
-  var maxGeometryTotalOutputComponents uint32
-  var maxFragmentInputComponents uint32
-  var maxFragmentOutputAttachments uint32
-  var maxFragmentDualSrcAttachments uint32
-  var maxFragmentCombinedOutputResources uint32
-  var maxComputeSharedMemorySize uint32
-  fixed maxComputeWorkGroupCount[3]uint32
-  var maxComputeWorkGroupInvocations uint32
-  fixed maxComputeWorkGroupSize[3]uint32
-  var subPixelPrecisionBits uint32
-  var subTexelPrecisionBits uint32
-  var mipmapPrecisionBits uint32
-  var maxDrawIndexedIndexValue uint32
-  var maxDrawIndirectCount uint32
-  var maxSamplerLodBias float32
-  var maxSamplerAnisotropy float32
-  var maxViewports uint32
-  fixed maxViewportDimensions[2]uint32
-  fixed viewportBoundsRange[2]float32
-  var viewportSubPixelBits uint32
-  var minMemoryMapAlignment nuint
-  var minTexelBufferOffsetAlignment VkDeviceSize
-  var minUniformBufferOffsetAlignment VkDeviceSize
-  var minStorageBufferOffsetAlignment VkDeviceSize
-  var minTexelOffset int32
-  var maxTexelOffset uint32
-  var minTexelGatherOffset int32
-  var maxTexelGatherOffset uint32
-  var minInterpolationOffset float32
-  var maxInterpolationOffset float32
-  var subPixelInterpolationOffsetBits uint32
-  var maxFramebufferWidth uint32
-  var maxFramebufferHeight uint32
-  var maxFramebufferLayers uint32
-  var framebufferColorSampleCounts VkSampleCountFlags
-  var framebufferDepthSampleCounts VkSampleCountFlags
-  var framebufferStencilSampleCounts VkSampleCountFlags
-  var framebufferNoAttachmentsSampleCounts VkSampleCountFlags
-  var maxColorAttachments uint32
-  var sampledImageColorSampleCounts VkSampleCountFlags
-  var sampledImageIntegerSampleCounts VkSampleCountFlags
-  var sampledImageDepthSampleCounts VkSampleCountFlags
-  var sampledImageStencilSampleCounts VkSampleCountFlags
-  var storageImageSampleCounts VkSampleCountFlags
-  var maxSampleMaskWords uint32
+  var _sparseAddressSpaceSize VkDeviceSize
+  fixed _pad1[59]uint32
+  var _minMemoryMapAlignment nuint
+  fixed _pad2[3]VkDeviceSize
+  fixed _pad3[21]uint32
   var timestampComputeAndGraphics VkBool32
   var timestampPeriod float32
-  var maxClipDistances uint32
-  var maxCullDistances uint32
-  var maxCombinedClipAndCullDistances uint32
-  var discreteQueuePriorities uint32
-  fixed pointSizeRange[2]float32
-  fixed lineWidthRange[2]float32
-  var pointSizeGranularity float32
-  var lineWidthGranularity float32
-  var strictLines VkBool32
-  var standardSampleLocations VkBool32
-  var optimalBufferCopyOffsetAlignment VkDeviceSize
-  var optimalBufferCopyRowPitchAlignment VkDeviceSize
+  fixed _pad4[12]uint32
+  fixed _pad5[2]VkDeviceSize
   var nonCoherentAtomSize VkDeviceSize
 }

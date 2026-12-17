@@ -2,11 +2,6 @@ package Goo
 
 import System
 
-internal data struct ScrollbarGutters {
-  internal var Vertical float32
-  internal var Horizontal float32
-}
-
 internal struct ScrollThumbGeometry {
   internal var Bounds Rect
   internal var TrackBounds Rect
@@ -18,187 +13,116 @@ internal struct ScrollThumbGeometry {
   internal var Vertical bool
 }
 
-internal func scrollRange(n Node) Point -> Point{
-  X: float64(maxScrollX(n)),
-  Y: float64(maxScrollY(n)),
-}
-
+internal func scrollRange(n Node) Point -> Point{ X: float64(maxScrollX(n)), Y: float64(maxScrollY(n)) }
 internal func scrollViewportWidth(n Node) float32 ->
   MathF.Max(0.0F, BoxGeometry.ContentWidth(n) - verticalScrollbarGutter(n))
-
 internal func scrollViewportHeight(n Node) float32 ->
   MathF.Max(0.0F, BoxGeometry.ContentHeight(n) - horizontalScrollbarGutter(n))
+internal func verticalScrollbarGutter(n Node) float32 -> scrollbarGutter(n, true)
+internal func horizontalScrollbarGutter(n Node) float32 -> scrollbarGutter(n, false)
 
-internal func verticalScrollbarGutter(n Node) float32 -> scrollbarGutters(n).Vertical
+private func axisScrolls(n Node, v bool) bool ->
+  (v ? n.OverflowY : n.OverflowX) == Overflow.Scroll || n.Kind == NodeKind.Editor
 
-internal func horizontalScrollbarGutter(n Node) float32 -> scrollbarGutters(n).Horizontal
-
-internal func effectiveScrollbar(n Node, vertical bool) Scrollbar? {
-  let scrolls = vertical
-    ? (n.OverflowY == Overflow.Scroll || n.Kind == NodeKind.Editor)
-    : (n.OverflowX == Overflow.Scroll || n.Kind == NodeKind.Editor)
-  if !scrolls { return nil }
-  return vertical ? ScrollbarStyles.EffectiveY(n) : ScrollbarStyles.EffectiveX(n)
-}
+internal func effectiveScrollbar(n Node, vertical bool) Scrollbar? ->
+  !axisScrolls(n, vertical) ? nil : (vertical ? ScrollbarStyles.EffectiveY(n) : ScrollbarStyles.EffectiveX(n))
 
 internal func scrollbarAlpha(n Node, vertical bool) float32 {
-  guard let current = effectiveScrollbar(n, vertical) else { return 0.0F }
-  if current.Visibility == ScrollbarVisibility.Hidden { return 0.0F }
-  if vertical {
-    if maxScrollY(n) <= 0.0F { return 0.0F }
-  } else if maxScrollX(n) <= 0.0F { return 0.0F }
-  return switch current.Visibility {
-    case ScrollbarVisibility.Always: 1.0F
-    case _: Math.Clamp(ScrollState.Alpha(n, vertical), 0.0F, 1.0F)
-  }
+  guard let cur = effectiveScrollbar(n, vertical) else { return 0.0F }
+  if cur.Visibility == ScrollbarVisibility.Hidden || (vertical ? maxScrollY(n) : maxScrollX(n)) <= 0.0F { return 0.0F }
+  return cur.Visibility == ScrollbarVisibility.Always ? 1.0F : Math.Clamp(ScrollState.Alpha(n, vertical), 0.0F, 1.0F)
 }
 
 internal func verticalScrollThumb(n Node, out geometry ScrollThumbGeometry) bool ->
   scrollThumb(n, true, out geometry)
-
 internal func horizontalScrollThumb(n Node, out geometry ScrollThumbGeometry) bool ->
   scrollThumb(n, false, out geometry)
 
-private func scrollThumb(n Node, vertical bool, out geometry ScrollThumbGeometry) bool {
+private func scrollThumb(n Node, v bool, out geometry ScrollThumbGeometry) bool {
   geometry = ScrollThumbGeometry{}
-  guard let descriptor = effectiveScrollbar(n, vertical) else { return false }
-  if descriptor.Visibility == ScrollbarVisibility.Hidden { return false }
-  let gutters = scrollbarGutters(n)
-  let contentWidth = BoxGeometry.ContentWidth(n)
-  let contentHeight = BoxGeometry.ContentHeight(n)
-  let viewportW = contentWidth - gutters.Vertical
-  let viewportH = contentHeight - gutters.Horizontal
-  let viewport = MathF.Max(0.0F, vertical ? viewportH : viewportW)
-  let contentSize = vertical ? n.ContentH : n.ContentW
-  let maximum = vertical ? maxScrollY(n) : maxScrollX(n)
-  if maximum <= 0.0F || viewport <= 0.0F || contentSize <= 0.0F { return false }
-  let crossSlot = if vertical { reservedHorizontalSlot(n, viewportW, viewportH) }
-    else { reservedVerticalSlot(n, viewportW, viewportH) }
-  let track = trackBounds(n, descriptor, vertical, crossSlot)
+  guard let d = effectiveScrollbar(n, v) else { return false }
+  if d.Visibility == ScrollbarVisibility.Hidden { return false }
+  scrollbarGutters(n, out var gv, out var gh)
+  let (vw, vh) = (BoxGeometry.ContentWidth(n) - gv, BoxGeometry.ContentHeight(n) - gh)
+  let vp = MathF.Max(0.0F, v ? vh : vw)
+  let content = v ? n.ContentH : n.ContentW
+  let max = v ? maxScrollY(n) : maxScrollX(n)
+  if max <= 0.0F || vp <= 0.0F || content <= 0.0F { return false }
+  let crossSlot = reservedSlot(n, !v, v ? vw : vh)
+  let track = trackBounds(n, d, v, crossSlot)
   if track.W <= 0.0F || track.H <= 0.0F { return false }
-  let trackLength = vertical ? track.H : track.W
-  var thumb = trackLength * viewport / contentSize
-  if thumb < float32(descriptor.MinThumbLength) { thumb = float32(descriptor.MinThumbLength) }
-  if thumb > trackLength { thumb = trackLength }
-  let travel = trackLength - thumb
-  let scrollPos = vertical ? n.ScrollY : n.ScrollX
-  let offset = clampOffset(scrollPos, maximum) / maximum
-  let bounds = if vertical {
-    Rect{ X: track.X, Y: track.Y + travel * offset, W: track.W, H: thumb }
-  } else {
-    Rect{ X: track.X + travel * offset, Y: track.Y, W: thumb, H: track.H }
-  }
+  let trackLen = v ? track.H : track.W
+  let thumb = MathF.Min(trackLen, MathF.Max(trackLen * vp / content, float32(d.MinThumbLength)))
+  let shift = (trackLen - thumb) * (clampOffset(v ? n.ScrollY : n.ScrollX, max) / max)
+  let bounds = v
+    ? Rect{ X: track.X, Y: track.Y + shift, W: track.W, H: thumb }
+    : Rect{ X: track.X + shift, Y: track.Y, W: thumb, H: track.H }
   geometry = ScrollThumbGeometry{
-    Bounds: bounds,
-    TrackBounds: track,
-    HitBounds: hitBounds(n, descriptor, vertical, track),
-    TrackStart: vertical ? track.Y : track.X,
-    TrackLength: trackLength,
-    ThumbLength: thumb,
-    Maximum: maximum,
-    Vertical: vertical,
+    Bounds: bounds, TrackBounds: track, HitBounds: hitBounds(n, d, v, track),
+    TrackStart: v ? track.Y : track.X, TrackLength: trackLen,
+    ThumbLength: thumb, Maximum: max, Vertical: v,
   }
   return true
 }
 
-internal func scrollThumbContains(geometry ScrollThumbGeometry,
-  x float32, y float32) bool -> if geometry.Vertical {
-    x >= geometry.HitBounds.X && x <= geometry.HitBounds.X + geometry.HitBounds.W
-      && y >= geometry.Bounds.Y && y <= geometry.Bounds.Y + geometry.Bounds.H
-  } else {
-    x >= geometry.Bounds.X && x <= geometry.Bounds.X + geometry.Bounds.W
-      && y >= geometry.HitBounds.Y && y <= geometry.HitBounds.Y + geometry.HitBounds.H
-  }
-
-internal func scrollOffsetFromThumb(geometry ScrollThumbGeometry, pointer float32,
-  grabOffset float32) float32{
-    let travel = geometry.TrackLength - geometry.ThumbLength
-    if travel <= 0.0F || geometry.Maximum <= 0.0F { return 0.0F }
-    let position = clampOffset(pointer - grabOffset - geometry.TrackStart, travel)
-    return position / travel * geometry.Maximum
-  }
-
-private func scrollbarGutters(n Node) ScrollbarGutters {
-  if n.OverflowY != Overflow.Scroll && n.OverflowX != Overflow.Scroll && n.Kind != NodeKind.Editor {
-    return ScrollbarGutters{}
-  }
-  let width = BoxGeometry.ContentWidth(n)
-  let height = BoxGeometry.ContentHeight(n)
-  var vertical = 0.0F
-  var horizontal = 0.0F
-  var pass = 0
-  while pass < 3 {
-    let nextVertical = reservedVerticalGutter(n, width - vertical, height - horizontal)
-    let nextHorizontal = reservedHorizontalGutter(n, width - vertical, height - horizontal)
-    if nextVertical == vertical && nextHorizontal == horizontal { break }
-    vertical = nextVertical
-    horizontal = nextHorizontal
-    pass++
-  }
-  return ScrollbarGutters{ Vertical: vertical, Horizontal: horizontal }
+internal func scrollThumbContains(g ScrollThumbGeometry, x float32, y float32) bool {
+  let rx = g.Vertical ? g.HitBounds : g.Bounds
+  let ry = g.Vertical ? g.Bounds : g.HitBounds
+  return x >= rx.X && x <= rx.X + rx.W && y >= ry.Y && y <= ry.Y + ry.H
 }
 
-private func reservedVerticalSlot(n Node, width float32, height float32) float32 {
-  guard let descriptor = effectiveScrollbar(n, true) else { return 0.0F }
-  if !descriptor.ReserveSpace || descriptor.Visibility == ScrollbarVisibility.Hidden
-    || !scrollAxisOverflowsY(n, height) { return 0.0F }
-  return float32(descriptor.Thickness + descriptor.Inset)
+internal func scrollOffsetFromThumb(g ScrollThumbGeometry, pointer float32, grab float32) float32 {
+  let travel = g.TrackLength - g.ThumbLength
+  if travel <= 0.0F || g.Maximum <= 0.0F { return 0.0F }
+  return clampOffset(pointer - grab - g.TrackStart, travel) / travel * g.Maximum
 }
 
-private func reservedHorizontalSlot(n Node, width float32, height float32) float32 {
-  guard let descriptor = effectiveScrollbar(n, false) else { return 0.0F }
-  if !descriptor.ReserveSpace || descriptor.Visibility == ScrollbarVisibility.Hidden
-    || !scrollAxisOverflowsX(n, width) { return 0.0F }
-  return float32(descriptor.Thickness + descriptor.Inset)
+private func scrollbarGutter(n Node, v bool) float32 {
+  scrollbarGutters(n, out var gv, out var gh)
+  return v ? gv : gh
 }
 
-private func reservedVerticalGutter(n Node, width float32, height float32) float32 ->
-  MathF.Max(0.0F, reservedVerticalSlot(n, width, height) - BoxGeometry.PaddingRight(n))
-
-private func reservedHorizontalGutter(n Node, width float32, height float32) float32 ->
-  MathF.Max(0.0F, reservedHorizontalSlot(n, width, height) - BoxGeometry.PaddingBottom(n))
-
-private func scrollAxisOverflowsX(n Node, viewport float32) bool ->
-  viewport > 0.0F && n.ContentW > viewport &&
-  (n.OverflowX == Overflow.Scroll || n.Kind == NodeKind.Editor)
-
-private func scrollAxisOverflowsY(n Node, viewport float32) bool ->
-  viewport > 0.0F && n.ContentH > viewport &&
-  (n.OverflowY == Overflow.Scroll || n.Kind == NodeKind.Editor)
-
-private func trackBounds(n Node, descriptor Scrollbar, vertical bool, crossSlot float32) Rect {
-  let paddingX = BoxGeometry.PaddingEdgeLeft(n)
-  let paddingY = BoxGeometry.PaddingEdgeTop(n)
-  let paddingWidth = BoxGeometry.PaddingEdgeWidth(n)
-  let paddingHeight = BoxGeometry.PaddingEdgeHeight(n)
-  let inset = float32(descriptor.Inset)
-  let thickness = float32(descriptor.Thickness)
-  if vertical {
-    let right = MathF.Max(paddingX, paddingX + paddingWidth - inset)
-    let left = MathF.Max(paddingX, right - thickness)
-    let top = MathF.Min(paddingY + paddingHeight, paddingY + inset)
-    let bottom = MathF.Max(paddingY, paddingY + paddingHeight - inset - crossSlot)
-    return Rect{ X: left, Y: top, W: MathF.Max(0.0F, right - left), H: MathF.Max(0.0F, bottom - top) }
+private func scrollbarGutters(n Node, out v float32, out h float32) {
+  v = 0.0F
+  h = 0.0F
+  if !axisScrolls(n, true) && !axisScrolls(n, false) { return }
+  let (cw, ch) = (BoxGeometry.ContentWidth(n), BoxGeometry.ContentHeight(n))
+  for _ in 0 ... 3 {
+    let nv = MathF.Max(0.0F, reservedSlot(n, true, ch - h) - BoxGeometry.PaddingRight(n))
+    let nh = MathF.Max(0.0F, reservedSlot(n, false, cw - v) - BoxGeometry.PaddingBottom(n))
+    if nv == v && nh == h { break }
+    v = nv
+    h = nh
   }
-  let left = MathF.Min(paddingX + paddingWidth, paddingX + inset)
-  let right = MathF.Max(paddingX, paddingX + paddingWidth - inset - crossSlot)
-  let bottom = MathF.Max(paddingY, paddingY + paddingHeight - inset)
-  let top = MathF.Max(paddingY, bottom - thickness)
-  return Rect{ X: left, Y: top, W: MathF.Max(0.0F, right - left), H: MathF.Max(0.0F, bottom - top) }
 }
 
-private func hitBounds(n Node, descriptor Scrollbar, vertical bool, bounds Rect) Rect {
-  let half = float32(descriptor.HitThickness) * 0.5F
-  if vertical {
-    let center = bounds.X + bounds.W * 0.5F
-    let paddingX = BoxGeometry.PaddingEdgeLeft(n)
-    let left = MathF.Max(paddingX, center - half)
-    let right = MathF.Min(paddingX + BoxGeometry.PaddingEdgeWidth(n), center + half)
-    return Rect{ X: left, Y: bounds.Y, W: MathF.Max(0.0F, right - left), H: bounds.H }
-  }
-  let center = bounds.Y + bounds.H * 0.5F
-  let paddingY = BoxGeometry.PaddingEdgeTop(n)
-  let top = MathF.Max(paddingY, center - half)
-  let bottom = MathF.Min(paddingY + BoxGeometry.PaddingEdgeHeight(n), center + half)
-  return Rect{ X: bounds.X, Y: top, W: bounds.W, H: MathF.Max(0.0F, bottom - top) }
+private func reservedSlot(n Node, v bool, vp float32) float32 {
+  guard let d = effectiveScrollbar(n, v) else { return 0.0F }
+  let content = v ? n.ContentH : n.ContentW
+  if !d.ReserveSpace || d.Visibility == ScrollbarVisibility.Hidden || vp <= 0.0F || content <= vp { return 0.0F }
+  return float32(d.Thickness + d.Inset)
+}
+
+private func trackBounds(n Node, d Scrollbar, v bool, crossSlot float32) Rect {
+  let inset = float32(d.Inset)
+  let m0 = v ? BoxGeometry.PaddingEdgeTop(n) : BoxGeometry.PaddingEdgeLeft(n)
+  let mLen = v ? BoxGeometry.PaddingEdgeHeight(n) : BoxGeometry.PaddingEdgeWidth(n)
+  let c0 = v ? BoxGeometry.PaddingEdgeLeft(n) : BoxGeometry.PaddingEdgeTop(n)
+  let cLen = v ? BoxGeometry.PaddingEdgeWidth(n) : BoxGeometry.PaddingEdgeHeight(n)
+  let ms = MathF.Min(m0 + mLen, m0 + inset)
+  let ml = MathF.Max(0.0F, MathF.Max(m0, m0 + mLen - inset - crossSlot) - ms)
+  let ce = MathF.Max(c0, c0 + cLen - inset)
+  let cs = MathF.Max(c0, ce - float32(d.Thickness))
+  let cl = MathF.Max(0.0F, ce - cs)
+  return v ? Rect{ X: cs, Y: ms, W: cl, H: ml } : Rect{ X: ms, Y: cs, W: ml, H: cl }
+}
+
+private func hitBounds(n Node, d Scrollbar, v bool, b Rect) Rect {
+  let half = float32(d.HitThickness) * 0.5F
+  let center = v ? b.X + b.W * 0.5F : b.Y + b.H * 0.5F
+  let edge = v ? BoxGeometry.PaddingEdgeLeft(n) : BoxGeometry.PaddingEdgeTop(n)
+  let span = v ? BoxGeometry.PaddingEdgeWidth(n) : BoxGeometry.PaddingEdgeHeight(n)
+  let s = MathF.Max(edge, center - half)
+  let w = MathF.Max(0.0F, MathF.Min(edge + span, center + half) - s)
+  return v ? Rect{ X: s, Y: b.Y, W: w, H: b.H } : Rect{ X: b.X, Y: s, W: b.W, H: w }
 }
