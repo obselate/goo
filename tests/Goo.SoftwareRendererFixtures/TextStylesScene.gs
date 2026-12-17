@@ -43,7 +43,7 @@ class TextStylesScene : Cell {
       .Width: Length.Percent(100), .Color: ink })
     specimens.Add(Text{ Style: body, Content: "שלום עולם 123", Direction: Direction.RightToLeft, Language: "he" })
     specimens.Add(Text{ Style: body, Content: "مرحبا بالعالم", Direction: Direction.RightToLeft, Language: "ar" })
-    specimens.Add(Text{ BasedOn: body, Content: "e\u0301 a\u0300 o\u0308 n\u0303 Tiếng Việt", FontSize: 20 })
+    specimens.Add(Text{ Style: body, Content: "e\u0301 a\u0300 o\u0308 n\u0303 Tiếng Việt", FontSize: 20 })
     return specimens
   }
 }
