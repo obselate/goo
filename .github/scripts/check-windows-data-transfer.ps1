@@ -7,7 +7,7 @@ $applicationPath = (Resolve-Path $Application).Path
 $root = [IO.Path]::GetFullPath($OutputDirectory)
 [IO.Directory]::CreateDirectory($root) | Out-Null
 $peer = Join-Path $root 'windows-data-transfer-peer.exe'
-$source = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../tests/NativeWindow/windows_data_transfer_peer.cpp'))
+$source = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../patches/sdl/checks/windows_data_transfer_peer.cpp'))
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
 $vcvars = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'VC/Auxiliary/Build/vcvars64.bat'
 if (!$vcvars) { throw 'The Visual C++ toolchain is missing' }

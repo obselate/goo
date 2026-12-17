@@ -10,8 +10,22 @@ class World3DState {
     }
 
     internal let MapRows[]uint32 = []uint32{
-        0xFFFFu, 0x8001u, 0x8811u, 0x8001u, 0xFF7Fu, 0x8001u, 0x8811u, 0x8001u,
-        0xEFF7u, 0x8001u, 0x8811u, 0x8001u, 0xFF7Fu, 0x8001u, 0x8811u, 0xFFFFu,
+        0xFFFFu,
+        0x8001u,
+        0x8811u,
+        0x8001u,
+        0xFF7Fu,
+        0x8001u,
+        0x8811u,
+        0x8001u,
+        0xEFF7u,
+        0x8001u,
+        0x8811u,
+        0x8001u,
+        0xFF7Fu,
+        0x8001u,
+        0x8811u,
+        0xFFFFu,
     }
     internal let EnemyX[]float64 = [6]float64{}
     internal let EnemyY[]float64 = [6]float64{}
@@ -34,7 +48,9 @@ class World3DState {
     internal var Won bool
     internal var Elapsed float64
 
-    public init() { Reset() }
+    public init() {
+        Reset()
+    }
 
     internal func Reset() {
         CameraX = 2.5
@@ -60,6 +76,8 @@ class World3DState {
     }
 
     internal func IsDefeated(index int32) bool -> (DefeatedMask & (1 << index)) != 0
+
     internal func IsTerminal() bool -> Dead || Won
+
     internal func ActiveEnemyCount() int32 -> 6 - int32.PopCount(DefeatedMask & 0x3F)
 }

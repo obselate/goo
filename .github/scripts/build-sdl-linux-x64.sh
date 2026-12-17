@@ -56,18 +56,18 @@ curl -fsSL --retry 5 --retry-connrefused --retry-delay 2 "https://github.com/lib
 printf '%s  %s\n' "$sha256" "$work/SDL3.tar.gz" | sha256sum -c -
 mkdir "$work/src"
 tar -xzf "$work/SDL3.tar.gz" -C "$work/src" --strip-components=1
-python3 "$(dirname "$0")/../../tests/NativeWindow/test_sdl_wakeup.py" "$work/src"
+python3 "$(dirname "$0")/../patches/sdl/checks/test_sdl_wakeup.py" "$work/src"
 patch -d "$work/src" -p1 --fuzz=0 < \
   "$(dirname "$0")/../patches/sdl/wayland-wakeup-pipe.patch"
-python3 "$(dirname "$0")/../../tests/NativeWindow/test_sdl_wakeup_pipe.py" "$work/src"
+python3 "$(dirname "$0")/../patches/sdl/checks/test_sdl_wakeup_pipe.py" "$work/src"
 patch -d "$work/src" -p1 --fuzz=0 < \
   "$(dirname "$0")/../patches/sdl/wayland-window-interactions.patch"
 patch -d "$work/src" -p1 --fuzz=0 < \
   "$(dirname "$0")/../patches/sdl/wayland-drop-mime-priority.patch"
 patch -d "$work/src" -p1 --fuzz=0 < \
   "$(dirname "$0")/../patches/sdl/wayland-data-transfer.patch"
-python3 "$(dirname "$0")/../../tests/NativeWindow/test_sdl_drop.py" "$work/src"
-python3 "$(dirname "$0")/../../tests/NativeWindow/test_sdl_no_pointer.py" "$work/src"
+python3 "$(dirname "$0")/../patches/sdl/checks/test_sdl_drop.py" "$work/src"
+python3 "$(dirname "$0")/../patches/sdl/checks/test_sdl_no_pointer.py" "$work/src"
 printf '%s  %s\n' \
   "eb9852d91d6c093d8fb88b37b470835606bdfcc669d42762f202cefc8ed36e3d" \
   "$(dirname "$0")/../patches/sdl/wayland-popup-grab.patch" | sha256sum -c -
@@ -83,7 +83,7 @@ patch -d "$work/src" -p1 --fuzz=0 < \
   "$(dirname "$0")/../patches/sdl/wayland-vulkan-frame.patch"
 patch -d "$work/src" -p1 --fuzz=0 < \
   "$(dirname "$0")/../patches/sdl/wayland-begin-interaction.patch"
-python3 "$(dirname "$0")/../../tests/NativeWindow/test_sdl_wayland.py" "$work/src"
+python3 "$(dirname "$0")/../patches/sdl/checks/test_sdl_wayland.py" "$work/src"
 
 # SDL vendors protocols newer than the baseline wayland-scanner schema.
 find "$work/src/wayland-protocols" -type f -name '*.xml' \
@@ -120,7 +120,7 @@ find "$work/src/wayland-protocols" -type f -name '*.xml' \
   -DSDL_X11=OFF
 "$cmake" --build "$work/build"
 "$cmake" --install "$work/build" --strip
-LD_LIBRARY_PATH="$work/install/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" python3 "$(dirname "$0")/../../tests/NativeWindow/test_sdl_popup_handlers.py" "$work/src" "$work/install/lib/libSDL3.so"
+LD_LIBRARY_PATH="$work/install/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" python3 "$(dirname "$0")/../patches/sdl/checks/test_sdl_popup_handlers.py" "$work/src" "$work/install/lib/libSDL3.so"
 
 candidate="$(readlink -f "$work/install/lib/libSDL3.so")"
 for symbol in Goo_GetDataTransferCapabilities Goo_StartDataDrag Goo_CancelDataDrag Goo_SetDataDropCallback Goo_ReceiveDataDrop Goo_FinishDataDrop Goo_ConfigurePopup Goo_SetWindowResizeBorder Goo_WaylandVulkanGeometryVersion Goo_WaylandVulkanFrameReady Goo_PrepareWaylandVulkanFrame Goo_FinishWaylandVulkanFrame Goo_BeginWindowInteraction; do

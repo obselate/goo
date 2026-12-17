@@ -42,7 +42,8 @@ class GalleryMathAssets : IDisposable {
                 px[off] = gamma(0.0015 + 0.035 * c + 0.400 * w * w)
                 px[off + 1] = gamma(0.002 + 0.015 * c + 0.100 * w)
                 px[off + 2] = gamma(0.003 + 0.042 * (1.0 - c) + 0.012 * c + 0.012 * w)
-                px[off + 3] = 255u8
+                px[off + 3] = 255u
+                8
                 off += 4
             }
         }
@@ -65,15 +66,20 @@ class GalleryMathAssets : IDisposable {
             hiY = Math.Max(hiY, p.Y)
         }
         let norm = (v float64, lo float64, span float64) ->
-            (8.0 + (v - lo) / (span < 0.000001 ? 1.0 : span) * 84.0).ToString("R", CultureInfo.InvariantCulture)
+        (8.0 + (v - lo) / (span < 0.000001 ? 1.0 : span) * 84.0).ToString("R", CultureInfo.InvariantCulture)
         let sb = StringBuilder()
         for i in 0 ... 28 {
-            sb.Append(i == 0 ? "M" : " L").Append(norm(pts[i].X, loX, hiX - loX))
-                .Append(' ').Append(norm(pts[i].Y, loY, hiY - loY))
+            sb
+                .Append(i == 0 ? "M" : " L")
+                .Append(norm(pts[i].X, loX, hiX - loX))
+                .Append(' ')
+                .Append(norm(pts[i].Y, loY, hiY - loY))
         }
         Harmonograph = VectorPath.Parse(sb.ToString(), 100, 100)
     }
 
     /// Releases owned image and math resources.
-    public func Dispose() { Mandelbrot.Dispose() }
+    public func Dispose() {
+        Mandelbrot.Dispose()
+    }
 }

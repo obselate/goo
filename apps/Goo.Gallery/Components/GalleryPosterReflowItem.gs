@@ -14,10 +14,16 @@ class GalleryPosterReflowItem {
         handle.MetricsChanged += trackMetrics
     }
 
-    internal prop Handle ElementHandle { get -> handle }
-    internal prop Offset Point { get -> offset.Value }
+    internal prop Handle ElementHandle {
+        get -> handle
+    }
+    internal prop Offset Point {
+        get -> offset.Value
+    }
 
-    internal func Dispose() { handle.MetricsChanged -= trackMetrics }
+    internal func Dispose() {
+        handle.MetricsChanged -= trackMetrics
+    }
 
     private func trackMetrics(metrics ElementMetrics) {
         if !metrics.IsMounted {
@@ -34,7 +40,9 @@ class GalleryPosterReflowItem {
         let dx = layout.X - next.X
         let dy = layout.Y - next.Y
         layout = next
-        if Math.Abs(dx) < 0.01 && Math.Abs(dy) < 0.01 { return }
+        if Math.Abs(dx) < 0.01 && Math.Abs(dy) < 0.01 {
+            return
+        }
         offset.Play(Point{X: cur.X + dx, Y: cur.Y + dy}, Point{}, GalleryPosterReflowSpec)
     }
 }

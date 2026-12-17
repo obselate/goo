@@ -4,8 +4,13 @@ import Goo
 import System
 
 internal data struct GalleryRange(
-    Label string, MinValue float64, MaxValue float64, Value float64, Step float64, OnChange Action[float64]?
-) {}
+    Label string,
+    MinValue float64,
+    MaxValue float64,
+    Value float64,
+    Step float64,
+    OnChange Action[float64]?
+) { }
 
 class GalleryRangeCell : Cell[GalleryRange] {
     private var label string = ""
@@ -44,13 +49,25 @@ class GalleryRangeCell : Cell[GalleryRange] {
         }
     }
     /// Gets or sets the minimum value for this slider.
-    public prop MinValue float64 { get -> minValue; set -> setF(ref minValue, value) }
+    public prop MinValue float64 {
+        get -> minValue;
+        set -> setF(ref minValue, value)
+    }
     /// Gets or sets the maximum value for this slider.
-    public prop MaxValue float64 { get -> maxValue; set -> setF(ref maxValue, value) }
+    public prop MaxValue float64 {
+        get -> maxValue;
+        set -> setF(ref maxValue, value)
+    }
     /// Gets or sets the current value for this slider.
-    public prop Value float64 { get -> currentValue; set -> setF(ref currentValue, value) }
+    public prop Value float64 {
+        get -> currentValue;
+        set -> setF(ref currentValue, value)
+    }
     /// Gets or sets the quantization step size for this slider.
-    public prop Step float64 { get -> step; set -> setF(ref step, value) }
+    public prop Step float64 {
+        get -> step;
+        set -> setF(ref step, value)
+    }
     /// Gets or sets the callback invoked when the slider value changes.
     public prop OnChange Action[float64]? {
         get -> onChange
@@ -94,23 +111,39 @@ class GalleryRangeCell : Cell[GalleryRange] {
         return Column{
             Gap: 8,
             Row{
-                Key: "head", JustifyContent: JustifyContent.SpaceBetween,
+                Key: "head",
+                JustifyContent: JustifyContent.SpaceBetween,
                 Text{
-                    Key: "label", Content: Label, FontSize: 12, FontWeight: 600, LetterSpacing: 0.3,
-                    TextTransform: TextTransform.Uppercase, Color: GalleryTheme.InkSubtle,
+                    Key: "label",
+                    Content: Label,
+                    FontSize: 12,
+                    FontWeight: 600,
+                    LetterSpacing: 0.3,
+                    TextTransform: TextTransform.Uppercase,
+                    Color: GalleryTheme.InkSubtle,
                 },
                 Text{Key: "value", Content: valueText(), FontSize: 12, Color: GalleryTheme.InkMuted},
             },
             Row{
-                Key: "track", Handle: Track, Focusable: true, Cursor: Cursor.Pointer,
-                Height: 24, MinWidth: 120, AlignItems: AlignItems.Center,
-                TransitionDuration: GalleryTheme.FastTransition, HoverStyle: Style{Opacity: 0.9},
+                Key: "track",
+                Handle: Track,
+                Focusable: true,
+                Cursor: Cursor.Pointer,
+                Height: 24,
+                MinWidth: 120,
+                AlignItems: AlignItems.Center,
+                TransitionDuration: GalleryTheme.FastTransition,
+                HoverStyle: Style{Opacity: 0.9},
                 FocusStyle: Style{OutlineWidth: 1, OutlineColor: GalleryTheme.BorderStrong, OutlineOffset: 2},
                 Accessibility: Accessibility{
-                    Role: AccessibilityRole.Slider, Name: Label, Orientation: AccessibilityOrientation.Horizontal,
+                    Role: AccessibilityRole.Slider,
+                    Name: Label,
+                    Orientation: AccessibilityOrientation.Horizontal,
                     Range: AccessibilityValue{Minimum: MinValue, Maximum: MaxValue, Now: Value, Text: valueText()},
                     Actions: []AccessibilityAction{
-                        AccessibilityAction.Increment, AccessibilityAction.Decrement, AccessibilityAction.SetValue,
+                        AccessibilityAction.Increment,
+                        AccessibilityAction.Decrement,
+                        AccessibilityAction.SetValue,
                     },
                     OnAction: (req AccessibilityActionRequest) -> {
                         let next = switch req.Action {
@@ -119,7 +152,9 @@ class GalleryRangeCell : Cell[GalleryRange] {
                             case AccessibilityAction.SetValue: Double.TryParse(req.Value, out var p) ? p : Double.NaN
                             default: Double.NaN
                         }
-                        if Double.IsNaN(next) { return false }
+                        if Double.IsNaN(next) {
+                            return false
+                        }
                         SetValue(next)
                         return true
                     },
@@ -132,7 +167,9 @@ class GalleryRangeCell : Cell[GalleryRange] {
                         case Key.End: MaxValue
                         default: Double.NaN
                     }
-                    if Double.IsNaN(next) { return false }
+                    if Double.IsNaN(next) {
+                        return false
+                    }
                     e.PreventDefault()
                     e.StopPropagation()
                     SetValue(next)
@@ -144,22 +181,45 @@ class GalleryRangeCell : Cell[GalleryRange] {
                     dragging = true
                     SetValue(valueAt(e))
                 },
-                OnPointerMove: (e PointerEvent) -> { if dragging { SetValue(valueAt(e)) } },
-                OnPointerUp: endDrag, OnPointerCancel: endDrag,
+                OnPointerMove: (e PointerEvent) -> {
+                    if dragging {
+                        SetValue(valueAt(e))
+                    }
+                },
+                OnPointerUp: endDrag,
+                OnPointerCancel: endDrag,
                 OnWheel: (e WheelEvent) -> {
                     e.PreventDefault()
                     SetValue(Value - stride() * float64(Math.Sign(e.Delta.Y)))
                 },
                 Container{
-                    Key: "bar", FlexGrow: 1, FlexShrink: 1, MinWidth: 0, Height: 4, BorderRadius: 2,
-                    BackgroundColor: GalleryTheme.Border, Position: PositionType.Relative,
+                    Key: "bar",
+                    FlexGrow: 1,
+                    FlexShrink: 1,
+                    MinWidth: 0,
+                    Height: 4,
+                    BorderRadius: 2,
+                    BackgroundColor: GalleryTheme.Border,
+                    Position: PositionType.Relative,
                     Container{
-                        Key: "fill", Position: PositionType.Absolute, Left: 0, Top: 0,
-                        Width: fillW, Height: 4, BorderRadius: 2, BackgroundColor: GalleryTheme.InkMuted,
+                        Key: "fill",
+                        Position: PositionType.Absolute,
+                        Left: 0,
+                        Top: 0,
+                        Width: fillW,
+                        Height: 4,
+                        BorderRadius: 2,
+                        BackgroundColor: GalleryTheme.InkMuted,
                     },
                     Container{
-                        Key: "thumb", Position: PositionType.Absolute, Left: fillW, Top: -4,
-                        Width: 12, Height: 12, BorderRadius: 6, BackgroundColor: GalleryTheme.Ink,
+                        Key: "thumb",
+                        Position: PositionType.Absolute,
+                        Left: fillW,
+                        Top: -4,
+                        Width: 12,
+                        Height: 12,
+                        BorderRadius: 6,
+                        BackgroundColor: GalleryTheme.Ink,
                         Transform: Transform{TranslateX: -6},
                     },
                 },

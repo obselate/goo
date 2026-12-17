@@ -107,11 +107,6 @@ private Goo artifacts, not system-library replacements or a runtime fallback.
   in 15.0.0.
 - [HarfBuzz 15.0.0 license](https://github.com/harfbuzz/harfbuzz/blob/15.0.0/COPYING)
 
-| Test fixture | Retained notice |
-| --- | --- |
-| `HarfBuzz-chromacheck-colr.ttf` | `tests/Shared/Assets/Text/ChromaCheck-MIT.txt` |
-| `HarfBuzz-adwaita-colrv1.ttf`, `HarfBuzz-TTC.ttc` | `tests/Shared/Assets/Text/HarfBuzz-test-fonts-COPYING.txt` |
-
 The hb-gpu GLSL inputs are the pinned HarfBuzz sources
 `src/hb-gpu-vertex.glsl`, `src/hb-gpu-fragment.glsl`,
 `src/hb-gpu-draw-fragment.glsl`, and `src/hb-gpu-paint-fragment.glsl`.
@@ -289,7 +284,7 @@ Project Developers and is offered under either the MIT or Apache-2.0 license.
 | --- | --- | --- |
 | Material Symbols Rounded | 2.966, Copyright 2026 Google LLC. The shipped file is a 12-codepoint subset. | Apache-2.0, retained in `apps/Goo.Gallery/Assets/MaterialSymbolsRounded-LICENSE.txt`. [Pinned grant](https://github.com/google/material-design-icons/blob/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/LICENSE). |
 | Space Grotesk | 2.000, Copyright 2020 The Space Grotesk Project Authors. Binary blob `a1b2e6c26093066510a31147e7aec9abdc8d6c5e` at [google/fonts commit 2861cb7b](https://github.com/google/fonts/tree/2861cb7b12f90c0a294a12ed666e381e2211872f/ofl/spacegrotesk). | SIL OFL 1.1, retained in `apps/Goo.Gallery/Assets/SpaceGrotesk-OFL.txt`. |
-| Vend Sans | Copyright 2025 The Vend Sans Project Authors. | SIL OFL 1.1, retained in `tests/Shared/Assets/Text/VendSans-OFL.txt`. |
+| Vend Sans | Copyright 2025 The Vend Sans Project Authors. | SIL OFL 1.1, retained in `tests/Goo.Tests/Assets/VendSans-OFL.txt`. |
 | JetBrains Mono | Copyright 2020 The JetBrains Mono Project Authors. | SIL OFL 1.1, retained in `apps/Goo.DevTools/Assets/Fonts/JetBrainsMono-OFL.txt`. |
 
 Each application ships the notices beside its fonts.

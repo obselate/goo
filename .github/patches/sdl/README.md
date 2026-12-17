@@ -37,7 +37,7 @@ The build scripts apply these patches to checksum-pinned SDL `3.4.22` with `--fu
 | `cocoa-programmatic-resize.patch` | Synchronize programmatic window resize metrics and Metal surface bounds | macOS host checks |
 | `cocoa-data-transfer.patch` | Expose `Goo_*Data*` drag and drop transfer entrypoints on Cocoa | `build-sdl-macos.sh` symbol check |
 
-Python check names without a prefix are under `tests/NativeWindow`. `test_sdl_wakeup.py` and `test_sdl_no_pointer.py` also run during Linux builds to guard upstream SDL `3.4.22` fixes against regressions. The build scripts own patch order and automatic native checks.
+Python check names without a prefix are under `.github/patches/sdl/checks`. `test_sdl_wakeup.py` and `test_sdl_no_pointer.py` also run during Linux builds to guard upstream SDL `3.4.22` fixes against regressions. The build scripts own patch order and automatic native checks.
 
 ## Popups
 

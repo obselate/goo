@@ -1,8 +1,10 @@
 package GooGallery
 
-internal data struct GallerySpecimenTile(Index int32, Value int32) {}
-internal data struct GalleryTileWorkerResult(Index int32, Rank int64) {}
-internal data struct GalleryFibonacciPlacement(Left float64, Top float64, Size float64) {}
+internal data struct GallerySpecimenTile(Index int32, Value int32) { }
+
+internal data struct GalleryTileWorkerResult(Index int32, Rank int64) { }
+
+internal data struct GalleryFibonacciPlacement(Left float64, Top float64, Size float64) { }
 
 internal func galleryFibonacciPlacement(slot int32, orientation int32) GalleryFibonacciPlacement {
     let p = switch slot {

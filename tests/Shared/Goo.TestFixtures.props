@@ -1,8 +1,0 @@
-<Project>
-  <ItemGroup>
-    <Compile Include="$(MSBuildThisFileDirectory)Goo.TestHooks.gs" />
-    <Compile Include="$(MSBuildThisFileDirectory)../Goo.AsyncReadbackTests/WindowReadbackFixture.gs" />
-    <Compile Include="$(MSBuildThisFileDirectory)../Goo.AsyncReadbackTests/EmbeddedTestHost.gs" />
-    <Compile Include="$(MSBuildThisFileDirectory)../Goo.AsyncReadbackTests/Vulkan*.gs" />
-  </ItemGroup>
-</Project>

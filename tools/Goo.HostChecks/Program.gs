@@ -310,7 +310,7 @@ internal class HostChecks {
             let (ses, id, scheme, ext) = (Case("session"), Uid("org.goo.host."),
                 Uid("goo-host-"), Uid("goohost"))
             let (app, plistPath) = (P(OutDir, "Goo.AppHostTests.app"), P(OutDir, "Info.plist"))
-            let plist = XDocument.Load("tests/Goo.PackageTests/Info.plist")
+            let plist = XDocument.Load("apps/Goo.Gallery/Info.plist")
             let dict = plist.Root!!.Element("dict")!!
             let x = (t string, v object) -> XElement(t, v)
             let xArr = (s string) -> x("array", x("string", s))
@@ -615,7 +615,7 @@ internal class HostChecks {
             Req(!Path.Exists(root), "output already exists: $root")
             Mk(root)
             Run([]string{P(pub, exe), "--notifications-test", "missing"}, 40)
-            let plist = XDocument.Load(P(Root, "tests/Goo.PackageTests/Info.plist"))
+            let plist = XDocument.Load(P(Root, "apps/Goo.Gallery/Info.plist"))
             let dict = plist.Root!!.Element("dict")!!
             for key in Sp("CFBundleURLTypes CFBundleDocumentTypes UTExportedTypeDeclarations") {
                 if let item = dict.Elements("key").FirstOrDefault(x -> x.Value == key) {
@@ -679,7 +679,7 @@ internal class HostChecks {
             let peer = P(output, "macos-data-transfer-peer")
             Run(Sp("nice -n 10 clang -fobjc-arc -mmacosx-version-min=14.0 -Wall -Wextra -Werror " +
                 "-Wno-deprecated-declarations -framework Cocoa -framework CoreGraphics -framework CoreServices")
-                .Concat([]string{P(Root, "tests/NativeWindow/macos_data_transfer_peer.m"), "-o", peer}).ToArray())
+                .Concat([]string{P(Root, ".github/patches/sdl/checks/macos_data_transfer_peer.m"), "-o", peer}).ToArray())
             let png = P(Path.GetDirectoryName(app)!!, "local-rgba.png")
             Req(Ex(png), "The native PNG fixture is missing")
             let cases = Sp("out-copy:source:1:mime:0:0 out-move:source:2:mime:0:0 " +
@@ -777,8 +777,8 @@ internal class HostChecks {
             let pats = switch t {
                 case "svg": []string{"tests/Goo.CoreBehaviorTests/Assets/*.svg"}
                 case "raster", "native-image":
-                    Sp("png jpg gif webp").Select(e -> "tests/Shared/Assets/local-*.$e").ToArray()
-                case "font": Sp("ttf ttc").Select(e -> "tests/Shared/Assets/Text/*.$e").ToArray()
+                    Sp("png jpg gif webp").Select(e -> "tests/Goo.Tests/Assets/local-*.$e").ToArray()
+                case "font": Sp("ttf ttc").Select(e -> "tests/Goo.Tests/Assets/*.$e").ToArray()
                 case "wav": []string{"tests/**/*.wav"}
                 case _: Array.Empty[string]()
             }

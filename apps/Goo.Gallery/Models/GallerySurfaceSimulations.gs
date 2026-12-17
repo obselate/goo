@@ -17,15 +17,21 @@ class GalleryBoundedSimulation : Simulation {
     /// Gets the eased coordinate at the specified elapsed time.
     public override func Position(elapsed TimeSpan) float64 {
         let t = elapsed.TotalSeconds
-        if t <= 0.0 { return from }
-        if t >= duration { return to }
+        if t <= 0.0 {
+            return from
+        }
+        if t >= duration {
+            return to
+        }
         return GalleryTheme.Lerp(from, to, GalleryTheme.Smooth(t / duration))
     }
 
     /// Gets the eased velocity at the specified elapsed time.
     public override func Velocity(elapsed TimeSpan) float64 {
         let t = elapsed.TotalSeconds
-        if t <= 0.0 || t >= duration { return 0.0 }
+        if t <= 0.0 || t >= duration {
+            return 0.0
+        }
         let p = t / duration
         return (to - from) * 6.0 * p * (1.0 - p) / duration
     }
@@ -35,8 +41,10 @@ class GalleryBoundedSimulation : Simulation {
 }
 
 func GalleryActTransitionSpec(s float64, t float64, v float64) Simulation ->
-    GalleryBoundedSimulation(s, t, 0.25)
+GalleryBoundedSimulation(s, t, 0.25)
+
 func GalleryRestoreSpec(s float64, t float64, v float64) Simulation ->
-    GalleryBoundedSimulation(s, t, 2.2)
+GalleryBoundedSimulation(s, t, 2.2)
+
 func GalleryPerformanceSpec(s float64, t float64, v float64) Simulation ->
-    GalleryBoundedSimulation(s, t, 8.0)
+GalleryBoundedSimulation(s, t, 8.0)

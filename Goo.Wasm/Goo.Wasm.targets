@@ -12,7 +12,7 @@
     <_GooWasmHarfBuzzLicense Condition="Exists('$(MSBuildThisFileDirectory)HarfBuzz-COPYING.txt')">$(MSBuildThisFileDirectory)HarfBuzz-COPYING.txt</_GooWasmHarfBuzzLicense>
     <_GooWasmHarfBuzzLicense Condition="'$(_GooWasmHarfBuzzLicense)' == '' and Exists('$(MSBuildThisFileDirectory)../Goo/Runtime/Vulkan/HarfBuzz-COPYING.txt')">$(MSBuildThisFileDirectory)../Goo/Runtime/Vulkan/HarfBuzz-COPYING.txt</_GooWasmHarfBuzzLicense>
     <_GooWasmVendSansLicense Condition="Exists('$(MSBuildThisFileDirectory)VendSans-OFL.txt')">$(MSBuildThisFileDirectory)VendSans-OFL.txt</_GooWasmVendSansLicense>
-    <_GooWasmVendSansLicense Condition="'$(_GooWasmVendSansLicense)' == '' and Exists('$(MSBuildThisFileDirectory)../tests/Shared/Assets/Text/VendSans-OFL.txt')">$(MSBuildThisFileDirectory)../tests/Shared/Assets/Text/VendSans-OFL.txt</_GooWasmVendSansLicense>
+    <_GooWasmVendSansLicense Condition="'$(_GooWasmVendSansLicense)' == '' and Exists('$(MSBuildThisFileDirectory)../tests/Goo.Tests/Assets/VendSans-OFL.txt')">$(MSBuildThisFileDirectory)../tests/Goo.Tests/Assets/VendSans-OFL.txt</_GooWasmVendSansLicense>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm' and '$(PublishTrimmed)' != 'false'">

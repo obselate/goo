@@ -36,8 +36,12 @@ class GallerySurfaceLetter {
 }
 
 internal data struct GalleryCipherStep(
-    BeforeSlots[]int32, AfterSlots[]int32, MovingId int32, FromSlot int32, ToSlot int32
-) {}
+    BeforeSlots[]int32,
+    AfterSlots[]int32,
+    MovingId int32,
+    FromSlot int32,
+    ToSlot int32
+) { }
 
 class GalleryHandGlyph {
     internal let RevealBias float64
@@ -51,11 +55,17 @@ class GalleryHandGlyph {
     internal func Reveal(progress float64) float64 -> Math.Pow(Math.Clamp(progress, 0.0, 1.0), RevealBias)
 
     internal func Pen(progress float64) Point {
-        if PenPoints.Length == 0 { return Point{X: 50.0, Y: 50.0} }
-        if PenPoints.Length == 1 { return PenPoints[0] }
+        if PenPoints.Length == 0 {
+            return Point{X: 50.0, Y: 50.0}
+        }
+        if PenPoints.Length == 1 {
+            return PenPoints[0]
+        }
         let scaled = Math.Clamp(progress, 0.0, 1.0) * float64(PenPoints.Length - 1)
         let index = int32(Math.Floor(scaled))
-        if index >= PenPoints.Length - 1 { return PenPoints[PenPoints.Length - 1] }
+        if index >= PenPoints.Length - 1 {
+            return PenPoints[PenPoints.Length - 1]
+        }
         return GalleryTheme.LerpPt(PenPoints[index], PenPoints[index + 1], scaled - float64(index))
     }
 }

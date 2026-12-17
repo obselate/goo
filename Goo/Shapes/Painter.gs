@@ -239,7 +239,7 @@ public class Painter {
     if width <= 0.0 || height <= 0.0 { return }
     if fill == nil && stroke == nil { return }
     let canBox = if let st = stroke {
-      st.InternalDashes == nil && st.VectorEffect == VectorEffect.None
+      st.InternalDashes == nil && st.VectorEffect == VectorEffect.None && st.Paint.Gradient == nil
         && (st.Join == StrokeJoin.Miter || radius > 0.0)
     } else { true }
     if canBox {
@@ -274,7 +274,7 @@ public class Painter {
     if radius <= 0.0 { return }
     if fill == nil && stroke == nil { return }
     let canBox = if let st = stroke {
-      st.InternalDashes == nil && st.VectorEffect == VectorEffect.None
+      st.InternalDashes == nil && st.VectorEffect == VectorEffect.None && st.Paint.Gradient == nil
     } else { true }
     if canBox {
       let d = radius * 2.0

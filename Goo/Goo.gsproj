@@ -37,12 +37,6 @@
                       LogicalName="Goo.Text.Data.%(Filename)%(Extension)" />
     <PackageReference Include="Unicode.Bidi" />
   </ItemGroup>
-  <ItemGroup Condition="'$(IncludeTestInternals)' == 'true' or '$(IncludeTestFixtures)' == 'true'">
-    <InternalsVisibleTo Include="Goo.AsyncReadbackTests" />
-    <InternalsVisibleTo Include="Goo.CoreBehaviorTests" />
-    <InternalsVisibleTo Include="Goo.ImageLoadingTests" />
-    <InternalsVisibleTo Include="Goo.SoftwareRendererFixtures" />
-  </ItemGroup>
   <UsingTask TaskName="CompressVulkanShaderAssets" TaskFactory="RoslynCodeTaskFactory"
              AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
     <ParameterGroup>
@@ -117,7 +111,5 @@
       <FileWrites Include="@(MetalShaderAsset->'$(IntermediateOutputPath)metal-shaders/%(Filename)%(Extension).gz');$(IntermediateOutputPath)metal-shaders/shaders.sha256.gz" />
     </ItemGroup>
   </Target>
-  <Import Project="../tests/Shared/Goo.TestFixtures.props"
-          Condition="'$(IncludeTestFixtures)' == 'true'" />
   <Import Project="Goo.Packaging.targets" />
 </Project>

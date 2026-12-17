@@ -12,8 +12,12 @@ open class GallerySpringSimulation : Simulation {
     private let settleTime float64
 
     public init(
-        start float64, target float64, velocity float64,
-        decay float64, frequency float64, settle float64 = -1.0
+        start float64,
+        target float64,
+        velocity float64,
+        decay float64,
+        frequency float64,
+        settle float64 = -1.0
     ) {
         this.target = target
         displacement = start - target
@@ -25,7 +29,9 @@ open class GallerySpringSimulation : Simulation {
 
     /// Gets the spring coordinate at the specified elapsed time.
     public override func Position(elapsed TimeSpan) float64 {
-        if Done(elapsed) { return target }
+        if Done(elapsed) {
+            return target
+        }
         let t = elapsed.TotalSeconds
         let phase = frequency * t
         return target + Math.Exp(-decay * t) * (displacement * Math.Cos(phase) + sineWeight * Math.Sin(phase))
@@ -33,7 +39,9 @@ open class GallerySpringSimulation : Simulation {
 
     /// Gets the spring velocity at the specified elapsed time.
     public override func Velocity(elapsed TimeSpan) float64 {
-        if Done(elapsed) { return 0.0 }
+        if Done(elapsed) {
+            return 0.0
+        }
         let t = elapsed.TotalSeconds
         let phase = frequency * t
         let cosTerm = -decay * displacement + frequency * sineWeight
@@ -46,10 +54,13 @@ open class GallerySpringSimulation : Simulation {
 }
 
 func GalleryBouncySpringSpec(s float64, t float64, v float64) Simulation ->
-    GallerySpringSimulation(s, t, v, 5.0, 13.0)
+GallerySpringSimulation(s, t, v, 5.0, 13.0)
+
 func GallerySnappySpringSpec(s float64, t float64, v float64) Simulation ->
-    GallerySpringSimulation(s, t, v, 14.0, 12.0)
+GallerySpringSimulation(s, t, v, 14.0, 12.0)
+
 func GalleryViscousSpringSpec(s float64, t float64, v float64) Simulation ->
-    GallerySpringSimulation(s, t, v, 12.0, 4.0)
+GallerySpringSimulation(s, t, v, 12.0, 4.0)
+
 func GalleryStiffSpringSpec(s float64, t float64, v float64) Simulation ->
-    GallerySpringSimulation(s, t, v, 12.0, 28.0)
+GallerySpringSimulation(s, t, v, 12.0, 28.0)

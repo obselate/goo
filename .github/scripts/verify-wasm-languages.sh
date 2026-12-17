@@ -4,7 +4,7 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 version="$(dotnet msbuild "$root/Directory.Build.props" -getProperty:GooReleaseVersion -nologo)"
 gsharp_sdk="$(jq -er '."msbuild-sdks"."Gsharp.NET.Sdk"' "$root/global.json")"
-font_path="$root/tests/Shared/Assets/Text/VendSans-VariableFont_wght.ttf"
+font_path="$root/tests/Goo.Tests/Assets/VendSans-VariableFont_wght.ttf"
 pkg_dir="$root/artifacts/packages"
 work="${1:-/tmp/goo-wasm-lang-verify}"
 

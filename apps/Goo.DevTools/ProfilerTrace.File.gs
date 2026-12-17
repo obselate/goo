@@ -14,7 +14,9 @@ internal partial class ProfilerTrace {
     private const ArgumentLimit int32 = 65536
 
     internal func SaveFile(path string) {
-        if Active { throw InvalidOperationException("Stop recording before exporting a trace") }
+        if Active {
+            throw InvalidOperationException("Stop recording before exporting a trace")
+        }
         let dest = Path.GetFullPath(path)
         let tmp = dest + "." + Guid.NewGuid().ToString("N") + ".tmp"
         try {
@@ -40,8 +42,12 @@ internal partial class ProfilerTrace {
                         if IsSlice(r) {
                             while slot < stacks.Count {
                                 let st = stacks[slot]
-                                while st.Count > 0 && st[st.Count - 1] <= r.Ticks { st.RemoveAt(st.Count - 1) }
-                                if st.Count == 0 || r.EndTicks <= st[st.Count - 1] { break }
+                                while st.Count > 0 && st[st.Count - 1] <= r.Ticks {
+                                    st.RemoveAt(st.Count - 1)
+                                }
+                                if st.Count == 0 || r.EndTicks <= st[st.Count - 1] {
+                                    break
+                                }
                                 slot++
                             }
                         }
@@ -52,7 +58,9 @@ internal partial class ProfilerTrace {
                             tNums[th].Add(names.Count)
                         }
                         tracks[idx] = tNums[th][slot]
-                        if IsSlice(r) { stacks[slot].Add(r.EndTicks) }
+                        if IsSlice(r) {
+                            stacks[slot].Add(r.EndTicks)
+                        }
                     }
                 }
                 let writeMetaName = (kind string, th int32, name string) -> {
@@ -68,7 +76,9 @@ internal partial class ProfilerTrace {
                 w.WritePropertyName("traceEvents")
                 w.WriteStartArray()
                 writeMetaName("process_name", 0, Process == "" ? "Imported Chrome trace" : "Goo profiler · $Process")
-                for i in 0 ... names.Count { writeMetaName("thread_name", i + 1, names[i]) }
+                for i in 0 ... names.Count {
+                    writeMetaName("thread_name", i + 1, names[i])
+                }
                 let flowIds = Dictionary[string, int64]()
                 var flowSerial = 0L
                 for idx in 0 ... Records.Count {
@@ -94,15 +104,23 @@ internal partial class ProfilerTrace {
                         binding = Text(fl, "bp")
                     }
                     let name = gpu
-                        ? GpuStage(r.Event) + (r.GpuNs == nil ? " · ${r.Source}" : " elapsed (ns)")
-                            + " / device ${r.Device} generation ${r.DeviceGeneration}"
-                        : ph == "C" ? names[tracks[idx] - 1] : EventName(r)
+                    ? GpuStage(r.Event) + (r.GpuNs == nil ? " · ${r.Source}" : " elapsed (ns)")
+                    + " / device ${r.Device} generation ${r.DeviceGeneration}"
+                    : ph == "C" ? names[tracks[idx] - 1] : EventName(r)
                     WriteHeader(w, ph, name, tracks[idx], r.Ticks)
-                    if ph == "X" { w.WriteNumber("dur", Microseconds(r.EndTicks - r.Ticks)) }
-                    if ph == "i" { w.WriteString("s", "t") }
+                    if ph == "X" {
+                        w.WriteNumber("dur", Microseconds(r.EndTicks - r.Ticks))
+                    }
+                    if ph == "i" {
+                        w.WriteString("s", "t")
+                    }
                     w.WriteString("cat", cat)
-                    if flowId > 0L { w.WriteNumber("id", flowId) }
-                    if binding != "" { w.WriteString("bp", binding) }
+                    if flowId > 0L {
+                        w.WriteNumber("id", flowId)
+                    }
+                    if binding != "" {
+                        w.WriteString("bp", binding)
+                    }
                     w.WritePropertyName("args")
                     w.WriteStartObject()
                     if ph == "C" {
@@ -112,18 +130,35 @@ internal partial class ProfilerTrace {
                         w.WriteString("validity", r.Validity)
                         w.WriteString("sequence", r.Sequence.ToString(DevToolsTheme.Inv))
                         let opt = (k string, v uint64?) -> {
-                            if let n = v { w.WriteString(k, n.ToString(DevToolsTheme.Inv)) }
+                            if let n = v {
+                                w.WriteString(k, n.ToString(DevToolsTheme.Inv))
+                            }
                         }
-                        let uKeys = "submissionId resourceId parentId pumpId gpuElapsedNs payloadBytes requirementBytes"
-                            .Split(' ')
-                        let uVals = []uint64?{
-                            r.Submission, r.Resource, r.Parent, r.Pump, r.GpuNs, r.Payload, r.Requirement,
+                        let uKeys = "submissionId resourceId parentId pumpId gpuElapsedNs payloadBytes requirementBytes".Split(
+                            ' '
+                        )
+                        let uVals = []uint64? {
+                            r.Submission,
+                            r.Resource,
+                            r.Parent,
+                            r.Pump,
+                            r.GpuNs,
+                            r.Payload,
+                            r.Requirement,
                         }
-                        for i in 0 ... uKeys.Length { opt(uKeys[i], uVals[i]) }
-                        if !r.Source.StartsWith("chrome.", DevToolsTheme.Ord) { w.WriteNumber("result", r.Result) }
+                        for i in 0 ... uKeys.Length {
+                            opt(uKeys[i], uVals[i])
+                        }
+                        if !r.Source.StartsWith("chrome.", DevToolsTheme.Ord) {
+                            w.WriteNumber("result", r.Result)
+                        }
                         w.WriteString("unit", r.Unit)
-                        if r.ResourceKind != nil { w.WriteString("resourceKind", ResourceName(r.ResourceKind)) }
-                        if r.Owner != nil { w.WriteString("ownerKind", OwnerName(r.Owner)) }
+                        if r.ResourceKind != nil {
+                            w.WriteString("resourceKind", ResourceName(r.ResourceKind))
+                        }
+                        if r.Owner != nil {
+                            w.WriteString("ownerKind", OwnerName(r.Owner))
+                        }
                         if r.Chrome != "" {
                             w.WritePropertyName("original")
                             using let orig = JsonDocument.Parse(r.Chrome)
@@ -143,27 +178,53 @@ internal partial class ProfilerTrace {
                 }
                 for idx in 0 ... Records.Count {
                     let r = Records[idx]
-                    if !IsSlice(r) || r.EndTicks <= r.Ticks { continue }
+                    if !IsSlice(r) || r.EndTicks <= r.Ticks {
+                        continue
+                    }
                     if let sub = r.Submission {
                         let key = "${r.Device}:${r.DeviceGeneration}:${sub.ToString(DevToolsTheme.Inv)}"
-                        if subs.TryGetValue(key, out var prev) { emitFlow(prev, idx) }
+                        if subs.TryGetValue(key, out var prev) {
+                            emitFlow(prev, idx)
+                        }
                         subs[key] = idx
                     }
-                    if let parent = r.Parent { if resMap.TryGetValue(parent, out var prev) { emitFlow(prev, idx) } }
-                    if let res = r.Resource { resMap[res] = idx }
+                    if let parent = r.Parent {
+                        if resMap.TryGetValue(parent, out var prev) {
+                            emitFlow(prev, idx)
+                        }
+                    }
+                    if let res = r.Resource {
+                        resMap[res] = idx
+                    }
                 }
                 w.WriteEndArray()
                 w.WritePropertyName("goo")
                 w.WriteStartObject()
                 let meta = []string{
-                    "format", "goo.profiler/1", "traceId", Id,
-                    "frequency", Frequency.ToString(DevToolsTheme.Inv),
-                    "originTicks", Origin.ToString(DevToolsTheme.Inv),
-                    "nextSeq", Next.ToString(DevToolsTheme.Inv),
-                    "lastSequence", LastSequence.ToString(DevToolsTheme.Inv),
-                    "endTicks", End.ToString(DevToolsTheme.Inv),
-                    "dropped", Dropped.ToString(DevToolsTheme.Inv),
-                    "state", State, "reason", Reason, "process", Process, "devices", Devices,
+                    "format",
+                    "goo.profiler/1",
+                    "traceId",
+                    Id,
+                    "frequency",
+                    Frequency.ToString(DevToolsTheme.Inv),
+                    "originTicks",
+                    Origin.ToString(DevToolsTheme.Inv),
+                    "nextSeq",
+                    Next.ToString(DevToolsTheme.Inv),
+                    "lastSequence",
+                    LastSequence.ToString(DevToolsTheme.Inv),
+                    "endTicks",
+                    End.ToString(DevToolsTheme.Inv),
+                    "dropped",
+                    Dropped.ToString(DevToolsTheme.Inv),
+                    "state",
+                    State,
+                    "reason",
+                    Reason,
+                    "process",
+                    Process,
+                    "devices",
+                    Devices,
                 }
                 var mi = 0
                 while mi < meta.Length {
@@ -191,7 +252,11 @@ internal partial class ProfilerTrace {
                 }
             }
             File.Move(tmp, dest, true)
-        } finally { if File.Exists(tmp) { File.Delete(tmp) } }
+        } finally {
+            if File.Exists(tmp) {
+                File.Delete(tmp)
+            }
+        }
     }
 
     private func WriteHeader(w Utf8JsonWriter, phase string, name string, thread int32, ticks int64) {
@@ -200,35 +265,51 @@ internal partial class ProfilerTrace {
         w.WriteString("name", name)
         w.WriteNumber("pid", 1)
         w.WriteNumber("tid", thread)
-        if ticks >= 0L { w.WriteNumber("ts", Microseconds(ticks)) }
+        if ticks >= 0L {
+            w.WriteNumber("ts", Microseconds(ticks))
+        }
     }
 
     private func Microseconds(ticks int64) float64 -> float64(ticks) * 1000000.0 / float64(Frequency)
 
     private func WriteFlow(w Utf8JsonWriter, id int64, first int32, last int32, tracks[]int32) {
-        if Records[first].Ticks > Records[last].Ticks || tracks[first] == tracks[last] { return }
-        for isEnd in []bool{false, true} {
+        if Records[first].Ticks > Records[last].Ticks || tracks[first] == tracks[last] {
+            return
+        }
+        for isEnd in[]bool{false, true} {
             let idx = isEnd ? last : first
             WriteHeader(w, isEnd ? "f" : "s", "Goo correlation", tracks[idx], Records[idx].Ticks)
             w.WriteString("cat", "goo.correlation")
             w.WriteNumber("id", id)
-            if isEnd { w.WriteString("bp", "e") }
+            if isEnd {
+                w.WriteString("bp", "e")
+            }
             w.WriteEndObject()
         }
     }
 
     internal func WindowName(id string) string {
-        if !WindowNames.TryGetValue(id, out var title) { return "Window " + id }
+        if !WindowNames.TryGetValue(id, out var title) {
+            return "Window " + id
+        }
         var ord = 0
         for p in WindowNames {
-            if p.Value == title { ord++ }
-            if p.Key == id { break }
+            if p.Value == title {
+                ord++
+            }
+            if p.Key == id {
+                break
+            }
         }
         return ord > 1 ? "$title #$ord" : title
     }
 
     shared {
-        private func check(cond bool, msg string) { if !cond { throw InvalidDataException(msg) } }
+        private func check(cond bool, msg string) {
+            if !cond {
+                throw InvalidDataException(msg)
+            }
+        }
 
         private func RecordOptions() JsonSerializerOptions -> JsonSerializerOptions{
             IncludeFields: true,
@@ -236,35 +317,43 @@ internal partial class ProfilerTrace {
         }
 
         private func IsSlice(r ProfilerRecord) bool -> r.Kind == "duration" && r.GpuNs == nil
-            && !r.Source.StartsWith("vulkan.timestamp", DevToolsTheme.Ord)
-            && !r.Source.Contains("derived", DevToolsTheme.Ord)
+        && !r.Source.StartsWith("vulkan.timestamp", DevToolsTheme.Ord)
+        && !r.Source.Contains("derived", DevToolsTheme.Ord)
 
         internal func GpuStage(id int32) string {
             let table = "316=Upload|318=Main|319=Effects|320=Offscreen|336=Frame|337=Clip|338=Primitive upload"
             let prefix = id.ToString(DevToolsTheme.Inv) + "="
             for e in table.Split('|') {
-                if e.StartsWith(prefix, DevToolsTheme.Ord) { return e.Substring(prefix.Length) }
+                if e.StartsWith(prefix, DevToolsTheme.Ord) {
+                    return e.Substring(prefix.Length)
+                }
             }
             return "GPU event " + id.ToString(DevToolsTheme.Inv)
         }
 
         internal func LoadFile(path string) ProfilerTrace {
             let file = FileInfo(path)
-            check((file.Attributes & (FileAttributes.Directory | FileAttributes.Device)) == 0 && file.Length > 0L,
-                "Trace input must be a nonempty regular file")
+            check(
+                (file.Attributes & (FileAttributes.Directory | FileAttributes.Device)) == 0 && file.Length > 0L,
+                "Trace input must be a nonempty regular file"
+            )
             using let stream = FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read)
             check(stream.Length <= FileLimit, "Trace file exceeds the 256 MiB limit")
             using let doc = JsonDocument.Parse(stream, JsonDocumentOptions{MaxDepth: 32})
             let root = doc.RootElement
             let events = root.ValueKind == JsonValueKind.Array ? root : root.GetProperty("traceEvents")
-            check(events.ValueKind == JsonValueKind.Array && events.GetArrayLength() <= EventLimit,
-                "Trace event array is invalid or exceeds 524288 events")
+            check(
+                events.ValueKind == JsonValueKind.Array && events.GetArrayLength() <= EventLimit,
+                "Trace event array is invalid or exceeds 524288 events"
+            )
             let trace = ProfilerTrace()
             if root.ValueKind == JsonValueKind.Object && root.TryGetProperty("goo", out var meta)
-                && Text(meta, "format").StartsWith("goo.profiler/", DevToolsTheme.Ord) {
+            && Text(meta, "format").StartsWith("goo.profiler/", DevToolsTheme.Ord) {
                 check(Text(meta, "format") == "goo.profiler/1", "Unsupported Goo trace file version")
                 trace.LoadGoo(meta, events)
-            } else { trace.LoadChrome(events) }
+            } else {
+                trace.LoadChrome(events)
+            }
             trace.FileName = Path.GetFileName(path)
             trace.PrepareLanes()
             return trace
@@ -277,21 +366,27 @@ internal partial class ProfilerTrace {
         }
 
         private func CheckedI64(root JsonElement, name string) int64 ->
-            Int64.Parse(CheckedText(root, name), DevToolsTheme.Inv)
+        Int64.Parse(CheckedText(root, name), DevToolsTheme.Inv)
 
         private func ChromeNumber(root JsonElement, name string) float64 {
-            check(root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number,
-                "Chrome event requires a numeric " + name)
+            check(
+                root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number,
+                "Chrome event requires a numeric " + name
+            )
             let n = v.GetDouble()
-            check(Double.IsFinite(n) && Math.Abs(n) <= 9000000000000000.0,
-                "Chrome timestamp or duration is out of range")
+            check(
+                Double.IsFinite(n) && Math.Abs(n) <= 9000000000000000.0,
+                "Chrome timestamp or duration is out of range"
+            )
             return n
         }
 
         private func ChromeIdentity(root JsonElement, name string) {
             let v = CheckedText(root, name)
-            check(v != "" && Int64.TryParse(v, NumberStyles.Integer, DevToolsTheme.Inv, out var _),
-                "Chrome event requires an integer " + name)
+            check(
+                v != "" && Int64.TryParse(v, NumberStyles.Integer, DevToolsTheme.Inv, out var _),
+                "Chrome event requires an integer " + name
+            )
         }
     }
 
@@ -309,9 +404,11 @@ internal partial class ProfilerTrace {
         Devices = CheckedText(meta, "devices")
         Partial = meta.GetProperty("partial").GetBoolean()
         BudgetFull = meta.GetProperty("budgetFull").GetBoolean()
-        check(Id != "" && Frequency > 0L && Frequency <= 1000000000000L && !Active
+        check(
+            Id != "" && Frequency > 0L && Frequency <= 1000000000000L && !Active
             && end >= 0L && end <= Int64.MaxValue / 1024L && Next >= last && last >= 0L,
-            "Invalid or unfinished Goo trace metadata")
+            "Invalid or unfinished Goo trace metadata"
+        )
         for key in "phaseNames ownerKinds resourceKinds".Split(' ') {
             let vals = meta.GetProperty(key)
             check(vals.GetArrayLength() <= 512, "Too many trace names")
@@ -328,8 +425,10 @@ internal partial class ProfilerTrace {
         }
         for p in meta.GetProperty("windowNames").EnumerateObject() {
             let v = p.Value.GetString() ?? ""
-            check(WindowNames.Count < 512 && p.Name.Length <= NameLimit && v.Length <= NameLimit,
-                "Invalid trace window names")
+            check(
+                WindowNames.Count < 512 && p.Name.Length <= NameLimit && v.Length <= NameLimit,
+                "Invalid trace window names"
+            )
             WindowNames.Add(p.Name, v)
         }
         for p in meta.GetProperty("threadNames").EnumerateObject() {
@@ -340,33 +439,45 @@ internal partial class ProfilerTrace {
         StartMetadata = meta.GetProperty("start").GetRawText()
         check(StartMetadata.Length <= ArgumentLimit, "Trace start metadata is too large")
         RetainedBytes += int64(StartMetadata.Length) * 2L
-        check(RetainedBytes <= BudgetBytes && strings.Count < 8192,
-            "Imported metadata exceeds the retention budget")
+        check(RetainedBytes <= BudgetBytes && strings.Count < 8192, "Imported metadata exceeds the retention budget")
         let opts = RecordOptions()
         for item in events.EnumerateArray() {
-            if !item.TryGetProperty("goo", out var v) { continue }
+            if !item.TryGetProperty("goo", out var v) {
+                continue
+            }
             let r = v.Deserialize[ProfilerRecord](opts)
             check(r.Sequence > LastSequence, "Repeated or unordered imported record")
             LastSequence = r.Sequence
             ImportRecord(r)
         }
-        check(LastSequence <= last && (BudgetFull || LastSequence == last) && End <= end,
-            "Goo trace metadata does not match its records")
+        check(
+            LastSequence <= last && (BudgetFull || LastSequence == last) && End <= end,
+            "Goo trace metadata does not match its records"
+        )
         LastSequence = last
         End = end
     }
 
     private func ImportRecord(r ProfilerRecord) {
-        for v in []string{
-            r.Kind ?? "", r.Window ?? "", r.Name ?? "", r.Source ?? "", r.Unit ?? "", r.Validity ?? "",
-        } { check(v.Length <= NameLimit, "Imported trace label is too long") }
+        for v in[]string{r.Kind ?? "", r.Window ?? "", r.Name ?? "", r.Source ?? "", r.Unit ?? "", r.Validity ?? "",} {
+            check(v.Length <= NameLimit, "Imported trace label is too long")
+        }
         let chromeLen = (r.Chrome ?? "").Length
-        check(chromeLen <= ArgumentLimit && RetainedBytes + 1536L + int64(chromeLen) * 2L <= BudgetBytes
-            && strings.Count < 8192, "Imported trace exceeds the 128 MiB retention budget")
+        check(
+            chromeLen <= ArgumentLimit && RetainedBytes + 1536L + int64(chromeLen) * 2L <= BudgetBytes
+            && strings.Count < 8192,
+            "Imported trace exceeds the 128 MiB retention budget"
+        )
         check(r.FloatingValue == nil || Double.IsFinite(r.FloatingValue ?? 0.0), "Imported counter is not finite")
         switch r.Kind {
-            case "duration", "instant", "counter", "resourcebaseline",
-                "resourcelifecycle", "metadata", "gap", "end": {}
+            case "duration",
+            "instant",
+            "counter",
+            "resourcebaseline",
+            "resourcelifecycle",
+            "metadata",
+            "gap",
+            "end": { }
             case _: throw InvalidDataException("Unsupported Goo record kind")
         }
         Store(r)
@@ -383,24 +494,35 @@ internal partial class ProfilerTrace {
         for item in events.EnumerateArray() {
             let ph = CheckedText(item, "ph")
             ChromeIdentity(item, "pid")
-            if ph != "M" { ChromeIdentity(item, "tid") }
-            for k in []string{"name", "cat"} {
+            if ph != "M" {
+                ChromeIdentity(item, "tid")
+            }
+            for k in[]string{"name", "cat"} {
                 if item.TryGetProperty(k, out var lbl) {
                     check(lbl.ValueKind == JsonValueKind.String, "Chrome event label is not a string")
                 }
                 CheckedText(item, k)
             }
-            if ph == "s" || ph == "t" || ph == "f" { check(CheckedText(item, "id") != "", "Chrome flow requires an id") }
+            if ph == "s" || ph == "t" || ph == "f" {
+                check(CheckedText(item, "id") != "", "Chrome flow requires an id")
+            }
             check(item.GetRawText().Length <= ArgumentLimit / 2, "Chrome event arguments are too large")
-            if ph != "M" { origin = Math.Min(origin, ChromeNumber(item, "ts")) }
-            else if item.TryGetProperty("args", out var args) {
+            if ph != "M" {
+                origin = Math.Min(origin, ChromeNumber(item, "ts"))
+            } else if item.TryGetProperty("args", out var args) {
                 let pid = CheckedText(item, "pid")
                 let name = CheckedText(args, "name")
-                if Text(item, "name") == "process_name" { procNames[pid] = name }
-                if Text(item, "name") == "thread_name" { thNames["$pid:" + CheckedText(item, "tid")] = name }
+                if Text(item, "name") == "process_name" {
+                    procNames[pid] = name
+                }
+                if Text(item, "name") == "thread_name" {
+                    thNames["$pid:" + CheckedText(item, "tid")] = name
+                }
             }
         }
-        if !Double.IsFinite(origin) { origin = 0.0 }
+        if !Double.IsFinite(origin) {
+            origin = 0.0
+        }
         let chromeTicks = (el JsonElement) -> {
             let v = (ChromeNumber(el, "ts") - origin) * 1000.0
             check(v >= 0.0 && v < float64(Int64.MaxValue / 1024L), "Chrome timestamp span is out of range")
@@ -411,7 +533,9 @@ internal partial class ProfilerTrace {
         var unsupported = 0
         for item in events.EnumerateArray() {
             let ph = Text(item, "ph")
-            if ph == "M" { continue }
+            if ph == "M" {
+                continue
+            }
             let pid = CheckedText(item, "pid")
             let tid = CheckedText(item, "tid")
             let key = "$pid:$tid"
@@ -423,8 +547,10 @@ internal partial class ProfilerTrace {
                 threads.Add(key, th)
                 ThreadNames[th] = Intern(thNames.GetValueOrDefault(key, "Thread $tid"))
             }
-            check(RetainedBytes <= BudgetBytes && strings.Count < 8192,
-                "Imported metadata exceeds the retention budget")
+            check(
+                RetainedBytes <= BudgetBytes && strings.Count < 8192,
+                "Imported metadata exceeds the retention budget"
+            )
             if ph == "B" {
                 addList(begins, key, item)
                 continue
@@ -441,8 +567,7 @@ internal partial class ProfilerTrace {
                 chrome = "[" + src.GetRawText() + "," + item.GetRawText() + "]"
             } else if ph == "X" {
                 let dur = ChromeNumber(item, "dur")
-                check(dur >= 0.0 && dur * 1000.0 <= float64(Int64.MaxValue / 1024L - ticks),
-                    "Invalid Chrome duration")
+                check(dur >= 0.0 && dur * 1000.0 <= float64(Int64.MaxValue / 1024L - ticks), "Invalid Chrome duration")
                 end = ticks + int64(Math.Round(dur * 1000.0))
             }
             let isFlow = ph == "s" || ph == "t" || ph == "f"
@@ -450,9 +575,15 @@ internal partial class ProfilerTrace {
                 Sequence: LastSequence + 1L,
                 Kind: ph == "X" || ph == "E" ? "duration" : ph == "C" ? "counter" : "instant",
                 Ticks: ph == "E" ? chromeTicks(src) : ticks,
-                EndTicks: end, Window: win, Thread: th, Category: -1, Name: CheckedText(src, "name"),
+                EndTicks: end,
+                Window: win,
+                Thread: th,
+                Category: -1,
+                Name: CheckedText(src, "name"),
                 Source: "chrome." + (isFlow ? "flow" : CheckedText(src, "cat")),
-                Unit: "", Validity: "imported", Chrome: chrome,
+                Unit: "",
+                Validity: "imported",
+                Chrome: chrome,
             }
             if ph == "C" {
                 var count = 0
@@ -471,11 +602,13 @@ internal partial class ProfilerTrace {
                     ImportRecord(r)
                     count++
                 }
-                if count > 0 { continue }
+                if count > 0 {
+                    continue
+                }
                 r.Kind = "instant"
             }
             switch ph {
-                case "M", "X", "E", "i", "I", "C", "s", "t", "f": {}
+                case "M", "X", "E", "i", "I", "C", "s", "t", "f": { }
                 case _: {
                     unsupported++
                     r.Name = "Unsupported $ph: ${r.Name}"
@@ -484,7 +617,9 @@ internal partial class ProfilerTrace {
             LastSequence = r.Sequence
             ImportRecord(r)
         }
-        for pair in begins { check(pair.Value.Count == 0, "Unmatched Chrome begin event") }
+        for pair in begins {
+            check(pair.Value.Count == 0, "Unmatched Chrome begin event")
+        }
         Next = LastSequence
         if unsupported > 0 {
             Reason = "$unsupported unsupported Chrome events or counter arguments retained as generic data."

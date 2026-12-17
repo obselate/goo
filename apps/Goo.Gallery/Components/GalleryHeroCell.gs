@@ -5,15 +5,23 @@ import System
 import System.Collections.Generic
 import System.Numerics
 
-internal data struct Hero(Programs GalleryShaderPrograms?, Compact bool, Active bool) {}
+internal data struct Hero(Programs GalleryShaderPrograms?, Compact bool, Active bool) { }
 
 class HeroCell : Cell[Hero] {
     shared {
         private let RestPoints[]Point = []Point{
-            Point{X: 0.35, Y: 0.50}, Point{X: 0.50, Y: 0.50}, Point{X: 0.65, Y: 0.50},
-            Point{X: 0.50, Y: 0.26}, Point{X: 0.50, Y: 0.50}, Point{X: 0.50, Y: 0.74},
-            Point{X: 0.50, Y: 0.32}, Point{X: 0.40, Y: 0.62}, Point{X: 0.60, Y: 0.62},
-            Point{X: 0.44, Y: 0.44}, Point{X: 0.56, Y: 0.44}, Point{X: 0.50, Y: 0.60},
+            Point{X: 0.35, Y: 0.50},
+            Point{X: 0.50, Y: 0.50},
+            Point{X: 0.65, Y: 0.50},
+            Point{X: 0.50, Y: 0.26},
+            Point{X: 0.50, Y: 0.50},
+            Point{X: 0.50, Y: 0.74},
+            Point{X: 0.50, Y: 0.32},
+            Point{X: 0.40, Y: 0.62},
+            Point{X: 0.60, Y: 0.62},
+            Point{X: 0.44, Y: 0.44},
+            Point{X: 0.56, Y: 0.44},
+            Point{X: 0.50, Y: 0.60},
         }
     }
 
@@ -40,10 +48,19 @@ class HeroCell : Cell[Hero] {
     private var pointerDown bool
     private var dragAnchor int32 = -1
 
-    public init() { for i in 0 ... 3 { positions[i] = Animate(prevPos[i]) } }
+    public init() {
+        for i in 0 ... 3 {
+            positions[i] = Animate(prevPos[i])
+        }
+    }
 
     private func restPos(i int32) Point -> RestPoints[Math.Clamp(layoutMode, 0, 3) * 3 + i]
-    private func returnToFrame() { for i in 0 ... 3 { positions[i].To(restPos(i), GalleryGooSpringSpec) } }
+
+    private func returnToFrame() {
+        for i in 0 ... 3 {
+            positions[i].To(restPos(i), GalleryGooSpringSpec)
+        }
+    }
 
     private func updatePointer(e PointerEvent) {
         ptr = GalleryTheme.PointerUv(hostHandle, e)
@@ -52,7 +69,9 @@ class HeroCell : Cell[Hero] {
 
     private func anchorAtPointer() int32 {
         let b = hostHandle.BorderBox
-        if b.Width <= 0.0 || b.Height <= 0.0 { return -1 }
+        if b.Width <= 0.0 || b.Height <= 0.0 {
+            return -1
+        }
         let r = Compact ? 46.0 : 64.0
         var hit = -1
         var best = Double.MaxValue
@@ -70,21 +89,27 @@ class HeroCell : Cell[Hero] {
     }
 
     private func pullMaterial() {
-        if dragAnchor < 0 { return }
+        if dragAnchor < 0 {
+            return
+        }
         let target = Point{X: Math.Clamp(ptr.X, 0.08, 0.92), Y: Math.Clamp(ptr.Y, 0.1, 0.9)}
         let orig = restPos(dragAnchor)
         for i in 0 ... 3 {
             let rest = restPos(i)
             let dest = i == dragAnchor ? target
-                : Point{X: rest.X + (target.X - orig.X) * 0.15, Y: rest.Y + (target.Y - orig.Y) * 0.15}
+            : Point{X: rest.X + (target.X - orig.X) * 0.15, Y: rest.Y + (target.Y - orig.Y) * 0.15}
             positions[i].To(dest, GalleryGooFollowSpec)
         }
     }
 
     private func releasePointer(e PointerEvent, update bool) {
-        if !pointerDown { return }
+        if !pointerDown {
+            return
+        }
         e.ReleaseCapture()
-        if update { updatePointer(e) }
+        if update {
+            updatePointer(e)
+        }
         pointerDown = false
         pressure = 0.0
         dragAnchor = -1
@@ -94,7 +119,9 @@ class HeroCell : Cell[Hero] {
     protected override func Build() Blob {
         guard let programs = Programs else {
             return Container{
-                Width: GalleryTheme.Full, Height: GalleryTheme.Full, BackgroundColor: GalleryTheme.Background,
+                Width: GalleryTheme.Full,
+                Height: GalleryTheme.Full,
+                BackgroundColor: GalleryTheme.Background,
             }
         }
         let tick = Environment.TickCount64
@@ -107,7 +134,8 @@ class HeroCell : Cell[Hero] {
                 let tx = run ? Math.Clamp((cur.X - prevPos[i].X) / sec, -3.0, 3.0) : 0.0
                 let ty = run ? Math.Clamp((cur.Y - prevPos[i].Y) / sec, -3.0, 3.0) : 0.0
                 velocities[i] = Point{
-                    X: GalleryTheme.Lerp(velocities[i].X, tx, s), Y: GalleryTheme.Lerp(velocities[i].Y, ty, s),
+                    X: GalleryTheme.Lerp(velocities[i].X, tx, s),
+                    Y: GalleryTheme.Lerp(velocities[i].Y, ty, s),
                 }
                 prevPos[i] = cur
             }
@@ -122,22 +150,37 @@ class HeroCell : Cell[Hero] {
                 fx.SetParameter(2 + i, Vector4(float32(pt.X), float32(pt.Y), 0.135F, 1.0F))
             }
             fx.SetParameter(5, Vector4(float32(layoutMode), 0.0F, float32(dragAnchor), 0.0F))
-            fx.SetParameter(6, Vector4(
-                float32(velocities[0].X), float32(velocities[0].Y), float32(velocities[1].X), float32(velocities[1].Y)
-            ))
+            fx.SetParameter(
+                6,
+                Vector4(
+                    float32(velocities[0].X),
+                    float32(velocities[0].Y),
+                    float32(velocities[1].X),
+                    float32(velocities[1].Y)
+                )
+            )
             fx.SetParameter(7, Vector4(float32(velocities[2].X), float32(velocities[2].Y), 0.0F, 0.0F))
         }
         let letterSize = Compact ? 80.0 : 108.0
         let letter = (i int32, key string, ch string) -> {
             let pt = positions[i].Value
             return Container{
-                Key: key, Position: PositionType.Absolute, Left: pct(pt.X * 100.0), Top: pct(pt.Y * 100.0),
-                Width: letterSize, Height: letterSize,
+                Key: key,
+                Position: PositionType.Absolute,
+                Left: pct(pt.X * 100.0),
+                Top: pct(pt.Y * 100.0),
+                Width: letterSize,
+                Height: letterSize,
                 Transform: Transform{TranslateX: -letterSize * 0.5, TranslateY: -letterSize * 0.5},
-                JustifyContent: JustifyContent.Center, AlignItems: AlignItems.Center,
+                JustifyContent: JustifyContent.Center,
+                AlignItems: AlignItems.Center,
                 Text{
-                    Content: ch, FontSize: i == 0 ? letterSize * 0.70 : letterSize * 0.76, FontWeight: 850,
-                    LetterSpacing: -3, Color: GalleryTheme.Ink, TextAlign: TextAlign.Center,
+                    Content: ch,
+                    FontSize: i == 0 ? letterSize * 0.70 : letterSize * 0.76,
+                    FontWeight: 850,
+                    LetterSpacing: -3,
+                    Color: GalleryTheme.Ink,
+                    TextAlign: TextAlign.Center,
                 },
             }
         }
@@ -145,23 +188,43 @@ class HeroCell : Cell[Hero] {
         let controls = List[Blob]()
         for i in 0 ... 4 {
             let idx = i
-            controls.Add(GalleryTheme.GhostButton(layoutMode == idx ? "• " + names[idx] : names[idx], () -> {
-                layoutMode = idx
-                pointerDown = false
-                dragAnchor = -1
-                returnToFrame()
-                Rebuild()
-            }))
+            controls.Add(
+                GalleryTheme.GhostButton(
+                    layoutMode == idx ? "• " + names[idx] : names[idx],
+                    () -> {
+                        layoutMode = idx
+                        pointerDown = false
+                        dragAnchor = -1
+                        returnToFrame()
+                        Rebuild()
+                    }
+                )
+            )
         }
         return GallerySpecimen(
-            "Goo Shape Memory", "Pull it apart. It remembers where it belongs.",
+            "Goo Shape Memory",
+            "Pull it apart. It remembers where it belongs.",
             Column{
-                Width: GalleryTheme.Full, Height: GalleryTheme.Full, FlexGrow: 1, FlexShrink: 1, MinHeight: 0, Gap: 10,
+                Width: GalleryTheme.Full,
+                Height: GalleryTheme.Full,
+                FlexGrow: 1,
+                FlexShrink: 1,
+                MinHeight: 0,
+                Gap: 10,
                 Container{
-                    Key: "goo-memory-surface", Handle: hostHandle, Width: GalleryTheme.Full, MinHeight: 0,
-                    FlexGrow: 1, FlexShrink: 1, Position: PositionType.Relative, BackgroundColor: rgb(9, 11, 16),
-                    BorderRadius: 8, BorderWidth: 1, BorderColor: GalleryTheme.BorderStrong,
-                    Shader: active ? fx : nil, Focusable: true,
+                    Key: "goo-memory-surface",
+                    Handle: hostHandle,
+                    Width: GalleryTheme.Full,
+                    MinHeight: 0,
+                    FlexGrow: 1,
+                    FlexShrink: 1,
+                    Position: PositionType.Relative,
+                    BackgroundColor: rgb(9, 11, 16),
+                    BorderRadius: 8,
+                    BorderWidth: 1,
+                    BorderColor: GalleryTheme.BorderStrong,
+                    Shader: active ? fx : nil,
+                    Focusable: true,
                     Cursor: pointerDown ? Cursor.Move : (anchorAtPointer() >= 0 ? Cursor.Pointer : Cursor.Default),
                     Accessibility: Accessibility{
                         Role: AccessibilityRole.Generic,
@@ -180,20 +243,33 @@ class HeroCell : Cell[Hero] {
                     },
                     OnPointerMove: (e PointerEvent) -> {
                         updatePointer(e)
-                        if pointerDown { pullMaterial() }
+                        if pointerDown {
+                            pullMaterial()
+                        }
                     },
                     OnPointerUp: (e PointerEvent) -> releasePointer(e, true),
                     OnPointerCancel: (e PointerEvent) -> releasePointer(e, false),
                     Text{
-                        Key: "goo-memory-heading", Position: PositionType.Absolute, Left: 18, Top: 16,
-                        Content: "GOO HAS SHAPE MEMORY", FontSize: 11, FontWeight: 750,
-                        LetterSpacing: 1.5, Color: GalleryTheme.InkMuted,
+                        Key: "goo-memory-heading",
+                        Position: PositionType.Absolute,
+                        Left: 18,
+                        Top: 16,
+                        Content: "GOO HAS SHAPE MEMORY",
+                        FontSize: 11,
+                        FontWeight: 750,
+                        LetterSpacing: 1.5,
+                        Color: GalleryTheme.InkMuted,
                     },
-                    letter(0, "goo-letter-g", "G"), letter(1, "goo-letter-o1", "o"), letter(2, "goo-letter-o2", "o"),
+                    letter(0, "goo-letter-g", "G"),
+                    letter(1, "goo-letter-o1", "o"),
+                    letter(2, "goo-letter-o2", "o"),
                 },
                 Row{
-                    Key: "goo-memory-controls", Width: GalleryTheme.Full,
-                    FlexWrap: FlexWrap.Wrap, Gap: 8, Children: controls,
+                    Key: "goo-memory-controls",
+                    Width: GalleryTheme.Full,
+                    FlexWrap: FlexWrap.Wrap,
+                    Gap: 8,
+                    Children: controls,
                 },
             }
         )

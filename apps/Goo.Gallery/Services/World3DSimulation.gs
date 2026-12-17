@@ -5,7 +5,9 @@ import System
 class World3DSimulation {
     private let state World3DState
 
-    public init(state World3DState) { this.state = state }
+    public init(state World3DState) {
+        this.state = state
+    }
 
     internal func Step(dt float64, forward float64, strafe float64) {
         let b = Math.Clamp(dt, 0.0, 0.1)
@@ -16,7 +18,9 @@ class World3DSimulation {
         state.MuzzleTimer = dec(state.MuzzleTimer, 7.0)
         state.HitFlash = dec(state.HitFlash, 3.0)
         state.DryFlash = dec(state.DryFlash, 4.0)
-        if state.IsTerminal() { return }
+        if state.IsTerminal() {
+            return
+        }
         if state.ReloadTimer > 0.0 {
             state.ReloadTimer -= b
             if state.ReloadTimer <= 0.0 {
@@ -34,8 +38,12 @@ class World3DSimulation {
             let len = Math.Sqrt(mx * mx + my * my)
             if len > 0.000001 {
                 let sp = 2.35 * b / len
-                if canOccupy(state.CameraX + mx * sp, state.CameraY, 0.20, -1) { state.CameraX += mx * sp }
-                if canOccupy(state.CameraX, state.CameraY + my * sp, 0.20, -1) { state.CameraY += my * sp }
+                if canOccupy(state.CameraX + mx * sp, state.CameraY, 0.20, -1) {
+                    state.CameraX += mx * sp
+                }
+                if canOccupy(state.CameraX, state.CameraY + my * sp, 0.20, -1) {
+                    state.CameraY += my * sp
+                }
             }
             stepEnemies(b)
         }
@@ -48,7 +56,9 @@ class World3DSimulation {
     internal func TryFire() bool {
         state.HitFlash = 0.0
         state.DryFlash = 0.0
-        if state.IsTerminal() || state.ReloadTimer > 0.0 || state.FireCooldown > 0.0 { return false }
+        if state.IsTerminal() || state.ReloadTimer > 0.0 || state.FireCooldown > 0.0 {
+            return false
+        }
         if state.Ammo <= 0 {
             state.DryFlash = 1.0
             Reload()
@@ -62,7 +72,9 @@ class World3DSimulation {
         var best = wallDistance(state.CameraX, state.CameraY, dx, dy)
         var target = -1
         for i in 0 ... 6 {
-            if state.IsDefeated(i) { continue }
+            if state.IsDefeated(i) {
+                continue
+            }
             let rx = state.EnemyX[i] - state.CameraX
             let ry = state.EnemyY[i] - state.CameraY
             let depth = rx * dx + ry * dy
@@ -75,7 +87,9 @@ class World3DSimulation {
             state.DefeatedMask |= 1 << target
             state.Score += 100
             state.HitFlash = 1.0
-            if state.ActiveEnemyCount() == 0 { state.Won = true }
+            if state.ActiveEnemyCount() == 0 {
+                state.Won = true
+            }
         }
         return true
     }
@@ -86,15 +100,19 @@ class World3DSimulation {
         }
     }
 
-    internal func Reset() { state.Reset() }
+    internal func Reset() {
+        state.Reset()
+    }
 
     private func isWall(x int32, y int32) bool ->
-        x < 0 || y < 0 || x >= 16 || y >= 16 || (state.MapRows[y] & (uint32(1) << x)) != 0u
+    x < 0 || y < 0 || x >= 16 || y >= 16 || (state.MapRows[y] & (uint32(1) << x)) != 0u
 
     private func canOccupy(x float64, y float64, radius float64, ignored int32) bool {
-        for dx in []float64{0.0, -radius, radius} {
-            for dy in []float64{0.0, -radius, radius} {
-                if isWall(int32(Math.Floor(x + dx)), int32(Math.Floor(y + dy))) { return false }
+        for dx in[]float64{0.0, -radius, radius} {
+            for dy in[]float64{0.0, -radius, radius} {
+                if isWall(int32(Math.Floor(x + dx)), int32(Math.Floor(y + dy))) {
+                    return false
+                }
             }
         }
         let minSq = (radius + 0.30) * (radius + 0.30)
@@ -102,7 +120,9 @@ class World3DSimulation {
             if i != ignored && !state.IsDefeated(i) {
                 let dx = state.EnemyX[i] - x
                 let dy = state.EnemyY[i] - y
-                if dx * dx + dy * dy < minSq { return false }
+                if dx * dx + dy * dy < minSq {
+                    return false
+                }
             }
         }
         return true
@@ -128,7 +148,7 @@ class World3DSimulation {
             }
             if isWall(mx, my) {
                 return hitX ? Math.Max((float64(mx) - ox + (1.0 - float64(stepX)) * 0.5) / dx, 0.001)
-                    : Math.Max((float64(my) - oy + (1.0 - float64(stepY)) * 0.5) / dy, 0.001)
+                : Math.Max((float64(my) - oy + (1.0 - float64(stepY)) * 0.5) / dy, 0.001)
             }
         }
         return 64.0
@@ -136,8 +156,12 @@ class World3DSimulation {
 
     private func stepEnemies(dt float64) {
         let moveE = (i int32, nx float64, ny float64) -> {
-            if canOccupy(nx, state.EnemyY[i], 0.26, i) { state.EnemyX[i] = nx }
-            if canOccupy(state.EnemyX[i], ny, 0.26, i) { state.EnemyY[i] = ny }
+            if canOccupy(nx, state.EnemyY[i], 0.26, i) {
+                state.EnemyX[i] = nx
+            }
+            if canOccupy(state.EnemyX[i], ny, 0.26, i) {
+                state.EnemyY[i] = ny
+            }
         }
         let aim = (i int32) -> {
             let dx = state.CameraX - state.EnemyX[i]
@@ -147,7 +171,9 @@ class World3DSimulation {
             return (dx / s, dy / s, d)
         }
         for i in 0 ... 6 {
-            if state.IsDefeated(i) { continue }
+            if state.IsDefeated(i) {
+                continue
+            }
             var a = aim(i)
             if a.Item3 > 1.75 {
                 let stride = (0.18 + float64(i % 3) * 0.035) * dt
@@ -167,7 +193,9 @@ class World3DSimulation {
                     state.DamageFlash = 1.0
                     state.EnemyAttackTimer[i] = 0.85 + float64(i % 4) * 0.18
                 }
-            } else { state.EnemyAttackTimer[i] = Math.Min(state.EnemyAttackTimer[i] + dt * 0.25, 1.0) }
+            } else {
+                state.EnemyAttackTimer[i] = Math.Min(state.EnemyAttackTimer[i] + dt * 0.25, 1.0)
+            }
         }
     }
 }

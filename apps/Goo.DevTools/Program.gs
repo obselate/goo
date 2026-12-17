@@ -22,13 +22,15 @@ func Main() int32 {
         let sample = Environment.GetEnvironmentVariable("GOO_DEVTOOLS_SAMPLE") == "1"
         var pid int32?
         if let pidText = cli.Get("pid") {
-            if !int32.TryParse(pidText, out var p) || p <= 0 { throw CliException("--pid must be a positive integer.") }
+            if !int32.TryParse(pidText, out var p) || p <= 0 {
+                throw CliException("--pid must be a positive integer.")
+            }
             pid = p
         }
         var seconds = 15.0
         if let wait = cli.Get("wait") {
             if !float64.TryParse(wait, NumberStyles.Float, CultureInfo.InvariantCulture, out seconds)
-                || !float64.IsFinite(seconds) || seconds <= 0 || seconds > 300 {
+            || !float64.IsFinite(seconds) || seconds <= 0 || seconds > 300 {
                 throw CliException("--wait must be a positive number of seconds, up to 300.")
             }
         }
@@ -42,9 +44,16 @@ func Main() int32 {
             let started = Stopwatch.GetTimestamp()
             while selected == nil && Stopwatch.GetElapsedTime(started).TotalSeconds < seconds {
                 selected = Discovery.Select(
-                    Discovery.Scan(dir), pid, cli.Get("pipe"), cli.Get("app"), cli.Get("window"), cli.Has("latest")
+                    Discovery.Scan(dir),
+                    pid,
+                    cli.Get("pipe"),
+                    cli.Get("app"),
+                    cli.Get("window"),
+                    cli.Has("latest")
                 )
-                if selected == nil { Thread.Sleep(100) }
+                if selected == nil {
+                    Thread.Sleep(100)
+                }
             }
         }
         return RunWindow(selected, sample)
@@ -58,7 +67,11 @@ private func RunWindow(descriptor DiscoveryDescriptor?, sample bool) int32 {
     Application.Configure("Goo DevTools", DiagnosticWire.Version, "io.github.obselate.goo.devtools")
     let regFont = (family string, file string, weight int32) -> {
         let f = FontSource.FromPath(
-            family, Path.Combine(AppContext.BaseDirectory, "Fonts", file), weight, false, 0u,
+            family,
+            Path.Combine(AppContext.BaseDirectory, "Fonts", file),
+            weight,
+            false,
+            0u,
             []FontVariation{FontVariation("wght", float32(weight))}
         )
         f.Register()
@@ -71,21 +84,35 @@ private func RunWindow(descriptor DiscoveryDescriptor?, sample bool) int32 {
     let transport DiagnosticTransport = if sample {
         SampleDiagnosticTransport{}
     } else if let ep = descriptor {
-        DiagnosticPipeTransport(DiagnosticEndpoint{
-            ProcessId: ep.ProcessId, ProcessName: ep.ProcessName, PipeName: ep.Pipe,
-            Protocol: DiagnosticProtocolVersion{Major: 1, Minor: 0}, Transport: ep.Transport,
-            DescriptorPath: ep.DescriptorPath, ApplicationName: ep.ApplicationName ?? "",
-            WindowTitle: ep.WindowTitle ?? "", StartedAt: ep.StartedAt?.ToString("O") ?? "",
-        })
+        DiagnosticPipeTransport(
+            DiagnosticEndpoint{
+                ProcessId: ep.ProcessId,
+                ProcessName: ep.ProcessName,
+                PipeName: ep.Pipe,
+                Protocol: DiagnosticProtocolVersion{Major: 1, Minor: 0},
+                Transport: ep.Transport,
+                DescriptorPath: ep.DescriptorPath,
+                ApplicationName: ep.ApplicationName ?? "",
+                WindowTitle: ep.WindowTitle ?? "",
+                StartedAt: ep.StartedAt?.ToString("O") ?? "",
+            }
+        )
     } else {
         DiagnosticDisconnectedTransport{}
     }
     let session = DiagnosticSession(transport, sample)
     let root = DevToolsCell(session)
     let window = Window{
-        Title: "Goo DevTools", Size: LayoutSize(1540, 960), MinSize: LayoutSize(800, 560),
-        Backdrop: WindowBackdrop.Transparent, ResizeBand: 8.0F, Resizable: true, VSync: true,
-        Background: Color.Transparent, Foreground: DevToolsTheme.Ink.TextColor, Root: root,
+        Title: "Goo DevTools",
+        Size: LayoutSize(1540, 960),
+        MinSize: LayoutSize(800, 560),
+        Backdrop: WindowBackdrop.Transparent,
+        ResizeBand: 8.0F,
+        Resizable: true,
+        VSync: true,
+        Background: Color.Transparent,
+        Foreground: DevToolsTheme.Ink.TextColor,
+        Root: root,
     }
     window.Decorated = false
     root.AttachWindow(window)

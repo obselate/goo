@@ -26,7 +26,7 @@
   <ItemGroup>
     <ProjectReference Include="../Goo/Goo.gsproj" />
     <EmbeddedResource Include="Shaders/*.wgsl" LogicalName="Goo.Wasm.Shaders.%(Filename)%(Extension)" />
-    <EmbeddedResource Include="../tests/Shared/Assets/Text/VendSans-VariableFont_wght.ttf" LogicalName="Goo.Wasm.DefaultSans.ttf" />
+    <EmbeddedResource Include="../tests/Goo.Tests/Assets/VendSans-VariableFont_wght.ttf" LogicalName="Goo.Wasm.DefaultSans.ttf" />
     <ProjectReference Include="Interop/Goo.Wasm.Interop.csproj" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
@@ -40,7 +40,7 @@
     <None Include="Goo.Wasm.NoFont.ILLink.Substitutions.xml" Pack="true" PackagePath="buildTransitive/Goo.Wasm.NoFont.ILLink.Substitutions.xml" />
     <None Include="goo-wasm.js" Pack="true" PackagePath="buildTransitive/goo-wasm.js" />
     <None Include="../Goo/Runtime/Vulkan/HarfBuzz-COPYING.txt" Pack="true" PackagePath="buildTransitive/HarfBuzz-COPYING.txt" />
-    <None Include="../tests/Shared/Assets/Text/VendSans-OFL.txt" Pack="true" PackagePath="buildTransitive/VendSans-OFL.txt" />
+    <None Include="../tests/Goo.Tests/Assets/VendSans-OFL.txt" Pack="true" PackagePath="buildTransitive/VendSans-OFL.txt" />
     <None Include="$(GooWasmNativeRoot)/net10.0/goo-harfbuzz.a;$(GooWasmNativeRoot)/net10.0/goo-harfbuzz-gpu.a"
           Pack="true" PackagePath="buildTransitive/native/browser-wasm/net10.0/"
           Condition="'$(GooWasmNativeRoot)' != '' and Exists('$(GooWasmNativeRoot)/net10.0/goo-harfbuzz.a')" />

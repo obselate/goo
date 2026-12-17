@@ -15,8 +15,12 @@ class GalleryPosterReflowSimulation : Simulation {
     /// Gets the eased reflow coordinate.
     public override func Position(elapsed TimeSpan) float64 {
         let t = elapsed.TotalSeconds
-        if t <= 0.0 { return from }
-        if t >= 0.22 { return to }
+        if t <= 0.0 {
+            return from
+        }
+        if t >= 0.22 {
+            return to
+        }
         let rem = 1.0 - t / 0.22
         return from + (to - from) * (1.0 - rem * rem * rem)
     }
@@ -24,7 +28,9 @@ class GalleryPosterReflowSimulation : Simulation {
     /// Gets the eased reflow velocity.
     public override func Velocity(elapsed TimeSpan) float64 {
         let t = elapsed.TotalSeconds
-        if t <= 0.0 || t >= 0.22 { return 0.0 }
+        if t <= 0.0 || t >= 0.22 {
+            return 0.0
+        }
         let rem = 1.0 - t / 0.22
         return (to - from) * 3.0 * rem * rem / 0.22
     }
@@ -34,4 +40,4 @@ class GalleryPosterReflowSimulation : Simulation {
 }
 
 func GalleryPosterReflowSpec(s float64, t float64, v float64) Simulation ->
-    GalleryPosterReflowSimulation(s, t, v)
+GalleryPosterReflowSimulation(s, t, v)
