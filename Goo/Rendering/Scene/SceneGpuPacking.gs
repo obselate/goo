@@ -165,15 +165,36 @@ internal shared class SceneGpuPacking {
     let m01 = t.C * v.ScaleY
     let m10 = t.B * v.ScaleX
     let m11 = t.D * v.ScaleY
-    let (infX, infY) = StrokeSampleInflation(t, v.ScaleX, v.ScaleY, v.Stroke, stroke, fsx, fsy)
+    let tx = t.A * v.TranslateX + t.C * v.TranslateY + t.TX
+    let ty = t.B * v.TranslateX + t.D * v.TranslateY + t.TY
+    var (infX, infY) = StrokeSampleInflation(t, v.ScaleX, v.ScaleY, v.Stroke, stroke, fsx, fsy)
+    var (maxX, maxY) = (enc.MaximumX, enc.MaximumY)
+    if slot == 0u && m01 == 0.0F && m10 == 0.0F {
+      if m00 > 0.0F {
+        let px0 = MathF.Floor((enc.MinimumX - infX) * m00 + tx)
+        if Single.IsFinite(px0) {
+          infX = MathF.Max(infX, enc.MinimumX - (px0 - tx) / m00)
+          let px1 = MathF.Ceiling((maxX + infX) * m00 + tx)
+          if Single.IsFinite(px1) { maxX = MathF.Max(maxX, (px1 - tx) / m00 - infX) }
+        }
+      }
+      if m11 > 0.0F {
+        let py0 = MathF.Floor((enc.MinimumY - infY) * m11 + ty)
+        if Single.IsFinite(py0) {
+          infY = MathF.Max(infY, enc.MinimumY - (py0 - ty) / m11)
+          let py1 = MathF.Ceiling((maxY + infY) * m11 + ty)
+          if Single.IsFinite(py1) { maxY = MathF.Max(maxY, (py1 - ty) / m11 - infY) }
+        }
+      }
+    }
     let rgba = int32(v.FillColor)
     let eff = Math.Clamp(float32(rgba & 255) / 255.0F * v.Opacity, 0.0F, 1.0F)
     return VulkanPrimitiveGpuRecord{
-      rect_x: enc.MinimumX, rect_y: enc.MinimumY, rect_z: enc.MaximumX, rect_w: enc.MaximumY,
+      rect_x: enc.MinimumX, rect_y: enc.MinimumY, rect_z: maxX, rect_w: maxY,
       transform0_x: m00, transform0_y: m01,
-      transform0_z: t.A * v.TranslateX + t.C * v.TranslateY + t.TX,
+      transform0_z: tx,
       transform1_x: m10, transform1_y: m11,
-      transform1_z: t.B * v.TranslateX + t.D * v.TranslateY + t.TY,
+      transform1_z: ty,
       radii_x: MathF.Max(MathF.Sqrt(m00 * m00 + m10 * m10), PathMinPixelsPerUnit),
       radii_y: MathF.Max(MathF.Sqrt(m01 * m01 + m11 * m11), PathMinPixelsPerUnit),
       radii_z: infX, radii_w: infY,
