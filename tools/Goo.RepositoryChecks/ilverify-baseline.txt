@@ -57,8 +57,9 @@
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanPrimitiveRenderer::BindDescPair([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkPipelineLayout, [Goo]Goo.VkDescriptorSet, [Goo]Goo.VkDescriptorSet)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanPrimitiveRenderer::CreateFallbackDescriptors()][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanResidentGpuBuffer::IsDirty(uint32*, uint32*, int32, int32, int32)][offset][found Native Int] Expected ByRef on the stack.
+[IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanScrollCache::RecordCaptureFromSwapchain([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkImage, [Goo]Goo.VulkanDamageRegion, uint64, [Goo]Goo.SceneFrame, bool)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanSwapchainGeneration::CreateSwapchain(int32, int32, [Goo]Goo.VkSwapchainKHR, bool, [Goo]Goo.VulkanDiagnostics)][offset][found Native Int] Expected ByRef on the stack.
-[IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanWindowTarget::BeginRendering([Goo]Goo.VulkanSwapchainGeneration, [Goo]Goo.VulkanFrameSlot, uint32, [Goo]Goo.VulkanDamageRegion)][offset][found Native Int] Expected ByRef on the stack.
+[IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanWindowTarget::BeginRendering([Goo]Goo.VulkanSwapchainGeneration, [Goo]Goo.VulkanFrameSlot, uint32, [Goo]Goo.VulkanDamageRegion, bool, bool)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanWindowTarget::CreateCommandResources()][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.WaylandBackdrop::AllocPtrs([S.P.CoreLib]System.Collections.Generic.List`1<native int>, native int[])][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.WinDragCom::DefineEntry([S.P.CoreLib]System.Guid, native int[])][offset][found Native Int] Expected ByRef on the stack.
@@ -66,6 +67,7 @@
 [IL]: Error [StackByRef]: [Goo.dll : Goo.WinDropTarget::Enter(native int, uint32, [Goo]Goo.WinPt, native int)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.WinDropTarget::WriteEff(native int, uint32)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.WindowsBackdrop::CaptionMessage(native int, uint32, native uint, native int, native uint, native uint)][offset][found Native Int] Expected ByRef on the stack.
+[IL]: Error [StackByRef]: [Goo.dll : Goo.WindowsBackdrop::CreateResizedIcon([S.P.CoreLib]System.ReadOnlySpan`1<uint8>, int32, int32, int32, int32)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.WindowsBackdrop::PreRenderResize(native int, native int)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.WindowsSoftwarePresenter::OnMsg(native int, uint32, native uint, native int, native uint, native uint)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.WindowsSoftwarePresenter::PresentLayered([S.P.CoreLib]System.ReadOnlySpan`1<uint32>, int32, int32, [Goo]Goo.VulkanDamageRegion)][offset][found Native Int] Expected ByRef on the stack.
@@ -159,7 +161,7 @@
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanTextFont::ApplyVariations(native int, [Goo]Goo.VulkanTextVariation[], [S.P.CoreLib]System.Nullable`1<int32>)][offset][found address of '[Goo]Goo.VulkanTextVariation'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanTransitions::RecordBuffer([Goo]Goo.VkCommandBuffer, (*void)([Goo]Goo.VkCommandBuffer,[Goo]Goo.VkDependencyInfo*), [Goo]Goo.VkBuffer, uint64, uint64, uint64, uint64, uint64, uint64)][offset][found address of '[Goo]Goo.VkBufferMemoryBarrier2'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanTransitions::RecordImage([Goo]Goo.VkCommandBuffer, (*void)([Goo]Goo.VkCommandBuffer,[Goo]Goo.VkDependencyInfo*), [Goo]Goo.VkImage, [Goo]Goo.VkImageSubresourceRange, int32, int32, uint64, uint64, uint64, uint64)][offset][found address of '[Goo]Goo.VkImageMemoryBarrier2'][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanWindowTarget::BeginRendering([Goo]Goo.VulkanSwapchainGeneration, [Goo]Goo.VulkanFrameSlot, uint32, [Goo]Goo.VulkanDamageRegion)][offset][found address of '[Goo]Goo.VkClearValue'][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanWindowTarget::BeginRendering([Goo]Goo.VulkanSwapchainGeneration, [Goo]Goo.VulkanFrameSlot, uint32, [Goo]Goo.VulkanDamageRegion, bool, bool)][offset][found address of '[Goo]Goo.VkClearValue'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.VulkanWindowTarget::TryStartPhysicalDevice([Goo]Goo.VkPhysicalDevice, [Goo]Goo.VkPhysicalDeviceProperties, bool, bool&)][offset][found address of '[Goo]Goo.VkPhysicalDeviceProperties'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WaylandBackdrop::BindRegistry(native int, [S.P.CoreLib]System.Collections.Generic.List`1<native int>, [Goo]Goo.WlGlobal, [Goo]Goo.WlRemove, native int&, native int&)][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WaylandBackdrop::Configure([Goo]Goo.WaylandBackdropOptions, int32, int32)][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
@@ -297,7 +299,7 @@
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanTextScene::PrepareUpload()][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanTextScene::SameSegmentContent([Goo]Goo.VulkanRetainedTextSegment, [Goo]Goo.VulkanTextSegmentBuildWorkspace)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanUploadBatch::Stage([Goo]Goo.ResourceId, uint8*, uint64, uint64, [Goo]Goo.DecodedImage)][offset] Unmanaged pointers are not a verifiable type.
-[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanWindowTarget::BeginRendering([Goo]Goo.VulkanSwapchainGeneration, [Goo]Goo.VulkanFrameSlot, uint32, [Goo]Goo.VulkanDamageRegion)][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanWindowTarget::BeginRendering([Goo]Goo.VulkanSwapchainGeneration, [Goo]Goo.VulkanFrameSlot, uint32, [Goo]Goo.VulkanDamageRegion, bool, bool)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanWindowTarget::CreateCommandResources()][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanWindowTarget::SelectEncodedFormat([Goo]Goo.VkSurfaceFormatKHR*, uint32, [Goo]Goo.VkSurfaceFormatKHR&)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanWordHistory::Stage([Goo]Goo.VulkanResidentGpuBuffer, int32, uint32[], int32)][offset] Unmanaged pointers are not a verifiable type.
@@ -310,6 +312,7 @@
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.WinDragCom::RunDrop(native int, native int, bool, [S.P.CoreLib]System.Func`2<Goo.WinDropTarget,int32>)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.WinDropTarget::WriteEff(native int, uint32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.WindowsBackdrop::CaptionMessage(native int, uint32, native uint, native int, native uint, native uint)][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.WindowsBackdrop::CreateResizedIcon([S.P.CoreLib]System.ReadOnlySpan`1<uint8>, int32, int32, int32, int32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.WindowsBackdrop::PreRenderResize(native int, native int)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.WindowsCompositionDevice::CallDesc(native int, int32, uint8*)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.WindowsMenuBridge::Build([S.P.CoreLib]System.Collections.Generic.IReadOnlyList`1<Goo.MenuItem>, [Goo]Goo.NativeMenuSnapshot, bool, int32)][offset] Unmanaged pointers are not a verifiable type.
@@ -350,6 +353,8 @@
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanPrimitiveRenderer::BindDescPair([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkPipelineLayout, [Goo]Goo.VkDescriptorSet, [Goo]Goo.VkDescriptorSet)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanPrimitiveRenderer::CreateFallbackDescriptors()][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanPrimitiveRenderer::RecordPairedBarriers([Goo]Goo.VkCommandBuffer, [Goo]Goo.VulkanOffscreenLayerTarget, int32, [Goo]Goo.VulkanOffscreenLayerTarget, int32)][offset] Instruction cannot be verified.
+[IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanScrollCache::RecordBlitToSwapchain([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkImage, int32, [Goo]Goo.VulkanScrollBlitPlan)][offset] Instruction cannot be verified.
+[IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanScrollCache::RecordCaptureFromSwapchain([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkImage, [Goo]Goo.VulkanDamageRegion, uint64, [Goo]Goo.SceneFrame, bool)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanStartupReport::TryLoad(string, native int&)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanSwapchainGeneration::CreateSwapchain(int32, int32, [Goo]Goo.VkSwapchainKHR, bool, [Goo]Goo.VulkanDiagnostics)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanTextScene::EmitTextRangeRects([Goo]Goo.SceneFrame, [Goo]Goo.Node, [Goo]Goo.TextRange, bool, float32, int32)][offset] Instruction cannot be verified.
@@ -582,6 +587,7 @@
 [IL]: Error []: [Goo.dll : Goo.VulkanWindowTarget::EndRendering([Goo]Goo.VulkanSwapchainGeneration, [Goo]Goo.VulkanFrameSlot)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanWindowTarget::Present()] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanWindowTarget::ReadbackFormatSupported(int32)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.VulkanWindowTarget::Render([Goo]Goo.Node, [Goo]Goo.Node, [Goo]Goo.Color, [S.P.CoreLib]System.Numerics.Vector2, [Goo]Goo.DiagnosticOverlay)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanWindowTarget::WaitDeviceIdleResult()] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.WinNotifSvc+<closure_<lambda1>_ordinal>::Invoke(uint32, [S.P.CoreLib]System.Func`2<Goo.ToastPropVal,bool>)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.WinNotifSvc::History(native int, string, bool)] ImportCalli not implemented

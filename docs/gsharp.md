@@ -7,7 +7,7 @@
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Goo" Version="0.33.1" />
+    <PackageReference Include="Goo" Version="0.34.0" />
   </ItemGroup>
 </Project>
 ```

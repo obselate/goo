@@ -1,6 +1,45 @@
 # Changelog
 
 
+## 0.34.0 - 2026-12-18
+
+### Added
+
+- Add `Goo.Wasm` (`net10.0` and `net11.0`) for browser WebGPU rendering with automatic 2D `<canvas>` software fallback, custom WGSL `Shader` execution, built-in fallback font, HarfBuzz shaping, COLRv1 glyphs, vector paths, offscreen blend layers, `goo-wasm` templates for C#, F#, G#, and Visual Basic, and `Goo.PluginMcp` `target: "wasm"` support.
+- Add direct native macOS Metal backend for Apple Silicon (`osx-arm64`) and Intel (`osx-x64`) with universal `.app` bundle staging and live Metal GPU parity verification.
+- Add `WindowBackdrop.Mica` and `Window.FramePresented` event.
+- Add `linux-arm64` native runtime packaging, glibc 2.27 validation, and CI coverage alongside `linux-x64`, `win-x64`, `win-arm64`, `osx-arm64`, and `osx-x64`.
+- Add `State<T>`, `Cell.Observe<T>`, `Cell.ObserveCollection<T>`, stateless `View`, `Element.OnClickAsync`, `TextSpan.OnClickAsync`, `Cell.Dispatch`, and `Cell.DispatchAsync`.
+- Add variadic `params Blob[]` and `[ParamCollection] ReadOnlySpan<Blob>` constructors on `Container`, `Row`, `Column`, `Portal`, and `Button`, plus `double` pixel constructors and `Horizontal`/`Vertical` helpers on `Edges`.
+- Add `Virtual.List`, `Text.Measure`, `Painter.Text`/`Image`/`Clip`/`Transform` scopes, `TextEditor.RichTextLayer`, `DropTarget.AcceptFiles`/`Formats`, and `Window.SafeAreaInsets`.
+
+### Changed
+
+- Upgrade `Gsharp.NET.Sdk` to `0.6.85` and bundled SDL to `3.4.22` while replacing external `Hexa.NET.SDL3` and `Tmds.DBus.Protocol` dependencies with internal bindings.
+- Replace `Callback` and `Observable` with standard CLR delegates (`Action`, `Action<T>`, `Func<Task>`, `Func<T, bool>`) and `State<T>`, and rename `Component` to `View`.
+- Decouple `Element` from `Style`, rename `Element.BasedOn` to `Element.Style` (keeping `Style.BasedOn` and `Theme.BasedOn`), and move control-specific style properties onto their owning elements.
+- Standardize public APIs on direct nullable, `bool`, `TimeSpan`, `IDisposable` scope, `PickedFile` stream, and `bool TryParse(..., out T)` signatures across `Application`, `Window`, `Window.Input`, `Window.Clipboard`, `Window.Metrics`, `ImageSource`, `Goo.Audio`, `Goo.Android`, and `Goo.Wasm`.
+- Collapse OS backdrop types into 4-state `WindowBackdrop` (`Opaque`, `Transparent`, `Blurred`, `Mica`), rename `RendererPreference.Vulkan` to `RendererPreference.Gpu`, auto-attach AccessKit when `Goo.Accessibility` is referenced, move low-level GPU interop types into `Goo.Embedding`, and seal leaf public classes.
+- Automate Official MCP Registry publishing via GitHub OIDC in the release workflow.
+- Replace `ShaderEffectProgram`, `ShaderEffect`, `ShaderEffectData`, `Element.ShaderEffect`, `Style.ShaderEffect`, and `Window.SupportsCustomShaderEffects` with `Shader`, `ShaderData`, `Element.Shader`, `Style.Shader`, and `Window.SupportsShaders`.
+- Replace `<GooShaderEffect>` items, `.goo-effect` sidecars, and `goo_effect.{slang,glsl}` headers with zero-config `**/*.slang` auto-discovery, automatic assembly embedding, Slang-only `goo.slang` (`gooShader`), automatic `SourceIndependent` and `GOO_REPLACES_BACKDROP` detection in `Goo.ShaderTool`, and an AI migration guide at `docs/migration-shaders.md`.
+
+### Fixed
+
+- Fix continuous Vulkan present frames during static Windows window moves (#1119).
+- Fix Wayland frameless resize-border square shadow artifacts using transparent 1x1 `wp_viewport` strips (#1021).
+- Update documentation for `FontFamily` comma-separated fallback lookup, immutable `Scrollbar` reuse, coordinate spaces and offsets, C# `[STAThread]` Windows requirements, and remove stale `Goo.Widgets` pins from Wasm verification scripts (#987).
+- Harden `State<T>` and `Cell.Observe` multi-window reader lifetimes, build-time mutation guards, NativeAOT metadata preservation, and `Application.EndDispatcherSession` cancellation for pending `InvokeAsync` waiters.
+- Fix FNV-1a 64-bit offset basis typos in internal hash caches and prune orphaned internal code.
+- Fix Windows transparent popup rounded-border DWM background erase artifacts, desktop display-mode and tooltip hit-test regressions, and add a Vulkan GPU scroll-blit cache, content-retained hoisted offscreen layers, multi-occluder culling, and Windows `1 ms` active frame pacing for 120 Hz scrolling.
+
+### Removed
+
+- Remove `Callback`, `Callback<T>`, `Observable`, `Component`, `Component<TCell>`, and `Goo.Platform` / `Goo.Notifications` / `Goo.NativeDialogs` / `Goo.NativeMenus` / `Goo.RichTextClipboard` ceremony wrappers.
+- Remove Wayland desktop-shell daemon APIs (`SessionLock`, `LayerWindowOptions`, `LayerWindowImage`, `Window.SetInputRegion`, `Window.ForeignParentHandle`), `Window.Icons`, and stale `samples/StarlingCeption`.
+- Remove leaked internal test and decoder hooks from the public surface (`Window.Pump`, `VulkanDrivers`, `ImageColorProfile`, `ImageSourceCache`, `ImageVariant`, `Goo.Wasm.Interop.BrowserInterop`).
+- Remove MoltenVK from macOS packages in favor of the direct native Metal backend.
+
 ## 0.33.1 - 2026-12-10
 
 ### Added
