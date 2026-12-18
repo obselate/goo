@@ -30,6 +30,8 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
   private var windowId uint32
   private var windowHandle nint
   private var windowsHwnd nint
+  private var winSmallIcon nint
+  private var winBigIcon nint
   private var windowDecorated bool = true
   private var disposed bool
   private var runtimeOwned bool
@@ -93,6 +95,8 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
         SetBorder(decorated, resizable)
         ObserveNormalPlacement()
         SetState(state)
+      } else if PlatOs.Win && popupKind == PopupKind.Tooltip {
+        WindowsBackdrop.ConfigureTooltip(WindowsHandle())
       }
       SetVSync(vsync)
       RefreshMetrics()
@@ -300,7 +304,9 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     let did = SDL.GetDisplayForWindow(window)
     var rate = 0.0
     if did != 0u {
-      let mode = SDL.SDL_GetCurrentDisplayMode(did)
+      var mode = HasFlag(SDLWindowFlags.Fullscreen)
+        ? SDL.SDL_GetCurrentDisplayMode(did) : SDL.SDL_GetDesktopDisplayMode(did)
+      if mode == nil { mode = SDL.SDL_GetCurrentDisplayMode(did) }
       if mode != nil {
         rate = mode -> RefreshRateNumerator > 0 && mode -> RefreshRateDenominator > 0
           ? float64(mode -> RefreshRateNumerator) / float64(mode -> RefreshRateDenominator)
@@ -642,6 +648,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
           SDL.SDL_HideWindow(window)
         }
         SDL.SDL_DestroyWindow(window)
+        if PlatOs.Win { WindowsBackdrop.DestroyWindowIcons(ref winSmallIcon, ref winBigIcon) }
         if hwnd != nint(0) { WindowsBackdrop.ClearWindow(hwnd) }
         window = SDLWindowPtr.Null
         windowHandle = nint(0)
@@ -730,6 +737,10 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
         if !err.Contains("xdg_toplevel_icon_v1 protocol not supported", StringComparison.Ordinal) {
           throw InvalidOperationException("SDL_SetWindowIcon failed: " + err)
         }
+      }
+      if PlatOs.Win {
+        WindowsBackdrop.SetWindowIcons(
+          WindowsHandle(), image.Pixels, image.Width, image.Height, ref winSmallIcon, ref winBigIcon)
       }
     } finally { SDL.SDL_DestroySurface(surf) }
   }

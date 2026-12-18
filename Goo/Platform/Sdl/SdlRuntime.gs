@@ -161,6 +161,7 @@ internal unsafe partial class SdlRuntime {
       get { lock sync { return (references, vulkanRefCount) } }
     }
     internal prop EventModifierMask uint16 { get -> eventModifierMask }
+    internal func SyncModifierMask(mask uint16) -> eventModifierMask = mask
     internal prop InEventPump bool { get -> inEventPump }
     internal prop InLiveWatch bool { get -> inLiveWatch }
     internal prop VideoDriver string { get -> videoDriver != "" ? videoDriver : CurrentVideoDriver() }

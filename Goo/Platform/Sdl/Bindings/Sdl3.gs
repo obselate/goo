@@ -256,6 +256,7 @@ internal unsafe shared class SDL {
   @DllImport("SDL3", EntryPoint: "SDL_GetDisplayForWindow")
   internal func GetDisplayForWindow(w SDLWindowPtr) uint32;
   @DllImport("SDL3") internal func SDL_GetCurrentDisplayMode(id uint32) *SDLDisplayMode;
+  @DllImport("SDL3") internal func SDL_GetDesktopDisplayMode(id uint32) *SDLDisplayMode;
 
   @DllImport("SDL3") internal func SDL_CreateWindowWithProperties(p uint32) SDLWindowPtr;
   @DllImport("SDL3")
@@ -326,6 +327,7 @@ internal unsafe shared class SDL {
 
   @DllImport("SDL3") internal func SDL_GetKeyboardFocus() SDLWindowPtr;
   @DllImport("SDL3", EntryPoint: "SDL_GetModState") internal func GetModState() uint16;
+  @DllImport("SDL3", EntryPoint: "SDL_SetModState") internal func SetModState(m uint16);
   @DllImport("SDL3") internal func SDL_StartTextInput(w SDLWindowPtr) uint8;
   @DllImport("SDL3") internal func SDL_StopTextInput(w SDLWindowPtr) uint8;
   @DllImport("SDL3") internal func SDL_SetTextInputArea(w SDLWindowPtr, r *SDLRect, c int32) uint8;

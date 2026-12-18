@@ -1007,6 +1007,9 @@ public partial class Window {
   private func scaledSize(v float64) int32 ->
     int32(Math.Min(float64(Int32.MaxValue), Math.Round(v * NativeScale)))
 
+  private func scaledPopupSize(v float64) int32 ->
+    Math.Max(1, int32(Math.Min(float64(Int32.MaxValue), Math.Ceiling(v * NativeScale - 1e-6))))
+
   /// Gets the current host accessibility and appearance preferences snapshot.
   public prop Preferences PlatformPreferences { get -> track(&tracked.Preferences, preferences) }
   /// Reports preference changes after affected layout and motion policy are updated.

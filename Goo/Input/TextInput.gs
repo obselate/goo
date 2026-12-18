@@ -7,6 +7,7 @@ import System.Text
 
 internal class TextInput {
   private let focus FocusManager
+  private let owner Window?
   private var host WindowHost?
   private var nativeActive bool
   private var clipFallback string = ""
@@ -16,8 +17,9 @@ internal class TextInput {
   internal var UiScale float32 = 1.0F
   internal var PreservingPassiveSelection bool
 
-  internal init(focus FocusManager) {
+  internal init(focus FocusManager, owner Window? = nil) {
     this.focus = focus
+    this.owner = owner
     focus.BeforeBlur = beforeBlur
     focus.AfterFocus = afterFocus
     focus.Changed = RefreshFocus
@@ -126,6 +128,7 @@ internal class TextInput {
   }
 
   private func blinkingCaret() Node? {
+    if let w = owner && w.IsOpen && !w.IsFocused { return nil }
     guard let f = focusedActive() && inputSubIsTextKind(f) && f.Opacity > 0.0F else { return nil }
     return (f.Kind == NodeKind.Editor ? f.EditorCaretColor : f.EntryCaretColor).A > 0.0F ? f : nil
   }

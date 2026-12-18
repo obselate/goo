@@ -28,6 +28,9 @@ internal data struct WinMargins(Left int32 = 0, Right int32 = 0, Top int32 = 0, 
 internal data struct WinBlurBehind(Flags uint32, Enable int32 = 0, Region nint = default(nint),
   TransitionOnMaximized int32 = 0) { }
 
+@StructLayout(LayoutKind.Sequential)
+private data struct WinIconInfo(Icon int32, HotspotX uint32, HotspotY uint32, Mask nint, Color nint) { }
+
 internal unsafe class WindowsBackdrop : NativeBackdrop {
   private sealed class WinState {
     internal var Fullscreen bool
@@ -35,6 +38,7 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
     internal var Transparent bool
     internal var BackdropSheet bool
     internal var EraseSub bool
+    internal var Tooltip bool
     internal var PendingW int32
     internal var PendingH int32
     internal var Host SdlHost?
@@ -136,6 +140,7 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
         lock (gate) {
           if which == 1 { st.Transparent = v }
           else if which == 2 { st.BackdropSheet = v }
+          else if which == 4 { st.Tooltip = v }
           else { st.EraseSub = v }
         }
       }
@@ -266,6 +271,131 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
       return DwmExtendFrameIntoClientArea(w, ref m) >= 0
     }
 
+    internal func ConfigureTooltip(w nint) {
+      if w == nint(0) { return }
+      let ex = WinApi.GetLong(w, -20)
+      let next = ex | nint(0x08000020)
+      if next != ex { WinApi.SetLong(w, -20, next) }
+      SetFlag(w, 4, true)
+      WinApi.Sub(w, nint(&CaptionMessage), nuint(1), nuint(0))
+    }
+
+    private func SyncStaleModifiers() {
+      let cur = SDL.GetModState()
+      if (cur & uint16(0x0FC3)) == uint16(0) { return }
+      var down = uint16(0)
+      if GetKeyState(0xA0) < int16(0) { down |= uint16(0x0001) }
+      if GetKeyState(0xA1) < int16(0) { down |= uint16(0x0002) }
+      if GetKeyState(0xA2) < int16(0) { down |= uint16(0x0040) }
+      if GetKeyState(0xA3) < int16(0) { down |= uint16(0x0080) }
+      if GetKeyState(0xA4) < int16(0) { down |= uint16(0x0100) }
+      if GetKeyState(0xA5) < int16(0) { down |= uint16(0x0200) }
+      if GetKeyState(0x5B) < int16(0) { down |= uint16(0x0400) }
+      if GetKeyState(0x5C) < int16(0) { down |= uint16(0x0800) }
+      let next = uint16(cur & (uint16(0xF03C) | down))
+      if next != cur {
+        SDL.SetModState(next)
+        SdlRuntime.SyncModifierMask(next)
+      }
+    }
+
+    internal func SetWindowIcons(w nint, src ReadOnlySpan[uint8], srcW int32, srcH int32,
+      ref smallIcon nint, ref bigIcon nint) {
+      if w == nint(0) || srcW < 1 || srcH < 1 { return }
+      let d = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393) ? GetDpiForWindow(w) : 0u
+      let sm = CreateResizedIcon(src, srcW, srcH, Math.Max(16, Metric(49, d)), Math.Max(16, Metric(50, d)))
+      let bg = CreateResizedIcon(src, srcW, srcH, Math.Max(32, Metric(11, d)), Math.Max(32, Metric(12, d)))
+      if sm != nint(0) {
+        let _ = SendMessageW(w, 0x0080u, nuint(0), sm)
+        if smallIcon != nint(0) { let _ = DestroyIcon(smallIcon) }
+        smallIcon = sm
+      }
+      if bg != nint(0) {
+        let _ = SendMessageW(w, 0x0080u, nuint(1), bg)
+        if bigIcon != nint(0) { let _ = DestroyIcon(bigIcon) }
+        bigIcon = bg
+      }
+    }
+
+    internal func DestroyWindowIcons(ref smallIcon nint, ref bigIcon nint) {
+      if smallIcon != nint(0) {
+        let _ = DestroyIcon(smallIcon)
+        smallIcon = nint(0)
+      }
+      if bigIcon != nint(0) {
+        let _ = DestroyIcon(bigIcon)
+        bigIcon = nint(0)
+      }
+    }
+
+    private func CreateResizedIcon(src ReadOnlySpan[uint8], srcW int32, srcH int32,
+      dstW int32, dstH int32) nint {
+      let colorBmp = WinApi.CreateDIBSection(nint(0), WinApi.BmpHdr(dstW, dstH), 0u, out var bits, nint(0), 0u)
+      if colorBmp == nint(0) || bits == nint(0) {
+        if colorBmp != nint(0) { let _ = WinApi.DeleteObject(colorBmp) }
+        return nint(0)
+      }
+      let maskBmp = CreateBitmap(dstW, dstH, 1u, 1u, nint(0))
+      if maskBmp == nint(0) {
+        let _ = WinApi.DeleteObject(colorBmp)
+        return nint(0)
+      }
+      try {
+        let dst = *uint8(bits)
+        let sx = float64(srcW) / float64(dstW)
+        let sy = float64(srcH) / float64(dstH)
+        for dy in 0 ... dstH {
+          let y0 = float64(dy) * sy
+          let y1 = float64(dy + 1) * sy
+          let iy0 = Math.Clamp(int32(Math.Floor(y0)), 0, srcH - 1)
+          let iy1 = Math.Clamp(int32(Math.Ceiling(y1)), iy0 + 1, srcH)
+          for dx in 0 ... dstW {
+            let x0 = float64(dx) * sx
+            let x1 = float64(dx + 1) * sx
+            let ix0 = Math.Clamp(int32(Math.Floor(x0)), 0, srcW - 1)
+            let ix1 = Math.Clamp(int32(Math.Ceiling(x1)), ix0 + 1, srcW)
+            var (rSum, gSum, bSum, aSum, wSum) = (0.0, 0.0, 0.0, 0.0, 0.0)
+            for py in iy0 ... iy1 {
+              let wy = Math.Min(y1, float64(py + 1)) - Math.Max(y0, float64(py))
+              if wy <= 0.0 { continue }
+              let row = py * srcW * 4
+              for px in ix0 ... ix1 {
+                let wx = Math.Min(x1, float64(px + 1)) - Math.Max(x0, float64(px))
+                if wx <= 0.0 { continue }
+                let wgt = wx * wy
+                let off = row + px * 4
+                let a = float64(src[off + 3]) / 255.0
+                let wa = wgt * a
+                rSum += float64(src[off]) * wa
+                gSum += float64(src[off + 1]) * wa
+                bSum += float64(src[off + 2]) * wa
+                aSum += wa
+                wSum += wgt
+              }
+            }
+            let outOff = (dy * dstW + dx) * 4
+            let aOut = wSum > 0.0 ? Math.Clamp(int32(Math.Round((aSum / wSum) * 255.0)), 0, 255) : 0
+            if aSum > 1e-6 && aOut > 0 {
+              dst[outOff] = uint8(Math.Clamp(int32(Math.Round(bSum / aSum)), 0, 255))
+              dst[outOff + 1] = uint8(Math.Clamp(int32(Math.Round(gSum / aSum)), 0, 255))
+              dst[outOff + 2] = uint8(Math.Clamp(int32(Math.Round(rSum / aSum)), 0, 255))
+              dst[outOff + 3] = uint8(aOut)
+            } else {
+              dst[outOff] = uint8(0)
+              dst[outOff + 1] = uint8(0)
+              dst[outOff + 2] = uint8(0)
+              dst[outOff + 3] = uint8(0)
+            }
+          }
+        }
+        var info = WinIconInfo(1, 0u, 0u, maskBmp, colorBmp)
+        return CreateIconIndirect(ref info)
+      } finally {
+        let _ = WinApi.DeleteObject(maskBmp)
+        let _ = WinApi.DeleteObject(colorBmp)
+      }
+    }
+
     internal func RegisterHost(w nint, host SdlHost) bool {
       guard let st = StateOf(w, true) else { return false }
       WinApi.Sub(w, nint(&CaptionMessage), nuint(1), nuint(0))
@@ -372,6 +502,12 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
           return WinApi.DefSub(w, msg, wp, lp)
         }
         let st = StateOf(w)
+        if st?.Tooltip == true {
+          if msg == 0x84u { return nint(-1) }
+          if msg == 0x21u { return nint(3) }
+        }
+        if msg == 0x7u || msg == 0x100u || msg == 0x104u
+          || (msg == 0x6u && (wp & nuint(0xFFFFu)) != nuint(0)) { SyncStaleModifiers() }
         if let host = st?.Host {
           if msg == 0xA3u && wp == nuint(2) && host.TryHandleWindowsTitlebarDoubleClick(w, lp) {
             return nint(0)
@@ -500,5 +636,12 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
     @DllImport("user32.dll", EntryPoint: "GetMonitorInfoW")
     private func GetMonitorInfo(m nint, ref i WindowsMonitorInfo) int32;
     @DllImport("shell32.dll") private func SHAppBarMessage(m uint32, ref d WinAppBar) nuint;
+    @DllImport("user32.dll") private func GetKeyState(vk int32) int16;
+    @DllImport("user32.dll", EntryPoint: "SendMessageW")
+    private func SendMessageW(w nint, m uint32, wp nuint, lp nint) nint;
+    @DllImport("user32.dll") private func CreateIconIndirect(ref info WinIconInfo) nint;
+    @DllImport("user32.dll") private func DestroyIcon(icon nint) int32;
+    @DllImport("gdi32.dll")
+    private func CreateBitmap(w int32, h int32, planes uint32, bpp uint32, bits nint) nint;
   }
 }

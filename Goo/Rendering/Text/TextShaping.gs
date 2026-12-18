@@ -82,7 +82,7 @@ private func shapeDirRange(ref ctx TextShapeContext, rStart int32, rLen int32, r
     if len <= 0 { continue }
     let cached = shapeRun(ctx.Paragraph, s, len, ctx.Primary, rtl ? 5u : 4u, sr.Script,
       ctx.Spec.Language, out var glyphs, out var count)
-    if !hasMissing(glyphs, count) {
+    if !hasMissing(ctx.Paragraph, s, len, glyphs, count) {
       emitLeaf(ref ctx, s, len, rtl, sr.Script, ctx.Primary, glyphs, count)
     } else {
       handleFallback(ref ctx, s, len, rtl, sr.Script,
@@ -119,6 +119,7 @@ private func handleFallback(ref ctx TextShapeContext, tStart int32, tLen int32, 
     let len = (i + 1 < n ? bounds[i + 1] : tLen) - s
     let one = Rune.DecodeFromUtf16(ctx.Paragraph.AsSpan(tStart + s, len), out var rune, out var cons)
       == System.Buffers.OperationStatus.Done && cons == len
+    if one && rune.Value < 0x20 { continue }
     for c in 1 ... cands.Count {
       if one ? cands[c].Provider.TryGetNominalGlyph(uint32(rune.Value), out var g) && g != 0u
         : shapeUsable(ctx.Paragraph, tStart + s, len, cands[c].Provider, dir, script, ctx.Spec.Language) {
@@ -146,7 +147,7 @@ private func handleFallback(ref ctx TextShapeContext, tStart int32, tLen int32, 
 private func shapeUsable(p string, off int32, len int32, prov VulkanTextProvider, dir uint32,
   sc uint32, lang string) bool {
   let ws = shapeSlice(p, off, len, prov, dir, sc, lang, out var n)
-  return n != 0 && !hasMissing(ws.GlyphBuffer, n)
+  return n != 0 && !hasMissing(p, off, len, ws.GlyphBuffer, n)
 }
 
 private func copyGlyphs(src []VulkanTextGlyph, count int32) []VulkanTextGlyph {
@@ -275,8 +276,13 @@ private func shapeSlice(p string, off int32, len int32, provider VulkanTextProvi
   return ws
 }
 
-private func hasMissing(src []VulkanTextGlyph, count int32) bool {
-  for i in 0 ... count { if src[i].GlyphId == 0u { return true } }
+private func hasMissing(p string, off int32, len int32, src []VulkanTextGlyph, count int32) bool {
+  for i in 0 ... count {
+    if src[i].GlyphId != 0u { continue }
+    let c = int32(src[i].Cluster)
+    if c >= 0 && c < len && p[off + c] < '\u0020' && (c + 1 >= len || p[off + c + 1] < '\u0080') { continue }
+    return true
+  }
   return false
 }
 

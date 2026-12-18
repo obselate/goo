@@ -23,7 +23,7 @@ internal class InputCoordinator {
     Focus = FocusManager()
     Queue = InputEventQueue(owner)
     keyboard = KeyboardInput(Focus, Queue)
-    Text = TextInput(Focus)
+    Text = TextInput(Focus, owner)
     Pointer = PointerInput(Focus, Queue, Text)
   }
 

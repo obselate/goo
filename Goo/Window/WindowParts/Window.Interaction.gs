@@ -281,8 +281,8 @@ public partial class Window {
   internal func SetPopupPlacement(anchor ElementRect, size LayoutSize, placement PortalPlacement) {
     popupAnchor = anchor
     popupPlacement = resolvePopupPlacement(placement)
-    width = Math.Max(1, scaledSize(size.Width))
-    height = Math.Max(1, scaledSize(size.Height))
+    width = scaledPopupSize(size.Width)
+    height = scaledPopupSize(size.Height)
     x = 0
     y = 0
     positionSet = true
@@ -310,7 +310,7 @@ public partial class Window {
     placement PortalPlacement, surface EmbeddedPopupSurface? = nil) WindowOperationResult {
     popupAnchor = anchor
     popupPlacement = resolvePopupPlacement(placement)
-    let (w, h) = (Math.Max(1, scaledSize(size.Width)), Math.Max(1, scaledSize(size.Height)))
+    let (w, h) = (scaledPopupSize(size.Width), scaledPopupSize(size.Height))
     if let embedded = surface {
       width = w
       height = h
