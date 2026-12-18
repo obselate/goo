@@ -403,7 +403,7 @@ jobs:
           path: |
             artifacts/native/win-x64/SDL3.dll
             artifacts/native/win-arm64/SDL3.dll
-          key: goo-native-windows-sdl-v1-${{ hashFiles('.github/scripts/build-sdl-windows.sh', 'Goo/Platform/Sdl/Bindings/Sdl3Native.gs') }}
+          key: goo-native-windows-sdl-v1-${{ hashFiles('.github/scripts/build-sdl-windows.sh', 'Goo/Platform/Sdl/Bindings/Sdl3.gs') }}
       - name: Build Windows native SDL payloads on cache miss
         if: steps.win-sdl-cache.outputs.cache-hit != 'true'
         run: |
@@ -414,7 +414,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends meson ninja-build
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'platforms;android-37.0' 'build-tools;36.0.0' 'build-tools;37.0.0'
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'platforms;android-37.0' 'build-tools;36.0.0' 'build-tools;37.0.0'
           dotnet workload install android wasm-tools wasm-tools-net10 --skip-manifest-update
       - id: wasm-native-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9

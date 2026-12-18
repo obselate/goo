@@ -115,14 +115,17 @@ cmake --build /build/out -j"$(nproc)"
 cp /build/out/SDL3.dll /output/SDL3.dll
 '
 
-python3 - "$work/output/SDL3.dll" "$expected_machine" "$root/Goo/Platform/Sdl/Bindings/Sdl3Native.gs" <<'PY'
+python3 - "$work/output/SDL3.dll" "$expected_machine" "$root/Goo/Platform/Sdl/Bindings/Sdl3.gs" <<'PY'
 import re, struct, sys
 from pathlib import Path
 
 dll_path = Path(sys.argv[1])
 expected_machine = int(sys.argv[2])
 bindings_text = Path(sys.argv[3]).read_text(encoding="utf-8")
-required_exports = sorted(set(re.findall(r'EntryPoint:\s*"(SDL_[^"]+)"', bindings_text)))
+required_exports = sorted(set(
+    re.findall(r'EntryPoint:\s*"(SDL_[^"]+)"', bindings_text)
+    + re.findall(r'@DllImport\("SDL3"\)\s+(?:internal|private|public)\s+func\s+(SDL_[A-Za-z0-9_]+)\s*\(', bindings_text)
+))
 
 data = dll_path.read_bytes()
 pe = struct.unpack_from("<I", data, 0x3C)[0]
