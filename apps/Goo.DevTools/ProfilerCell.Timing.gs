@@ -3,18 +3,11 @@ package GooDevTools
 import Goo
 import System
 import System.Collections.Generic
-import System.Globalization
 import System.Threading
 
 internal data struct ProfilerRect(X float64, Y float64, W float64, H float64) { }
 
-internal data struct ProfilerBar {
-    var Record int32
-    var Track int32
-    var Depth int32
-    var Left float64
-    var Width float64
-}
+internal data struct ProfilerBar(Record int32, Track int32, Depth int32, Left float64, Width float64) { }
 
 internal partial class ProfilerCell {
     private const Row float64 = 18.0
@@ -33,101 +26,142 @@ internal partial class ProfilerCell {
     private let framesHandle ElementHandle = ElementHandle{}
     private let trackHandles[]ElementHandle = []ElementHandle{ElementHandle{}, ElementHandle{}, ElementHandle{}}
 
-    private func Timing(trace ProfilerTrace, theme DevToolsTheme) Container {
+    private func timelinePlot(
+        key string,
+        handle ElementHandle,
+        w float64,
+        h float64,
+        name string,
+        t DevToolsTheme,
+        shapes List[Blob],
+        onHover Action[PointerEvent],
+        onLeave Action,
+        onClick Action[PointerEvent],
+        focusable bool = false
+    ) Container -> Container{
+        Key: key,
+        Handle: handle,
+        Width: w,
+        Height: h,
+        FlexShrink: 0,
+        Margin: Edges{Left: Pad},
+        Position: PositionType.Relative,
+        BackgroundColor: t.SunkenColor,
+        BorderRadius: 4,
+        Focusable: focusable,
+        FocusStyle: focusable ? t.FocusRing() : nil,
+        Accessibility: Accessibility{Role: AccessibilityRole.Group, Name: name},
+        OnWheel: (e WheelEvent) -> {
+            if e.Modifiers.HasCtrl {
+                e.PreventDefault()
+                Zoom(e.Delta.Y > 0.0 ? 0.8 : 1.25, Math.Clamp(e.Position.X / w, 0.0, 1.0))
+            } else if e.Modifiers.HasShift {
+                e.PreventDefault()
+                Pan(e.Delta.Y > 0.0 ? -0.1 : 0.1)
+            }
+        },
+        OnPointerDown: (e PointerEvent) -> {
+            pressX = e.Position.X
+            BeginSelection(e)
+        },
+        OnPointerMove: (e PointerEvent) -> {
+            if selecting {
+                if Math.Abs(e.Position.X - pressX) > 3.0 {
+                    MoveSelection(e)
+                }
+                return
+            }
+            onHover(e)
+        },
+        OnPointerLeave: (_ PointerEvent) -> onLeave(),
+        OnPointerUp: (e PointerEvent) -> {
+            if !selecting {
+                return
+            }
+            endSelection(e)
+            if Math.Abs(e.Position.X - pressX) <= 3.0 {
+                onClick(e)
+            }
+            tableKey = ""
+            Rebuild()
+        },
+        OnPointerCancel: endSelection,
+        OnKeyDown: focusable ? Keys : nil,
+        Children: shapes,
+    }
+
+    private func Timing(trace ProfilerTrace, t DevToolsTheme) Blob {
         Nest(trace)
         if !rects.ContainsKey("tracks") {
             DrawTracks(trace, PlotWidth())
         }
-        let children = List[Blob]()
-        children.Add(Lane(trace, theme, "Frames", -1, FrameChart(trace, theme)))
-        for track in 0 ... TrackNames.Length {
-            children.Add(Lane(trace, theme, TrackNames[track], track, Track(trace, theme, track)))
+        let items = List[Blob](){Lane(trace, t, "Frames", -1, FrameChart(trace, t))}
+        for i in 0 ... TrackNames.Length {
+            items.Add(Lane(trace, t, TrackNames[i], i, Track(trace, t, i)))
         }
-        return Container{
+        return Column{
             Key: "profiler-timing",
-            Width: Length.Percent(100),
+            Width: DevToolsTheme.Full,
             OverflowY: Overflow.Scroll,
-            ScrollbarY: theme.ScrollbarAlways,
-            FlexDirection: FlexDirection.Column,
+            ScrollbarY: t.ScrollbarAlways,
             Gap: 4,
-            Children: children
+            Children: items,
         }
     }
 
-    private func Lane(trace ProfilerTrace, theme DevToolsTheme, name string, track int32, plot Container) Container {
-        let header = List[Blob]()
-        header.Add(
-            Text{
-                Content: name,
-                FontFamily: theme.FontFamily,
-                FontSize: theme.CaptionFontSize,
-                FontWeight: 600,
-                Color: theme.TextColor
-            }
-        )
-        if track < 0 {
-            header.Add(
-                Caption(
-                    "budget",
-                    "Line: " + Time(trace, trace.Frequency / 60L) + " budget at 60 Hz",
-                    theme.MutedTextColor
-                )
-            )
-        }
-        let key = "strip" + track.ToString()
+    private func Lane(trace ProfilerTrace, t DevToolsTheme, name string, track int32, plot Container) Blob {
+        let key = "strip$track"
         if !rects.ContainsKey(key + "a") {
             DrawStrips(trace, track, key)
         }
-        if track >= 0 {
-            header.Add(Swatch(theme.AccentColor))
-            header.Add(
-                Caption("time", "Work per frame, max " + Time(trace, int64(peaks[key + "t"])), theme.MutedTextColor)
+        let header = List[Blob](){t.Txt(name, weight: 600, wrap: true)}
+        let mTxt = (k string, txt string) -> t.Txt(txt, color: t.MutedTextColor, ellipsis: true, key: k)
+        if track < 0 {
+            header.Add(mTxt("budget", "Line: ${Time(trace, trace.Frequency / 60L)} budget at 60 Hz"))
+        } else {
+            header.AddRange(
+                []Blob{
+                    Swatch(t.AccentColor),
+                    mTxt("time", "Work per frame, max " + Time(trace, int64(peaks[key + "t"]))),
+                }
             )
         }
-        header.Add(Swatch(theme.WarningColor))
-        header.Add(
-            Caption(
-                "alloc",
-                peaks[key + "a"] < 0.0 ? "No allocation data" : "Allocated per frame, max " + Bytes(peaks[key + "a"]),
-                theme.MutedTextColor
-            )
+        header.AddRange(
+            []Blob{
+                Swatch(t.WarningColor),
+                mTxt(
+                    "alloc",
+                    peaks[key + "a"] < 0.0
+                    ? "No allocation data" : "Allocated per frame, max " + Bytes(peaks[key + "a"])
+                ),
+            }
         )
-        let children = List[Blob]()
-        children.Add(Header(header))
+        let strip = (sk string, c Color) -> {
+            let layer = rects[sk]
+            return Container{
+                Key: sk,
+                Width: PlotWidth(),
+                Height: StripHeight,
+                Margin: Edges{Left: Pad},
+                Position: PositionType.Relative,
+                HitTestSelf: false,
+                RectShape((p Painter, _ LayoutSize) -> DrawLayer(p, layer, c)),
+            }
+        }
+        let items = List[Blob](){Row{
+                Height: Row,
+                Margin: Edges{Left: Pad},
+                AlignItems: AlignItems.Center,
+                Gap: 6,
+                Children: header
+            },
+        }
         if track >= 0 {
-            children.Add(Strip(key + "t", theme.AccentColor))
+            items.Add(strip(key + "t", t.AccentColor))
         }
-        children.Add(Strip(key + "a", theme.WarningColor))
-        children.Add(plot)
-        return Container{
-            Key: "lane-" + name,
-            FlexShrink: 0.0,
-            FlexDirection: FlexDirection.Column,
-            Gap: 2,
-            Children: children
-        }
-    }
-
-    private func Header(children List[Blob]) Container -> Container{
-        Height: Row,
-        Margin: Edges{Left: Pad},
-        FlexDirection: FlexDirection.Row,
-        AlignItems: AlignItems.Center,
-        Gap: 6,
-        Children: children
-    }
-
-    private func Strip(key string, color Color) Container {
-        let layer = rects[key]
-        return Container{
-            Key: key,
-            Width: PlotWidth(),
-            Height: StripHeight,
-            Margin: Edges{Left: Pad},
-            Position: PositionType.Relative,
-            HitTestSelf: false,
-            RectShape((p Painter, _ LayoutSize) -> DrawLayer(p, layer, color)),
-        }
+        items.Add(strip(key + "a", t.WarningColor))
+        items.Add(plot)
+        return Column{Key: "lane-" + name, FlexShrink: 0, Gap: 2, Children: items}
     }
 
     private func DrawStrips(trace ProfilerTrace, track int32, key string) {
@@ -149,15 +183,9 @@ internal partial class ProfilerCell {
             var ticks = r.EndTicks - r.Ticks
             var bytes = r.Allocated == nil ? -1L : int64(r.Allocated ?? 0uL)
             if track >= 0 {
-                ticks = 0L
-                bytes = -1L
-                if nesting.FrameTotals.TryGetValue(
-                    track.ToString() + ":" + r.Window + ":" + r.Pump.ToString(),
-                    out var totals
-                ) {
-                    ticks = totals[0]
-                    bytes = totals[1]
-                }
+                let has = nesting.FrameTotals.TryGetValue("$track:${r.Window}:${r.Pump}", out var tot)
+                ticks = has ? tot[0] : 0L
+                bytes = has ? tot[1] : -1L
             }
             let left = Math.Max(0.0, X(r.Ticks))
             lefts.Add(left)
@@ -167,75 +195,67 @@ internal partial class ProfilerCell {
             timePeak = Math.Max(timePeak, float64(ticks))
             allocPeak = Math.Max(allocPeak, float64(bytes))
         }
-        let timeRects = List[ProfilerRect]()
-        let allocRects = List[ProfilerRect]()
-        for index in 0 ... lefts.Count {
-            if time[index] > 0.0 {
-                let height = Math.Max(1.0, time[index] / timePeak * StripHeight)
-                Rect(timeRects, lefts[index], StripHeight - height, widths[index], height)
+        let addBars = (vals List[float64], peak float64) -> {
+            let outR = List[ProfilerRect]()
+            for i in 0 ... lefts.Count {
+                if vals[i] > 0.0 {
+                    let h = Math.Max(1.0, vals[i] / peak * StripHeight)
+                    Rect(outR, lefts[i], StripHeight - h, widths[i], h)
+                }
             }
-            if alloc[index] > 0.0 {
-                let height = Math.Max(1.0, alloc[index] / allocPeak * StripHeight)
-                Rect(allocRects, lefts[index], StripHeight - height, widths[index], height)
-            }
+            return outR
         }
-        rects[key + "t"] = timeRects
-        rects[key + "a"] = allocRects
+        rects[key + "t"] = addBars(time, timePeak)
+        rects[key + "a"] = addBars(alloc, allocPeak)
         peaks[key + "t"] = timePeak
         peaks[key + "a"] = allocPeak
     }
 
-    private func Track(trace ProfilerTrace, theme DevToolsTheme, track int32) Container {
+    private func Track(trace ProfilerTrace, t DevToolsTheme, track int32) Container {
         let w = PlotWidth()
         let height = float64(nesting.TrackRows[track]) * Row
-        let hover = hoveredBar >= 0 && bars[hoveredBar].Track == track
-        let shapes = List[Blob]()
-        let groupCount = GroupNames.Length + 1
-        let fillLayers = [groupCount]List[ProfilerRect]
-        let edgeLayers = [groupCount]List[ProfilerRect]
-        for group in 0 ... groupCount {
-            fillLayers[group] = rects["t" + track.ToString() + "g" + group.ToString()]
-            edgeLayers[group] = rects["t" + track.ToString() + "e" + group.ToString()]
+        let gc = GroupNames.Length + 1
+        let fill = [gc]List[ProfilerRect]
+        let edge = [gc]List[ProfilerRect]
+        for g in 0 ... gc {
+            fill[g] = rects["t${track}g$g"]
+            edge[g] = rects["t${track}e$g"]
         }
-        let selection = SelectionRect(w, height)
-        shapes.Add(
-            RectShape(
+        let lblStyle = Style{
+            FontFamily: t.FontFamily,
+            FontSize: 12,
+            Color: t.TextColor,
+            TextWrap: TextWrap.NoWrap,
+            TextTrimming: TextTrimming.Ellipsis,
+        }
+        let sel = SelectionRect(w, height)
+        let shapes = List[Blob](){RectShape(
                 (p Painter, _ LayoutSize) -> {
-                    DrawLayer(p, selection, theme.AccentColor.WithAlpha(0.18))
-                    for group in 0 ... groupCount {
-                        let color = GroupColor(theme, group - 1)
-                        DrawLayer(p, fillLayers[group], color.WithAlpha(0.45))
-                        DrawLayer(p, edgeLayers[group], color)
+                    DrawLayer(p, sel, t.AccentColor.WithOpacity(0.18))
+                    for g in 0 ... gc {
+                        let c = GroupColor(t, g - 1)
+                        DrawLayer(p, fill[g], c.WithOpacity(0.45))
+                        DrawLayer(p, edge[g], c)
+                    }
+                    var labels = 0
+                    for bar in bars {
+                        if bar.Track != track || bar.Width < 40.0 || labels >= 300 {
+                            continue
+                        }
+                        labels++
+                        let r = trace.Records[bar.Record]
+                        let name = ScopeTitle(trace, r)
+                        let txt = bar.Width >= 120.0 ? "$name  ${Time(trace, r.EndTicks - r.Ticks)}" : name
+                        p.Text(
+                            txt,
+                            ElementRect(bar.Left + 4.0, float64(bar.Depth) * Row, bar.Width - 6.0, Row),
+                            lblStyle
+                        )
                     }
                 }
-            )
-        )
-        var labels = 0
-        for bar in bars {
-            if bar.Track != track || bar.Width < 40.0 || labels >= 300 {
-                continue
-            }
-            labels++
-            let r = trace.Records[bar.Record]
-            let name = ScopeTitle(trace, r)
-            shapes.Add(
-                Text{
-                    Key: "bar-" + bar.Record.ToString(),
-                    Content: bar.Width >= 120.0 ? name + "  " + Time(trace, r.EndTicks - r.Ticks) : name,
-                    Position: PositionType.Absolute,
-                    Left: bar.Left + 4.0,
-                    Top: float64(bar.Depth) * Row,
-                    Width: bar.Width - 6.0,
-                    Height: Row,
-                    FontFamily: theme.FontFamily,
-                    FontSize: theme.CaptionFontSize,
-                    Color: theme.TextColor,
-                    TextWrap: TextWrap.NoWrap,
-                    TextTrimming: TextTrimming.Ellipsis
-                }
-            )
+            ),
         }
-        if hover {
+        if hoveredBar >= 0 && bars[hoveredBar].Track == track {
             let bar = bars[hoveredBar]
             shapes.Add(
                 Container{
@@ -246,38 +266,52 @@ internal partial class ProfilerCell {
                     Width: Math.Max(2.0, bar.Width),
                     Height: Row - 2.0,
                     BorderWidth: 1,
-                    BorderColor: theme.FocusColor,
-                    HitTestSelf: false
+                    BorderColor: t.FocusColor,
+                    HitTestSelf: false,
                 }
             )
             if !selecting {
-                shapes.Add(ScopeTooltip(trace, theme, bar))
+                let r = trace.Records[bar.Record]
+                let own = nesting.SelfAllocated[bar.Record]
+                shapes.Add(
+                    Tooltip(
+                        "profiler-scope-tooltip",
+                        trackHandles[bar.Track],
+                        hoverX,
+                        hoverY + 14.0,
+                        t,
+                        []Blob{
+                            t.Txt(ScopeTitle(trace, r), size: t.FontSize, weight: 600, wrap: true),
+                            Detail("Inclusive", Time(trace, r.EndTicks - r.Ticks), t),
+                            Detail("Exclusive", Time(trace, Math.Max(0L, nesting.Exclusive[bar.Record])), t),
+                            Detail("Allocated", r.Allocated == nil ? "No data" : Bytes(float64(r.Allocated ?? 0uL)), t),
+                            Detail("Self allocated", own < 0L ? "No data" : Bytes(float64(own)), t),
+                            Detail("Start", trace.Milliseconds(r.Ticks).ToString("F3", DevToolsTheme.Inv) + " ms", t),
+                        }
+                    )
+                )
             }
         }
-        return Container{
-            Key: "profiler-track-" + track.ToString(),
-            Handle: trackHandles[track],
-            Width: w,
-            Height: height,
-            FlexShrink: 0.0,
-            Margin: Edges{Left: Pad},
-            Position: PositionType.Relative,
-            BackgroundColor: theme.SunkenColor,
-            BorderRadius: theme.RadiusSm,
-            Accessibility: Accessibility{Role: AccessibilityRole.Group, Name: TrackNames[track]},
-            OnWheel: (e WheelEvent) -> Wheel(e, w),
-            OnPointerDown: (e PointerEvent) -> {
-                pressX = e.Position.X
-                BeginSelection(e)
-            },
-            OnPointerMove: (e PointerEvent) -> {
-                if selecting {
-                    if Math.Abs(e.Position.X - pressX) > 3.0 {
-                        MoveSelection(e)
-                    }
-                    return
+        let barAt = (x float64, y float64) -> {
+            let depth = int32(y / Row)
+            for i in 0 ... bars.Count {
+                let b = bars[i]
+                if b.Track == track && b.Depth == depth && x >= b.Left - 1.0 && x <= b.Left + b.Width + 1.0 {
+                    return i
                 }
-                let bar = BarAt(track, e.Position.X, e.Position.Y)
+            }
+            return -1
+        }
+        return timelinePlot(
+            "profiler-track-$track",
+            trackHandles[track],
+            w,
+            height,
+            TrackNames[track],
+            t,
+            shapes,
+            (e PointerEvent) -> {
+                let bar = barAt(e.Position.X, e.Position.Y)
                 hoverX = e.Position.X
                 hoverY = e.Position.Y
                 if bar != hoveredBar {
@@ -285,61 +319,17 @@ internal partial class ProfilerCell {
                     Rebuild()
                 }
             },
-            OnPointerLeave: (_ PointerEvent) -> {
+            () -> {
                 if hoveredBar >= 0 {
                     hoveredBar = -1
                     Rebuild()
                 }
             },
-            OnPointerUp: (e PointerEvent) -> {
-                if !selecting {
-                    return
-                }
-                selecting = false
-                e.ReleaseCapture()
-                if Math.Abs(e.Position.X - pressX) <= 3.0 {
-                    let bar = BarAt(track, e.Position.X, e.Position.Y)
-                    Select(bar >= 0 ? bars[bar].Record : -1)
-                    selectionStart = bar >= 0 ? trace.Records[selected].Ticks : 0L
-                    selectionEnd = bar >= 0 ? Math.Max(selectionStart + 1L, trace.Records[selected].EndTicks) : 0L
-                }
-                tableKey = ""
-                Rebuild()
-            },
-            OnPointerCancel: (e PointerEvent) -> {
-                selecting = false
-                e.ReleaseCapture()
-            },
-            Children: shapes,
-        }
-    }
-
-    private func ScopeTooltip(trace ProfilerTrace, theme DevToolsTheme, bar ProfilerBar) Portal {
-        let r = trace.Records[bar.Record]
-        let own = nesting.SelfAllocated[bar.Record]
-        return Tooltip(
-            "profiler-scope-tooltip",
-            trackHandles[bar.Track],
-            hoverX,
-            hoverY + 14.0,
-            theme,
-            []Blob{
-                Text{
-                    Content: ScopeTitle(trace, r),
-                    FontFamily: theme.FontFamily,
-                    FontSize: theme.FontSize,
-                    FontWeight: 600,
-                    Color: theme.TextColor
-                },
-                Detail("Inclusive", Time(trace, r.EndTicks - r.Ticks), theme),
-                Detail("Exclusive", Time(trace, Math.Max(0L, nesting.Exclusive[bar.Record])), theme),
-                Detail("Allocated", r.Allocated == nil ? "No data" : Bytes(float64(r.Allocated ?? 0uL)), theme),
-                Detail("Self allocated", own < 0L ? "No data" : Bytes(float64(own)), theme),
-                Detail(
-                    "Start",
-                    trace.Milliseconds(r.Ticks).ToString("F3", CultureInfo.InvariantCulture) + " ms",
-                    theme
-                ),
+            (e PointerEvent) -> {
+                let bar = barAt(e.Position.X, e.Position.Y)
+                Select(bar >= 0 ? bars[bar].Record : -1)
+                selectionStart = bar >= 0 ? trace.Records[selected].Ticks : 0L
+                selectionEnd = bar >= 0 ? Math.Max(selectionStart + 1L, trace.Records[selected].EndTicks) : 0L
             }
         )
     }
@@ -349,54 +339,33 @@ internal partial class ProfilerCell {
         anchor ElementHandle,
         x float64,
         y float64,
-        theme DevToolsTheme,
+        t DevToolsTheme,
         children IList[Blob]
     ) Portal -> Portal{
         Key: key,
         Anchor: anchor,
         AnchorRect: ElementRect{X: x, Y: y},
         Placement: PortalPlacement.RightStart,
-        Padding: Edges{Left: 14, Right: 14},
+        Padding: t.Pad(14),
         Container{
             Width: 234,
             Padding: 8,
             Gap: 2,
-            BackgroundColor: theme.OverlayColor,
+            BackgroundColor: t.OverlayColor,
             BorderWidth: 1,
-            BorderColor: theme.BorderColor,
-            BorderRadius: theme.RadiusMd,
-            BoxShadow: theme.ElevationMd,
+            BorderColor: t.BorderColor,
+            BorderRadius: 6,
+            BoxShadow: t.ElevationMd,
             HitTestSelf: false,
-            Children: children
-        }
-    }
-
-    private func BarAt(track int32, x float64, y float64) int32 {
-        let depth = int32(y / Row)
-        for index in 0 ... bars.Count {
-            let bar = bars[index]
-            if bar.Track == track && bar.Depth == depth && x >= bar.Left - 1.0 && x <= bar.Left + bar.Width + 1.0 {
-                return index
-            }
-        }
-        return -1
-    }
-
-    private func Wheel(e WheelEvent, w float64) {
-        if e.Modifiers.HasCtrl {
-            e.PreventDefault()
-            Zoom(e.Delta.Y > 0.0 ? 0.8 : 1.25, Math.Clamp(e.Position.X / w, 0.0, 1.0))
-        } else if e.Modifiers.HasShift {
-            e.PreventDefault()
-            Pan(e.Delta.Y > 0.0 ? -0.1 : 0.1)
-        }
+            Children: children,
+        },
     }
 
     private func SelectionRect(w float64, h float64) List[ProfilerRect] {
         let list = List[ProfilerRect]()
         if selectionEnd > selectionStart && selectionEnd > start && selectionStart < end {
             let left = Math.Max(0.0, X(selectionStart))
-            Rect(list, left, 0.0, Math.Max(1.0, Math.Min(w, X(selectionEnd)) - left), h)
+            Rect(list, left, 0, Math.Max(1.0, Math.Min(w, X(selectionEnd)) - left), h)
         }
         return list
     }
@@ -405,43 +374,39 @@ internal partial class ProfilerCell {
         bars.Clear()
         hoveredBar = -1
         let groups = GroupNames.Length + 1
-        let builders = List[List[ProfilerRect]]()
-        for _ in 0 ... 2 {
-            for _ in 0 ... TrackNames.Length {
-                for _ in 0 ... groups {
-                    builders.Add(List[ProfilerRect]())
-                }
-            }
-        }
         let edges = TrackNames.Length * groups
+        let builders = List[List[ProfilerRect]]()
+        for _ in 0 ... edges * 2 {
+            builders.Add(List[ProfilerRect]())
+        }
         let last = Dictionary[int32, int32]()
-        for index in nesting.Nested {
-            let r = trace.Records[index]
+        for idx in nesting.Nested {
+            let r = trace.Records[idx]
             if r.Ticks > end {
                 break
             }
-            if r.EndTicks < start || filterWindow != "" && r.Window != filterWindow {
+            if r.EndTicks < start || (filterWindow != "" && r.Window != filterWindow) {
                 continue
             }
             let name = trace.EventName(r)
             let track = TrackOf(name)
-            let depth = nesting.Depths[index]
+            let depth = nesting.Depths[idx]
             let left = Math.Max(0.0, X(r.Ticks))
-            let barWidth = Math.Max(1.0, Math.Min(w, X(r.EndTicks)) - left)
+            let bw = Math.Max(1.0, Math.Min(w, X(r.EndTicks)) - left)
             let slot = track * 4096 + depth
-            if barWidth <= 1.0 && last.TryGetValue(slot, out var previous) && int32(left) <= previous {
+            if bw <= 1.0 && last.TryGetValue(slot, out var prev) && int32(left) <= prev {
                 continue
             }
-            last[slot] = int32(left + barWidth)
-            let slotIndex = track * groups + GroupOf(name) + 1
+            last[slot] = int32(left + bw)
+            let si = track * groups + GroupOf(name) + 1
             let top = float64(depth) * Row + 1.0
-            Rect(builders[slotIndex], left, top, barWidth > 3.0 ? barWidth - 1.0 : barWidth, Row - 2.0)
-            Rect(builders[edges + slotIndex], left, top, Math.Min(2.0, barWidth), Row - 2.0)
-            bars.Add(ProfilerBar{Record: index, Track: track, Depth: depth, Left: left, Width: barWidth})
+            Rect(builders[si], left, top, bw > 3.0 ? bw - 1.0 : bw, Row - 2.0)
+            Rect(builders[edges + si], left, top, Math.Min(2.0, bw), Row - 2.0)
+            bars.Add(ProfilerBar(idx, track, depth, left, bw))
         }
         for k in 0 ... edges {
-            rects["t" + (k / groups).ToString() + "g" + (k % groups).ToString()] = builders[k]
-            rects["t" + (k / groups).ToString() + "e" + (k % groups).ToString()] = builders[edges + k]
+            rects["t${k / groups}g${k % groups}"] = builders[k]
+            rects["t${k / groups}e${k % groups}"] = builders[edges + k]
         }
         rects["tracks"] = List[ProfilerRect]()
     }
@@ -460,95 +425,93 @@ internal partial class ProfilerCell {
         }
         nestRevision = trace.Revision
         let count = trace.Records.Count
-        for index in nestScanned ... count {
-            let r = trace.Records[index]
+        for idx in nestScanned ... count {
+            let r = trace.Records[idx]
             if r.Kind == "duration" && r.Resource == nil && r.GpuNs == nil {
                 let name = trace.EventName(r)
                 scopes.Add(
-                    ProfilerScope{
-                        Record: index,
-                        Ticks: r.Ticks,
-                        EndTicks: r.EndTicks,
-                        Name: name,
-                        Track: TrackOf(name),
-                        Window: r.Window,
-                        Thread: r.Thread,
-                        Pump: r.Pump,
-                        Allocated: r.Allocated == nil ? -1L : int64(r.Allocated ?? 0uL),
-                        Observed: r.Source.EndsWith("-observed", StringComparison.Ordinal),
-                    }
+                    ProfilerScope(
+                        idx,
+                        r.Ticks,
+                        r.EndTicks,
+                        name,
+                        TrackOf(name),
+                        r.Window,
+                        r.Thread,
+                        r.Pump,
+                        r.Allocated == nil ? -1L : int64(r.Allocated ?? 0uL),
+                        r.Source.EndsWith("-observed", DevToolsTheme.Ord)
+                    )
                 )
             }
         }
         nestScanned = count
         nestBusy = true
-        let snapshot = scopes.ToArray()
+        let snap = scopes.ToArray()
         let token = Latest("nesting")
-        go CompleteNesting(snapshot, count, token)
-    }
-
-    private func CompleteNesting(snapshot[]ProfilerScope, count int32, token CancellationToken) {
-        try {
-            token.ThrowIfCancellationRequested()
-            let result = ProfilerNesting(snapshot, count)
-            Post(
-                () -> {
-                    if !token.IsCancellationRequested {
-                        nesting = result
-                        nestBusy = false
-                        rects.Clear()
-                        tableKey = ""
-                        Rebuild()
-                    }
+        go (
+            () -> {
+                try {
+                    token.ThrowIfCancellationRequested()
+                    let res = ProfilerNesting(snap, count)
+                    Post(
+                        () -> {
+                            if !token.IsCancellationRequested {
+                                nesting = res
+                                nestBusy = false
+                                rects.Clear()
+                                tableKey = ""
+                                Rebuild()
+                            }
+                        }
+                    )
+                } catch (_ OperationCanceledException) { } catch (err Exception) {
+                    let msg = err.Message
+                    Post(
+                        () -> {
+                            if !token.IsCancellationRequested {
+                                nestBusy = false
+                                fileStatus = msg
+                                Rebuild()
+                            }
+                        }
+                    )
                 }
-            )
-        } catch (error OperationCanceledException) { } catch (error Exception) {
-            let message = error.Message
-            Post(
-                () -> {
-                    if !token.IsCancellationRequested {
-                        nestBusy = false
-                        fileStatus = message
-                        Rebuild()
-                    }
-                }
-            )
-        }
+            }
+        )()
     }
 
     private func TimersTable(trace ProfilerTrace, lo int64, hi int64, rows List[ProfilerTableRow]) {
         Nest(trace)
         let timers = Dictionary[string, []int64]()
-        for index in 0 ... trace.Records.Count {
-            let r = trace.Records[index]
+        for idx in 0 ... trace.Records.Count {
+            let r = trace.Records[idx]
             let gpu = r.GpuNs != nil
-            if !gpu && (index >= nesting.Depths.Length || nesting.Depths[index] < 0) || r.Ticks < lo || r.Ticks >= hi
-            || filterWindow != "" && r.Window != "" && r.Window != filterWindow {
+            if (!gpu && (idx >= nesting.Depths.Length || nesting.Depths[idx] < 0))
+            || r.Ticks < lo || r.Ticks >= hi
+            || (filterWindow != "" && r.Window != "" && r.Window != filterWindow) {
                 continue
             }
-            var name = gpu ? "GPU " + ProfilerTrace.GpuStage(r.Event) : LaneTitle(trace.EventName(r))
-            if filterWindow == "" && trace.WindowNames.Count > 1 && r.Window != "" {
-                name = WindowTitle(r.Window) + " / " + name
-            }
+            let name = scopeName(trace, r, gpu)
             if !timers.TryGetValue(name, out var t) {
-                t = []int64{0L, 0L, 0L, 0L, 0L, 0L, gpu ? 1L : 0L}
-                timers.Add(name, t)
+                t = []int64{0, 0, 0, 0, 0, 0, gpu ? 1 : 0}
+                timers[name] = t
             }
             t[0]++
             if gpu {
-                t[1] += int64(float64(r.GpuNs ?? 0uL) * float64(trace.Frequency) / 1000000000.0)
+                t[1] += gpuTicks(trace, r)
                 continue
             }
-            if !nesting.Repeated[index] {
+            if !nesting.Repeated[idx] {
                 t[1] += r.EndTicks - r.Ticks
             }
-            t[2] += Math.Max(0L, nesting.Exclusive[index])
+            t[2] += Math.Max(0L, nesting.Exclusive[idx])
             if r.Allocated != nil {
                 t[5]++
-                if !nesting.Repeated[index] {
+                if !nesting.Repeated[idx] {
                     t[3] += int64(r.Allocated ?? 0uL)
                 }
-                t[4] += Math.Max(0L, nesting.SelfAllocated[index])
+                t[4] += Math.Max(0L, nesting.SelfAllocated[idx])
             }
         }
         for pair in timers {
@@ -559,19 +522,19 @@ internal partial class ProfilerCell {
                 ProfilerTableRow(
                     []string{
                         pair.Key,
-                        t[0].ToString(CultureInfo.InvariantCulture),
+                        t[0].ToString(DevToolsTheme.Inv),
                         Time(trace, t[1]),
                         gpu ? "—" : Time(trace, t[2]),
                         t[5] == 0L ? "—" : Bytes(float64(t[3])) + mark,
-                        t[5] == 0L ? "—" : Bytes(float64(t[4])) + mark
+                        t[5] == 0L ? "—" : Bytes(float64(t[4])) + mark,
                     },
                     []float64{
-                        0.0,
+                        0,
                         float64(t[0]),
                         float64(t[1]),
-                        gpu ? -1.0 : float64(t[2]),
-                        t[5] == 0L ? -1.0 : float64(t[3]),
-                        t[5] == 0L ? -1.0 : float64(t[4])
+                        gpu ? -1 : float64(t[2]),
+                        t[5] == 0L ? -1 : float64(t[3]),
+                        t[5] == 0L ? -1 : float64(t[4]),
                     },
                     "timer-" + pair.Key
                 )
@@ -587,28 +550,23 @@ internal partial class ProfilerCell {
             "Animation",
             "Paint",
             "GPU and present",
-            "DevTools"
+            "DevTools",
         }
         private let TrackNames[]string = []string{"UI thread", "GPU and present", "DevTools"}
 
-        private func GroupOf(name string) int32 -> name == "Frame" || name == "CapWait" ? -1
-        : name == "Events" || name == "Input" || name == "InputTree" ? 0
-        : name == "Tree" || name == "Reconcile" || name == "Build" || name == "Diff" || name == "StyleResolve"
-        || name == "Virtualization" ? 1
-        : name == "Layout" ? 2
-        : name == "Motion" || name == "Transitions" ? 3
-        : name == "Render" || name == "Paint" || name == "LayerCollect" || name == "LayerCreate" || name == "ClipAtlas"
-        || name == "CanvasFlush" ? 4
-        : name == "Diagnostics" ? 6 : 5
-
-        private func TrackOf(name string) int32 {
-            let group = GroupOf(name)
-            return group < 5 ? 0 : group - 4
+        private func GroupOf(name string) int32 -> switch name {
+            case "Frame", "CapWait": -1
+            case "Events", "Input", "InputTree": 0
+            case "Tree", "Reconcile", "Build", "Diff", "StyleResolve", "Virtualization": 1
+            case "Layout": 2
+            case "Motion", "Transitions": 3
+            case "Render", "Paint", "LayerCollect", "LayerCreate", "ClipAtlas", "CanvasFlush": 4
+            case "Diagnostics": 6
+            case _: 5
         }
 
-        private func GroupColor(
-            theme DevToolsTheme,
-            group int32
-        ) Color -> group < 0 ? theme.FaintTextColor : PhaseColor(theme, group)
+        private func TrackOf(name string) int32 -> GroupOf(name) < 5 ? 0 : GroupOf(name) - 4
+
+        private func GroupColor(t DevToolsTheme, g int32) Color -> g < 0 ? t.FaintTextColor : PhaseColor(t, g)
     }
 }

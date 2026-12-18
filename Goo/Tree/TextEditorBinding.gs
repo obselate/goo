@@ -12,34 +12,47 @@ internal sealed class TextEditorBinding : IDisposable {
   private var scrollTargetX float64
   private var scrollTargetY float64
   private var tabWidth int32
+  private var richClipboard RichTextClipboard?
+  private var richLayer TextPresentationLayer?
   private var disposed bool
   internal let RenderState TextEditorRenderState
-  internal prop Controller TextEditorController{
-    get -> controller
+  internal prop Controller TextEditorController { get -> controller }
+
+  internal init(node Node, controller TextEditorController, layers []TextPresentationLayer,
+    readOnly bool, retainedInvalidated Action[ReconcileEffects]?, owner Window? = nil, richTextLayer TextPresentationLayer? = nil) {
+    controller.Attach(node)
+    this.node = node
+    this.controller = controller
+    document = controller.Document
+    this.retainedInvalidated = retainedInvalidated
+    RenderState = TextEditorRenderState(node, document, controller, layers, readOnly)
+    composition = controller.Composition
+    scrollTargetX = controller.ScrollTargetX
+    scrollTargetY = controller.ScrollTargetY
+    tabWidth = controller.TabWidth
+    document.Committed += onDocumentCommitted
+    document.Changed += onDocumentChanged
+    controller.Changed = onControllerChanged
+    controller.Submitted = onSubmitted
+    TextEditorLayerBindings.Register(this)
+    SyncRichTextLayer(owner, richTextLayer, readOnly)
   }
 
-  internal init(
-    node Node,
-    controller TextEditorController,
-    layers []TextPresentationLayer,
-    readOnly bool,
-    retainedInvalidated Action[ReconcileEffects]?) {
-      controller.Attach(node)
-      this.node = node
-      this.controller = controller
-      document = controller.Document
-      this.retainedInvalidated = retainedInvalidated
-      RenderState = TextEditorRenderState(node, document, controller, layers, readOnly)
-      composition = controller.Composition
-      scrollTargetX = controller.ScrollTargetX
-      scrollTargetY = controller.ScrollTargetY
-      tabWidth = controller.TabWidth
-      document.Committed += onDocumentCommitted
-      document.Changed += onDocumentChanged
-      controller.Changed = onControllerChanged
-      controller.Submitted = onSubmitted
-      TextEditorLayerBindings.Register(this)
+  internal func SyncRichTextLayer(owner Window?, layer TextPresentationLayer?, readOnly bool) {
+    if disposed { return }
+    if Object.ReferenceEquals(richLayer, layer) && (richClipboard != nil) == (owner != nil && layer != nil) {
+      if let active = richClipboard { active.ReadOnly = readOnly }
+      return
     }
+    richClipboard?.Dispose()
+    richClipboard = nil
+    richLayer = layer
+    if let win = owner, let active = layer {
+      let created = RichTextClipboard(win, controller, active)
+      created.ReadOnly = readOnly
+      richClipboard = created
+    }
+  }
 
   internal func ApplyPresentation(owner Window) {
     if CellOwnership.Nearest(node)?.contextWindow != owner
@@ -49,10 +62,11 @@ internal sealed class TextEditorBinding : IDisposable {
   }
 
   public func Dispose() {
-    if disposed {
-      return
-    }
+    if disposed { return }
     disposed = true
+    richClipboard?.Dispose()
+    richClipboard = nil
+    richLayer = nil
     document.Committed -= onDocumentCommitted
     document.Changed -= onDocumentChanged
     controller.Changed = nil
@@ -66,57 +80,31 @@ internal sealed class TextEditorBinding : IDisposable {
     RenderState.DocumentChanged(change)
     requestIntrinsicInvalidation()
   }
-
   private func onDocumentChanged(change TextDocumentChange) {
-    if !node.EditorOnChange.IsEmpty {
-      node.EditorOnChange.InvokeOwned(change, CellOwnership.ForCallback(node))
-    }
+    if let cb = node.ed?.OnChange { CallbackDispatch.Invoke(cb, change, CellOwnership.ForCallback(node)) }
   }
-
   private func onSubmitted() {
-    if !node.EditorOnSubmit.IsEmpty {
-      node.EditorOnSubmit.InvokeOwned(CellOwnership.ForCallback(node))
-    }
+    if let cb = node.ed?.OnSubmit { CallbackDispatch.Invoke(cb, CellOwnership.ForCallback(node)) }
   }
 
   internal func LayerChanged(change TextPresentationLayerChange) {
-    if change.All {
-      RenderState.ClearParagraphs()
-    } else {
-      RenderState.InvalidateParagraphs(change.Range)
+    if change.All { RenderState.ClearParagraphs() } else { RenderState.InvalidateParagraphs(change.Range) }
+    for c in node.Children {
+      if c.EditorSlotKey != "" && !refreshSlotMetadata(c) { c.Visibility = Visibility.Hidden }
     }
-    refreshSlotMetadata()
     RenderState.Invalidate(true)
-    if change.SlotChildrenChanged {
-      CellOwnership.Nearest(node)?.RequestRebuild()
-    }
+    if change.SlotChildrenChanged { CellOwnership.Nearest(node)?.RequestRebuild() }
     requestIntrinsicInvalidation()
   }
 
-  private func refreshSlotMetadata() {
-    for child in node.Children {
-      if child.EditorSlotKey == "" {
-        continue
-      }
-      if !refreshSlotMetadata(child) {
-        child.Visibility = Visibility.Hidden
-      }
-    }
-  }
-
   private func refreshSlotMetadata(child Node) bool {
-    for layerIndex in 0 ... RenderState.LayerCount {
-      let layer = RenderState.Layer(layerIndex)
-      for projection in layer.ReadProjections() {
-        if projection.Kind != TextProjectionKind.InlineSlot
-          && projection.Kind != TextProjectionKind.BlockSlot{
-            continue
-          }
-        if child.EditorSlotKey != textEditorSlotKey(layer, projection) {
-          continue
-        }
-        child.EditorSlotRange = projection.Range
-        child.EditorSlotBlock = projection.Kind == TextProjectionKind.BlockSlot
+    for i in 0 ... RenderState.LayerCount {
+      let layer = RenderState.Layer(i)
+      for p in layer.ReadProjections() {
+        if (p.Kind != TextProjectionKind.InlineSlot && p.Kind != TextProjectionKind.BlockSlot)
+          || child.EditorSlotKey != textEditorSlotKey(layer, p) { continue }
+        child.ensureEditorState().SlotRange = p.Range
+        child.EditorSlotBlock = p.Kind == TextProjectionKind.BlockSlot
         return true
       }
     }
@@ -124,126 +112,78 @@ internal sealed class TextEditorBinding : IDisposable {
   }
 
   private func onControllerChanged() {
-    let current = controller.Composition
-    let compositionChanged = !sameEditorComposition(composition, current)
-    let tabWidthChanged = tabWidth != controller.TabWidth
-    let intrinsic = compositionChanged || tabWidthChanged
-    let scrollChanged = scrollTargetX != controller.ScrollTargetX
-      || scrollTargetY != controller.ScrollTargetY
-    if compositionChanged {
-      if let previous = composition {
-        RenderState.InvalidateParagraphs(previous.Range)
-      }
-      if let next = current {
-        RenderState.InvalidateParagraphs(next.Range)
-      }
+    let cur = controller.Composition
+    let compCh = !sameEditorComposition(composition, cur)
+    let tabCh = tabWidth != controller.TabWidth
+    let scrollCh = scrollTargetX != controller.ScrollTargetX || scrollTargetY != controller.ScrollTargetY
+    if compCh {
+      if let prev = composition { RenderState.InvalidateParagraphs(prev.Range) }
+      if let next = cur { RenderState.InvalidateParagraphs(next.Range) }
     }
-    if tabWidthChanged {
-      RenderState.ClearParagraphs()
-    }
-    composition = current
+    if tabCh { RenderState.ClearParagraphs() }
+    composition = cur
     tabWidth = controller.TabWidth
     scrollTargetX = controller.ScrollTargetX
     scrollTargetY = controller.ScrollTargetY
     node.BlinkT = 0.0
-    if intrinsic {
+    if compCh || tabCh {
       RenderState.Invalidate(true)
       requestIntrinsicInvalidation()
-    } else if scrollChanged {
+    } else if scrollCh {
       if TextEditorLayouts.ScrollViewportChanged(node) {
         RenderState.Invalidate(false)
         node.MarkSceneDirty()
       }
-      requestInvalidation(ReconcileEffects.Paint | ReconcileEffects.ScrollPlacement
-        | ReconcileEffects.Accessibility, false)
-    } else {
-      requestInvalidation(ReconcileEffects.Paint | ReconcileEffects.Input)
-    }
+      requestInvalidation(ReconcileEffects.Paint | ReconcileEffects.ScrollPlacement | ReconcileEffects.Accessibility, false)
+    } else { requestInvalidation(ReconcileEffects.Paint | ReconcileEffects.Input) }
   }
 
   private func requestIntrinsicInvalidation() {
-    RenderState.PresentationCause = LayoutOrigin.Combine(RenderState.PresentationCause, LayoutOrigin.Current)
-    var effects = ReconcileEffects.Content | ReconcileEffects.Paint
-    | ReconcileEffects.Input | ReconcileEffects.Rect
-    if !(node.Width.HasMagnitude && node.Height.HasMagnitude) {
-      effects = ReconcileEffects(int32(effects) | int32(ReconcileEffects.Layout))
-    }
-    requestInvalidation(effects)
+    RenderState.PresentationCause =
+      LayoutOrigin.Combine(RenderState.PresentationCause, LayoutOrigin.Current)
+    var eff = ReconcileEffects.Content | ReconcileEffects.Paint | ReconcileEffects.Input | ReconcileEffects.Rect
+    if !(node.Width.HasMagnitude && node.Height.HasMagnitude) { eff = eff | ReconcileEffects.Layout }
+    requestInvalidation(eff)
   }
 
   private func requestInvalidation(e ReconcileEffects, content bool = true) {
-    if content && (int32(e) & int32(ReconcileEffects.Paint)) != 0 {
-      node.BumpScenePaintVersion()
-    }
+    if content && (e & ReconcileEffects.Paint) != ReconcileEffects.None { node.BumpScenePaintVersion() }
     if !content { node.MarkSceneChromeDirty() }
-    if let callback = retainedInvalidated {
-      callback(e)
-      return
-    }
-    CellOwnership.Nearest(node)?.RequestRebuild()
+    if let cb = retainedInvalidated { cb(e) }
+    else { CellOwnership.Nearest(node)?.RequestRebuild() }
   }
 }
 
-internal func sameEditorComposition(left TextComposition?, right TextComposition?) bool {
-  guard let leftValue = left, let rightValue = right else {
-    return left == nil && right == nil
-  }
-  return leftValue.Range == rightValue.Range && leftValue.Text == rightValue.Text
-    && leftValue.SelectionStart == rightValue.SelectionStart
-    && leftValue.SelectionLength == rightValue.SelectionLength
-}
+internal func sameEditorComposition(l TextComposition?, r TextComposition?) bool ->
+  if let lv = l, let rv = r {
+    lv.Range == rv.Range && lv.Text == rv.Text
+      && lv.SelectionStart == rv.SelectionStart && lv.SelectionLength == rv.SelectionLength
+  } else { l == nil && r == nil }
 
 internal class TextEditorLayerBindings {
   shared {
     private let states List[TextEditorBinding] = List[TextEditorBinding]()
 
-    internal func ApplyPresentation(owner Window) {
-      for state in states { state.ApplyPresentation(owner) }
-    }
+    internal func ApplyPresentation(owner Window) { for s in states { s.ApplyPresentation(owner) } }
+    internal func Register(state TextEditorBinding) { if !states.Contains(state) { states.Add(state) } }
+    internal func Unregister(state TextEditorBinding) { states.Remove(state) }
 
-    internal func Register(state TextEditorBinding) {
-      if !states.Contains(state) {
-        states.Add(state)
-      }
-    }
-
-    internal func Unregister(state TextEditorBinding) {
-      states.Remove(state)
+    private func containsLayer(s TextEditorBinding, layer TextPresentationLayer) bool {
+      for i in 0 ... s.RenderState.LayerCount { if s.RenderState.Layer(i) == layer { return true } }
+      return false
     }
 
     internal func Changed(layer TextPresentationLayer, change TextPresentationLayerChange) {
-      for state in states {
-        for index in 0 ... state.RenderState.LayerCount {
-          if state.RenderState.Layer(index) == layer {
-            state.LayerChanged(change)
-            break
-          }
-        }
-      }
+      for s in states { if containsLayer(s, layer) { s.LayerChanged(change) } }
     }
 
     private func hasLayerOverlap(layer TextPresentationLayer, textRange TextRange) bool {
-      for state in states {
-        var contains = false
-        for layerIndex in 0 ... state.RenderState.LayerCount {
-          if state.RenderState.Layer(layerIndex) == layer {
-            contains = true
-            break
-          }
-        }
-        if !contains {
-          continue
-        }
-        for layerIndex in 0 ... state.RenderState.LayerCount {
-          let candidate = state.RenderState.Layer(layerIndex)
-          if candidate == layer {
-            continue
-          }
-          for projection in candidate.ReadProjections() {
-            if rangesEditorOverlap(textRange, projection.Range) {
-              return true
-            }
-          }
+      for s in states {
+        if !containsLayer(s, layer) { continue }
+        for i in 0 ... s.RenderState.LayerCount {
+          let cand = s.RenderState.Layer(i)
+          if cand == layer { continue }
+          for p in cand.ReadProjections() { if rangesEditorOverlap(textRange, p.Range) { return true } }
         }
       }
       return false
@@ -255,8 +195,7 @@ internal class TextEditorLayerBindings {
       }
     }
 
-    internal func CanRestoreNonOverlapping(
-      layer TextPresentationLayer,
-      textRange TextRange) bool -> !hasLayerOverlap(layer, textRange)
+    internal func CanRestoreNonOverlapping(layer TextPresentationLayer, textRange TextRange) bool ->
+      !hasLayerOverlap(layer, textRange)
   }
 }

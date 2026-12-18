@@ -2,82 +2,146 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Diagnostics
 import System.IO
 import System.Linq
+import System.Reflection
+import System.Runtime.CompilerServices
+import System.Runtime.ExceptionServices
 import System.Runtime.InteropServices
 import System.Threading
-import System.Runtime.CompilerServices
-import Hexa.NET.SDL3
-import HexaGen.Runtime
 
-internal class SdlEventRouter {
-  private let handlers Dictionary[uint32, Action[SDLEvent]] =
-  Dictionary[uint32, Action[SDLEvent]]()
-  private let liveExposedHandlers Dictionary[uint32, Action[uint64]] =
-  Dictionary[uint32, Action[uint64]]()
-  private var snapshot []?Action[SDLEvent]
+internal class SdlFramePacing {
+  private var displayId uint32
+  private var refreshRate float64 = 60.0
+  private var intervalTicks float64 = float64(Stopwatch.Frequency) / 60.0
+  private var nextDeadline float64
+  private var retryDeadline float64
+  private var hasValid bool
 
-  internal func Register(windowId uint32, handler Action[SDLEvent], liveExposed Action[uint64]? = nil) {
-    handlers[windowId] = handler
-    snapshot = nil
-    if let expose = liveExposed { liveExposedHandlers[windowId] = expose }
-  }
+  internal prop DisplayId uint32 { get -> displayId }
+  internal prop RefreshRate float64 { get -> refreshRate }
+  private prop Freq float64 { get -> float64(Stopwatch.Frequency) }
+  private func LeadTicks() float64 -> intervalTicks > 0.0 ? Math.Min(Freq * 0.001, intervalTicks * 0.25) : 0.0
 
-  internal func Unregister(windowId uint32) {
-    handlers.Remove(windowId)
-    liveExposedHandlers.Remove(windowId)
-    snapshot = nil
-  }
-
-  internal func NotifyLiveExposed(windowId uint32, timestamp uint64) bool {
-    if liveExposedHandlers.TryGetValue(windowId, out var handler) {
-      handler(timestamp)
-      return true
+  internal func Refresh(display uint32, rate float64, nowTicks float64, reset bool) {
+    var changed = false
+    if display != 0u && motionFinite(rate) && rate > 0.0 {
+      changed = !hasValid || displayId != display || refreshRate != rate || intervalTicks <= 0.0
+      displayId = display
+      refreshRate = rate
+      intervalTicks = Freq / rate
+      hasValid = true
+    } else if intervalTicks <= 0.0 {
+      changed = !hasValid
+      refreshRate = 60.0
+      intervalTicks = Freq / 60.0
     }
-    return false
-  }
-
-  internal func Route(windowId uint32, nativeEvent SDLEvent) {
-    if handlers.TryGetValue(windowId, out var handler) {
-      handler(nativeEvent)
+    if reset || changed || nextDeadline <= 0.0 {
+      nextDeadline = nowTicks
+      retryDeadline = 0.0
     }
   }
 
-  internal func RouteAll(nativeEvent SDLEvent) {
-    var cached = snapshot
-    if cached == nil {
-      cached = handlers.Values.ToArray()
-      snapshot = cached
+  internal func IsDue(nowTicks float64) bool ->
+    retryDeadline <= nowTicks && (nextDeadline <= 0.0 || nextDeadline - LeadTicks() <= nowTicks)
+
+  internal func WaitMilliseconds(nowTicks float64, fallbackMs int32) int32 {
+    let retrying = retryDeadline > nowTicks
+    if !retrying && IsDue(nowTicks) { return 0 }
+    let ms = ((retrying ? retryDeadline : nextDeadline) - nowTicks) * 1000.0 / Freq
+    let r = retrying ? Math.Ceiling(ms) : Math.Floor(ms)
+    return r >= float64(fallbackMs) ? fallbackMs : Math.Max(1, int32(r))
+  }
+
+  internal func Defer(nowTicks float64) {
+    retryDeadline = nowTicks + (intervalTicks > 0.0 ? intervalTicks : Freq / 60.0)
+  }
+
+  internal func Retry(nowTicks float64) { retryDeadline = nowTicks + Freq * 0.001 }
+
+  internal func MarkFrame(nowTicks float64) {
+    retryDeadline = 0.0
+    nextDeadline = intervalTicks <= 0.0 ? nowTicks
+      : (nextDeadline <= 0.0 ? nowTicks + intervalTicks
+      : (nextDeadline <= nowTicks
+        ? nextDeadline + (Math.Floor((nowTicks - nextDeadline) / intervalTicks) + 1.0) * intervalTicks
+        : nextDeadline + intervalTicks))
+  }
+}
+
+internal shared class SdlApplicationActivation {
+  private var docs List[Uri]?
+  private var rejected bool
+  private var textBytes int32
+
+  internal func Receive(kind SDLEventType, data nint) {
+    docs ??= List[Uri](ApplicationActivation.MaxItems)
+    let pending = docs!!
+    if kind == SDLEventType.DropBegin { Reset() }
+    else if kind == SDLEventType.DropFile {
+      if rejected { return }
+      let len = data != nint(0) ? WinApi.Utf8Len(data, ApplicationActivation.MaxStringBytes) : -1
+      let target Uri? = len >= 0 && len <= ApplicationActivation.MaxStringBytes
+        && Uri.TryCreate(Marshal.PtrToStringUTF8(data, len), UriKind.Absolute, out var t) ? t : nil
+      if target == nil || pending.Count >= ApplicationActivation.MaxItems
+        || len > ApplicationActivation.MaxRequestBytes - textBytes {
+        rejected = true
+        pending.Clear()
+        return
+      }
+      textBytes += len
+      pending.Add(target)
+    } else if kind == SDLEventType.DropComplete {
+      try { if !rejected && pending.Count != 0 { Deliver(pending) } } finally { Reset() }
     }
-    for handler in cached {
-      handler(nativeEvent)
+  }
+
+  internal func Reset() {
+    docs?.Clear()
+    rejected = false
+    textBytes = 0
+  }
+
+  private func Deliver(list List[Uri]) {
+    let initAct = Application.IsInitialActivation
+    if list.All((d) -> d.IsFile) {
+      Application.PostActivation(ApplicationActivation{
+        Kind: ApplicationActivationKind.OpenDocuments, IsInitial: initAct, Documents: list,
+      })
+      return
+    }
+    for d in list {
+      Application.PostActivation(d.IsFile
+        ? ApplicationActivation{
+            Kind: ApplicationActivationKind.OpenDocuments, IsInitial: initAct, Documents: []Uri{ d },
+          }
+        : ApplicationActivation{ Kind: ApplicationActivationKind.OpenUri, IsInitial: initAct, Target: d })
     }
   }
 }
 
-@UnmanagedFunctionPointer(CallingConvention.Cdecl)
-internal delegate SdlLiveEventWatch(userData nint, nativeEvent nint) uint8;
-
 internal unsafe partial class SdlRuntime {
   shared {
-    @DllImport("SDL3", EntryPoint: "SDL_RegisterApp", CallingConvention: CallingConvention.Cdecl)
-    private func RegisterWindowsApp(name string, style uint32, instance nint) uint8;
-    @DllImport("SDL3", EntryPoint: "SDL_UnregisterApp", CallingConvention: CallingConvention.Cdecl)
-    private func UnregisterWindowsApp();
-
-    @DllImport("libdl.so.2", EntryPoint: "dlopen", CallingConvention: CallingConvention.Cdecl)
+    private const WaylandNote string =
+      " Log in to a native Wayland session. X11 and XWayland are not supported."
+    private const ReqSub uint32 = uint32(SDLInitFlags.Video | SDLInitFlags.Events)
+    @DllImport("libdl.so.2", EntryPoint: "dlopen")
     private func OpenMainModule(path nint, flags int32) nint;
-    @DllImport("SDL3", EntryPoint: "SDL_AddEventWatch", CallingConvention: CallingConvention.Cdecl)
-    private func AddLiveEventWatch(callback nint, userData nint) uint8;
-    @DllImport("SDL3", EntryPoint: "SDL_RemoveEventWatch", CallingConvention: CallingConvention.Cdecl)
-    private func RemoveLiveEventWatch(callback nint, userData nint);
-    private var sdlLibraryHandle nint
-    private let libraryConfigured bool = ConfigureLibrary()
-    private let requiredSubsystems uint32 = uint32(SDLInitFlags.Video | SDLInitFlags.Events)
+    @DllImport("winmm.dll", ExactSpelling: true)
+    private func timeBeginPeriod(uPeriod uint32) uint32;
+    @DllImport("winmm.dll", ExactSpelling: true)
+    private func timeEndPeriod(uPeriod uint32) uint32;
     private let sync object = Object()
-    private let events SdlEventRouter = SdlEventRouter()
-    private let liveWatchCallback SdlLiveEventWatch = WatchLiveWindowEvent
-    private let liveWatchAddress nint = Marshal.GetFunctionPointerForDelegate(liveWatchCallback)
+    private let handlers Dictionary[uint32, Action[SDLEvent]] = Dictionary[uint32, Action[SDLEvent]]()
+    private let liveExposed Dictionary[uint32, Action[uint64]] = Dictionary[uint32, Action[uint64]]()
+    private let cursors []nint = [int32(Cursor.ResizeWest) + 1]nint
+    private let cursorIds []int32 = []int32{
+      0, 11, 1, 3, 9, 10, 2, 4, 7, 8, 5, 6, 12, 13, 14, 15, 16, 17, 18, 19,
+    }
+    private var snapshot []?Action[SDLEvent]
+    private var sdlLib nint
+    private let libReady bool = ConfigureLibrary()
     private var mainThreadId int32
     private var references int32
     private var wakeEventType uint32
@@ -86,435 +150,474 @@ internal unsafe partial class SdlRuntime {
     private var inEventPump bool
     private var inLiveWatch bool
     private var liveWatchInstalled bool
-    private let cursors []SDLCursorPtr = [int32(Cursor.ResizeWest) + 1]SDLCursorPtr
+    private var pendingCallbackException Exception?
     private var currentCursor Cursor = Cursor.Default
-    private var applicationConfigured bool
+    private var appConfigured bool
     private var videoDriver string = ""
     private var isWayland bool
-    internal var LockSession SessionLock?
+    private var vulkanRefCount int32
+    private var vulkanLoaded bool
+    private var vulkanProcAddr nint
+    private var vulkanExts []?string
+    private var directLoader nint
+    private var winHighResTimer bool
+
+    internal func SetHighResolutionTimer(active bool) {
+      if !PlatOs.Win || winHighResTimer == active { return }
+      if active {
+        if timeBeginPeriod(1u) == 0u { winHighResTimer = true }
+      } else {
+        let _ = timeEndPeriod(1u)
+        winHighResTimer = false
+      }
+    }
 
     internal prop ReferenceCountsForTest (int32, int32) {
-      get { lock sync { return (references, vulkanReferenceCount) } }
+      get { lock sync { return (references, vulkanRefCount) } }
     }
-
-    internal func CurrentVideoDriver() string -> Marshal.PtrToStringUTF8(nint(SDL.GetCurrentVideoDriver())) ?? ""
-
-    internal func GetHint(name string) string? -> Marshal.PtrToStringUTF8(nint(SDL.GetHint(name)))
-
-    internal func GetDisplayName(id uint32) string -> Marshal.PtrToStringUTF8(nint(SDL.GetDisplayName(id))) ?? ""
-
-    internal func WaylandDisplay() nint ->
-      nint(SDL.GetPointerProperty(SDL.GetGlobalProperties(), "SDL.video.wayland.wl_display", nil))
-
-    internal prop VideoDriver string {
-      get -> videoDriver != "" ? videoDriver : CurrentVideoDriver()
-    }
-
+    internal prop EventModifierMask uint16 { get -> eventModifierMask }
+    internal func SyncModifierMask(mask uint16) -> eventModifierMask = mask
+    internal prop InEventPump bool { get -> inEventPump }
+    internal prop InLiveWatch bool { get -> inLiveWatch }
+    internal prop VideoDriver string { get -> videoDriver != "" ? videoDriver : CurrentVideoDriver() }
     internal prop IsWayland bool {
-      get -> videoDriver != "" ? isWayland : String.Equals(CurrentVideoDriver(), "wayland",
-        StringComparison.OrdinalIgnoreCase)
+      get -> videoDriver != "" ? isWayland
+        : String.Equals(CurrentVideoDriver(), "wayland", StringComparison.OrdinalIgnoreCase)
     }
 
-    internal func EnsureLibrary() {
-      if !libraryConfigured { throw InvalidOperationException("Goo could not configure SDL3 symbols.") }
+    private func Fail(msg string) Exception -> InvalidOperationException(msg)
+    private func FailSdl(op string) Exception -> InvalidOperationException(op + " failed: " + SDL.GetErrorS())
+
+    internal func CurrentVideoDriver() string ->
+      Marshal.PtrToStringUTF8(nint(SDL.SDL_GetCurrentVideoDriver())) ?? ""
+    internal func GetHint(name string) string? -> Marshal.PtrToStringUTF8(nint(SDL.SDL_GetHint(name)))
+    internal func GetDisplayName(id uint32) string ->
+      Marshal.PtrToStringUTF8(nint(SDL.SDL_GetDisplayName(id))) ?? ""
+    internal func WaylandDisplay() nint ->
+      SDL.GetPointerPropertyRaw(SDL.SDL_GetGlobalProperties(), "SDL.video.wayland.wl_display", nint(0))
+
+    internal func HasWaylandDisplayError() bool {
+      let d = PlatOs.Lin && IsWayland ? WaylandDisplay() : nint(0)
+      if d == nint(0) { return false }
+      try { return WaylandBackdrop.wl_display_get_error(d) != 0 }
+      catch (e Exception) when (e is DllNotFoundException || e is EntryPointNotFoundException) {
+        return false
+      }
     }
+
+    internal func EnsureLibrary() { if !libReady { throw Fail("Goo could not configure SDL3 symbols.") } }
 
     private func ConfigureLibrary() bool {
-      if OperatingSystem.IsLinux() && !RuntimeFeature.IsDynamicCodeSupported {
-        let handle = OpenMainModule(nint(0), 2)
-        if handle == nint(0) {
-          throw InvalidOperationException("Goo could not access the static SDL3 symbols.")
-        }
-        if NativeLibrary.TryGetExport(handle, "SDL_IsMainThread", out var symbol) && symbol != nint(0) {
-          LibraryLoader.LoadFrom("libSDL3", handle)
-          return true
-        }
+      if PlatOs.Lin && !RuntimeFeature.IsDynamicCodeSupported {
+        let h = OpenMainModule(nint(0), 2)
+        if h == nint(0) { throw Fail("Goo could not access the static SDL3 symbols.") }
+        if NativeLibrary.TryGetExport(h, "SDL_IsMainThread", out var sym) && sym != nint(0) { return true }
       }
-      if !OperatingSystem.IsAndroid() {
+      if !PlatOs.Droid {
         GooNativeResolver.EnsureRegistered()
-        let handle = GooNativeResolver.LoadRequiredSdl()
-        sdlLibraryHandle = handle
-        LibraryLoader.LoadFrom(if OperatingSystem.IsWindows() { "SDL3" } else { "libSDL3" }, handle)
+        sdlLib = GooNativeResolver.LoadRequiredSdl()
       }
       return true
     }
 
-    internal func RegisterDllImportResolver(target System.Reflection.Assembly) {
-      let _ = libraryConfigured
-      if sdlLibraryHandle == nint(0) { return }
-      GooNativeResolver.RegisterSdlResolver(target)
+    internal func RegisterDllImportResolver(target Assembly) {
+      let _ = libReady
+      if sdlLib != nint(0) { GooNativeResolver.RegisterSdlResolver(target) }
     }
 
     internal func ApplyApplicationIdentity(name string, version string, identifier string) {
       lock (sync) {
-        if applicationConfigured { return }
-        if SDL.WasInit(0u) != 0u {
-          throw InvalidOperationException(
-            "Goo application metadata must be configured before SDL initialization.")
+        if appConfigured { return }
+        if SDL.SDL_WasInit(0u) != 0u {
+          throw Fail("Goo application metadata must be configured before SDL initialization.")
         }
-        if !SDL.SetAppMetadata(name, version, identifier) {
-          throw InvalidOperationException("SDL_SetAppMetadata failed: " + SDL.GetErrorS())
-        }
-        applicationConfigured = true
+        if SDL.SDL_SetAppMetadata(name, version, identifier) == 0 { throw FailSdl("SDL_SetAppMetadata") }
+        appConfigured = true
       }
     }
 
-    internal func Register(windowId uint32, handler Action[SDLEvent], liveExposed Action[uint64]? = nil) {
+    internal func Register(windowId uint32, handler Action[SDLEvent], live Action[uint64]? = nil) {
       RequireMainThread("SDL event registration")
-      events.Register(windowId, handler, liveExposed)
+      handlers[windowId] = handler
+      snapshot = nil
+      if let expose = live { liveExposed[windowId] = expose }
     }
 
     internal func Unregister(windowId uint32) {
       RequireMainThread("SDL event unregistration")
-      events.Unregister(windowId)
+      handlers.Remove(windowId)
+      liveExposed.Remove(windowId)
+      snapshot = nil
     }
 
-    internal func PollEvents() {
-      PumpEvents(Int32.MaxValue)
-    }
+    internal func CaptureCallbackException(error Exception) { pendingCallbackException ??= error }
 
-    internal prop EventModifierMask uint16{ get -> eventModifierMask }
-    internal prop InEventPump bool{ get -> inEventPump }
-    internal prop InLiveWatch bool{ get -> inLiveWatch }
-
+    @UnmanagedCallersOnly(CallConvs: []Type{typeof(CallConvCdecl)})
     private func WatchLiveWindowEvent(userData nint, nativeEvent nint) uint8 {
-      if nativeEvent != nint(0) && SDL.IsMainThread() {
-        let eventType = SDLEventType(uint32(Marshal.ReadInt32(nativeEvent)))
-        if OperatingSystem.IsMacOS() && eventType == SDLEventType.MouseWheel {
-          let tag = MacWheelPrecision.DetectCurrentEvent()
-          if tag != 0u {
-            Marshal.WriteInt32(nativeEvent, 4, int32(tag))
-          }
-          return uint8(1)
+      if nativeEvent == nint(0) || SDL.SDL_IsMainThread() == 0 { return uint8(1) }
+      let t = SDLEventType((*uint32(nativeEvent))[0])
+      if PlatOs.Mac && t == SDLEventType.MouseWheel {
+        let tag = MacWheelPrecision.DetectCurrentEvent()
+        if tag != 0u {
+          let w = *SDLMouseWheelEvent(nativeEvent)
+          MacWheelPrecision.Record(w -> Timestamp, w -> WindowID, tag)
         }
-        if inEventPump && !inLiveWatch && Window.IsSchedulerRunning {
-          if eventType == SDLEventType.WindowExposed || eventType == SDLEventType.WindowResized
-            || eventType == SDLEventType.WindowPixelSizeChanged {
-              inLiveWatch = true
-              try {
-                if eventType == SDLEventType.WindowExposed {
-                  let timestamp = uint64(Marshal.ReadInt64(nativeEvent, 8))
-                  let windowId = uint32(Marshal.ReadInt32(nativeEvent, 16))
-                  if !events.NotifyLiveExposed(windowId, timestamp) {
-                    return uint8(1)
-                  }
-                }
-                Window.ServiceLiveResize()
-              }
-              catch (_ Exception) { }
-              finally { inLiveWatch = false }
+        return uint8(1)
+      }
+      if inEventPump && !inLiveWatch && Window.IsSchedulerRunning
+        && (t == SDLEventType.WindowExposed || t == SDLEventType.WindowResized
+          || t == SDLEventType.WindowPixelSizeChanged) {
+        inLiveWatch = true
+        try {
+          if t == SDLEventType.WindowExposed {
+            let we = *SDLWindowEvent(nativeEvent)
+            if we -> Data1 == 1 { Window.ServiceLiveHeartbeat() }
+            else if liveExposed.TryGetValue(we -> WindowID, out var cb) {
+              cb(we -> Timestamp)
+              Window.ServiceLiveResize()
             }
-        }
+          } else { Window.ServiceLiveResize() }
+        } catch (err Exception) { CaptureCallbackException(err) }
+        finally { inLiveWatch = false }
       }
       return uint8(1)
     }
 
-    internal func PumpEvents(maxEvents int32) int32 {
-      RequireMainThread("SDL event polling")
-      if maxEvents <= 0 {
-        return 0
+    private func PollNext(waitMs int32, out ev SDLEvent) bool {
+      ev = SDLEvent{}
+      let prev = inEventPump
+      inEventPump = true
+      var ok = false
+      try { ok = waitMs < 0 ? SDL.SDL_PollEvent(&ev) != 0 : SDL.WaitEventTimeout(&ev, waitMs) }
+      finally { inEventPump = prev }
+      if let err = pendingCallbackException {
+        pendingCallbackException = nil
+        ExceptionDispatchInfo.Capture(err).Throw()
       }
-      var nativeEvent SDLEvent = SDLEvent{}
-      var processed int32
-      while processed < maxEvents {
-        let previous = inEventPump
-        inEventPump = true
-        var polled bool
-        try { polled = SDL.PollEvent(&nativeEvent) }
-        finally { inEventPump = previous }
-        if !polled { break }
-        DispatchOne(nativeEvent)
-        processed = processed + 1
-      }
-      return processed
+      return ok
     }
 
-    internal func WaitEvents(timeoutMs int32) {
-      WaitEventsBounded(timeoutMs, Int32.MaxValue)
+    internal func PollEvents() -> PumpEvents(Int32.MaxValue)
+    internal func WaitEvents(timeoutMs int32) -> WaitEventsBounded(timeoutMs, Int32.MaxValue)
+
+    internal func PumpEvents(maxEvents int32) int32 {
+      RequireMainThread("SDL event polling")
+      var n = 0
+      while n < maxEvents && PollNext(-1, out var ev) {
+        DispatchOne(ev)
+        n++
+      }
+      return n
     }
 
     internal func WaitEventsBounded(timeoutMs int32, maxEvents int32) int32 {
       RequireMainThread("SDL event waiting")
-      if timeoutMs < 0 {
-        throw ArgumentOutOfRangeException("timeoutMs")
-      }
-      if maxEvents <= 0 {
-        return 0
-      }
-      var nativeEvent SDLEvent = SDLEvent{}
-      var processed int32
-      let previous = inEventPump
-      inEventPump = true
-      var waited bool
-      try { waited = SDL.WaitEventTimeout(&nativeEvent, timeoutMs) }
-      finally { inEventPump = previous }
-      if waited {
-        DispatchOne(nativeEvent)
-        processed = 1
-        if processed < maxEvents {
-          processed = processed + PumpEvents(maxEvents - processed)
-        }
-      }
-      return processed
+      if timeoutMs < 0 { throw ArgumentOutOfRangeException("timeoutMs") }
+      if maxEvents <= 0 || !PollNext(timeoutMs, out var ev) { return 0 }
+      DispatchOne(ev)
+      return maxEvents > 1 ? 1 + PumpEvents(maxEvents - 1) : 1
     }
 
     internal func Wake() {
       lock (sync) {
-        if references == 0 {
-          return
-        }
-        if Interlocked.Exchange(ref wakePending, int32(1)) != 0 { return }
-        var wakeEvent = SDLEvent{ Type: wakeEventType }
-        let added = SDL.PeepEvents(&wakeEvent, 1, SDLEventAction.Addevent, 0u, 0u)
-        if added != 1 {
-          Interlocked.Exchange(ref wakePending, int32(0))
+        if references == 0 || Interlocked.Exchange(ref wakePending, 1) != 0 { return }
+        var ev = SDLEvent{ Type: wakeEventType }
+        if SDL.PeepEvents(&ev, 1, SDLEventAction.Addevent, 0u, 0u) != 1 {
+          Interlocked.Exchange(ref wakePending, 0)
         }
       }
     }
 
     internal func SetCursor(value Cursor) {
       RequireMainThread("SDL cursor mutation")
-      if int32(value) < int32(Cursor.Default) ||
-      int32(value) > int32(Cursor.ResizeWest) {
-        throw ArgumentOutOfRangeException("value")
+      let idx = int32(value)
+      if idx < 0 || idx >= cursorIds.Length { throw ArgumentOutOfRangeException("value") }
+      if value == currentCursor { return }
+      var cursor = value == Cursor.Default ? SDL.SDL_GetDefaultCursor() : cursors[idx]
+      if value != Cursor.Default && cursor == nint(0) {
+        cursor = SDL.SDL_CreateSystemCursor(cursorIds[idx])
+        if cursor == nint(0) { throw FailSdl("SDL_CreateSystemCursor") }
+        cursors[idx] = cursor
       }
-      if value == currentCursor {
-        return
-      }
-
-      var cursor SDLCursorPtr
-      if value == Cursor.Default {
-        cursor = SDL.GetDefaultCursor()
-      } else {
-        cursor = cursors[int32(value)]
-        if cursor.IsNull {
-          cursor = SDL.CreateSystemCursor(MapSystemCursor(value))
-          if cursor.IsNull {
-            throw InvalidOperationException("SDL_CreateSystemCursor failed: " + SDL.GetErrorS())
-          }
-          cursors[int32(value)] = cursor
-        }
-      }
-      if !SDL.SetCursor(cursor) {
-        throw InvalidOperationException("SDL_SetCursor failed: " + SDL.GetErrorS())
-      }
+      if SDL.SDL_SetCursor(cursor) == 0 { throw FailSdl("SDL_SetCursor") }
       currentCursor = value
-    }
-
-    internal func MapSystemCursor(value Cursor) SDLSystemCursor -> switch value {
-      case Cursor.Default: SDLSystemCursor.Default
-      case Cursor.Pointer: SDLSystemCursor.Pointer
-      case Cursor.Text: SDLSystemCursor.Text
-      case Cursor.Crosshair: SDLSystemCursor.Crosshair
-      case Cursor.Move: SDLSystemCursor.Move
-      case Cursor.NotAllowed: SDLSystemCursor.NotAllowed
-      case Cursor.Wait: SDLSystemCursor.Wait
-      case Cursor.Progress: SDLSystemCursor.Progress
-      case Cursor.ResizeHorizontal: SDLSystemCursor.EwResize
-      case Cursor.ResizeVertical: SDLSystemCursor.NsResize
-      case Cursor.ResizeNorthwestSoutheast: SDLSystemCursor.NwseResize
-      case Cursor.ResizeNortheastSouthwest: SDLSystemCursor.NeswResize
-      case Cursor.ResizeNorthwest: SDLSystemCursor.NwResize
-      case Cursor.ResizeNorth: SDLSystemCursor.NResize
-      case Cursor.ResizeNortheast: SDLSystemCursor.NeResize
-      case Cursor.ResizeEast: SDLSystemCursor.EResize
-      case Cursor.ResizeSoutheast: SDLSystemCursor.SeResize
-      case Cursor.ResizeSouth: SDLSystemCursor.SResize
-      case Cursor.ResizeSouthwest: SDLSystemCursor.SwResize
-      case Cursor.ResizeWest: SDLSystemCursor.WResize
-      case _: throw ArgumentOutOfRangeException("value")
     }
 
     internal func Acquire() {
       lock (sync) {
-        RequireMainThreadLocked("Window.Open")
-        if references == 0 {
-          Application.ApplyNativeIdentity()
-          let requiresWayland = OperatingSystem.IsLinux()
-          if requiresWayland && !SDL.SetHintWithPriority(
-            SDL.SDL_HINT_VIDEO_DRIVER, "wayland", SDLHintPriority.Override) {
-              throw PlatformNotSupportedException(
-                "Goo requires native Wayland on Linux, but SDL rejected the Wayland video driver selection. Log in to a native Wayland session. X11 and XWayland are not supported.")
-            }
-          SDL.SetHint(SDL.SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1")
-          SDL.SetHint(SDL.SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0")
-          if OperatingSystem.IsMacOS() {
-            SDL.SetHint(SDL.SDL_HINT_MAC_SCROLL_MOMENTUM, "1")
-          }
-          let registerWindowsClass = OperatingSystem.IsWindows()
-          if registerWindowsClass && RegisterWindowsApp("SDL_app", 0x1000u, nint(0)) == uint8(0) {
-            throw InvalidOperationException("SDL_RegisterApp failed: " + SDL.GetErrorS())
-          }
-          var initialized bool
-          try { initialized = SDL.InitSubSystem(requiredSubsystems) }
-          finally { if registerWindowsClass { UnregisterWindowsApp() } }
-          if !initialized {
-            if requiresWayland {
-              throw PlatformNotSupportedException(
-                "Goo requires native Wayland on Linux. SDL could not initialize the Wayland video driver: " +
-                SDL.GetErrorS() + ". Log in to a native Wayland session. X11 and XWayland are not supported.")
-            }
-            throw InvalidOperationException("SDL_InitSubSystem failed: " + SDL.GetErrorS())
-          }
-          RequireMainThreadLocked("Window.Open")
-          if mainThreadId == 0 {
-            mainThreadId = Environment.CurrentManagedThreadId
-          }
-          let driver = CurrentVideoDriver()
-          videoDriver = driver
-          isWayland = String.Equals(driver, "wayland", StringComparison.OrdinalIgnoreCase)
-          if requiresWayland && !isWayland {
-            videoDriver = ""
-            isWayland = false
-            SDL.QuitSubSystem(requiredSubsystems)
-            throw PlatformNotSupportedException(
-              "Goo requires native Wayland on Linux, but SDL initialized '" + driver + "'. Log in to a native Wayland session. X11 and XWayland are not supported.")
-          }
-          wakeEventType = SDL.RegisterEvents(1)
-          if wakeEventType == 0u || wakeEventType == uint32.MaxValue {
-            SDL.QuitSubSystem(requiredSubsystems)
-            throw InvalidOperationException("SDL_RegisterEvents failed to allocate a wake event type.")
-          }
-          eventModifierMask = SDL.GetModState()
-          Interlocked.Exchange(ref wakePending, int32(0))
-          if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) && !liveWatchInstalled {
-            liveWatchInstalled = AddLiveEventWatch(liveWatchAddress, nint(0)) != uint8(0)
-          }
-        }
+        RequireMainThread("Window.Open")
+        if references == 0 { InitVideo() }
         references++
+      }
+    }
+
+    private func InitVideo() {
+      Application.ApplyNativeIdentity()
+      if PlatOs.Lin && SDL.SDL_SetHintWithPriority("SDL_VIDEO_DRIVER", "wayland", 2) == 0 {
+        throw PlatformNotSupportedException(
+          "Goo requires native Wayland on Linux, but SDL rejected Wayland." + WaylandNote)
+      }
+      SDL.SDL_SetHint("SDL_MOUSE_FOCUS_CLICKTHROUGH", "1")
+      SDL.SDL_SetHint("SDL_QUIT_ON_LAST_WINDOW_CLOSE", "0")
+      if PlatOs.Mac { SDL.SDL_SetHint("SDL_MAC_SCROLL_MOMENTUM", "1") }
+      if PlatOs.Win && SDL.SDL_RegisterApp("SDL_app", 0x1000u, nint(0)) == 0 {
+        throw FailSdl("SDL_RegisterApp")
+      }
+      var ok = false
+      try { ok = SDL.InitSubSystem(ReqSub) } finally { if PlatOs.Win { SDL.SDL_UnregisterApp() } }
+      if !ok {
+        if PlatOs.Lin {
+          throw PlatformNotSupportedException("Goo requires native Wayland on Linux. "
+            + "SDL could not initialize Wayland: " + SDL.GetErrorS() + "." + WaylandNote)
+        }
+        throw FailSdl("SDL_InitSubSystem")
+      }
+      RequireMainThread("Window.Open")
+      if mainThreadId == 0 { mainThreadId = Environment.CurrentManagedThreadId }
+      videoDriver = CurrentVideoDriver()
+      isWayland = String.Equals(videoDriver, "wayland", StringComparison.OrdinalIgnoreCase)
+      if PlatOs.Lin && !isWayland {
+        let drv = videoDriver
+        videoDriver = ""
+        isWayland = false
+        SDL.QuitSubSystem(ReqSub)
+        throw PlatformNotSupportedException(
+          "Goo requires native Wayland on Linux, but SDL initialized '${drv}'." + WaylandNote)
+      }
+      wakeEventType = SDL.SDL_RegisterEvents(1)
+      if wakeEventType == 0u || wakeEventType == uint32.MaxValue {
+        SDL.QuitSubSystem(ReqSub)
+        throw Fail("SDL_RegisterEvents failed to allocate a wake event type.")
+      }
+      eventModifierMask = SDL.GetModState()
+      Interlocked.Exchange(ref wakePending, 0)
+      if (PlatOs.Win || PlatOs.Mac) && !liveWatchInstalled {
+        liveWatchInstalled = SDL.SDL_AddEventWatch(nint(&WatchLiveWindowEvent), nint(0)) != 0
       }
     }
 
     internal func Release() {
       lock (sync) {
-        RequireMainThreadLocked("SDL subsystem release")
-        if references == 0 {
-          return
-        }
+        RequireMainThread("SDL subsystem release")
+        if references == 0 { return }
         references--
-        if references == 0 {
-          if liveWatchInstalled {
-            RemoveLiveEventWatch(liveWatchAddress, nint(0))
-            liveWatchInstalled = false
-          }
-          eventModifierMask = uint16(0)
-          SDL.SetCursor(SDL.GetDefaultCursor())
-          for cursor in cursors {
-            if !cursor.IsNull {
-              SDL.DestroyCursor(cursor)
-            }
-          }
-          Array.Clear(cursors)
-          currentCursor = Cursor.Default
-          SdlApplicationActivation.Reset()
-          videoDriver = ""
-          isWayland = false
-          SDL.QuitSubSystem(requiredSubsystems)
+        if references != 0 { return }
+        if liveWatchInstalled {
+          SDL.SDL_RemoveEventWatch(nint(&WatchLiveWindowEvent), nint(0))
+          liveWatchInstalled = false
         }
+        eventModifierMask = uint16(0)
+        SDL.SDL_SetCursor(SDL.SDL_GetDefaultCursor())
+        for c in cursors { if c != nint(0) { SDL.SDL_DestroyCursor(c) } }
+        Array.Clear(cursors)
+        currentCursor = Cursor.Default
+        SdlApplicationActivation.Reset()
+        videoDriver = ""
+        isWayland = false
+        SetHighResolutionTimer(false)
+        SDL.QuitSubSystem(ReqSub)
       }
     }
 
     internal func RequireMainThread(operation string, prefix string = "") {
-      RequireMainThreadLocked(operation, prefix)
-    }
-
-    private func RequireMainThreadLocked(operation string, prefix string = "") {
-      if !libraryConfigured {
-        throw InvalidOperationException("Goo could not configure SDL3 symbols.")
+      EnsureLibrary()
+      let cur = Environment.CurrentManagedThreadId
+      let exp = Volatile.Read(in mainThreadId)
+      if exp != 0 && cur != exp {
+        throw Fail("${prefix}${operation} must run on Goo's main UI thread ${exp}; current is ${cur}.")
       }
-      let currentThreadId = Environment.CurrentManagedThreadId
-      let expectedThreadId = Volatile.Read(in mainThreadId)
-      if expectedThreadId != 0 && currentThreadId != expectedThreadId {
-        let operationText = prefix.Length == 0 ? operation : String.Concat(prefix, operation)
-        throw InvalidOperationException(
-          operationText + " must run on Goo's main UI thread " + expectedThreadId.ToString() +
-          "; the current managed thread is " + currentThreadId.ToString() + ".")
-      }
-      if !SDL.IsMainThread() {
-        let operationText = prefix.Length == 0 ? operation : String.Concat(prefix, operation)
-        throw InvalidOperationException(
-          operationText + " must run on SDL's main thread; the current managed thread is " +
-          currentThreadId.ToString() + ".")
+      if SDL.SDL_IsMainThread() == 0 {
+        throw Fail("${prefix}${operation} must run on SDL's main thread; current is ${cur}.")
       }
     }
 
-    internal func DispatchOne(nativeEvent SDLEvent) {
-      if nativeEvent.Type == wakeEventType { Interlocked.Exchange(ref wakePending, int32(0)) }
-      let previousTimestamp = PopupInputContext.Timestamp
-      PopupInputContext.Timestamp = nativeEvent.Common.Timestamp
-      try { DispatchNativeEvent(nativeEvent) }
-      finally { PopupInputContext.Timestamp = previousTimestamp }
+    internal func DispatchOne(ev SDLEvent) {
+      if ev.Type == wakeEventType { Interlocked.Exchange(ref wakePending, 0) }
+      let prev = PopupInputContext.Timestamp
+      PopupInputContext.Timestamp = ev.Window.Timestamp
+      try {
+        let t = SDLEventType(ev.Type)
+        if ev.Drop.WindowID == 0u && (t == SDLEventType.DropBegin
+          || t == SDLEventType.DropFile || t == SDLEventType.DropComplete) {
+          SdlApplicationActivation.Receive(t, nint(ev.Drop.Data))
+          return
+        }
+        if t == SDLEventType.KeyDown || t == SDLEventType.KeyUp { eventModifierMask = ev.Key.Mod }
+        else if t == SDLEventType.WindowFocusGained { eventModifierMask = SDL.GetModState() }
+        else if t == SDLEventType.WindowFocusLost { eventModifierMask = uint16(0) }
+        if t == SDLEventType.Quit || t == SDLEventType.Terminating || t == SDLEventType.SystemThemeChanged
+          || t == SDLEventType.LocaleChanged
+          || (t >= SDLEventType.DisplayFirst && t <= SDLEventType.DisplayLast)
+          || (t == SDLEventType.PenProximityOut && ev.Pen.WindowID == 0u) {
+          let list = snapshot ?? handlers.Values.ToArray()
+          snapshot = list
+          for h in list { h(ev) }
+        } else {
+          let wid = WindowIdOf(ev, t)
+          if wid != 0u && handlers.TryGetValue(wid, out var h) { h(ev) }
+        }
+      } finally { PopupInputContext.Timestamp = prev }
     }
 
-    private func DispatchNativeEvent(nativeEvent SDLEvent) {
-      let eventType = SDLEventType(nativeEvent.Type)
-      LockSession?.HandleEvent(eventType)
-      if nativeEvent.Drop.WindowID == 0u && (eventType == SDLEventType.DropBegin
-          || eventType == SDLEventType.DropFile || eventType == SDLEventType.DropComplete) {
-        SdlApplicationActivation.Receive(eventType, nint(nativeEvent.Drop.Data))
-        return
+    private func WindowIdOf(ev SDLEvent, t SDLEventType) uint32 {
+      if SdlPinchEventNative.Matches(ev.Type) { return SdlPinchEventNative.WindowIdFor(ev) }
+      if t >= SDLEventType.FingerDown && t <= SDLEventType.FingerCanceled { return ev.Tfinger.WindowID }
+      if (t >= SDLEventType.WindowFirst && t <= SDLEventType.WindowLast)
+        || (t >= SDLEventType.MouseMotion && t <= SDLEventType.MouseWheel)
+        || (t >= SDLEventType.DropFile && t <= SDLEventType.DropPosition)
+        || (t >= SDLEventType.PenProximityIn && t <= SDLEventType.PenAxis)
+        || t == SDLEventType.KeyDown || t == SDLEventType.KeyUp || t == SDLEventType.TextInput
+        || t == SDLEventType.TextEditing || t == SDLEventType.TextEditingCandidates {
+        return ev.Window.WindowID
       }
-      if eventType == SDLEventType.KeyDown || eventType == SDLEventType.KeyUp {
-        eventModifierMask = nativeEvent.Key.Mod
-      } else if eventType == SDLEventType.WindowFocusGained {
-        eventModifierMask = SDL.GetModState()
-      } else if eventType == SDLEventType.WindowFocusLost {
-        eventModifierMask = uint16(0)
-      }
-      if eventType == SDLEventType.Quit || eventType == SDLEventType.Terminating
-        || eventType == SDLEventType.SystemThemeChanged || eventType == SDLEventType.LocaleChanged {
-        events.RouteAll(nativeEvent)
-      } else if eventType >= SDLEventType.DisplayFirst &&
-      eventType <= SDLEventType.DisplayLast{
-        events.RouteAll(nativeEvent)
-      } else if eventType == SDLEventType.PenProximityOut && nativeEvent.Pproximity.WindowID == 0u {
-        events.RouteAll(nativeEvent)
-      } else if TryGetWindowId(nativeEvent, out var windowId) {
-        events.Route(windowId, nativeEvent)
+      return 0u
+    }
+
+    private func TryLoadLib(path string, out h nint) bool ->
+      VulkanDiagnostics.StartupReportEnabled
+        ? VulkanStartupReport.TryLoad(path, out h) : NativeLibrary.TryLoad(path, out h)
+
+    internal func AcquireVulkan() bool {
+      lock (sync) {
+        RequireMainThread("SDL Vulkan acquisition")
+        if vulkanRefCount > 0 {
+          if !vulkanLoaded || vulkanExts == nil { throw Fail("SDL Vulkan loader state is invalid.") }
+          if vulkanRefCount == Int32.MaxValue { throw OverflowException("SDL Vulkan refcount overflow.") }
+          vulkanRefCount++
+          return true
+        }
+        if vulkanLoaded || vulkanExts != nil { throw Fail("SDL Vulkan loader state is invalid.") }
+        try {
+          VulkanDrivers.Freeze()
+          if VulkanDrivers.ManualLoader { return AcquireManualVulkan() }
+          if SDL.SDL_Vulkan_LoadLibrary(nil) == 0 {
+            throw Fail(NoVulkanDevices() ? VulkanWindowTarget.NoUsableDriverMessage()
+              : "SDL Vulkan loader initialization failed: " + SDL.GetErrorS())
+          }
+          try {
+            let proc = SDL.SDL_Vulkan_GetVkGetInstanceProcAddr()
+            if proc == nint(0) { throw Fail("SDL Vulkan instance procedure lookup failed.") }
+            var count = 0u
+            let raw = SDL.SDL_Vulkan_GetInstanceExtensions(&count)
+            if raw == nil || count == 0u || count > uint32(Int32.MaxValue) {
+              throw Fail("SDL Vulkan instance extension lookup failed: " + SDL.GetErrorS())
+            }
+            let list = List[string](int32(count))
+            for i in 0 ... int32(count) {
+              let v = Marshal.PtrToStringUTF8(nint(raw[i])) ?? ""
+              if v.Length != 0 { list.Add(v) }
+            }
+            if list.Count == 0 { throw Fail("SDL returned no Vulkan instance extensions.") }
+            vulkanProcAddr = proc
+            vulkanExts = list.ToArray()
+            vulkanLoaded = true
+            vulkanRefCount = 1
+            return true
+          } catch {
+            SDL.SDL_Vulkan_UnloadLibrary()
+            ResetVulkan()
+            vulkanRefCount = 0
+            rethrow
+          }
+        } catch (err Exception) when (err is InvalidOperationException || err is DllNotFoundException
+          || err is EntryPointNotFoundException || err is BadImageFormatException) {
+          throw GraphicsUnavailableException(err.Message, err)
+        }
       }
     }
 
-    private func TryGetWindowId(nativeEvent SDLEvent, out windowId uint32) bool {
-      let eventType = SDLEventType(nativeEvent.Type)
-      if eventType >= SDLEventType.WindowFirst && eventType <= SDLEventType.WindowLast {
-        windowId = nativeEvent.Window.WindowID
-        return windowId != 0u
+    private func AcquireManualVulkan() bool {
+      if directLoader == nint(0) {
+        if PlatOs.Win && VulkanDrivers.Enabled {
+          TryLoadLib(Path.Combine(AppContext.BaseDirectory, "vulkan-1.dll"), out directLoader)
+        }
+        if directLoader == nint(0) {
+          let sys = Environment.GetFolderPath(Environment.SpecialFolder.System)
+          TryLoadLib(PlatOs.Win ? Path.Combine(sys, "vulkan-1.dll") : "libvulkan.so.1", out directLoader)
+        }
+        if directLoader != nint(0) {
+          var ver = 0u
+          if NativeLibrary.TryGetExport(directLoader, "vkEnumerateInstanceVersion", out var addr) {
+            if let fn = addr as (unmanaged[Cdecl](*uint32) -> VkResult)? { fn(&ver) }
+          }
+          if ver < ((1u << 22) | (3u << 12) | 238u) {
+            NativeLibrary.Free(directLoader)
+            directLoader = nint(0)
+          }
+        }
+        if directLoader == nint(0) {
+          throw Fail("Direct Vulkan driver loading requires a Vulkan 1.3.238 or newer loader.")
+        }
       }
-      if eventType == SDLEventType.MouseMotion {
-        windowId = nativeEvent.Motion.WindowID
-      } else if eventType == SDLEventType.MouseButtonDown || eventType == SDLEventType.MouseButtonUp {
-        windowId = nativeEvent.Button.WindowID
-      } else if eventType == SDLEventType.MouseWheel {
-        windowId = nativeEvent.Wheel.WindowID
-      } else if SdlPinchEventNative.Matches(nativeEvent.Type) {
-        windowId = SdlPinchEventNative.WindowIdFor(nativeEvent)
-      } else if eventType == SDLEventType.FingerDown || eventType == SDLEventType.FingerMotion ||
-      eventType == SDLEventType.FingerUp || eventType == SDLEventType.FingerCanceled{
-        windowId = nativeEvent.Tfinger.WindowID
-      } else if eventType == SDLEventType.PenDown || eventType == SDLEventType.PenUp {
-        windowId = nativeEvent.Ptouch.WindowID
-      } else if eventType == SDLEventType.PenMotion {
-        windowId = nativeEvent.Pmotion.WindowID
-      } else if eventType == SDLEventType.PenAxis {
-        windowId = nativeEvent.Paxis.WindowID
-      } else if eventType == SDLEventType.PenButtonDown || eventType == SDLEventType.PenButtonUp {
-        windowId = nativeEvent.Pbutton.WindowID
-      } else if eventType == SDLEventType.PenProximityIn || eventType == SDLEventType.PenProximityOut {
-        windowId = nativeEvent.Pproximity.WindowID
-      } else if eventType == SDLEventType.KeyDown || eventType == SDLEventType.KeyUp {
-        windowId = nativeEvent.Key.WindowID
-      } else if eventType == SDLEventType.TextInput {
-        windowId = nativeEvent.Text.WindowID
-      } else if eventType == SDLEventType.TextEditing {
-        windowId = nativeEvent.Edit.WindowID
-      } else if eventType == SDLEventType.TextEditingCandidates {
-        windowId = nativeEvent.EditCandidates.WindowID
-      } else if eventType >= SDLEventType.DropFile && eventType <= SDLEventType.DropPosition {
-        windowId = nativeEvent.Drop.WindowID
-      } else {
-        windowId = 0u
+      let surf = PlatOs.Win ? "VK_KHR_win32_surface"
+        : (CurrentVideoDriver() == "wayland" ? "VK_KHR_wayland_surface"
+        : throw PlatformNotSupportedException("Direct Vulkan loading on Linux requires Wayland."))
+      vulkanProcAddr = NativeLibrary.GetExport(directLoader, "vkGetInstanceProcAddr")
+      vulkanExts = []string{ "VK_KHR_surface", surf }
+      vulkanLoaded = true
+      vulkanRefCount = 1
+      return true
+    }
+
+    private func NoVulkanDevices() bool {
+      let name = PlatOs.Win ? "vulkan-1.dll" : "libvulkan.so.1"
+      if !TryLoadLib(name, out var lib) { return true }
+      try {
+        guard let create = NativeLibrary.GetExport(lib, "vkCreateInstance")
+          as (unmanaged[Cdecl](*VkInstanceCreateInfo, *VkAllocationCallbacks, *VkInstance) -> VkResult)?
+          else { return false }
+        var info = VkInstanceCreateInfo{ sType: VkConstants.VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO }
+        var inst = VkInstance.Null
+        let res = create(&info, nil, &inst)
+        if res == VkConstants.VK_ERROR_INCOMPATIBLE_DRIVER { return true }
+        if res != VkConstants.VK_SUCCESS { return false }
+        guard let destroy = NativeLibrary.GetExport(lib, "vkDestroyInstance")
+          as (unmanaged[Cdecl](VkInstance, *VkAllocationCallbacks) -> void)? else { return false }
+        try {
+          guard let enumDev = NativeLibrary.GetExport(lib, "vkEnumeratePhysicalDevices")
+            as (unmanaged[Cdecl](VkInstance, *uint32, *VkPhysicalDevice) -> VkResult)? else { return false }
+          var count = 0u
+          let er = enumDev(inst, &count, nil)
+          return er == VkConstants.VK_ERROR_INITIALIZATION_FAILED
+            || (er == VkConstants.VK_SUCCESS && count == 0u)
+        } finally { destroy(inst, nil) }
+      } finally { NativeLibrary.Free(lib) }
+    }
+
+    private func RequireVulkan(op string) {
+      RequireMainThread(op)
+      if vulkanRefCount == 0 || vulkanExts == nil { throw Fail("SDL Vulkan loader is not acquired.") }
+    }
+
+    private func ResetVulkan() {
+      vulkanLoaded = false
+      vulkanProcAddr = nint(0)
+      vulkanExts = nil
+    }
+
+    internal func GetVulkanGetInstanceProcAddress() nint {
+      lock (sync) {
+        RequireVulkan("SDL Vulkan procedure lookup")
+        return vulkanProcAddr
       }
-      return windowId != 0u
+    }
+
+    internal func GetVulkanInstanceExtensions() []string {
+      lock (sync) {
+        RequireVulkan("SDL Vulkan instance extension lookup")
+        return vulkanExts!!.ToArray()
+      }
+    }
+
+    internal func ReleaseVulkan() {
+      lock (sync) {
+        RequireMainThread("SDL Vulkan release")
+        if vulkanRefCount == 0 { throw Fail("SDL Vulkan loader is not acquired.") }
+        vulkanRefCount--
+        if vulkanRefCount != 0 { return }
+        try { if vulkanLoaded && !VulkanDrivers.ManualLoader { SDL.SDL_Vulkan_UnloadLibrary() } }
+        finally { ResetVulkan() }
+      }
     }
   }
 }

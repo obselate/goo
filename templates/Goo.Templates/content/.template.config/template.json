@@ -22,8 +22,8 @@
     "goo-version": {
       "type": "parameter",
       "datatype": "text",
-      "defaultValue": "0.33.1",
-      "replaces": "0.33.1",
+      "defaultValue": "0.34.0",
+      "replaces": "0.34.0",
       "description": "Goo package version."
     },
     "framework": {
@@ -59,6 +59,7 @@
             "**/[Bb]in/**",
             "**/[Oo]bj/**",
             "Android/**",
+            "Wasm/**",
             "CSharp/**",
             "FSharp/**",
             "VisualBasic/**",

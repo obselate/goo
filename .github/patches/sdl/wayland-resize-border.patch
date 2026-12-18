@@ -1,17 +1,17 @@
 diff --git a/src/dynapi/SDL_dynapi.sym b/src/dynapi/SDL_dynapi.sym
-index ad52bec..fd37b9b 100644
+index 74c0ec1..4f1eb0b 100644
 --- a/src/dynapi/SDL_dynapi.sym
 +++ b/src/dynapi/SDL_dynapi.sym
-@@ -1281,6 +1281,7 @@ SDL3_0.0.0 {
-     SDL_SetWindowFillDocument;
-     Goo_ShowPortalFileDialog;
-     Goo_CancelFileDialog;
+@@ -1274,6 +1274,7 @@ SDL3_0.0.0 {
+     Goo_ReceiveDataDrop;
+     Goo_FinishDataDrop;
+     Goo_ConfigurePopup;
 +    Goo_SetWindowResizeBorder;
-     # extra symbols go here (don't modify this line)
-   local: *;
- };
+     SDL_RotateSurface;
+     SDL_LoadSurface_IO;
+     SDL_LoadSurface;
 diff --git a/src/video/wayland/SDL_waylanddyn.h b/src/video/wayland/SDL_waylanddyn.h
-index 8a2c8ab..4943481 100644
+index ddb0c12..2944598 100644
 --- a/src/video/wayland/SDL_waylanddyn.h
 +++ b/src/video/wayland/SDL_waylanddyn.h
 @@ -132,6 +132,8 @@ extern void SDL_WAYLAND_UnloadSymbols(void);
@@ -24,10 +24,11 @@ index 8a2c8ab..4943481 100644
  /*
   * These must be included before libdecor.h, otherwise the libdecor header
 diff --git a/src/video/wayland/SDL_waylandevents.c b/src/video/wayland/SDL_waylandevents.c
-index 4fc5f96..a3f21cd 100644
+index 0192b1e..be4ebe9 100644
 --- a/src/video/wayland/SDL_waylandevents.c
 +++ b/src/video/wayland/SDL_waylandevents.c
-@@ -880,7 +880,8 @@ static void pointer_dispatch_absolute_motion(SDL_WaylandSeat *seat)
+@@ -879,8 +879,9 @@ static void pointer_dispatch_absolute_motion(SDL_WaylandSeat *seat)
+ {
      SDL_WindowData *window_data = seat->pointer.focus;
      if (window_data) {
 -        const float sx = (float)(wl_fixed_to_double(seat->pointer.pending_frame.absolute.sx) * window_data->pointer_scale.x);
@@ -38,7 +39,7 @@ index 4fc5f96..a3f21cd 100644
          SDL_SendMouseMotion(seat->pointer.pending_frame.timestamp_ns, window_data->sdlwindow, seat->pointer.sdl_id, false, sx, sy);
  
          seat->pointer.last_motion.x = (int)SDL_floorf(sx);
-@@ -927,14 +928,19 @@ static void pointer_handle_enter(void *data, struct wl_pointer *pointer,
+@@ -927,7 +928,11 @@ static void pointer_handle_enter(void *data, struct wl_pointer *pointer,
          return;
      }
  
@@ -50,7 +51,7 @@ index 4fc5f96..a3f21cd 100644
      if (!window) {
          // Not a surface owned by SDL.
          return;
-     }
+@@ -935,6 +940,7 @@ static void pointer_handle_enter(void *data, struct wl_pointer *pointer,
  
      SDL_WaylandSeat *seat = (SDL_WaylandSeat *)data;
      seat->pointer.focus = window;
@@ -58,7 +59,7 @@ index 4fc5f96..a3f21cd 100644
      seat->pointer.enter_serial = serial;
      ++window->pointer_focus_count;
      SDL_SetMouseFocus(window->sdlwindow);
-@@ -984,16 +990,20 @@ static void pointer_handle_leave(void *data, struct wl_pointer *pointer,
+@@ -984,6 +990,9 @@ static void pointer_handle_leave(void *data, struct wl_pointer *pointer,
      }
  
      SDL_WindowData *window = Wayland_GetWindowDataForOwnedSurface(surface);
@@ -68,20 +69,17 @@ index 4fc5f96..a3f21cd 100644
      if (!window) {
          // Not a surface owned by SDL.
          return;
-     }
- 
-     // Clear the capture flag and raise all buttons
-     window->sdlwindow->flags &= ~SDL_WINDOW_MOUSE_CAPTURE;
+@@ -994,6 +1003,7 @@ static void pointer_handle_leave(void *data, struct wl_pointer *pointer,
  
      SDL_WaylandSeat *seat = (SDL_WaylandSeat *)data;
      seat->pointer.focus = NULL;
 +    seat->pointer.goo_border_edge = 0;
-     for (int i = 0; seat->pointer.buttons_pressed; ++i) {
+     for (int i = 1; seat->pointer.buttons_pressed; ++i) {
          if (seat->pointer.buttons_pressed & SDL_BUTTON_MASK(i)) {
              SDL_SendMouseButton(0, window->sdlwindow, seat->pointer.sdl_id, i, false);
-@@ -1179,6 +1189,9 @@ static void pointer_handle_button_common(SDL_WaylandSeat *seat, uint32_t serial,
-         if (sdl_button == SDL_BUTTON_LEFT && Wayland_ProcessHitTest(seat, serial, nsTimestamp, down)) {
-             return; // don't pass this event on to app.
+@@ -1141,6 +1151,9 @@ static void pointer_handle_button_common(SDL_WaylandSeat *seat, uint32_t serial,
+                 seat->goo_drag_serial = 0;
+             }
          }
 +        if (seat->pointer.goo_border_edge) {
 +            return;
@@ -90,19 +88,19 @@ index 4fc5f96..a3f21cd 100644
          // Possibly ignore this click if it was to gain focus.
          if (window->last_focus_event_time_ns) {
 diff --git a/src/video/wayland/SDL_waylandevents_c.h b/src/video/wayland/SDL_waylandevents_c.h
-index b6051cc..4d75951 100644
+index 9ed28e7..5a1b785 100644
 --- a/src/video/wayland/SDL_waylandevents_c.h
 +++ b/src/video/wayland/SDL_waylandevents_c.h
-@@ -196,6 +196,7 @@ typedef struct SDL_WaylandSeat
+@@ -198,6 +198,7 @@ typedef struct SDL_WaylandSeat
          Uint32 enter_serial;
          SDL_MouseButtonFlags buttons_pressed;
          SDL_Point last_motion;
 +        int goo_border_edge;
+         bool is_confined;
  
-         // Goo: titlebar clicks are consumed before SDL mouse click tracking.
-         SDL_WindowID titlebar_click_window;
+         SDL_MouseID sdl_id;
 diff --git a/src/video/wayland/SDL_waylandsym.h b/src/video/wayland/SDL_waylandsym.h
-index 90dcc07..9716bb4 100644
+index 4628f36..cfd52c9 100644
 --- a/src/video/wayland/SDL_waylandsym.h
 +++ b/src/video/wayland/SDL_waylandsym.h
 @@ -113,6 +113,8 @@ SDL_WAYLAND_INTERFACE(wl_data_device_interface)
@@ -115,10 +113,10 @@ index 90dcc07..9716bb4 100644
  SDL_WAYLAND_MODULE(WAYLAND_EGL)
  SDL_WAYLAND_SYM(struct wl_egl_window *, wl_egl_window_create, (struct wl_surface *, int, int))
 diff --git a/src/video/wayland/SDL_waylandvideo.c b/src/video/wayland/SDL_waylandvideo.c
-index ebf53ae..8c3417c 100644
+index 283dab9..da6ff63 100644
 --- a/src/video/wayland/SDL_waylandvideo.c
 +++ b/src/video/wayland/SDL_waylandvideo.c
-@@ -1297,6 +1297,8 @@ static void handle_registry_global(void *data, struct wl_registry *registry, uin
+@@ -1313,6 +1313,8 @@ static void handle_registry_global(void *data, struct wl_registry *registry, uin
          xdg_wm_base_add_listener(d->shell.xdg, &_xdg_wm_base_listener, NULL);
      } else if (SDL_strcmp(interface, "wl_shm") == 0) {
          d->shm = wl_registry_bind(registry, id, &wl_shm_interface, SDL_min(SDL_WL_SHM_VERSION, version));
@@ -127,7 +125,7 @@ index ebf53ae..8c3417c 100644
      } else if (SDL_strcmp(interface, "zwp_relative_pointer_manager_v1") == 0) {
          d->relative_pointer_manager = wl_registry_bind(d->registry, id, &zwp_relative_pointer_manager_v1_interface, 1);
      } else if (SDL_strcmp(interface, "zwp_pointer_constraints_v1") == 0) {
-@@ -1712,6 +1714,11 @@ static void Wayland_VideoCleanup(SDL_VideoDevice *_this)
+@@ -1716,6 +1718,11 @@ static void Wayland_VideoCleanup(SDL_VideoDevice *_this)
          data->zwp_pointer_gestures = NULL;
      }
  
@@ -140,7 +138,7 @@ index ebf53ae..8c3417c 100644
          wl_compositor_destroy(data->compositor);
          data->compositor = NULL;
 diff --git a/src/video/wayland/SDL_waylandvideo.h b/src/video/wayland/SDL_waylandvideo.h
-index b98e5f4..725741c 100644
+index 91d4da8..236162a 100644
 --- a/src/video/wayland/SDL_waylandvideo.h
 +++ b/src/video/wayland/SDL_waylandvideo.h
 @@ -53,6 +53,7 @@ struct SDL_VideoData
@@ -152,10 +150,10 @@ index b98e5f4..725741c 100644
      int num_cursor_themes;
      struct
 diff --git a/src/video/wayland/SDL_waylandwindow.c b/src/video/wayland/SDL_waylandwindow.c
-index accfca1..c5eb89c 100644
+index 1de8455..6b01af1 100644
 --- a/src/video/wayland/SDL_waylandwindow.c
 +++ b/src/video/wayland/SDL_waylandwindow.c
-@@ -336,6 +336,125 @@ static void SetSurfaceOpaqueRegion(SDL_WindowData *wind, bool is_opaque)
+@@ -338,6 +338,169 @@ static void SetSurfaceOpaqueRegion(SDL_WindowData *wind, bool is_opaque)
      }
  }
  
@@ -211,25 +209,58 @@ index accfca1..c5eb89c 100644
 +    data->goo_border_width = w;
 +    data->goo_border_height = h;
 +
++    if (video->viewporter) {
++        if (edges && !data->goo_border_pixel) {
++            Wayland_SHMPool *pool = Wayland_AllocSHMPool(4);
++            if (pool) {
++                Uint32 *pixel = NULL;
++                data->goo_border_pixel = Wayland_AllocBufferFromPool(pool, 1, 1, (void **)&pixel);
++                if (pixel) {
++                    *pixel = 0;
++                }
++                Wayland_ReleaseSHMPool(pool);
++            }
++        }
++        for (int i = 0; i < 4; ++i) {
++            const bool active = (edges & (1 << i)) != 0 && data->goo_border_pixel != NULL;
++            const SDL_Rect rect = Goo_ResizeBorderRect(data, i);
++            if (!data->goo_border_surfaces[i]) {
++                if (!active) {
++                    continue;
++                }
++                data->goo_border_surfaces[i] = wl_compositor_create_surface(video->compositor);
++                wl_proxy_set_tag((struct wl_proxy *)data->goo_border_surfaces[i], &goo_resize_border_tag);
++                wl_surface_set_user_data(data->goo_border_surfaces[i], data);
++                data->goo_border_subsurfaces[i] = wl_subcompositor_get_subsurface(video->subcompositor, data->goo_border_surfaces[i], data->surface);
++                wl_subsurface_place_below(data->goo_border_subsurfaces[i], data->surface);
++                data->goo_border_viewports[i] = wp_viewporter_get_viewport(video->viewporter, data->goo_border_surfaces[i]);
++            }
++            if (active && rect.w > 0 && rect.h > 0) {
++                wl_subsurface_set_position(data->goo_border_subsurfaces[i], rect.x, rect.y);
++                wp_viewport_set_destination(data->goo_border_viewports[i], rect.w, rect.h);
++                wl_surface_attach(data->goo_border_surfaces[i], data->goo_border_pixel, 0, 0);
++                wl_surface_damage(data->goo_border_surfaces[i], 0, 0, rect.w, rect.h);
++                wl_surface_commit(data->goo_border_surfaces[i]);
++            } else {
++                wl_surface_attach(data->goo_border_surfaces[i], NULL, 0, 0);
++                wl_surface_commit(data->goo_border_surfaces[i]);
++            }
++        }
++        return;
++    }
++
 +    int size = 0;
 +    for (int i = 0; i < 4; ++i) {
 +        const SDL_Rect rect = Goo_ResizeBorderRect(data, i);
 +        size += (edges & (1 << i)) ? rect.w * rect.h * 4 : 0;
 +    }
-+    Wayland_SHMPool *pool = Wayland_AllocSHMPool(size);
++    Wayland_SHMPool *pool = size > 0 ? Wayland_AllocSHMPool(size) : NULL;
 +    for (int i = 0; i < 4; ++i) {
 +        const SDL_Rect rect = Goo_ResizeBorderRect(data, i);
-+        Uint32 *pixels = NULL;
-+        struct wl_buffer *buffer = (edges & (1 << i)) ? Wayland_AllocBufferFromPool(pool, rect.w, rect.h, (void **)&pixels) : NULL;
-+        for (int y = 0; buffer && y < rect.h; ++y) {
-+            for (int x = 0; x < rect.w; ++x) {
-+                const float px = rect.x + x + 0.5f;
-+                const float py = rect.y + y + 0.5f;
-+                const float dx = SDL_max(SDL_max(-px, px - w), 0.0f);
-+                const float dy = SDL_max(SDL_max(-py, py - h), 0.0f);
-+                const float t = SDL_max(1.0f - SDL_sqrtf(dx * dx + dy * dy) / data->goo_border_size, 0.0f);
-+                *pixels++ = (Uint32)(t * t * 0.32f * 255.0f + 0.5f) << 24;
-+            }
++        void *pixels = NULL;
++        struct wl_buffer *buffer = (pool && (edges & (1 << i))) ? Wayland_AllocBufferFromPool(pool, rect.w, rect.h, &pixels) : NULL;
++        if (buffer && pixels) {
++            SDL_memset(pixels, 0, (size_t)rect.w * (size_t)rect.h * 4);
 +        }
 +        if (!data->goo_border_surfaces[i]) {
 +            if (!buffer) {
@@ -243,19 +274,26 @@ index accfca1..c5eb89c 100644
 +        }
 +        wl_subsurface_set_position(data->goo_border_subsurfaces[i], rect.x, rect.y);
 +        wl_surface_attach(data->goo_border_surfaces[i], buffer, 0, 0);
-+        wl_surface_damage(data->goo_border_surfaces[i], 0, 0, rect.w, rect.h);
++        if (buffer) {
++            wl_surface_damage(data->goo_border_surfaces[i], 0, 0, rect.w, rect.h);
++        }
 +        wl_surface_commit(data->goo_border_surfaces[i]);
 +        if (data->goo_border_buffers[i]) {
 +            wl_buffer_destroy(data->goo_border_buffers[i]);
 +        }
 +        data->goo_border_buffers[i] = buffer;
 +    }
-+    Wayland_ReleaseSHMPool(pool);
++    if (pool) {
++        Wayland_ReleaseSHMPool(pool);
++    }
 +}
 +
 +static void Goo_DestroyResizeBorder(SDL_WindowData *data)
 +{
 +    for (int i = 0; i < 4; ++i) {
++        if (data->goo_border_viewports[i]) {
++            wp_viewport_destroy(data->goo_border_viewports[i]);
++        }
 +        if (data->goo_border_surfaces[i]) {
 +            wl_subsurface_destroy(data->goo_border_subsurfaces[i]);
 +            wl_surface_destroy(data->goo_border_surfaces[i]);
@@ -263,6 +301,10 @@ index accfca1..c5eb89c 100644
 +        if (data->goo_border_buffers[i]) {
 +            wl_buffer_destroy(data->goo_border_buffers[i]);
 +        }
++    }
++    if (data->goo_border_pixel) {
++        wl_buffer_destroy(data->goo_border_pixel);
++        data->goo_border_pixel = NULL;
 +    }
 +}
 +
@@ -281,7 +323,7 @@ index accfca1..c5eb89c 100644
  static void ConfigureWindowGeometry(SDL_Window *window)
  {
      SDL_WindowData *data = window->internal;
-@@ -468,6 +587,7 @@ static void ConfigureWindowGeometry(SDL_Window *window)
+@@ -477,6 +640,7 @@ static void ConfigureWindowGeometry(SDL_Window *window)
       * xdg-toplevel windows where the limits should match the window size.
       */
      SetMinMaxDimensions(window);
@@ -289,7 +331,7 @@ index accfca1..c5eb89c 100644
  
      // Unconditionally send the window and drawable size, the video core will deduplicate when required.
      if (!data->scale_to_display) {
-@@ -843,6 +843,7 @@ static void handle_xdg_toplevel_configure(void *data,
+@@ -913,6 +1077,7 @@ static void handle_xdg_toplevel_configure(void *data,
          }
      }
  
@@ -297,25 +339,27 @@ index accfca1..c5eb89c 100644
      tiled = tiled_edges != 0;
      floating = floating && !tiled;
      const Uint32 all_edges = WAYLAND_TOPLEVEL_CONSTRAINED_LEFT | WAYLAND_TOPLEVEL_CONSTRAINED_RIGHT |
-@@ -3463,6 +3585,7 @@ void Wayland_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
+@@ -3421,6 +3586,7 @@ void Wayland_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
+          * to the window held by seats are released before destroying the underlying surface and struct.
           */
          Wayland_DisplayRemoveWindowReferencesFromSeats(data, wind);
-         Goo_DestroyForeignParent(wind);
 +        Goo_DestroyResizeBorder(wind);
  
  #ifdef SDL_VIDEO_OPENGL_EGL
          if (wind->egl_surface) {
 diff --git a/src/video/wayland/SDL_waylandwindow.h b/src/video/wayland/SDL_waylandwindow.h
-index 4a4bcac..b06fd25 100644
+index e6062cf..651b54a 100644
 --- a/src/video/wayland/SDL_waylandwindow.h
 +++ b/src/video/wayland/SDL_waylandwindow.h
-@@ -114,6 +114,15 @@ struct SDL_WindowData
+@@ -113,6 +113,17 @@ struct SDL_WindowData
+     struct wp_viewport *viewport;
      struct wp_fractional_scale_v1 *fractional_scale;
      struct zxdg_exported_v2 *exported;
-     struct zxdg_imported_v2 *goo_foreign_parent;
 +    struct wl_surface *goo_border_surfaces[4];
 +    struct wl_subsurface *goo_border_subsurfaces[4];
++    struct wp_viewport *goo_border_viewports[4];
 +    struct wl_buffer *goo_border_buffers[4];
++    struct wl_buffer *goo_border_pixel;
 +    int goo_border_size;
 +    int goo_border_edges;
 +    int goo_border_width;
@@ -325,7 +369,7 @@ index 4a4bcac..b06fd25 100644
      struct xdg_dialog_v1 *xdg_dialog_v1;
      struct wp_alpha_modifier_surface_v1 *wp_alpha_modifier_surface_v1;
      struct xdg_toplevel_icon_v1 *xdg_toplevel_icon_v1;
-@@ -257,6 +266,8 @@ extern void *Wayland_GetWindowICCProfile(SDL_VideoDevice *_this, SDL_Window *win
+@@ -258,6 +269,8 @@ extern void Wayland_AcceptDragAndDrop(SDL_Window *window, bool accept);
  extern bool Wayland_SetWindowHitTest(SDL_Window *window, bool enabled);
  extern bool Wayland_FlashWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_FlashOperation operation);
  extern bool Wayland_SyncWindow(SDL_VideoDevice *_this, SDL_Window *window);

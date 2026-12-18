@@ -118,7 +118,7 @@ class LogView : Goo.Cell {
                 '{0:D4}  Background log entry {0}' -f $number
             }
         }
-        $this.PollTimer = $this.Every(100, $this.PollJob)
+        $this.PollTimer = $this.Every([TimeSpan]::FromMilliseconds(100), $this.PollJob)
     }
 
     [void] ReceiveCollection() {
@@ -149,36 +149,36 @@ class LogView : Goo.Cell {
 
     [Goo.Blob] Build() {
         $root = [Container]@{
-            BasedOn = [LogPalette]::PanelStyle
+            Style = [LogPalette]::PanelStyle
             OnKeyDown = $this.HandleKeyDown
         }
         $root.Children.Add([Text]@{ Content = 'PowerShell log viewer'; FontSize = 20 })
         $root.Children.Add([Text]@{ Content = 'Log message'; Color = [LogPalette]::MutedText })
         $field = [TextEntry]@{
-            BasedOn = [LogPalette]::InputStyle
+            Style = [LogPalette]::InputStyle
             Value = $this.Message
             Handle = $this.InputHandle
-            OnChange = [Callback[string]]::new($this.ChangeMessage)
-            OnSubmit = [Callback[string]]::new($this.SubmitMessage)
+            OnChange = $this.ChangeMessage
+            OnSubmit = $this.SubmitMessage
         }
         $root.Children.Add([Blob]$field)
         $actions = [Container]@{ FlexDirection = [FlexDirection]::Row; Gap = 8 }
         $append = [Button]@{
-            BasedOn = [LogPalette]::PrimaryButtonStyle
-            OnClick = [Callback]::new($this.AppendMessage)
+            Style = [LogPalette]::PrimaryButtonStyle
+            OnClick = $this.AppendMessage
         }
         $append.Children.Add([Text]@{ Content = 'Append' })
         $actions.Children.Add([Blob]$append)
         $collect = [Button]@{
-            BasedOn = [LogPalette]::ButtonStyle
-            OnClick = [Callback]::new($this.CollectLogs)
+            Style = [LogPalette]::ButtonStyle
+            OnClick = $this.CollectLogs
             Disabled = $null -ne $this.Job
         }
         $collect.Children.Add([Text]@{ Content = 'Collect logs' })
         $actions.Children.Add([Blob]$collect)
         $clear = [Button]@{
-            BasedOn = [LogPalette]::ButtonStyle
-            OnClick = [Callback]::new($this.OpenDialog)
+            Style = [LogPalette]::ButtonStyle
+            OnClick = $this.OpenDialog
         }
         $clear.Children.Add([Text]@{ Content = 'Clear logs' })
         $actions.Children.Add([Blob]$clear)
@@ -188,7 +188,7 @@ class LogView : Goo.Cell {
         if ($this.DialogOpen) {
             $dialog = [Portal]@{
                 FocusScope = [FocusScopeOptions]::new($true, $true, $null)
-                OnDismiss = [Callback[PopupDismissReason]]::new($this.DismissDialog)
+                OnDismiss = $this.DismissDialog
                 Padding = 16
                 Gap = 12
                 BackgroundColor = [LogPalette]::Surface
@@ -196,9 +196,9 @@ class LogView : Goo.Cell {
             }
             $dialog.Children.Add([Text]@{ Content = 'Clear all log entries?'; Color = [LogPalette]::Text })
             $dialogButtons = [Container]@{ FlexDirection = [FlexDirection]::Row; Gap = 8 }
-            $keep = [Button]@{ BasedOn = [LogPalette]::ButtonStyle; OnClick = [Callback]::new($this.CloseDialog) }
+            $keep = [Button]@{ Style = [LogPalette]::ButtonStyle; OnClick = $this.CloseDialog }
             $keep.Children.Add([Text]@{ Content = 'Keep logs' })
-            $confirm = [Button]@{ BasedOn = [LogPalette]::PrimaryButtonStyle; OnClick = [Callback]::new($this.ClearLogs) }
+            $confirm = [Button]@{ Style = [LogPalette]::PrimaryButtonStyle; OnClick = $this.ClearLogs }
             $confirm.Children.Add([Text]@{ Content = 'Clear logs' })
             $dialogButtons.Children.Add([Blob]$keep)
             $dialogButtons.Children.Add([Blob]$confirm)
@@ -238,7 +238,9 @@ function Test-GooLog {
     if ($view.Lines.Count -ne 500 -or @($view.Lines | Select-Object -Unique).Count -ne 500) { throw 'Log bounds or keys differ' }
     $length = [Length]::Px(16)
     $color = [Color]::Rgb(13, 17, 23)
-    if ($length.Magnitude -ne 16 -or $color.R -ne 13) { throw 'Style conversions differ' }
+    $edges = [Edges]::new(12.0, 16.0)
+    $variadicRow = [Row]::new([Text]::new('A'), [Text]::new('B'))
+    if ($length.Magnitude -ne 16 -or $color.R -ne 13 -or $edges.Left.Magnitude -ne 16 -or $variadicRow.Children.Count -ne 2) { throw 'Style or variadic constructors differ' }
     $built = $view.Build()
     if ($null -eq $built) { throw 'Build returned null' }
     $delegate = [Func[int]]{ return [Environment]::CurrentManagedThreadId }

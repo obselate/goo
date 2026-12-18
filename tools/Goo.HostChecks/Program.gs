@@ -1,266 +1,179 @@
 import System
 import System.Collections.Generic
 import System.Diagnostics
+import System.Formats.Tar
 import System.IO
 import System.Linq
-import System.Threading.Tasks
+import System.Net.Http
+import System.Security.Cryptography
+import System.Text
+import System.Text.Json.Nodes
+import System.Threading
 
-class HostChecks {
+internal class HostChecks {
     shared {
-        public let Root string = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../"))
+        let Root string = Full(P(AppContext.BaseDirectory, "../../../../../"))
         let Active HashSet[Process] = HashSet[Process]()
-        public var Cancelled bool = false
+        var Cancelled bool = false
 
-        public func Require(condition bool, message string) {
-            if !condition {
-                throw InvalidOperationException(message)
-            }
+        func Sp(s string)[]string -> s.Split(' ')
+        func P(a string, b string) string -> Path.Combine(a, b)
+        func Rd(p string) string -> File.ReadAllText(p)
+        func Out(s string) { Console.WriteLine(s) }
+        func Err(s string) { Console.Error.WriteLine(s) }
+        func DirEx(p string) bool -> Directory.Exists(p)
+        func Full(p string) string -> Path.GetFullPath(p)
+        func Fn(p string) string -> Path.GetFileName(p)
+        func Inv(m string) Exception -> InvalidOperationException(m)
+        func S(n JsonNode, k string) string -> n[k]!!.GetValue[string]()
+        func Mk(dir string) string {
+            Directory.CreateDirectory(dir)
+            return dir
         }
 
-        public func Start(
-            command[]string,
-            environment Dictionary[string, string?]? = nil,
-            capture bool = true,
-            directory string = ""
-        ) Process {
-            let info = ProcessStartInfo{
-                FileName: command[0],
-                UseShellExecute: false,
-                RedirectStandardOutput: capture,
-                RedirectStandardError: capture,
-                WorkingDirectory: if directory == "" {
-                    Root
-                } else {
-                    directory
-                }
+        func Req(ok bool, msg string) { if !ok { throw Inv(msg) } }
+        func Ms(sec int32) int32 -> sec == 0 ? -1 : sec * 1000
+
+        func Start(cmd[]string, capture bool = true) Process {
+            let psi = ProcessStartInfo(cmd[0]){
+                UseShellExecute = false, RedirectStandardOutput = capture, RedirectStandardError = capture,
+                WorkingDirectory = Root
             }
-            for argument in command.Skip(1) {
-                info.ArgumentList.Add(argument)
-            }
-            if environment != nil {
-                for entry in environment {
-                    if entry.Value == nil {
-                        info.Environment.Remove(entry.Key)
-                    } else {
-                        info.Environment[entry.Key] = entry.Value
-                    }
-                }
-            }
+            for a in cmd[1 ..] { psi.ArgumentList.Add(a) }
             lock Active {
-                if Cancelled {
-                    throw OperationCanceledException()
-                }
-                let process = Process.Start(info)!!
-                Active.Add(process)
-                process.Disposed += (sender, eventArgs) -> {
-                    lock Active {
-                        Active.Remove(process)
-                    }
-                }
-                return process
+                if Cancelled { throw OperationCanceledException() }
+                let p = Process.Start(psi)!!
+                Active.Add(p)
+                p.Disposed += (_, _) -> { lock Active { Active.Remove(p) } }
+                return p
             }
         }
 
-        public func Stop(process Process, seconds int32 = 0) {
-            if !process.HasExited {
-                process.Kill(entireProcessTree: true)
-            }
-            Require(
-                process.WaitForExit(
-                    if seconds == 0 {
-                        -1
-                    } else {
-                        seconds * 1000
-                    }
-                ),
-                "process tree did not stop"
-            )
+        func Stop(p Process, sec int32 = 0) {
+            if !p.HasExited { p.Kill(entireProcessTree: true) }
+            Req(p.WaitForExit(Ms(sec)), "process tree did not stop")
         }
 
-        public func Run(
-            command[]string,
-            seconds int32 = 0,
-            environment Dictionary[string, string?]? = nil,
-            required bool = true
-        ) CommandResult {
-            using let process = Start(command, environment, capture: !required)
-            let stdout = if required {
-                default(Task[string]?)
-            } else {
-                process.StandardOutput.ReadToEndAsync()
-            }
-            let stderr = if required {
-                default(Task[string]?)
-            } else {
-                process.StandardError.ReadToEndAsync()
-            }
-            try {
-                Require(
-                    process.WaitForExit(
-                        if seconds == 0 {
-                            -1
-                        } else {
-                            seconds * 1000
-                        }
-                    ),
-                    "process timed out: " + command[0]
-                )
-            } finally {
-                Stop(process)
-            }
-            if required {
-                Require(process.ExitCode == 0, "command failed with exit ${process.ExitCode}: " + command[0])
-            }
-            return CommandResult{
-                Code: process.ExitCode,
-                Output: stdout?.GetAwaiter().GetResult() ?? "",
-                Error: stderr?.GetAwaiter().GetResult() ?? ""
-            }
+        func Run(cmd[]string, sec int32 = 0) {
+            using let p = Start(cmd, capture: false)
+            try { Req(p.WaitForExit(Ms(sec)), "process timed out: " + cmd[0]) }
+            finally { Stop(p) }
+            Req(p.ExitCode == 0, "command failed with exit ${p.ExitCode}: " + cmd[0])
         }
 
-        func Cancel(sender object?, eventArgs ConsoleCancelEventArgs) {
-            eventArgs.Cancel = true
-            let processes = List[Process]()
+        func Cancel(_ object?, e ConsoleCancelEventArgs) {
+            e.Cancel = true
+            let list = List[Process]()
             lock Active {
                 Cancelled = true
-                processes.AddRange(Active)
+                list.AddRange(Active)
             }
-            for process in processes {
-                try {
-                    Stop(process, 10)
-                } catch (error InvalidOperationException) { }
-            }
+            for p in list { try { Stop(p, 10) } catch (_ InvalidOperationException) { } }
         }
 
-        func Main(arguments[]string) int32 {
+        func Main(args[]string) int32 {
             Console.CancelKeyPress += Cancel
             try {
-                if arguments.Length == 0 || arguments.Any(a -> a == "--help" || a == "-h") {
-                    Console.WriteLine("Usage: Goo.HostChecks <command>\n" +
-                        "  app-host|desktop|macos-host|placement|wayland|wayland-clipboard PROGRAM OUTPUT\n" +
-                        "  macos-notifications PUBLISH OUTPUT\n" +
-                        "  wayland-notifications PROGRAM OUTPUT\n" +
-                        "  macos-data-transfer APPLICATION OUTPUT\n" +
-                        "  input-build svg|raster|wav|native-image|font|text|tree|pointer")
+                if args.Length == 0 || args.Any(a -> a is "--help" or "-h") {
+                    Out("Usage: Goo.HostChecks input-build svg|raster|wav|native-image|font|text|tree|pointer")
                     return 0
                 }
-                Require(arguments.Length >= 1, "expected a host check subcommand")
-                let args = arguments.Skip(1).ToArray()
-                if arguments[0] == "input-build" {
-                    Require(args.Length == 1 && []string{"svg", "raster", "wav", "native-image", "font", "text", "tree", "pointer"}.Contains(args[0]), "expected input-build svg|raster|wav|native-image|font|text|tree|pointer")
-                } else {
-                    Require(args.Length == 2 && args.All(a -> !a.StartsWith("-")), "expected two path arguments")
+                let (cmd, rest) = (args[0], args[1 ..])
+                Req(cmd == "input-build", "unknown check: $cmd")
+                Req(rest.Length == 1 &&
+                    Sp("svg raster wav native-image font text tree pointer").Contains(rest[0]),
+                    "expected input-build svg|raster|wav|native-image|font|text|tree|pointer")
+                RunInputBuild(rest[0])
+                lock Active { return Cancelled ? 130 : 0 }
+            } catch (err Exception) {
+                Err(err.Message)
+                lock Active { return Cancelled ? 130 : 1 }
+            }
+        }
+
+        func RunInputBuild(t string) {
+            let (work, mfPath) = (P(Root, "artifacts/input-fuzz"), P(Root, "tools/Goo.TextNative/manifest.json"))
+            let corpus = Mk(P(work, "corpus/$t"))
+            let pats = switch t {
+                case "svg": []string{"tests/Goo.Tests/Assets/*.svg"}
+                case "raster", "native-image":
+                    Sp("png jpg gif webp").Select(e -> "tests/Goo.Tests/Assets/local-*.$e").ToArray()
+                case "font": Sp("ttf ttc").Select(e -> "tests/Goo.Tests/Assets/*.$e").ToArray()
+                case "wav": []string{"tests/**/*.wav"}
+                case _: Array.Empty[string]()
+            }
+            if pats.Length == 0 {
+                let rng = Random(0)
+                for i in 0 ... 8 {
+                    let buf = [rng.Next(16, 1024)]uint8
+                    rng.NextBytes(buf)
+                    File.WriteAllBytes(P(corpus, "random-$i.bin"), buf)
                 }
-                if arguments[0] == "macos-notifications" {
-                    Notifications.MacOs(args)
-                } else if arguments[0] == "wayland-notifications" {
-                    Notifications.Wayland(args)
-                } else if arguments[0] == "macos-data-transfer" {
-                    DataTransfer.Run(args)
-                } else if arguments[0] == "input-build" {
-                    InputBuild.Run(args)
-                } else if []string{"app-host", "desktop", "macos-host", "placement", "wayland", "wayland-clipboard"}.Contains(
-                    arguments[0]
-                ) {
-                    Require(args.Length == 2, "expected PROGRAM and OUTPUT")
-                    using let host = Host(args[0], args[1])
-                    if arguments[0] == "app-host" {
-                        host.AppHost()
-                    } else if arguments[0] == "desktop" {
-                        host.Desktop()
-                    } else if arguments[0] == "macos-host" {
-                        host.MacosHost()
-                    } else if arguments[0] == "placement" {
-                        host.Placement()
-                    } else if arguments[0] == "wayland-clipboard" {
-                        host.WaylandClipboard()
-                    } else {
-                        host.Wayland()
-                    }
-                } else {
-                    throw ArgumentException("unknown check: " + arguments[0])
+            } else {
+                for pat in pats {
+                    let dir = P(Root, Path.GetDirectoryName(pat.Replace("**/", ""))!!)
+                    if !DirEx(dir) { continue }
+                    let opt = pat.Contains("**/") ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly
+                    for p in Directory.EnumerateFiles(dir, Fn(pat), opt) { File.Copy(p, P(corpus, Fn(p)), true) }
                 }
-                lock Active {
-                    return if Cancelled {
-                        130
-                    } else {
-                        0
-                    }
+                if t == "svg" && !Directory.EnumerateFileSystemEntries(corpus).Any() {
+                    File.WriteAllText(P(corpus, "seed.svg"),
+                        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path d=\"M2 2h20v20H2z\" fill=\"#3366ff\"/></svg>")
                 }
-            } catch (error Exception) {
-                Console.Error.WriteLine(error.Message)
-                lock Active {
-                    return if Cancelled {
-                        130
-                    } else {
-                        1
+                if t == "wav" && !Directory.EnumerateFileSystemEntries(corpus).Any() {
+                    for ch in []int32{1, 2} {
+                        for w in []int32{1, 2} { WriteWave(P(corpus, "pcm-$ch-$w.wav"), ch, w) }
                     }
                 }
             }
-        }
-    }
-}
-
-class CommandResult {
-    public var Code int32
-    public var Output string = ""
-    public var Error string = ""
-}
-
-class LoggedProcess : IDisposable {
-    public let Process Process
-    let stdout StreamWriter
-    let stderr StreamWriter
-    let readers[]Task
-
-    init(command[]string, output string, error string? = nil, environment Dictionary[string, string]? = nil) {
-        stdout = StreamWriter(output){AutoFlush = true}
-        stderr = if error == nil {
-            stdout
-        } else {
-            StreamWriter(error){AutoFlush = true}
-        }
-        try {
-            Process = HostChecks.Start(command, environment)
-        } catch {
-            stdout.Dispose()
-            if stderr != stdout {
-                stderr.Dispose()
-            }
-            rethrow
-        }
-        readers = []Task{Copy(Process.StandardOutput, stdout), Copy(Process.StandardError, stderr)}
-    }
-
-    public func Wait(seconds int32) {
-        HostChecks.Require(Process.WaitForExit(seconds * 1000), "process timed out")
-        Task.WaitAll(readers)
-    }
-
-    public func Dispose() {
-        try {
-            HostChecks.Stop(Process)
-            Task.WaitAll(readers)
-        } finally {
-            Process.Dispose()
-            stdout.Dispose()
-            if stderr != stdout {
-                stderr.Dispose()
+            Req(Directory.EnumerateFileSystemEntries(corpus).Any(), "No seed fixtures for $t")
+            if t == "native-image" {
+                Run([]string{
+                    "python3", "tools/Goo.TextNative/add-image-sources.py", "--manifest", mfPath,
+                    "--source-root", P(work, "image-source"), "--fuzz-output", P(work, t)
+                })
+            } else if t == "font" {
+                let hb = JsonNode.Parse(Rd(mfPath))!!["source"]!!["harfbuzz"]!!
+                let (arc, url) = (P(work, "harfbuzz.tar.xz"), S(hb, "archiveUrl"))
+                using let client = HttpClient(){Timeout = Timeout.InfiniteTimeSpan}
+                let data = client.GetByteArrayAsync(url).GetAwaiter().GetResult()
+                Req(Convert.ToHexStringLower(SHA256.HashData(data)) == S(hb, "archiveSha256"),
+                    "SHA-256 mismatch: $url")
+                File.WriteAllBytes(arc, data)
+                using let unp = Start([]string{"xz", "-dc", arc})
+                let err = unp.StandardError.ReadToEndAsync()
+                try {
+                    TarFile.ExtractToDirectory(unp.StandardOutput.BaseStream, work, true)
+                    unp.WaitForExit()
+                    Req(unp.ExitCode == 0, err.GetAwaiter().GetResult())
+                } finally { Stop(unp) }
+                let src = P(work, "harfbuzz-${S(hb, "version")}/src")
+                Run(Sp("clang++ -std=c++17 -O1 -g -fno-omit-frame-pointer " +
+                    "-fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all").Concat([]string{
+                    "-I$src", P(src, "harfbuzz.cc"), "tools/Goo.InputFuzz/font.cc", "-o", P(work, "font")
+                }).ToArray())
+            } else {
+                Run(Sp("dotnet publish tools/Goo.InputFuzz/Goo.InputFuzz.gsproj -c Release -m:4 -o")
+                    .Append(P(work, "managed-target")).ToArray())
             }
         }
-    }
 
-    shared {
-        async func Copy(reader StreamReader, writer StreamWriter) {
-            while true {
-                let line = await reader.ReadLineAsync()
-                if line == nil {
-                    return
-                }
-                lock writer {
-                    writer.WriteLine(line)
-                }
-            }
+        func WriteWave(path string, ch int32, width int32) {
+            using let w = BinaryWriter(File.Create(path))
+            let (len, bps) = (ch * width * 32, ch * width)
+            let a = (s string) -> w.Write(Encoding.ASCII.GetBytes(s))
+            a("RIFF")
+            w.Write(36 + len)
+            a("WAVEfmt ")
+            w.Write(16)
+            for v in []int16{1, int16(ch)} { w.Write(v) }
+            for v in []int32{8000, 8000 * bps} { w.Write(v) }
+            for v in []int16{int16(bps), int16(width * 8)} { w.Write(v) }
+            a("data")
+            w.Write(len)
+            let buf = [len]byte
+            if width == 1 { Array.Fill(buf, byte(128)) }
+            w.Write(buf)
         }
     }
 }

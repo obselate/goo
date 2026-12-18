@@ -1,11 +1,6 @@
 #ifndef GOO_BATCHED_SCISSOR_SLANG
 #define GOO_BATCHED_SCISSOR_SLANG
 
-#ifdef GOO_WEBGPU
-float2 gooScissorScreenPosition(uint chainId, float2 fragPos) { return fragPos; }
-float gooScissorChainCoverage(uint chainId, float2 fragPos) { return 1.0; }
-#else
-
 #include "rounded_rect.slang"
 
 #ifndef GOO_SCISSOR_SET
@@ -249,5 +244,4 @@ float gooScissorChainCoverage(uint chainId, float2 fragPos)
     return coverage;
 }
 
-#endif
 #endif

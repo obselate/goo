@@ -26,9 +26,9 @@ internal class AndroidPopupSurface(
         }
     }
 
-    func Open(anchor ElementRect, width int32, height int32, placement PortalPlacement) PopupResult {
+    func Open(anchor ElementRect, width int32, height int32, placement PortalPlacement) bool {
         if !object.ReferenceEquals(GooView.TryGetNativeOwner(owner.Window), owner) {
-            return PopupResult(PopupStatus.Unsupported)
+            return false
         }
         let pixelWidth = PixelSize(width)
         let pixelHeight = PixelSize(height)
@@ -47,13 +47,13 @@ internal class AndroidPopupSurface(
             if kind == PopupKind.Menu {
                 view!!.RequestFocus()
             }
-            return PopupResult(PopupStatus.Opened)
-        } catch (error WindowManagerBadTokenException) {
+            return true
+        } catch (WindowManagerBadTokenException) {
             Dispose()
-            return PopupResult(PopupStatus.Failed, error.Message ?? "")
-        } catch (error WindowManagerInvalidDisplayException) {
+            return false
+        } catch (WindowManagerInvalidDisplayException) {
             Dispose()
-            return PopupResult(PopupStatus.Failed, error.Message ?? "")
+            return false
         }
     }
 

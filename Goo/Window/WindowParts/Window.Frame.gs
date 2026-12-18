@@ -7,48 +7,53 @@ import System.Numerics
 import System.Runtime.ExceptionServices
 import System.Threading
 
-internal data struct DirtyCellSubmission {
-  internal var Cell Cell
-  internal var Generation int64
-  internal var Cause LayoutCause
-}
+internal data struct WinSubDirtyCell(Cell Cell, Generation int64, Cause LayoutCause)
+internal data struct WinSubDirtyFiber(Cell Cell, Depth int32, Order int32)
+internal data struct WinSubImageWork(Mount NodeMount, Token object)
 
-internal data struct DirtyFiber {
-  internal var Cell Cell
-  internal var Depth int32
-  internal var Order int32
-}
-
-internal class WindowDefaultTitle {
-  shared {
-    private var value string?
-
-    internal func Value() string {
-      if let cached = value {
-        return cached
-      }
-      using let process = Process.GetCurrentProcess()
-      let title = process.ProcessName
-      value = title
-      return title
-    }
-  }
-}
-
-/// Hosts a Goo tree in a native window.
+/// Hosts a Goo tree on one process-wide UI thread.
+/// After Open or Attach, only RequestClose is safe from another thread. Use Application.Post or Application.InvokeAsync to marshal work to the UI thread.
+/// Each instance has one lifetime. Create a new Window after closing.
+/// State, IsFocused, Size, Metrics, UiScale, PixelScale, Preferences and Modifiers track reads in Build and retained builders.
+/// Other mutable window getters keep automatic callback rebuilding.
 public partial class Window {
+  private const EfNone = ReconcileEffects.None
+  private const EfLayout = ReconcileEffects.Layout
+  private const EfPaint = ReconcileEffects.Paint
+  private const EfStruct = ReconcileEffects.Structure
+  private const EfRect = ReconcileEffects.Rect
+  private const EfScroll = ReconcileEffects.ScrollPlacement
+  private const EfInput = ReconcileEffects.Input
+  private const EfA11y = ReconcileEffects.Accessibility
+  private const EfContent = ReconcileEffects.Content
+
+  shared { private var defaultTitle string? }
+
   private var virtualRefreshDeferred bool
   private var layoutCauseFilter LayoutCause
   private var layoutApplicationPending bool
   private var layoutApplicationRetry bool
   private var fontGeneration uint64
   private var fontRegistryHook Action?
+  private var pendingRetainedCause LayoutCause
+  private var retainedCause LayoutCause
+  private let retiredVirtualStates List[VirtualNodeState] = List[VirtualNodeState]()
 
   internal func FlushDeferredVirtualization() {
-    if virtualRefreshDeferred {
-      virtualRefreshDeferred = false
-      if node != nil { UpdateTree(0.0) }
-    }
+    if !virtualRefreshDeferred { return }
+    virtualRefreshDeferred = false
+    if node != nil { UpdateTree(0.0) }
+  }
+
+  private func makeReconciler(deferFlush bool = true, prof FrameProfiler? = nil,
+    ctx ContextFrame? = nil) Reconciler -> Reconciler{
+    Owner: this, CellInvalidated: hooks.Cell, ImageCompleted: hooks.ImageCompletion,
+    RetainedInvalidated: hooks.RetainedInvalidation, Res: resolver, ChildScratch: childDiffScratch,
+    Profiler: prof, DeferStyleFlush: deferFlush, Pump: motionPump, Context: ctx }
+
+  private func syncPortals(n Node) {
+    layout.MarkStructureDirty()
+    Portals.Sync(n, portalRoot, themeOverlayPortal)
   }
 
   private func prepare() {
@@ -60,77 +65,46 @@ public partial class Window {
     if width == 0 { width = scaledSize(1280.0) }
     if height == 0 { height = scaledSize(720.0) }
     if Title == "" {
-      Title = WindowDefaultTitle.Value()
+      if defaultTitle == nil {
+        using let p = Process.GetCurrentProcess()
+        defaultTitle = p.ProcessName
+      }
+      Title = defaultTitle!!
     }
-    acceptImageCompletions()
-    acceptRetainedInvalidations()
+    lock imgGate { imgAccept = true }
+    lock retGate { retAccept = true }
     if fontRegistryHook == nil {
       fontRegistryHook = requestReconcile
       FontRegistry.Changed += fontRegistryHook
     }
-    if !hookInstalled {
-      guard let cell = Root else {
-        return
-      }
-      paintResourceHook = () -> {
-        Interlocked.Exchange(&pendingPaintResourceInvalidation, 1)
+    if hooks.Installed || Root == nil { return }
+    hooks = WinSubHooks{
+      Installed: true, ImageCompletion: enqueueImageCompletion,
+      RetainedInvalidation: enqueueRetainedInvalidation, Cell: submitCell,
+      PaintResource: () -> {
+        Interlocked.Exchange(&paintResDirty, 1)
         requestReconcile()
-      }
-      shaderEffectInvalidatedHook = () -> {
-        if flushingMetricsBeforeRender
-          && Environment.CurrentManagedThreadId == metricsFlushThreadId {
-          requestRender()
-        } else {
-          enqueueRetainedInvalidation(ReconcileEffects.Paint)
-        }
-      }
-      imageCompletionHook = (n Node, token object) -> {
-        enqueueImageCompletion(n, token)
-      }
-      retainedInvalidationHook = (e ReconcileEffects) -> {
-        enqueueRetainedInvalidation(e)
-      }
-      resolver.PaintResourceInvalidated = paintResourceHook
-      resolver.ShaderEffectInvalidated = shaderEffectInvalidatedHook
-      cellHook = (cell Cell) -> {
-        submitCell(cell)
-      }
-      cell.SetRebuildSubmission(cellHook)
-      hookInstalled = true
-    }
+      },
+      ShaderEffect: () -> {
+        if flushMetrics && Environment.CurrentManagedThreadId == flushMetricsTid { requestRender() }
+        else { enqueueRetainedInvalidation(EfPaint) }
+      } }
+    resolver.PaintResourceInvalidated = hooks.PaintResource
+    resolver.ShaderEffectInvalidated = hooks.ShaderEffect
+    Root!!.SetRebuildSubmission(hooks.Cell)
   }
 
-  private func requestReconcile() {
-    if !markReconcilePending() {
-      return
-    }
-    host?.Wake()
-  }
-
-  private func markReconcilePending() bool -> Interlocked.Exchange(&pendingRebuild, 1) == 0
+  private func requestReconcile() { if Interlocked.Exchange(&pendingRebuild, 1) == 0 { host?.Wake() } }
 
   private func submitCell(cell Cell) {
-    let generation = cell.TryQueueCanonical(this, out var queueRoot)
-    if generation != 0 {
+    let gen = cell.TryQueueCanonical(this, out var qRoot)
+    if gen != 0 {
       lock cellQueueGate {
-        let submission = DirtyCellSubmission{ Cell: queueRoot, Generation: generation, Cause: cell.DirtyCause }
-        if cellTransactionActive {
-          deferredCells.Add(submission)
-        } else {
-          pendingCells.Add(submission)
-        }
+        (cellTransactionActive ? deferredCells : pendingCells)
+          .Add(WinSubDirtyCell(qRoot, gen, cell.DirtyCause))
       }
     }
     requestReconcile()
-  }
-
-  private func beginCellTransaction() {
-    cellBatch.Clear()
-    lock cellQueueGate {
-      cellTransactionActive = true
-      cellBatch.AddRange(pendingCells)
-      pendingCells.Clear()
-    }
   }
 
   private func endCellTransaction() {
@@ -142,259 +116,119 @@ public partial class Window {
     }
   }
 
-  internal func UpdateTree() {
-    UpdateTree(0.0)
-  }
+  internal func UpdateTree() { UpdateTree(0.0) }
+  internal func UpdateTree(dt float64) bool -> UpdateTree(dt, dt)
 
-  internal func UpdateTree(dt float64) bool -> UpdateTreeCore(dt, dt)
-
-  internal func UpdateTree(wallDt float64, simDt float64, realizeVirtual bool = true) bool ->
-    UpdateTreeCore(wallDt, simDt, realizeVirtual)
-
-  private func UpdateTreeCore(wallDt float64, simDt float64, realizeVirtual bool = true) bool {
-    let previousWindow = Window.EnterCurrent(this)
-    let previousCell = Cell.StateReader
-    let previousScope = StateReadScope.Current
-    let previousOrigin = LayoutOrigin.Current
-    let previousBaseline = LayoutOrigin.Baseline
-    let previousPresentation = LayoutOrigin.TrackPresentation
-    let previousFonts = FontRegistry.EnterFrame()
-    let previousContext = ContextEnvironment.Enter(ContextEnvironment{})
+  internal func UpdateTree(wallDt float64, simDt float64, realizeVirtual bool = true) bool {
+    let (prevWin, prevCell, prevScope) = (Window.EnterCurrent(this), Cell.StateReader, StateReadScope.Current)
+    let (prevOrigin, prevBase, prevPres) = (
+      LayoutOrigin.Current, LayoutOrigin.Baseline, LayoutOrigin.TrackPresentation)
+    let (prevFonts, prevCtx) = (FontRegistry.EnterFrame(), ContextEnvironment.Enter(ContextEnvironment{}))
     Cell.StateReader = nil
     StateReadScope.Current = nil
     LayoutOrigin.Current = LayoutCause.Environment
     LayoutOrigin.Baseline = false
     LayoutOrigin.TrackPresentation = false
-    try { return UpdateTreeFrame(wallDt, simDt, realizeVirtual) }
+    try { return updateTreeBody(wallDt, simDt, realizeVirtual) }
     finally {
       if layoutApplicationPending { abortLayoutApplication() }
       if cellTransactionActive { endCellTransaction() }
       layout.TransitionPhase = LayoutTransitionPhase.Immediate
       layoutCauseFilter = LayoutCause.None
       layoutApplicationPending = false
-      LayoutOrigin.Current = previousOrigin
-      FontRegistry.ExitFrame(previousFonts)
-      LayoutOrigin.Baseline = previousBaseline
-      LayoutOrigin.TrackPresentation = previousPresentation
-      Cell.StateReader = previousCell
-      StateReadScope.Current = previousScope
-      ContextEnvironment.Current = previousContext
-      Window.ExitCurrent(previousWindow)
+      LayoutOrigin.Current = prevOrigin
+      FontRegistry.ExitFrame(prevFonts)
+      LayoutOrigin.Baseline = prevBase
+      LayoutOrigin.TrackPresentation = prevPres
+      Cell.StateReader = prevCell
+      StateReadScope.Current = prevScope
+      ContextEnvironment.Current = prevCtx
+      Window.ExitCurrent(prevWin)
     }
   }
 
-  private func UpdateTreeFrame(wallDt float64, simDt float64, realizeVirtual bool) bool {
+  private func updateTreeBody(wallDt float64, simDt float64, realizeVirtual bool) bool {
     validateDelta(wallDt, "wallDt")
     validateDelta(simDt, "simDt")
     virtualRefreshDeferred = false
-    timeS = timeS + wallDt
+    timeS += wallDt
     prepare()
     SyncWindowValues()
     if fontGeneration != FontRegistry.Generation {
       fontGeneration = FontRegistry.Generation
       if let root = node { invalidateFontMeasurements(root) }
     }
-    let profiling = profiler.Active
-    let motionProfile = profiling ? profiler.Start() : FrameProfilePoint{}
-    let motionVersion = motionPump.ClearVersion
+    let (mPt, mVer) = (profiler.Start(), motionPump.ClearVersion)
     motionPump.Sweep(simDt, wallDt)
-    if profiling {
-      profiler.Record(FrameProfileStage.Motion, motionProfile)
-    }
-    if motionPump.ClearVersion != motionVersion { return false }
-    let retainedEffects = drainRetainedInvalidations()
-    if Interlocked.Exchange(&pendingRebuild, 0) != 0 {
-      dirty = true
-    }
-    let mayDeferVirtual = !realizeVirtual && !dirty && retainedEffects == ReconcileEffects.None
+    profiler.Record(FrameProfileStage.Motion, mPt)
+    if motionPump.ClearVersion != mVer { return false }
+    let retEf = drainRetainedInvalidations()
+    if Interlocked.Exchange(&pendingRebuild, 0) != 0 { dirty = true }
+    let mayDeferV = !realizeVirtual && !dirty && retEf == EfNone
     guard let cell = Root else {
       Portals.Sync(nil, portalRoot)
       input.AfterTreeUpdated(nil, resolver, true)
+      SyncNativeDropTargets()
       family?.NativeDrop?.Validate()
       stopImageCompletions()
-      if let semantics = accessibility {
-        if semantics.Publish(nil) { requestRender() }
-      }
-      DiagnosticsSession?.OnTreeUpdated(nil, ReconcileEffects.None, false, false)
+      if accessibility?.Publish(nil) == true { requestRender() }
+      DiagnosticsSession?.OnTreeUpdated(nil, EfNone, false, false)
       MetricSubscriptions.Flush(this)
       finishVirtualRetirements()
       return false
     }
     var changed = false
-    let transitionFrame = layoutTransitions != nil
+    let trans = layoutTransitions != nil
     layout.TransitionPhase = LayoutTransitionPhase.Immediate
-    var continuationEffects = ReconcileEffects.None
-    if transitionFrame {
+    var cont = EfNone
+    if trans {
       resolver.Advance(simDt)
-      continuationEffects = combineEffects(resolver.FlushEffects(), drainImageCompletions())
+      cont = resolver.FlushEffects() | drainImageCompletions()
     }
-    var effects = combineEffects(pendingReconcileEffects, retainedEffects)
-    effects = combineEffects(effects, continuationEffects)
-    if dirty || layoutApplicationRetry || transitionFrame
-      && (resolver.HasLayoutCommits || LayoutOrigin.IsApplication(retainedCause)
-        || LayoutOrigin.IsApplication(resolver.ResolvedLayoutCause)) {
+    var effects = pendingReconcileEffects | retEf | cont
+    if dirty || layoutApplicationRetry || (trans && hasAppLayoutFlag()) {
       dirty = false
-      let reconcileProfile = profiling ? profiler.Start() : FrameProfilePoint{}
-      beginCellTransaction()
-      let paintResourceInvalidated = Interlocked.Exchange(&pendingPaintResourceInvalidation, 0) != 0
-      let rec = Reconciler{
-        Owner: this,
-        CellInvalidated: cellHook,
-        ImageCompleted: imageCompletionHook,
-        RetainedInvalidated: retainedInvalidationHook,
-        Res: resolver,
-        ChildScratch: childDiffScratch,
-        Profiler: profiling ? profiler : nil,
-        DeferStyleFlush: true,
-        Pump: motionPump,
-      }
-      if paintResourceInvalidated {
-        node?.MarkSceneResourcesDirty()
-        rec.MarkEffects(ReconcileEffects.Paint)
-      }
-      var stylesFlushed = false
-      let application = transitionFrame && hasApplicationLayoutWork()
-      try {
-        if let existing = node {
-          if transitionFrame {
-            rec.CauseFilter = LayoutCause.Environment
-            layoutCauseFilter = LayoutCause.Environment
-            drain(rec)
-            rec.FlushStyles()
-            effects = combineEffects(effects, rec.Effects)
-            if hasEffect(rec.Effects, ReconcileEffects.Structure) {
-              layout.MarkStructureDirty()
-              Portals.Sync(existing, portalRoot, themeOverlayPortal)
-            }
-            if application {
-              if !layoutApplicationRetry {
-                prepareLayoutBaseline(node!!, combineEffects(continuationEffects, retainedEffects))
-              }
-              layoutApplicationRetry = false
-              beginLayoutApplication()
-              layoutApplicationPending = true
-              layoutCauseFilter = LayoutCause.Application
-              rec.CauseFilter = LayoutCause.Application
-              LayoutOrigin.Current = LayoutCause.Application
-              if LayoutOrigin.IsApplication(retainedCause) { TextEditorLayerBindings.ApplyPresentation(this) }
-              resolver.CommitLayoutTargets()
-              drain(rec)
-            }
-          } else {
-            LayoutOrigin.Current = LayoutCause.Application
-            drain(rec)
-          }
-        } else {
-          node = rec.MountRoot(cell)
-        }
-        rec.FlushStyles()
-        stylesFlushed = true
-      } finally {
-        try {
-          if !stylesFlushed {
-            if profiling { profiler.Record(FrameProfileStage.Reconcile, reconcileProfile, -1) }
-            pendingReconcileEffects = combineEffects(pendingReconcileEffects, rec.Effects)
-            rec.DiscardStyles()
-          }
-        } finally {
-          endCellTransaction()
-        }
-      }
-      effects = combineEffects(effects, rec.Effects)
-      if profiling {
-        profiler.RecordReconcileSplit(
-          reconcileProfile,
-          rec.ProfileBuildTicks,
-          rec.ProfileBuildBytes,
-          rec.ProfileBuildCalls,
-          rec.ProfileResolveTicks,
-          rec.ProfileResolveBytes,
-          rec.ProfileResolveCalls,)
-      }
-      if hasEffect(effects, ReconcileEffects.Structure) {
-        layout.MarkStructureDirty()
-      }
+      effects |= runReconcilePass(cell, trans, cont | retEf)
+      if hasEffect(effects, EfStruct) { layout.MarkStructureDirty() }
     }
     LayoutOrigin.TrackPresentation = layoutTransitions != nil
-    try {
-      if !transitionFrame { effects = combineEffects(effects, drainImageCompletions()) }
-    } catch (_ Exception) {
-      pendingReconcileEffects = combineEffects(pendingReconcileEffects, effects)
+    try { if !trans { effects |= drainImageCompletions() } }
+    catch (_ Exception) {
+      pendingReconcileEffects |= effects
       rethrow
     }
-    pendingReconcileEffects = ReconcileEffects.None
-    var accessibilityLayout bool
-    var accessibilityScroll bool
-    let resolveProfile = profiling ? profiler.Start() : FrameProfilePoint{}
-    if !transitionFrame { resolver.Advance(simDt) }
-    if profiling {
-      profiler.Record(FrameProfileStage.Transitions, resolveProfile)
-    }
-    effects = combineEffects(effects, resolver.FlushEffects())
-    var metricsChanged bool
+    pendingReconcileEffects = EfNone
+    let tPt = profiler.Start()
+    if !trans { resolver.Advance(simDt) }
+    profiler.Record(FrameProfileStage.Transitions, tPt)
+    effects |= resolver.FlushEffects()
     resolver.ResolvedLayoutCause = LayoutCause.None
-    var layoutChanged bool
-    var scrollChanged = hasEffect(effects, ReconcileEffects.ScrollPlacement)
+    var layoutChanged = false
+    var scrollChanged = hasEffect(effects, EfScroll)
     if let n = node {
       layout.SetPixelDensity(RenderScale.X)
-      if hasEffect(effects, ReconcileEffects.Structure) {
-        Portals.Sync(n, portalRoot, themeOverlayPortal)
-      }
-      let viewW = LayoutWidth
-      let viewH = LayoutHeight
+      if hasEffect(effects, EfStruct) { Portals.Sync(n, portalRoot, themeOverlayPortal) }
+      let (vw, vh) = (LayoutWidth, LayoutHeight)
       if scrollChanged {
         layout.RefreshScrollPlacement(n, portalRoot)
         changed = true
-        accessibilityScroll = true
-        metricsChanged = true
       }
-      let shouldLayout = hasEffect(effects, ReconcileEffects.Structure)
-        || hasEffect(effects, ReconcileEffects.Layout)
-        || layout.NeedsLayout(n, portalRoot, viewW, viewH)
-      if shouldLayout {
-        try {
-          calculateLayout(n, viewW, viewH)
-        } catch (_ Exception) {
-          if layoutApplicationPending {
-            layoutApplicationRetry = true
-          }
-          pendingReconcileEffects = combineEffects(pendingReconcileEffects, effects)
+      if hasEffect(effects, EfStruct | EfLayout) || layout.NeedsLayout(n, portalRoot, vw, vh) {
+        try { calculateLayout(n, vw, vh) }
+        catch (_ Exception) {
+          if layoutApplicationPending { layoutApplicationRetry = true }
+          pendingReconcileEffects |= effects
           rethrow
         }
         layoutChanged = true
-        accessibilityLayout = true
-        metricsChanged = true
       }
-      let deferVirtual = mayDeferVirtual && !layoutChanged
-        && !hasEffect(effects, ReconcileEffects.Structure)
-        && !hasEffect(effects, ReconcileEffects.Layout)
-        && !hasEffect(effects, ReconcileEffects.Content)
+      let deferV = mayDeferV && !layoutChanged && !hasEffect(effects, EfStruct | EfLayout | EfContent)
         && input.NextTickDeadlineSeconds() > wallDt
-      if hasEffect(effects, ReconcileEffects.Rect) {
-        layout.RefreshRects(n, portalRoot)
-        accessibilityLayout = true
-        metricsChanged = true
-      }
-      var virtualPass int32
-      while !deferVirtual && virtualPass < 3 {
-        let virtualProfile = profiling ? profiler.Start() : FrameProfilePoint{}
-        let virtualEffects = refreshVirtualization(n)
-        if profiling { profiler.Record(FrameProfileStage.Virtualization, virtualProfile) }
-        if virtualEffects == ReconcileEffects.None { break }
-        effects = combineEffects(effects, virtualEffects)
-        if hasEffect(virtualEffects, ReconcileEffects.Structure) {
-          layout.MarkStructureDirty()
-          Portals.Sync(n, portalRoot, themeOverlayPortal)
-        }
-        if layout.NeedsLayout(n, portalRoot, viewW, viewH) {
-          calculateLayout(n, viewW, viewH)
-        } else {
-          layout.RefreshRects(n, portalRoot)
-        }
+      if hasEffect(effects, EfRect) { layout.RefreshRects(n, portalRoot) }
+      let ve = deferV ? EfNone : runVirtual(n, vw, vh, 3, false)
+      if ve != EfNone {
+        effects |= ve
         layoutChanged = true
-        accessibilityLayout = true
-        metricsChanged = true
-        virtualPass++
       }
       if layoutApplicationPending {
         layout.RefreshRects(n, portalRoot)
@@ -406,294 +240,321 @@ public partial class Window {
       }
       layout.TransitionPhase = LayoutTransitionPhase.Immediate
       LayoutOrigin.Current = LayoutCause.Environment
-      if hasEffect(effects, ReconcileEffects.Structure)
-        || hasEffect(effects, ReconcileEffects.Input)
-        || hasEffect(effects, ReconcileEffects.Content)
-        || hasEffect(effects, ReconcileEffects.Layout)
-        || hasEffect(effects, ReconcileEffects.Rect)
-        || layoutChanged{
-          let inputTreeProfile = profiling ? profiler.Start() : FrameProfilePoint{}
-          input.AfterTreeUpdated(n, resolver, true)
-          if profiling {
-            profiler.Record(FrameProfileStage.InputTree, inputTreeProfile)
-          }
-          effects = combineEffects(effects, resolver.FlushEffects())
-          if layout.NeedsLayout(n, portalRoot, viewW, viewH) {
-            calculateLayout(n, viewW, viewH)
-            layoutChanged = true
-            accessibilityLayout = true
-            metricsChanged = true
-          }
-        }
+      if (layoutChanged || hasEffect(effects, EfStruct | EfInput | EfContent | EfLayout | EfRect))
+        && syncInputAfterTree(n, ref effects, effects, vw, vh) { layoutChanged = true }
       if simDt > 0.0 {
-        let dtf = float32(simDt)
         let scrollers = layout.ScrollNodes(n)
         if scrollers.Count > 0 {
-          if fadeScrollBars(scrollers, dtf) {
-            changed = true
+          let dtf = float32(simDt)
+          let inst = Preferences.ReducedMotion == true || !smoothScrolling
+          let k = inst ? 1.0F : 1.0F - MathF.Exp(-dtf * 20.0F)
+          var moved = false
+          for si in 0 ... scrollers.Count {
+            let s = scrollers[si]
+            if ScrollState.Fade(s, dtf) { changed = true }
+            if ScrollState.Step(s, k, dtf, inst) { moved = true }
           }
-          let instantScroll = Preferences.ReducedMotion == true || !smoothScrolling
-          let k = instantScroll ? 1.0F : 1.0F - MathF.Exp(-dtf * 20.0F)
-          if stepScroll(scrollers, k, dtf, instantScroll) {
+          if moved {
             changed = true
             scrollChanged = true
-            accessibilityScroll = true
-            metricsChanged = true
             layout.RefreshScrollPlacement(n, portalRoot)
-            let virtualProfile = profiling ? profiler.Start() : FrameProfilePoint{}
-            let virtualEffects = deferVirtual ? ReconcileEffects.None : refreshVirtualization(n)
-            if profiling { profiler.Record(FrameProfileStage.Virtualization, virtualProfile) }
-            if virtualEffects != ReconcileEffects.None {
-              effects = combineEffects(effects, virtualEffects)
-              if hasEffect(virtualEffects, ReconcileEffects.Structure) {
-                layout.MarkStructureDirty()
-                Portals.Sync(n, portalRoot, themeOverlayPortal)
-              }
-              if layout.NeedsLayout(n, portalRoot, viewW, viewH) {
-                calculateLayout(n, viewW, viewH)
-              } else {
-                layout.RefreshRects(n, portalRoot)
-              }
+            let ve2 = deferV ? EfNone : runVirtual(n, vw, vh, 1, false)
+            if ve2 != EfNone {
+              effects |= ve2
               layoutChanged = true
-              accessibilityLayout = true
-              let inputTreeProfile = profiling ? profiler.Start() : FrameProfilePoint{}
-              input.AfterTreeUpdated(n, resolver, true)
-              if profiling { profiler.Record(FrameProfileStage.InputTree, inputTreeProfile) }
-              effects = combineEffects(effects, resolver.FlushEffects())
-              if layout.NeedsLayout(n, portalRoot, viewW, viewH) {
-                calculateLayout(n, viewW, viewH)
-              }
+              let _ = syncInputAfterTree(n, ref effects, ve2, vw, vh)
             }
           }
         }
       }
       if scrollChanged {
-        let inputTreeProfile = profiling ? profiler.Start() : FrameProfilePoint{}
+        using let _ = profiler.Scope(FrameProfileStage.InputTree)
         if input.RefreshHover(n, resolver) { changed = true }
-        effects = combineEffects(effects, resolver.FlushEffects())
-        if layout.NeedsLayout(n, portalRoot, viewW, viewH) {
-          calculateLayout(n, viewW, viewH)
+        effects |= resolver.FlushEffects()
+        if layout.NeedsLayout(n, portalRoot, vw, vh) {
+          calculateLayout(n, vw, vh)
           layoutChanged = true
-          accessibilityLayout = true
-          metricsChanged = true
         }
         input.RefreshTextPlacement()
-        if profiling { profiler.Record(FrameProfileStage.InputTree, inputTreeProfile) }
       }
-      // Native repeats use a monotonic dispatch deadline. Test drivers use dt.
-      let inputTreeProfile = profiling ? profiler.Start() : FrameProfilePoint{}
-      let previousInputOrigin = LayoutOrigin.Current
-      LayoutOrigin.Current = LayoutCause.Application
-      var inputStepped bool
-      try { inputStepped = input.Step(n, resolver, wallDt) }
-      finally { LayoutOrigin.Current = previousInputOrigin }
-      if inputStepped {
+      let sPt = profiler.Start()
+      using let _ = WinSubOriginScope(LayoutCause.Application)
+      if input.Step(n, resolver, wallDt) {
         changed = true
         accessibility?.MarkDirty()
       }
-      if profiling {
-        profiler.Record(FrameProfileStage.InputTree, inputTreeProfile)
-      }
+      profiler.Record(FrameProfileStage.InputTree, sPt)
       family?.NativeDrop?.Validate()
       if Virtualization.ActiveCount != 0 {
-        let continuationNodes = layout.ScrollNodes(n)
-        for i in 0 ... continuationNodes.Count {
-          let candidate = continuationNodes[i]
-          if Virtualization.State(candidate)?.NeedsRefresh(candidate) == true {
-            if deferVirtual {
-              virtualRefreshDeferred = true
-              requestRender()
-            } else {
-              enqueueRetainedInvalidation(ReconcileEffects.Layout)
-            }
-            break
-          }
+        let scrollers = layout.ScrollNodes(n)
+        for si in 0 ... scrollers.Count {
+          let c = scrollers[si]
+          if Virtualization.State(c)?.NeedsRefresh(c) != true { continue }
+          if deferV {
+            virtualRefreshDeferred = true
+            requestRender()
+          } else { enqueueRetainedInvalidation(EfLayout) }
+          break
         }
       }
     }
-    completeCellMounts()
-    if hasEffect(effects, ReconcileEffects.Paint) {
-      changed = true
+    if let pending = pendingCellMounts {
+      for _ in 0 ... pending.Count {
+        if !pending.TryDequeue(out var c) { break }
+        c.CompleteMount()
+      }
     }
-    if let semantics = accessibility {
-      if accessibilityLayout || accessibilityScroll || hasEffect(effects, ReconcileEffects.Structure)
-        || hasEffect(effects, ReconcileEffects.Content) || hasEffect(effects, ReconcileEffects.Input)
-        || hasEffect(effects, ReconcileEffects.Rect) || hasEffect(effects, ReconcileEffects.Accessibility) {
-          semantics.MarkDirty()
-        }
-      if !virtualRefreshDeferred && semantics.Publish(node) { requestRender() }
+    if hasEffect(effects, EfPaint) { changed = true }
+    if let sem = accessibility {
+      if layoutChanged || scrollChanged
+        || hasEffect(effects, EfStruct | EfContent | EfInput | EfRect | EfA11y) { sem.MarkDirty() }
+      if !virtualRefreshDeferred && sem.Publish(node) { requestRender() }
     }
-    if changed {
-      resolver.VisualDirty = true
-    }
-    if metricsChanged {
+    if changed { resolver.VisualDirty = true }
+    if layoutChanged || scrollChanged || hasEffect(effects, EfRect) {
       MetricSubscriptions.MarkElementsDirty(this)
     }
     DiagnosticsSession?.OnTreeUpdated(node, effects, layoutChanged, changed)
-    metricsFlushThreadId = Environment.CurrentManagedThreadId
-    flushingMetricsBeforeRender = true
-    try {
-      if !virtualRefreshDeferred { MetricSubscriptions.Flush(this) }
-    } finally {
-      flushingMetricsBeforeRender = false
-      metricsFlushThreadId = 0
+    flushMetricsTid = Environment.CurrentManagedThreadId
+    flushMetrics = true
+    try { if !virtualRefreshDeferred { MetricSubscriptions.Flush(this) } }
+    finally {
+      flushMetrics = false
+      flushMetricsTid = 0
     }
     finishVirtualRetirements()
-    if node != nil && hasEffect(pendingReconcileEffects, ReconcileEffects.Rect) {
-      layout.RefreshRects(node!!, portalRoot)
-      resolver.VisualDirty = true
-      changed = true
-    }
-    if let current = node {
-      if hasEffect(pendingReconcileEffects, ReconcileEffects.ScrollPlacement) {
-        layout.RefreshScrollPlacement(current, portalRoot)
+    if let cur = node {
+      let (postRect, postScroll) = (
+        hasEffect(pendingReconcileEffects, EfRect), hasEffect(pendingReconcileEffects, EfScroll))
+      if postRect { layout.RefreshRects(cur, portalRoot) }
+      if postScroll {
+        layout.RefreshScrollPlacement(cur, portalRoot)
         input.RefreshTextPlacement()
+      }
+      if postRect || postScroll {
         resolver.VisualDirty = true
         changed = true
       }
     }
     if flushForeground() { changed = true }
-    if !virtualRefreshDeferred { hotReloadRebuildPending = false }
+    if !virtualRefreshDeferred { hostState.HotReloadPending = false }
     return changed
   }
+
+  private func finishReconcile(rec Reconciler, pt FrameProfilePoint, flushed bool) {
+    if !flushed {
+      profiler.Record(FrameProfileStage.Reconcile, pt, -1)
+      pendingReconcileEffects |= rec.Effects
+      rec.DiscardStyles()
+      return
+    }
+    profiler.RecordReconcileSplit(pt, rec.ProfileBuildTicks, rec.ProfileBuildBytes,
+      rec.ProfileBuildCalls, rec.ProfileResolveTicks, rec.ProfileResolveBytes, rec.ProfileResolveCalls)
+  }
+
+  private func runReconcilePass(cell Cell, trans bool, baseEf ReconcileEffects) ReconcileEffects {
+    let pt = profiler.Start()
+    cellBatch.Clear()
+    lock cellQueueGate {
+      cellTransactionActive = true
+      cellBatch.AddRange(pendingCells)
+      pendingCells.Clear()
+    }
+    let rec = makeReconciler(true, profiler.Active ? profiler : nil)
+    if Interlocked.Exchange(&paintResDirty, 0) != 0 {
+      node?.MarkSceneResourcesDirty()
+      rec.MarkEffects(EfPaint)
+    }
+    var (extra, flushed) = (EfNone, false)
+    let app = trans && hasApplicationLayoutWork()
+    try {
+      if node == nil { node = rec.MountRoot(cell) }
+      else if !trans {
+        LayoutOrigin.Current = LayoutCause.Application
+        drain(rec)
+      } else {
+        rec.CauseFilter = LayoutCause.Environment
+        layoutCauseFilter = LayoutCause.Environment
+        drain(rec)
+        rec.FlushStyles()
+        extra = rec.Effects
+        if hasEffect(extra, EfStruct) { syncPortals(node!!) }
+        if app {
+          if !layoutApplicationRetry { prepareLayoutBaseline(node!!, baseEf) }
+          layoutApplicationRetry = false
+          beginLayoutApplication()
+          layoutApplicationPending = true
+          layoutCauseFilter = LayoutCause.Application
+          rec.CauseFilter = LayoutCause.Application
+          LayoutOrigin.Current = LayoutCause.Application
+          if LayoutOrigin.IsApplication(retainedCause) { TextEditorLayerBindings.ApplyPresentation(this) }
+          resolver.CommitLayoutTargets()
+          drain(rec)
+        }
+      }
+      rec.FlushStyles()
+      flushed = true
+    } finally {
+      finishReconcile(rec, pt, flushed)
+      endCellTransaction()
+    }
+    return extra | rec.Effects
+  }
+
+  private func runVirtual(n Node, vw float32, vh float32, passes int32, force bool) ReconcileEffects {
+    var total = EfNone
+    for _ in 0 ... passes {
+      let pt = profiler.Start()
+      var ve = EfNone
+      if Virtualization.ActiveCount != 0 {
+        let cands = layout.ScrollNodes(n)
+        var needed = false
+        for i in 0 ... cands.Count {
+          if Virtualization.State(cands[i])?.NeedsRefresh(cands[i]) == true { needed = true }
+        }
+        if needed {
+          let rPt = profiler.Start()
+          let rec = makeReconciler(true, profiler.Active ? profiler : nil)
+          rec.CauseFilter = layoutCauseFilter
+          var flushed = false
+          try {
+            for i in 0 ... cands.Count { Virtualization.Refresh(cands[i], rec) }
+            rec.FlushStyles()
+            flushed = true
+          } finally { finishReconcile(rec, rPt, flushed) }
+          ve = rec.Effects
+        }
+      }
+      profiler.Record(FrameProfileStage.Virtualization, pt)
+      if ve == EfNone { break }
+      if hasEffect(ve, EfStruct) { syncPortals(n) }
+      if force || layout.NeedsLayout(n, portalRoot, vw, vh) { calculateLayout(n, vw, vh) }
+      else { layout.RefreshRects(n, portalRoot) }
+      total |= ve
+    }
+    return total
+  }
+
+  private func syncInputAfterTree(n Node, ref allEffects ReconcileEffects,
+    checkEffects ReconcileEffects, vw float32, vh float32) bool {
+    let pt = profiler.Start()
+    input.AfterTreeUpdated(n, resolver, true)
+    if hasEffect(checkEffects, EfStruct | EfInput) { SyncNativeDropTargets() }
+    profiler.Record(FrameProfileStage.InputTree, pt)
+    allEffects |= resolver.FlushEffects()
+    if !layout.NeedsLayout(n, portalRoot, vw, vh) { return false }
+    calculateLayout(n, vw, vh)
+    return true
+  }
+
   private func flushForeground() bool {
     if !foregroundPending { return false }
-    if let current = node {
-      resolver.InvalidateInherited(current, styleMaskWith(StyleMask{}, StyleField.Color))
-    }
+    if let cur = node { resolver.InvalidateInherited(cur, styleMaskWith(StyleMask{}, StyleField.Color)) }
     resolver.Flush()
-    pendingReconcileEffects = combineEffects(pendingReconcileEffects, resolver.FlushEffects())
+    pendingReconcileEffects |= resolver.FlushEffects()
     foregroundPending = false
     resolver.VisualDirty = true
     return true
   }
 
-  private func validateDelta(value float64, name string) {
-    if !motionFinite(value) || value < 0.0 {
-      throw ArgumentOutOfRangeException(name)
-    }
-  }
+  private func validateDelta(v float64, name string) -> WinSubRange(motionFinite(v) && v >= 0.0, name)
+  private func hasEffect(effects ReconcileEffects, value ReconcileEffects) bool -> (effects & value) != EfNone
 
-  private func combineEffects(left ReconcileEffects, right ReconcileEffects) ReconcileEffects -> ReconcileEffects(int32(left) | int32(right))
-
-  private func hasEffect(effects ReconcileEffects, value ReconcileEffects) bool -> (int32(effects) & int32(value)) != 0
-
-  private func calculateLayout(n Node, width float32, height float32) {
-    let previous = LayoutOrigin.Current
+  private func calculateLayout(n Node, w float32, h float32) {
+    let prev = LayoutOrigin.Current
     if layout.TransitionPhase != LayoutTransitionPhase.Staged {
       LayoutOrigin.Current = LayoutCause.Environment
     }
-    let point = profiler.Active ? profiler.Start() : FrameProfilePoint{}
-    var completed = false
+    let pt = profiler.Start()
+    var ok = false
     try {
-      layout.Calculate(n, portalRoot, width, height)
-      completed = true
+      layout.Calculate(n, portalRoot, w, h)
+      ok = true
     } finally {
-      LayoutOrigin.Current = previous
-      if profiler.Active {
-        profiler.Record(FrameProfileStage.Layout, point, if completed { 0 } else { -1 })
-      }
+      profiler.Record(FrameProfileStage.Layout, pt, ok ? 0 : -1)
+      LayoutOrigin.Current = prev
     }
   }
 
   private func drain(rec Reconciler) {
     fiberBatch.Clear()
     for i in 0 ... cellBatch.Count {
-      let submission = cellBatch[i]
-      submission.Cell.ClearQueue(this)
-      guard let mounted = submission.Cell.MountedNodeFor(submission.Generation) else {
-        continue
-      }
-      if mounted.Retired {
-        continue
-      }
-      guard let fiber = mounted.Fiber else {
-        continue
-      }
-      var depth int32
-      var current = mounted
-      while let parent = current.Parent {
+      let sub = cellBatch[i]
+      sub.Cell.ClearQueue(this)
+      guard let m = sub.Cell.MountedNodeFor(sub.Generation), let f = m.Fiber && !m.Retired else { continue }
+      var (depth, cur) = (0, m)
+      while let parent = cur.Parent {
         depth++
-        current = parent
+        cur = parent
       }
-      fiberBatch.Add(DirtyFiber{Cell: fiber, Depth: depth, Order: fiberBatch.Count})
+      fiberBatch.Add(WinSubDirtyFiber(f, depth, fiberBatch.Count))
     }
-
-    fiberBatch.Sort((left, right) -> {
-      let depth = left.Depth.CompareTo(right.Depth)
-      return depth != 0 ? depth : left.Order.CompareTo(right.Order)
-    })
-    var nextFiber int32 = 0
+    for var i = 1; i < fiberBatch.Count; i++ {
+      let cur = fiberBatch[i]
+      var j = i - 1
+      while j >= 0 && (fiberBatch[j].Depth > cur.Depth
+        || (fiberBatch[j].Depth == cur.Depth && fiberBatch[j].Order > cur.Order)) {
+        fiberBatch[j + 1] = fiberBatch[j]
+        j--
+      }
+      fiberBatch[j + 1] = cur
+    }
+    var next = 0
     try {
       for i in 0 ... fiberBatch.Count {
-        nextFiber = i + 1
-        let fiber = fiberBatch[i].Cell
-        guard let mounted = fiber.MountedNode() else {
+        next = i + 1
+        let f = fiberBatch[i].Cell
+        guard let m = f.MountedNode() && !m.Retired && m.Fiber == f && f.HasDirtyFor(rec.CauseFilter) else {
           continue
         }
-        if mounted.Retired || mounted.Fiber != fiber || !fiber.HasDirtyFor(rec.CauseFilter) {
-          continue
+        let repl = rec.RebuildFiber(m, f)
+        if m == repl { continue }
+        if let parent = m.Parent {
+          let idx = parent.Children.IndexOf(m)
+          if idx >= 0 {
+            repl.Parent = parent
+            parent.Children[idx] = repl
+            Stacking.InvalidateStructure(parent)
+            continue
+          }
         }
-        let replacement = rec.RebuildFiber(mounted, fiber)
-        replaceFiberRoot(mounted, replacement)
+        if node == m { node = repl }
       }
     } catch (error Exception) {
       try {
-        while nextFiber < fiberBatch.Count {
-          let fiber = fiberBatch[nextFiber].Cell
-          nextFiber = nextFiber + 1
-          guard let mounted = fiber.MountedNode() else {
-            continue
+        for i in next ... fiberBatch.Count {
+          let f = fiberBatch[i].Cell
+          if let m = f.MountedNode() && !m.Retired && m.Fiber == f && f.HasDirtyFor(LayoutCause.None) {
+            f.RestoreDirtyAndSubmit()
           }
-          if mounted.Retired || mounted.Fiber != fiber || !fiber.HasDirtyFor(LayoutCause.None) {
-            continue
-          }
-          fiber.RestoreDirtyAndSubmit()
         }
-      } finally {
-        ExceptionDispatchInfo.Capture(error).Throw()
-      }
-    } finally {
-      fiberBatch.Clear()
-    }
+      } finally { ExceptionDispatchInfo.Capture(error).Throw() }
+    } finally { fiberBatch.Clear() }
   }
 
+  private func hasAppLayoutFlag() bool -> resolver.HasLayoutCommits
+    || LayoutOrigin.IsApplication(retainedCause) || LayoutOrigin.IsApplication(resolver.ResolvedLayoutCause)
+
   private func hasApplicationLayoutWork() bool {
-    if layoutApplicationRetry || resolver.HasLayoutCommits || LayoutOrigin.IsApplication(retainedCause)
-      || LayoutOrigin.IsApplication(resolver.ResolvedLayoutCause) { return true }
-    for submission in cellBatch {
-      if LayoutOrigin.IsApplication(submission.Cause)
-        || submission.Cell.HasDirtyFor(LayoutCause.Application) { return true }
+    if layoutApplicationRetry || hasAppLayoutFlag() { return true }
+    for i in 0 ... cellBatch.Count {
+      let sub = cellBatch[i]
+      if LayoutOrigin.IsApplication(sub.Cause) || sub.Cell.HasDirtyFor(LayoutCause.Application) { return true }
     }
     return false
   }
 
-  private func prepareLayoutBaseline(root Node, continuation ReconcileEffects) {
-    let previousBaseline = LayoutOrigin.Baseline
+  private func prepareLayoutBaseline(root Node, cont ReconcileEffects) {
+    let prev = LayoutOrigin.Baseline
     LayoutOrigin.Baseline = true
     try {
-    layout.SetPixelDensity(RenderScale.X)
-    let viewW = LayoutWidth
-    let viewH = LayoutHeight
-    if layout.NeedsLayout(root, portalRoot, viewW, viewH)
-      || hasEffect(continuation, ReconcileEffects.Layout)
-      || hasEffect(continuation, ReconcileEffects.Structure) {
-      calculateLayout(root, viewW, viewH)
-    } else {
-      if hasEffect(continuation, ReconcileEffects.Rect) { layout.RefreshRects(root, portalRoot) }
-    }
-    var pass int32
-    while pass < 3 {
-      let effects = refreshVirtualization(root)
-      if effects == ReconcileEffects.None { break }
-      if hasEffect(effects, ReconcileEffects.Structure) {
-        layout.MarkStructureDirty()
-        Portals.Sync(root, portalRoot, themeOverlayPortal)
-      }
-      calculateLayout(root, viewW, viewH)
-      pass++
-    }
-    } finally { LayoutOrigin.Baseline = previousBaseline }
+      layout.SetPixelDensity(RenderScale.X)
+      let (vw, vh) = (LayoutWidth, LayoutHeight)
+      if layout.NeedsLayout(root, portalRoot, vw, vh) || hasEffect(cont, EfLayout | EfStruct) {
+        calculateLayout(root, vw, vh)
+      } else if hasEffect(cont, EfRect) { layout.RefreshRects(root, portalRoot) }
+      let _ = runVirtual(root, vw, vh, 3, true)
+    } finally { LayoutOrigin.Baseline = prev }
   }
 
   private func invalidateFontMeasurements(root Node) {
@@ -705,144 +566,156 @@ public partial class Window {
       TextEditorLayouts.Invalidate(root)
       root.MarkSceneDirty()
     }
-    for child in root.Children { invalidateFontMeasurements(child) }
-  }
-
-  private func replaceFiberRoot(previous Node, replacement Node) {
-    if previous == replacement {
-      return
-    }
-    if let parent = previous.Parent {
-      let i = parent.Children.IndexOf(previous)
-      if i >= 0 {
-        replacement.Parent = parent
-        parent.Children[i] = replacement
-        Stacking.InvalidateStructure(parent)
-        return
-      }
-    }
-    if node == previous {
-      node = replacement
-    }
+    for i in 0 ... root.Children.Count { invalidateFontMeasurements(root.Children[i]) }
   }
 
   internal func HandleResize(w int32, h int32, invalidateRender bool = true) {
-    if w <= 0 || h <= 0 {
-      return
-    }
-    // OS events write backing fields to prevent a configure feedback loop.
+    if w <= 0 || h <= 0 { return }
     width = w
     height = h
     MetricSubscriptions.MarkWindowDirty(this)
-    if invalidateRender {
-      requestRender()
-    }
-  }
-
-  private func stepScroll(scrollers List[Node], k float32, dt float32,
-    reducedMotion bool) bool {
-    var moved = false
-    for i in 0 ... scrollers.Count {
-      if ScrollState.Step(scrollers[i], k, dt, reducedMotion) {
-        moved = true
-      }
-    }
-    return moved
-  }
-
-  private func refreshVirtualization(root Node) ReconcileEffects {
-    if Virtualization.ActiveCount == 0 { return ReconcileEffects.None }
-    let candidates = layout.ScrollNodes(root)
-    var needed = false
-    for i in 0 ... candidates.Count {
-      if let state = Virtualization.State(candidates[i]) {
-        if state.NeedsRefresh(candidates[i]) {
-          needed = true
-          break
-        }
-      }
-    }
-    if !needed { return ReconcileEffects.None }
-
-    let profiling = profiler.Active
-    let reconcileProfile = profiling ? profiler.Start() : FrameProfilePoint{}
-    let rec = Reconciler{
-      Owner: this,
-      CellInvalidated: cellHook,
-      ImageCompleted: imageCompletionHook,
-      RetainedInvalidated: retainedInvalidationHook,
-      Res: resolver,
-      ChildScratch: childDiffScratch,
-      Profiler: profiling ? profiler : nil,
-      DeferStyleFlush: true,
-      Pump: motionPump,
-    }
-    rec.CauseFilter = layoutCauseFilter
-    var stylesFlushed = false
-    try {
-      for i in 0 ... candidates.Count {
-        Virtualization.Refresh(candidates[i], rec)
-      }
-      rec.FlushStyles()
-      stylesFlushed = true
-      if profiling {
-        profiler.RecordReconcileSplit(
-          reconcileProfile,
-          rec.ProfileBuildTicks,
-          rec.ProfileBuildBytes,
-          rec.ProfileBuildCalls,
-          rec.ProfileResolveTicks,
-          rec.ProfileResolveBytes,
-          rec.ProfileResolveCalls,)
-      }
-      return rec.Effects
-    } finally {
-      if !stylesFlushed {
-          if profiling { profiler.Record(FrameProfileStage.Reconcile, reconcileProfile, -1) }
-          pendingReconcileEffects = combineEffects(pendingReconcileEffects, rec.Effects)
-          rec.DiscardStyles()
-        }
-      }
-  }
-
-  private func fadeScrollBars(scrollers List[Node], dt float32) bool {
-    var changed = false
-    for i in 0 ... scrollers.Count {
-      if ScrollState.Fade(scrollers[i], dt) {
-        changed = true
-      }
-    }
-    return changed
-  }
-
-  internal func needsRenderFrame(changed bool) bool {
-    if changed {
-      requestRender()
-    }
-    if windowTarget?.NeedsRender == true && windowTarget?.QueueWorkPending != true && !memoryPressureWaiting {
-      requestRender()
-    }
-    return renderDirty
+    if invalidateRender { requestRender() }
   }
 
   internal func markFrameRendered() {
     renderDirty = false
-    presentRequired = false
+    hostState.PresentRequired = false
     forceRenderSubmission = false
     resolver.VisualDirty = false
   }
 
   internal func RenderPending() bool -> resolver.VisualDirty || renderDirty
-
   private func requestPresent() {
-    presentRequired = true
+    hostState.PresentRequired = true
     requestRender()
   }
-
   private func requestRender() {
     renderDirty = true
-    memoryPressureWaiting = false
+    hostState.MemPressure = false
     embeddedHost?.Wake()
   }
 
+  private func stopRetainedInvalidations() {
+    if let hook = fontRegistryHook {
+      FontRegistry.Changed -= hook
+      fontRegistryHook = nil
+    }
+    lock retGate {
+      retAccept = false
+      retEffects = EfNone
+      pendingRetainedCause = LayoutCause.None
+      Interlocked.Exchange(&pendingRetainedInvalidation, 0)
+    }
+  }
+
+  private func enqueueRetainedInvalidation(e ReconcileEffects) {
+    var wake = false
+    lock retGate {
+      if !retAccept { return }
+      retEffects |= e
+      if hasEffect(e, EfLayout | EfContent) {
+        pendingRetainedCause = LayoutOrigin.Combine(pendingRetainedCause, LayoutOrigin.Current)
+      }
+      wake = Interlocked.Exchange(&pendingRetainedInvalidation, 1) == 0
+    }
+    if wake && (embeddedHost != nil || Environment.CurrentManagedThreadId != ownerThreadId) { host?.Wake() }
+  }
+
+  private func drainRetainedInvalidations() ReconcileEffects {
+    lock retGate {
+      let res = retAccept ? retEffects : EfNone
+      if retAccept {
+        retainedCause = pendingRetainedCause
+        pendingRetainedCause = LayoutCause.None
+      }
+      retEffects = EfNone
+      Interlocked.Exchange(&pendingRetainedInvalidation, 0)
+      return res
+    }
+  }
+
+  private func stopImageCompletions() {
+    lock imgGate {
+      imgAccept = false
+      imgQueue.Clear()
+      Interlocked.Exchange(&pendingImageCompletion, 0)
+    }
+  }
+
+  private func enqueueImageCompletion(n Node, token object) {
+    guard let mount = (token as ImageSourceBindingToken?)?.Binding.Mount
+      ?? (token as GpuSurfaceBinding?)?.Mount && mount.Captured == n else { return }
+    var wake = false
+    lock imgGate {
+      if !imgAccept { return }
+      imgQueue.Add(WinSubImageWork(mount, token))
+      wake = Interlocked.Exchange(&pendingImageCompletion, 1) == 0
+    }
+    if wake { host?.Wake() }
+  }
+
+  private func drainImageCompletions() ReconcileEffects {
+    imgBatch.Clear()
+    lock imgGate {
+      let ok = imgAccept && imgQueue.Count != 0
+      if ok { imgBatch.AddRange(imgQueue) }
+      imgQueue.Clear()
+      Interlocked.Exchange(&pendingImageCompletion, 0)
+      if !ok { return EfNone }
+    }
+    var (effects, next) = (EfNone, 0)
+    try {
+      for i in 0 ... imgBatch.Count {
+        next = i + 1
+        let work = imgBatch[i]
+        guard let n = work.Mount.Current && n.Kind == NodeKind.Image else { continue }
+        let (isGpu, tok) = (n.HasGpuSurfaceState, work.Token)
+        if !(isGpu ? GpuSurfaceLayouts.IsCurrent(n, tok) : ImageLayouts.IsCurrent(n, tok)) { continue }
+        if isGpu ? GpuSurfaceLayouts.Refresh(n) : ImageLayouts.Refresh(n) {
+          effects |= EfContent | EfLayout | EfPaint
+        }
+        let gpuDecl = isGpu ? GpuSurfaceLayouts.Binding(n)?.Declaration : nil
+        let imgDecl = !isGpu ? ImageLayouts.Binding(n)?.Declaration : nil
+        if gpuDecl?.Fallback != nil || imgDecl?.Placeholder != nil || imgDecl?.Fallback != nil {
+          let rec = makeReconciler(false, nil, n.Context)
+          if isGpu { rec.RefreshGpuSurfaceContent(n, gpuDecl!!) }
+          else { rec.RefreshImageContent(n, imgDecl!!) }
+          effects |= rec.Effects
+          if hasEffect(rec.Effects, EfStruct) { layout.MarkStructureDirty() }
+        }
+      }
+    } catch (_ Exception) {
+      var wake = false
+      lock imgGate {
+        if imgAccept {
+          for i in (next - 1) ... imgBatch.Count { imgQueue.Add(imgBatch[i]) }
+          wake = Interlocked.Exchange(&pendingImageCompletion, 1) == 0
+        }
+      }
+      pendingReconcileEffects |= effects
+      if wake { host?.Wake() }
+      rethrow
+    } finally { imgBatch.Clear() }
+    return effects
+  }
+
+  internal func CanRecycleVirtualRow(root Node) bool {
+    var cur = root.Parent
+    while let anc = cur {
+      if anc.Kind == NodeKind.Entry || anc.Kind == NodeKind.Editor { return false }
+      cur = anc.Parent
+    }
+    return !input.RetainsInteraction(root) && family?.NativeDrop?.RetainsInteraction(root) != true
+  }
+
+  internal func QueueVirtualRetirements(state VirtualNodeState) {
+    if !retiredVirtualStates.Contains(state) { retiredVirtualStates.Add(state) }
+  }
+
+  private func finishVirtualRetirements() {
+    if retiredVirtualStates.Count == 0 { return }
+    using let _ = profiler.Scope(FrameProfileStage.Reconcile)
+    try { for i in 0 ... retiredVirtualStates.Count { retiredVirtualStates[i].FinishRetirements(this) } }
+    finally { retiredVirtualStates.Clear() }
+  }
 }

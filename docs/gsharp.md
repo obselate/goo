@@ -1,13 +1,13 @@
 # G#
 
 ```xml
-<Project Sdk="Gsharp.NET.Sdk/0.6.23">
+<Project Sdk="Gsharp.NET.Sdk/0.6.85">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Goo" Version="0.33.1" />
+    <PackageReference Include="Goo" Version="0.34.0" />
   </ItemGroup>
 </Project>
 ```
@@ -65,8 +65,10 @@ func operator implicit(value AccountProps) Blob -> Cell.Mount[AccountProps, Acco
 
 | Idiom | G# form |
 | --- | --- |
-| Children | `Column{ Gap: 8, a, b }` with properties, or `Column(){ a, b }` for children only. Spread sequences with `...rows`. |
-| Callbacks | `() -> ...` and `async func` convert implicitly to `Callback` and `Callback[T]`. |
+| Children | `Column{ Gap: 8, a, b }`, variadic `Column(a, b)`, or `Column(){ a, b }`. Spread sequences with `...rows`. |
+| Callbacks | Pass `() -> ...` directly to `Action` / `Action[T]` handlers and `async func` to `OnClickAsync` / `Button(Func[Task])`. Inside `Cell[TProps]`, invoke parent `Props` callbacks with `Dispatch` / `DispatchAsync`. |
+| Stateless views | Subclass `View` and drop instances directly into `Children`. |
+| Styles | Apply reusable styles via `Element.Style` (`Container{ Style: cardStyle }`). Derive styles via `Style{ BasedOn: baseStyle }`. |
 | Value components | Declare `data struct` props with `operator implicit` calling `Cell.Mount[TProps, TCell](value, value.Key)`. |
 | Concurrency | Use `Cell.Run` and `Cell.RunBackground` on Cells. Never call a suspending `scope` function from a synchronous UI handler. |
 

@@ -23,427 +23,283 @@ import System
 import System.Threading
 
 internal partial class FlexLayoutEngine {
-    shared {
-        internal let Shared FlexLayoutEngine = FlexLayoutEngine()
-        private var frames int64 = 1L
-        private var nextEngineId int32
-        private let entryMetrics TextMetrics = TextMetrics()
+  shared {
+    internal let Shared FlexLayoutEngine = FlexLayoutEngine()
+    private var frames int64 = 1L
+    private var nextEngineId int32
+    private let entryMetrics TextMetrics = TextMetrics()
 
-        internal func Invalidate(node Node) {
-            let epoch = uint64(Volatile.Read(in frames))
-            var current Node? = node
-            while let item = current {
-                let parent = item.Parent
-                if !item.FlexMeasures.HasCommitted && !item.FlexMeasures.HasProbes
-                    && item.FlexMeasures.ProbeEpoch == epoch
-                    && !item.LogicalLayout.RectSynced
-                    && !item.HasCustomLayout
-                    && (parent == nil || parent.EditorState == nil) {
-                    break
-                }
-                item.FlexMeasures.Clear()
-                item.FlexMeasures.ProbeEpoch = epoch
-                item.LogicalLayout.RectSynced = false
-                if let custom = CustomLayouts.State(item) {
-                    custom.ChildInvalidated()
-                }
-                if item.IsPortal {
-                    break
-                }
-                if let owner = parent {
-                    if let editor = owner.EditorState {
-                        editor.ClearParagraphs()
-                        editor.Dirty = true
-                        editor.Layout = nil
-                    }
-                }
-                current = parent
-            }
+    internal func Invalidate(node Node) {
+      let epoch = uint64(Volatile.Read(in frames))
+      var cur Node? = node
+      while let item = cur {
+        let parent = item.Parent
+        if !item.FlexMeasures.HasCommitted && !item.FlexMeasures.HasMeasures
+          && item.FlexMeasures.MeasureEpoch == epoch && !item.LogicalLayout.RectSynced
+          && !item.HasCustomLayout && (parent == nil || parent.EditorState == nil) { break }
+        item.FlexMeasures.Clear()
+        item.FlexMeasures.MeasureEpoch = epoch
+        item.LogicalLayout.RectSynced = false
+        CustomLayouts.State(item)?.ChildInvalidated()
+        if item.IsPortal { break }
+        if let ed = parent?.EditorState {
+          ed.ClearParagraphs()
+          ed.Dirty = true
+          ed.Layout = nil
         }
-
-        private func IsMeasured(node Node) bool -> node.Kind == NodeKind.Text || node.Kind == NodeKind.Entry
-        ||
-            node.Kind == NodeKind.Editor ||
-            node.Kind == NodeKind.Image ||
-            node.HasVectorState ||
-            node.SolverMode == LayoutSolverMode.Custom
+        cur = parent
+      }
     }
 
-    internal let EngineId uint32 = uint32(Interlocked.Increment(ref nextEngineId))
+    private func IsMeasured(n Node) bool -> n.Kind == NodeKind.Text || n.Kind == NodeKind.Entry
+      || n.Kind == NodeKind.Editor || n.Kind == NodeKind.Image || n.HasVectorState || n.SolverMode == LayoutSolverMode.Custom
+  }
 
-    internal func ProbeCount(node Node) int32 -> FlexThreadState.Current().Probes.Count(node, EngineId)
-    internal func RootRequest(width float32, height float32, density float32, direction Direction) FlexRequest ->
-    FlexRequest{
-        Width: FlexConstraint.Cap(width),
-        Height: FlexConstraint.Cap(height),
-        OwnerWidth: width,
-        OwnerHeight: height,
-        Density: density,
-        Direction: direction,
-        Root: true,
-        Override: FlexOverride.Viewport
+  internal let EngineId uint32 = uint32(Interlocked.Increment(ref nextEngineId))
+  internal var MeasureContent((Node, FlexConstraint, FlexConstraint) -> FlexSize)?
+
+  internal func MeasureCount(node Node) int32 -> FlexThreadState.Current().Measures.Count(node, EngineId)
+
+  internal func RootRequest(w float32, h float32, density float32, dir Direction) FlexRequest -> FlexRequest{
+    Width: FlexConstraint.Cap(w), Height: FlexConstraint.Cap(h),
+    OwnerWidth: w, OwnerHeight: h, Density: density, Direction: dir, Root: true, Override: FlexOverride.Viewport
+  }
+
+  private func runRoot(n Node, req FlexRequest, arrange bool, x float32, y float32) FlexSize {
+    var key = Normalize(req)
+    let ts = FlexThreadState.Current()
+    let top = ts.Arena.Top
+    let f = uint64(Interlocked.Increment(ref frames))
+    try {
+      return arrange ? ArrangeSubtreeWithState(n, ref key, f, ts, x, y) : Solve(n, ref key, false, f, ts)
+    } finally { ts.Arena.Release(top) }
+  }
+
+  internal func MeasureSubtree(node Node, request FlexRequest) FlexSize ->
+    runRoot(node, request, false, 0.0F, 0.0F)
+
+  internal func MeasureIntrinsicWithState(
+    node Node, horiz bool, minimum bool, request FlexRequest, ov FlexOverride, frame uint64, state FlexThreadState
+  ) float32 {
+    var key = Normalize(request)
+    SetAxis(ref key, horiz, minimum ? FlexConstraint.Minimum() : FlexConstraint{})
+    key.Override = ov
+    key.Baseline = false
+    let res = Solve(node, ref key, false, frame, state)
+    return horiz ? res.Width : res.Height
+  }
+
+  internal func ArrangeSubtree(node Node, request FlexRequest, x float32 = 0.0F, y float32 = 0.0F) FlexSize ->
+    runRoot(node, request, true, x, y)
+
+  internal func ArrangeSubtreeWithState(
+    node Node, ref request FlexRequest, frame uint64, state FlexThreadState, x float32 = 0.0F, y float32 = 0.0F
+  ) FlexSize {
+    let res = Solve(node, ref request, true, frame, state)
+    if node.LogicalLayout.Valid {
+      let m = node.LogicalLayout.Margin
+      setRawPos(node,
+        x + m.Left + RelativeOffset(node, true, request.OwnerWidth, request.Direction),
+        y + m.Top + RelativeOffset(node, false, request.OwnerHeight, request.Direction))
+      FinalizeGeometry(node, 0.0, 0.0, 0.0, 0.0, request.Density, frame, AbsoluteBlock{}, state, true, true)
     }
+    return res
+  }
 
-    internal var MeasureContent((Node, FlexConstraint, FlexConstraint) -> FlexSize)?
+  private func Normalize(request FlexRequest) FlexRequest {
+    var key = request
+    key.OwnerWidth = Known(key.OwnerWidth) ? Zero(key.OwnerWidth) + 0.0F : Single.NaN
+    key.OwnerHeight = Known(key.OwnerHeight) ? Zero(key.OwnerHeight) + 0.0F : Single.NaN
+    return key
+  }
 
-    internal func MeasureSubtree(node Node, request FlexRequest) FlexSize {
-        var key = Normalize(request)
-        let state = FlexThreadState.Current()
-        let savedTop = state.Arena.Top
-        try {
-            return Solve(node, ref key, false, uint64(Interlocked.Increment(ref frames)), state)
-        } finally {
-            state.Arena.Release(savedTop)
-        }
+  private func Hide(node Node, frame uint64) {
+    let ll = node.LogicalLayout
+    if !ll.Valid && ll.Generation != 0uL && !node.FlexMeasures.HasMeasures { return }
+    node.LogicalLayout = LayoutResult{Generation: frame}
+    node.FlexMeasures.Clear()
+    if IsMeasured(node) { return }
+    for i in 0 ... node.Children.Count {
+      if !node.Children[i].IsPortal { Hide(node.Children[i], frame) }
     }
+  }
 
-    internal func MeasureIntrinsicWithState(
-        node Node,
-        horizontal bool,
-        minimum bool,
-        request FlexRequest,
-        overrideMode FlexOverride,
-        frame uint64,
-        state FlexThreadState
-    ) float32 {
-        var key = Normalize(request)
-        let mode = minimum ? FlexConstraint.Minimum() : FlexConstraint{}
-        if horizontal {
-            key.Width = mode
-        } else {
-            key.Height = mode
-        }
-        key.Override = overrideMode
-        key.Baseline = false
-        let result = Solve(node, ref key, false, frame, state)
-        return horizontal ? result.Width : result.Height
+  private func ChildRequest(in p FlexRequest, w float32, h float32, dir Direction) FlexRequest ->
+    FlexRequest{OwnerWidth: w, OwnerHeight: h, Density: p.Density, Direction: dir}
+
+  private func Transfer(box FlexBox, v float32, horiz bool, replaced bool) float32 {
+    if !replaced { return horiz ? v * box.Ratio : v / box.Ratio }
+    let c = MathF.Max(0.0F, v - box.Decorations(!horiz))
+    return box.Decorations(horiz) + (horiz ? c * box.Ratio : c / box.Ratio)
+  }
+
+  private func Preferred(box FlexBox, c FlexConstraint, horiz bool, viewport bool) float32 {
+    if c.Mode == FlexMeasureMode.Exactly { return box.Clamp(c.Size, horiz) }
+    if Known(box.Size(horiz)) { return box.Clamp(box.Size(horiz), horiz) }
+    if box.Min(horiz) == box.Max(horiz) { return box.Clamp(box.Min(horiz), horiz) }
+    return viewport && c.Mode == FlexMeasureMode.AtMost && !Known(box.Max(horiz))
+      ? box.Clamp(c.Size - box.Margin.Sum(horiz), horiz) : Single.NaN
+  }
+
+  private func Used(v float32, c FlexConstraint, box FlexBox, horiz bool) float32 ->
+    box.Clamp(c.Mode == FlexMeasureMode.AtMost ? MathF.Min(v, c.Size) : v, horiz)
+
+  private func ContentConstraint(c FlexConstraint, def float32, maxV float32, dec float32) FlexConstraint ->
+    Known(def) ? FlexConstraint.Exact(def - dec) : c.Mode == FlexMeasureMode.MinContent ? FlexConstraint.Minimum()
+      : FlexConstraint.Cap((c.Mode == FlexMeasureMode.AtMost ? MathF.Min(c.Size, maxV) : maxV) - dec)
+
+  private func dep(l NodeLength) bool -> l.Unit == LengthUnit.Percent || l.Unit >= LengthUnit.Em
+
+  private func OwnerIndependent(n Node) bool {
+    if n.FlexMeasures.OwnerIndependent != 0 { return n.FlexMeasures.OwnerIndependent == 1 }
+    let ind = n.Kind != NodeKind.Editor && !n.HasCustomLayout
+      && !dep(n.Width) && !dep(n.Height) && !dep(n.MinWidth) && !dep(n.MinHeight)
+      && !dep(n.MaxWidth) && !dep(n.MaxHeight) && !dep(n.MarginLeft) && !dep(n.MarginTop)
+      && !dep(n.MarginRight) && !dep(n.MarginBottom) && !dep(n.PaddingLeft) && !dep(n.PaddingTop)
+      && !dep(n.PaddingRight) && !dep(n.PaddingBottom)
+    n.FlexMeasures.OwnerIndependent = ind ? uint8(1) : uint8(2)
+    return ind
+  }
+
+  internal func Solve(
+    node Node, ref request FlexRequest, arrange bool, frame uint64, state FlexThreadState, contentMain int32 = 0
+  ) FlexSize {
+    if node.Display == Display.None {
+      if arrange { Hide(node, frame) }
+      return FlexSize{}
     }
-
-    internal func ArrangeSubtree(node Node, request FlexRequest, x float32 = 0.0F, y float32 = 0.0F) FlexSize {
-        var key = Normalize(request)
-        let frame = uint64(Interlocked.Increment(ref frames))
-        let state = FlexThreadState.Current()
-        let savedTop = state.Arena.Top
-        try {
-            return ArrangeSubtreeWithState(node, ref key, frame, state, x, y)
-        } finally {
-            state.Arena.Release(savedTop)
-        }
+    let key = request.CacheKey(OwnerIndependent(node), contentMain)
+    if node.FlexMeasures.HasCommitted && node.FlexMeasures.Committed.Matches(in key) {
+      let ll = node.LogicalLayout
+      return FlexSize{
+        Width: ll.Raw.W, Height: ll.Raw.H, Baseline: ll.Baseline,
+        TextBaseline: ll.TextBaseline, ContentAxes: ll.ContentAxes
+      }
     }
-
-    internal func ArrangeSubtreeWithState(
-        node Node,
-        ref request FlexRequest,
-        frame uint64,
-        state FlexThreadState,
-        x float32 = 0.0F,
-        y float32 = 0.0F
-    ) FlexSize {
-        let result = Solve(node, ref request, true, frame, state)
-        if node.LogicalLayout.Valid {
-            let margin = node.LogicalLayout.Margin
-            let newX = x + margin.Left + RelativeOffset(node, true, request.OwnerWidth, request.Direction)
-            let newY = y + margin.Top + RelativeOffset(node, false, request.OwnerHeight, request.Direction)
-            if node.LogicalLayout.Raw.X != newX || node.LogicalLayout.Raw.Y != newY {
-                node.LogicalLayout.Raw.X = newX
-                node.LogicalLayout.Raw.Y = newY
-                node.LogicalLayout.RawMoved = true
-            }
-            FinalizeGeometry(node, 0.0, 0.0, 0.0, 0.0, request.Density, frame, AbsoluteBlock{}, state, true, true)
-        }
-        return result
+    if !arrange && node.FlexMeasures.HasMeasures
+      && state.Measures.TryMeasure(node, EngineId, in key, out var cached) { return cached }
+    var box = ResolveBox(node, in request)
+    if node.HasRelativeLengths { ResolveIntrinsicBox(ref box, node, in request, frame, state) }
+    let dir = EffectiveDirection(node, request.Direction)
+    let ov = request.Override
+    let vp = ov == FlexOverride.Viewport
+    var w = Preferred(box, request.Width, true, vp)
+    var h = Preferred(box, request.Height, false, vp)
+    if box.Ratio > 0.0F {
+      let rep = node.Kind == NodeKind.Image || node.HasVectorState
+      if !Known(w) && Known(h) && ov != FlexOverride.WidthIntrinsic && ov != FlexOverride.BothIntrinsic {
+        w = Used(Transfer(box, h, true, rep), request.Width, box, true)
+      } else if !Known(h) && Known(w) && ov != FlexOverride.HeightIntrinsic && ov != FlexOverride.BothIntrinsic {
+        h = Used(Transfer(box, w, false, rep), request.Height, box, false)
+      }
     }
+    let leaf = IsMeasured(node)
+    let res = if leaf {
+      if arrange && node.FlexMeasures.HasMeasures
+        && state.Measures.TryMeasure(node, EngineId, in key, out var m) { m }
+      else { MeasureLeaf(node, in request, box, w, h, frame, state) }
+    } else if !arrange && !request.Baseline && Known(w) && Known(h) {
+      FlexSize{Width: w, Height: h, Baseline: h}
+    } else if node.Children.Count == 0 || node.SolverMode == LayoutSolverMode.Virtual {
+      let rh = Known(h) ? h : box.Clamp(0.0F, false)
+      FlexSize{Width: Known(w) ? w : box.Clamp(0.0F, true), Height: rh, Baseline: rh}
+    } else { SolveFlex(node, ref request, box, dir, w, h, arrange, frame, state) }
+    if arrange {
+      var ll = node.LogicalLayout
+      ll.Raw.W = res.Width
+      ll.Raw.H = res.Height
+      ll.Margin = box.Margin
+      ll.Padding = box.Padding
+      ll.Border = box.Border
+      ll.Direction = dir
+      ll.Density = request.Density
+      ll.Baseline = res.Baseline
+      ll.TextBaseline = res.TextBaseline
+      ll.ContentAxes = uint8(res.ContentAxes | contentMain)
+      ll.Valid = true
+      ll.Finalized = false
+      ll.RectSynced = false
+      ll.Generation = frame
+      node.LogicalLayout = ll
+      node.FlexMeasures.Committed = key
+      node.FlexMeasures.HasCommitted = true
+    } else { state.Measures.Store(node, EngineId, in key, res) }
+    return res
+  }
 
-    private func Normalize(request FlexRequest) FlexRequest {
-        var key = request
-        key.OwnerWidth = Known(key.OwnerWidth) ? Zero(key.OwnerWidth) + 0.0F : Single.NaN
-        key.OwnerHeight = Known(key.OwnerHeight) ? Zero(key.OwnerHeight) + 0.0F : Single.NaN
-        return key
+  private func MeasureLeaf(
+    n Node, in req FlexRequest, box FlexBox, w float32, h float32, frame uint64, state FlexThreadState
+  ) FlexSize {
+    let (hd, vd) = (box.Decorations(true), box.Decorations(false))
+    var (rw, rh) = (w, h)
+    if !Known(w) || !Known(h) {
+      let wc = ContentConstraint(req.Width, w, box.MaxWidth, hd)
+      let hc = ContentConstraint(req.Height, h, box.MaxHeight, vd)
+      let m = if let cb = MeasureContent { cb(n, wc, hc) }
+        else { DefaultMeasure(n, wc, hc, EffectiveDirection(n, req.Direction), frame, state) }
+      if !Known(w) { rw = Used(MathF.Max(0.0F, Zero(m.Width)) + hd, req.Width, box, true) }
+      if !Known(h) { rh = Used(MathF.Max(0.0F, Zero(m.Height)) + vd, req.Height, box, false) }
     }
-
-    private func Hide(node Node, frame uint64) {
-        if !node.LogicalLayout.Valid && node.LogicalLayout.Generation != 0uL && !node.FlexMeasures.HasProbes {
-            return
-        }
-        node.LogicalLayout = LayoutResult{Generation: frame}
-        node.FlexMeasures.Clear()
-        if IsMeasured(node) {
-            return
-        }
-        for index in 0 ... node.Children.Count {
-            let child = node.Children[index]
-            if !child.IsPortal {
-                Hide(child, frame)
-            }
-        }
+    let bl = req.Baseline
+      ? DefaultBaseline(n, MathF.Max(0.0F, rw - hd), MathF.Max(0.0F, rh - vd)) : Single.NaN
+    let hasB = Known(bl)
+    return FlexSize{
+      Width: rw, Height: rh, TextBaseline: hasB,
+      Baseline: hasB ? box.Border.Top + box.Padding.Top + bl : rh
     }
+  }
 
-    private func ChildRequest(in parent FlexRequest, w float32, h float32, direction Direction) FlexRequest ->
-    FlexRequest{OwnerWidth: w, OwnerHeight: h, Density: parent.Density, Direction: direction}
+  private func textCap(c FlexConstraint) float32 -> c.Mode == FlexMeasureMode.Unbounded ? -1.0F : c.Size
+  private func customCap(c FlexConstraint) float64 -> c.Mode == FlexMeasureMode.Unbounded ? Double.PositiveInfinity : float64(c.Size)
 
-    private func Transfer(box FlexBox, value float32, horizontal bool, replaced bool) float32 {
-        if !replaced {
-            return horizontal ? value * box.Ratio : value / box.Ratio
-        }
-        let content = MathF.Max(0.0F, value - box.Decorations(!horizontal))
-        return box.Decorations(horizontal) + (horizontal ? content * box.Ratio : content / box.Ratio)
+  private func DefaultMeasure(
+    n Node, w FlexConstraint, h FlexConstraint, dir Direction, frame uint64, state FlexThreadState) FlexSize {
+    if n.SolverMode == LayoutSolverMode.Custom {
+      let lim = h.Mode == FlexMeasureMode.MinContent ? Double.PositiveInfinity : customCap(h)
+      let m = n.RetainedCustomLayout!!.Measure(LayoutSize(customCap(w), lim), state, frame, dir)
+      return FlexSize{Width: float32(m.Width), Height: float32(m.Height)}
     }
-
-    private func Preferred(box FlexBox, constraint FlexConstraint, horizontal bool, viewport bool) float32 {
-        if constraint.Mode == FlexMeasureMode.Exactly {
-            return box.Clamp(constraint.Size, horizontal)
-        }
-        let style = horizontal ? box.Width : box.Height
-        if Known(style) {
-            return box.Clamp(style, horizontal)
-        }
-        let minimum = horizontal ? box.MinWidth : box.MinHeight
-        let maximum = horizontal ? box.MaxWidth : box.MaxHeight
-        if minimum == maximum {
-            return box.Clamp(minimum, horizontal)
-        }
-        return viewport && constraint.Mode == FlexMeasureMode.AtMost && !Known(maximum)
-        ? box.Clamp(constraint.Size - box.Margin.Sum(horizontal), horizontal) : Single.NaN
+    switch n.Kind {
+      case NodeKind.Text {
+        let t = TextLayouts.For(n, textCap(w), measuring: true)
+        return FlexSize{Width: w.Mode == FlexMeasureMode.MinContent ? t.MinWidth : t.Width, Height: t.Height}
+      }
+      case NodeKind.Entry { return FlexSize{Height: TextLayouts.resolvedLineHeight(n)} }
+      case NodeKind.Editor {
+        let ed = TextEditorLayouts.For(n, textCap(w), h.Mode == FlexMeasureMode.Exactly ? h.Size : -1.0F, true)
+        return FlexSize{Width: ed.Width, Height: ed.Height}
+      }
+      case _ when n.Kind == NodeKind.Image || n.HasVectorState {
+        let (iw, ih) = (n.ImageIntrinsicWidth, n.ImageIntrinsicHeight)
+        let s = iw > 0.0F && ih > 0.0F ? MathF.Min(1.0F, MathF.Min(
+          w.Mode == FlexMeasureMode.AtMost ? w.Size / iw : 1.0F, h.Mode == FlexMeasureMode.AtMost ? h.Size / ih : 1.0F)) : 1.0F
+        return FlexSize{Width: iw * s, Height: ih * s}
+      }
+      case _ { return FlexSize{} }
     }
+  }
 
-    private func Used(value float32, constraint FlexConstraint, box FlexBox, horizontal bool) float32 {
-        let limited = constraint.Mode == FlexMeasureMode.AtMost ? MathF.Min(value, constraint.Size) : value
-        return box.Clamp(limited, horizontal)
+  private func lineBase(h float32, ascent float32, descent float32) float32 ->
+    (h - (descent - ascent)) * 0.5F - ascent
+
+  private func DefaultBaseline(n Node, w float32, h float32) float32 {
+    if n.Kind == NodeKind.Text {
+      let t = TextLayouts.For(n, w, measuring: true)
+      if let rich = t.Rich && rich.Lines.Count > 0 {
+        return lineBase(rich.Lines[0].Height, rich.Lines[0].Ascent, rich.Lines[0].Descent)
+      }
+      return t.Lines.Count == 0 ? Single.NaN : lineBase(TextLayouts.resolvedLineHeight(n), t.Ascent, t.Descent)
     }
-
-    private func ContentConstraint(
-        constraint FlexConstraint,
-        definite float32,
-        maximum float32,
-        decorations float32
-    ) FlexConstraint {
-        if Known(definite) {
-            return FlexConstraint.Exact(definite - decorations)
-        }
-        if constraint.Mode == FlexMeasureMode.MinContent {
-            return FlexConstraint.Minimum()
-        }
-        let limit = constraint.Mode == FlexMeasureMode.AtMost ? MathF.Min(constraint.Size, maximum) : maximum
-        return FlexConstraint.Cap(limit - decorations)
+    if n.Kind == NodeKind.Entry {
+      let sh = entryMetrics.BufferShape(n)
+      return lineBase(h, sh.Ascent, sh.Descent)
     }
-
-    private func DependsOnOwner(length NodeLength) bool -> length.Unit == LengthUnit.Percent ||
-        length.Unit >= LengthUnit.Em
-
-    private func OwnerIndependent(node Node) bool {
-        if node.FlexMeasures.OwnerIndependent != 0 {
-            return node.FlexMeasures.OwnerIndependent == 1
-        }
-        let independent = node.Kind != NodeKind.Editor && !node.HasCustomLayout
-        && !DependsOnOwner(node.Width) && !DependsOnOwner(node.Height)
-        && !DependsOnOwner(node.MinWidth) && !DependsOnOwner(node.MinHeight)
-        && !DependsOnOwner(node.MaxWidth) && !DependsOnOwner(node.MaxHeight)
-        && !DependsOnOwner(node.MarginLeft) && !DependsOnOwner(node.MarginTop)
-        && !DependsOnOwner(node.MarginRight) && !DependsOnOwner(node.MarginBottom)
-        && !DependsOnOwner(node.PaddingLeft) && !DependsOnOwner(node.PaddingTop)
-        && !DependsOnOwner(node.PaddingRight) && !DependsOnOwner(node.PaddingBottom)
-        node.FlexMeasures.OwnerIndependent = independent ? uint8(1) : uint8(2)
-        return independent
+    if n.Kind == NodeKind.Editor {
+      let ed = TextEditorLayouts.For(n, w, h, true)
+      if ed.Lines.Count > 0 {
+        return ed.Lines[0].Top + lineBase(ed.Lines[0].Height, ed.Lines[0].Ascent, ed.Lines[0].Descent)
+      }
     }
-
-    internal func Solve(node Node, ref request FlexRequest, arrange bool, frame uint64, state FlexThreadState, contentMain int32 = 0) FlexSize {
-        if node.Display == Display.None {
-            if arrange {
-                Hide(node, frame)
-            }
-            return FlexSize{}
-        }
-        var key = request.CacheKey(OwnerIndependent(node))
-        key.Flags |= contentMain << 11
-        if node.FlexMeasures.HasCommitted && node.FlexMeasures.Committed.Matches(in key) {
-            return FlexSize{
-                Width: node.LogicalLayout.Raw.W,
-                Height: node.LogicalLayout.Raw.H,
-                Baseline: node.LogicalLayout.Baseline,
-                TextBaseline: node.LogicalLayout.TextBaseline,
-                ContentAxes: node.LogicalLayout.ContentAxes
-            }
-        }
-        if !arrange && node.FlexMeasures.HasProbes && state.Probes.TryMeasure(node, EngineId, in key, out var cached) {
-            return cached
-        }
-        var box = ResolveBox(node, in request)
-        if node.HasRelativeLengths {
-            ResolveIntrinsicBox(ref box, node, in request, frame, state)
-        }
-        let direction = EffectiveDirection(node, request.Direction)
-        let viewport = request.Override == FlexOverride.Viewport
-        var width = Preferred(box, request.Width, true, viewport)
-        var height = Preferred(box, request.Height, false, viewport)
-        if box.Ratio > 0.0F {
-            let replaced = node.Kind == NodeKind.Image || node.HasVectorState
-            if !Known(width) && Known(height) && request.Override != FlexOverride.WidthIntrinsic
-                && request.Override != FlexOverride.BothIntrinsic {
-                width = Used(Transfer(box, height, true, replaced), request.Width, box, true)
-            } else if !Known(height) && Known(width) && request.Override != FlexOverride.HeightIntrinsic
-                && request.Override != FlexOverride.BothIntrinsic {
-                height = Used(Transfer(box, width, false, replaced), request.Height, box, false)
-            }
-        }
-        let measuredLeaf = IsMeasured(node)
-        let result = if measuredLeaf {
-            if arrange && node.FlexMeasures.HasProbes && state.Probes.TryMeasure(node, EngineId, in key, out var measured) {
-                measured
-            } else {
-                MeasureLeaf(node, in request, box, width, height, frame, state)
-            }
-        } else if !arrange && !request.Baseline && Known(width) && Known(height) {
-            FlexSize{Width: width, Height: height, Baseline: height}
-        } else if node.Children.Count == 0 || node.SolverMode == LayoutSolverMode.Virtual {
-            let w = Known(width) ? width : box.Clamp(0.0F, true)
-            let h = Known(height) ? height : box.Clamp(0.0F, false)
-            FlexSize{Width: w, Height: h, Baseline: h}
-        } else {
-            SolveFlex(node, ref request, box, direction, width, height, arrange, frame, state)
-        }
-        if arrange {
-            node.LogicalLayout.Raw.W = result.Width
-            node.LogicalLayout.Raw.H = result.Height
-            node.LogicalLayout.Margin = box.Margin
-            node.LogicalLayout.Padding = box.Padding
-            node.LogicalLayout.Border = box.Border
-            node.LogicalLayout.Direction = direction
-            node.LogicalLayout.Density = request.Density
-            node.LogicalLayout.Baseline = result.Baseline
-            node.LogicalLayout.TextBaseline = result.TextBaseline
-            node.LogicalLayout.ContentAxes = uint8(result.ContentAxes | contentMain)
-            node.LogicalLayout.Valid = true
-            node.LogicalLayout.Finalized = false
-            node.LogicalLayout.RectSynced = false
-            node.LogicalLayout.Generation = frame
-            node.FlexMeasures.Committed = key
-            node.FlexMeasures.HasCommitted = true
-        } else {
-            state.Probes.Store(node, EngineId, in key, result)
-        }
-        return result
-    }
-
-    private func MeasureLeaf(node Node, in request FlexRequest, box FlexBox, width float32, height float32, frame uint64, state FlexThreadState) FlexSize {
-        let horizontal = box.Decorations(true)
-        let vertical = box.Decorations(false)
-        let w = ContentConstraint(request.Width, width, box.MaxWidth, horizontal)
-        let h = ContentConstraint(request.Height, height, box.MaxHeight, vertical)
-        var size FlexSize
-        if !Known(width) || !Known(height) {
-            let measured = if let callback = MeasureContent {
-                callback(node, w, h)
-            } else {
-                DefaultMeasure(node, w, h, EffectiveDirection(node, request.Direction), frame, state)
-            }
-            size.Width = Known(width) ? width : Used(
-                MathF.Max(0.0F, Zero(measured.Width)) + horizontal,
-                request.Width,
-                box,
-                true
-            )
-            size.Height = Known(height) ? height : Used(
-                MathF.Max(0.0F, Zero(measured.Height)) + vertical,
-                request.Height,
-                box,
-                false
-            )
-        } else {
-            size.Width = width
-            size.Height = height
-        }
-        let baseline = if request.Baseline {
-            let contentWidth = MathF.Max(0.0F, size.Width - horizontal)
-            let contentHeight = MathF.Max(0.0F, size.Height - vertical)
-            DefaultBaseline(node, contentWidth, contentHeight)
-        } else {
-            Single.NaN
-        }
-        size.TextBaseline = Known(baseline)
-        size.Baseline = size.TextBaseline ? box.Border.Top + box.Padding.Top + baseline : size.Height
-        return size
-    }
-
-    private func TextConstraint(constraint FlexConstraint) float32 ->
-    constraint.Mode == FlexMeasureMode.Unbounded ? -1.0F : constraint.Size
-
-    private func CustomConstraint(constraint FlexConstraint) float64 ->
-    constraint.Mode == FlexMeasureMode.Unbounded ? Double.PositiveInfinity : float64(constraint.Size)
-
-    private func DefaultMeasure(node Node, width FlexConstraint, height FlexConstraint, direction Direction, frame uint64, state FlexThreadState) FlexSize {
-        if node.SolverMode == LayoutSolverMode.Custom {
-            let custom = node.RetainedCustomLayout!!
-            let blockLimit = height.Mode == FlexMeasureMode.MinContent ? Double.PositiveInfinity : CustomConstraint(
-                height
-            )
-            let measured = custom.Measure(LayoutSize(CustomConstraint(width), blockLimit), state, frame, direction)
-            return FlexSize{Width: float32(measured.Width), Height: float32(measured.Height)}
-        }
-        switch node.Kind {
-            case NodeKind.Text {
-                let text = TextLayouts.For(node, TextConstraint(width), measuring: true)
-                let w = width.Mode == FlexMeasureMode.MinContent ? text.MinWidth : text.Width
-                return FlexSize{Width: w, Height: text.Height}
-            }
-            case NodeKind.Entry {
-                return FlexSize{Height: TextLayouts.resolvedLineHeight(node)}
-            }
-            case NodeKind.Editor {
-                let editor = TextEditorLayouts.For(
-                    node,
-                    TextConstraint(width),
-                    height.Mode == FlexMeasureMode.Exactly ? height.Size : -1.0F,
-                    true
-                )
-                return FlexSize{Width: editor.Width, Height: editor.Height}
-            }
-            case _ when node.Kind == NodeKind.Image || node.HasVectorState {
-                var w = node.ImageIntrinsicWidth
-                var h = node.ImageIntrinsicHeight
-                if w > 0.0F && h > 0.0F {
-                    var scale = 1.0F
-                    if width.Mode == FlexMeasureMode.AtMost {
-                        scale = MathF.Min(scale, width.Size / w)
-                    }
-                    if height.Mode == FlexMeasureMode.AtMost {
-                        scale = MathF.Min(scale, height.Size / h)
-                    }
-                    w *= scale
-                    h *= scale
-                }
-                return FlexSize{Width: w, Height: h}
-            }
-            case _ {
-                return FlexSize{}
-            }
-        }
-    }
-
-    private func DefaultBaseline(node Node, width float32, height float32) float32 {
-        if node.Kind == NodeKind.Text {
-            let text = TextLayouts.For(node, width, measuring: true)
-            if let rich = text.Rich {
-                if rich.Lines.Count > 0 {
-                    let first = rich.Lines[0]
-                    return (first.Height - (first.Descent - first.Ascent)) * 0.5F - first.Ascent
-                }
-            }
-            if text.Lines.Count == 0 {
-                return Single.NaN
-            }
-            return (TextLayouts.resolvedLineHeight(node) - (text.Descent - text.Ascent)) * 0.5F - text.Ascent
-        }
-        if node.Kind == NodeKind.Entry {
-            let shape = entryMetrics.BufferShape(node)
-            return (height - (shape.Descent - shape.Ascent)) * 0.5F - shape.Ascent
-        }
-        if node.Kind == NodeKind.Editor {
-            let editor = TextEditorLayouts.For(node, width, height, true)
-            if editor.Lines.Count > 0 {
-                let first = editor.Lines[0]
-                return first.Top + (first.Height - (first.Descent - first.Ascent)) * 0.5F - first.Ascent
-            }
-        }
-        return Single.NaN
-    }
+    return Single.NaN
+  }
 }

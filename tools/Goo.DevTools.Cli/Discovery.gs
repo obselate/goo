@@ -1,33 +1,26 @@
 package Goo.DevTools.Cli
 
+import Goo.DevTools.Cli.CommandLine
 import System
 import System.Collections.Generic
 import System.Diagnostics
 import System.IO
 import System.IO.Pipes
 import System.Linq
+import System.Net.Sockets
 import System.Text.Json
 
 internal data class DiscoveryDescriptor(
-    DescriptorPath string,
-    Protocol string,
-    ProcessId int32,
-    ProcessName string,
-    Pipe string,
-    Transport string,
-    ApplicationName string?,
-    WindowTitle string?,
-    StartedAt DateTimeOffset?,
+    DescriptorPath string, Protocol string, ProcessId int32, ProcessName string, Pipe string,
+    Transport string, ApplicationName string?, WindowTitle string?, StartedAt DateTimeOffset?,
     Metadata JsonElement
 ) : IEquatable[DiscoveryDescriptor] {
     prop WindowId string? {
         get {
-            if Metadata.TryGetProperty("windows", out var windows) && windows.ValueKind == JsonValueKind.Array {
-                for window in windows.EnumerateArray() {
-                    if window.ValueKind == JsonValueKind.Object && window.TryGetProperty("id", out var id) &&
-                        id.ValueKind == JsonValueKind.String {
-                        return id.GetString()
-                    }
+            if Metadata.TryGetProperty("windows", out var ws) && ws.ValueKind == Discovery.KArr {
+                for w in ws.EnumerateArray() {
+                    if w.ValueKind == Discovery.KObj && w.TryGetProperty("id", out var id) &&
+                        id.ValueKind == Discovery.KStr { return id.GetString() }
                 }
             }
             return nil
@@ -36,351 +29,177 @@ internal data class DiscoveryDescriptor(
 
     prop IsProcessAlive bool {
         get {
-            if Metadata.TryGetProperty("sessionId", out var sessionId) && sessionId.ValueKind == JsonValueKind.String {
+            if Metadata.TryGetProperty("sessionId", out var sid) && sid.ValueKind == Discovery.KStr {
+                let unix = !OperatingSystem.IsWindows() &&
+                    (EqI(Transport, "unix") || EqI(Transport, "unix-domain") || Pipe.StartsWith("/", Ord))
                 try {
-                    using let client = NamedPipeClientStream(
-                        ".",
-                        Pipe,
-                        PipeDirection.InOut,
-                        PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly
-                    )
-                    client.Connect(100)
+                    if unix {
+                        if !File.Exists(Pipe) { return false }
+                        using let s = Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified)
+                        s.Connect(UnixDomainSocketEndPoint(Pipe))
+                        return true
+                    }
+                    using let np = NamedPipeClientStream(".", Pipe, PipeDirection.InOut,
+                        PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly)
+                    np.Connect(100)
                     return true
-                } catch (IOException) {
-                    return false
-                } catch (TimeoutException) {
-                    return false
-                } catch (UnauthorizedAccessException) {
-                    return false
-                } catch (ArgumentException) {
-                    return false
-                }
+                } catch (ex Exception) when ex is SocketException or IOException or
+                    TimeoutException or UnauthorizedAccessException or ArgumentException { return false }
             }
-            if ProcessId <= 0 {
-                return true
-            }
+            if ProcessId <= 0 { return true }
             try {
-                using let process = Process.GetProcessById(ProcessId)
-                return !process.HasExited
-            } catch (ArgumentException) {
-                return false
-            } catch (InvalidOperationException) {
-                return false
-            }
+                using let p = Process.GetProcessById(ProcessId)
+                return !p.HasExited
+            } catch (ex Exception) when ex is ArgumentException or InvalidOperationException { return false }
         }
     }
 
     prop DisplayName string {
         get {
-            let name = if string.IsNullOrWhiteSpace(ApplicationName) {
-                ProcessName
-            } else {
-                ApplicationName
-            }
-            return if string.IsNullOrWhiteSpace(name) {
-                "process $ProcessId"
-            } else {
-                name
-            }
+            let n = Blank(ApplicationName) ? ProcessName : ApplicationName
+            return Blank(n) ? "process $ProcessId" : n!!
         }
     }
 }
 
 internal shared class Discovery {
     const Protocol string = "goo.devtools/1"
+    const KStr JsonValueKind = JsonValueKind.String
+    const KNum JsonValueKind = JsonValueKind.Number
+    const KObj JsonValueKind = JsonValueKind.Object
+    const KArr JsonValueKind = JsonValueKind.Array
+    func Env(k string) string? -> Environment.GetEnvironmentVariable(k)
+    func P(a string, b string) string -> Path.Combine(a, b)
 
-    func RuntimeDirectories(projectDirectory string? = nil) IReadOnlyList[string] {
-        let directories = List[string]()
-        let Add = func (path string?) {
-            if string.IsNullOrWhiteSpace(path) {
-                return
-            }
-            let full = Path.GetFullPath(path)
-            if !directories.Contains(full, StringComparer.Ordinal) {
-                directories.Add(full)
+    func RuntimeDirectories(projectDir string? = nil) IReadOnlyList[string] {
+        let dirs = List[string]()
+        let add = (p string?) -> {
+            if !Blank(p) {
+                let full = Path.GetFullPath(p!!)
+                if !dirs.Contains(full, Cmp) { dirs.Add(full) }
             }
         }
-        Add(Environment.GetEnvironmentVariable("GOO_DEVTOOLS_DIR"))
-        Add(
-            if projectDirectory == nil {
-                default(string?)
-            } else {
-                Path.Combine(projectDirectory, ".goo", "devtools")
-            }
-        )
-        let runtime = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR")
-        if !string.IsNullOrWhiteSpace(runtime) {
-            Add(Path.Combine(runtime, "goo"))
-            Add(Path.Combine(runtime, "goo-devtools"))
+        let cfg = Env("GOO_DEVTOOLS_DIR")
+        add(cfg)
+        if projectDir != nil { add(P(projectDir, ".goo/devtools")) }
+        if !Blank(cfg) { return dirs }
+        if let rt = Env("XDG_RUNTIME_DIR") && !Blank(rt) {
+            for s in []string{"goo", "goo-devtools"} { add(P(rt, s)) }
         }
-        let local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
-        if !string.IsNullOrWhiteSpace(local) {
-            Add(Path.Combine(local, "Goo"))
-            Add(Path.Combine(local, "Goo", "DevTools"))
-        }
-        return directories
+        let loc = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
+        if !Blank(loc) { for s in []string{"Goo", "Goo/DevTools"} { add(P(loc, s)) } }
+        return dirs
     }
 
-    func Scan(projectDirectory string? = nil, includeStale bool = false) IReadOnlyList[DiscoveryDescriptor] {
-        let descriptors = List[DiscoveryDescriptor]()
-        for directory in RuntimeDirectories(projectDirectory) {
-            if !Directory.Exists(directory) {
-                continue
-            }
+    func Scan(projectDir string? = nil, includeStale bool = false) IReadOnlyList[DiscoveryDescriptor] {
+        let list = List[DiscoveryDescriptor]()
+        for dir in RuntimeDirectories(projectDir).Where(Directory.Exists) {
             var paths IEnumerable[string]
-            try {
-                paths = Directory.EnumerateFiles(directory, "*.json", SearchOption.TopDirectoryOnly)
-            } catch (UnauthorizedAccessException) {
-                continue
-            } catch (IOException) {
-                continue
-            }
-            for path in paths.OrderBy((item string) -> item, StringComparer.Ordinal) {
-                if !TryRead(path, out var descriptor) {
-                    continue
-                }
-                if !includeStale && !descriptor!!.IsProcessAlive {
-                    continue
-                }
-                if descriptors.Any(
-                    (item DiscoveryDescriptor) -> string.Equals(
-                        item.DescriptorPath,
-                        descriptor!!.DescriptorPath,
-                        StringComparison.Ordinal
-                    )
-                ) {
-                    continue
-                }
-                descriptors.Add(descriptor!!)
+            try { paths = Directory.EnumerateFiles(dir, "*.json") }
+            catch (ex Exception) when ex is UnauthorizedAccessException or IOException { continue }
+            for p in paths.OrderBy(x -> x, Cmp) {
+                if TryRead(p, out var d) && (includeStale || d!!.IsProcessAlive) &&
+                    !list.Any(x -> Eq(x.DescriptorPath, d!!.DescriptorPath)) { list.Add(d!!) }
             }
         }
-        return descriptors
-            .OrderByDescending((item DiscoveryDescriptor) -> item.StartedAt ?? DateTimeOffset.MinValue)
-            .ThenBy((item DiscoveryDescriptor) -> item.DisplayName, StringComparer.OrdinalIgnoreCase)
-            .ToArray()
+        return list.OrderByDescending(x -> x.StartedAt ?? DateTimeOffset.MinValue)
+            .ThenBy(x -> x.DisplayName, CmpI).ToArray()
     }
 
     func Select(
-        descriptors IReadOnlyList[DiscoveryDescriptor],
-        processId int32?,
-        pipe string?,
-        application string?,
-        window string?,
-        latest bool
+        ds IReadOnlyList[DiscoveryDescriptor], pid int32?, pipe string?, app string?,
+        win string?, latest bool
     ) DiscoveryDescriptor? {
-        let matches = Matching(descriptors, processId, pipe, application, window)
-        if matches.Count > 1 && !latest {
-            let candidates = string.Join(
-                Environment.NewLine,
-                matches.Select(
-                    item -> "  ${item.DisplayName} pid=${item.ProcessId} window=${item.WindowId} title=${item.WindowTitle} pipe=${item.Pipe}"
-                )
-            )
-            throw CliException(
-                "More than one running Goo app matches. Use --window, --pipe, or --latest.${Environment.NewLine}$candidates"
-            )
+        let ms = Matching(ds, pid, pipe, app, win)
+        if ms.Count > 1 && !latest {
+            let ls = ms.Select(x -> "  ${x.DisplayName} pid=${x.ProcessId} window=${x.WindowId} " +
+                "title=${x.WindowTitle} pipe=${x.Pipe}")
+            throw CliException("More than one running Goo app matches. " +
+                "Use --window, --pipe, or --latest." + Environment.NewLine +
+                string.Join(Environment.NewLine, ls))
         }
-        return if matches.Count == 0 {
-            nil
-        } else {
-            matches[0]
-        }
+        return ms.Count == 0 ? nil : ms[0]
     }
 
     func Matching(
-        descriptors IReadOnlyList[DiscoveryDescriptor],
-        processId int32?,
-        pipe string?,
-        application string?,
-        window string?
+        ds IReadOnlyList[DiscoveryDescriptor], pid int32?, pipe string?, app string?, win string?
     ) IReadOnlyList[DiscoveryDescriptor] {
-        var filtered = descriptors.AsEnumerable()
-        if !string.IsNullOrWhiteSpace(pipe) && Path.IsPathFullyQualified(pipe) &&
-            !descriptors.Any(item -> string.Equals(item.Pipe, pipe, StringComparison.Ordinal)) &&
-            TryRead(pipe + ".json", out var descriptor) && descriptor!!.IsProcessAlive {
-            filtered = filtered.Append(descriptor!!)
+        var f = ds.AsEnumerable()
+        if !Blank(pipe) && Path.IsPathFullyQualified(pipe!!) && !ds.Any(x -> Eq(x.Pipe, pipe)) &&
+            TryRead("$pipe.json", out var d) && d!!.IsProcessAlive { f = f.Append(d!!) }
+        if pid != nil { f = f.Where(x -> x.ProcessId == pid) }
+        if !Blank(pipe) { f = f.Where(x -> Eq(x.Pipe, pipe)) }
+        if !Blank(app) { f = f.Where(x -> x.DisplayName.Contains(app!!, OrdI)) }
+        if !Blank(win) {
+            f = f.Where(x -> Eq(x.WindowId, win) || (x.WindowTitle ?? "").Contains(win!!, OrdI))
         }
-        if (processId != nil) {
-            filtered = filtered.Where((item DiscoveryDescriptor) -> item.ProcessId == processId)
-        }
-        if !string.IsNullOrWhiteSpace(pipe) {
-            filtered = filtered.Where(
-                (item DiscoveryDescriptor) -> string.Equals(item.Pipe, pipe, StringComparison.Ordinal)
-            )
-        }
-        if !string.IsNullOrWhiteSpace(application) {
-            filtered = filtered.Where(
-                (item DiscoveryDescriptor) -> item.DisplayName.Contains(
-                    application,
-                    StringComparison.OrdinalIgnoreCase
-                )
-            )
-        }
-        if !string.IsNullOrWhiteSpace(window) {
-            filtered = filtered.Where(
-                (item DiscoveryDescriptor) -> string.Equals(item.WindowId, window, StringComparison.Ordinal) ||
-                    (item.WindowTitle ?? string.Empty).Contains(window, StringComparison.OrdinalIgnoreCase)
-            )
-        }
-        let matches = filtered.ToArray()
-        return matches
+        return f.ToArray()
     }
 
     func DescribeNoMatch(
-        allDescriptors IReadOnlyList[DiscoveryDescriptor],
-        projectDirectory string?,
-        processId int32?,
-        pipe string?,
-        application string?,
-        window string?
+        all IReadOnlyList[DiscoveryDescriptor], dir string?, pid int32?,
+        pipe string?, app string?, win string?
     ) string {
-        let criteria = List[string]()
-        if (processId != nil) {
-            criteria.Add("pid ${processId}")
-        }
-        if !string.IsNullOrWhiteSpace(pipe) {
-            criteria.Add("pipe '$pipe'")
-        }
-        if !string.IsNullOrWhiteSpace(application) {
-            criteria.Add("app '$application'")
-        }
-        if !string.IsNullOrWhiteSpace(window) {
-            criteria.Add("window '$window'")
-        }
-        let scope_ = if criteria.Count == 0 {
-            "a Goo process"
-        } else {
-            string.Join(", ", criteria)
-        }
-        var message = "No live Goo DevTools endpoint matched $scope_."
-        if allDescriptors.Count != 0 {
-            message += Environment.NewLine + "Live endpoints:" + Environment.NewLine
-            for descriptor in allDescriptors {
-                message += "  ${descriptor.DisplayName} (pid ${descriptor.ProcessId}, pipe ${descriptor.Pipe})${Environment.NewLine}"
-            }
-        } else {
-            message += Environment.NewLine + "Checked:" + Environment.NewLine
-            for directory in RuntimeDirectories(projectDirectory) {
-                message += "  $directory${Environment.NewLine}"
-            }
-            message += "Start the app with `goo dev --project path/to/App.gsproj` or set GOO_DEVTOOLS_DIR to the runtime descriptor directory." +
-                Environment.NewLine
-        }
-        return message.TrimEnd()
+        let c = List[string]()
+        if pid != nil { c.Add("pid $pid") }
+        if !Blank(pipe) { c.Add("pipe '$pipe'") }
+        if !Blank(app) { c.Add("app '$app'") }
+        if !Blank(win) { c.Add("window '$win'") }
+        let (desc, nl) = (c.Count == 0 ? "a Goo process" : string.Join(", ", c), Environment.NewLine)
+        let body = all.Count != 0
+            ? "Live endpoints:$nl" + string.Concat(all.Select(d ->
+                "  ${d.DisplayName} (pid ${d.ProcessId}, pipe ${d.Pipe})$nl"))
+            : "Checked:$nl" + string.Concat(RuntimeDirectories(dir).Select(d -> "  $d$nl")) +
+                "Start the app with `goo dev --project path/to/App.gsproj` " +
+                "or set GOO_DEVTOOLS_DIR to the runtime descriptor directory.$nl"
+        return "No live Goo DevTools endpoint matched $desc.$nl$body".TrimEnd()
     }
 
-    private func TryRead(path string, out descriptor DiscoveryDescriptor?) bool {
-        descriptor = nil
+    func TryRead(path string, out d DiscoveryDescriptor?) bool {
+        d = nil
         try {
-            using let document = JsonDocument.Parse(File.ReadAllText(path))
-            let root = document.RootElement
-            if root.ValueKind != JsonValueKind.Object {
-                return false
+            using let doc = JsonDocument.Parse(File.ReadAllText(path))
+            let r = doc.RootElement
+            if r.ValueKind != KObj { return false }
+            var proto = GetStr(r, "protocol", "protocolVersion")
+            if Blank(proto) { return false }
+            if proto!!.All(char.IsDigit) { proto = "goo.devtools/$proto" }
+            if !EqI(proto, Protocol) || (r.TryGetProperty("version", out var v) && v.ValueKind == KNum &&
+                (!v.TryGetInt32(out var n) || n != 1)) { return false }
+            let pipe = GetStr(r, "pipe", "pipeName", "endpoint", "socket", "address")
+            if Blank(pipe) { return false }
+            var win = GetStr(r, "window", "windowTitle", "title")
+            if Blank(win) && r.TryGetProperty("windows", out var ws) && ws.ValueKind == KArr {
+                win = ws.EnumerateArray().Where(c -> c.ValueKind == KObj)
+                    .Select(c -> GetStr(c, "title", "windowTitle", "name")).FirstOrDefault(x -> !Blank(x))
             }
-            var protocol = Discovery.String(root, "protocol", "protocolVersion")
-            if string.IsNullOrWhiteSpace(protocol) {
-                return false
-            }
-            if protocol.All(char.IsDigit) {
-                protocol = "goo.devtools/$protocol"
-            }
-            if !string.Equals(protocol, Protocol, StringComparison.OrdinalIgnoreCase) {
-                return false
-            }
-            if root.TryGetProperty("version", out var version) &&
-                version.ValueKind == JsonValueKind.Number &&
-                (!version.TryGetInt32(out var value) || value != 1) {
-                return false
-            }
-            let pipe = Discovery.String(root, "pipe", "pipeName", "endpoint", "socket", "address")
-            if string.IsNullOrWhiteSpace(pipe) {
-                return false
-            }
-            let processId = Integer(root, "pid", "processId")
-            let processName = Discovery.String(root, "process", "processName", "name") ?? string.Empty
-            let application = Discovery.String(root, "app", "application", "applicationName")
-            var window = Discovery.String(root, "window", "windowTitle", "title")
-            if string.IsNullOrWhiteSpace(window) && root.TryGetProperty("windows", out var windows) &&
-                windows.ValueKind == JsonValueKind
-                .Array {
-                for candidate in windows.EnumerateArray() {
-                    if candidate.ValueKind != JsonValueKind.Object {
-                        continue
-                    }
-                    window = Discovery.String(candidate, "title", "windowTitle", "name")
-                    if !string.IsNullOrWhiteSpace(window) {
-                        break
-                    }
-                }
-            }
-            let transport = Discovery.String(root, "transport", "pipeTransport") ?? InferTransport(pipe)
-            var startedAt DateTimeOffset? = nil
-            let started = Discovery.String(root, "startedAt", "startTime", "createdUtc")
-            if DateTimeOffset.TryParse(started, out var parsed) {
-                startedAt = parsed
-            }
-            descriptor = DiscoveryDescriptor(
-                Path.GetFullPath(path),
-                protocol,
-                processId,
-                processName,
-                pipe,
-                transport,
-                application,
-                window,
-                startedAt,
-                root.Clone()
-            )
+            let tx = GetStr(r, "transport", "pipeTransport") ?? (pipe!!.StartsWith("/", Ord) ? "unix" : "named-pipe")
+            let st DateTimeOffset? = DateTimeOffset.TryParse(
+                GetStr(r, "startedAt", "startTime", "createdUtc"), out var dt) ? dt : nil
+            d = DiscoveryDescriptor(
+                Path.GetFullPath(path), proto!!, GetInt(r, "pid", "processId"),
+                GetStr(r, "process", "processName", "name") ?? "", pipe!!, tx,
+                GetStr(r, "app", "application", "applicationName"), win, st, r.Clone())
             return true
-        } catch (JsonException) {
-            return false
-        } catch (IOException) {
-            return false
-        } catch (UnauthorizedAccessException) {
+        } catch (ex Exception) when ex is JsonException or IOException or UnauthorizedAccessException {
             return false
         }
     }
 
-    private func InferTransport(pipe string) string {
-        if pipe.StartsWith("/", StringComparison.Ordinal) {
-            return "unix"
-        }
-        if pipe.StartsWith("\\\\", StringComparison.Ordinal) {
-            return "named-pipe"
-        }
-        return if OperatingSystem.IsWindows() {
-            "named-pipe"
-        } else {
-            "named-pipe"
-        }
-    }
-
-    private func String(root JsonElement, names ...string) string? {
-        for name in names {
-            if !root.TryGetProperty(name, out var value) {
-                continue
-            }
-            if value.ValueKind == JsonValueKind.String {
-                return value.GetString()
-            }
-            if value.ValueKind == JsonValueKind.Number {
-                return value.ToString()
-            }
+    func GetStr(r JsonElement, names ...string) string? {
+        for n in names {
+            if !r.TryGetProperty(n, out var v) { continue }
+            if v.ValueKind == KStr { return v.GetString() }
+            if v.ValueKind == KNum { return v.ToString() }
         }
         return nil
     }
 
-    private func Integer(root JsonElement, names ...string) int32 {
-        for name in names {
-            if !root.TryGetProperty(name, out var value) {
-                continue
-            }
-            if value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) {
-                return number
-            }
-            if value.ValueKind == JsonValueKind.String && int32.TryParse(value.GetString(), out number) {
-                return number
-            }
+    func GetInt(r JsonElement, names ...string) int32 {
+        for n in names {
+            if !r.TryGetProperty(n, out var v) { continue }
+            if v.ValueKind == KNum && v.TryGetInt32(out var n1) { return n1 }
+            if v.ValueKind == KStr && int32.TryParse(v.GetString(), out n1) { return n1 }
         }
         return 0
     }

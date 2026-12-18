@@ -10,16 +10,14 @@ public abstract class Cell[T any] : Cell {
   private var hasProps bool
   internal var propsOwner Cell?
 
+  internal override prop PropsOwner Cell? { get -> propsOwner }
   /// Creates a props-driven component.
   protected init() { }
-
   /// Gets the current immutable props snapshot.
   protected prop Props T { get -> props }
-
   /// Derives local state from the newly stored props before Build when props change.
   /// @param previous The previous props snapshot, or default(T) on initial mount.
   protected open func PropsChanged(previous T) { }
-
   /// Determines whether a props update should trigger a rebuild.
   /// Defaults to inequality by EqualityComparer[T].Default.
   protected open func ShouldRebuild(previous T, next T) bool ->
@@ -28,34 +26,35 @@ public abstract class Cell[T any] : Cell {
   internal override func BuildOutput() Blob {
     if !hasProps {
       throw InvalidOperationException(
-        "${GetType().Name} derives from Cell[${typeof(T).Name}] and must be mounted with props via Cell.Mount(props, ...)."
-      )
+        "${GetType().Name} derives from Cell[${typeof(T).Name}] and must be mounted via Cell.Mount.")
     }
     return Build()
   }
 
+  internal func SetPropsInput(value T, owner Cell?) {
+    propsOwner = owner
+    let _ = SetProps(value)
+  }
+
   internal func SetProps(value T) bool {
-    let previous = props
-    let hadProps = hasProps
-    let reader = Cell.StateReader
+    let (prev, reader) = (props, Cell.StateReader)
     Cell.StateReader = nil
+    var rebuild = true
     try {
-      if hadProps && !ShouldRebuild(previous, value) {
-        props = value
-        return false
+      rebuild = !hasProps || ShouldRebuild(prev, value)
+      props = value
+      if rebuild {
+        hasProps = true
+        PropsChanged(prev)
       }
-      props = value
-      hasProps = true
-      PropsChanged(previous)
-    } catch (error Exception) {
-      props = value
-      hasProps = true
-      MarkDirtyFromInput()
-      rethrow
     } finally {
+      if rebuild {
+        props = value
+        hasProps = true
+        MarkDirtyFromInput()
+      }
       Cell.StateReader = reader
     }
-    MarkDirtyFromInput()
-    return true
+    return rebuild
   }
 }

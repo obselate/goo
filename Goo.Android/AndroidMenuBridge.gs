@@ -47,15 +47,18 @@ internal sealed class AndroidMenuBridge {
                 if lease.IsOwnerClosing {
                     finish(AndroidContextMenuStatus.OwnerClosed, "", "")
                 } else {
-                    session = NativeContextMenu.Show(view, float32(point.X * owner.UiScale),
-                        float32(point.Y * owner.UiScale), rows, finish)
+                    let metrics = owner.CurrentWindowMetrics()
+                    let scaleX = (metrics.DisplayScaleX > 0.0 ? metrics.DisplayScaleX : float64(view.Density)) * owner.UiScale
+                    let scaleY = (metrics.DisplayScaleY > 0.0 ? metrics.DisplayScaleY : float64(view.Density)) * owner.UiScale
+                    session = NativeContextMenu.Show(view, float32(point.X * scaleX),
+                        float32(point.Y * scaleY), rows, finish)
                 }
                 return
             }) { finish(AndroidContextMenuStatus.OwnerClosed, "", "") }
             return completion.Task
         }
 
-        private func Copy(items IReadOnlyList[NativeMenuItem]) []AndroidNativeMenuRow {
+        private func Copy(items IReadOnlyList[MenuItem]) []AndroidNativeMenuRow {
             let rows = [items.Count]AndroidNativeMenuRow
             for i in 0 ... items.Count {
                 let item = items[i]

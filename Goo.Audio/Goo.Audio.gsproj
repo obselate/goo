@@ -11,12 +11,13 @@
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/obselate/goo</RepositoryUrl>
-    <DebugType>embedded</DebugType>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <DebugType>portable</DebugType>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Goo/Goo.gsproj" />
-    <InternalsVisibleTo Include="Goo.AudioSmoke" />
-    <PackageReference Include="Hexa.NET.SDL3" ExcludeAssets="native" />
+    <InternalsVisibleTo Include="Goo.AudioTests" />
     <None Include="../docs/audio.md" Pack="true" PackagePath="README.md" />
     <None Include="../LICENSE" Pack="true" PackagePath="/" />
   </ItemGroup>

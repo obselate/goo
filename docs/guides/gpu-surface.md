@@ -3,11 +3,12 @@
 `GpuSurface` displays a texture that another GPU renderer owns. Goo imports the texture memory and samples it in place. Goo does not copy or convert pixels.
 
 ```gsharp
-let opened = window.CreateGpuSurfaceSession()
-if opened.Status != GpuSurfaceStatus.Success { return }
-let session = opened.Session!!
+import Goo
+import Goo.Embedding
 
-let imported = session.ImportVulkan(GpuVulkanTextureDescription{
+guard let session = window.CreateGpuSurfaceSession() else { return }
+
+guard let texture = session.ImportVulkan(GpuVulkanTextureDescription{
     HandleKind: GpuTextureHandleKind.DmaBuf,
     Memory: dmaBuf,
     Width: 1280,
@@ -15,9 +16,7 @@ let imported = session.ImportVulkan(GpuVulkanTextureDescription{
     Format: 37,
     DrmModifier: modifier,
     Planes: planes,
-})
-if imported.Status != GpuSurfaceStatus.Success { return }
-let texture = imported.Texture!!
+}) else { return }
 
 session.Publish(texture, GpuSurfaceSync.AlreadyComplete(1), (release GpuSurfaceFrameRelease) -> {
     producer.Reuse(texture)
@@ -60,8 +59,7 @@ Goo samples the stored bytes as sRGB-encoded values for all four formats. An SRG
 Ask the session before the producer allocates:
 
 ```gsharp
-let support = session.QueryFormat(GpuTextureHandleKind.DmaBuf, 43)
-if support.Status == GpuSurfaceStatus.Success {
+if let support = session.QueryFormat(GpuTextureHandleKind.DmaBuf, 43) {
     producer.Allocate(support.DrmModifiers)
 }
 ```

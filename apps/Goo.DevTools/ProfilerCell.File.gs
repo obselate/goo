@@ -2,6 +2,7 @@ package GooDevTools
 
 import Goo
 import System
+import System.Collections.Generic
 import System.IO
 import System.Threading
 import System.Threading.Tasks
@@ -21,55 +22,79 @@ internal partial class ProfilerCell {
         }
     }
 
-    private func FilePanel() Blob -> Row{
-        Key: "profiler-file-panel",
-        Width: Length.Percent(100),
-        FlexShrink: 0.0,
-        AlignItems: AlignItems.Center,
-        Gap: 4,
-        Padding: Edges{Left: Pad, Right: Pad, Top: 4},
-        Container{
-            Key: "profiler-file-path",
-            Width: 0,
-            FlexGrow: 1.0,
-            DevToolsControls.Input(
-                filePath,
-                (value string) -> {
-                    filePath = value
-                    Rebuild()
-                },
-                "Chrome trace JSON path",
-                "Trace file",
-                disabled: fileBusy,
-                width: Length.Percent(100)
-            )
-        },
-        FileButton("profiler-file-browse", "Browse…", () -> BrowseFile()),
-        FileButton("profiler-file-apply", fileBusy ? "Working…" : fileAction, () -> ApplyFile()),
-        FileButton(
-            "profiler-file-cancel",
-            "Cancel",
+    private func FilePanel() Blob {
+        let btn = (k string, text string, fn Action) -> dtBtn(
+            text,
             () -> {
-                fileAction = ""
-            }
-        ),
+                fn()
+                Rebuild()
+            },
+            key: k,
+            disabled: fileBusy
+        )
+        return Row{
+            Key: "profiler-file-panel",
+            Width: DevToolsTheme.Full,
+            FlexShrink: 0,
+            AlignItems: AlignItems.Center,
+            Gap: 4,
+            Padding: Edges{Left: Pad, Right: Pad, Top: 4},
+            Container{
+                Key: "profiler-file-path",
+                Width: 0,
+                FlexGrow: 1,
+                dtInput(
+                    filePath,
+                    (v string) -> {
+                        filePath = v
+                        Rebuild()
+                    },
+                    "Chrome trace JSON path",
+                    "Trace file",
+                    disabled: fileBusy,
+                    width: DevToolsTheme.Full
+                ),
+            },
+            btn("profiler-file-browse", "Browse…", BrowseFile),
+            btn("profiler-file-apply", fileBusy ? "Working…" : fileAction, ApplyFile),
+            btn(
+                "profiler-file-cancel",
+                "Cancel",
+                () -> {
+                    fileAction = ""
+                }
+            ),
+        }
     }
 
-    private func FileButton(key string, text string, action Action) Blob -> DevToolsControls.ButtonControl(
-        text,
-        () -> {
-            action()
-            Rebuild()
-        },
-        key: key,
-        disabled: fileBusy
-    )
+    private func finishFile(done Action) {
+        Post(
+            () -> {
+                fileBusy = false
+                done()
+                Rebuild()
+            }
+        )
+    }
+
+    private func failFile(e Exception) {
+        let msg = e.GetBaseException().Message
+        finishFile(
+            () -> {
+                fileStatus = msg
+            }
+        )
+    }
 
     private func BrowseFile() {
         guard let window = owner else {
             return
         }
         if fileBusy {
+            return
+        }
+        if !window.CanPickFiles {
+            fileStatus = "File chooser unavailable. Enter a path directly."
             return
         }
         try {
@@ -82,37 +107,26 @@ internal partial class ProfilerCell {
                 }
             )
             fileBusy = true
-            let token = Lifetime
-            go CompleteBrowse(task, token)
-        } catch (error Exception) {
-            fileBusy = false
-            fileStatus = error.Message
-        }
-    }
-
-    private func CompleteBrowse(task Task[FileDialogResult], token CancellationToken) {
-        try {
-            let result = await task.WaitAsync(token)
-            Post(
-                () -> {
-                    fileBusy = false
-                    if result.IsSuccess && result.Paths.Count == 1 {
-                        filePath = result.Paths[0]
-                    } else if result.Status != FileDialogStatus.Cancelled {
-                        fileStatus = result.Error == "" ? "File chooser unavailable. Enter a path directly." : result.Error
+            let tok = Lifetime
+            go (
+                async () -> {
+                    try {
+                        let files = await task.WaitAsync(tok)
+                        finishFile(
+                            () -> {
+                                if files.Count == 1 {
+                                    filePath = files[0].LocalPath ?? files[0].Uri.AbsoluteUri
+                                }
+                            }
+                        )
+                    } catch (_ OperationCanceledException) { } catch (e Exception) {
+                        failFile(e)
                     }
-                    Rebuild()
                 }
-            )
-        } catch (error OperationCanceledException) { } catch (error Exception) {
-            let message = error.GetBaseException().Message
-            Post(
-                () -> {
-                    fileBusy = false
-                    fileStatus = message
-                    Rebuild()
-                }
-            )
+            )()
+        } catch (err Exception) {
+            fileBusy = false
+            fileStatus = err.Message
         }
     }
 
@@ -129,66 +143,55 @@ internal partial class ProfilerCell {
             }
             fileBusy = true
             fileStatus = ""
-            let token = Lifetime
-            go CompleteFile(path, importing, trace, token)
-        } catch (error Exception) {
-            fileBusy = false
-            fileStatus = error.Message
-        }
-    }
-
-    private func CompleteFile(path string, importing bool, trace ProfilerTrace?, token CancellationToken) {
-        try {
-            token.ThrowIfCancellationRequested()
-            var loaded ProfilerTrace? = nil
-            var failure string = ""
-            try {
-                if importing {
-                    loaded = ProfilerTrace.LoadFile(path)
-                } else if let current = trace {
-                    current.SaveFile(path)
-                }
-            } catch (error Exception) {
-                failure = error.Message
-            }
-            token.ThrowIfCancellationRequested()
-            Post(
+            let tok = Lifetime
+            go (
                 () -> {
-                    fileBusy = false
-                    if loaded != nil && session.Profiler?.Active == true {
-                        fileStatus = "Import ignored because a recording started."
-                        fileAction = ""
-                    } else if failure != "" {
-                        fileStatus = failure
-                    } else {
-                        if let current = loaded {
-                            session.Profiler = current
-                            Select(-1)
-                            selectionStart = 0L
-                            selectionEnd = 0L
-                            filterWindow = ""
-                            follow = false
-                            rects.Clear()
-                            tableKey = ""
-                            revision = current.Revision
-                            start = 0L
-                            end = Math.Max(1L, current.End)
+                    try {
+                        tok.ThrowIfCancellationRequested()
+                        var loaded ProfilerTrace?
+                        var failure = ""
+                        try {
+                            if importing {
+                                loaded = ProfilerTrace.LoadFile(path)
+                            } else if let cur = trace {
+                                cur.SaveFile(path)
+                            }
+                        } catch (e Exception) {
+                            failure = e.Message
                         }
-                        fileStatus = importing ? "" : "Exported " + Path.GetFileName(path)
-                        fileAction = ""
+                        tok.ThrowIfCancellationRequested()
+                        finishFile(
+                            () -> {
+                                if loaded != nil && session.Profiler?.Active == true {
+                                    fileStatus = "Import ignored because a recording started."
+                                    fileAction = ""
+                                } else if failure != "" {
+                                    fileStatus = failure
+                                } else {
+                                    if let cur = loaded {
+                                        session.Profiler = cur
+                                        clearSelection()
+                                        filterWindow = ""
+                                        follow = false
+                                        rects.Clear()
+                                        tableKey = ""
+                                        revision = cur.Revision
+                                        start = 0L
+                                        end = Math.Max(1L, cur.End)
+                                    }
+                                    fileStatus = importing ? "" : "Exported " + Path.GetFileName(path)
+                                    fileAction = ""
+                                }
+                            }
+                        )
+                    } catch (_ OperationCanceledException) { } catch (e Exception) {
+                        failFile(e)
                     }
-                    Rebuild()
                 }
-            )
-        } catch (error OperationCanceledException) { } catch (error Exception) {
-            let message = error.Message
-            Post(
-                () -> {
-                    fileBusy = false
-                    fileStatus = message
-                    Rebuild()
-                }
-            )
+            )()
+        } catch (err Exception) {
+            fileBusy = false
+            fileStatus = err.Message
         }
     }
 }

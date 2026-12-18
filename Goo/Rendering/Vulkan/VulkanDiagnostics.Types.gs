@@ -85,48 +85,6 @@ internal class VulkanDiagnosticCategories {
   }
 }
 
-internal data struct VulkanDiagnosticTraceRecord {
-  var run uint64
-  var workload uint64
-  var process uint64
-  var window uint64
-  var frame uint64
-  var sample uint64
-  var queue uint64
-  var submission uint64
-  var fence uint64
-  var query uint64
-  var eventId uint64
-  var category uint64
-  var severity uint64
-  var result int32
-  var value0 uint64
-  var value1 uint64
-  var requestedWidth uint32
-  var requestedHeight uint32
-}
-
-internal data struct VulkanDiagnosticResultRecord {
-  var ordinal uint64
-  var eventId uint64
-  var classification uint32
-  var frame uint64
-  var queue uint64
-  var submission uint64
-  var fence uint64
-  var result int32
-}
-
-internal data struct VulkanDiagnosticValidationRecord {
-  var severity uint32
-  var types uint32
-  var messageId int32
-  var messageHash uint32
-  var messageLength uint32
-  var messageOffset uint32
-  var messageTruncated uint32
-}
-
 internal enum VulkanCounterId {
   RebuildCount;
   LayoutCount;
@@ -249,50 +207,9 @@ internal enum VulkanCounterId {
 internal data struct VulkanDiagnosticCounterSnapshot {
   private let values [] ? uint64
 
-  internal init(values [] ? uint64 = nil) {
-    this.values = values
-  }
+  internal init(values [] ? uint64 = nil) { this.values = values }
 
   internal prop this[id VulkanCounterId] uint64{
     get -> if let arr = values { arr[int32(id)] } else { 0uL }
   }
-}
-
-internal data struct VulkanDiagnosticLiveSnapshot {
-  var eventId uint64
-  var ticks uint64
-  var managedAllocatedBytes uint64
-  var privateBytes uint64
-  var workingSetBytes uint64
-  var vulkanObjectCount uint64
-  var vulkanDeviceMemoryBytes uint64
-  var heapAllocated uint64
-  var driverHeapUsage uint64
-  var heapBudget uint64
-  var allocatorBytes uint64
-  var cacheBytes uint64
-}
-
-internal enum VulkanDiagnosticResultClass {
-  Success;
-  RecoverableWsi;
-  NonSuccess;
-}
-
-internal class VulkanDiagnosticResultClassifier {
-  shared {
-    internal func Classify(result VkResult) VulkanDiagnosticResultClass {
-      if result == VkConstants.VK_SUCCESS {
-        return VulkanDiagnosticResultClass.Success
-      }
-      return if result == VkConstants.VK_SUBOPTIMAL_KHR { VulkanDiagnosticResultClass.RecoverableWsi } else { VulkanDiagnosticResultClass.NonSuccess }
-    }
-  }
-}
-
-internal data struct VulkanDiagnosticTextAtlasContribution {
-  var Id uint64
-  var AtlasCount uint64
-  var ResidentBytes uint64
-  var LiveObjectCount uint64
 }

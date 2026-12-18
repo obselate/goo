@@ -107,11 +107,6 @@ private Goo artifacts, not system-library replacements or a runtime fallback.
   in 15.0.0.
 - [HarfBuzz 15.0.0 license](https://github.com/harfbuzz/harfbuzz/blob/15.0.0/COPYING)
 
-| Test fixture | Retained notice |
-| --- | --- |
-| `HarfBuzz-chromacheck-colr.ttf` | `tests/Shared/Assets/Text/ChromaCheck-MIT.txt` |
-| `HarfBuzz-adwaita-colrv1.ttf`, `HarfBuzz-TTC.ttc` | `tests/Shared/Assets/Text/HarfBuzz-test-fonts-COPYING.txt` |
-
 The hb-gpu GLSL inputs are the pinned HarfBuzz sources
 `src/hb-gpu-vertex.glsl`, `src/hb-gpu-fragment.glsl`,
 `src/hb-gpu-draw-fragment.glsl`, and `src/hb-gpu-paint-fragment.glsl`.
@@ -190,25 +185,17 @@ PARTICULAR PURPOSE. THE SOFTWARE PROVIDED HEREUNDER IS ON AN "AS IS" BASIS, AND
 THE COPYRIGHT HOLDER HAS NO OBLIGATION TO PROVIDE MAINTENANCE, SUPPORT, UPDATES,
 ENHANCEMENTS, OR MODIFICATIONS.
 
-## Hexa.NET.SDL3, HexaGen.Runtime, and SDL
+## SDL
 
-- Hexa.NET.SDL3 1.2.17: Copyright (c) 2024 Juna Meinhold. License: MIT.
-- HexaGen.Runtime 1.1.24: Copyright (c) 2023 Juna Meinhold. License: MIT.
-- SDL 3.4.0: Copyright (C) 1997-2025 Sam Lantinga. License: zlib.
-- [Hexa.NET.SDL3 license](https://github.com/HexaEngine/Hexa.NET.SDL/blob/15fc3406e473759a2bcddd9c3ea24b8006916fbd/LICENSE.txt)
-- [HexaGen.Runtime license](https://github.com/HexaEngine/HexaGen/blob/e8cde045ae0b15284cddd8f79b491af4a8afc420/LICENSE.txt)
-- [SDL 3.4.0 license](https://github.com/libsdl-org/SDL/blob/release-3.4.0/LICENSE.txt)
+- SDL 3.4.22: Copyright (C) 1997-2026 Sam Lantinga. License: zlib.
+- [SDL 3.4.22 license](https://github.com/libsdl-org/SDL/blob/release-3.4.22/LICENSE.txt)
 
-Hexa.NET.SDL3 distributes SDL native binaries, but its package license covers
-the MIT-licensed wrapper. Goo therefore reproduces SDL's zlib notice directly.
-
-Goo's Linux SDL 3.4.0 payloads are altered versions.
-Build inputs and patches are in `.github/scripts/build-sdl-linux-x64.sh`
-and `.github/patches/sdl/`.
+Goo's Linux and macOS SDL 3.4.22 payloads are altered versions. Windows SDL 3.4.22 payloads are built from upstream SDL source without patches.
+Build inputs and patches are in `.github/scripts/` and `.github/patches/sdl/`.
 
 ### SDL zlib license
 
-Copyright (C) 1997-2025 Sam Lantinga <slouken@libsdl.org>
+Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>
 
 This software is provided 'as-is', without any express or implied warranty. In
 no event will the authors be held liable for any damages arising from the use
@@ -225,18 +212,6 @@ to the following restrictions:
 2. Altered source versions must be plainly marked as such, and must not be
    misrepresented as being the original software.
 3. This notice may not be removed or altered from any source distribution.
-
-## MoltenVK
-
-Goo's macOS arm64 runtime ships MoltenVK 1.4.2 as `libMoltenVK.dylib` from the
-official non-private-API macOS release archive.
-
-- License: Apache License 2.0.
-- Release archive SHA-256:
-  `f95765a6229cb7b915990a2890ce12ebe36a730b021545d3d52ae69ce4c4024e`.
-- [MoltenVK 1.4.2 license](https://github.com/KhronosGroup/MoltenVK/blob/v1.4.2/LICENSE)
-- The complete license text is retained in
-  `Goo/Runtime/Vulkan/MoltenVK-LICENSE.txt` and shipped with Goo.
 
 ## Tmds.DBus.Protocol
 
@@ -309,7 +284,7 @@ Project Developers and is offered under either the MIT or Apache-2.0 license.
 | --- | --- | --- |
 | Material Symbols Rounded | 2.966, Copyright 2026 Google LLC. The shipped file is a 12-codepoint subset. | Apache-2.0, retained in `apps/Goo.Gallery/Assets/MaterialSymbolsRounded-LICENSE.txt`. [Pinned grant](https://github.com/google/material-design-icons/blob/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/LICENSE). |
 | Space Grotesk | 2.000, Copyright 2020 The Space Grotesk Project Authors. Binary blob `a1b2e6c26093066510a31147e7aec9abdc8d6c5e` at [google/fonts commit 2861cb7b](https://github.com/google/fonts/tree/2861cb7b12f90c0a294a12ed666e381e2211872f/ofl/spacegrotesk). | SIL OFL 1.1, retained in `apps/Goo.Gallery/Assets/SpaceGrotesk-OFL.txt`. |
-| Vend Sans | Copyright 2025 The Vend Sans Project Authors. | SIL OFL 1.1, retained in `tests/Shared/Assets/Text/VendSans-OFL.txt`. |
+| Vend Sans | Copyright 2025 The Vend Sans Project Authors. | SIL OFL 1.1, retained in `tests/Goo.Tests/Assets/VendSans-OFL.txt`. |
 | JetBrains Mono | Copyright 2020 The JetBrains Mono Project Authors. | SIL OFL 1.1, retained in `apps/Goo.DevTools/Assets/Fonts/JetBrainsMono-OFL.txt`. |
 
 Each application ships the notices beside its fonts.

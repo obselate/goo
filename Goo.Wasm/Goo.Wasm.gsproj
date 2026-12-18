@@ -1,16 +1,73 @@
 <Project Sdk="Gsharp.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <LanguageTargets Condition="'$(TargetFramework)' == '' and '$(TargetFrameworks)' != ''">$(MSBuildToolsPath)/Microsoft.Common.CrossTargeting.targets</LanguageTargets>
+    <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);IncludeWasmPackageBuildOutputs</TargetsForTfmSpecificBuildOutput>
     <AssemblyName>Goo.Wasm</AssemblyName>
     <RootNamespace>Goo.Wasm</RootNamespace>
     <OutputType>Library</OutputType>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <IsPackable>false</IsPackable>
+    <PackageId>Goo.Wasm</PackageId>
+    <Version>$(GooReleaseVersion)</Version>
+    <Authors>Xaz</Authors>
+    <Description>WebAssembly and WebGPU browser adapter for Goo's declarative .NET UI runtime.</Description>
+    <PackageTags>dotnet;csharp;fsharp;gsharp;vb;wasm;webassembly;webgpu;browser;ui;gui;declarative;no-xaml</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/obselate/goo</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/obselate/goo</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <IsPackable>true</IsPackable>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <DebugType>portable</DebugType>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Goo/Goo.gsproj" />
     <EmbeddedResource Include="Shaders/*.wgsl" LogicalName="Goo.Wasm.Shaders.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../tests/Goo.Tests/Assets/VendSans-VariableFont_wght.ttf" LogicalName="Goo.Wasm.DefaultSans.ttf" />
     <ProjectReference Include="Interop/Goo.Wasm.Interop.csproj" PrivateAssets="all" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="../docs/wasm.md" Pack="true" PackagePath="README.md" />
+    <None Include="../CHANGELOG.md" Pack="true" PackagePath="/" />
+    <None Include="../LICENSE" Pack="true" PackagePath="/" />
+    <None Include="../THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" />
+    <None Include="Goo.Wasm.props" Pack="true" PackagePath="buildTransitive/Goo.Wasm.props" />
+    <None Include="Goo.Wasm.targets" Pack="true" PackagePath="buildTransitive/Goo.Wasm.targets" />
+    <None Include="Goo.Wasm.ILLink.Substitutions.xml" Pack="true" PackagePath="buildTransitive/Goo.Wasm.ILLink.Substitutions.xml" />
+    <None Include="Goo.Wasm.NoFont.ILLink.Substitutions.xml" Pack="true" PackagePath="buildTransitive/Goo.Wasm.NoFont.ILLink.Substitutions.xml" />
+    <None Include="goo-wasm.js" Pack="true" PackagePath="buildTransitive/goo-wasm.js" />
+    <None Include="../Goo/Runtime/Vulkan/HarfBuzz-COPYING.txt" Pack="true" PackagePath="buildTransitive/HarfBuzz-COPYING.txt" />
+    <None Include="../tests/Goo.Tests/Assets/VendSans-OFL.txt" Pack="true" PackagePath="buildTransitive/VendSans-OFL.txt" />
+    <None Include="$(GooWasmNativeRoot)/net10.0/goo-harfbuzz.a;$(GooWasmNativeRoot)/net10.0/goo-harfbuzz-gpu.a"
+          Pack="true" PackagePath="buildTransitive/native/browser-wasm/net10.0/"
+          Condition="'$(GooWasmNativeRoot)' != '' and Exists('$(GooWasmNativeRoot)/net10.0/goo-harfbuzz.a')" />
+    <None Include="$(GooWasmNativeRoot)/net11.0/goo-harfbuzz.a;$(GooWasmNativeRoot)/net11.0/goo-harfbuzz-gpu.a"
+          Pack="true" PackagePath="buildTransitive/native/browser-wasm/net11.0/"
+          Condition="'$(GooWasmNativeRoot)' != '' and Exists('$(GooWasmNativeRoot)/net11.0/goo-harfbuzz.a')" />
+  </ItemGroup>
+  <Target Name="ValidateGooWasmPackageAssets" BeforeTargets="Pack" Condition="'$(GooPackWithoutWasmNative)' != 'true'">
+    <Error Condition="'$(GooWasmNativeRoot)' == '' or !Exists('$(GooWasmNativeRoot)/net10.0/goo-harfbuzz.a') or !Exists('$(GooWasmNativeRoot)/net10.0/goo-harfbuzz-gpu.a') or !Exists('$(GooWasmNativeRoot)/net11.0/goo-harfbuzz.a') or !Exists('$(GooWasmNativeRoot)/net11.0/goo-harfbuzz-gpu.a')"
+           Text="Packing Goo.Wasm requires -p:GooWasmNativeRoot=/path/to/wasm-native containing net10.0 and net11.0 goo-harfbuzz.a and goo-harfbuzz-gpu.a." />
+  </Target>
+  <Target Name="RegisterWasmDocumentation" AfterTargets="CoreCompile">
+    <ItemGroup>
+      <DocFileItem Include="$(DocumentationFile)" />
+      <FinalDocFile Include="$(OutDir)$([System.IO.Path]::GetFileName('$(DocumentationFile)'))" />
+    </ItemGroup>
+  </Target>
+  <Target Name="IncludeWasmPackageBuildOutputs" DependsOnTargets="BuildOnlySettings;ResolveReferences">
+    <ItemGroup>
+      <BuildOutputInPackage Include="$(TargetDir)Goo.Wasm.xml" Condition="Exists('$(TargetDir)Goo.Wasm.xml')">
+        <TargetPath>Goo.Wasm.xml</TargetPath>
+        <FinalOutputPath>$(TargetDir)Goo.Wasm.xml</FinalOutputPath>
+      </BuildOutputInPackage>
+      <BuildOutputInPackage Include="$(TargetDir)Goo.Wasm.Interop.dll" Condition="Exists('$(TargetDir)Goo.Wasm.Interop.dll')">
+        <TargetPath>Goo.Wasm.Interop.dll</TargetPath>
+        <FinalOutputPath>$(TargetDir)Goo.Wasm.Interop.dll</FinalOutputPath>
+      </BuildOutputInPackage>
+    </ItemGroup>
+  </Target>
 </Project>

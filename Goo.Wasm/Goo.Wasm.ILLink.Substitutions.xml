@@ -1,0 +1,20 @@
+<linker>
+  <assembly fullname="Goo">
+    <resource name="Goo.Vulkan.Shaders.analytic.vert.spv" action="remove" />
+    <resource name="Goo.Vulkan.Shaders.analytic_blend.frag.spv" action="remove" />
+    <resource name="Goo.Vulkan.Shaders.backdrop_blur.frag.spv" action="remove" />
+    <resource name="Goo.Vulkan.Shaders.backdrop_mip.comp.spv" action="remove" />
+    <resource name="Goo.Vulkan.Shaders.batched_ui.frag.spv" action="remove" />
+    <resource name="Goo.Vulkan.Shaders.batched_ui.vert.spv" action="remove" />
+    <resource name="Goo.Vulkan.Shaders.batched_ui_fast.frag.spv" action="remove" />
+    <resource name="Goo.Vulkan.Shaders.hb_gpu.vert.spv" action="remove" />
+    <resource name="Goo.Vulkan.Shaders.hb_gpu_draw.frag.spv" action="remove" />
+    <resource name="Goo.Vulkan.Shaders.hb_gpu_draw_fast.frag.spv" action="remove" />
+    <resource name="Goo.Vulkan.Shaders.hb_gpu_paint.frag.spv" action="remove" />
+    <resource name="Goo.Vulkan.Shaders.path_band.frag.spv" action="remove" />
+    <resource name="Goo.Vulkan.Shaders.path_band.vert.spv" action="remove" />
+    <resource name="Goo.Vulkan.Shaders.path_stroke.frag.spv" action="remove" />
+    <resource name="Goo.Vulkan.Shaders.shader_effect.vert.spv" action="remove" />
+    <resource name="Goo.Vulkan.Shaders.shaders.sha256" action="remove" />
+  </assembly>
+</linker>

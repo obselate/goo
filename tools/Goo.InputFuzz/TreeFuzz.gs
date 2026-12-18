@@ -5,200 +5,124 @@ import System
 import System.Collections.Generic
 
 internal class TreeFuzz {
-    private let input[]uint8
-    private var position int32
-    private var remaining int32
-    private let cells List[TreeFuzzCell] = List[TreeFuzzCell]()
+    let input[]uint8
+    var pos int32
+    var rem int32
+    let cells List[FuzzCell] = List[FuzzCell]()
 
-    internal init(input[]uint8) {
-        this.input = input
+    init(input[]uint8) { this.input = input }
+    shared { func Run(input[]uint8) -> TreeFuzz(input).Execute() }
+    func Req(ok bool, op int32, msg string) {
+        if !ok { throw InvalidOperationException("tree operation $op: $msg") }
     }
 
-    shared {
-        internal func Run(input[]uint8) {
-            TreeFuzz(input).Execute()
-        }
-    }
-
-    private func Execute() {
-        let reconciler = Reconciler{Res: Resolver()}
-        let root = reconciler.Mount(Container{})
-        var previous = List[TreeFuzzEntry]()
-        var operation = 0
-
+    func Execute() {
+        let rec = Reconciler{Res: Resolver()}
+        let root = rec.Mount(Container{})
+        var (prev, op) = (List[Entry](), 0)
         try {
-            while operation == 0 || position < input.Length && operation < 32 {
-                remaining = 64
-                let next = Decode(1)
-                reconciler.Diff(root, Container{Children: Build(next)})
-                let live = HashSet[TreeFuzzCell]()
-                Verify(root, previous, next, operation, live)
-                VerifyLifetime(live, operation)
-                previous = next
-                operation++
+            let step = (next List[Entry]) -> {
+                rec.Diff(root, Container{Children: Build(next)})
+                let live = HashSet[FuzzCell]()
+                Verify(root, prev, next, op, live)
+                var disp = 0
+                for c in cells {
+                    Req(c.Disposals == (live.Contains(c) ? 0 : 1), op, "Cell disposal count")
+                    disp += c.Disposals
+                }
+                Req(cells.Count - disp == live.Count, op, "mounts minus disposals")
+                prev = next
+                op++
             }
-
-            reconciler.Diff(root, Container{})
-            Verify(root, previous, List[TreeFuzzEntry](), operation, HashSet[TreeFuzzCell]())
-            VerifyLifetime(HashSet[TreeFuzzCell](), operation)
-        } finally {
-            NodeLifecycle.DisposeTree(root)
-        }
+            while op == 0 || (pos < input.Length && op < 32) {
+                rem = 64
+                step(Decode(1))
+            }
+            step(List[Entry]())
+        } finally { NodeLifecycle.DisposeTree(root) }
     }
 
-    private func Decode(depth int32) List[TreeFuzzEntry] {
-        let entries = List[TreeFuzzEntry]()
-        if position == input.Length {
-            return entries
-        }
-        let count = int32(input[position]) % 9
-        position++
+    func Decode(depth int32) List[Entry] {
+        let list = List[Entry]()
+        if pos == input.Length { return list }
+        let cnt = int32(input[pos++]) % 9
         var keys = 0
-
-        for index in 0 ... count {
-            if position == input.Length || remaining == 0 {
-                break
-            }
-            let value = int32(input[position])
-            position++
-            remaining--
-            let key = value >> 4 & 7
-            let keyed = (value & 8) != 0 && (keys & (1 << key)) == 0
-            if keyed {
-                keys |= 1 << key
-            }
-            let entry = TreeFuzzEntry{Kind: value % 3, Key: keyed ? key.ToString(): nil}
-            if depth < 3 && entry.Kind != 1 {
-                entry.Children = Decode(depth + 1)
-            }
-            entries.Add(entry)
+        for _ in 0 ... cnt {
+            if pos == input.Length || rem == 0 { break }
+            let val = int32(input[pos++])
+            rem--
+            let key = val >> 4 & 7
+            let keyed = (val & 8) != 0 && (keys & (1 << key)) == 0
+            if keyed { keys |= 1 << key }
+            let e = Entry{Kind: val % 3, Key: keyed ? key.ToString() : nil}
+            if depth < 3 && e.Kind != 1 { e.Kids = Decode(depth + 1) }
+            list.Add(e)
         }
-
-        return entries
+        return list
     }
 
-    private func Build(entries List[TreeFuzzEntry]) List[Blob] {
-        let blobs = List[Blob](entries.Count)
-        for entry in entries {
-            let children IList[Blob] = entry.Children.Count == 0 ? Array.Empty[Blob](): Build(entry.Children)
-            let blob Blob = switch entry.Kind {
-                case 0: Container{Key: entry.Key, Children: children}
-                case 1: Text{Key: entry.Key, Content: "leaf"}
-                case _: Cell.Mount[IList[Blob], TreeFuzzCell](children, () -> TreeFuzzCell(cells), entry.Key)
-            }
-            blobs.Add(blob)
+    func Build(es List[Entry]) List[Blob] {
+        let blobs = List[Blob](es.Count)
+        for e in es {
+            let kids IList[Blob] = e.Kids.Count == 0 ? Array.Empty[Blob]() : Build(e.Kids)
+            blobs.Add(switch e.Kind {
+                case 0: Container{Key: e.Key, Children: kids}
+                case 1: Text{Key: e.Key, Content: "leaf"}
+                case _: Cell.Mount[IList[Blob], FuzzCell](kids, () -> FuzzCell(cells), e.Key)
+            })
         }
-
         return blobs
     }
 
-    private func Verify(
-        parent Node,
-        previous List[TreeFuzzEntry],
-        next List[TreeFuzzEntry],
-        operation int32,
-        live HashSet[TreeFuzzCell],
-        verifyIdentity bool = true
+    func Verify(
+        parent Node, prev List[Entry], next List[Entry], op int32, live HashSet[FuzzCell],
+        checkId bool = true
     ) {
-        if parent.Children.Count != next.Count {
-            throw InvalidOperationException("tree operation $operation: child count")
-        }
-
-        for index in 0 ... next.Count {
-            let entry = next[index]
-            let node = parent.Children[index]
-            var prior TreeFuzzEntry?
-            if let key = entry.Key {
-                for candidate in previous {
-                    if candidate.Key == key && candidate.Kind == entry.Kind {
-                        prior = candidate
-                    }
-                }
-            } else if index < previous.Count && previous[index].Key == nil
-            && previous[index].Kind == entry.Kind {
-                prior = previous[index]
+        Req(parent.Children.Count == next.Count, op, "child count")
+        let kinds = []NodeKind{NodeKind.Container, NodeKind.Text, NodeKind.Button}
+        for i in 0 ... next.Count {
+            let (e, node) = (next[i], parent.Children[i])
+            var prior Entry?
+            if let key = e.Key {
+                for c in prev { if c.Key == key && c.Kind == e.Kind { prior = c } }
+            } else if i < prev.Count && prev[i].Key == nil && prev[i].Kind == e.Kind {
+                prior = prev[i]
             }
-
-            let kind = switch entry.Kind {
-                case 0: NodeKind.Container
-                case 1: NodeKind.Text
-                case _: NodeKind.Button
-            }
-            if node.Kind != kind || node.Key != entry.Key || node.Parent != parent
-            || entry.Kind == 1 && node.Content != "leaf" {
-                throw InvalidOperationException("tree operation $operation: child order, key or kind")
-            }
-            if verifyIdentity {
-                if let prior = prior {
-                    if entry.Kind == 2 ? node.Fiber != prior.Cell: node != prior.Node {
-                        throw InvalidOperationException("tree operation $operation: retained identity")
-                    }
+            Req(node.Kind == kinds[e.Kind] && node.Key == e.Key && node.Parent == parent &&
+                (e.Kind != 1 || node.Content == "leaf"), op, "child order, key or kind")
+            if checkId {
+                if let p = prior {
+                    Req(e.Kind == 2 ? node.Fiber == p.Cell : node == p.Node, op, "retained identity")
                 } else {
-                    for candidate in previous {
-                        if entry.Kind == 2 ? node.Fiber == candidate.Cell: node == candidate.Node {
-                            throw InvalidOperationException("tree operation $operation: unmatched identity reused")
-                        }
+                    for c in prev {
+                        Req(e.Kind == 2 ? node.Fiber != c.Cell : node != c.Node, op, "unmatched identity reused")
                     }
                 }
             }
-
-            entry.Node = node
-            if entry.Kind == 2 {
-                guard let cell = node.Fiber as TreeFuzzCell? else {
-                    throw InvalidOperationException("tree operation $operation: missing Cell")
+            e.Node = node
+            if e.Kind == 2 {
+                guard let cell = node.Fiber as FuzzCell? else {
+                    throw InvalidOperationException("tree operation $op: missing Cell")
                 }
-                entry.Cell = cell
-                if !live.Add(cell) {
-                    throw InvalidOperationException("tree operation $operation: repeated Cell")
-                }
-            } else if node.Fiber != nil {
-                throw InvalidOperationException("tree operation $operation: unexpected Cell")
-            }
-            // Reconciler.rebuildMounted (Reconciler.gs:1030-1034) can reuse output nodes for a fresh Cell.
-            Verify(
-                node,
-                prior?.Children ?? List[TreeFuzzEntry](),
-                entry.Children,
-                operation,
-                live,
-                verifyIdentity && (entry.Kind != 2 || prior != nil)
-            )
+                e.Cell = cell
+                Req(live.Add(cell), op, "repeated Cell")
+            } else { Req(node.Fiber == nil, op, "unexpected Cell") }
+            Verify(node, prior?.Kids ?? List[Entry](), e.Kids, op, live, checkId && (e.Kind != 2 || prior != nil))
         }
     }
 
-    private func VerifyLifetime(live HashSet[TreeFuzzCell], operation int32) {
-        var disposals = 0
-        for cell in cells {
-            let expected = live.Contains(cell) ? 0: 1
-            if cell.Disposals != expected {
-                throw InvalidOperationException("tree operation $operation: Cell disposal count")
-            }
-            disposals += cell.Disposals
-        }
-        if cells.Count - disposals != live.Count {
-            throw InvalidOperationException("tree operation $operation: mounts minus disposals")
-        }
-    }
-}
-
-internal class TreeFuzzEntry {
-    internal var Kind int32
-    internal var Key string?
-    internal var Children List[TreeFuzzEntry] = List[TreeFuzzEntry]()
-    internal var Node Node?
-    internal var Cell TreeFuzzCell?
-}
-
-internal class TreeFuzzCell : Cell[IList[Blob]], IDisposable {
-    internal var Disposals int32
-
-    internal init(cells List[TreeFuzzCell]) {
-        cells.Add(this)
+    class Entry {
+        var Kind int32
+        var Key string?
+        var Kids List[Entry] = List[Entry]()
+        var Node Node?
+        var Cell FuzzCell?
     }
 
-    protected override func Build() Blob -> Button{Children: Props}
-
-    public func Dispose() {
-        Disposals++
+    class FuzzCell : Cell[IList[Blob]], IDisposable {
+        var Disposals int32
+        init(cells List[FuzzCell]) { cells.Add(this) }
+        protected override func Build() Blob -> Button{Children: Props}
+        public func Dispose() { Disposals++ }
     }
 }

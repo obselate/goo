@@ -1,87 +1,70 @@
 package GooGallery
 
-internal data struct GalleryChapter {
-    internal var Name string
-    internal var TabLabel string
-    internal var Title string
-    internal var Sentence string
-    internal var RailLabel string
-}
+internal data struct GalleryChapter(Name string, TabLabel string, Title string, Sentence string, RailLabel string) { }
 
-internal data struct GalleryShowcase {
-    internal var Chapter int32
-    internal var Local int32
-    internal var Title string
-}
+internal data struct GalleryShowcase(Chapter int32, Local int32, Title string) { }
 
 internal class GalleryCatalog {
-    internal let Chapters[]GalleryChapter
-    internal let Showcases[]GalleryShowcase
-    internal let OpeningSentence string
-
-    internal init() {
-        Chapters = []GalleryChapter{
-            GalleryChapter{
-                Name: "compose",
-                TabLabel: "Compose",
-                Title: "Compose and Layout",
-                Sentence: "Retained identity through keyed children, flex composition, and a poster stage that answers its constraints.",
-                RailLabel: "LAYOUT & FLEX",
-            },
-            GalleryChapter{
-                Name: "surfaces",
-                TabLabel: "Surfaces",
-                Title: "One State, Many Surfaces",
-                Sentence: "One retained phrase travels through a tactile fridge, drawn ink, and a deterministic cipher.",
-                RailLabel: "RETAINED SURFACES",
-            },
-            GalleryChapter{
-                Name: "motion",
-                TabLabel: "Motion",
-                Title: "Motion & Dynamics",
-                Sentence: "Closed-form physical simulations, continuous velocity retargeting, and a comprehensive gallery of interactive UI controls.",
-                RailLabel: "MOTION & DYNAMICS",
-            },
-            GalleryChapter{
-                Name: "shaders",
-                TabLabel: "Shaders",
-                Title: "Shader Lab",
-                Sentence: "Three native fragment programs: procedural raycasting, radial light, and dither.",
-                RailLabel: "VULKAN SHADERS",
-            },
-        }
-        Showcases = []GalleryShowcase{
-            GalleryShowcase{Chapter: -1, Local: 0, Title: "Goo"},
-            GalleryShowcase{Chapter: 0, Local: 0, Title: "Keyed Fibonacci tiles"},
-            GalleryShowcase{Chapter: 0, Local: 1, Title: "Live modular poster"},
-            GalleryShowcase{Chapter: 1, Local: 0, Title: "One State, Many Surfaces"},
-            GalleryShowcase{Chapter: 2, Local: 0, Title: "Kinetic Physics & UI Dynamics"},
-            GalleryShowcase{Chapter: 2, Local: 1, Title: "UI Component Gallery"},
-            GalleryShowcase{Chapter: 3, Local: 0, Title: "3D World"},
-            GalleryShowcase{Chapter: 3, Local: 1, Title: "Radial Light"},
-            GalleryShowcase{Chapter: 3, Local: 2, Title: "Dither"},
-        }
-        OpeningSentence = "A retained interface rendered as one focused, interactive exhibit at a time."
+    internal let Chapters[]GalleryChapter = []GalleryChapter{
+        GalleryChapter(
+            "compose",
+            "Compose",
+            "Compose and Layout",
+            "Retained identity through keyed children, flex composition, "
+            + "and a poster stage that answers its constraints.",
+            "LAYOUT & FLEX"
+        ),
+        GalleryChapter(
+            "surfaces",
+            "Surfaces",
+            "One State, Many Surfaces",
+            "One retained phrase travels through a tactile fridge, drawn ink, and a deterministic cipher.",
+            "RETAINED SURFACES"
+        ),
+        GalleryChapter(
+            "motion",
+            "Motion",
+            "Motion & Dynamics",
+            "Closed-form physical simulations, continuous velocity retargeting, "
+            + "and a comprehensive gallery of interactive UI controls.",
+            "MOTION & DYNAMICS"
+        ),
+        GalleryChapter(
+            "shaders",
+            "Shaders",
+            "Shader Lab",
+            "Three native fragment programs: procedural raycasting, radial light, and dither.",
+            "VULKAN SHADERS"
+        ),
     }
+    internal let Showcases[]GalleryShowcase = []GalleryShowcase{
+        GalleryShowcase(-1, 0, "Goo"),
+        GalleryShowcase(0, 0, "Keyed Fibonacci tiles"),
+        GalleryShowcase(0, 1, "Live modular poster"),
+        GalleryShowcase(1, 0, "One State, Many Surfaces"),
+        GalleryShowcase(2, 0, "Kinetic Physics & UI Dynamics"),
+        GalleryShowcase(2, 1, "UI Component Gallery"),
+        GalleryShowcase(3, 0, "3D World"),
+        GalleryShowcase(3, 1, "Radial Light"),
+        GalleryShowcase(3, 2, "Dither"),
+    }
+    internal let OpeningSentence string =
+    "A retained interface rendered as one focused, interactive exhibit at a time."
 
     internal func ChapterIndex(name string) int32 {
-        var index int32 = 0
-        while index < Chapters.Length {
-            if Chapters[index].Name == name {
-                return index
+        for i in 0 ... Chapters.Length {
+            if Chapters[i].Name == name {
+                return i
             }
-            index = index + 1
         }
         return -1
     }
 
     internal func FirstShowcase(chapter int32) int32 {
-        var index int32 = 0
-        while index < Showcases.Length {
-            if Showcases[index].Chapter == chapter {
-                return index
+        for i in 0 ... Showcases.Length {
+            if Showcases[i].Chapter == chapter {
+                return i
             }
-            index = index + 1
         }
         return -1
     }

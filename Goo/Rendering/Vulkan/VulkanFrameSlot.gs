@@ -2,257 +2,217 @@ package Goo
 
 import System
 
-internal unsafe partial class VulkanFrameSlot : IDisposable {
+internal unsafe sealed class VulkanFrameSlot : IDisposable {
+  private const FlagAcqPrep uint8 = 1u
+  private const FlagAcq uint8 = 2u
+  private const FlagWaitPend uint8 = 4u
+  private const FlagSubPrep uint8 = 8u
+  private const FlagInFlight uint8 = 16u
+  private const FlagFailed uint8 = 32u
+
   private let device VkDevice
   private let dispatch VkDeviceDispatch
-  private let commandBuffer VkCommandBuffer
-  private let objectAccounting VulkanObjectAccounting?
+  internal let CommandBuffer VkCommandBuffer
+  private let accounting VulkanObjectAccounting?
   private let sharedLease VulkanSharedLease
-  private let uploadBatch VulkanUploadBatch
-  private var acquireSemaphore VkSemaphore
-  private var acquirePrepared bool
-  private var acquired bool
-  private var acquireWaitPending bool
-  private var submitPrepared bool
-  private var inFlight bool
-  private var submissionFailed bool
+  internal let UploadBatch VulkanUploadBatch
+  private var acquireSem VkSemaphore
+  private var flags uint8
   private var submissionSerial uint64
   private var lastCompletedSerial uint64
   private var globalSubmissionSerial uint64
-  private var lastCompletedGlobalSubmissionSerial uint64
+  private var lastCompletedGlobalSerial uint64
   private var disposed bool
 
-  internal prop CommandBuffer VkCommandBuffer{ get -> commandBuffer }
-  internal prop UploadBatch VulkanUploadBatch{ get -> uploadBatch }
-  internal prop AcquireSemaphore VkSemaphore{ get -> acquireSemaphore }
-  internal prop SubmitWaitSemaphore VkSemaphore { get -> if acquireWaitPending { acquireSemaphore } else { VkSemaphore.Null } }
-  internal prop InFlight bool{ get -> inFlight }
-  internal prop SubmissionSerial uint64{ get -> submissionSerial }
-  internal prop NextSubmissionSerial uint64{ get -> submissionSerial + 1uL }
-  internal prop LastCompletedSerial uint64{ get -> lastCompletedSerial }
-  internal prop GlobalSubmissionSerial uint64{ get -> globalSubmissionSerial }
-  internal prop LastCompletedGlobalSubmissionSerial uint64{
-    get -> lastCompletedGlobalSubmissionSerial
+  private func Has(f uint8) bool -> (flags & f) != 0u
+
+  internal prop AcquireSemaphore VkSemaphore { get -> acquireSem }
+  internal prop SubmitWaitSemaphore VkSemaphore { get -> Has(FlagWaitPend) ? acquireSem : VkSemaphore.Null }
+  internal prop InFlight bool { get -> Has(FlagInFlight) }
+  internal prop SubmissionSerial uint64 { get -> submissionSerial }
+  internal prop NextSubmissionSerial uint64 { get -> submissionSerial + 1uL }
+  internal prop LastCompletedSerial uint64 { get -> lastCompletedSerial }
+  internal prop GlobalSubmissionSerial uint64 { get -> globalSubmissionSerial }
+  internal prop LastCompletedGlobalSubmissionSerial uint64 { get -> lastCompletedGlobalSerial }
+
+  internal init(
+    nativeDevice VkDevice, nativeDispatch VkDeviceDispatch, suppliedCommandBuffer VkCommandBuffer,
+    nativeObjectAccounting VulkanObjectAccounting?, nativeSharedLease VulkanSharedLease) {
+    vkArg(nativeDevice != VkDevice.Null && suppliedCommandBuffer != VkCommandBuffer.Null, "Invalid slot args")
+    ArgumentNullException.ThrowIfNull(nativeSharedLease, "nativeSharedLease")
+    device = nativeDevice
+    dispatch = nativeDispatch
+    CommandBuffer = suppliedCommandBuffer
+    accounting = nativeObjectAccounting
+    sharedLease = nativeSharedLease
+    UploadBatch = VulkanUploadBatch(nativeSharedLease.Runtime.ImageResources)
+    acquireSem = VulkanSynchronizationFactory.CreateSemaphore(device, dispatch, accounting)
   }
 
-  internal init(nativeDevice VkDevice, nativeDispatch VkDeviceDispatch,
-    suppliedCommandBuffer VkCommandBuffer, nativeObjectAccounting VulkanObjectAccounting?,
-    nativeSharedLease VulkanSharedLease) {
-      if nativeDevice == VkDevice.Null {
-        throw ArgumentException("Vulkan device is null", "nativeDevice")
-      }
-      if suppliedCommandBuffer == VkCommandBuffer.Null {
-        throw ArgumentException("Vulkan command buffer is null", "suppliedCommandBuffer")
-      }
-      if nativeSharedLease == nil {
-        throw ArgumentNullException("nativeSharedLease")
-      }
-      this.device = nativeDevice
-      this.dispatch = nativeDispatch
-      this.commandBuffer = suppliedCommandBuffer
-      objectAccounting = nativeObjectAccounting
-      sharedLease = nativeSharedLease
-      uploadBatch = VulkanUploadBatch(nativeSharedLease.Runtime.ImageResources)
-      Create()
-    }
+  private func EnsureOpen(checkFailed bool = true) {
+    ObjectDisposedException.ThrowIf(disposed, "VulkanFrameSlot")
+    vkCheck(!checkFailed || !Has(FlagFailed), "VulkanFrameSlot submission failed")
+  }
 
-  private func Create() {
-    acquireSemaphore = VulkanSynchronizationFactory.CreateSemaphore(
-      device,
-      dispatch,
-      objectAccounting)
+  private func CompleteSubmission(wait bool) VkResult {
+    EnsureOpen(false)
+    vkCheck(!Has(FlagAcq | FlagSubPrep), "Unconsumed acquired work")
+    if !Has(FlagInFlight) { return VkConstants.VK_SUCCESS }
+    let r = wait
+      ? sharedLease.Runtime.WaitGraphicsSubmission(globalSubmissionSerial, VkConstants.VK_WHOLE_SIZE)
+      : sharedLease.Runtime.PollGraphicsSubmission(globalSubmissionSerial)
+    if r == VkConstants.VK_SUCCESS {
+      lastCompletedSerial = submissionSerial
+      lastCompletedGlobalSerial = globalSubmissionSerial
+      flags &= ~FlagInFlight
+    }
+    return r
   }
 
   internal func PrepareAcquire() VkResult {
-    if disposed {
-      throw ObjectDisposedException("VulkanFrameSlot")
+    EnsureOpen()
+    vkCheck(!Has(FlagAcqPrep | FlagAcq | FlagSubPrep), "Frame slot has prepared work")
+    if Has(FlagInFlight) {
+      let st = CompleteSubmission(false)
+      if st != VkConstants.VK_SUCCESS { return st }
     }
-    if submissionFailed {
-      throw InvalidOperationException("VulkanFrameSlot submission failed")
-    }
-    if acquirePrepared || acquired || submitPrepared {
-      throw InvalidOperationException("VulkanFrameSlot has prepared work")
-    }
-    if inFlight {
-      let status = PollForCompletion()
-      if status != VkConstants.VK_SUCCESS {
-        return status
-      }
-    }
-    let resetCommandBuffer = dispatch.vkResetCommandBuffer
-    let resetResult = resetCommandBuffer(commandBuffer, VkCommandBufferResetFlags(0u))
-    if resetResult == VkConstants.VK_SUCCESS {
-      acquirePrepared = true
-    }
-    return resetResult
+    let r = dispatch.vkResetCommandBuffer(CommandBuffer, VkCommandBufferResetFlags(0u))
+    if r == VkConstants.VK_SUCCESS { flags |= FlagAcqPrep }
+    return r
   }
 
-  internal func PollForCompletion() VkResult {
-    if disposed {
-      throw ObjectDisposedException("VulkanFrameSlot")
-    }
-    if acquired || submitPrepared {
-      throw InvalidOperationException("VulkanFrameSlot has unconsumed acquired work")
-    }
-    if !inFlight {
-      return VkConstants.VK_SUCCESS
-    }
-    let result = sharedLease.Runtime.PollGraphicsSubmission(globalSubmissionSerial)
-    if result == VkConstants.VK_SUCCESS {
-      lastCompletedSerial = submissionSerial
-      lastCompletedGlobalSubmissionSerial = globalSubmissionSerial
-      inFlight = false
-    }
-    return result
-  }
+  internal func PollForCompletion() VkResult -> CompleteSubmission(false)
+  internal func WaitForCompletion() VkResult -> CompleteSubmission(true)
 
   internal func MarkAcquired(acquireResult VkResult, semaphoreSignaled bool = true) VkResult {
-    if disposed {
-      throw ObjectDisposedException("VulkanFrameSlot")
-    }
-    if submissionFailed {
-      throw InvalidOperationException("VulkanFrameSlot submission failed")
-    }
-    if !acquirePrepared || acquired || submitPrepared || inFlight {
-      throw InvalidOperationException("VulkanFrameSlot is not ready to mark image acquisition")
-    }
-    acquirePrepared = false
+    EnsureOpen()
+    vkCheck((flags & (FlagAcqPrep | FlagAcq | FlagSubPrep | FlagInFlight)) == FlagAcqPrep,
+      "Frame slot not ready for image acquisition")
+    flags &= ~FlagAcqPrep
     if acquireResult == VkConstants.VK_SUCCESS || acquireResult == VkConstants.VK_SUBOPTIMAL_KHR {
-      acquired = true
-      acquireWaitPending = semaphoreSignaled
+      flags |= FlagAcq | (semaphoreSignaled ? FlagWaitPend : 0u)
     }
     return acquireResult
   }
 
   internal func PrepareSubmit() VkResult {
-    if disposed {
-      throw ObjectDisposedException("VulkanFrameSlot")
-    }
-    if submissionFailed {
-      throw InvalidOperationException("VulkanFrameSlot submission failed")
-    }
-    if !acquired || submitPrepared || inFlight {
-      throw InvalidOperationException("VulkanFrameSlot is not ready to prepare submission")
-    }
-    submitPrepared = true
+    EnsureOpen()
+    vkCheck((flags & (FlagAcq | FlagSubPrep | FlagInFlight)) == FlagAcq, "Frame slot not ready to submit")
+    flags |= FlagSubPrep
     return VkConstants.VK_SUCCESS
   }
 
   internal func MarkSubmitted(submitResult VkResult, submittedGlobalSerial uint64) VkResult {
-    if disposed {
-      throw ObjectDisposedException("VulkanFrameSlot")
-    }
-    if submissionFailed {
-      throw InvalidOperationException("VulkanFrameSlot submission failed")
-    }
-    if !submitPrepared || acquirePrepared || !acquired || inFlight {
-      throw InvalidOperationException("VulkanFrameSlot has no prepared submission")
-    }
+    EnsureOpen()
+    vkCheck((flags & (FlagSubPrep | FlagAcqPrep | FlagAcq | FlagInFlight)) == (FlagSubPrep | FlagAcq),
+      "Frame slot has no prepared submission")
+    flags &= ~(FlagAcq | FlagSubPrep | FlagWaitPend)
     if submitResult == VkConstants.VK_SUCCESS {
-      if submittedGlobalSerial == 0uL {
-        throw ArgumentOutOfRangeException("submittedGlobalSerial")
-      }
-      acquired = false
-      submitPrepared = false
+      vkRange(submittedGlobalSerial != 0uL, "submittedGlobalSerial")
       submissionSerial++
       globalSubmissionSerial = submittedGlobalSerial
-      inFlight = true
-    } else {
-      acquired = false
-      submitPrepared = false
-      submissionFailed = true
-    }
-    acquireWaitPending = false
+      flags |= FlagInFlight
+    } else { flags |= FlagFailed }
     return submitResult
   }
 
   internal func AbortPrepared() {
-    if disposed {
-      throw ObjectDisposedException("VulkanFrameSlot")
-    }
-    if submissionFailed || acquired || submitPrepared || inFlight {
-      throw InvalidOperationException("VulkanFrameSlot submission is in flight")
-    }
-    acquirePrepared = false
+    EnsureOpen(false)
+    vkCheck(!Has(FlagFailed | FlagAcq | FlagSubPrep | FlagInFlight), "Frame slot submission in flight")
+    flags &= ~FlagAcqPrep
   }
 
   internal func PrepareAcquiredImageReplay() VkResult {
-    if disposed { throw ObjectDisposedException("VulkanFrameSlot") }
-    if submissionFailed || acquirePrepared || acquired || submitPrepared {
-      throw InvalidOperationException("VulkanFrameSlot cannot replay acquired work")
-    }
-    let completed = PollForCompletion()
-    if completed != VkConstants.VK_SUCCESS { return completed }
-    let reset = dispatch.vkResetCommandBuffer(commandBuffer, VkCommandBufferResetFlags(0u))
-    if reset == VkConstants.VK_SUCCESS { acquired = true }
-    return reset
+    EnsureOpen(false)
+    vkCheck(!Has(FlagFailed | FlagAcqPrep | FlagAcq | FlagSubPrep), "Cannot replay acquired work")
+    let comp = CompleteSubmission(false)
+    if comp != VkConstants.VK_SUCCESS { return comp }
+    let r = dispatch.vkResetCommandBuffer(CommandBuffer, VkCommandBufferResetFlags(0u))
+    if r == VkConstants.VK_SUCCESS { flags |= FlagAcq }
+    return r
   }
 
   internal func AbandonAcquiredForSwapchainRetirement() VkResult {
-    if disposed {
-      throw ObjectDisposedException("VulkanFrameSlot")
-    }
-    if submissionFailed || !acquired || inFlight {
-      throw InvalidOperationException("VulkanFrameSlot has no abandonable acquired work")
-    }
-    let drainResult = if acquireWaitPending { sharedLease.Runtime.DrainAcquiredSemaphore(acquireSemaphore) }
-      else { VkConstants.VK_SUCCESS }
-    if drainResult != VkConstants.VK_SUCCESS {
-      return drainResult
-    }
-    try { uploadBatch.Abort() } catch (cleanup Exception) { }
-    acquired = false
-    acquireWaitPending = false
-    acquirePrepared = false
-    submitPrepared = false
+    EnsureOpen(false)
+    vkCheck((flags & (FlagFailed | FlagAcq | FlagInFlight)) == FlagAcq, "No abandonable acquired work")
+    let drain = Has(FlagWaitPend)
+      ? sharedLease.Runtime.DrainAcquiredSemaphore(acquireSem) : VkConstants.VK_SUCCESS
+    if drain != VkConstants.VK_SUCCESS { return drain }
+    vkIgnore(() -> UploadBatch.Abort())
+    flags &= ~(FlagAcq | FlagWaitPend | FlagAcqPrep | FlagSubPrep)
     return VkConstants.VK_SUCCESS
   }
 
-  internal func WaitForCompletion() VkResult {
-    if disposed {
-      throw ObjectDisposedException("VulkanFrameSlot")
+  private func DisposeCore(afterDeviceLoss bool) {
+    if disposed { return }
+    if !afterDeviceLoss {
+      vkCheck(!Has(FlagAcq | FlagSubPrep), "Unconsumed acquired work")
+      if Has(FlagInFlight) {
+        vkCheck(sharedLease.Runtime.PollGraphicsSubmission(globalSubmissionSerial) == VkConstants.VK_SUCCESS,
+          "Frame slot submission still in flight")
+        lastCompletedSerial = submissionSerial
+        lastCompletedGlobalSerial = globalSubmissionSerial
+        flags &= ~FlagInFlight
+      }
+      vkIgnore(() -> UploadBatch.Abort())
+    } else {
+      flags = FlagFailed
+      UploadBatch.AbandonAfterDeviceLoss()
     }
-    if acquired || submitPrepared {
-      throw InvalidOperationException("VulkanFrameSlot has unconsumed acquired work")
+    disposed = true
+    if acquireSem != VkSemaphore.Null {
+      let stale = acquireSem
+      acquireSem = VkSemaphore.Null
+      vkTry(afterDeviceLoss, () -> dispatch.vkDestroySemaphore(device, stale, nil))
+      VulkanImageFactory.ReleaseAccounting(accounting, 1, afterDeviceLoss)
     }
-    if !inFlight {
-      return VkConstants.VK_SUCCESS
-    }
-    let result = sharedLease.Runtime.WaitGraphicsSubmission(
-      globalSubmissionSerial, VkConstants.VK_WHOLE_SIZE)
-    if result == VkConstants.VK_SUCCESS {
-      lastCompletedSerial = submissionSerial
-      lastCompletedGlobalSubmissionSerial = globalSubmissionSerial
-      inFlight = false
-    }
-    return result
   }
 
-  public func Dispose() {
-    if disposed {
-      return
+  public func Dispose() -> DisposeCore(false)
+  internal func DisposeAfterDeviceLoss() -> DisposeCore(true)
+}
+
+internal unsafe struct VulkanFrameSlotRing {
+  private var first VulkanFrameSlot? = nil
+  private var second VulkanFrameSlot? = nil
+  private var currentIndex uint32
+
+  internal prop CurrentIndex uint32 { get -> currentIndex }
+  internal prop Current VulkanFrameSlot? { get -> currentIndex == 0u ? first : second }
+
+  internal func Slot(index uint32) VulkanFrameSlot? ->
+    index == 0u ? first : (index == 1u ? second : throw ArgumentOutOfRangeException("index"))
+
+  internal func Create(
+    device VkDevice, dispatch VkDeviceDispatch,
+    firstCmd VkCommandBuffer, secondCmd VkCommandBuffer,
+    accounting VulkanObjectAccounting?, sharedLease VulkanSharedLease) {
+    vkCheck(first == nil && second == nil, "Frame slot ring already created")
+    let f = VulkanFrameSlot(device, dispatch, firstCmd, accounting, sharedLease)
+    first = f
+    try { second = VulkanFrameSlot(device, dispatch, secondCmd, accounting, sharedLease) } catch (_ Exception) {
+      vkIgnore(() -> f.Dispose())
+      first = nil
+      rethrow
     }
-    if acquired || submitPrepared {
-      throw InvalidOperationException("VulkanFrameSlot has unconsumed acquired work")
-    }
-    if inFlight {
-      let status = sharedLease.Runtime.PollGraphicsSubmission(globalSubmissionSerial)
-      if status != VkConstants.VK_SUCCESS {
-        throw InvalidOperationException("VulkanFrameSlot submission is still in flight")
+    currentIndex = 0u
+  }
+
+  internal func Advance() { currentIndex = currentIndex == 0u ? 1u : 0u }
+
+  private func DisposeCore(afterDeviceLoss bool) {
+    let a = first
+    let b = second
+    first = nil
+    second = nil
+    currentIndex = 0u
+    for s in []VulkanFrameSlot?{ a, b } {
+      if let slot = s {
+        vkIgnore(() -> { if afterDeviceLoss { slot.DisposeAfterDeviceLoss() } else { slot.Dispose() } })
       }
-      lastCompletedSerial = submissionSerial
-      lastCompletedGlobalSubmissionSerial = globalSubmissionSerial
-      inFlight = false
-    }
-    try { uploadBatch.Abort() } catch (cleanup Exception) { }
-    disposed = true
-    if acquireSemaphore != VkSemaphore.Null {
-      let destroySemaphore = dispatch.vkDestroySemaphore
-      destroySemaphore(device, acquireSemaphore, nil)
-      if let accounting = objectAccounting {
-        accounting.Release()
-      }
-      acquireSemaphore = VkSemaphore.Null
     }
   }
+
+  internal func Dispose() -> DisposeCore(false)
+  internal func DisposeAfterDeviceLoss() -> DisposeCore(true)
 }

@@ -1,6 +1,8 @@
+diff --git a/src/video/cocoa/SDL_cocoaevents.m b/src/video/cocoa/SDL_cocoaevents.m
+index 5d561db..0f34189 100644
 --- a/src/video/cocoa/SDL_cocoaevents.m
 +++ b/src/video/cocoa/SDL_cocoaevents.m
-@@ -303,6 +303,20 @@
+@@ -314,6 +314,20 @@ static void Cocoa_DispatchEvent(NSEvent *theEvent)
      return (BOOL)SDL_SendDropFile(NULL, NULL, [filename UTF8String]) && SDL_SendDropComplete(NULL);
  }
  
@@ -21,15 +23,15 @@
  - (void)applicationDidFinishLaunching:(NSNotification *)notification
  {
      if (!SDL_GetHintBoolean("SDL_MAC_REGISTER_ACTIVATION_HANDLERS", true)) {
-@@ -513,6 +527,7 @@ void Cocoa_RegisterApp(void)
+@@ -524,6 +538,7 @@ void Cocoa_RegisterApp(void)
      @autoreleasepool {
          // This can get called more than once! Be careful what you initialize!
  
 +        bool shouldFinishLaunching = false;
          if (NSApp == nil) {
-             [SDL3Application sharedApplication];
-             SDL_assert(NSApp != nil);
-@@ -535,13 +550,7 @@ void Cocoa_RegisterApp(void)
+             // Apply defaults that must be set before NSApp initialization
+             [SDL3Application registerEarlyUserDefaults];
+@@ -549,13 +564,7 @@ void Cocoa_RegisterApp(void)
                      CreateApplicationMenus();
                  }
              }
@@ -44,7 +46,7 @@
          }
          if (NSApp && !appDelegate) {
              appDelegate = [[SDL3AppDelegate alloc] init];
-@@ -564,6 +573,12 @@ void Cocoa_RegisterApp(void)
+@@ -578,6 +587,12 @@ void Cocoa_RegisterApp(void)
                  appDelegate->seenFirstActivate = YES;
              }
          }

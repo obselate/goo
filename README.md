@@ -35,7 +35,8 @@ goo dev
 | `Cell` | A component that owns state and builds a view. |
 | `Blob` | Base immutable view node returned by a function or `Build`. Concrete `Element` types carry layout, style, and input properties. |
 | `Build` | Describes the current view from state, like a render function. |
-| `Rebuild` | Schedules another build on the UI thread. `Callback`, `Observable`, `Context[T]`, `Theme`, and `Window` reads trigger it automatically when values change. |
+| `View` | A stateless declarative component that drops directly into `Children`. |
+| `Rebuild` | Schedules another build on the UI thread. UI delegates, `State[T]`, `Cell.Observe`, `Context[T]`, `Theme`, and `Window` reads trigger it automatically when values change. |
 | `Mount` | Creates or retains a child Cell and uses its view. |
 
 ## AI plugin

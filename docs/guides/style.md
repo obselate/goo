@@ -7,9 +7,11 @@ Interpolation uses premultiplied encoded sRGB, including stop alpha and element 
 
 ## Compose reusable styles and themes
 
-`Style.BasedOn` copies another style's ordered declarations at its exact declaration position. Declarations written afterward win, as in `Container{ BasedOn: CardStyle, BackgroundColor: selectedColor }`. The destination does not retain the source Style or share its declaration log.
+Apply a reusable `Style` to an element through `Element.Style` (`Container{ Style: CardStyle, BackgroundColor: selectedColor }`). Declarations on the element override declarations from `Element.Style`.
 
-`Theme` inherits `Style` and supplies a window-wide or subtree-scoped style cascade (`Window.Theme`, `Window.ThemeMode`, `Window.ThemeTransition`, `Theme.Dark`, `Theme.HighContrast`, `Theme.Read()`, `Theme.Scope(theme, build)`). Configure per-element default styles (`Theme.Button`, `Theme.Container`, `Theme.Text`, `Theme.TextEntry`, `Theme.TextEditor`, `Theme.Shape`, `Theme.Svg`, `Theme.Image`, `Theme.Portal`, `Theme.Virtual`), named classes (`Theme.SetClass("primary", style)` + `Element.Class`), custom tokens (`SetColor`/`GetColor`/`SetMetric`/`GetMetric`), and element-level `Element.DefaultStyle`.
+To derive one `Style` or `Theme` from another, use `Style.BasedOn` or `Theme.BasedOn` (order-independent). The destination does not retain the source Style or share its declaration log.
+
+`Theme` inherits `Style` and supplies a window-wide or subtree-scoped style cascade (`Window.Theme`, `Window.ThemeMode`, `Window.ThemeTransition`, `Theme.Dark`, `Theme.HighContrast`, `Theme.Read()`, `Theme.Scope(theme, build)`). Configure per-element default styles (`Theme.Button`, `Theme.Container`, `Theme.Text`, `Theme.TextEntry`, `Theme.TextEditor`, `Theme.Shape`, `Theme.Svg`, `Theme.Image`, `Theme.Portal`, `Theme.Virtual`), named classes (`Theme.SetClass("primary", style)` + `Element.Class`), typed custom tokens (`ThemeKey[T]` with `With`, `Get`, `Has`) and untyped tokens (`SetColor`/`GetColor`/`SetMetric`/`GetMetric`), plus element-level `Element.DefaultStyle`.
 
 `BackgroundGradient: nil` is an explicit clear declaration. It removes an earlier composed or lower-state gradient while preserving `BackgroundColor`. Omitting `BackgroundGradient` leaves the earlier declaration in effect.
 
@@ -17,19 +19,49 @@ Use `HoverStyle`, `ActiveStyle`, `FocusStyle`, and `DisabledStyle` for interacti
 
 `AccessibilityName` and `AccessibilityRole` change one field without replacing the other accessibility fields. A later `Accessibility` declaration replaces the whole declaration.
 
+## Font lookup and fallback chains
+
+`FontFamily` accepts either a single family name or a CSS-style comma-separated fallback list (for example `"Inter, Segoe UI, Noto Sans, sans-serif"`). Quotes around family names with spaces are optional.
+
+Goo resolves each family in order across:
+
+1. Registered application fonts (`FontSource.FromPath`, `FontSource.FromMemory`, `FontSource.FromStream` registered via `font.Register()` or `Theme.Fonts`), matching family name, weight, and italic style.
+2. Installed OS fonts resolved through the platform font resolver (DirectWrite on Windows, CoreText on macOS, Fontconfig on Linux, system fonts on Android) and generic CSS aliases (`sans-serif`, `serif`, `monospace`, `system-ui`).
+3. Per-cluster glyph fallback when the primary face lacks a character (for example CJK, symbols, or emoji).
+
+Register bundled fonts once at startup or attach them to `Theme.Fonts` (and dispose caller-owned `FontSource` objects only when no window uses them). Use `Text.Measure(text, style, maxWidth)` to measure shaped text without mounting a window.
+
+## Reusable scrollbar styles
+
+`Scrollbar` is immutable once received by Goo. Reuse one configured `Scrollbar` instance across multiple elements, share it through `Style` or `Theme`, or derive a variant with the copy constructor `Scrollbar(basedOn)`:
+
+```gsharp
+let thinBar = Scrollbar{
+    Visibility: ScrollbarVisibility.Auto,
+    Thickness: 8,
+    ThumbThickness: 6,
+    Radius: 3,
+    HideDelay: TimeSpan.FromMilliseconds(900),
+    FadeDuration: TimeSpan.FromMilliseconds(180),
+}
+let alwaysBar = Scrollbar(thinBar){ Visibility: ScrollbarVisibility.Always }
+```
+
+Assign `Scrollbar` (both axes), `ScrollbarX`, or `ScrollbarY` on `Container`, `Row`, `Column`, `Button`, `Virtual`, or a reusable `Style`.
+
 ## Transition declared values
 
 ```gsharp
 Container{
     OutlineWidth: 1, OutlineColor: Color.Black,
-    TransitionMs: 180,
+    TransitionDuration: TimeSpan.FromMilliseconds(180),
     TransitionProperties: []TransitionProperty{
         TransitionProperty.OutlineWidth, TransitionProperty.OutlineColor},
     HoverStyle: Style{OutlineWidth: 3, OutlineColor: Color.White},
 }
 ```
 
-`TransitionMs`, `TransitionDelayMs` and `TransitionEasing` apply to declared values. Omitted `TransitionProperties` selects `All`. `LayoutTransition` owns computed position and size instead.
+`TransitionDuration`, `TransitionDelay`, and `TransitionEasing` apply to declared values. Omitted `TransitionProperties` selects `All`. `LayoutTransition` owns computed position and size instead.
 
 | Values | Selectors and interpolation |
 | --- | --- |

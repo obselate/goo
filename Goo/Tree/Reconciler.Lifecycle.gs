@@ -6,19 +6,15 @@ import System.Collections.Generic
 internal partial class Reconciler {
   private func syncElementHandle(n Node, handle ElementHandle?) {
     pendingHandleMoves?.Remove(n)
-    if let next = handle {
-      var current = next.AttachedNode()
-      if current != n && styleRetryRoot != nil {
-        while let source = current {
-          if source == styleRetryRoot {
-            ElementHandles.Detach(n)
-            let pending = pendingHandleMoves ?? Dictionary[Node, ElementHandle]()
-            pending[n] = next
-            pendingHandleMoves = pending
-            return
-          }
-          current = source.Parent
+    if let next = handle && next.AttachedNode() != n && styleRetryRoot != nil {
+      var cur = next.AttachedNode()
+      while let src = cur {
+        if src == styleRetryRoot {
+          ElementHandles.Detach(n)
+          (pendingHandleMoves ??= Dictionary[Node, ElementHandle]())[n] = next
+          return
         }
+        cur = src.Parent
       }
     }
     ElementHandles.Bind(n, handle, Owner)
@@ -27,77 +23,61 @@ internal partial class Reconciler {
   private func flushHandleMoves() {
     guard let pending = pendingHandleMoves else { return }
     for (node, handle) in pending {
-      if !node.Retired {
-        ElementHandles.Bind(node, handle, Owner)
-      }
+      if !node.Retired { ElementHandles.Bind(node, handle, Owner) }
     }
     pending.Clear()
   }
 
-  private func disposeNode(node Node, firstError Exception?) Exception? {
+  private func retireOne(virtual VirtualNodeState?, node Node, err Exception?) Exception? {
+    let storage = virtual?.CaptureRetirement(node)
     try {
       NodeLifecycle.DisposeTree(node)
-    } catch (error Exception) {
-      return firstError ?? error
-    }
-    return firstError
+      if let row = storage { virtual!!.Quarantine(row) }
+    } catch (e Exception) { return err ?? e }
+    return err
   }
 
-  private func disposeTrees(nodes []?Node, count int32, extra List[Node]? = nil) Exception? {
-    var firstError Exception?
-    if let buffer = nodes {
-      for i in 0 ... count {
-        firstError = disposeNode(buffer[i], firstError)
-      }
-    }
-    if let list = extra {
-      for i in 0 ... list.Count {
-        firstError = disposeNode(list[i], firstError)
-      }
-    }
-    return firstError
+  private func retireNodes(virtual VirtualNodeState?, nodes []?Node, count int32,
+    extra List[Node]? = nil) Exception? {
+    var err Exception?
+    if let buf = nodes { for i in 0 ... count { err = retireOne(virtual, buf[i], err) } }
+    if let list = extra { for i in 0 ... list.Count { err = retireOne(virtual, list[i], err) } }
+    return err
   }
 
   private func rollbackReplacements(replacements List[ChildDiffReplacement]?) {
     guard let list = replacements else { return }
-    for replacement in list {
+    for r in list {
       try {
-        replacement.Replacement.Fiber = nil
-        replacement.Old.Fiber = replacement.Cell
-        replacement.Old.Key = replacement.OldKey
-        replacement.Old.Retired = replacement.OldRetired
-        replacement.Cell.outputKey = replacement.OldOutputKey
-        if let mounted = replacement.OldMountedNode {
-          replacement.Cell.AttachMount(mounted, replacement.OldMountedOwner)
-        } else {
-          replacement.Cell.mountedNode = nil
-          replacement.Cell.mountedOwner = replacement.OldMountedOwner
+        r.Replacement.Fiber = nil
+        r.Old.Fiber = r.Cell
+        r.Old.Key = r.OldKey
+        r.Old.Retired = r.OldRetired
+        r.Cell.outputKey = r.OldOutputKey
+        if let mounted = r.OldMountedNode { r.Cell.AttachMount(mounted, r.OldMountedOwner) }
+        else {
+          r.Cell.mountedNode = nil
+          r.Cell.mountedOwner = r.OldMountedOwner
         }
-        replacement.Cell.RefreshDirectMounts(replacement.Old)
-        var child = replacement.Cell.directChild
-        while let descendant = child {
-          descendant.MarkDirtyFromInput()
-          child = descendant.directChild
+        r.Cell.RefreshDirectMounts(r.Old)
+        var child = r.Cell.directChild
+        while let desc = child {
+          desc.MarkDirtyFromInput()
+          child = desc.directChild
         }
-        replacement.Cell.RestoreDirtyAndSubmit()
+        r.Cell.RestoreDirtyAndSubmit()
       } catch (_ Exception) { }
-      try { NodeLifecycle.DisposeTree(replacement.Replacement) } catch (_ Exception) { }
-      try {
-        if let handle = replacement.OldHandle {
-          ElementHandles.Bind(replacement.Old, handle, Owner)
-        }
-      } catch (_ Exception) { }
+      try { NodeLifecycle.DisposeTree(r.Replacement) } catch (_ Exception) { }
+      try { if let h = r.OldHandle { ElementHandles.Bind(r.Old, h, Owner) } } catch (_ Exception) { }
     }
   }
 
   private func rollbackHandleReplacements(replacements List[ChildDiffHandleReplacement]?) {
     guard let list = replacements else { return }
-    for replacement in list {
+    for r in list {
       try {
-        if let current = replacement.OldHandle.AttachedNode() {
-          if current != replacement.Old { ElementHandles.Detach(current) }
-        }
-        ElementHandles.Bind(replacement.Old, replacement.OldHandle, Owner)
+        if let cur = r.OldHandle.AttachedNode() && cur != r.Old { ElementHandles.Detach(cur) }
+        ElementHandles.Bind(r.Old, r.OldHandle, Owner)
       } catch (_ Exception) { }
     }
   }

@@ -34,105 +34,78 @@ internal class ScrollNodeActivity {
 
 internal class ScrollActivityStates {
   shared {
-    internal func Remove(n Node) {
-      n.ScrollActivityState = nil
-    }
-
-    internal func For(n Node) ScrollNodeActivity {
-      n.ScrollActivityState ??= ScrollNodeActivity()
-      return n.ScrollActivityState!!
-    }
-
+    internal func Remove(n Node) { n.ScrollActivityState = nil }
+    internal func For(n Node) ScrollNodeActivity -> n.ScrollActivityState ??= ScrollNodeActivity()
     internal func TryGet(n Node) ScrollNodeActivity? -> n.ScrollActivityState
   }
 }
 
 internal partial class ScrollState {
   shared {
+    private func revealDelta(pos float32, len float32, lo float32, hi float32, ok bool) float32 ->
+      !ok ? 0.0F : (pos < lo ? pos - lo : (pos + len > hi ? pos + len - hi : 0.0F))
+
     internal func IntoView(n Node) {
-      var shiftX float32
-      var shiftY float32
+      var (sx, sy) = (0.0F, 0.0F)
       var parent = n.IsPortal ? nil : n.Parent
-      while let ancestor = parent {
-        if ancestor.Kind == NodeKind.Editor || ancestor.OverflowX == Overflow.Scroll
-          || ancestor.OverflowY == Overflow.Scroll {
-          SyncEditor(ancestor)
-          let subject = TransformGeometry.BoundsToNode(n, ancestor, shiftX, shiftY)
-          let window = TransformGeometry.WindowMatrix(ancestor)
-          let previous = TransformGeometry.ScrollOffset(ancestor, window)
-          let scrollX = ancestor.ScrollX
-          let scrollY = ancestor.ScrollY
-          let left = BoxGeometry.ContentLeft(ancestor)
-          let top = BoxGeometry.ContentTop(ancestor)
-          let right = left + scrollViewportWidth(ancestor)
-          let bottom = top + scrollViewportHeight(ancestor)
-          var x = scrollX
-          var y = scrollY
-          if ancestor.OverflowX == Overflow.Scroll || ancestor.Kind == NodeKind.Editor {
-            if subject.X < left { x += subject.X - left }
-            else if subject.X + subject.W > right { x += subject.X + subject.W - right }
-          }
-          if ancestor.OverflowY == Overflow.Scroll || ancestor.Kind == NodeKind.Editor {
-            if subject.Y < top { y += subject.Y - top }
-            else if subject.Y + subject.H > bottom { y += subject.Y + subject.H - bottom }
-          }
-          To(ancestor, x, y)
-          let target = TransformGeometry.ScrollOffset(ancestor, window,
-            ancestor.ScrollTargetX, ancestor.ScrollTargetY)
-          shiftX += previous.X - target.X
-          shiftY += previous.Y - target.Y
+      while let anc = parent {
+        let (ex, ey) = (anc.OverflowX == Overflow.Scroll || anc.Kind == NodeKind.Editor,
+          anc.OverflowY == Overflow.Scroll || anc.Kind == NodeKind.Editor)
+        if ex || ey {
+          SyncEditor(anc)
+          let (sub, win) = (TransformGeometry.BoundsToNode(n, anc, sx, sy), TransformGeometry.WindowMatrix(anc))
+          let (prev, l, t) = (TransformGeometry.ScrollOffset(anc, win), BoxGeometry.ContentLeft(anc), BoxGeometry.ContentTop(anc))
+          To(anc,
+            anc.ScrollX + revealDelta(sub.X, sub.W, l, l + scrollViewportWidth(anc), ex),
+            anc.ScrollY + revealDelta(sub.Y, sub.H, t, t + scrollViewportHeight(anc), ey))
+          let next = TransformGeometry.ScrollOffset(anc, win, anc.ScrollTargetX, anc.ScrollTargetY)
+          sx += prev.X - next.X
+          sy += prev.Y - next.Y
         }
-        parent = ancestor.IsPortal ? nil : ancestor.Parent
+        parent = anc.IsPortal ? nil : anc.Parent
       }
     }
 
-    private func axis(n Node, vertical bool) ScrollAxisActivity {
-      let state = ScrollActivityStates.For(n)
-      return vertical ? state.Vertical : state.Horizontal
+    private func axis(n Node, v bool) ScrollAxisActivity ->
+      v ? ScrollActivityStates.For(n).Vertical : ScrollActivityStates.For(n).Horizontal
+    private func tryAxis(n Node, v bool) ScrollAxisActivity? ->
+      if let s = ScrollActivityStates.TryGet(n) { v ? s.Vertical : s.Horizontal } else { nil }
+    private func scheduleHide(s ScrollAxisActivity, d Scrollbar) {
+      s.HideDeadlineTicks = float64(Stopwatch.GetTimestamp())
+        + d.HideDelay.TotalSeconds * float64(Stopwatch.Frequency)
+    }
+    private func overflowing(n Node, v bool) bool -> (v ? maxScrollY(n) : maxScrollX(n)) > 0.0F
+    private func canFade(s ScrollAxisActivity) bool ->
+      s.Visibility == ScrollbarVisibility.Auto && s.Alpha > 0.0F && !s.Hovered && !s.Captured
+    private func isBaselineApp(n Node) bool ->
+      LayoutOrigin.Baseline && LayoutOrigin.IsApplication(n.EditorState?.PresentationCause ?? LayoutCause.None)
+
+    private func show(s ScrollAxisActivity, hide bool) {
+      s.Alpha = 1.0F
+      s.Idle = 0.0F
+      if hide { scheduleHide(s, s.Descriptor!!) } else { s.HideDeadlineTicks = 0.0 }
     }
 
-    private func scheduleHide(state ScrollAxisActivity, descriptor Scrollbar) {
-      state.HideDeadlineTicks = float64(Stopwatch.GetTimestamp())
-        + descriptor.HideDelayMs * float64(Stopwatch.Frequency) * 0.001
-    }
-
-    private func descriptor(n Node, vertical bool) Scrollbar? ->
-      effectiveScrollbar(n, vertical)
-
-    private func visibility(n Node, vertical bool) ScrollbarVisibility ->
-      effectiveScrollbar(n, vertical)?.Visibility ?? ScrollbarVisibility.Hidden
-
-    private func overflowing(n Node, vertical bool) bool ->
-    (vertical ? maxScrollY(n) : maxScrollX(n)) > 0.0F
-
-    private func syncAxis(n Node, vertical bool) bool {
-      let nextDescriptor = descriptor(n, vertical)
-      if nextDescriptor == nil && ScrollActivityStates.TryGet(n) == nil {
-        return false
+    private func syncAxis(n Node, v bool) bool {
+      let desc = effectiveScrollbar(n, v)
+      if desc == nil && ScrollActivityStates.TryGet(n) == nil { return false }
+      let s = axis(n, v)
+      let vis = desc?.Visibility ?? ScrollbarVisibility.Hidden
+      var changed = !Object.ReferenceEquals(s.Descriptor, desc) || s.Visibility != vis
+      if changed {
+        s.Descriptor = desc
+        s.Visibility = vis
+        s.Clear()
       }
-      let state = axis(n, vertical)
-      let nextVisibility = visibility(n, vertical)
-      var changed bool
-      if !Object.ReferenceEquals(state.Descriptor, nextDescriptor)
-        || state.Visibility != nextVisibility {
-          state.Descriptor = nextDescriptor
-          state.Visibility = nextVisibility
-          state.Clear()
+      if desc == nil || vis == ScrollbarVisibility.Hidden || n.Disabled || n.PaintInputHidden || !overflowing(n, v) {
+        if s.Alpha != 0.0F || s.Idle != 0.0F || s.Hovered || s.Captured {
+          s.Clear()
           changed = true
         }
-      if nextDescriptor == nil || nextVisibility == ScrollbarVisibility.Hidden
-        || n.Disabled || n.PaintInputHidden || !overflowing(n, vertical) {
-          if state.Alpha != 0.0F || state.Idle != 0.0F
-            || state.Hovered || state.Captured {
-              state.Clear()
-              changed = true
-            }
-        } else if nextVisibility == ScrollbarVisibility.Always && state.Alpha != 1.0F {
-          state.Alpha = 1.0F
-          state.Idle = 0.0F
-          changed = true
-          state.HideDeadlineTicks = 0.0
-        }
+      } else if vis == ScrollbarVisibility.Always && s.Alpha != 1.0F {
+        show(s, false)
+        changed = true
+      }
       if changed { n.MarkSceneChromeDirty() }
       return changed
     }
@@ -142,108 +115,93 @@ internal partial class ScrollState {
       syncAxis(n, true)
     }
 
-    internal func To(n Node, x float32, y float32, immediate bool = false, activity bool = true) bool {
+    private func prepareScroll(n Node) {
       Virtualization.State(n)?.CancelScroll()
       StopMomentum(n)
       SyncEditor(n)
+    }
+
+    internal func To(n Node, x float32, y float32, immediate bool = false, activity bool = true) bool {
+      prepareScroll(n)
       return setTarget(n, x, y, immediate, activity)
     }
 
     internal func By(n Node, dx float32, dy float32, immediate bool = false) Point {
-      Virtualization.State(n)?.CancelScroll()
-      StopMomentum(n)
-      SyncEditor(n)
-      let previousX = immediate ? n.ScrollX : n.ScrollTargetX
-      let previousY = immediate ? n.ScrollY : n.ScrollTargetY
-      setTarget(n, previousX + dx, previousY + dy, immediate, true)
-      return Point{X: float64(n.ScrollTargetX - previousX), Y: float64(n.ScrollTargetY - previousY)}
+      prepareScroll(n)
+      let (px, py) = immediate ? (n.ScrollX, n.ScrollY) : (n.ScrollTargetX, n.ScrollTargetY)
+      setTarget(n, px + dx, py + dy, immediate, true)
+      return Point{ X: float64(n.ScrollTargetX - px), Y: float64(n.ScrollTargetY - py) }
     }
 
     private func setTarget(n Node, x float32, y float32, immediate bool, activity bool) bool {
-        let nextX = clampOffset(x, maxScrollX(n))
-        let nextY = clampOffset(y, maxScrollY(n))
-        let jump = immediate || n.Kind == NodeKind.Editor
-        let changedX = n.ScrollTargetX != nextX || (jump && n.ScrollX != nextX)
-        let changedY = n.ScrollTargetY != nextY || (jump && n.ScrollY != nextY)
-        let changed = changedX || changedY
-        n.ScrollTargetX = nextX
-        n.ScrollTargetY = nextY
-        if jump {
-          n.ScrollX = nextX
-          n.ScrollY = nextY
-        }
-        if activity && changed {
-          touchAxes(n, changedX, changedY)
-        }
-        n.EditorController?.SetScrollTarget(float64(nextX), float64(nextY))
-        return changed
+      let (nx, ny, jump) = (clampOffset(x, maxScrollX(n)), clampOffset(y, maxScrollY(n)),
+        immediate || n.Kind == NodeKind.Editor)
+      let (cx, cy) = (n.ScrollTargetX != nx || (jump && n.ScrollX != nx),
+        n.ScrollTargetY != ny || (jump && n.ScrollY != ny))
+      n.ScrollTargetX = nx
+      n.ScrollTargetY = ny
+      if jump {
+        n.ScrollX = nx
+        n.ScrollY = ny
       }
+      if activity && cx { touchAxis(n, false) }
+      if activity && cy { touchAxis(n, true) }
+      n.EditorController?.SetScrollTarget(float64(nx), float64(ny))
+      return cx || cy
+    }
 
     internal func SyncEditor(n Node) {
-      guard let controller = n.EditorController else {
-        return
-      }
+      guard let ctrl = n.EditorController else { return }
       syncEditorExtent(n)
-      if LayoutOrigin.Baseline
-        && LayoutOrigin.IsApplication(n.EditorState?.PresentationCause ?? LayoutCause.None) {
+      if isBaselineApp(n) {
         SetExtent(n, n.ContentW, n.ContentH)
         return
       }
-      if let request = controller.ScrollRequest, let state = n.EditorState
+      if let req = ctrl.ScrollRequest, let s = n.EditorState
         && BoxGeometry.ViewportWidth(n) > 0.0F && BoxGeometry.ViewportHeight(n) > 0.0F {
-        state.ResolvingScroll = true
+        s.ResolvingScroll = true
         try {
           while true {
-            let builds = state.ParagraphBuildCount
-            let target = if let position = request.Reveal { TextEditorLayouts.RevealOffset(n, position) }
-              else { Point{ X: request.X, Y: request.Y } }
-            let moved = setTarget(n, float32(target.X), float32(target.Y), true, false)
+            let builds = s.ParagraphBuildCount
+            let pt = if let pos = req.Reveal { TextEditorLayouts.RevealOffset(n, pos) }
+              else { Point{ X: req.X, Y: req.Y } }
+            let moved = setTarget(n, float32(pt.X), float32(pt.Y), true, false)
             syncEditorExtent(n)
-            if !moved && state.ParagraphBuildCount == builds { break }
+            if !moved && s.ParagraphBuildCount == builds { break }
           }
-        } finally {
-          state.ResolvingScroll = false
-        }
-        controller.ScrollRequest = nil
-      } else {
-        setTarget(n, float32(controller.ScrollTargetX), float32(controller.ScrollTargetY), true, false)
-      }
+        } finally { s.ResolvingScroll = false }
+        ctrl.ScrollRequest = nil
+      } else { setTarget(n, float32(ctrl.ScrollTargetX), float32(ctrl.ScrollTargetY), true, false) }
     }
 
     internal func ShiftEditor(n Node, dy float32) {
-      guard let controller = n.EditorController else { return }
+      guard let ctrl = n.EditorController else { return }
       n.ScrollY += dy
       n.ScrollTargetY += dy
-      if !LayoutOrigin.Baseline
-        || !LayoutOrigin.IsApplication(n.EditorState?.PresentationCause ?? LayoutCause.None) {
-        controller.SetScrollTarget(controller.ScrollTargetX, controller.ScrollTargetY + float64(dy))
-      }
+      if !isBaselineApp(n) { ctrl.SetScrollTarget(ctrl.ScrollTargetX, ctrl.ScrollTargetY + float64(dy)) }
     }
 
     private func syncEditorExtent(n Node) {
-      let gutter = verticalScrollbarGutter(n)
-      var extent = TextEditorLayouts.ScrollExtent(n)
-      n.ContentW = float32(extent.X)
-      n.ContentH = float32(extent.Y)
-      if n.TextWrap == TextWrap.Wrap && verticalScrollbarGutter(n) != gutter {
-        extent = TextEditorLayouts.ScrollExtent(n)
-        n.ContentW = float32(extent.X)
-        n.ContentH = float32(extent.Y)
+      let g = verticalScrollbarGutter(n)
+      for pass in 0 ... 2 {
+        let ext = TextEditorLayouts.ScrollExtent(n)
+        n.ContentW = float32(ext.X)
+        n.ContentH = float32(ext.Y)
+        if pass == 0 && (n.TextWrap != TextWrap.Wrap || verticalScrollbarGutter(n) == g) { break }
       }
     }
 
+    private func clampScroll(n Node, mx float32, my float32) {
+      n.ScrollTargetX = clampOffset(n.ScrollTargetX, mx)
+      n.ScrollTargetY = clampOffset(n.ScrollTargetY, my)
+      n.ScrollX = clampOffset(n.ScrollX, mx)
+      n.ScrollY = clampOffset(n.ScrollY, my)
+    }
+
     internal func RefreshAxes(n Node) {
-      if n.Kind == NodeKind.Editor {
-        sync(n)
-        return
-      }
-      if n.OverflowX != Overflow.Scroll {
-        n.ScrollX = 0.0F
-        n.ScrollTargetX = 0.0F
-      }
-      if n.OverflowY != Overflow.Scroll {
-        n.ScrollY = 0.0F
-        n.ScrollTargetY = 0.0F
+      if n.Kind != NodeKind.Editor {
+        clampScroll(n, n.OverflowX == Overflow.Scroll ? Single.PositiveInfinity : 0.0F,
+          n.OverflowY == Overflow.Scroll ? Single.PositiveInfinity : 0.0F)
       }
       sync(n)
     }
@@ -251,197 +209,116 @@ internal partial class ScrollState {
     internal func SetExtent(n Node, width float32, height float32) {
       n.ContentW = width
       n.ContentH = height
-      n.ScrollTargetX = clampOffset(n.ScrollTargetX, maxScrollX(n))
-      n.ScrollTargetY = clampOffset(n.ScrollTargetY, maxScrollY(n))
-      n.ScrollX = clampOffset(n.ScrollX, maxScrollX(n))
-      n.ScrollY = clampOffset(n.ScrollY, maxScrollY(n))
+      clampScroll(n, maxScrollX(n), maxScrollY(n))
       sync(n)
     }
 
-    private func touchAxis(n Node, vertical bool) {
-      syncAxis(n, vertical)
-      guard let nodeState = ScrollActivityStates.TryGet(n) else { return }
-      let state = vertical ? nodeState.Vertical : nodeState.Horizontal
-      guard let current = state.Descriptor else { return }
-      if state.Visibility == ScrollbarVisibility.Hidden || !overflowing(n, vertical) {
-        return
-      }
-      if state.Alpha != 1.0F { n.MarkSceneChromeDirty() }
-      state.Alpha = 1.0F
-      state.Idle = 0.0F
-      scheduleHide(state, current)
+    private func activeBar(n Node, v bool) ScrollAxisActivity? {
+      syncAxis(n, v)
+      guard let s = tryAxis(n, v) else { return nil }
+      return s.Descriptor != nil && s.Visibility != ScrollbarVisibility.Hidden && overflowing(n, v) ? s : nil
     }
 
-    private func touchAxes(n Node, horizontal bool, vertical bool) {
-      if horizontal { touchAxis(n, false) }
-      if vertical { touchAxis(n, true) }
+    private func touchAxis(n Node, v bool) {
+      guard let s = activeBar(n, v) else { return }
+      if s.Alpha != 1.0F { n.MarkSceneChromeDirty() }
+      show(s, true)
     }
 
     internal func Hover(n Node, vertical bool, value bool) bool -> setAxisInteraction(n, vertical, true, value)
-
     internal func Capture(n Node, vertical bool, value bool) bool -> setAxisInteraction(n, vertical, false, value)
 
     internal func SetPartPressed(n Node, vertical bool, thumb bool, pressed bool) {
-      let state = axis(n, vertical)
-      let changed = if thumb {
-        let diff = state.ThumbPressed != pressed
-        state.ThumbPressed = pressed
-        diff
-      } else {
-        let diff = state.TrackPressed != pressed
-        state.TrackPressed = pressed
-        diff
-      }
-      if changed { n.MarkSceneChromeDirty() }
+      let s = axis(n, vertical)
+      if (thumb ? s.ThumbPressed : s.TrackPressed) == pressed { return }
+      if thumb { s.ThumbPressed = pressed } else { s.TrackPressed = pressed }
+      n.MarkSceneChromeDirty()
     }
 
-    private func setAxisInteraction(n Node, vertical bool, hover bool, value bool) bool {
-      syncAxis(n, vertical)
-      guard let nodeState = ScrollActivityStates.TryGet(n) else { return false }
-      let state = vertical ? nodeState.Vertical : nodeState.Horizontal
-      if state.Descriptor == nil || state.Visibility == ScrollbarVisibility.Hidden
-        || !overflowing(n, vertical) {
-          return false
-        }
-      if hover {
-        if state.Hovered == value { return false }
-        state.Hovered = value
-      } else {
-        if state.Captured == value { return false }
-        state.Captured = value
-      }
+    private func setAxisInteraction(n Node, v bool, hover bool, value bool) bool {
+      guard let s = activeBar(n, v) else { return false }
+      if (hover ? s.Hovered : s.Captured) == value { return false }
+      if hover { s.Hovered = value } else { s.Captured = value }
       n.MarkSceneChromeDirty()
-      if value {
-        state.Alpha = 1.0F
-        state.Idle = 0.0F
-        state.HideDeadlineTicks = 0.0
-      } else {
-        state.Idle = 0.0F
-        scheduleHide(state, state.Descriptor!!)
+      if value { show(s, false) } else {
+        s.Idle = 0.0F
+        scheduleHide(s, s.Descriptor!!)
       }
       return true
     }
 
     internal func ResetActivity(n Node) {
-      guard let state = ScrollActivityStates.TryGet(n) else { return }
-      if state.Horizontal.Alpha != 0.0F || state.Vertical.Alpha != 0.0F {
-        n.MarkSceneChromeDirty()
-      }
-      state.Momentum = nil
-      state.Horizontal.Clear()
-      state.Vertical.Clear()
+      guard let s = ScrollActivityStates.TryGet(n) else { return }
+      if s.Horizontal.Alpha != 0.0F || s.Vertical.Alpha != 0.0F { n.MarkSceneChromeDirty() }
+      s.Momentum = nil
+      s.Horizontal.Clear()
+      s.Vertical.Clear()
     }
 
     internal func Alpha(n Node, vertical bool) float32 {
       sync(n)
-      if let state = ScrollActivityStates.TryGet(n) {
-        return vertical ? state.Vertical.Alpha : state.Horizontal.Alpha
-      }
-      return 0.0F
+      return tryAxis(n, vertical)?.Alpha ?? 0.0F
     }
 
     internal func HasDemand(n Node) bool {
       sync(n)
-      guard let state = ScrollActivityStates.TryGet(n) else {
-        return n.ScrollX != n.ScrollTargetX || n.ScrollY != n.ScrollTargetY
-      }
-      return n.ScrollX != n.ScrollTargetX || n.ScrollY != n.ScrollTargetY
-        || state.Momentum != nil
-        || fadeDemand(state.Horizontal) || fadeDemand(state.Vertical)
+      if n.ScrollX != n.ScrollTargetX || n.ScrollY != n.ScrollTargetY { return true }
+      guard let s = ScrollActivityStates.TryGet(n) else { return false }
+      return s.Momentum != nil || fadeDemand(s.Horizontal) || fadeDemand(s.Vertical)
     }
 
     internal func DeadlineSeconds(n Node) float64 {
       sync(n)
-      guard let state = ScrollActivityStates.TryGet(n) else { return Double.PositiveInfinity }
-      return Math.Min(deadlineSeconds(state.Horizontal), deadlineSeconds(state.Vertical))
+      guard let s = ScrollActivityStates.TryGet(n) else { return Double.PositiveInfinity }
+      return Math.Min(deadlineSeconds(s.Horizontal), deadlineSeconds(s.Vertical))
     }
 
-    private func fadeDemand(state ScrollAxisActivity) bool {
-      guard let descriptor = state.Descriptor else { return false }
-      return state.Visibility == ScrollbarVisibility.Auto && state.Alpha > 0.0F
-        && !state.Hovered && !state.Captured
-        && (state.Idle >= float32(descriptor.HideDelayMs) * 0.001F
-          || hideDeadlineReached(state))
+    private func fadeDemand(s ScrollAxisActivity) bool -> s.Descriptor != nil && canFade(s)
+      && (s.Idle >= float32(s.Descriptor!!.HideDelay.TotalSeconds) || hideReached(s))
+    private func hideReached(s ScrollAxisActivity) bool ->
+      s.HideDeadlineTicks > 0.0 && float64(Stopwatch.GetTimestamp()) >= s.HideDeadlineTicks
+
+    private func deadlineSeconds(s ScrollAxisActivity) float64 {
+      guard let d = s.Descriptor else { return Double.PositiveInfinity }
+      if !canFade(s) || fadeDemand(s) { return Double.PositiveInfinity }
+      if s.HideDeadlineTicks <= 0.0 { scheduleHide(s, d) }
+      let rem = s.HideDeadlineTicks - float64(Stopwatch.GetTimestamp())
+      return Math.Max(0.0, rem / float64(Stopwatch.Frequency))
     }
 
-    private func hideDeadlineReached(state ScrollAxisActivity) bool ->
-    state.HideDeadlineTicks > 0.0
-      && float64(Stopwatch.GetTimestamp()) >= state.HideDeadlineTicks
-
-    private func deadlineSeconds(state ScrollAxisActivity) float64 {
-      guard let descriptor = state.Descriptor else { return Double.PositiveInfinity }
-      if state.Visibility != ScrollbarVisibility.Auto || state.Alpha <= 0.0F
-        || state.Hovered || state.Captured {
-          return Double.PositiveInfinity
-        }
-      if fadeDemand(state) { return Double.PositiveInfinity }
-      if state.HideDeadlineTicks <= 0.0 {
-        scheduleHide(state, descriptor)
-      }
-      let remaining = (state.HideDeadlineTicks - float64(Stopwatch.GetTimestamp()))
-        / float64(Stopwatch.Frequency)
-      return remaining > 0.0 ? remaining : 0.0
-    }
-    internal func Step(n Node, k float32, dt float32 = 0.0F,
-      reducedMotion bool = false) bool {
-      let momentumChanged = stepMomentum(n, dt, reducedMotion)
-      let x = approach(n.ScrollX, n.ScrollTargetX, k)
-      let y = approach(n.ScrollY, n.ScrollTargetY, k)
+    internal func Step(n Node, k float32, dt float32 = 0.0F, reducedMotion bool = false) bool {
+      let mom = stepMomentum(n, dt, reducedMotion)
+      let (x, y) = (approach(n.ScrollX, n.ScrollTargetX, k), approach(n.ScrollY, n.ScrollTargetY, k))
       let changed = x != n.ScrollX || y != n.ScrollY
       n.ScrollX = x
       n.ScrollY = y
-      return changed || momentumChanged
+      return changed || mom
     }
 
     internal func Fade(n Node, dt float32) bool {
-      var changed = syncAxis(n, false)
-      changed = fadeAxis(n, false, dt) || changed
-      changed = syncAxis(n, true) || changed
-      changed = fadeAxis(n, true, dt) || changed
+      let changed = syncAxis(n, false) | fadeAxis(n, false, dt) | syncAxis(n, true) | fadeAxis(n, true, dt)
       if changed { n.MarkSceneChromeDirty() }
       return changed
     }
 
-    private func fadeAxis(n Node, vertical bool, dt float32) bool {
-      guard let nodeState = ScrollActivityStates.TryGet(n) else { return false }
-      let state = vertical ? nodeState.Vertical : nodeState.Horizontal
-      guard let descriptor = state.Descriptor else {
-        return false
-      }
-      if state.Visibility != ScrollbarVisibility.Auto || state.Alpha <= 0.0F
-        || state.Hovered || state.Captured {
-          return false
-        }
-      let hideDelay = float32(descriptor.HideDelayMs) * 0.001F
-      if hideDeadlineReached(state) && state.Idle < hideDelay {
-        state.Idle = hideDelay
-      }
-      let previousIdle = state.Idle
-      state.Idle = state.Idle + dt
-      if state.Idle <= hideDelay {
-        return false
-      }
-      let fadeMs = float32(descriptor.FadeMs)
-      if fadeMs <= 0.0F {
-        if state.Alpha == 0.0F { return false }
-        state.Alpha = 0.0F
-        return true
-      }
-      let elapsed = previousIdle < hideDelay ? state.Idle - hideDelay : dt
-      let next = MathF.Max(0.0F, state.Alpha - elapsed * 1000.0F / fadeMs)
-      if next == state.Alpha {
-        return false
-      }
-      state.Alpha = next
+    private func fadeAxis(n Node, v bool, dt float32) bool {
+      guard let s = tryAxis(n, v), let d = s.Descriptor else { return false }
+      if !canFade(s) { return false }
+      let delay = float32(d.HideDelay.TotalSeconds)
+      let prev = hideReached(s) && s.Idle < delay ? delay : s.Idle
+      s.Idle = prev + dt
+      if s.Idle <= delay { return false }
+      let ms = float32(d.FadeDuration.TotalMilliseconds)
+      let next = ms <= 0.0F ? 0.0F
+        : MathF.Max(0.0F, s.Alpha - (prev < delay ? s.Idle - delay : dt) * 1000.0F / ms)
+      if next == s.Alpha { return false }
+      s.Alpha = next
       return true
     }
 
-    private func approach(value float32, target float32, k float32) float32 {
-      if value == target {
-        return value
-      }
-      let next = value + (target - value) * k
-      return MathF.Abs(target - next) < 0.5F ? target : next
+    private func approach(v float32, t float32, k float32) float32 {
+      let next = v + (t - v) * k
+      return v == t || MathF.Abs(t - next) < 0.5F ? t : next
     }
   }
 }

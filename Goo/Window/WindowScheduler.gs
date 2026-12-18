@@ -4,337 +4,267 @@ import System
 import System.Collections.Generic
 import System.Diagnostics
 import System.Runtime.ExceptionServices
+import System.Threading
 
-internal class WindowScheduler {
+internal sealed class WindowScheduler {
   private const EventBudget int32 = 64
   private const DefaultWaitMs int32 = 250
-  private const SessionLockWaitMs int32 = 16
   private let windows List[Window] = List[Window]()
-  private let windowsGate object = Object()
-  private var snapshot []Window = []Window{}
-  private var snapshotCount int32
+  private let gate Object = Object()
+  private let snap List[Window] = List[Window]()
   private var nextWindow int32
   private var running bool
   private var nativeStarts Queue[Action]?
   private var drainingNativeStarts bool
   private var servicingWindows bool
-  private var dispatchingGraphicsFailure bool
+  private var dispatchingFailure bool
   private var liveResizeDepth int32
-  private var closedVisibleWindow bool
+  private var closedVisible bool
+  private var quitRequested int32
 
   internal prop InLiveResize bool { get -> liveResizeDepth != 0 }
   internal prop IsRunning bool { get -> running }
+  private func nowTicks() float64 -> float64(Stopwatch.GetTimestamp())
 
-  private func EnsureSnapshotCapacity(required int32) {
-    if required <= snapshot.Length {
-      return
-    }
-    var capacity = snapshot.Length
-    if capacity == 0 {
-      capacity = 4
-    }
-    while capacity < required {
-      if capacity > 1073741823 {
-        capacity = required
-      } else {
-        capacity = capacity * 2
-      }
-    }
-    snapshot = [capacity]Window
-  }
-
-  private func CaptureSnapshot() int32 {
-    let count = windows.Count
-    EnsureSnapshotCapacity(count)
-    if count < snapshotCount {
-      Array.Clear(snapshot, count, snapshotCount - count)
-    }
-    var index int32
-    while index < count {
-      snapshot[index] = windows[index]
-      index = index + 1
-    }
-    snapshotCount = count
-    return count
+  private func captureSnapshot() int32 {
+    snap.Clear()
+    lock gate { snap.AddRange(windows) }
+    return snap.Count
   }
 
   internal func Register(window Window) {
-    lock windowsGate {
-      if !windows.Contains(window) {
-        windows.Add(window)
-      }
-    }
+    lock gate { if !windows.Contains(window) { windows.Add(window) } }
   }
 
   internal func Unregister(window Window, wasVisible bool) {
-    lock windowsGate {
-      let index = windows.IndexOf(window)
-      if index < 0 {
-        return
-      }
-      closedVisibleWindow = closedVisibleWindow || wasVisible
-      windows.RemoveAt(index)
+    lock gate {
+      let i = windows.IndexOf(window)
+      if i < 0 { return }
+      closedVisible = closedVisible || wasVisible
+      windows.RemoveAt(i)
       if windows.Count == 0 {
-        closedVisibleWindow = false
+        closedVisible = false
         nextWindow = 0
         nativeStarts?.Clear()
         nativeStarts = nil
         Application.CloseActivations()
-      } else if nextWindow >= windows.Count {
-        nextWindow = 0
-      }
+      } else if nextWindow >= windows.Count { nextWindow = 0 }
     }
   }
 
   internal func DrainClosingForTest() {
     var hasLive bool
-    lock windowsGate {
+    lock gate {
       hasLive = windows.Count != 0
-      for window in windows {
-        if window.IsOpen { window.RequestClose() }
-      }
+      for w in windows { if w.IsOpen { w.RequestClose() } }
     }
     if hasLive { Run() }
   }
 
   internal func WakeForApplicationActivation() {
     var target Window? = nil
-    lock windowsGate {
-      for window in windows {
-        if window.IsOpen {
-          target = window
-          break
-        }
-      }
-    }
-    target?.WakeForApplicationActivation()
+    lock gate { for w in windows { if w.IsOpen && target == nil { target = w } } }
+    if let w = target { w.wakeHost() }
+    else if !OperatingSystem.IsBrowser() && !OperatingSystem.IsAndroid() { SdlRuntime.Wake() }
+  }
+
+  internal func WakeForApplicationWork() -> WakeForApplicationActivation()
+
+  internal func RequestQuit() {
+    Volatile.Write(ref quitRequested, 1)
+    WakeForApplicationWork()
   }
 
   internal func HasPendingStartup() bool {
-    lock windowsGate {
-      for window in windows {
-        if window.SchedulerStartupPending() { return true }
-      }
+    lock gate {
+      for w in windows { if w.schedulerStartupPending() { return true } }
     }
     return false
   }
 
-  internal func RequestHotReload() {
-    let pending = List[Window]()
-    lock windowsGate { pending.AddRange(windows) }
-    for window in pending { window.PostEnvironment(window.RebuildAllCells) }
+  private func copyWindows() List[Window] {
+    let list = List[Window]()
+    lock gate { list.AddRange(windows) }
+    return list
   }
+
+  internal func RequestHotReload() {
+    for w in copyWindows() { w.PostEnvironment(w.RebuildAllCells) }
+  }
+
   internal func ProfileWindows(recorder FrameRecorder, exceptWindowId string) {
-    let pending = List[Window]()
-    lock windowsGate { pending.AddRange(windows) }
-    for window in pending {
-      if window.ProfileWindowId == exceptWindowId { continue }
-      window.Post(() -> {
+    for w in copyWindows() {
+      if w.ProfileWindowId == exceptWindowId { continue }
+      w.Post(() -> {
         if Object.ReferenceEquals(FrameRecorder.Current, recorder) {
-          window.SampleProfile(recorder, includeShared: false)
-          let metadata = window.ProfileMetadata()
-          recorder.Publish(metadata)
+          w.SampleProfile(recorder, includeShared: false)
+          recorder.Publish(w.ProfileMetadata())
         }
       })
     }
   }
 
-  internal func QueueNativeStart(action Action) {
-    let work = nativeStarts ?? Queue[Action]()
-    nativeStarts = work
-    work.Enqueue(action)
-  }
+  internal func QueueNativeStart(action Action) -> (nativeStarts ??= Queue[Action]()).Enqueue(action)
 
   internal func DrainNativeStarts() {
     if drainingNativeStarts || servicingWindows { return }
     guard let work = nativeStarts else { return }
     drainingNativeStarts = true
-    try {
-      while work.Count > 0 { work.Dequeue().Invoke() }
-    } finally { drainingNativeStarts = false }
+    try { while work.Count > 0 { work.Dequeue().Invoke() } }
+    finally { drainingNativeStarts = false }
   }
 
-  internal func ServiceNativeTracking() {
-    ServiceWindows()
-  }
+  internal func ServiceNativeTracking() { let _ = serviceWindows() }
+  internal func ServiceLiveResize() -> serviceLive(true)
+  internal func ServiceLiveHeartbeat() -> serviceLive(false)
 
-  internal func ServiceLiveResize() {
+  private func serviceLive(force bool) {
     liveResizeDepth++
-    try { ServiceWindows(true) }
+    try { let _ = serviceWindows(force) }
     finally { liveResizeDepth-- }
   }
 
-  internal func DispatchGraphicsFailure(window Window?) {
-    if servicingWindows || InLiveResize || dispatchingGraphicsFailure { return }
-    guard let failure = VulkanDeviceRecoveryCoordinator.PendingFailure ?? window?.GraphicsFailure else { return }
-    if failure.Reported {
-      if let current = window && current.IsOpen && Object.ReferenceEquals(current.GraphicsFailure, failure)
-        && (failure.Propagate || !current.HasDesktopGraphicsHost) && !current.SchedulerClosingOrRequested() {
-        ExceptionDispatchInfo.Capture(failure.Error).Throw()
-      }
-      return
-    }
-    failure.Reported = true
-    let affected = List[Window]()
-    var hasDesktopHost bool
-    lock windowsGate {
-      for current in windows {
-        if current.IsOpen && Object.ReferenceEquals(current.GraphicsFailure, failure) {
-          affected.Add(current)
-          hasDesktopHost = hasDesktopHost || current.HasDesktopGraphicsHost
-        }
-      }
-    }
-    let automaticDesktop = hasDesktopHost && RendererSelection.Resolve() == RendererPreference.Automatic
-      && !VulkanDrivers.ExplicitlyConfigured && SdlHost.SupportsBuiltinSoftwarePresentation()
-    let fallback = failure.SharedRuntime && automaticDesktop
-    failure.Propagate = !automaticDesktop
-    if fallback { RendererSelection.SelectSoftware(failure.Error.Message) }
-    var allSwitched = fallback && affected.Count != 0 && !VulkanSharedRuntime.HasPublishedRuntime
-    var handoffFailure string?
-    let trySwitch = allSwitched
-    var callbackFailure Exception?
-    dispatchingGraphicsFailure = true
-    try {
-      if trySwitch {
-        for current in affected {
-          if !current.IsOpen || current.SchedulerClosing() {
-            allSwitched = false
-            continue
-          }
-          if let reason = current.SwitchToSoftwareRenderer() {
-            handoffFailure ??= reason
-            allSwitched = false
-          }
-        }
-      }
-      for current in affected {
-        try { current.CompleteGraphicsFailureCapture(failure) }
-        catch (error Exception) { callbackFailure ??= error }
-      }
-      let reason = if let rejected = handoffFailure { failure.Error.Message + ", in-place fallback unavailable: " + rejected }
-        else { failure.Error.Message }
-      try {
-        Application.NotifyGraphicsUnavailable(GraphicsUnavailableEventArgs(reason,
-          affected.AsReadOnly(), RendererSelection.Software, allSwitched))
-      } catch (error Exception) { callbackFailure ??= error }
-      if automaticDesktop {
-        for current in affected {
-          if current.HasDesktopGraphicsHost && current.IsOpen && Object.ReferenceEquals(current.GraphicsFailure, failure) {
-            try { current.CloseAfterGraphicsFailure() }
-            catch (error Exception) { callbackFailure ??= error }
-          }
-        }
-      }
-    } finally { dispatchingGraphicsFailure = false }
-    if let error = callbackFailure { ExceptionDispatchInfo.Capture(error).Throw() }
-    for current in affected {
-      if (failure.Propagate || !current.HasDesktopGraphicsHost) && current.IsOpen
-        && Object.ReferenceEquals(current.GraphicsFailure, failure) && !current.SchedulerClosingOrRequested() {
-        ExceptionDispatchInfo.Capture(failure.Error).Throw()
-      }
-    }
+  private func isSchedulable(w Window) bool ->
+    w.IsOpen && !w.ExternallyDriven && (!InLiveResize || !w.SchedulerClosingOrRequested())
+
+  private func shouldPropagate(w Window, f VulkanTerminalFailure) bool ->
+    w.IsOpen && Object.ReferenceEquals(w.GraphicsFailure, f)
+      && (f.Propagate || !w.HasDesktopGraphicsHost) && !w.SchedulerClosingOrRequested()
+
+  private func runSafe(ref err Exception?, action Action) {
+    try { action() } catch (e Exception) { err ??= e }
   }
 
-  private func ServiceWindows(forceFrame bool = false) Window? {
+  internal func DispatchGraphicsFailure(window Window?) {
+    if servicingWindows || InLiveResize || dispatchingFailure { return }
+    guard let f = VulkanDeviceRecoveryCoordinator.PendingFailure ?? window?.GraphicsFailure else { return }
+    if f.Reported {
+      if let w = window && shouldPropagate(w, f) { ExceptionDispatchInfo.Capture(f.Error).Throw() }
+      return
+    }
+    f.Reported = true
+    let affected = List[Window]()
+    var hasDesktop = false
+    lock gate {
+      for w in windows {
+        if w.IsOpen && Object.ReferenceEquals(w.GraphicsFailure, f) {
+          affected.Add(w)
+          hasDesktop = hasDesktop || w.HasDesktopGraphicsHost
+        }
+      }
+    }
+    let autoDesktop = hasDesktop && RendererSelection.Resolve() == RendererPreference.Automatic
+      && !VulkanDrivers.ExplicitlyConfigured && SdlHost.SupportsBuiltinSoftwarePresentation()
+    let fallback = f.SharedRuntime && autoDesktop
+    f.Propagate = !autoDesktop
+    if fallback { RendererSelection.SelectSoftware(f.Error.Message) }
+    var allSwitched = fallback && affected.Count != 0 && !VulkanSharedRuntime.HasPublishedRuntime
+    var handoffErr string?
+    var cbErr Exception? = nil
+    dispatchingFailure = true
+    try {
+      if allSwitched {
+        for w in affected {
+          if !w.IsOpen || w.SchedulerClosing() { allSwitched = false }
+          else if let reason = w.SwitchToSoftwareRenderer() {
+            handoffErr ??= reason
+            allSwitched = false
+          }
+        }
+      }
+      for w in affected { runSafe(ref cbErr, () -> w.CompleteGraphicsFailureCapture(f)) }
+      let reason = handoffErr != nil
+        ? "${f.Error.Message}, in-place fallback unavailable: $handoffErr" : f.Error.Message
+      runSafe(ref cbErr, () -> Application.NotifyGraphicsUnavailable(
+        GraphicsUnavailableEventArgs(reason, affected.AsReadOnly(), RendererSelection.Software, allSwitched)))
+      if autoDesktop {
+        for w in affected {
+          if w.HasDesktopGraphicsHost && w.IsOpen && Object.ReferenceEquals(w.GraphicsFailure, f) {
+            runSafe(ref cbErr, w.CloseAfterGraphicsFailure)
+          }
+        }
+      }
+    } finally { dispatchingFailure = false }
+    if let err = cbErr { ExceptionDispatchInfo.Capture(err).Throw() }
+    for w in affected { if shouldPropagate(w, f) { ExceptionDispatchInfo.Capture(f.Error).Throw() } }
+  }
+
+  private func serviceWindows(forceFrame bool = false) Window? {
     if servicingWindows || VulkanDeviceRecoveryCoordinator.PendingFailure != nil { return nil }
     servicingWindows = true
     try {
-      let count = CaptureSnapshot()
+      let count = captureSnapshot()
       if count == 0 { return nil }
-      for index in 0 ... count {
-        let window = snapshot[index]
-        if window.IsOpen && !window.ExternallyDriven && (!InLiveResize || !window.SchedulerClosingOrRequested()) {
-          window.RefreshSchedulerMetrics()
-        }
-      }
-      let now = float64(Stopwatch.GetTimestamp())
+      for w in snap { if isSchedulable(w) { w.RefreshSchedulerMetrics() } }
+      let now = nowTicks()
       let start = nextWindow % count
-      for offset in 0 ... count {
-        let window = snapshot[(start + offset) % count]
-        if window.IsOpen && !window.ExternallyDriven && (!InLiveResize || !window.SchedulerClosingOrRequested()) {
-          if window.GraphicsFailure != nil && !window.SchedulerClosingOrRequested() { return window }
-          window.PollSchedulerQueueCompletion()
-          if forceFrame && window.IsVisible && (window.SchedulerHasPendingMetrics() || window.SchedulerHasPendingQueueWork()) {
-            window.DrainLiveResizeQueue(24, true)
-          }
-          let service = window.SchedulerHasImmediateService() || window.SchedulerHasPendingQueueWork()
-          let timed = window.SchedulerTimedServiceDue(now)
-          let frameDue = window.SchedulerFrameDue(now)
-            || (forceFrame && window.IsVisible && window.SchedulerNeedsForcedFrame())
-          if service || timed || frameDue { window.SchedulerPump(now, frameDue) }
-          if VulkanDeviceRecoveryCoordinator.PendingFailure != nil
-            || window.IsOpen && window.GraphicsFailure != nil && !window.SchedulerClosingOrRequested() {
-            return window
-          }
-          if forceFrame && frameDue && window.IsVisible && window.SchedulerHasPendingQueueWork() {
-            window.DrainLiveResizeQueue(32, false)
-          }
-        }
+      for off in 0 ... count {
+        let w = snap[(start + off) % count]
+        if isSchedulable(w) && w.serviceScheduled(now, forceFrame) { return w }
       }
       nextWindow = (start + 1) % count
     } finally { servicingWindows = false }
     return nil
   }
 
-  internal func Run(session SessionLock? = nil) {
-    if running {
-      throw InvalidOperationException("Window scheduler is already running")
+  internal func Run() {
+    if OperatingSystem.IsBrowser() {
+      throw PlatformNotSupportedException("Desktop event loop is not supported in browser-wasm.")
     }
+    WinSubCheck(!running, "Window scheduler is already running")
     running = true
     nextWindow = 0
+    Volatile.Write(ref quitRequested, 0)
+    Application.BeginDispatcherSession()
+    var headlessSdl = false
     try {
-      session?.Start()
       while true {
-        if session != nil && !session.Service() { break }
-        let currentCount = CaptureSnapshot()
-        if currentCount == 0 && session == nil {
-          break
+        Application.DrainPostedActions()
+        Application.DrainActivations()
+        let quitting = Volatile.Read(in quitRequested) != 0
+        let _ = captureSnapshot()
+        if quitting {
+          Application.BeginDispatcherShutdown()
+          TrayIcon.DisposeAll()
+          for w in snap { if w.IsOpen && !w.ExternallyDriven { w.RequestClose() } }
         }
-        var hasOpenWindow bool
-        var hasVisibleWindow bool
-        var hasPendingService bool
-        let now = float64(Stopwatch.GetTimestamp())
-        var waitMs int32 = if (nativeStarts?.Count ?? 0) > 0 || VulkanDeviceRecoveryCoordinator.PendingFailure != nil { 0 } else { DefaultWaitMs }
-        if waitMs > SessionLockWaitMs && session?.AwaitingWaylandEvents() == true {
-          waitMs = SessionLockWaitMs
+        var (hasOpen, hasVisible, hasPending) = (false, false, false)
+        let now = nowTicks()
+        let hasAppWork = Application.HasPendingPostedWork || Application.HasPendingActivation
+        var waitMs = quitting || hasAppWork || (nativeStarts?.Count ?? 0) > 0
+          || VulkanDeviceRecoveryCoordinator.PendingFailure != nil ? 0 : DefaultWaitMs
+        for w in snap {
+          if !w.IsOpen || w.ExternallyDriven { continue }
+          hasOpen = true
+          hasVisible = hasVisible || w.IsVisible
+          hasPending = hasPending || w.hasPendingRunWork()
+          waitMs = Math.Min(waitMs, w.SchedulerWaitMs(now))
         }
-        var currentIndex int32
-        while currentIndex < currentCount {
-          let window = snapshot[currentIndex]
-          if !window.IsOpen || window.ExternallyDriven {
-            currentIndex = currentIndex + 1
-            continue
-          }
-          hasOpenWindow = true
-          hasVisibleWindow = hasVisibleWindow || window.IsVisible
-          hasPendingService = hasPendingService || window.SchedulerHasImmediateService()
-            || window.SchedulerHasPendingQueueWork() || window.SchedulerStartupPending()
-            || window.SchedulerHasPendingPublicCapture()
-            || window.nextOffscreenDeadlineSeconds() != Double.PositiveInfinity
-          let candidate = window.SchedulerWaitMs(now)
-          if candidate < waitMs {
-            waitMs = candidate
-          }
-          currentIndex = currentIndex + 1
+        let hasTray = TrayIcon.ActiveCount > 0
+        if quitting { if !hasOpen { break } }
+        else if (!hasOpen && !hasTray && !hasAppWork)
+          || (closedVisible && !hasVisible && !hasPending && !hasTray && !hasAppWork) { break }
+        if hasVisible { closedVisible = false }
+        if !hasOpen && !headlessSdl {
+          SdlRuntime.Acquire()
+          headlessSdl = true
         }
-        if session == nil && (!hasOpenWindow || (closedVisibleWindow && !hasVisibleWindow
-          && !hasPendingService && TrayIcon.ActiveCount == 0)) {
-          break
-        }
-        if hasVisibleWindow { closedVisibleWindow = false }
-        if waitMs == 0 {
-          SdlRuntime.PumpEvents(EventBudget)
-        } else {
-          for index in 0 ... currentCount { snapshot[index].BeginProfileCapWait(now) }
+        SdlRuntime.SetHighResolutionTimer(waitMs < 16)
+        if waitMs == 0 { SdlRuntime.PumpEvents(EventBudget) }
+        else {
+          for w in snap { w.BeginProfileCapWait(now) }
           SdlRuntime.WaitEventsBounded(waitMs, EventBudget)
-          for index in 0 ... currentCount { snapshot[index].EndProfileCapWait() }
+          for w in snap { w.EndProfileCapWait() }
         }
-        DispatchGraphicsFailure(ServiceWindows())
+        DispatchGraphicsFailure(serviceWindows())
         DrainNativeStarts()
       }
     } finally {
+      SdlRuntime.SetHighResolutionTimer(false)
       running = false
+      Volatile.Write(ref quitRequested, 0)
+      if headlessSdl { SdlRuntime.Release() }
+      Application.EndDispatcherSession()
     }
   }
 }

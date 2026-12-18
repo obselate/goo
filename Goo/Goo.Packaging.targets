@@ -1,23 +1,13 @@
 <Project>
   <PropertyGroup>
     <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);IncludeGooImplementationAssemblies</TargetsForTfmSpecificBuildOutput>
-    <BeforePack>BuildGooShaderEffectToolForPackage;$(BeforePack)</BeforePack>
+    <BeforePack>BuildGooShaderToolForPackage;$(BeforePack)</BeforePack>
     <GooVulkanShaderRoot>$(MSBuildProjectDirectory)/Shaders/Vulkan</GooVulkanShaderRoot>
     <GooNativeRuntimeRoot>$(MSBuildProjectDirectory)/Runtime/Vulkan</GooNativeRuntimeRoot>
-    <GooEffectiveRuntimeIdentifier Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</GooEffectiveRuntimeIdentifier>
+    <GooEffectiveRuntimeIdentifier Condition="'$(GooEffectiveRuntimeIdentifier)' == '' and '$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</GooEffectiveRuntimeIdentifier>
     <GooEffectiveRuntimeIdentifier Condition="'$(GooEffectiveRuntimeIdentifier)' == '' and '$(NETCoreSdkRuntimeIdentifier)' != ''">$(NETCoreSdkRuntimeIdentifier)</GooEffectiveRuntimeIdentifier>
   </PropertyGroup>
   <ItemGroup>
-    <GooNativePayload Include="$(GooNativeRuntimeRoot)/android-arm64/libgoo-harfbuzz.so;$(GooNativeRuntimeRoot)/android-arm64/libgoo-harfbuzz-gpu.so">
-      <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
-      <TargetFileName>%(Filename)%(Extension)</TargetFileName>
-      <Required>true</Required>
-    </GooNativePayload>
-    <GooNativePayload Include="$(GooNativeRuntimeRoot)/android-x64/libgoo-harfbuzz.so;$(GooNativeRuntimeRoot)/android-x64/libgoo-harfbuzz-gpu.so">
-      <RuntimeIdentifier>android-x64</RuntimeIdentifier>
-      <TargetFileName>%(Filename)%(Extension)</TargetFileName>
-      <Required>true</Required>
-    </GooNativePayload>
     <GooNativePayload Include="$(GooNativeRuntimeRoot)/linux-x64/libgoo-harfbuzz.so">
       <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
       <TargetFileName>libgoo-harfbuzz.so</TargetFileName>
@@ -25,6 +15,16 @@
     </GooNativePayload>
     <GooNativePayload Include="$(GooNativeRuntimeRoot)/linux-x64/libgoo-harfbuzz-gpu.so">
       <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
+      <TargetFileName>libgoo-harfbuzz-gpu.so</TargetFileName>
+      <Required>true</Required>
+    </GooNativePayload>
+    <GooNativePayload Include="$(GooNativeRuntimeRoot)/linux-arm64/libgoo-harfbuzz.so">
+      <RuntimeIdentifier>linux-arm64</RuntimeIdentifier>
+      <TargetFileName>libgoo-harfbuzz.so</TargetFileName>
+      <Required>true</Required>
+    </GooNativePayload>
+    <GooNativePayload Include="$(GooNativeRuntimeRoot)/linux-arm64/libgoo-harfbuzz-gpu.so">
+      <RuntimeIdentifier>linux-arm64</RuntimeIdentifier>
       <TargetFileName>libgoo-harfbuzz-gpu.so</TargetFileName>
       <Required>true</Required>
     </GooNativePayload>
@@ -53,6 +53,11 @@
       <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
       <TargetFileName>libSDL3.so</TargetFileName>
     </GooNativePayload>
+    <GooNativePayload Include="$(GooLinuxArm64SdlPath)"
+                      Condition="'$(GooLinuxArm64SdlPath)' != '' and Exists('$(GooLinuxArm64SdlPath)')">
+      <RuntimeIdentifier>linux-arm64</RuntimeIdentifier>
+      <TargetFileName>libSDL3.so</TargetFileName>
+    </GooNativePayload>
     <GooNativePayload Include="$(GooWindowsSdlPath)"
                       Condition="'$(GooWindowsSdlPath)' != '' and Exists('$(GooWindowsSdlPath)')">
       <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -69,12 +74,6 @@
       <TargetFileName>libSDL3.dylib</TargetFileName>
       <Required>true</Required>
     </GooNativePayload>
-    <GooNativePayload Include="$(GooMacOsArm64NativeRoot)/libMoltenVK.dylib"
-                      Condition="'$(GooMacOsArm64NativeRoot)' != ''">
-      <RuntimeIdentifier>osx-arm64</RuntimeIdentifier>
-      <TargetFileName>libMoltenVK.dylib</TargetFileName>
-      <Required>true</Required>
-    </GooNativePayload>
     <GooNativePayload Include="$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz.dylib"
                       Condition="'$(GooMacOsArm64NativeRoot)' != ''">
       <RuntimeIdentifier>osx-arm64</RuntimeIdentifier>
@@ -84,6 +83,24 @@
     <GooNativePayload Include="$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz-gpu.dylib"
                       Condition="'$(GooMacOsArm64NativeRoot)' != ''">
       <RuntimeIdentifier>osx-arm64</RuntimeIdentifier>
+      <TargetFileName>libgoo-harfbuzz-gpu.dylib</TargetFileName>
+      <Required>true</Required>
+    </GooNativePayload>
+    <GooNativePayload Include="$(GooMacOsX64NativeRoot)/libSDL3.dylib"
+                      Condition="'$(GooMacOsX64NativeRoot)' != ''">
+      <RuntimeIdentifier>osx-x64</RuntimeIdentifier>
+      <TargetFileName>libSDL3.dylib</TargetFileName>
+      <Required>true</Required>
+    </GooNativePayload>
+    <GooNativePayload Include="$(GooMacOsX64NativeRoot)/libgoo-harfbuzz.dylib"
+                      Condition="'$(GooMacOsX64NativeRoot)' != ''">
+      <RuntimeIdentifier>osx-x64</RuntimeIdentifier>
+      <TargetFileName>libgoo-harfbuzz.dylib</TargetFileName>
+      <Required>true</Required>
+    </GooNativePayload>
+    <GooNativePayload Include="$(GooMacOsX64NativeRoot)/libgoo-harfbuzz-gpu.dylib"
+                      Condition="'$(GooMacOsX64NativeRoot)' != ''">
+      <RuntimeIdentifier>osx-x64</RuntimeIdentifier>
       <TargetFileName>libgoo-harfbuzz-gpu.dylib</TargetFileName>
       <Required>true</Required>
     </GooNativePayload>
@@ -108,12 +125,18 @@
     <None Include="$(GooLinuxTextStaticRoot)/libgoo-harfbuzz.a;$(GooLinuxTextStaticRoot)/libgoo-harfbuzz-gpu.a"
           Pack="true" PackagePath="buildTransitive/native/linux-x64/"
           Condition="'$(GooLinuxTextStaticRoot)' != ''" />
-    <None Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.dll"
-          Pack="true" PackagePath="tools/net10.0/any/Goo.ShaderEffectTool.dll" />
-    <None Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.deps.json"
-          Pack="true" PackagePath="tools/net10.0/any/Goo.ShaderEffectTool.deps.json" />
-    <None Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.runtimeconfig.json"
-          Pack="true" PackagePath="tools/net10.0/any/Goo.ShaderEffectTool.runtimeconfig.json" />
+    <None Include="$(GooLinuxArm64SdlStaticPath)"
+          Pack="true" PackagePath="buildTransitive/native/linux-arm64/libSDL3.a"
+          Condition="'$(GooLinuxArm64SdlStaticPath)' != ''" />
+    <None Include="$(GooLinuxArm64TextStaticRoot)/libgoo-harfbuzz.a;$(GooLinuxArm64TextStaticRoot)/libgoo-harfbuzz-gpu.a"
+          Pack="true" PackagePath="buildTransitive/native/linux-arm64/"
+          Condition="'$(GooLinuxArm64TextStaticRoot)' != ''" />
+    <None Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.dll"
+          Pack="true" PackagePath="tools/net10.0/any/Goo.ShaderTool.dll" />
+    <None Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.deps.json"
+          Pack="true" PackagePath="tools/net10.0/any/Goo.ShaderTool.deps.json" />
+    <None Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.runtimeconfig.json"
+          Pack="true" PackagePath="tools/net10.0/any/Goo.ShaderTool.runtimeconfig.json" />
     <None Remove="@(GooNativePayload)" />
     <None Include="@(GooNativePayload)"
           Pack="true"
@@ -126,26 +149,16 @@
           Pack="false"
           CopyToOutputDirectory="Never"
           CopyToPublishDirectory="Never" />
-    <None Remove="$(MSBuildProjectDirectory)/Shaders/Authoring/goo_effect.glsl;$(MSBuildProjectDirectory)/Shaders/Authoring/goo_effect.slang" />
-    <None Include="$(MSBuildProjectDirectory)/Shaders/Authoring/goo_effect.glsl"
+    <None Remove="$(MSBuildProjectDirectory)/Shaders/Authoring/goo.slang" />
+    <None Include="$(MSBuildProjectDirectory)/Shaders/Authoring/goo.slang"
           Pack="true"
-          PackagePath="contentFiles/any/any/Vulkan/Shaders/Authoring/goo_effect.glsl"
+          PackagePath="contentFiles/any/any/Shaders/Authoring/goo.slang"
           PackageBuildAction="None"
           PackageCopyToOutput="false" />
-    <None Include="$(MSBuildProjectDirectory)/Shaders/Authoring/goo_effect.slang"
-          Pack="true"
-          PackagePath="contentFiles/any/any/Vulkan/Shaders/Authoring/goo_effect.slang"
-          PackageBuildAction="None"
-          PackageCopyToOutput="false" />
-    <None Remove="$(GooNativeRuntimeRoot)/HarfBuzz-COPYING.txt;$(GooNativeRuntimeRoot)/MoltenVK-LICENSE.txt" />
+    <None Remove="$(GooNativeRuntimeRoot)/HarfBuzz-COPYING.txt" />
     <None Include="$(GooNativeRuntimeRoot)/HarfBuzz-COPYING.txt"
           Pack="true"
           PackagePath="contentFiles/any/any/Vulkan/Runtime/HarfBuzz-COPYING.txt"
-          PackageBuildAction="None"
-          PackageCopyToOutput="true" />
-    <None Include="$(GooNativeRuntimeRoot)/MoltenVK-LICENSE.txt"
-          Pack="true"
-          PackagePath="contentFiles/any/any/Vulkan/Runtime/MoltenVK-LICENSE.txt"
           PackageBuildAction="None"
           PackageCopyToOutput="true" />
 
@@ -153,44 +166,40 @@
           Link="Vulkan/Runtime/HarfBuzz-COPYING.txt"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="Always" />
-    <None Update="$(GooNativeRuntimeRoot)/MoltenVK-LICENSE.txt"
-          Link="Vulkan/Runtime/MoltenVK-LICENSE.txt"
-          CopyToOutputDirectory="PreserveNewest"
-          CopyToPublishDirectory="Always" />
-    <_GooShaderEffectToolSource Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/Goo.ShaderEffectTool.gsproj" />
-    <_GooShaderEffectToolSource Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/**/*.gs"
-                                Exclude="$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/**/*.gs;$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/obj/**/*.gs" />
-    <_GooShaderEffectToolSource Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderGen/SpirvReflection.gs" />
-    <_GooShaderEffectToolSource Include="$(MSBuildProjectDirectory)/../Directory.Build.props" />
-    <_GooShaderEffectToolSource Include="$(MSBuildProjectDirectory)/../Directory.Packages.props" />
-    <_GooShaderEffectToolSource Include="$(MSBuildProjectDirectory)/../global.json" />
+    <_GooShaderToolSource Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/Goo.ShaderTool.gsproj" />
+    <_GooShaderToolSource Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/**/*.gs"
+                          Exclude="$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/**/*.gs;$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/obj/**/*.gs" />
+    <_GooShaderToolSource Include="$(MSBuildProjectDirectory)/../tools/Goo.ShaderGen/SpirvReflection.gs" />
+    <_GooShaderToolSource Include="$(MSBuildProjectDirectory)/../Directory.Build.props" />
+    <_GooShaderToolSource Include="$(MSBuildProjectDirectory)/../Directory.Packages.props" />
+    <_GooShaderToolSource Include="$(MSBuildProjectDirectory)/../global.json" />
   </ItemGroup>
 
-  <Target Name="_RecordGooShaderEffectToolPackageInputs">
-    <WriteLinesToFile File="$(IntermediateOutputPath)Goo.ShaderEffectToolPackage.inputs"
-                      Lines="@(_GooShaderEffectToolSource->'%(FullPath)')"
+  <Target Name="_RecordGooShaderToolPackageInputs">
+    <WriteLinesToFile File="$(IntermediateOutputPath)Goo.ShaderToolPackage.inputs"
+                      Lines="@(_GooShaderToolSource->'%(FullPath)')"
                       Overwrite="true"
                       WriteOnlyWhenDifferent="true" />
     <ItemGroup>
-      <FileWrites Include="$(IntermediateOutputPath)Goo.ShaderEffectToolPackage.inputs" />
+      <FileWrites Include="$(IntermediateOutputPath)Goo.ShaderToolPackage.inputs" />
     </ItemGroup>
   </Target>
 
-  <Target Name="BuildGooShaderEffectToolForPackage"
-          DependsOnTargets="_RecordGooShaderEffectToolPackageInputs"
-          Inputs="@(_GooShaderEffectToolSource);$(IntermediateOutputPath)Goo.ShaderEffectToolPackage.inputs"
-          Outputs="$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.dll;$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.deps.json;$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.runtimeconfig.json">
-    <MSBuild Projects="$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/Goo.ShaderEffectTool.gsproj"
+  <Target Name="BuildGooShaderToolForPackage"
+          DependsOnTargets="_RecordGooShaderToolPackageInputs"
+          Inputs="@(_GooShaderToolSource);$(IntermediateOutputPath)Goo.ShaderToolPackage.inputs"
+          Outputs="$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.dll;$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.deps.json;$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.runtimeconfig.json">
+    <MSBuild Projects="$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/Goo.ShaderTool.gsproj"
              Targets="Restore;Build"
              Properties="Configuration=$(Configuration);TreatWarningsAsErrors=true" />
-    <Touch Files="$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.dll"
-           Condition="Exists('$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.dll')" />
-    <Touch Files="$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.deps.json"
-           Condition="Exists('$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.deps.json')" />
-    <Touch Files="$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.runtimeconfig.json"
-           Condition="Exists('$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.runtimeconfig.json')" />
-    <Error Condition="!Exists('$(MSBuildProjectDirectory)/../tools/Goo.ShaderEffectTool/bin/$(Configuration)/net10.0/Goo.ShaderEffectTool.dll')"
-           Text="Goo ShaderEffect build tool is missing." />
+    <Touch Files="$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.dll"
+           Condition="Exists('$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.dll')" />
+    <Touch Files="$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.deps.json"
+           Condition="Exists('$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.deps.json')" />
+    <Touch Files="$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.runtimeconfig.json"
+           Condition="Exists('$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.runtimeconfig.json')" />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)/../tools/Goo.ShaderTool/bin/$(Configuration)/net10.0/Goo.ShaderTool.dll')"
+           Text="Goo shader build tool is missing." />
   </Target>
 
   <Target Name="ValidateGooVulkanPackageAssets" BeforeTargets="Build;Pack">
@@ -200,14 +209,12 @@
            Text="Goo Vulkan path-band fragment shader is missing: $(GooVulkanShaderRoot)/path_band.frag.spv" />
     <Error Condition="!Exists('$(GooVulkanShaderRoot)/shader-manifest.json')"
            Text="Goo Vulkan metadata is missing: $(GooVulkanShaderRoot)/shader-manifest.json" />
-    <Error Condition="!Exists('$(MSBuildProjectDirectory)/Shaders/Authoring/goo_effect.glsl')"
-           Text="Goo Vulkan shader-effect authoring include is missing." />
-    <Error Condition="!Exists('$(MSBuildProjectDirectory)/Shaders/Authoring/goo_effect.slang')"
-           Text="Goo Slang shader-effect authoring include is missing." />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)/Shaders/Authoring/goo.slang')"
+           Text="Goo Slang shader authoring include is missing." />
     <Error Condition="!Exists('$(GooNativeRuntimeRoot)/HarfBuzz-COPYING.txt')"
            Text="Goo Vulkan HarfBuzz license is missing." />
-    <Error Condition="!Exists('$(GooNativeRuntimeRoot)/MoltenVK-LICENSE.txt')"
-           Text="Goo MoltenVK license is missing." />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)/Shaders/Metal/path_band.vert.metal')"
+           Text="Goo Metal path-band vertex shader is missing: $(MSBuildProjectDirectory)/Shaders/Metal/path_band.vert.metal" />
   </Target>
 
   <Target Name="ValidateGooNativePayloads" BeforeTargets="Build;Pack">
@@ -216,14 +223,20 @@
   </Target>
 
   <Target Name="ValidateGooLinuxSdlPackageAsset" BeforeTargets="Pack">
-    <Error Condition="'$(GooLinuxSdlPath)' == '' or !Exists('$(GooLinuxSdlPath)')"
+    <Error Condition="('$(GooLinuxSdlPath)' == '' or !Exists('$(GooLinuxSdlPath)')) and ('$(GooPackLinuxRuntimeOnly)' != 'true' or '$(GooLinuxArm64SdlPath)' == '' or !Exists('$(GooLinuxArm64SdlPath)'))"
            Text="Packing Goo requires -p:GooLinuxSdlPath=/absolute/path/to/a glibc-2.27-compatible libSDL3.so." />
+    <Error Condition="'$(GooPackLinuxRuntimeOnly)' != 'true' and ('$(GooLinuxArm64SdlPath)' == '' or !Exists('$(GooLinuxArm64SdlPath)'))"
+           Text="Packing Goo requires -p:GooLinuxArm64SdlPath=/absolute/path/to/a glibc-2.27-compatible linux-arm64 libSDL3.so." />
   </Target>
   <Target Name="ValidateGooLinuxStaticPackageAssets" BeforeTargets="Pack" Condition="'$(GooPackLinuxRuntimeOnly)' != 'true'">
     <Error Condition="'$(GooLinuxSdlStaticPath)' == '' or !Exists('$(GooLinuxSdlStaticPath)')"
            Text="Packing Goo requires -p:GooLinuxSdlStaticPath=/absolute/path/to/libSDL3.a." />
     <Error Condition="'$(GooLinuxTextStaticRoot)' == '' or !Exists('$(GooLinuxTextStaticRoot)/libgoo-harfbuzz.a') or !Exists('$(GooLinuxTextStaticRoot)/libgoo-harfbuzz-gpu.a')"
-           Text="Packing Goo requires the pinned Linux static HarfBuzz archives." />
+           Text="Packing Goo requires the pinned Linux x64 static HarfBuzz archives." />
+    <Error Condition="'$(GooLinuxArm64SdlStaticPath)' == '' or !Exists('$(GooLinuxArm64SdlStaticPath)')"
+           Text="Packing Goo requires -p:GooLinuxArm64SdlStaticPath=/absolute/path/to/linux-arm64/libSDL3.a." />
+    <Error Condition="'$(GooLinuxArm64TextStaticRoot)' == '' or !Exists('$(GooLinuxArm64TextStaticRoot)/libgoo-harfbuzz.a') or !Exists('$(GooLinuxArm64TextStaticRoot)/libgoo-harfbuzz-gpu.a')"
+           Text="Packing Goo requires the pinned Linux arm64 static HarfBuzz archives." />
   </Target>
   <Target Name="ValidateGooWindowsSdlPackageAsset" BeforeTargets="Pack" Condition="'$(GooPackLinuxRuntimeOnly)' != 'true'">
     <Error Condition="'$(GooWindowsSdlPath)' == '' or !Exists('$(GooWindowsSdlPath)')"
@@ -236,12 +249,20 @@
            Text="Packing Goo requires -p:GooMacOsArm64NativeRoot=/absolute/path/to/the pinned osx-arm64 native payloads." />
     <Error Condition="'$(GooMacOsArm64NativeRoot)' != '' and !Exists('$(GooMacOsArm64NativeRoot)/libSDL3.dylib')"
            Text="The pinned osx-arm64 SDL payload is missing." />
-    <Error Condition="'$(GooMacOsArm64NativeRoot)' != '' and !Exists('$(GooMacOsArm64NativeRoot)/libMoltenVK.dylib')"
-           Text="The pinned osx-arm64 MoltenVK payload is missing." />
     <Error Condition="'$(GooMacOsArm64NativeRoot)' != '' and !Exists('$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz.dylib')"
            Text="The pinned osx-arm64 HarfBuzz payload is missing." />
     <Error Condition="'$(GooMacOsArm64NativeRoot)' != '' and !Exists('$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz-gpu.dylib')"
            Text="The pinned osx-arm64 hb-gpu payload is missing." />
+  </Target>
+  <Target Name="ValidateGooMacOsX64PackageAssets" BeforeTargets="Pack" Condition="'$(GooPackLinuxRuntimeOnly)' != 'true'">
+    <Error Condition="'$(GooMacOsX64NativeRoot)' == ''"
+           Text="Packing Goo requires -p:GooMacOsX64NativeRoot=/absolute/path/to/the pinned osx-x64 native payloads." />
+    <Error Condition="'$(GooMacOsX64NativeRoot)' != '' and !Exists('$(GooMacOsX64NativeRoot)/libSDL3.dylib')"
+           Text="The pinned osx-x64 SDL payload is missing." />
+    <Error Condition="'$(GooMacOsX64NativeRoot)' != '' and !Exists('$(GooMacOsX64NativeRoot)/libgoo-harfbuzz.dylib')"
+           Text="The pinned osx-x64 HarfBuzz payload is missing." />
+    <Error Condition="'$(GooMacOsX64NativeRoot)' != '' and !Exists('$(GooMacOsX64NativeRoot)/libgoo-harfbuzz-gpu.dylib')"
+           Text="The pinned osx-x64 hb-gpu payload is missing." />
   </Target>
   <Target Name="_PopulateGooDocFileItems"
           AfterTargets="CoreCompile"

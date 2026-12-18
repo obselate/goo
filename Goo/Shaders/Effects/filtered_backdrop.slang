@@ -1,15 +1,15 @@
-#include "goo_effect.slang"
+#include "goo.slang"
 
-float4 gooEffect(float2 uv, float4 source, float4 backdrop)
+float4 gooShader(float2 uv, float4 source, float4 backdrop)
 {
-    float4 control = gooParameter(0);
+    float4 control = gooParam(0);
     uint width;
     uint height;
     gooSourceTexture.GetDimensions(width, height);
     float2 texel = 1.0 / float2(width, height);
     float2 edge = 0.5 * texel;
-    float4 mapping = gooParameter(1);
-    float2 scale = gooParameter(2).xy;
+    float4 mapping = gooParam(1);
+    float2 scale = gooParam(2).xy;
     uv = mapping.xy + uv * mapping.zw;
     uv *= scale;
     if (control.z >= 4.0)

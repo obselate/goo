@@ -8,6 +8,7 @@ namespace Interop.CSharp;
 
 internal static class Program
 {
+    [STAThread]
     private static void Main(string[] args)
     {
         if (args.Contains("--check"))
@@ -35,11 +36,12 @@ internal static class Program
         var zero = relative * 3 - Length.Em(6);
         if (!percent.IsPercent || percent.Magnitude != 25 || !relative.HasMagnitude || relative.Magnitude != 2 || !zero.HasMagnitude || zero.Magnitude != 0)
             throw new InvalidOperationException("Length interop failed.");
-        ((Button)((Container)counter.RenderForCheck()).Children[1]).OnClick.Invoke();
+        ((Button)((Container)counter.RenderForCheck()).Children[1]).OnClick!.Invoke();
         if (((Text)((Container)counter.RenderForCheck()).Children[0]).Content != "Count: 1")
             throw new InvalidOperationException("Counter failed.");
         if (Examples.List(["Ada", "Grace"]).Children.Count != 4)
             throw new InvalidOperationException("Spread failed.");
+        CheckV034Apis();
         foreach (var path in Directory.GetFiles(AppContext.BaseDirectory, "Goo*.dll"))
         {
             using var stream = File.OpenRead(path);
@@ -57,27 +59,78 @@ internal static class Program
     {
         using var host = new DispatcherCheckHost();
         host.Resize(100, 100, 100, 100);
-        var dispatcher = new Window().Attach(host);
+        new Window().Attach(host);
         var pending = new TaskCompletionSource<bool>();
         var value = new TaskCompletionSource<int>();
         var requestCount = host.RequestCount;
-        Task<int> result = dispatcher.InvokeAsync(async () =>
+        Task<int> result = Application.InvokeAsync(async () =>
         {
             await pending.Task;
             return 42;
         });
-        Task<int> forwarded = dispatcher.InvokeAsync(() => value.Task);
-        host.RenderFrame(0);
+        Task<int> forwarded = Application.InvokeAsync(() => value.Task);
+        host.RenderFrame(TimeSpan.Zero);
         if (host.RequestCount <= requestCount)
             throw new InvalidOperationException("Async dispatch did not request frame service.");
         if (result.IsCompleted || forwarded.IsCompleted)
             throw new InvalidOperationException("Async dispatch completed before its work.");
         pending.SetResult(true);
         value.SetResult(43);
-        host.RenderFrame(0);
+        host.RenderFrame(TimeSpan.Zero);
         if (!Task.WaitAll([result, forwarded], TimeSpan.FromSeconds(5))
             || result.Result != 42 || forwarded.Result != 43)
             throw new InvalidOperationException("Async dispatch did not await its result.");
+    }
+
+    private static void CheckV034Apis()
+    {
+        if (!Color.TryParse("#3664e0", out var parsedColor) || parsedColor != AppTheme.Accent)
+            throw new InvalidOperationException("Color.TryParse failed.");
+        var total = new State<int>(3);
+        var model = new ProfileModel("Ada");
+        var summary = new SummaryView(total, model);
+        var col = (Column)summary.RenderForCheck();
+        if (col.Children.Count != 2)
+            throw new InvalidOperationException("View and ReadOnlySpan<Blob> constructor failed.");
+        var virtualList = Virtual.List(10, 24.0, i => new Text($"Row {i}"));
+        if (virtualList.Source is null)
+            throw new InvalidOperationException("Virtual.List source was null.");
+        var spanBtn = new Button(new Text("A"), new Text("B")) { Style = AppTheme.Button };
+        if (spanBtn.Children.Count != 2 || !ReferenceEquals(spanBtn.Style, AppTheme.Button))
+            throw new InvalidOperationException("Button span constructor or Element.Style failed.");
+        var pxEdges = new Edges(12.0, 16.0);
+        if (pxEdges.Top != Length.Px(12.0) || pxEdges.Left != Length.Px(16.0))
+            throw new InvalidOperationException("Edges double constructor failed.");
+    }
+}
+
+public sealed class ProfileModel(string name) : System.ComponentModel.INotifyPropertyChanged
+{
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+
+    public string Name
+    {
+        get => name;
+        set
+        {
+            if (name == value) return;
+            name = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Name)));
+        }
+    }
+}
+
+public sealed class SummaryView(State<int> total, ProfileModel model) : View
+{
+    internal Blob RenderForCheck() => Build();
+
+    protected override Blob Build()
+    {
+        var profile = Cell.Observe(model);
+        return new Column(
+            new Text($"{profile.Name}: {total.Value}"),
+            new Button(static () => Task.CompletedTask, new Text("Async")) { Style = AppTheme.Button }
+        ) { Gap = 8 };
     }
 }
 
@@ -108,30 +161,34 @@ public sealed class Counter : Cell
 
     protected override Blob Build() => new Container
     {
-        BasedOn = AppTheme.Panel,
+        Style = AppTheme.Panel,
         Children =
         [
             new Text { Content = $"Count: {count}" },
             new Button
             {
-                BasedOn = AppTheme.Button,
+                Style = AppTheme.Button,
                 Handle = addButton,
-                OnClick = (Action)(() => count++),
+                OnClick = () => count++,
                 Children = [new Text { Content = "Add one" }]
             }
         ]
     };
 }
 
-public sealed record AccountInput(string Name);
+public sealed record AccountInput(string Name, Action<int>? OnEdited = null);
 
 public sealed class AccountCell : Cell<AccountInput>
 {
     private int edits;
     protected override Blob Build() => new Button
     {
-        BasedOn = AppTheme.Button,
-        OnClick = (Action)(() => edits++),
+        Style = AppTheme.Button,
+        OnClick = () =>
+        {
+            edits++;
+            Dispatch(Props.OnEdited, edits);
+        },
         Children = [new Text { Content = $"{Props.Name}: {edits}" }]
     };
 }
@@ -144,7 +201,7 @@ public sealed class InputCell : Cell
 
     protected override Blob Build() => new Container
     {
-        BasedOn = AppTheme.Panel,
+        Style = AppTheme.Panel,
         OnKeyDown = e =>
         {
             if (!e.Is(Key.S, KeyModifiers.Primary)) return false;
@@ -156,13 +213,13 @@ public sealed class InputCell : Cell
             new Text { Content = "Name" },
             new TextEntry
             {
-                BasedOn = AppTheme.Input,
+                Style = AppTheme.Input,
                 Value = name,
                 Handle = field,
-                OnChange = (Action<string>)(value => name = value),
-                OnSubmit = (Action<string>)(_ => Save())
+                OnChange = value => name = value,
+                OnSubmit = _ => Save()
             },
-            new Button { BasedOn = AppTheme.Button, OnClick = (Action)(() => field.Focus()), Children = [new Text { Content = "Focus name" }] },
+            new Button { Style = AppTheme.Button, OnClick = () => field.Focus(), Children = [new Text { Content = "Focus name" }] },
             new Text { Content = saved }
         ]
     };
@@ -170,7 +227,6 @@ public sealed class InputCell : Cell
     private void Save()
     {
         saved = $"Saved: {name}";
-        Rebuild();
     }
 }
 
@@ -180,10 +236,10 @@ public sealed class LoadCell : Cell
 
     protected override Blob Build() => new Container
     {
-        BasedOn = AppTheme.Panel,
+        Style = AppTheme.Panel,
         Children =
         [
-            new Button { BasedOn = AppTheme.Button, OnClick = (Func<Task>)LoadAsync, Children = [new Text { Content = "Load" }] },
+            new Button { Style = AppTheme.Button, OnClickAsync = LoadAsync, Children = [new Text { Content = "Load" }] },
             new Text { Content = status }
         ]
     };
@@ -297,7 +353,7 @@ public sealed class Examples(string sample) : Cell
         var rows = data.Select(value => (Blob)new Text { Key = value, Content = value });
         return new Container
         {
-            BasedOn = AppTheme.Panel,
+            Style = AppTheme.Panel,
             MaxWidth = Length.Percent(100),
             Children = [new Text { Content = "Account" }, ..rows,
                 Cell.Mount<AccountInput, AccountCell>(new("Ada"), "account")]
@@ -310,7 +366,7 @@ public sealed class Examples(string sample) : Cell
         {
             return new Container
             {
-                BasedOn = AppTheme.Panel,
+                Style = AppTheme.Panel,
                 Children =
                 [
                     new Virtual(new FixedRowsSource(items, 24))
@@ -329,7 +385,7 @@ public sealed class Examples(string sample) : Cell
             "load" => Cell.Mount<LoadCell>("load"),
             "layout" => new Container
             {
-                BasedOn = AppTheme.Panel,
+                Style = AppTheme.Panel,
                 Children =
                 [
                     new Container
@@ -341,11 +397,11 @@ public sealed class Examples(string sample) : Cell
             },
             "variants" => new Container
             {
-                BasedOn = AppTheme.Panel,
+                Style = AppTheme.Panel,
                 Children =
                 {
-                    new Button { BasedOn = AppTheme.Button, Children = [new Text { Content = "Base" }] },
-                    new Button { BasedOn = AppTheme.Button, Padding = Length.Em(1), BackgroundColor = AppTheme.Background,
+                    new Button { Style = AppTheme.Button, Children = [new Text { Content = "Base" }] },
+                    new Button { Style = AppTheme.Button, Padding = Length.Em(1), BackgroundColor = AppTheme.Background,
                         Children = [new Text { Content = "Override" }] }
                 }
             },
@@ -358,14 +414,14 @@ public sealed class Examples(string sample) : Cell
     {
         var children = new List<Blob>
         {
-            new Button { BasedOn = AppTheme.Button, OnClick = (Action)(() => open = true), Children = [new Text { Content = "Open dialog" }] }
+            new Button { Style = AppTheme.Button, OnClick = () => open = true, Children = [new Text { Content = "Open dialog" }] }
         };
         if (open)
         {
             children.Add(new Portal
             {
                 FocusScope = new FocusScopeOptions(modal: true),
-                OnDismiss = (Action<PopupDismissReason>)(_ => Close()),
+                OnDismiss = _ => Close(),
                 Padding = 20,
                 Gap = 12,
                 BackgroundColor = AppTheme.Surface,
@@ -373,19 +429,19 @@ public sealed class Examples(string sample) : Cell
                 Children =
                 [
                     new Text { Content = "Save account?", Color = AppTheme.Foreground },
-                    new Button { BasedOn = AppTheme.Button, OnClick = (Action)Close, Children = [new Text { Content = "Confirm" }] }
+                    new Button { Style = AppTheme.Button, OnClick = Close, Children = [new Text { Content = "Confirm" }] }
                 ]
             });
         }
-        return new Container { BasedOn = AppTheme.Panel, Children = children };
+        return new Container { Style = AppTheme.Panel, Children = children };
     }
 
     private void Close() => open = false;
 
     public static TextPosition? HitTest(ElementHandle handle, Point point) =>
-        handle.TryGetTextPositionAt(point, out var position, TextCoordinateSpace.Window) ? position : null;
+        handle.GetTextPositionAt(point, TextCoordinateSpace.Window);
 
-    public static async Task<FileDialogResult> PickFile(Window window) =>
+    public static async Task<IReadOnlyList<PickedFile>> PickFile(Window window) =>
         await window.ShowFileDialogAsync(FileDialogKind.OpenFile);
 }
 

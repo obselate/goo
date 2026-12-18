@@ -3,24 +3,17 @@ package Goo
 import System
 import System.Collections.Generic
 
-internal data struct VulkanColorGlyphKey(ProviderId int32, GlyphId uint32, Ppem int32) { }
-internal struct VulkanColorGlyphShelf {
-  internal var Y uint32
-  internal var Height uint32
-  internal var NextX uint32
+internal data struct ColorGlyphKey(ProviderId int32, GlyphId uint32, Ppem int32) { }
 
-  internal init(y uint32, height uint32, nextX uint32) {
-    Y = y
-    Height = height
-    NextX = nextX
-  }
-}
-internal data struct VulkanColorGlyphSlot(
-  PageIndex int32, X uint32, Y uint32, ShelfIndex int32, PrevShelfX uint32, OpenedNewShelf bool, PrevShelfCursorY uint32
-) { }
-internal data struct VulkanColorGlyphDirtyUpload(
-  Slot VulkanColorGlyphSlot, StagingIndex int32, StagingOffset VkDeviceSize, Width uint32, Height uint32, Key VulkanColorGlyphKey
-) { }
+internal data struct ColorShelf(Y uint32, Height uint32, NextX uint32) { }
+
+internal data struct ColorSlot(
+  PageIndex int32, X uint32, Y uint32, ShelfIndex int32,
+  PrevShelfX uint32, OpenedNewShelf bool, PrevShelfCursorY uint32) { }
+
+internal data struct ColorUpload(
+  Slot ColorSlot, StagingIndex int32, StagingOffset VkDeviceSize,
+  Width uint32, Height uint32, Key ColorGlyphKey) { }
 
 internal data struct VulkanColorGlyphPlacement {
   var PageIndex int32
@@ -42,7 +35,7 @@ internal data struct VulkanColorGlyphPlacement {
   var Valid bool
 }
 
-internal sealed class VulkanColorGlyphStagingChunk {
+internal sealed class ColorChunk {
   internal var Buffer VkBuffer = VkBuffer.Null
   internal var Allocation VulkanMemoryAllocation?
   internal var Mapped nint
@@ -68,20 +61,17 @@ internal sealed class VulkanColorGlyphStagingChunk {
   }
 }
 
-internal sealed class VulkanColorGlyphAtlasPage {
+internal sealed class ColorPage {
   internal var PageIndex int32
-  internal var Width uint32
-  internal var Height uint32
   internal var Image VkImage = VkImage.Null
   internal var ImageView VkImageView = VkImageView.Null
   internal var Allocation VulkanMemoryAllocation?
   internal var ImageId ResourceId
   internal var SamplerId ResourceId
-  internal var Registered bool
   internal var ImageLayout VkImageLayout = VkConstants.VK_IMAGE_LAYOUT_UNDEFINED
   internal var ShelfCursorY uint32
-  internal let Shelves List[VulkanColorGlyphShelf] = List[VulkanColorGlyphShelf](8)
-  internal let Keys List[VulkanColorGlyphKey] = List[VulkanColorGlyphKey](32)
+  internal let Shelves List[ColorShelf] = List[ColorShelf](8)
+  internal let Keys List[ColorGlyphKey] = List[ColorGlyphKey](32)
   internal var GlyphCount int32
   internal var LastUseSerial uint64
   internal var LastTouch uint64
@@ -89,32 +79,6 @@ internal sealed class VulkanColorGlyphAtlasPage {
   internal var ProtectedInBatch bool
   internal var PendingUploadCount int32
   internal var CpuMirror SoftwareImage?
-
-  internal func Reset(slot int32, width uint32, height uint32, touch uint64) {
-    ClearAfterRetire()
-    PageIndex = slot
-    Width = width
-    Height = height
-    ImageLayout = VkConstants.VK_IMAGE_LAYOUT_UNDEFINED
-    LastUseSerial = 0uL
-    LastTouch = touch
-  }
-
-  internal func ClearAfterRetire() {
-    Image = VkImage.Null
-    ImageView = VkImageView.Null
-    Allocation = nil
-    ImageId = ResourceId{}
-    SamplerId = ResourceId{}
-    CpuMirror = nil
-    Active = false
-    ProtectedInBatch = false
-    PendingUploadCount = 0
-    GlyphCount = 0
-    ShelfCursorY = 0u
-    Keys.Clear()
-    Shelves.Clear()
-  }
 }
 
 internal unsafe sealed class VulkanColorGlyphAtlas : IVulkanFrameResource {
@@ -124,169 +88,170 @@ internal unsafe sealed class VulkanColorGlyphAtlas : IVulkanFrameResource {
   internal const MaxPageHeight uint32 = 2048u
   internal const PaddingPixels uint32 = 1u
   internal const DefaultBudgetBytes VkDeviceSize = 67108864uL
-  private const DefaultStagingChunkBytes VkDeviceSize = 1048576uL
-  private const StagingOffsetAlignment VkDeviceSize = 16uL
-  private const ShelfHeightQuantum uint32 = 8u
-  private const OfflineImageIdBase uint64 = 0x8000000000000000uL
+  private const DefaultStagingBytes VkDeviceSize = 1048576uL
+  private const StagingAlign VkDeviceSize = 16uL
+  private const ShelfQuantum uint32 = 8u
+  private const OfflineIdBase uint64 = 0x8000000000000000uL
 
   private let device VkDevice
   private let dispatch VkDeviceDispatch
   private let allocator VulkanMemoryAllocator
   private let imageResources VulkanImageResources?
-  private let identityRegistry VulkanImageIdentityRegistry?
-  private let objectAccounting VulkanObjectAccounting?
-  private let pageWidth uint32
-  private let pageHeight uint32
-  private let budgetBytes VkDeviceSize
-  private let maxPages int32
+  private let identities VulkanImageIdentityRegistry?
+  private let acc VulkanObjectAccounting?
+  private var pageW uint32
+  private var pageH uint32
+  private var budgetBytes VkDeviceSize
+  private var maxPages int32
   private let deferUploads bool = true
-  private let glyphs Dictionary[VulkanColorGlyphKey, VulkanColorGlyphPlacement] = Dictionary[VulkanColorGlyphKey, VulkanColorGlyphPlacement]()
-  private let pages List[VulkanColorGlyphAtlasPage] = List[VulkanColorGlyphAtlasPage]()
-  private let pageByLogicalId Dictionary[uint64, int32] = Dictionary[uint64, int32]()
-  private let stagingChunks List[VulkanColorGlyphStagingChunk] = List[VulkanColorGlyphStagingChunk]()
-  private let pendingUploads List[VulkanColorGlyphDirtyUpload] = List[VulkanColorGlyphDirtyUpload]()
-  private let dirtyPageIndices List[int32] = List[int32]()
-  private var barrierScratch []VkImageMemoryBarrier2 = Array.Empty[VkImageMemoryBarrier2]()
-  private var copyScratch []VkBufferImageCopy = Array.Empty[VkBufferImageCopy]()
-  private var nextOfflineLogicalId uint64 = OfflineImageIdBase + 1uL
+  private let glyphs Dictionary[ColorGlyphKey, VulkanColorGlyphPlacement] =
+    Dictionary[ColorGlyphKey, VulkanColorGlyphPlacement]()
+  private let pages List[ColorPage] = List[ColorPage]()
+  private let pageById Dictionary[uint64, int32] = Dictionary[uint64, int32]()
+  private let chunks List[ColorChunk] = List[ColorChunk]()
+  private let uploads List[ColorUpload] = List[ColorUpload]()
+  private let dirtyPages List[int32] = List[int32]()
+  private var barriers []VkImageMemoryBarrier2 = Array.Empty[VkImageMemoryBarrier2]()
+  private var copies []VkBufferImageCopy = Array.Empty[VkBufferImageCopy]()
+  private var nextOfflineId uint64 = OfflineIdBase + 1uL
   private var nextVersion uint64 = 1uL
   private var nextTouch uint64 = 1uL
-  private var atlasGeneration uint64 = 1uL
-  private var currentPageIndex int32 = -1
-  private var activePageCount int32
-  private var residentByteSize VkDeviceSize
+  private var curPage int32 = -1
   private var completedSerial uint64
-  private var evictionCount uint64
   private var disposed bool
   private var deviceLost bool
 
-  internal prop ActivePageCount int32 { get -> activePageCount }
+  internal prop ActivePageCount int32 { get; private set }
   internal prop CachedGlyphCount int32 { get -> glyphs.Count }
-  internal prop EvictionCount uint64 { get -> evictionCount }
-  internal prop ResidentByteSize VkDeviceSize { get -> residentByteSize }
-  internal prop PendingUploadCount int32 { get -> pendingUploads.Count }
-  internal prop AtlasGeneration uint64 { get -> atlasGeneration }
+  internal prop EvictionCount uint64 { get; private set }
+  internal prop ResidentByteSize VkDeviceSize { get; private set }
+  internal prop PendingUploadCount int32 { get -> uploads.Count }
+  internal prop AtlasGeneration uint64 { get; private set }
 
   internal init(
     nativePageWidth uint32 = DefaultPageWidth, nativePageHeight uint32 = DefaultPageHeight,
     nativeMaxPages int32 = 16, nativeBudgetBytes VkDeviceSize = DefaultBudgetBytes,
-    deferOfflineUploads bool = true
-  ) {
-    ValidatePageDimensions(nativePageWidth, nativePageHeight)
+    deferOfflineUploads bool = true) {
     if nativeMaxPages <= 0 { throw ArgumentOutOfRangeException("nativeMaxPages") }
-    pageWidth = nativePageWidth
-    pageHeight = nativePageHeight
     deferUploads = deferOfflineUploads
-    maxPages = nativeMaxPages
-    budgetBytes = Math.Max(nativeBudgetBytes, VkDeviceSize(nativePageWidth) * VkDeviceSize(nativePageHeight) * 4uL)
+    InitSizing(nativePageWidth, nativePageHeight, nativeBudgetBytes, nativeMaxPages)
   }
 
   internal init(
     nativeDevice VkDevice, nativeDispatch VkDeviceDispatch, nativeAllocator VulkanMemoryAllocator,
     nativeImageResources VulkanImageResources?, nativeIdentityRegistry VulkanImageIdentityRegistry?,
-    nativeGeneration uint64, nativeObjectAccounting VulkanObjectAccounting?, nativeDiagnostics VulkanDiagnostics?,
-    nativePageWidth uint32 = DefaultPageWidth, nativePageHeight uint32 = DefaultPageHeight,
-    nativeBudgetBytes VkDeviceSize = DefaultBudgetBytes
-  ) {
+    nativeGeneration uint64, nativeObjectAccounting VulkanObjectAccounting?,
+    nativeDiagnostics VulkanDiagnostics?, nativePageWidth uint32 = DefaultPageWidth,
+    nativePageHeight uint32 = DefaultPageHeight, nativeBudgetBytes VkDeviceSize = DefaultBudgetBytes) {
     if nativeDevice == VkDevice.Null { throw ArgumentException("Vulkan device is null", "nativeDevice") }
     if nativeGeneration == 0uL { throw ArgumentOutOfRangeException("nativeGeneration") }
-    ValidatePageDimensions(nativePageWidth, nativePageHeight)
     let _ = nativeDiagnostics
     device = nativeDevice
     dispatch = nativeDispatch
     allocator = nativeAllocator
     imageResources = nativeImageResources
-    identityRegistry = nativeIdentityRegistry
-    objectAccounting = nativeObjectAccounting
-    pageWidth = nativePageWidth
-    pageHeight = nativePageHeight
-    let singlePageBytes = VkDeviceSize(nativePageWidth) * VkDeviceSize(nativePageHeight) * 4uL
-    budgetBytes = Math.Max(nativeBudgetBytes, singlePageBytes)
-    maxPages = Math.Max(1, int32(budgetBytes / singlePageBytes))
+    identities = nativeIdentityRegistry
+    acc = nativeObjectAccounting
+    InitSizing(nativePageWidth, nativePageHeight, nativeBudgetBytes, 0)
+  }
+
+  private func InitSizing(w uint32, h uint32, budget VkDeviceSize, explicitMax int32) {
+    if w < 8u || h < 8u || w > MaxPageWidth || h > MaxPageHeight {
+      throw ArgumentOutOfRangeException("pageSize")
+    }
+    AtlasGeneration = 1uL
+    pageW = w
+    pageH = h
+    let single = PageBytes(w, h)
+    budgetBytes = Math.Max(budget, single)
+    maxPages = explicitMax > 0 ? explicitMax : Math.Max(1, int32(budgetBytes / single))
   }
 
   shared {
-    private func ValidatePageDimensions(width uint32, height uint32) {
-      if width < 8u || height < 8u || width > MaxPageWidth || height > MaxPageHeight {
-        throw ArgumentOutOfRangeException("pageSize")
-      }
-    }
+    private func PageBytes(w uint32, h uint32) VkDeviceSize -> VkDeviceSize(w) * VkDeviceSize(h) * 4uL
 
-    internal func PremultiplyRgba(rgba []uint8, width int32, height int32) []uint8 {
+    private func AlignStaging(sz VkDeviceSize) VkDeviceSize ->
+      (sz + StagingAlign - 1uL) & ~(StagingAlign - 1uL)
+
+    internal func PremultiplyRgba(rgba []uint8, width int32, height int32) []uint8 ->
+      PremultiplyRgbaSpan(ReadOnlySpan[uint8](rgba), width, height)
+
+    internal func PremultiplyRgbaSpan(rgba ReadOnlySpan[uint8], width int32, height int32) []uint8 {
       if width <= 0 || height <= 0 || int64(width) * int64(height) * 4L > int64(rgba.Length) {
         throw ArgumentOutOfRangeException("width")
       }
       let total = width * height * 4
-    let result = [total]uint8
-    var i int32 = 0
-    while i < total {
-      let a = uint32(rgba[i + 3])
-      if a == 255u {
-        Array.Copy(rgba, i, result, i, 4)
-      } else if a > 0u {
-        result[i] = uint8((uint32(rgba[i]) * a + 127u) / 255u)
-        result[i + 1] = uint8((uint32(rgba[i + 1]) * a + 127u) / 255u)
-        result[i + 2] = uint8((uint32(rgba[i + 2]) * a + 127u) / 255u)
-        result[i + 3] = uint8(a)
+      let res = [total]uint8
+      var i = 0
+      while i < total {
+        let a = uint32(rgba[i + 3])
+        if a == 255u {
+          for k in 0 ... 4 { res[i + k] = rgba[i + k] }
+        } else if a > 0u {
+          for k in 0 ... 3 { res[i + k] = uint8((uint32(rgba[i + k]) * a + 127u) / 255u) }
+          res[i + 3] = uint8(a)
+        }
+        i += 4
       }
-      i += 4
-    }
-    return result
+      return res
     }
 
-    private func ResamplePremultipliedRgba(source []uint8, srcW int32, srcH int32, dstW int32, dstH int32) []uint8 {
-      let output = [dstW * dstH * 4]uint8
-      for y in 0 ... dstH {
-        let sy = Math.Min(int32((int64(y) * int64(srcH)) / int64(dstH)), srcH - 1)
-        for x in 0 ... dstW {
-          let sx = Math.Min(int32((int64(x) * int64(srcW)) / int64(dstW)), srcW - 1)
-          Array.Copy(source, (sy * srcW + sx) * 4, output, (y * dstW + x) * 4, 4)
+    private func ResampleRgba(src []uint8, sw int32, sh int32, dw int32, dh int32) []uint8 {
+      let dst = [dw * dh * 4]uint8
+      for y in 0 ... dh {
+        let sy = Math.Min(int32((int64(y) * int64(sh)) / int64(dh)), sh - 1)
+        for x in 0 ... dw {
+          let sx = Math.Min(int32((int64(x) * int64(sw)) / int64(dw)), sw - 1)
+          Array.Copy(src, (sy * sw + sx) * 4, dst, (y * dw + x) * 4, 4)
         }
       }
-      return output
+      return dst
     }
+  }
+
+  private func Touch(p ColorPage, protect bool = true) {
+    if protect { p.ProtectedInBatch = true }
+    p.LastTouch = nextTouch
+    nextTouch++
+  }
+
+  private func FindActivePage(id ResourceId) ColorPage? {
+    if !id.IsValid || !pageById.TryGetValue(id.LogicalId, out var i) || i < 0 || i >= pages.Count {
+      return nil
+    }
+    let p = pages[i]
+    return p.Active && p.ImageId.Version == id.Version ? p : nil
   }
 
   internal func BeginCompile(nativeCompletedSerial uint64) {
     if disposed || deviceLost { return }
     if nativeCompletedSerial > completedSerial { completedSerial = nativeCompletedSerial }
-    for i in 0 ... pages.Count { if pages[i].Active { pages[i].ProtectedInBatch = false } }
+    for p in pages { if p.Active { p.ProtectedInBatch = false } }
   }
 
   internal func IsPlacementResident(placement VulkanColorGlyphPlacement) bool {
-    if disposed || deviceLost || !placement.Valid || placement.PageIndex < 0 || placement.PageIndex >= pages.Count { return false }
-    let page = pages[placement.PageIndex]
-    return page.Active && page.ImageId.IsValid
-      && page.ImageId.LogicalId == placement.ImageId.LogicalId
-      && page.ImageId.Version == placement.ImageId.Version
+    if disposed || deviceLost || !placement.Valid
+      || placement.PageIndex < 0 || placement.PageIndex >= pages.Count { return false }
+    let p = pages[placement.PageIndex]
+    return p.Active && p.ImageId.IsValid
+      && p.ImageId.LogicalId == placement.ImageId.LogicalId
+      && p.ImageId.Version == placement.ImageId.Version
   }
 
   internal func TouchPage(imageId ResourceId) {
-    if disposed || deviceLost || !imageId.IsValid { return }
-    if pageByLogicalId.TryGetValue(imageId.LogicalId, out var index) && index >= 0 && index < pages.Count {
-      let page = pages[index]
-      if page.Active && page.ImageId.Version == imageId.Version {
-        page.ProtectedInBatch = true
-        page.LastTouch = nextTouch
-        nextTouch++
-      }
-    }
+    if !disposed && !deviceLost { if let p = FindActivePage(imageId) { Touch(p) } }
   }
 
   internal func TryGetCachedPlacement(
     family string, provider VulkanTextProvider, glyphId uint32, ppem int32,
-    out placement VulkanColorGlyphPlacement
-  ) bool {
+    out placement VulkanColorGlyphPlacement) bool {
     let _ = family
     placement = VulkanColorGlyphPlacement{}
     if disposed || deviceLost || provider == nil { return false }
-    let key = VulkanColorGlyphKey(provider.ProviderId, glyphId, ppem)
-    if glyphs.TryGetValue(key, out var cached) && IsPlacementResident(cached) {
-      let page = pages[cached.PageIndex]
-      page.LastTouch = nextTouch
-      nextTouch++
-      page.ProtectedInBatch = true
-      placement = cached
+    let key = ColorGlyphKey(provider.ProviderId, glyphId, ppem)
+    if glyphs.TryGetValue(key, out var c) && IsPlacementResident(c) {
+      Touch(pages[c.PageIndex])
+      placement = c
       return true
     }
     return false
@@ -295,200 +260,188 @@ internal unsafe sealed class VulkanColorGlyphAtlas : IVulkanFrameResource {
   internal func TryAcquireGlyph(
     family string, provider VulkanTextProvider, glyphId uint32, ppem int32,
     pixelWidth int32, pixelHeight int32, premultipliedRgba []uint8,
-    extents VulkanTextGlyphExtents, scale int32, out placement VulkanColorGlyphPlacement
-  ) bool {
+    extents VulkanTextGlyphExtents, scale int32, out placement VulkanColorGlyphPlacement) bool {
     if TryGetCachedPlacement(family, provider, glyphId, ppem, out placement) { return true }
     if disposed || deviceLost || provider == nil || pixelWidth <= 0 || pixelHeight <= 0
       || int64(pixelWidth) * int64(pixelHeight) * 4L > int64(premultipliedRgba.Length) { return false }
-    var uploadPixels = premultipliedRgba
-    var contentW = uint32(pixelWidth)
-    var contentH = uint32(pixelHeight)
-    let maxW = pageWidth - PaddingPixels * 2u
-    let maxH = pageHeight - PaddingPixels * 2u
-    if contentW > maxW || contentH > maxH {
-      if contentW > maxW {
-        contentH = Math.Max(1u, uint32(uint64(contentH) * uint64(maxW) / uint64(contentW)))
-        contentW = maxW
+    var px = premultipliedRgba
+    var cw = uint32(pixelWidth)
+    var ch = uint32(pixelHeight)
+    let maxW = pageW - PaddingPixels * 2u
+    let maxH = pageH - PaddingPixels * 2u
+    if cw > maxW || ch > maxH {
+      if cw > maxW {
+        ch = Math.Max(1u, uint32(uint64(ch) * uint64(maxW) / uint64(cw)))
+        cw = maxW
       }
-      if contentH > maxH {
-        contentW = Math.Max(1u, uint32(uint64(contentW) * uint64(maxH) / uint64(contentH)))
-        contentH = maxH
+      if ch > maxH {
+        cw = Math.Max(1u, uint32(uint64(cw) * uint64(maxH) / uint64(ch)))
+        ch = maxH
       }
-      uploadPixels = ResamplePremultipliedRgba(premultipliedRgba, pixelWidth, pixelHeight, int32(contentW), int32(contentH))
+      px = ResampleRgba(premultipliedRgba, pixelWidth, pixelHeight, int32(cw), int32(ch))
     }
-    let key = VulkanColorGlyphKey(provider.ProviderId, glyphId, ppem)
-    let paddedW = contentW + PaddingPixels * 2u
-    let paddedH = contentH + PaddingPixels * 2u
-    if !TryPlaceGlyph(paddedW, paddedH, out var slot) { return false }
-    let page = pages[slot.PageIndex]
-    if !StagePaddedSubRect(page, key, slot, paddedW, paddedH, contentW, contentH, uploadPixels) {
-      RollbackShelfPlacement(page, slot)
+    let key = ColorGlyphKey(provider.ProviderId, glyphId, ppem)
+    let pw = cw + PaddingPixels * 2u
+    let ph = ch + PaddingPixels * 2u
+    if !TryPlaceGlyph(pw, ph, out var slot) { return false }
+    let p = pages[slot.PageIndex]
+    if !StagePaddedSubRect(p, key, slot, pw, ph, cw, ch, px) {
+      RollbackShelf(p, slot)
       return false
     }
-    page.GlyphCount++
-    page.LastTouch = nextTouch
-    nextTouch++
-    page.ProtectedInBatch = true
-    currentPageIndex = slot.PageIndex
+    p.GlyphCount++
+    Touch(p)
+    curPage = slot.PageIndex
     let cx = slot.X + PaddingPixels
     let cy = slot.Y + PaddingPixels
+    let invW = 1.0F / float32(pageW)
+    let invH = 1.0F / float32(pageH)
     placement = VulkanColorGlyphPlacement{
-      PageIndex: slot.PageIndex, ImageId: page.ImageId, SamplerId: page.SamplerId, AtlasGeneration: atlasGeneration,
-      PixelWidth: contentW, PixelHeight: contentH, ContentX: cx, ContentY: cy, ContentWidth: contentW, ContentHeight: contentH,
-      SourceX: float32(cx) / float32(page.Width), SourceY: float32(cy) / float32(page.Height),
-      SourceWidth: float32(contentW) / float32(page.Width), SourceHeight: float32(contentH) / float32(page.Height),
+      PageIndex: slot.PageIndex, ImageId: p.ImageId, SamplerId: p.SamplerId,
+      AtlasGeneration: AtlasGeneration, PixelWidth: cw, PixelHeight: ch,
+      ContentX: cx, ContentY: cy, ContentWidth: cw, ContentHeight: ch,
+      SourceX: float32(cx) * invW, SourceY: float32(cy) * invH,
+      SourceWidth: float32(cw) * invW, SourceHeight: float32(ch) * invH,
       Extents: extents, Scale: scale, Valid: true,
     }
     glyphs[key] = placement
-    page.Keys.Add(key)
+    p.Keys.Add(key)
     return true
   }
 
-  internal func LookupOfflineImage(id ResourceId) SoftwareImage? {
-    if id.LogicalId < OfflineImageIdBase { return nil }
-    if pageByLogicalId.TryGetValue(id.LogicalId, out var index) && index >= 0 && index < pages.Count {
-      let page = pages[index]
-      if page.Active && page.ImageId.Version == id.Version { return page.CpuMirror }
-    }
-    return nil
-  }
+  internal func LookupOfflineImage(id ResourceId) SoftwareImage? ->
+    id.LogicalId >= OfflineIdBase ? FindActivePage(id)?.CpuMirror : nil
+
+  internal func LookupOfflineGlyphCount(id ResourceId) int32 ->
+    id.LogicalId >= OfflineIdBase ? (FindActivePage(id)?.GlyphCount ?? 0) : 0
 
   internal func ReadOfflinePixelRgba(pageIndex int32, x uint32, y uint32) uint32 {
     if pageIndex < 0 || pageIndex >= pages.Count { throw ArgumentOutOfRangeException("pageIndex") }
-    let page = pages[pageIndex]
-    guard let mirror = page.CpuMirror else {
+    guard let mirror = pages[pageIndex].CpuMirror else {
       throw InvalidOperationException("Color glyph atlas page does not have CPU mirror bytes")
     }
-    if x >= page.Width || y >= page.Height { throw ArgumentOutOfRangeException("x") }
-    let pixel = mirror.Levels[0].Pixels[int32(y * page.Width + x)]
-    return (pixel & 0xff00ff00u) | ((pixel & 0xff0000u) >> 16) | ((pixel & 255u) << 16)
+    if x >= pageW || y >= pageH { throw ArgumentOutOfRangeException("x") }
+    let p = mirror.Levels[0].Pixels[int32(y * pageW + x)]
+    return (p & 0xff00ff00u) | ((p & 0xff0000u) >> 16) | ((p & 255u) << 16)
   }
 
   internal func MarkUsed(submissionSerial uint64) {
     if disposed || deviceLost || submissionSerial == 0uL { return }
-    for i in 0 ... pages.Count {
-      let page = pages[i]
-      if page.Active && page.ProtectedInBatch {
-        if submissionSerial > page.LastUseSerial { page.LastUseSerial = submissionSerial }
-        page.LastTouch = nextTouch
-        nextTouch++
+    for p in pages {
+      if p.Active && p.ProtectedInBatch {
+        if submissionSerial > p.LastUseSerial { p.LastUseSerial = submissionSerial }
+        Touch(p, false)
       }
     }
   }
 
   internal func RecordUploads(commandBuffer VkCommandBuffer) {
-    if disposed || deviceLost || commandBuffer == VkCommandBuffer.Null || pendingUploads.Count == 0 { return }
+    if disposed || deviceLost || commandBuffer == VkCommandBuffer.Null || uploads.Count == 0 { return }
     if device == VkDevice.Null {
-      for i in 0 ... pages.Count { pages[i].PendingUploadCount = 0 }
-      pendingUploads.Clear()
+      for p in pages { p.PendingUploadCount = 0 }
+      uploads.Clear()
       return
     }
-    let pipelineBarrier = dispatch.vkCmdPipelineBarrier2
-    let copyBufferToImage = dispatch.vkCmdCopyBufferToImage
-    dirtyPageIndices.Clear()
-    for i in 0 ... pendingUploads.Count {
-      let pageIdx = pendingUploads[i].Slot.PageIndex
-      if !dirtyPageIndices.Contains(pageIdx) { dirtyPageIndices.Add(pageIdx) }
+    dirtyPages.Clear()
+    for item in uploads {
+      if !dirtyPages.Contains(item.Slot.PageIndex) { dirtyPages.Add(item.Slot.PageIndex) }
     }
-    RecordPageTransitions(commandBuffer, pipelineBarrier, true)
-    if copyScratch.Length < pendingUploads.Count { copyScratch = [pendingUploads.Count]VkBufferImageCopy }
-    let subresource = VkImageSubresourceLayers{
-      aspectMask: uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT), mipLevel: 0u, baseArrayLayer: 0u, layerCount: 1u,
+    RecordPageTransitions(commandBuffer, true)
+    if copies.Length < uploads.Count { copies = [uploads.Count]VkBufferImageCopy }
+    let sub = VkImageSubresourceLayers{
+      aspectMask: uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT), layerCount: 1u,
     }
-    for d in 0 ... dirtyPageIndices.Count {
-      let pageIdx = dirtyPageIndices[d]
-      let page = pages[pageIdx]
-      if !page.Active || page.Image == VkImage.Null { continue }
-      for c in 0 ... stagingChunks.Count {
-        let chunk = stagingChunks[c]
-        if chunk.Buffer == VkBuffer.Null { continue }
-        var regionCount = 0
-        for u in 0 ... pendingUploads.Count {
-          let item = pendingUploads[u]
-          if item.Slot.PageIndex != pageIdx || item.StagingIndex != c { continue }
-          copyScratch[regionCount] = VkBufferImageCopy{
+    for pi in dirtyPages {
+      let p = pages[pi]
+      if !p.Active || p.Image == VkImage.Null { continue }
+      for c in 0 ... chunks.Count {
+        let ch = chunks[c]
+        if ch.Buffer == VkBuffer.Null { continue }
+        var n = 0
+        for item in uploads {
+          if item.Slot.PageIndex != pi || item.StagingIndex != c { continue }
+          copies[n] = VkBufferImageCopy{
             bufferOffset: item.StagingOffset, bufferRowLength: item.Width, bufferImageHeight: item.Height,
-            imageSubresource: subresource,
-            imageOffset: VkOffset3D{ x: int32(item.Slot.X), y: int32(item.Slot.Y), z: 0 },
+            imageSubresource: sub,
+            imageOffset: VkOffset3D{ x: int32(item.Slot.X), y: int32(item.Slot.Y) },
             imageExtent: VkExtent3D{ width: item.Width, height: item.Height, depth: 1u },
           }
-          regionCount++
+          n++
         }
-        if regionCount > 0 {
-          fixed copies *VkBufferImageCopy = copyScratch {
-            copyBufferToImage(commandBuffer, chunk.Buffer, page.Image,
-              VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, uint32(regionCount), copies)
+        if n > 0 {
+          fixed cp *VkBufferImageCopy = copies {
+            dispatch.vkCmdCopyBufferToImage(commandBuffer, ch.Buffer, p.Image,
+              VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, uint32(n), cp)
           }
-          chunk.UploadCommandBuffer = commandBuffer
-          chunk.Recorded = true
+          ch.UploadCommandBuffer = commandBuffer
+          ch.Recorded = true
         }
       }
-      page.PendingUploadCount = 0
+      p.PendingUploadCount = 0
     }
-    RecordPageTransitions(commandBuffer, pipelineBarrier, false)
-    pendingUploads.Clear()
-    dirtyPageIndices.Clear()
+    RecordPageTransitions(commandBuffer, false)
+    uploads.Clear()
+    dirtyPages.Clear()
   }
 
-  private func RecordPageTransitions(
-    commandBuffer VkCommandBuffer,
-    pipelineBarrier unmanaged[Cdecl](VkCommandBuffer, *VkDependencyInfo) -> void,
-    toTransferDst bool
-  ) {
-    if barrierScratch.Length < dirtyPageIndices.Count { barrierScratch = [dirtyPageIndices.Count]VkImageMemoryBarrier2 }
-    var count = 0
-    for i in 0 ... dirtyPageIndices.Count {
-      let page = pages[dirtyPageIndices[i]]
-      if !page.Active || page.Image == VkImage.Null { continue }
-      let oldLayout = toTransferDst ? page.ImageLayout : VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
-      let newLayout = toTransferDst ? VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL : VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-      let fromUndef = toTransferDst && oldLayout == VkConstants.VK_IMAGE_LAYOUT_UNDEFINED
-      barrierScratch[count] = VkImageMemoryBarrier2{
+  private func RecordPageTransitions(cmd VkCommandBuffer, toDst bool) {
+    if barriers.Length < dirtyPages.Count { barriers = [dirtyPages.Count]VkImageMemoryBarrier2 }
+    let xferDst = VkConstants.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+    let xfer = VkConstants.VK_PIPELINE_STAGE_2_TRANSFER_BIT
+    let frag = VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+    let xferW = VkConstants.VK_ACCESS_2_TRANSFER_WRITE_BIT
+    let sampled = VkConstants.VK_ACCESS_2_SHADER_SAMPLED_READ_BIT
+    let dstL = toDst ? xferDst : VkConstants.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+    let dstS = toDst ? xfer : frag
+    let dstA = toDst ? xferW : sampled
+    var n = 0
+    for pi in dirtyPages {
+      let p = pages[pi]
+      if !p.Active || p.Image == VkImage.Null { continue }
+      let oldL = toDst ? p.ImageLayout : xferDst
+      let undef = toDst && oldL == VkConstants.VK_IMAGE_LAYOUT_UNDEFINED
+      barriers[n] = VkImageMemoryBarrier2{
         sType: VkConstants.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-        srcStageMask: toTransferDst ? (fromUndef ? VkConstants.VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT : VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT) : VkConstants.VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-        srcAccessMask: toTransferDst ? (fromUndef ? 0uL : VkConstants.VK_ACCESS_2_SHADER_SAMPLED_READ_BIT) : VkConstants.VK_ACCESS_2_TRANSFER_WRITE_BIT,
-        dstStageMask: toTransferDst ? VkConstants.VK_PIPELINE_STAGE_2_TRANSFER_BIT : VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-        dstAccessMask: toTransferDst ? VkConstants.VK_ACCESS_2_TRANSFER_WRITE_BIT : VkConstants.VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
-        oldLayout: oldLayout, newLayout: newLayout,
-        srcQueueFamilyIndex: VkConstants.VK_QUEUE_FAMILY_IGNORED, dstQueueFamilyIndex: VkConstants.VK_QUEUE_FAMILY_IGNORED,
-        image: page.Image, subresourceRange: VulkanTransitions.ColorSubresourceRange(),
+        srcStageMask: !toDst ? xfer : (undef ? VkConstants.VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT : frag),
+        srcAccessMask: !toDst ? xferW : (undef ? 0uL : sampled),
+        dstStageMask: dstS, dstAccessMask: dstA, oldLayout: oldL, newLayout: dstL,
+        srcQueueFamilyIndex: VkConstants.VK_QUEUE_FAMILY_IGNORED,
+        dstQueueFamilyIndex: VkConstants.VK_QUEUE_FAMILY_IGNORED,
+        image: p.Image, subresourceRange: VulkanTransitions.ColorSubresourceRange(),
       }
-      page.ImageLayout = newLayout
-      count++
+      p.ImageLayout = dstL
+      n++
     }
-    if count > 0 {
-      fixed barriers *VkImageMemoryBarrier2 = barrierScratch {
+    if n > 0 {
+      fixed bp *VkImageMemoryBarrier2 = barriers {
         var dep = VkDependencyInfo{
           sType: VkConstants.VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-          imageMemoryBarrierCount: uint32(count), pImageMemoryBarriers: barriers,
+          imageMemoryBarrierCount: uint32(n), pImageMemoryBarriers: bp,
         }
-        pipelineBarrier(commandBuffer, &dep)
+        dispatch.vkCmdPipelineBarrier2(cmd, &dep)
       }
     }
   }
 
   internal func FlushBeforeSubmit() VkResult {
     if disposed || deviceLost || device == VkDevice.Null { return VkConstants.VK_SUCCESS }
-    for i in 0 ... stagingChunks.Count {
-      let chunk = stagingChunks[i]
-      if chunk.Pending && !chunk.FlushPrepared && chunk.Used > 0uL {
-        if let allocation = chunk.Allocation {
-          let result = allocator.FlushBeforeSubmit(allocation, 0uL, chunk.Used)
-          if result != VkConstants.VK_SUCCESS { return result }
-        }
-        chunk.FlushPrepared = true
+    for ch in chunks {
+      if !ch.Pending || ch.FlushPrepared || ch.Used == 0uL { continue }
+      if let mem = ch.Allocation {
+        let r = allocator.FlushBeforeSubmit(mem, 0uL, ch.Used)
+        if r != VkConstants.VK_SUCCESS { return r }
       }
+      ch.FlushPrepared = true
     }
     return VkConstants.VK_SUCCESS
   }
 
   internal func MarkSubmitted(commandBuffer VkCommandBuffer, submissionSerial uint64) {
     if disposed || deviceLost || submissionSerial == 0uL { return }
-    for i in 0 ... stagingChunks.Count {
-      let chunk = stagingChunks[i]
-      if chunk.Pending && chunk.Recorded && !chunk.Submitted && chunk.UploadCommandBuffer == commandBuffer {
-        chunk.Submitted = true
-        chunk.SubmissionSerial = submissionSerial
+    for ch in chunks {
+      if ch.Pending && ch.Recorded && !ch.Submitted && ch.UploadCommandBuffer == commandBuffer {
+        ch.Submitted = true
+        ch.SubmissionSerial = submissionSerial
       }
     }
     MarkUsed(submissionSerial)
@@ -496,370 +449,316 @@ internal unsafe sealed class VulkanColorGlyphAtlas : IVulkanFrameResource {
 
   internal func AbortUploads() {
     if disposed { return }
-    for idx in 0 ... pendingUploads.Count {
-      let item = pendingUploads[pendingUploads.Count - 1 - idx]
-      let page = pages[item.Slot.PageIndex]
-      if glyphs.Remove(item.Key) && page.GlyphCount > 0 { page.GlyphCount-- }
-      if page.Keys.Count > 0 && page.Keys[page.Keys.Count - 1] == item.Key { page.Keys.RemoveAt(page.Keys.Count - 1) }
-      else { page.Keys.Remove(item.Key) }
-      RollbackShelfPlacement(page, item.Slot)
+    var i = uploads.Count - 1
+    while i >= 0 {
+      let item = uploads[i]
+      let p = pages[item.Slot.PageIndex]
+      if glyphs.Remove(item.Key) && p.GlyphCount > 0 { p.GlyphCount-- }
+      if p.Keys.Count > 0 && p.Keys[p.Keys.Count - 1] == item.Key { p.Keys.RemoveAt(p.Keys.Count - 1) }
+      else { p.Keys.Remove(item.Key) }
+      RollbackShelf(p, item.Slot)
+      i--
     }
-    pendingUploads.Clear()
-    dirtyPageIndices.Clear()
-    for p in 0 ... pages.Count { pages[p].PendingUploadCount = 0 }
-    for c in 0 ... stagingChunks.Count { if !stagingChunks[c].Submitted { stagingChunks[c].ResetState() } }
+    uploads.Clear()
+    dirtyPages.Clear()
+    for p in pages { p.PendingUploadCount = 0 }
+    for ch in chunks { if !ch.Submitted { ch.ResetState() } }
   }
 
   internal func Collect(nativeCompletedSerial uint64) bool {
     if disposed || deviceLost { return false }
     if nativeCompletedSerial > completedSerial { completedSerial = nativeCompletedSerial }
-    var collected = false
-    var idleCount = 0
-    for idx in 0 ... stagingChunks.Count {
-      let i = stagingChunks.Count - 1 - idx
-      let chunk = stagingChunks[i]
-      if chunk.Submitted && chunk.SubmissionSerial <= completedSerial {
-        chunk.ResetState()
-        collected = true
+    var any = false
+    var idle = 0
+    var i = chunks.Count - 1
+    while i >= 0 {
+      let ch = chunks[i]
+      if ch.Submitted && ch.SubmissionSerial <= completedSerial {
+        ch.ResetState()
+        any = true
       }
-      if !chunk.Pending && !chunk.Submitted && !chunk.Recorded {
-        idleCount++
-        if idleCount > 1 && device != VkDevice.Null {
-          DestroyStagingChunk(chunk)
-          stagingChunks.RemoveAt(i)
-          collected = true
+      if !ch.Pending && !ch.Submitted && !ch.Recorded {
+        idle++
+        if idle > 1 && device != VkDevice.Null {
+          DestroyChunk(ch)
+          chunks.RemoveAt(i)
+          any = true
         }
       }
+      i--
     }
-    while residentByteSize > budgetBytes && TryEvictLruPage(completedSerial) { collected = true }
-    return collected
+    while ResidentByteSize > budgetBytes && TryEvictLruPage(completedSerial) { any = true }
+    return any
   }
 
   internal func PublishCompletedUploads() { let _ = Collect(completedSerial) }
 
-  private func TryPlaceGlyph(paddedW uint32, paddedH uint32, out slot VulkanColorGlyphSlot) bool {
-    slot = VulkanColorGlyphSlot{}
-    if currentPageIndex >= 0 && currentPageIndex < pages.Count && pages[currentPageIndex].Active
-      && TryPlaceOnPageShelves(pages[currentPageIndex], paddedW, paddedH, out slot) { return true }
+  private func TryPlaceGlyph(pw uint32, ph uint32, out slot ColorSlot) bool {
+    slot = ColorSlot{}
+    if curPage >= 0 && curPage < pages.Count && pages[curPage].Active
+      && TryPlaceOnShelves(pages[curPage], pw, ph, out slot) { return true }
     for i in 0 ... pages.Count {
-      if i != currentPageIndex && pages[i].Active && TryPlaceOnPageShelves(pages[i], paddedW, paddedH, out slot) { return true }
+      if i != curPage && pages[i].Active && TryPlaceOnShelves(pages[i], pw, ph, out slot) { return true }
     }
-    let singlePageBytes = VkDeviceSize(pageWidth) * VkDeviceSize(pageHeight) * 4uL
+    let single = PageBytes(pageW, pageH)
     while true {
-      if activePageCount < maxPages && residentByteSize + singlePageBytes <= budgetBytes {
-        if TryCreatePage(out let createdIndex) && TryPlaceOnPageShelves(pages[createdIndex], paddedW, paddedH, out slot) {
-          return true
-        }
-        return false
+      if ActivePageCount < maxPages && ResidentByteSize + single <= budgetBytes {
+        return TryCreatePage(out let idx) && TryPlaceOnShelves(pages[idx], pw, ph, out slot)
       }
       if !TryEvictLruPage(completedSerial) { return false }
     }
   }
 
-  private func TryPlaceOnPageShelves(page VulkanColorGlyphAtlasPage, paddedW uint32, paddedH uint32, out slot VulkanColorGlyphSlot) bool {
-    slot = VulkanColorGlyphSlot{}
-    if paddedW > page.Width || paddedH > page.Height { return false }
-    var bestIndex = -1
-    var bestWaste uint32 = uint32.MaxValue
-    let maxAcceptableHeight = paddedH + Math.Max(ShelfHeightQuantum * 2u, paddedH / 2u)
-    for i in 0 ... page.Shelves.Count {
-      let shelf = page.Shelves[i]
-      if shelf.Height >= paddedH && shelf.Height <= maxAcceptableHeight && paddedW <= page.Width - shelf.NextX {
-        let waste = shelf.Height - paddedH
-        if waste < bestWaste {
-          bestWaste = waste
-          bestIndex = i
-          if waste == 0u { break }
+  private func TryPlaceOnShelves(p ColorPage, pw uint32, ph uint32, out slot ColorSlot) bool {
+    slot = ColorSlot{}
+    if pw > pageW || ph > pageH { return false }
+    var best = -1
+    var bestWaste = uint32.MaxValue
+    let maxH = ph + Math.Max(ShelfQuantum * 2u, ph / 2u)
+    for i in 0 ... p.Shelves.Count {
+      let s = p.Shelves[i]
+      if s.Height >= ph && s.Height <= maxH && pw <= pageW - s.NextX {
+        let w = s.Height - ph
+        if w < bestWaste {
+          bestWaste = w
+          best = i
+          if w == 0u { break }
         }
       }
     }
-    if bestIndex >= 0 {
-      var shelf = page.Shelves[bestIndex]
-      slot = VulkanColorGlyphSlot(page.PageIndex, shelf.NextX, shelf.Y, bestIndex, shelf.NextX, false, page.ShelfCursorY)
-      shelf.NextX += paddedW
-      page.Shelves[bestIndex] = shelf
+    if best >= 0 {
+      let s = p.Shelves[best]
+      slot = ColorSlot(p.PageIndex, s.NextX, s.Y, best, s.NextX, false, p.ShelfCursorY)
+      p.Shelves[best] = s with { NextX = s.NextX + pw }
       return true
     }
-    if paddedH > page.Height - page.ShelfCursorY { return false }
-    let quantized = ((paddedH + ShelfHeightQuantum - 1u) / ShelfHeightQuantum) * ShelfHeightQuantum
-    let shelfH = Math.Max(paddedH, Math.Min(quantized, page.Height - page.ShelfCursorY))
-    slot = VulkanColorGlyphSlot(page.PageIndex, 0u, page.ShelfCursorY, page.Shelves.Count, 0u, true, page.ShelfCursorY)
-    page.Shelves.Add(VulkanColorGlyphShelf(slot.Y, shelfH, paddedW))
-    page.ShelfCursorY += shelfH
+    if ph > pageH - p.ShelfCursorY { return false }
+    let q = ((ph + ShelfQuantum - 1u) / ShelfQuantum) * ShelfQuantum
+    let sh = Math.Max(ph, Math.Min(q, pageH - p.ShelfCursorY))
+    slot = ColorSlot(p.PageIndex, 0u, p.ShelfCursorY, p.Shelves.Count, 0u, true, p.ShelfCursorY)
+    p.Shelves.Add(ColorShelf(slot.Y, sh, pw))
+    p.ShelfCursorY += sh
     return true
   }
 
-  private func RollbackShelfPlacement(page VulkanColorGlyphAtlasPage, slot VulkanColorGlyphSlot) {
+  private func RollbackShelf(p ColorPage, slot ColorSlot) {
     if slot.OpenedNewShelf {
-      if slot.ShelfIndex == page.Shelves.Count - 1 && slot.ShelfIndex >= 0 {
-        page.Shelves.RemoveAt(slot.ShelfIndex)
-        page.ShelfCursorY = slot.PrevShelfCursorY
+      if slot.ShelfIndex == p.Shelves.Count - 1 && slot.ShelfIndex >= 0 {
+        p.Shelves.RemoveAt(slot.ShelfIndex)
+        p.ShelfCursorY = slot.PrevShelfCursorY
       }
-    } else if slot.ShelfIndex >= 0 && slot.ShelfIndex < page.Shelves.Count {
-      var shelf = page.Shelves[slot.ShelfIndex]
-      shelf.NextX = slot.PrevShelfX
-      page.Shelves[slot.ShelfIndex] = shelf
+    } else if slot.ShelfIndex >= 0 && slot.ShelfIndex < p.Shelves.Count {
+      p.Shelves[slot.ShelfIndex] = p.Shelves[slot.ShelfIndex] with { NextX = slot.PrevShelfX }
     }
   }
 
-  private func TryCreatePage(out createdIndex int32) bool {
-    createdIndex = -1
-    var slot int32 = 0
+  private func TryCreatePage(out createdIdx int32) bool {
+    createdIdx = -1
+    var slot = 0
     while slot < pages.Count && pages[slot].Active { slot++ }
-    let page = if slot < pages.Count { pages[slot] } else {
-      let added = VulkanColorGlyphAtlasPage{ PageIndex: pages.Count }
-      pages.Add(added)
-      added
-    }
-    page.Reset(slot, pageWidth, pageHeight, nextTouch)
+    let p = ColorPage{ PageIndex: slot, LastTouch: nextTouch }
     nextTouch++
-    let pageBytes = VkDeviceSize(pageWidth) * VkDeviceSize(pageHeight) * 4uL
-    let version = nextVersion
+    if slot < pages.Count { pages[slot] = p } else { pages.Add(p) }
+    let ver = nextVersion
     nextVersion++
     if device == VkDevice.Null {
-      let id = nextOfflineLogicalId
-      nextOfflineLogicalId++
-      page.ImageId = ResourceId{ Kind: SceneResourceKind.Image, LogicalId: id, Version: version }
-      page.SamplerId = ResourceId{ Kind: SceneResourceKind.Sampler, LogicalId: 1uL, Version: 1uL }
-      page.CpuMirror = SoftwareImage(page.ImageId, int32(pageWidth), int32(pageHeight))
-    } else if !AllocateGpuPage(page, version) {
-      return false
-    }
-    page.Active = true
-    pageByLogicalId[page.ImageId.LogicalId] = slot
-    activePageCount++
-    residentByteSize += pageBytes
-    currentPageIndex = slot
-    atlasGeneration++
-    createdIndex = slot
+      let id = nextOfflineId
+      nextOfflineId++
+      p.ImageId = ResourceId{ Kind: SceneResourceKind.Image, LogicalId: id, Version: ver }
+      p.SamplerId = ResourceId{ Kind: SceneResourceKind.Sampler, LogicalId: 1uL, Version: 1uL }
+      p.CpuMirror = SoftwareImage(p.ImageId, int32(pageW), int32(pageH))
+    } else if !AllocateGpuPage(p, ver) { return false }
+    p.Active = true
+    pageById[p.ImageId.LogicalId] = slot
+    ActivePageCount++
+    ResidentByteSize += PageBytes(pageW, pageH)
+    curPage = slot
+    AtlasGeneration++
+    createdIdx = slot
     return true
   }
 
-  private func AllocateGpuPage(page VulkanColorGlyphAtlasPage, version uint64) bool {
-    guard let registry = identityRegistry, let resources = imageResources else { return false }
-    let imageId = registry.AcquireColorAtlasPageId(out var providerId, out var sourceId, version)
-    let growth = activePageCount > 0
-    if growth { allocator.BeginCacheGrowth() }
-    var created VulkanImageCreation
-    var haveImage = false
+  private func AllocateGpuPage(p ColorPage, ver uint64) bool {
+    guard let reg = identities, let res = imageResources else { return false }
+    let imgId = reg.AcquireColorAtlasPageId(out var provId, out var srcId, ver)
+    let grow = ActivePageCount > 0
+    if grow { allocator.BeginCacheGrowth() }
+    var cr VulkanImageCreation
+    var have = false
     try {
-      created = VulkanImageFactory.Create2D(
-        device, dispatch, allocator, objectAccounting,
-        VkExtent2D{ width: pageWidth, height: pageHeight }, VkConstants.VK_FORMAT_R8G8B8A8_UNORM,
+      cr = VulkanImageFactory.Create2D(device, dispatch, allocator, acc,
+        VkExtent2D{ width: pageW, height: pageH }, VkConstants.VK_FORMAT_R8G8B8A8_UNORM,
         uint32(VkConstants.VK_IMAGE_USAGE_SAMPLED_BIT) | uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_DST_BIT),
         uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT),
-        VulkanMemoryPolicy.DeviceLocalRequired, VulkanMemoryOwnerKind.GlyphAtlas
-      )
-      haveImage = true
-      let samplerId = registry.LinearSamplerId
-      if !resources.RegisterColorAtlasPage(imageId, providerId, sourceId, samplerId,
-        created.Image, created.ImageView, pageWidth, pageHeight).Renderable {
-        DestroyVulkanPageResources(created.Image, created.ImageView, created.Allocation)
+        VulkanMemoryPolicy.DeviceLocalRequired, VulkanMemoryOwnerKind.GlyphAtlas)
+      have = true
+      let smpId = reg.LinearSamplerId
+      let lk = res.RegisterColorAtlasPage(
+        imgId, provId, srcId, smpId, cr.Image, cr.ImageView, pageW, pageH)
+      if !lk.Renderable {
+        DestroyPageResources(cr.Image, cr.ImageView, cr.Allocation)
         return false
       }
-      page.Image = created.Image
-      page.ImageView = created.ImageView
-      page.Allocation = created.Allocation
-      page.ImageId = imageId
-      page.SamplerId = samplerId
-      page.Registered = true
+      p.Image = cr.Image
+      p.ImageView = cr.ImageView
+      p.Allocation = cr.Allocation
+      p.ImageId = imgId
+      p.SamplerId = smpId
       return true
-    } catch (error Exception) {
-      let _ = error
-      if haveImage { DestroyVulkanPageResources(created.Image, created.ImageView, created.Allocation) }
+    } catch (_ Exception) {
+      if have { DestroyPageResources(cr.Image, cr.ImageView, cr.Allocation) }
       return false
-    } finally {
-      if growth { allocator.EndCacheGrowth() }
-    }
+    } finally { if grow { allocator.EndCacheGrowth() } }
   }
 
   internal func TryEvictLruPage(nativeCompletedSerial uint64) bool {
     var bestOther = -1
-    var bestOtherTouch uint64 = uint64.MaxValue
-    var bestCurrent = -1
+    var bestTouch = uint64.MaxValue
+    var bestCur = -1
     for i in 0 ... pages.Count {
-      let page = pages[i]
-      if !page.Active || page.ProtectedInBatch || page.PendingUploadCount != 0 || page.LastUseSerial > nativeCompletedSerial { continue }
-      if i == currentPageIndex {
-        bestCurrent = i
-      } else if page.LastTouch < bestOtherTouch {
-        bestOtherTouch = page.LastTouch
+      let p = pages[i]
+      if !p.Active || p.ProtectedInBatch || p.PendingUploadCount != 0
+        || p.LastUseSerial > nativeCompletedSerial { continue }
+      if i == curPage { bestCur = i }
+      else if p.LastTouch < bestTouch {
+        bestTouch = p.LastTouch
         bestOther = i
       }
     }
-    let victim = bestOther >= 0 ? bestOther : bestCurrent
+    let victim = bestOther >= 0 ? bestOther : bestCur
     if victim < 0 { return false }
     RetirePage(victim, nativeCompletedSerial, false)
-    evictionCount++
-    atlasGeneration++
+    EvictionCount++
+    AtlasGeneration++
     return true
   }
 
-  private func RetirePage(pageIndex int32, retireFence uint64, lost bool) {
-    let page = pages[pageIndex]
-    if !page.Active { return }
-    for i in 0 ... page.Keys.Count {
-      let key = page.Keys[i]
-      if glyphs.TryGetValue(key, out var existing) && existing.PageIndex == pageIndex { glyphs.Remove(key) }
+  private func RetirePage(pi int32, retireFence uint64, lost bool) {
+    let p = pages[pi]
+    if !p.Active { return }
+    for key in p.Keys {
+      if glyphs.TryGetValue(key, out var ex) && ex.PageIndex == pi { glyphs.Remove(key) }
     }
-    pageByLogicalId.Remove(page.ImageId.LogicalId)
-    if page.Registered {
-      if let resources = imageResources {
-        try { resources.RemoveColorAtlasPage(page.ImageId, retireFence, lost) } catch (e Exception) { let _ = e }
+    pageById.Remove(p.ImageId.LogicalId)
+    if device != VkDevice.Null {
+      if let res = imageResources {
+        try { res.RemoveColorAtlasPage(p.ImageId, retireFence, lost) } catch (_ Exception) { }
       }
-      page.Registered = false
+      DestroyPageResources(p.Image, p.ImageView, p.Allocation)
     }
-    if device != VkDevice.Null { DestroyVulkanPageResources(page.Image, page.ImageView, page.Allocation) }
-    let pageBytes = VkDeviceSize(page.Width) * VkDeviceSize(page.Height) * 4uL
-    page.ClearAfterRetire()
-    activePageCount--
-    residentByteSize = residentByteSize >= pageBytes ? residentByteSize - pageBytes : 0uL
-    if currentPageIndex == pageIndex {
-      currentPageIndex = -1
+    let bytes = PageBytes(pageW, pageH)
+    pages[pi] = ColorPage{ PageIndex: pi }
+    ActivePageCount--
+    ResidentByteSize = ResidentByteSize >= bytes ? ResidentByteSize - bytes : 0uL
+    if curPage == pi {
+      curPage = -1
       for i in 0 ... pages.Count {
         if pages[i].Active {
-          currentPageIndex = i
+          curPage = i
           break
         }
       }
     }
   }
 
-  private func WritePaddedSubRect(
-    dstBase *uint8, dstRowStride int32, paddedW uint32, paddedH uint32,
-    contentW uint32, contentH uint32, premultipliedRgba []uint8
-  ) {
-    let paddedRowBytes = int32(paddedW * 4u)
-    let contentRowBytes = int32(contentW * 4u)
-    let padBytes = int32(PaddingPixels * 4u)
-    Span[uint8](dstBase, paddedRowBytes).Clear()
-    Span[uint8](dstBase + int32(paddedH - 1u) * dstRowStride, paddedRowBytes).Clear()
-    fixed srcPtr *uint8 = premultipliedRgba {
-      for cy in 0 ... int32(contentH) {
-        let dstRow = dstBase + (cy + int32(PaddingPixels)) * dstRowStride
-        Span[uint8](dstRow, padBytes).Clear()
-        Buffer.MemoryCopy(srcPtr + cy * contentRowBytes, dstRow + padBytes, int64(contentRowBytes), int64(contentRowBytes))
-        Span[uint8](dstRow + padBytes + contentRowBytes, padBytes).Clear()
-      }
-    }
-  }
-
   private func StagePaddedSubRect(
-    page VulkanColorGlyphAtlasPage, key VulkanColorGlyphKey, slot VulkanColorGlyphSlot,
-    paddedW uint32, paddedH uint32, contentW uint32, contentH uint32, premultipliedRgba []uint8
-  ) bool {
-    let byteCount = VkDeviceSize(paddedW) * VkDeviceSize(paddedH) * 4uL
+    p ColorPage, key ColorGlyphKey, slot ColorSlot,
+    pw uint32, ph uint32, cw uint32, ch uint32, rgba []uint8) bool {
+    var chunkIdx = -1
+    var off = 0uL
     if device == VkDevice.Null {
-      guard let mirror = page.CpuMirror else { return false }
-      let pixels = mirror.Levels[0].Pixels
-      let padding = int32(PaddingPixels)
-      for y in 0 ... int32(paddedH) {
-        let destination = int32(slot.Y + uint32(y)) * int32(page.Width) + int32(slot.X)
-        Array.Clear(pixels, destination, int32(paddedW))
-        if y < padding || y >= padding + int32(contentH) { continue }
-        for x in 0 ... int32(contentW) {
-          let source = ((y - padding) * int32(contentW) + x) * 4
-          pixels[destination + padding + x] = (uint32(premultipliedRgba[source + 3]) << 24)
-            | (uint32(premultipliedRgba[source]) << 16) | (uint32(premultipliedRgba[source + 1]) << 8)
-            | uint32(premultipliedRgba[source + 2])
+      guard let mirror = p.CpuMirror else { return false }
+      let px = mirror.Levels[0].Pixels
+      let pad = int32(PaddingPixels)
+      for y in 0 ... int32(ph) {
+        let dst = int32(slot.Y + uint32(y)) * int32(pageW) + int32(slot.X)
+        Array.Clear(px, dst, int32(pw))
+        if y < pad || y >= pad + int32(ch) { continue }
+        for x in 0 ... int32(cw) {
+          let s = ((y - pad) * int32(cw) + x) * 4
+          px[dst + pad + x] = (uint32(rgba[s + 3]) << 24) | (uint32(rgba[s]) << 16)
+            | (uint32(rgba[s + 1]) << 8) | uint32(rgba[s + 2])
         }
       }
       if !deferUploads { return true }
-      page.PendingUploadCount++
-      pendingUploads.Add(VulkanColorGlyphDirtyUpload(slot, -1, 0uL, paddedW, paddedH, key))
-      return true
+    } else {
+      if !TryReserveStaging(PageBytes(pw, ph), out chunkIdx, out off) { return false }
+      let chunk = chunks[chunkIdx]
+      let dstBase = *uint8(nint(chunk.Mapped) + nint(off))
+      let dstRow = int32(pw * 4u)
+      let srcRow = int32(cw * 4u)
+      let padB = int32(PaddingPixels * 4u)
+      Span[uint8](dstBase, int32(pw * ph * 4u)).Clear()
+      fixed sp *uint8 = rgba {
+        for cy in 0 ... int32(ch) {
+          Buffer.MemoryCopy(sp + cy * srcRow, dstBase + (cy + int32(PaddingPixels)) * dstRow + padB,
+            int64(srcRow), int64(srcRow))
+        }
+      }
+      chunk.Pending = true
     }
-    if !TryReserveStaging(byteCount, out var chunkIndex, out var offset) { return false }
-    let chunk = stagingChunks[chunkIndex]
-    WritePaddedSubRect(*uint8(nint(chunk.Mapped) + nint(offset)), int32(paddedW * 4u), paddedW, paddedH, contentW, contentH, premultipliedRgba)
-    chunk.Pending = true
-    page.PendingUploadCount++
-    pendingUploads.Add(VulkanColorGlyphDirtyUpload(slot, chunkIndex, offset, paddedW, paddedH, key))
+    p.PendingUploadCount++
+    uploads.Add(ColorUpload(slot, chunkIdx, off, pw, ph, key))
     return true
   }
 
-  private func TryReserveStaging(byteCount VkDeviceSize, out chunkIndex int32, out offset VkDeviceSize) bool {
-    chunkIndex = -1
-    offset = 0uL
-    for i in 0 ... stagingChunks.Count {
-      let candidate = stagingChunks[i]
-      if candidate.HasFreeRange {
-        let aligned = (candidate.Used + StagingOffsetAlignment - 1uL) & ~(StagingOffsetAlignment - 1uL)
-        if aligned <= candidate.Capacity && byteCount <= candidate.Capacity - aligned {
-          offset = aligned
-          candidate.Used = aligned + byteCount
-          chunkIndex = i
-          return true
-        }
+  private func TryReserveStaging(bytes VkDeviceSize, out chunkIdx int32, out off VkDeviceSize) bool {
+    chunkIdx = -1
+    off = 0uL
+    for i in 0 ... chunks.Count {
+      let c = chunks[i]
+      if !c.HasFreeRange { continue }
+      let aligned = AlignStaging(c.Used)
+      if aligned <= c.Capacity && bytes <= c.Capacity - aligned {
+        off = aligned
+        c.Used = aligned + bytes
+        chunkIdx = i
+        return true
       }
     }
-    let alignedBytes = (byteCount + StagingOffsetAlignment - 1uL) & ~(StagingOffsetAlignment - 1uL)
-    let requiredCapacity = Math.Max(DefaultStagingChunkBytes, alignedBytes)
+    let req = Math.Max(DefaultStagingBytes, AlignStaging(bytes))
     try {
-      let creation = VulkanBufferFactory.CreateMapped(
-        device, dispatch, allocator, objectAccounting, requiredCapacity,
-        uint32(VkConstants.VK_BUFFER_USAGE_TRANSFER_SRC_BIT), VulkanMemoryPolicy.HostVisibleCoherentCached
-      )
-      chunkIndex = stagingChunks.Count
-      offset = 0uL
-      stagingChunks.Add(VulkanColorGlyphStagingChunk{
-        Buffer: creation.Buffer, Allocation: creation.Allocation,
-        Mapped: nint(creation.Allocation.mapped), Capacity: requiredCapacity, Used: byteCount,
+      let cr = VulkanBufferFactory.CreateMapped(device, dispatch, allocator, acc, req,
+        uint32(VkConstants.VK_BUFFER_USAGE_TRANSFER_SRC_BIT), VulkanMemoryPolicy.HostVisibleCoherentCached)
+      chunkIdx = chunks.Count
+      off = 0uL
+      chunks.Add(ColorChunk{
+        Buffer: cr.Buffer, Allocation: cr.Allocation, Mapped: nint(cr.Allocation.mapped),
+        Capacity: req, Used: bytes,
       })
       return true
-    } catch (error Exception) {
-      let _ = error
-      return false
-    }
+    } catch (_ Exception) { return false }
   }
 
-  private func ReleaseAccounting() {
-    if let accounting = objectAccounting { try { accounting.Release() } catch (e Exception) { let _ = e } }
+  private func DestroyPageResources(img VkImage, view VkImageView, alloc VulkanMemoryAllocation?) {
+    var v = view
+    var im = img
+    VulkanImageFactory.DestroyImageView(device, dispatch, ref v, acc, true)
+    VulkanImageFactory.DestroyImage(device, dispatch, ref im, acc, true)
+    if let mem = alloc { VulkanImageFactory.ReleaseAllocation(allocator, mem, true) }
   }
 
-  private func DestroyVulkanPageResources(image VkImage, view VkImageView, allocation VulkanMemoryAllocation?) {
-    if view != VkImageView.Null {
-      try { dispatch.vkDestroyImageView(device, view, nil) } catch (e Exception) { let _ = e }
-      ReleaseAccounting()
-    }
-    if image != VkImage.Null {
-      try { dispatch.vkDestroyImage(device, image, nil) } catch (e Exception) { let _ = e }
-      ReleaseAccounting()
-    }
-    if let mem = allocation { try { allocator.Release(mem) } catch (e Exception) { let _ = e } }
-  }
-
-  private func DestroyStagingChunk(chunk VulkanColorGlyphStagingChunk) {
-    if chunk.Buffer != VkBuffer.Null {
-      try { dispatch.vkDestroyBuffer(device, chunk.Buffer, nil) } catch (e Exception) { let _ = e }
-      ReleaseAccounting()
-      chunk.Buffer = VkBuffer.Null
-    }
-    if let allocation = chunk.Allocation {
-      try { allocator.Release(allocation) } catch (e Exception) { let _ = e }
-      chunk.Allocation = nil
-    }
-    chunk.Mapped = nint(0)
+  private func DestroyChunk(ch ColorChunk) {
+    DestroyVkBuffer(device, dispatch, allocator, acc, ref ch.Buffer, ref ch.Allocation)
+    ch.Mapped = nint(0)
   }
 
   public func CollectFrameResource(completedSerial uint64) { let _ = Collect(completedSerial) }
+  public func DisposeAfterDeviceLoss() { DisposeCore(true) }
+  public func Dispose() { DisposeCore(false) }
 
   private func DisposeCore(lost bool) {
     if disposed { return }
     disposed = true
     if lost { deviceLost = true }
-    pendingUploads.Clear()
-    dirtyPageIndices.Clear()
+    uploads.Clear()
+    dirtyPages.Clear()
     for i in 0 ... pages.Count { if pages[i].Active { RetirePage(i, completedSerial, lost) } }
     glyphs.Clear()
-    pageByLogicalId.Clear()
+    pageById.Clear()
     if device != VkDevice.Null {
-      for i in 0 ... stagingChunks.Count { DestroyStagingChunk(stagingChunks[i]) }
-      stagingChunks.Clear()
+      for ch in chunks { DestroyChunk(ch) }
+      chunks.Clear()
     }
   }
-
-  public func DisposeAfterDeviceLoss() { DisposeCore(true) }
-  public func Dispose() { DisposeCore(false) }
-  deinit { try { Dispose() } catch (error Exception) { let _ = error } }
 }

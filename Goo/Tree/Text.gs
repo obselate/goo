@@ -2,54 +2,98 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Linq
+import System.Runtime.CompilerServices
 import System.Text
+import System.Threading.Tasks
 
-/// Defines displayed text and an optional inline Style for one text part.
+/// Defines displayed text, an optional inline Style, and an optional click callback for one text part.
 /// Goo freezes the Style when the containing Text is returned from Build.
-public data struct TextSpan {
-  private let text string?
-  private let style Style?
+public struct TextSpan : IEquatable[TextSpan] {
+  private var text string?
+  private var style Style?
+  private var onClick Action?
+  private var onClickAsync Func[Task]?
 
-  /// Gets the displayed text (never nil).
-  public prop Text string { get -> text ?? "" }
-  /// Gets the optional inline style applied to this span.
-  public prop Style Style? { get -> style }
+  /// Gets or initializes the displayed text (never nil).
+  public prop Text string { get -> text ?? "" init -> text = value ?? "" }
+  /// Gets or initializes the optional inline style applied to this span.
+  public prop Style Style? { get -> style init -> style = value }
+  /// Gets or initializes the optional click handler invoked when this span is clicked or activated via keyboard.
+  public prop OnClick Action? { get -> onClick init -> onClick = value }
+  /// Gets or initializes the optional asynchronous click handler invoked when this span is clicked or activated via keyboard.
+  public prop OnClickAsync Func[Task]? { get -> onClickAsync init -> onClickAsync = value }
 
-  /// Initializes a text span with text and an optional inline style.
-  public init(text string?, style Style? = nil) {
+  /// Initializes a text span with text, an optional inline style, and an optional click handler.
+  public init(text string?, style Style? = nil, onClick Action? = nil) {
     this.text = text ?? ""
     this.style = style
+    this.onClick = onClick
   }
 
+  /// Initializes a text span with text, an optional inline style, and an optional asynchronous click handler.
+  public init(text string?, style Style?, onClickAsync Func[Task]?) {
+    this.text = text ?? ""
+    this.style = style
+    this.onClickAsync = onClickAsync
+  }
+
+  /// Reports whether this span equals another.
+  public func Equals(other TextSpan) bool ->
+    String.Equals(Text, other.Text, StringComparison.Ordinal)
+      && Object.Equals(style, other.style)
+      && Object.Equals(onClick, other.onClick)
+      && Object.Equals(onClickAsync, other.onClickAsync)
+
+  /// Reports whether this span equals another object.
+  public override func Equals(obj object?) bool -> if obj is TextSpan other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(Text, style, onClick, onClickAsync)
+
   /// Converts plain text to an unstyled text span.
-  public func operator implicit(value string?) TextSpan -> TextSpan(value, nil)
+  public func operator implicit(value string?) TextSpan -> TextSpan(value, style: nil, onClick: nil)
 }
+
+/// Reports whether two text spans are equal.
+public func (left TextSpan) operator == (right TextSpan) bool -> left.Equals(right)
+
+/// Reports whether two text spans differ.
+public func (left TextSpan) operator != (right TextSpan) bool -> !left.Equals(right)
 
 /// Defines a text element.
 public class Text : Element {
-  private var declarationContent string
-  private var declarationSelectable bool
+  shared {
+    /// Measures text in layout units without a Window or mounted nodes.
+    /// Reads FontFamily, Language, FontSize, FontWeight, FontStyle, LetterSpacing, LineHeight,
+    /// TextTransform, TextWrap, TextTrimming, TextMaxLines, and Direction from style.
+    /// @param text The text to measure.
+    /// @param style Optional text style declarations. Uses Goo defaults when nil.
+    /// @param maxWidth Optional maximum wrapping width in layout units.
+    /// @returns The measured width and height in layout units.
+    public func Measure(text string, style Style? = nil, maxWidth float64? = nil) LayoutSize ->
+      TextLayouts.MeasureStandalone(text, style, maxWidth)
+  }
+
+  private var content string = ""
+  private var selectable bool
   internal var SvgTextMode uint8
 
   internal override func coreBlob() { }
 
   /// Gets or sets the displayed text.
-  public prop Content string {
-    get -> declarationContent
-    set {
-      CheckMutable()
-      declarationContent = value ?? ""
-    }
-  }
-
+  public prop Content string { get -> content set -> setMut(&content, value ?? "") }
   /// Gets or sets whether the text supports selection and copy without editing or a caret.
-  public prop Selectable bool {
-    get -> declarationSelectable
-    set {
-      CheckMutable()
-      declarationSelectable = value
-    }
-  }
+  public prop Selectable bool { get -> selectable set -> setMut(&selectable, value) }
+
+  /// Gets or sets how overflowing static text is trimmed.
+  public prop TextTrimming TextTrimming? {
+    get -> getEnum[TextTrimming](StyleField.TextTrimming) set -> setEnum(StyleField.TextTrimming, value, 2) }
+  /// Gets or sets the maximum visual lines in static Text.
+  public prop TextMaxLines int32? {
+    get -> styleStorage.GetInt32(StyleField.TextMaxLines) set -> styleStorage.SetInt32(StyleField.TextMaxLines, value, true) }
+  /// Gets or sets the selection highlight color for text elements.
+  public prop SelectionColor Color? { get -> getColor(StyleField.SelectionColor) set -> setColor(StyleField.SelectionColor, value) }
 
   /// Gets or sets ordered passive inline styles in UTF-16 source offsets.
   /// A cluster uses the style at its logical start. Later ranges override earlier fields.
@@ -65,52 +109,69 @@ public class Text : Element {
   internal prop StyleRangeValues []?TextStyleRange {
     get -> HasPassiveTextRanges ? PassiveTextRangeBlobs.Values(this) : nil
   }
+  internal prop LinkSpans []?TextLinkSpan { get -> Rare?.TextLinks }
 
   /// Initializes a text element with empty content.
-  public init() : base(BlobKind.Text) {
-    declarationContent = ""
-  }
+  public init() : base(BlobKind.Text) { }
 
   /// Initializes a text element with the displayed content.
-  public init(content string?) : base(BlobKind.Text) {
-    declarationContent = content ?? ""
-  }
+  public init(content string?) : base(BlobKind.Text) { this.content = content ?? "" }
 
   /// Initializes text by concatenating plain and styled spans.
   public init(spans ...TextSpan) : base(BlobKind.Text) {
-    declarationContent = ""
-    initFromSpans(spans)
+    if !Object.ReferenceEquals(spans, nil) { initFromSpanSlice(spans.AsSpan()) }
   }
 
-  /// Initializes text by concatenating plain and styled spans from a list.
-  public init(spans IReadOnlyList[TextSpan]) : base(BlobKind.Text) {
+  /// Initializes text by concatenating plain and styled spans from a span without array allocation.
+  /// @param spans The ordered text spans.
+  public init(@ParamCollection spans ReadOnlySpan[TextSpan]) : base(BlobKind.Text) {
+    initFromSpanSlice(spans)
+  }
+
+  /// Initializes text by concatenating plain and styled spans from a sequence.
+  public init(spans IEnumerable[TextSpan]) : base(BlobKind.Text) {
     if spans == nil { throw ArgumentNullException("spans") }
-    declarationContent = ""
-    initFromSpans(spans)
+    if spans is []TextSpan arr { initFromSpanSlice(arr.AsSpan()) }
+    else if spans is IReadOnlyList[TextSpan] list {
+      let copy = [list.Count]TextSpan
+      for i in 0 ... list.Count { copy[i] = list[i] }
+      initFromSpanSlice(copy.AsSpan())
+    } else {
+      initFromSpanSlice(Enumerable.ToArray(spans).AsSpan())
+    }
   }
 
-  private func initFromSpans(spans IReadOnlyList[TextSpan]) {
+  private func initFromSpanSlice(spans ReadOnlySpan[TextSpan]) {
     let content = StringBuilder()
-    var count = 0
-    for i in 0 ... spans.Count {
+    var styleCount = 0
+    var linkCount = 0
+    for i in 0 ... spans.Length {
       let span = spans[i]
       content.Append(span.Text)
-      if span.Style != nil { count++ }
+      if span.Style != nil { styleCount++ }
+      if (span.OnClick != nil || span.OnClickAsync != nil) && span.Text.Length > 0 { linkCount++ }
     }
-    declarationContent = content.ToString()
-    if count == 0 { return }
-    let ranges = [count]TextStyleRange
-    var index = 0
+    this.content = content.ToString()
+    if styleCount == 0 && linkCount == 0 { return }
+    let ranges []?TextStyleRange = if styleCount > 0 { [styleCount]TextStyleRange } else { nil }
+    let links []?TextLinkSpan = if linkCount > 0 { [linkCount]TextLinkSpan } else { nil }
+    var styleIndex = 0
+    var linkIndex = 0
     var offset = 0
-    for i in 0 ... spans.Count {
+    for i in 0 ... spans.Length {
       let span = spans[i]
       let text = span.Text
-      if let style = span.Style {
-        ranges[index] = TextStyleRange(TextRange(offset, text.Length), style)
-        index++
+      if let style = span.Style, let styleArr = ranges {
+        styleArr[styleIndex] = TextStyleRange(TextRange(offset, text.Length), style)
+        styleIndex++
+      }
+      if let linkArr = links && text.Length > 0 && (span.OnClick != nil || span.OnClickAsync != nil) {
+        linkArr[linkIndex] = TextLinkSpan(TextRange(offset, text.Length), span.OnClick, span.OnClickAsync)
+        linkIndex++
       }
       offset += text.Length
     }
-    StyleRanges = ranges
+    if let styleArr = ranges { StyleRanges = styleArr }
+    if let linkArr = links { EnsureRare().TextLinks = linkArr }
   }
 }

@@ -8,50 +8,35 @@ dotnet --list-sdks
 For publish output and asset paths, see [shipping](shipping.md).
 
 Development requires .NET SDK 10.0.403+ (Goo multi-targets .NET 10 and .NET 11) matching the host:
-`linux-x64`, `win-x64`, `win-arm64`, or `osx-arm64`. Hardware rendering uses Vulkan 1.3 with
-timeline semaphores, synchronization2 and dynamic rendering, with automatic fallback to Goo's built-in CPU software renderer on desktop.
+`linux-x64`, `linux-arm64`, `win-x64`, `win-arm64`, `osx-arm64`, or `osx-x64`. Hardware rendering uses Vulkan 1.3 (Windows, Linux, Android) or native Metal (macOS), with automatic fallback to Goo's built-in CPU software renderer on desktop.
 
 ## Platforms
 
-Goo ships Windows x64, Windows ARM64, Linux x64, macOS arm64, Android ARM64 and Android x64 assets.
+Goo ships Windows x64, Windows ARM64, Linux x64, Linux ARM64, macOS arm64, macOS x64, Android ARM64 and Android x64 assets.
 
 - Windows x64 and Windows ARM64 are tested on Windows 11 with vendor Vulkan drivers or the built-in CPU software renderer. The minimum supported Windows version is not yet established.
-- Linux x64 requires Linux 6.6+, glibc 2.27+, native Wayland 1.18+ and a TrueType or OpenType sans-serif font. X11 and XWayland are unsupported.
-- macOS arm64 requires macOS 14+ on Apple silicon. Goo bundles MoltenVK 1.4.2 and uses Apple system fonts. No Vulkan SDK is needed.
+- Linux x64 and Linux ARM64 require Linux 6.6+, glibc 2.27+, native Wayland 1.18+ and a TrueType or OpenType sans-serif font. X11 and XWayland are unsupported.
+- macOS arm64 and macOS x64 require macOS 13+ (Ventura or newer). Goo renders directly on Apple Metal and uses Apple system fonts. No MoltenVK or Vulkan SDK is needed.
 - Android requires API 33+ and Vulkan 1.3 with identity presentation support. See [Android integration](android.md).
 
 Goo includes a built-in CPU software renderer with portable x64 and Arm64 SIMD rasterization.
 Under the default `Application.Renderer = RendererPreference.Automatic`, Goo falls back
 automatically to the CPU renderer when Vulkan startup or runtime device recovery fails.
 Observe fallback events through `Application.GraphicsUnavailable` and check
-`window.SupportsCustomShaderEffects` for custom shader availability.
+`window.SupportsShaders` for custom shader availability.
 See [shipping](shipping.md#built-in-software-renderer).
-
-### Optional startup graphics report
-
-Set `VulkanDrivers.StartupReportPath = ""` before opening the first window to write to the default location, or assign a full file path:
-
-```gsharp
-VulkanDrivers.StartupReportPath = "/tmp/goo-startup-graphics.log"
-```
-
-This is off by default. When enabled, graphics startup failures, automatic software fallback and explicit driver attempts write a plain-text report of at most 64 KiB. Normal successful startup writes nothing. Disabled reporting does not capture loader messages, collect machine details or access report files.
-
-The default file is `LocalApplicationData/Goo/<entry-assembly-name>/startup-graphics.log`. If it cannot be written, Goo uses `Goo/<entry-assembly-name>/startup-graphics.log` under the system temp directory. A new report replaces the old one. The exception message and `VulkanDrivers.StartupReportPath` give the full path after a report is written.
-
-The report contains local paths, graphics drivers, selected environment values, payload hashes and exception details. Review it before sharing. Goo does not send it anywhere.
 
 ## Custom shaders
 
-Only projects with `<GooShaderEffect>` items need these tools:
+Only projects containing custom `.slang` files need Slang `2026.16` at build time:
 
-| Platform | Slang 2026.16 | Vulkan SDK 1.4.357.0 with `spirv-val` |
-| --- | --- | --- |
-| Linux x64 | [Download `.tar.gz`](https://github.com/shader-slang/slang/releases/download/v2026.16/slang-2026.16-linux-x86_64-glibc-2.27.tar.gz) | [Download `.tar.xz`](https://sdk.lunarg.com/sdk/download/1.4.357.0/linux/vulkan_sdk.tar.xz) |
-| Windows x64 | [Download `.zip`](https://github.com/shader-slang/slang/releases/download/v2026.16/slang-2026.16-windows-x86_64.zip) | [Download installer](https://sdk.lunarg.com/sdk/download/1.4.357.0/windows/vulkan_sdk.exe) |
-| macOS arm64 | [Download `.tar.gz`](https://github.com/shader-slang/slang/releases/download/v2026.16/slang-2026.16-macos-aarch64.tar.gz) | [Download `.zip`](https://sdk.lunarg.com/sdk/download/1.4.357.0/mac/vulkan_sdk.zip) |
+| Platform | Slang 2026.16 |
+| --- | --- |
+| Linux x64 | [Download `.tar.gz`](https://github.com/shader-slang/slang/releases/download/v2026.16/slang-2026.16-linux-x86_64-glibc-2.27.tar.gz) |
+| Windows x64 | [Download `.zip`](https://github.com/shader-slang/slang/releases/download/v2026.16/slang-2026.16-windows-x86_64.zip) |
+| macOS arm64 | [Download `.tar.gz`](https://github.com/shader-slang/slang/releases/download/v2026.16/slang-2026.16-macos-aarch64.tar.gz) |
 
-Set `SLANG_SDK` and `VULKAN_SDK` to the SDK roots, or put `slangc` and `spirv-val` on `PATH`.
+Set `SLANG_SDK` to the extracted Slang root or put `slangc` on `PATH`. `spirv-val` (`VULKAN_SDK`) and `naga` (`NAGA_SDK`) are optional validators used when present.
 
 
 ## Linux runtime packages

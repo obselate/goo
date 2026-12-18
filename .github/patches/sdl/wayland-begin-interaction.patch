@@ -1,6 +1,8 @@
+diff --git a/src/dynapi/SDL_dynapi.sym b/src/dynapi/SDL_dynapi.sym
+index e411aa1..da270b7 100644
 --- a/src/dynapi/SDL_dynapi.sym
 +++ b/src/dynapi/SDL_dynapi.sym
-@@ -1280,6 +1280,7 @@ SDL3_0.0.0 {
+@@ -1279,6 +1279,7 @@ SDL3_0.0.0 {
      Goo_WaylandVulkanFrameReady;
      Goo_PrepareWaylandVulkanFrame;
      Goo_FinishWaylandVulkanFrame;
@@ -8,9 +10,11 @@
      SDL_RotateSurface;
      SDL_LoadSurface_IO;
      SDL_LoadSurface;
+diff --git a/src/video/wayland/SDL_waylandwindow.c b/src/video/wayland/SDL_waylandwindow.c
+index 3b99e4c..1c96eeb 100644
 --- a/src/video/wayland/SDL_waylandwindow.c
 +++ b/src/video/wayland/SDL_waylandwindow.c
-@@ -3405,6 +3405,56 @@ void Wayland_ShowWindowSystemMenu(SDL_Window *window, int x, int y)
+@@ -3664,6 +3664,56 @@ void Wayland_ShowWindowSystemMenu(SDL_Window *window, int x, int y)
      }
  }
  

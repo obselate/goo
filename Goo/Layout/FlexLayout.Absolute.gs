@@ -10,7 +10,7 @@
 //
 // The above copyright notice and this permission notice shall be included in all
 // copies or substantial portions of the Software.
-// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// THE SOFTWARE IS PROVIDED "AlignSelf IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 // IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 // FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
 // AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
@@ -21,155 +21,73 @@ package Goo
 
 import System
 
-internal struct AbsoluteBlock {
-    internal var X float64
-    internal var Y float64
-    internal var Width float32
-    internal var Height float32
-    internal var Direction Direction
-}
+internal data struct AbsoluteBlock(
+  X float64 = 0.0, Y float64 = 0.0, Width float32 = 0.0F,
+  Height float32 = 0.0F, Direction Direction = default(Direction))
 
 internal partial class FlexLayoutEngine {
-    private func PlaceAbsolute(
-        node Node,
-        child Node,
-        parentX float64,
-        parentY float64,
-        in block AbsoluteBlock,
-        density float32,
-        frame uint64,
-        state FlexThreadState
-    ) {
-        let direction = node.LogicalLayout.Direction
-        var key = FlexRequest{
-            OwnerWidth: block.Width,
-            OwnerHeight: block.Height,
-            Direction: direction,
-            Density: density
-        }
-        var box = ResolveBox(child, in key)
-        if child.HasRelativeLengths {
-            ResolveIntrinsicBox(ref box, child, in key, frame, state)
-        }
-        let entries = LengthDeclarations.Get(child)
-        let left = ProjectedValue(child.Left, StyleField.Left, entries, block.Width)
-        let right = ProjectedValue(child.Right, StyleField.Right, entries, block.Width)
-        let top = ProjectedValue(child.Top, StyleField.Top, entries, block.Height)
-        let bottom = ProjectedValue(child.Bottom, StyleField.Bottom, entries, block.Height)
-        let availableWidth = block.Width - Zero(left) - Zero(right) - box.Margin.Sum(true)
-        let availableHeight = block.Height - Zero(top) - Zero(bottom) - box.Margin.Sum(false)
-        key.Width = !Known(box.Width) && Known(left) && Known(right) ? FlexConstraint.Exact(
-            availableWidth
-        ) : FlexConstraint.Cap(availableWidth)
-        key.Height = !Known(box.Height) && Known(top) && Known(bottom) ? FlexConstraint.Exact(
-            availableHeight
-        ) : FlexConstraint{}
-        let measured = Solve(child, ref key, true, frame, state)
-        let main = MainAxis(node, direction)
-        let cross = CrossAxis(node, main, direction)
-        let absX = if Known(left) || Known(right) {
-            float32(
-                block.X - parentX +
-                    AbsoluteOffset(
-                    left,
-                    right,
-                    block.Width,
-                    measured.Width,
-                    box.Margin.Left,
-                    box.Margin.Right,
-                    (box.AutoMargins & 1) != 0,
-                    (box.AutoMargins & 4) != 0,
-                    block.Direction == Direction.RightToLeft
-                )
-            )
-        } else {
-            StaticOffset(node, child, box.Margin, main, cross, true, node.LogicalLayout.Raw.W, measured.Width)
-        }
-        let absY = if Known(top) || Known(bottom) {
-            float32(
-                block.Y - parentY +
-                    AbsoluteOffset(
-                    top,
-                    bottom,
-                    block.Height,
-                    measured.Height,
-                    box.Margin.Top,
-                    box.Margin.Bottom,
-                    (box.AutoMargins & 2) != 0,
-                    (box.AutoMargins & 8) != 0,
-                    false
-                )
-            )
-        } else {
-            StaticOffset(node, child, box.Margin, main, cross, false, node.LogicalLayout.Raw.H, measured.Height)
-        }
-        if child.LogicalLayout.Raw.X != absX || child.LogicalLayout.Raw.Y != absY {
-            child.LogicalLayout.Raw.X = absX
-            child.LogicalLayout.Raw.Y = absY
-            child.LogicalLayout.RawMoved = true
-        }
-    }
+  private func PlaceAbsolute(
+    node Node, child Node, parentX float64, parentY float64,
+    in block AbsoluteBlock, density float32, frame uint64, state FlexThreadState) {
+    let dir = node.LogicalLayout.Direction
+    var key = FlexRequest{OwnerWidth: block.Width, OwnerHeight: block.Height, Direction: dir, Density: density}
+    var box = ResolveBox(child, in key)
+    if child.HasRelativeLengths { ResolveIntrinsicBox(ref box, child, in key, frame, state) }
+    let (l, r) = (LengthValue(child.Left, block.Width), LengthValue(child.Right, block.Width))
+    let (t, b) = (LengthValue(child.Top, block.Height), LengthValue(child.Bottom, block.Height))
+    let aw = block.Width - Zero(l) - Zero(r) - box.Margin.Sum(true)
+    let ah = block.Height - Zero(t) - Zero(b) - box.Margin.Sum(false)
+    key.Width = !Known(box.Width) && Known(l) && Known(r) ? FlexConstraint.Exact(aw) : FlexConstraint.Cap(aw)
+    key.Height = !Known(box.Height) && Known(t) && Known(b) ? FlexConstraint.Exact(ah) : FlexConstraint{}
+    let m = Solve(child, ref key, true, frame, state)
+    let main = MainAxis(node, dir)
+    let cross = CrossAxis(node, main, dir)
+    let x = absPos(node, child, main, cross, in box, true, l, r, block.X, parentX, block.Width, m.Width,
+      block.Direction == Direction.RightToLeft)
+    let y = absPos(node, child, main, cross, in box, false, t, b, block.Y, parentY, block.Height, m.Height, false)
+    setRawPos(child, x, y)
+  }
 
-    internal func AbsoluteOffset(
-        start float32,
-        end float32,
-        extent float32,
-        size float32,
-        marginStart float32,
-        marginEnd float32,
-        autoStart bool,
-        autoEnd bool,
-        reversed bool
-    ) float32 {
-        if Known(start) && Known(end) {
-            let free = extent - start - end - size - marginStart - marginEnd
-            if autoStart && autoEnd && free >= 0.0F {
-                return start + marginStart + free * 0.5F
-            }
-            if autoStart && (!autoEnd || reversed) {
-                return start + marginStart + free
-            }
-            if autoEnd || !reversed {
-                return start + marginStart
-            }
-        } else if Known(start) {
-            return start + marginStart
-        }
-        return extent - end - size - marginEnd
+  private func absPos(
+    node Node, child Node, main FlexAxis, cross FlexAxis, in box FlexBox, horiz bool,
+    start float32, end float32, bOrig float64, pOrig float64, bLen float32, size float32, rev bool) float32 {
+    if Known(start) || Known(end) {
+      let off = AbsoluteOffset(start, end, bLen, size,
+        horiz ? box.Margin.Left : box.Margin.Top, horiz ? box.Margin.Right : box.Margin.Bottom,
+        (box.AutoMargins & (horiz ? 1 : 2)) != 0, (box.AutoMargins & (horiz ? 4 : 8)) != 0, rev)
+      return float32(bOrig - pOrig + off)
     }
+    return StaticOffset(node, child, box.Margin, main, cross, horiz,
+      horiz ? node.LogicalLayout.Raw.W : node.LogicalLayout.Raw.H, size)
+  }
 
-    internal func StaticOffset(
-        node Node,
-        child Node,
-        margin FlexInsets,
-        main FlexAxis,
-        cross FlexAxis,
-        horizontal bool,
-        parentSize float32,
-        childSize float32
-    ) float32 {
-        let isMain = main.Horizontal == horizontal
-        let axis = isMain ? main : cross
-        let padding = node.LogicalLayout.Padding
-        let border = node.LogicalLayout.Border
-        let free = parentSize - padding.Sum(horizontal) - border.Sum(horizontal) - childSize - margin.Sum(horizontal)
-        let offset = if isMain {
-            let justify = node.JustifyContent
-            if justify == JustifyContent.Center ||
-                justify == JustifyContent.SpaceAround ||
-                justify == JustifyContent.SpaceEvenly {
-                free * 0.5F
-            } else {
-                justify == JustifyContent.End ? free : 0.0F
-            }
-        } else {
-            let align = Alignment(node, child, main)
-            align == AlignSelf.Center ? free * 0.5F : (align == AlignSelf.End ? free : 0.0F)
-        }
-        return axis.Offset(
-            parentSize,
-            padding.Start(axis) + border.Start(axis) + margin.Start(axis) + offset,
-            childSize
-        )
+  internal func AbsoluteOffset(
+    start float32, end float32, extent float32, size float32,
+    mStart float32, mEnd float32, autoStart bool, autoEnd bool, rev bool) float32 {
+    if Known(start) && Known(end) {
+      let free = extent - start - end - size - mStart - mEnd
+      if autoStart && autoEnd && free >= 0.0F { return start + mStart + free * 0.5F }
+      if autoStart && (!autoEnd || rev) { return start + mStart + free }
+      if autoEnd || !rev { return start + mStart }
+    } else if Known(start) { return start + mStart }
+    return extent - end - size - mEnd
+  }
+
+  internal func StaticOffset(
+    node Node, child Node, margin FlexInsets, main FlexAxis, cross FlexAxis,
+    horiz bool, parentSize float32, childSize float32) float32 {
+    let isMain = main.Horizontal == horiz
+    let axis = isMain ? main : cross
+    let (pad, bdr) = (node.LogicalLayout.Padding, node.LogicalLayout.Border)
+    let free = parentSize - pad.Sum(horiz) - bdr.Sum(horiz) - childSize - margin.Sum(horiz)
+    let off = if isMain {
+      let j = node.JustifyContent
+      j == JustifyContent.Center || j == JustifyContent.SpaceAround || j == JustifyContent.SpaceEvenly ? free * 0.5F
+        : (j == JustifyContent.End ? free : 0.0F)
+    } else {
+      let a = Alignment(node, child, main)
+      a == AlignSelf.Center ? free * 0.5F : (a == AlignSelf.End ? free : 0.0F)
     }
+    return axis.Offset(parentSize, pad.Start(axis) + bdr.Start(axis) + margin.Start(axis) + off, childSize)
+  }
 }

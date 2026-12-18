@@ -11,7 +11,7 @@ let content = Container{
 ```
 
 - `Member: value` sets a member. Bare children call `Add`. A spread enumerates its source once.
-- Values, children and spreads run in source order. Put `BasedOn` before overrides.
+- Values, children and spreads run in source order. Apply reusable styles with `Style: cardStyle`.
 - Keys retain identity across moves. Unkeyed children match only at the same absolute sibling index.
 - Start with a member when mixing properties and children. Use `Text("Hello")` for plain text.
 - `Container{...source}` projects members. Use `Container(){...rows,}` to enumerate only children.
@@ -37,7 +37,7 @@ TextEditor(controller){Layers: layers}
 
 - `Text` concatenates spans. Plain strings use inherited style. Each `TextSpan` adds one UTF-16 `TextStyleRange` (including optional inline `BackgroundColor`).
 - `Content` and `StyleRanges` remain available for indexed styles.
-- `Selectable` supports single-element and cross-element pointer drag selection (`window.Focus.SelectedText`), word and line selection, Shift plus movement, Select All, and Copy. Off-viewport selected virtual rows are retained automatically during selection. It adds focus and accessibility selection, with no caret, editing, or IME.
+- `Selectable` supports single-element and cross-element pointer drag selection (`window.Input.SelectedText`), word and line selection, Shift plus movement, Select All, and Copy. Off-viewport selected virtual rows are retained automatically during selection. It adds focus and accessibility selection, with no caret, editing, or IME.
 - Set `TextEditor.Controller` and `Virtual.Source` before mounting. Missing values compile but throw `InvalidOperationException` at mount. Editor layers must use the controller's document.
 - Ellipsis text has automatic minimum width zero. An explicit `MinWidth` still wins.
 
@@ -185,27 +185,24 @@ Set `output.AnchorKey` to the retained visible row key to keep its first survivi
 
 ## Animate computed bounds changes
 
-Set `Element.LayoutTransition` (or `Style.LayoutTransition`) to a `LayoutTransition(durationMs, easing)` value to glide application changes to a mounted element's computed position and size. Resize, scale, resource updates and placement apply at once without restarting the animation. Style `TransitionProperties` owns declared style values. Painting, hit testing, metrics and accessibility use the same visual rectangle. Single-line flex placement and absolute insets follow visible sizes without remeasuring children. Wrapped flex and custom layouts keep their target local placement. A clipping element clips to its interpolated bounds. See [layout bounds simulations](motion.md#layout-bounds-simulations).
+Set `Element.LayoutTransition` (or `Style.LayoutTransition`) to a `LayoutTransition(TimeSpan, easing)` value to glide application changes to a mounted element's computed position and size. Resize, scale, resource updates and placement apply at once without restarting the animation. Style `TransitionProperties` owns declared style values. Painting, hit testing, metrics and accessibility use the same visual rectangle. Single-line flex placement and absolute insets follow visible sizes without remeasuring children. Wrapped flex and custom layouts keep their target local placement. A clipping element clips to its interpolated bounds. See [layout bounds simulations](motion.md#layout-bounds-simulations).
 
 ## Owned image sources
 
-`Image.Source` and `Style.BackgroundImageSource` accept an `ImageSourceProvider`.
-Use an `ImageSource` for ready pixels. For deferred work, keep an `AsyncImageSource`
-in a field or model. Its loader returns `Task[ImageSource]`. Wrap synchronous loaders
-with `Task.FromResult`. Goo cancels the load when its last pending lease is released,
-including when an image unmounts or changes source.
+`Image.Source` and `Style.BackgroundImageSource` accept an `ImageSource` (including `DynamicImageSource : ImageSource`).
+Load images from files, bytes, or streams with `ImageSource.FromFile`, `FromBytes`, `FromStream`, or deferred `ImageSource.FromAsync(loader)`. Goo cancels an `ImageSource.FromAsync` load when its last mounted consumer unmounts or changes source.
 
 `Image.Placeholder` and `Image.Fallback` fill and clip to the image box while the
 source is pending or failed. They do not set its measured size. Completion updates
 the image on the UI thread without an app rebuild call.
 
-`Assets.Open(assembly, name)` and `Assets.ReadAllBytes(assembly, name)` first resolve
+`Assets.Open(name, assembly = nil)` and `Assets.ReadAllBytes(name, assembly = nil)` first resolve
 the exact manifest resource name, then a file under `AppContext.BaseDirectory`.
 The caller disposes an opened stream. `<GooAsset Include="assets/**" />` copies files
 for normal builds and embeds them for single-file or NativeAOT builds.
 
-`<GooShaderEffect Include="background.slang" Embed="true" />` embeds
-`background.goo-effect`. Load it with `ShaderEffectProgram.Load(assembly, "background")`.
+`.slang` files inside the project compile and embed automatically. Load them with
+`Shader("Shaders/background.slang")` (or `Shader("Shaders/background.slang", assembly)` in libraries).
 
 See [image loading and ownership](../images.md) for loading, decoding, buffer
 transfer, provider lifetime and memory-pressure behavior.

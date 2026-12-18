@@ -2,226 +2,157 @@ package Goo.Audio
 
 import Goo
 import System
+import System.Buffers.Binary
 import System.IO
+import System.Runtime.CompilerServices
 
 /// Owns immutable interleaved mono or stereo PCM for a short UI cue.
 /// Prepare outside input/render callbacks. Limits: 30 seconds, 16 MiB of float PCM, 8000 through 192000 Hz.
 public class SoundSource {
-    internal let Samples[]float32
+  internal let Samples []float32
 
-    /// Copies finite samples and clamps them to -1 through 1. Non-finite input throws.
-    public init(sampleRate int32, channels int32, samples[]float32) {
-        if Object.ReferenceEquals(samples, nil) {
-            throw ArgumentNullException("samples")
-        }
-        Validate(sampleRate, channels, samples.Length)
-        let copy = [samples.Length]float32
-        for i in 0 ... samples.Length {
-            copy[i] = Clamp(samples[i])
-        }
-        Samples = copy
-        SampleRate = sampleRate
-        Channels = channels
+  /// Copies finite samples and clamps them to -1 through 1. Non-finite input throws.
+  public init(sampleRate int32, channels int32, samples []float32) {
+    ArgumentNullException.ThrowIfNull(samples)
+    Validate(sampleRate, channels, samples.Length)
+    let copy = [samples.Length]float32
+    for i in 0 ... samples.Length { copy[i] = Clamp(samples[i]) }
+    Samples = copy
+    SampleRate = sampleRate
+    Channels = channels
+  }
+
+  private init(samples []float32, sampleRate int32, channels int32) {
+    Samples = samples
+    SampleRate = sampleRate
+    Channels = channels
+  }
+
+  /// Gets sample frames per second.
+  public prop SampleRate int32 { get; }
+
+  /// Gets one for mono or two for stereo.
+  public prop Channels int32 { get; }
+
+  /// Gets the cue duration.
+  public prop Duration TimeSpan {
+    get -> TimeSpan.FromSeconds(float64(Samples.Length) / Channels / SampleRate)
+  }
+
+  shared {
+    private const MaxBytes int32 = 16777216
+    private func need(ok bool, msg string) { if !ok { throw InvalidDataException(msg) } }
+    private func unsup(ok bool, msg string) { if !ok { throw NotSupportedException(msg) } }
+    private func u16(b ReadOnlySpan[uint8], o int32) int32 ->
+      int32(BinaryPrimitives.ReadUInt16LittleEndian(b.Slice(o, 2)))
+    private func u32(b ReadOnlySpan[uint8], o int32) uint32 ->
+      BinaryPrimitives.ReadUInt32LittleEndian(b.Slice(o, 4))
+
+    internal func ValidateFormat(sampleRate int32, channels int32) {
+      if sampleRate < 8000 || sampleRate > 192000 { throw ArgumentOutOfRangeException("sampleRate") }
+      if channels is not (1 or 2) { throw ArgumentOutOfRangeException("channels") }
     }
 
-    private init(samples[]float32, sampleRate int32, channels int32) {
-        Samples = samples
-        SampleRate = sampleRate
-        Channels = channels
+    internal func Clamp(value float32) float32 ->
+      Single.IsFinite(value) ? Math.Clamp(value, -1.0F, 1.0F)
+        : throw ArgumentOutOfRangeException("samples", "PCM must be finite")
+
+    private func Validate(sampleRate int32, channels int32, count int32) {
+      ValidateFormat(sampleRate, channels)
+      if count <= 0 || count % channels != 0 || count > MaxBytes / 4
+        || int64(count) > int64(sampleRate) * channels * 30 {
+        throw ArgumentOutOfRangeException("samples", "PCM exceeds cue size or duration limits")
+      }
     }
 
-    /// Gets sample frames per second.
-    public prop SampleRate int32 { get; }
-
-    /// Gets one for mono or two for stereo.
-    public prop Channels int32 { get; }
-
-    /// Gets cue duration in seconds.
-    public prop DurationSeconds float64 {
-        get -> float64(Samples.Length) / Channels / SampleRate
+    private func checkRiff(h ReadOnlySpan[uint8]) int64 {
+      let len = h.Length >= 12 ? int64(u32(h, 4)) + 8 : 0L
+      need(h.Length >= 12 && h.Length <= MaxBytes && len >= 12 && len <= MaxBytes
+        && u32(h, 0) == 0x46464952u && u32(h, 8) == 0x45564157u, "Expected RIFF/WAVE within 16 MiB")
+      return len
     }
 
-    shared {
-        private const MaxBytes int32 = 16777216
-
-        internal func ValidateFormat(sampleRate int32, channels int32) {
-            if sampleRate < 8000 || sampleRate > 192000 {
-                throw ArgumentOutOfRangeException("sampleRate")
-            }
-            if channels != 1 && channels != 2 {
-                throw ArgumentOutOfRangeException("channels")
-            }
-        }
-
-        internal func Clamp(value float32) float32 {
-            if !Single.IsFinite(value) {
-                throw ArgumentOutOfRangeException("samples", "PCM must be finite")
-            }
-            return Math.Clamp(value, -1.0F, 1.0F)
-        }
-
-        private func Validate(sampleRate int32, channels int32, count int32) {
-            ValidateFormat(sampleRate, channels)
-            if count <= 0 || count % channels != 0 || count > MaxBytes / 4
-            || int64(count) > int64(sampleRate) * channels * 30 {
-                throw ArgumentOutOfRangeException("samples", "PCM exceeds cue size or duration limits")
-            }
-        }
-
-        /// Reads a RIFF WAV, leaving the caller's stream open. Checks the 16 MiB limit before allocation.
-        /// Supports 8/16/24-bit PCM and 32-bit float, including WAVE_FORMAT_EXTENSIBLE.
-        /// Throws for malformed, oversized, truncated or unsupported input.
-        public func LoadWav(stream Stream) SoundSource {
-            if Object.ReferenceEquals(stream, nil) {
-                throw ArgumentNullException("stream")
-            }
-            let header = [12]uint8
-            stream.ReadExactly(header, 0, header.Length)
-            let length = int64(U32(header, 4)) + 8
-            if U32(header, 0) != 0x46464952u || U32(header, 8) != 0x45564157u
-            || length < 12 || length > MaxBytes {
-                throw InvalidDataException("Expected RIFF/WAVE within 16 MiB")
-            }
-            return FromWav(BoundedInput.ReadAll(stream, int32(length), "WAV", header))
-        }
-
-        /// Decodes 8/16/24-bit PCM or 32-bit float RIFF WAV, including EXTENSIBLE, within 16 MiB.
-        /// Finite samples are clamped. Non-finite float samples throw.
-        public func FromWav(encoded[]uint8) SoundSource {
-            if Object.ReferenceEquals(encoded, nil) {
-                throw ArgumentNullException("encoded")
-            }
-            return FromWav(encoded.AsSpan())
-        }
-
-        /// Decodes 8/16/24-bit PCM or 32-bit float RIFF WAV from a byte span, including EXTENSIBLE, within 16 MiB.
-        /// Finite samples are clamped. Non-finite float samples throw.
-        public func FromWav(encoded ReadOnlySpan[uint8]) SoundSource {
-            if encoded.Length < 12 || encoded.Length > MaxBytes
-            || U32(encoded, 0) != 0x46464952u || U32(encoded, 8) != 0x45564157u {
-                throw InvalidDataException("Expected RIFF/WAVE within 16 MiB")
-            }
-            let end = int64(U32(encoded, 4)) + 8
-            if end != encoded.Length {
-                throw InvalidDataException("WAV RIFF length does not match input")
-            }
-            var offset = 12
-            var sampleRate = 0
-            var channels = 0
-            var bits = 0
-            var format = 0
-            var dataOffset = -1
-            var dataLength = 0
-            while offset < encoded.Length {
-                if encoded.Length - offset < 8 {
-                    throw InvalidDataException("Truncated WAV chunk header")
-                }
-                let kind = U32(encoded, offset)
-                let length = int64(U32(encoded, offset + 4))
-                offset += 8
-                let next = int64(offset) + length + (length & 1)
-                if next > end {
-                    throw InvalidDataException("Truncated WAV chunk")
-                }
-                if kind == 0x20746d66u {
-                    if sampleRate != 0 || length < 16 {
-                        throw InvalidDataException("Invalid WAV format chunk")
-                    }
-                    format = ReadFormat(encoded, offset, int32(length))
-                    channels = U16(encoded, offset + 2)
-                    let rate = U32(encoded, offset + 4)
-                    if rate < 8000u || rate > 192000u {
-                        throw InvalidDataException("Invalid WAV sample rate")
-                    }
-                    sampleRate = int32(rate)
-                    bits = U16(encoded, offset + 14)
-                    if (channels != 1 && channels != 2)
-                    || (format == 1 && bits != 8 && bits != 16 && bits != 24)
-                    || (format == 3 && bits != 32) {
-                        throw NotSupportedException("Expected mono/stereo 8/16/24-bit PCM or 32-bit float")
-                    }
-                    let alignment = channels * bits / 8
-                    if U16(encoded, offset + 12) != alignment
-                    || U32(encoded, offset + 8) != rate * uint32(alignment) {
-                        throw InvalidDataException("Invalid WAV alignment or byte rate")
-                    }
-                } else if kind == 0x61746164u {
-                    if dataOffset >= 0 {
-                        throw InvalidDataException("Multiple WAV data chunks")
-                    }
-                    dataOffset = offset
-                    dataLength = int32(length)
-                }
-                offset = int32(next)
-            }
-            if sampleRate == 0 || dataOffset < 0 || dataLength % (channels * bits / 8) != 0 {
-                throw InvalidDataException("WAV is missing complete frames or its format")
-            }
-            let count = dataLength / (bits / 8)
-            Validate(sampleRate, channels, count)
-            let samples = [count]float32
-            for i in 0 ... count {
-                let start = dataOffset + i * (bits / 8)
-                samples[i] = DecodeSample(encoded, start, bits, format)
-            }
-            return SoundSource(samples, sampleRate, channels)
-        }
-
-        private func ReadFormat(bytes ReadOnlySpan[uint8], offset int32, length int32) int32 {
-            var format = U16(bytes, offset)
-            if format == 0xFFFE {
-                if length < 40 || U16(bytes, offset + 16) < 22
-                || U16(bytes, offset + 16) > length - 18 {
-                    throw NotSupportedException("Unsupported WAV extensible format")
-                }
-                format = int32(U32(bytes, offset + 24))
-                let validBits = U16(bytes, offset + 18)
-                let bits = U16(bytes, offset + 14)
-                if validBits <= 0 || validBits > bits || (format == 3 && validBits != 32) {
-                    throw InvalidDataException("Invalid WAV valid-bit count")
-                }
-                if U32(bytes, offset + 28) != 0x00100000u
-                || U32(bytes, offset + 32) != 0xAA000080u || U32(bytes, offset + 36) != 0x719B3800u {
-                    throw NotSupportedException("Unsupported WAV subformat")
-                }
-                let mask = U32(bytes, offset + 20)
-                let channels = U16(bytes, offset + 2)
-                if mask != 0u && !(channels == 1 && mask == 4u) && !(channels == 2 && mask == 3u) {
-                    throw NotSupportedException("Unsupported WAV channel layout")
-                }
-            }
-            if format != 1 && format != 3 {
-                throw NotSupportedException("Compressed WAV is not supported")
-            }
-            return format
-        }
-
-        private func DecodeSample(bytes ReadOnlySpan[uint8], start int32, bits int32, format int32) float32 {
-            if format == 3 {
-                return Clamp(BitConverter.Int32BitsToSingle(int32(U32(bytes, start))))
-            }
-            if bits == 8 {
-                return float32(int32(bytes[start]) - 128) / 128.0F
-            }
-            var value = U16(bytes, start)
-            if bits == 16 {
-                if value >= 32768 {
-                    value -= 65536
-                }
-                return float32(value) / 32768.0F
-            }
-            value |= int32(bytes[start + 2]) << 16
-            if value >= 8388608 {
-                value -= 16777216
-            }
-            return float32(value) / 8388608.0F
-        }
-
-        private func U16(bytes ReadOnlySpan[uint8], offset int32) int32 ->
-        int32(bytes[offset]) | (int32(bytes[offset + 1]) << 8)
-
-        private func U32(bytes ReadOnlySpan[uint8], offset int32) uint32 ->
-        uint32(bytes[offset]) | (uint32(bytes[offset + 1]) << 8)
-        | (uint32(bytes[offset + 2]) << 16) | (uint32(bytes[offset + 3]) << 24)
+    /// Reads a RIFF WAV, leaving the caller's stream open. Checks the 16 MiB limit before allocation.
+    /// Supports 8/16/24-bit PCM and 32-bit float, including WAVE_FORMAT_EXTENSIBLE.
+    /// Throws for malformed, oversized, truncated or unsupported input.
+    public func LoadWav(stream Stream) SoundSource {
+      ArgumentNullException.ThrowIfNull(stream)
+      let header = [12]uint8
+      stream.ReadExactly(header, 0, header.Length)
+      return FromWav(BoundedInput.ReadAll(stream, int32(checkRiff(header)), "WAV", header))
     }
+
+    /// Decodes 8/16/24-bit PCM or 32-bit float RIFF WAV, including EXTENSIBLE, within 16 MiB.
+    /// Finite samples are clamped. Non-finite float samples throw.
+    public func FromWav(encoded []uint8) SoundSource {
+      ArgumentNullException.ThrowIfNull(encoded)
+      return FromWav(encoded.AsSpan())
+    }
+
+    /// Decodes 8/16/24-bit PCM or 32-bit float RIFF WAV from a byte span, including EXTENSIBLE, within 16 MiB.
+    /// Finite samples are clamped. Non-finite float samples throw.
+    @OverloadResolutionPriority(1)
+    public func FromWav(encoded ReadOnlySpan[uint8]) SoundSource {
+      let end = checkRiff(encoded)
+      need(end == encoded.Length, "WAV RIFF length does not match input")
+      var (off, rate, ch, bits, fmt, dataOff, dataLen) = (12, 0, 0, 0, 0, -1, 0)
+      while off < encoded.Length {
+        need(encoded.Length - off >= 8, "Truncated WAV chunk header")
+        let (kind, len) = (u32(encoded, off), int64(u32(encoded, off + 4)))
+        off += 8
+        let next = int64(off) + len + (len & 1)
+        need(next <= end, "Truncated WAV chunk")
+        if kind == 0x20746d66u {
+          need(rate == 0 && len >= 16, "Invalid WAV format chunk")
+          fmt = readFormat(encoded, off, int32(len))
+          ch = u16(encoded, off + 2)
+          let r = u32(encoded, off + 4)
+          need(r >= 8000u && r <= 192000u, "Invalid WAV sample rate")
+          rate = int32(r)
+          bits = u16(encoded, off + 14)
+          unsup(ch is (1 or 2) && ((fmt == 1 && bits is (8 or 16 or 24)) || (fmt == 3 && bits == 32)),
+            "Expected mono/stereo 8/16/24-bit PCM or 32-bit float")
+          let align = ch * bits / 8
+          need(u16(encoded, off + 12) == align && u32(encoded, off + 8) == r * uint32(align),
+            "Invalid WAV alignment or byte rate")
+        } else if kind == 0x61746164u {
+          need(dataOff < 0, "Multiple WAV data chunks")
+          dataOff = off
+          dataLen = int32(len)
+        }
+        off = int32(next)
+      }
+      need(rate != 0 && dataOff >= 0 && dataLen % (ch * bits / 8) == 0,
+        "WAV is missing complete frames or its format")
+      let (step, count) = (bits / 8, dataLen / (bits / 8))
+      Validate(rate, ch, count)
+      let samples = [count]float32
+      for i in 0 ... count { samples[i] = decodeSample(encoded, dataOff + i * step, bits, fmt) }
+      return SoundSource(samples, rate, ch)
+    }
+
+    private func readFormat(b ReadOnlySpan[uint8], o int32, len int32) int32 {
+      var fmt = u16(b, o)
+      if fmt == 0xFFFE {
+        let extra = u16(b, o + 16)
+        unsup(len >= 40 && extra >= 22 && extra <= len - 18, "Unsupported WAV extensible format")
+        fmt = int32(u32(b, o + 24))
+        let vb = u16(b, o + 18)
+        need(vb > 0 && vb <= u16(b, o + 14) && (fmt != 3 || vb == 32), "Invalid WAV valid-bit count")
+        unsup(u32(b, o + 28) == 0x00100000u && u32(b, o + 32) == 0xAA000080u
+          && u32(b, o + 36) == 0x719B3800u, "Unsupported WAV subformat")
+        let (mask, ch) = (u32(b, o + 20), u16(b, o + 2))
+        unsup(mask == 0u || (ch == 1 && mask == 4u) || (ch == 2 && mask == 3u),
+          "Unsupported WAV channel layout")
+      }
+      unsup(fmt is (1 or 3), "Compressed WAV is not supported")
+      return fmt
+    }
+
+    private func decodeSample(b ReadOnlySpan[uint8], s int32, bits int32, fmt int32) float32 ->
+      fmt == 3 ? Clamp(BitConverter.Int32BitsToSingle(int32(u32(b, s))))
+        : bits == 8 ? float32(int32(b[s]) - 128) / 128.0F
+        : bits == 16 ? float32(BinaryPrimitives.ReadInt16LittleEndian(b.Slice(s, 2))) / 32768.0F
+        : float32((u16(b, s) | (int32(b[s + 2]) << 16)) << 8 >> 8) / 8388608.0F
+  }
 }

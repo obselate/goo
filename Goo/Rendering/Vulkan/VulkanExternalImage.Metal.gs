@@ -1,7 +1,7 @@
 package Goo
 
+import Goo.Embedding
 import System
-import System.Runtime.InteropServices
 
 internal unsafe sealed partial class VulkanExternalImage {
     shared {
@@ -18,8 +18,7 @@ internal unsafe sealed partial class VulkanExternalImage {
                 return GpuSurfaceImportResult(GpuSurfaceStatus.Unsupported, detail: "VK_EXT_metal_objects is unavailable")
             }
             let retained = MetalObjectHandle(value, surface)
-            var image VulkanExternalImage?
-            var succeeded bool = false
+            var kept = false
             try {
                 let width = if surface { MetalObjectHandle.SurfaceWidth(value) } else { MetalObjectHandle.Integer(value, "width") }
                 let height = if surface { MetalObjectHandle.SurfaceHeight(value) } else { MetalObjectHandle.Integer(value, "height") }
@@ -56,74 +55,44 @@ internal unsafe sealed partial class VulkanExternalImage {
                         default: 0
                     }
                 }
-                if format == 0 { return GpuSurfaceImportResult(GpuSurfaceStatus.UnsupportedFormat) }
-                var request = VkPhysicalDeviceImageFormatInfo2{ sType: VkExternalConstants.PhysicalDeviceImageFormatInfo2, format: format,
-                    imageType: VkConstants.VK_IMAGE_TYPE_2D, tiling: VkConstants.VK_IMAGE_TILING_OPTIMAL,
-                    usage: uint32(VkConstants.VK_IMAGE_USAGE_SAMPLED_BIT) }
-                var properties = VkImageFormatProperties2{ sType: VkExternalConstants.ImageFormatProperties2 }
-                let query = runtime.Runtime.InstanceDispatch.vkGetPhysicalDeviceImageFormatProperties2
-                if query(runtime.Runtime.PhysicalDevice, &request, &properties) != VkConstants.VK_SUCCESS
-                    || width > uint64(properties.maxExtent.width) || height > uint64(properties.maxExtent.height) {
+                if format == 0 || QueryMaxExtent(runtime, format, VkConstants.VK_IMAGE_TILING_OPTIMAL,
+                    uint32(VkConstants.VK_IMAGE_USAGE_SAMPLED_BIT), 0u, nil, nil, out var maxExtent) != VkConstants.VK_SUCCESS
+                    || width > uint64(maxExtent.width) || height > uint64(maxExtent.height) {
                     return GpuSurfaceImportResult(GpuSurfaceStatus.UnsupportedFormat)
                 }
-                let imported = VulkanExternalImage(runtime, int32(width), int32(height), format)
-                image = imported
-                imported.storage = retained
-                imported.CreateMetal(value, surface)
-                succeeded = true
-                return GpuSurfaceImportResult(GpuSurfaceStatus.Success, GpuSurfaceTexture(imported))
-            } catch (error ExternalException) {
-                return GpuSurfaceImportResult(if error.ErrorCode == int32(VkConstants.VK_ERROR_DEVICE_LOST) {
-                    GpuSurfaceStatus.DeviceLost
-                } else { GpuSurfaceStatus.Failed }, detail: error.Message)
-            } catch (error InvalidOperationException) {
-                return GpuSurfaceImportResult(GpuSurfaceStatus.Failed, detail: error.Message)
-            } finally {
-                if !succeeded {
-                    if let imported = image { imported.Dispose() } else { retained.Dispose() }
-                }
-            }
+                kept = true
+                return RunImport(runtime, int32(width), int32(height), format, retained,
+                    (img VulkanExternalImage) -> { img.CreateMetal(value, surface) })
+            } finally { if !kept { retained.Dispose() } }
         }
     }
 
     private func CreateMetal(value nint, surface bool) {
-        var textureInfo = VkImportMetalTextureInfoEXT{ sType: VkExternalConstants.ImportMetalTextureInfo,
-            plane: VkExternalConstants.ImageAspectPlane0, mtlTexture: value }
+        var textureInfo = VkImportMetalTextureInfoEXT{
+            sType: VkExternalConstants.ImportMetalTextureInfo, plane: VkExternalConstants.ImageAspectPlane0, mtlTexture: value,
+        }
         var surfaceInfo = VkImportMetalIOSurfaceInfoEXT{ sType: VkExternalConstants.ImportMetalIoSurfaceInfo, ioSurface: value }
-        var info = VkImageCreateInfo{ sType: VkConstants.VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-            pNext: if surface { *void(&surfaceInfo) } else { *void(&textureInfo) },
-            imageType: VkConstants.VK_IMAGE_TYPE_2D, format: Format,
-            extent: VkExtent3D{ width: uint32(Width), height: uint32(Height), depth: 1u },
-            mipLevels: 1u, arrayLayers: 1u, samples: VkConstants.VK_SAMPLE_COUNT_1_BIT,
-            tiling: VkConstants.VK_IMAGE_TILING_OPTIMAL, usage: uint32(VkConstants.VK_IMAGE_USAGE_SAMPLED_BIT),
-            sharingMode: VkConstants.VK_SHARING_MODE_EXCLUSIVE, initialLayout: VkConstants.VK_IMAGE_LAYOUT_UNDEFINED }
-        let create = Runtime.Runtime.Dispatch.vkCreateImage
-        var createdImage VkImage
-        let result = create(Runtime.Runtime.Device, &info, nil, &createdImage)
-        Image = createdImage
-        Check(result, "Metal image import failed")
+        CreateImage2D(if surface { *void(&surfaceInfo) } else { *void(&textureInfo) }, Format,
+            VkConstants.VK_IMAGE_TILING_OPTIMAL, uint32(VkConstants.VK_IMAGE_USAGE_SAMPLED_BIT), 0u, "Metal image import failed")
         if surface { BindSurfaceMemory() }
         CreateView()
     }
 
     private func BindSurfaceMemory() {
-        var request = VkImageMemoryRequirementsInfo2{ sType: VkConstants.VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2, image: Image }
+        var request = VkImageMemoryRequirementsInfo2{
+            sType: VkConstants.VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2, image: Image,
+        }
         var requirements = VkMemoryRequirements2{ sType: VkConstants.VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2 }
-        let getRequirements = Runtime.Runtime.Dispatch.vkGetImageMemoryRequirements2
-        getRequirements(Runtime.Runtime.Device, &request, &requirements)
-        var memoryType uint32 = 0u
-        while memoryType < 32u && (requirements.memoryRequirements.memoryTypeBits & (1u << int32(memoryType))) == 0u { memoryType++ }
+        let dispatch = Runtime.Runtime.Dispatch
+        dispatch.vkGetImageMemoryRequirements2(Runtime.Runtime.Device, &request, &requirements)
+        let typeBits = requirements.memoryRequirements.memoryTypeBits
+        var memoryType = 0u
+        while memoryType < 32u && (typeBits & (1u << int32(memoryType))) == 0u { memoryType++ }
         if memoryType == 32u { throw InvalidOperationException("IOSurface memory type is unavailable") }
-        var dedicated = VkMemoryDedicatedAllocateInfo{ sType: VkConstants.VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO, image: Image }
-        var allocation = VkMemoryAllocateInfo{ sType: VkConstants.VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-            pNext: *void(&dedicated), allocationSize: requirements.memoryRequirements.size, memoryTypeIndex: memoryType }
-        let allocate = Runtime.Runtime.Dispatch.vkAllocateMemory
-        var importedMemory VkDeviceMemory
-        let result = allocate(Runtime.Runtime.Device, &allocation, nil, &importedMemory)
-        memory = importedMemory
-        Check(result, "IOSurface memory binding allocation failed")
-        var bind = VkBindImageMemoryInfo{ sType: VkConstants.VK_STRUCTURE_TYPE_BIND_IMAGE_MEMORY_INFO, image: Image, memory: memory }
-        let bindMemory = Runtime.Runtime.Dispatch.vkBindImageMemory2
-        Check(bindMemory(Runtime.Runtime.Device, 1u, &bind), "IOSurface memory binding failed")
+        var dedicated = VkMemoryDedicatedAllocateInfo{
+            sType: VkConstants.VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO, image: Image,
+        }
+        AllocateAndBind(*void(&dedicated), requirements.memoryRequirements.size, memoryType, 0uL,
+            "IOSurface memory binding allocation failed", "IOSurface memory binding failed")
     }
 }

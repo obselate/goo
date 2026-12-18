@@ -48,6 +48,9 @@ BatchedUiVertexOutput main(
         dot(tr.row0.xyz, contentH),
         dot(tr.row1.xyz, contentH));
     float2 position = (worldPixel - gooPassConstants.targetTransform.xy) * gooPassConstants.targetTransform.zw - 1.0;
+#if defined(GOO_WEBGPU) || defined(GOO_METAL)
+    position.y = -position.y;
+#endif
     BatchedUiVertexOutput output;
     output.position = float4(position, 0.0, 1.0);
     output.uv = expandedUv;

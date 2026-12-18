@@ -12,158 +12,74 @@ class GalleryMathAssets : IDisposable {
     public let Harmonograph VectorPath
 
     public init() {
-        Mandelbrot = buildMandelbrot()
-        Harmonograph = buildHarmonograph()
+        let log2 = Math.Log(2.0)
+        let px = [640 * 360 * 4]uint8{}
+        let gamma = (lin float64) -> {
+            let b = Math.Clamp(lin, 0.0, 1.0)
+            let e = b <= 0.0031308 ? b * 12.92 : 1.055 * Math.Pow(b, 1.0 / 2.4) - 0.055
+            return uint8(Math.Round(Math.Clamp(e * 255.0, 0.0, 255.0)))
+        }
+        var off = 0
+        for y in 0 ... 360 {
+            let cy = -1.12 + float64(y) * 2.24 / 359.0
+            for x in 0 ... 640 {
+                let cx = -2.45 + float64(x) * 3.45 / 639.0
+                var zr = 0.0
+                var zi = 0.0
+                var m2 = 0.0
+                var it = 0
+                while it < 200 && m2 <= 16.0 {
+                    let nr = zr * zr - zi * zi + cx
+                    zi = 2.0 * zr * zi + cy
+                    zr = nr
+                    m2 = zr * zr + zi * zi
+                    it++
+                }
+                let sm = float64(it) + 1.0 - Math.Log(Math.Log(Math.Sqrt(m2)) / log2) / log2
+                let n = m2 > 16.0 ? Math.Clamp(sm / 200.0, 0.0, 1.0) : 0.0
+                let c = 0.5 - 0.5 * Math.Cos(n * Math.PI * 6.0)
+                let w = n * n
+                px[off] = gamma(0.0015 + 0.035 * c + 0.400 * w * w)
+                px[off + 1] = gamma(0.002 + 0.015 * c + 0.100 * w)
+                px[off + 2] = gamma(0.003 + 0.042 * (1.0 - c) + 0.012 * c + 0.012 * w)
+                px[off + 3] = 255u
+                8
+                off += 4
+            }
+        }
+        Mandelbrot = ImageSource(640, 360, px)
+        let pts = [28]Point{}
+        var loX = Double.MaxValue
+        var hiX = Double.MinValue
+        var loY = Double.MaxValue
+        var hiY = Double.MinValue
+        for i in 0 ... 28 {
+            let t = 7.0 * float64(i) / 27.0
+            let p = Point{
+                X: Math.Sin(3.51 * t + 0.35) * Math.Exp(-0.065 * t),
+                Y: Math.Sin(3.72 * t + 1.10) * Math.Exp(-0.082 * t),
+            }
+            pts[i] = p
+            loX = Math.Min(loX, p.X)
+            hiX = Math.Max(hiX, p.X)
+            loY = Math.Min(loY, p.Y)
+            hiY = Math.Max(hiY, p.Y)
+        }
+        let norm = (v float64, lo float64, span float64) ->
+        (8.0 + (v - lo) / (span < 0.000001 ? 1.0 : span) * 84.0).ToString("R", CultureInfo.InvariantCulture)
+        let sb = StringBuilder()
+        for i in 0 ... 28 {
+            sb
+                .Append(i == 0 ? "M" : " L")
+                .Append(norm(pts[i].X, loX, hiX - loX))
+                .Append(' ')
+                .Append(norm(pts[i].Y, loY, hiY - loY))
+        }
+        Harmonograph = VectorPath.Parse(sb.ToString(), 100, 100)
     }
 
     /// Releases owned image and math resources.
     public func Dispose() {
         Mandelbrot.Dispose()
-    }
-
-    private func buildMandelbrot() ImageSource {
-        let width int32 = 640
-        let height int32 = 360
-        let maxIterations int32 = 200
-        let escapeSquared float64 = 16.0
-        let logTwo = Math.Log(2.0)
-        let pixels = [640 * 360 * 4]uint8{}
-        var offset int32 = 0
-        var y int32 = 0
-        while y < height {
-            let cy = -1.12 + float64(y) * 2.24 / float64(height - 1)
-            var x int32 = 0
-            while x < width {
-                let cx = -2.45 + float64(x) * 3.45 / float64(width - 1)
-                var zr float64 = 0.0
-                var zi float64 = 0.0
-                var magnitudeSquared float64 = 0.0
-                var iteration int32 = 0
-                while iteration < maxIterations && magnitudeSquared <= escapeSquared {
-                    let nextReal = zr * zr - zi * zi + cx
-                    let nextImaginary = 2.0 * zr * zi + cy
-                    zr = nextReal
-                    zi = nextImaginary
-                    magnitudeSquared = zr * zr + zi * zi
-                    iteration = iteration + 1
-                }
-                let escaped = magnitudeSquared > escapeSquared
-                let normalized = if escaped {
-                    let magnitude = Math.Sqrt(magnitudeSquared)
-                    let innerLog = Math.Log(magnitude) / logTwo
-                    let smooth = float64(iteration) + 1.0 - Math.Log(innerLog) / logTwo
-                    Math.Clamp(smooth / float64(maxIterations), 0.0, 1.0)
-                } else {
-                    0.0
-                }
-                let cosine = 0.5 - 0.5 * Math.Cos(normalized * Math.PI * 6.0)
-                let warm = normalized * normalized
-                let linearRed = Math.Clamp(
-                    0.0015 + 0.035 * cosine
-                    + 0.400 * warm * warm,
-                    0.0,
-                    1.0
-                )
-                let linearGreen = Math.Clamp(
-                    0.002 + 0.015 * cosine
-                    + 0.100 * warm,
-                    0.0,
-                    1.0
-                )
-                let linearBlue = Math.Clamp(
-                    0.003 + 0.042 * (1.0 - cosine)
-                    + 0.012 * cosine + 0.012 * warm,
-                    0.0,
-                    1.0
-                )
-                pixels[offset] = gammaByte(linearRed)
-                pixels[offset + 1] = gammaByte(linearGreen)
-                pixels[offset + 2] = gammaByte(linearBlue)
-                pixels[offset + 3] = uint8(255)
-                offset = offset + 4
-                x = x + 1
-            }
-            y = y + 1
-        }
-        return ImageSource(640, 360, pixels)
-    }
-
-    private func gammaByte(linear float64) uint8 {
-        let bounded = Math.Clamp(linear, 0.0, 1.0)
-        let encoded = if bounded <= 0.0031308 {
-            bounded * 12.92
-        } else {
-            1.055 * Math.Pow(bounded, 1.0 / 2.4) - 0.055
-        }
-        return uint8(Math.Round(Math.Clamp(encoded * 255.0, 0.0, 255.0)))
-    }
-
-    private func buildHarmonograph() VectorPath {
-        let count int32 = 28
-        let points = [28]Point{}
-        let lastIndex = count - 1
-        let frequencyX = 1.17
-        let frequencyY = 0.93
-        let dampingX = 0.065
-        let dampingY = 0.082
-        var minX float64 = 0.0
-        var maxX float64 = 0.0
-        var minY float64 = 0.0
-        var maxY float64 = 0.0
-        var index int32 = 0
-        while index < count {
-            let t = 7.0 * float64(index) / float64(lastIndex)
-            let rawX = Math.Sin(3.0 * frequencyX * t + 0.35) * Math.Exp(-dampingX * t)
-            let rawY = Math.Sin(4.0 * frequencyY * t + 1.10) * Math.Exp(-dampingY * t)
-            points[index] = Point{X: rawX, Y: rawY}
-            if index == 0 {
-                minX = rawX
-                maxX = rawX
-                minY = rawY
-                maxY = rawY
-            } else {
-                minX = Math.Min(minX, rawX)
-                maxX = Math.Max(maxX, rawX)
-                minY = Math.Min(minY, rawY)
-                maxY = Math.Max(maxY, rawY)
-            }
-            index = index + 1
-        }
-        var spanX = maxX - minX
-        var spanY = maxY - minY
-        if spanX < 0.000001 {
-            spanX = 1.0
-        }
-        if spanY < 0.000001 {
-            spanY = 1.0
-        }
-        index = 0
-        while index < count {
-            let normalizedX = 8.0 + (points[index].X - minX) / spanX * 84.0
-            let normalizedY = 8.0 + (points[index].Y - minY) / spanY * 84.0
-            points[index] = Point{X: normalizedX, Y: normalizedY}
-            index = index + 1
-        }
-        return buildPolyline(points, count, false)
-    }
-
-    private func buildPolyline(points[]Point, count int32, close bool) VectorPath {
-        let sb = StringBuilder()
-        sb.Append('M')
-        sb.Append(points[0].X.ToString("R", CultureInfo.InvariantCulture))
-        sb.Append(' ')
-        sb.Append(points[0].Y.ToString("R", CultureInfo.InvariantCulture))
-        var index int32 = 1
-        while index < count {
-            sb.Append(" L")
-            sb.Append(points[index].X.ToString("R", CultureInfo.InvariantCulture))
-            sb.Append(' ')
-            sb.Append(points[index].Y.ToString("R", CultureInfo.InvariantCulture))
-            index = index + 1
-        }
-        if close {
-            sb.Append(" Z")
-        }
-        return VectorPath.Parse(sb.ToString(), 100.0, 100.0)
     }
 }

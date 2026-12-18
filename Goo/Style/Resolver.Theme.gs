@@ -4,56 +4,44 @@ import System
 import System.Collections.Generic
 
 internal sealed class ThemeSimulationDriver {
-  private let simulation Simulation
+  private let sim Simulation
   private var elapsed float64
-  private var progress float64
-  private var done bool
   private var lastPass int64
+  internal var Progress float64
+  internal var IsDone bool
 
   internal init(factory (float64, float64, float64) -> Simulation) {
-    let sim = factory(0.0, 1.0, 0.0)
-    if Object.ReferenceEquals(sim, nil) {
+    let s = factory(0.0, 1.0, 0.0)
+    if Object.ReferenceEquals(s, nil) {
       throw InvalidOperationException("ThemeTransition simulation factory returned nil")
     }
-    simulation = sim
-    if sim.Done(0.0) {
-      progress = 1.0
-      done = true
-    } else {
-      progress = sim.Position(0.0)
-      done = false
-    }
+    sim = s
+    IsDone = s.Done(TimeSpan.Zero)
+    Progress = IsDone ? 1.0 : s.Position(TimeSpan.Zero)
   }
 
-  internal prop Progress float64 { get -> progress }
-  internal prop IsDone bool { get -> done }
-
-  internal func AdvanceForPass(pass int64, dt float64, reducedMotion bool) {
-    if done || lastPass == pass { return }
+  internal func AdvanceForPass(pass int64, dt float64, reduced bool) {
+    if IsDone || lastPass == pass { return }
     lastPass = pass
     let scale = Motion.TimeScale
-    if reducedMotion || scale <= 0.0 {
-      progress = 1.0
-      done = true
+    if reduced || scale <= 0.0 {
+      Progress = 1.0
+      IsDone = true
       return
     }
-    elapsed = elapsed + dt * scale
-    if simulation.Done(elapsed) {
-      progress = 1.0
-      done = true
-    } else {
-      progress = simulation.Position(elapsed)
-    }
+    elapsed += dt * scale
+    let span = secondsToTimeSpan(elapsed)
+    IsDone = sim.Done(span)
+    Progress = IsDone ? 1.0 : sim.Position(span)
   }
 }
 
 internal partial class Resolver {
   private let cascadeStyles List[Style] = List[Style]()
-  private let baseLayers List[StyleEntries] = List[StyleEntries]()
-  private let hoverLayers List[StyleEntries] = List[StyleEntries]()
-  private let focusLayers List[StyleEntries] = List[StyleEntries]()
-  private let activeLayers List[StyleEntries] = List[StyleEntries]()
-  private let disabledLayers List[StyleEntries] = List[StyleEntries]()
+  private let layers []List[StyleEntries] = []List[StyleEntries]{
+    List[StyleEntries](), List[StyleEntries](), List[StyleEntries](),
+    List[StyleEntries](), List[StyleEntries](),
+  }
   private let layerSuffixMasks List[StyleMask] = List[StyleMask]()
   private var advancePass int64
   private var activeThemeCut bool
@@ -67,330 +55,212 @@ internal partial class Resolver {
   internal func ApplySubtreeThemeVariants(root Node, cut bool, driver ThemeSimulationDriver?) bool ->
     invalidateSubtreeVariantNodes(root, cut, driver)
 
-  internal func ApplySubtreeThemeChange(root Node, transition ((float64, float64, float64) -> Simulation)?) {
-    let reduced = Owner?.Preferences.ReducedMotion == true
-    let canAnimate = transition != nil && !reduced && Motion.TimeScale > 0.0
-    let driver = if canAnimate { ThemeSimulationDriver(transition!!) } else { nil }
-    invalidateThemeNodes(root, true, !canAnimate, driver, true)
+  internal func ApplySubtreeThemeChange(root Node,
+    transition ((float64, float64, float64) -> Simulation)?) {
+    let anim = transition != nil && Owner?.Preferences.ReducedMotion != true && Motion.TimeScale > 0.0
+    invalidateThemeNodes(root, true, !anim, anim ? ThemeSimulationDriver(transition!!) : nil, true)
   }
 
-  private func invalidateThemeNodes(n Node, isRoot bool, cut bool, driver ThemeSimulationDriver?,
-    stopAtNestedDeclared bool) {
-    if n.Retired { return }
-    if !isRoot && stopAtNestedDeclared && n.HasThemeScope { return }
+  private func invalidateThemeNodes(n Node, isRoot bool, cut bool, drv ThemeSimulationDriver?,
+    stopNested bool) {
+    if n.Retired || (!isRoot && stopNested && n.HasThemeScope) { return }
     n.StyleThemeCut = cut
-    n.PendingThemeDriver = driver
+    n.PendingThemeDriver = drv
     n.StyleDeclarationsDirty = true
     Invalidate(n, false)
-    for i in 0 ... n.Children.Count {
-      invalidateThemeNodes(n.Children[i], false, cut, driver, stopAtNestedDeclared)
-    }
+    for i in 0 ... n.Children.Count { invalidateThemeNodes(n.Children[i], false, cut, drv, stopNested) }
   }
 
-  private func invalidateSubtreeVariantNodes(n Node, cut bool, driver ThemeSimulationDriver?) bool {
+  private func invalidateSubtreeVariantNodes(n Node, cut bool, drv ThemeSimulationDriver?) bool {
     if n.Retired { return false }
     var found = false
     if n.HasThemeScope && n.DeclaredTheme != nil {
-      if let transition = n.ThemeTransition {
-        ApplySubtreeThemeChange(n, transition)
-      } else {
-        invalidateThemeNodes(n, true, cut, driver, true)
-      }
+      if let tr = n.ThemeTransition { ApplySubtreeThemeChange(n, tr) }
+      else { invalidateThemeNodes(n, true, cut, drv, true) }
       found = true
     }
     for i in 0 ... n.Children.Count {
-      if invalidateSubtreeVariantNodes(n.Children[i], cut, driver) { found = true }
+      if invalidateSubtreeVariantNodes(n.Children[i], cut, drv) { found = true }
     }
     return found
   }
 
   internal func effectiveTheme(n Node, out isThemeRoot bool) Theme? {
-    let windowTheme = Owner?.EffectiveThemeInternal
-    if ThemeScopeCount == 0 {
-      if let theme = windowTheme {
-        isThemeRoot = n.Parent == nil && !n.IsPortal
-        return theme
-      }
-      isThemeRoot = false
-      return nil
-    }
-    var current Node? = n
-    var atSelf = true
-    while let node = current {
-      if node.HasThemeScope {
-        guard let declared = node.DeclaredTheme else {
-          isThemeRoot = false
-          return nil
+    isThemeRoot = false
+    if ThemeScopeCount > 0 {
+      var cur Node? = n
+      var atSelf = true
+      while let node = cur {
+        if node.HasThemeScope {
+          guard let declared = node.DeclaredTheme else { return nil }
+          isThemeRoot = atSelf
+          return declared.ResolveFor(Owner)
         }
-        isThemeRoot = atSelf
-        return declared.ResolveFor(Owner)
+        atSelf = false
+        cur = node.Parent
       }
-      atSelf = false
-      current = node.Parent
     }
-    if let theme = windowTheme {
+    if let theme = Owner?.EffectiveThemeInternal {
       isThemeRoot = n.Parent == nil && !n.IsPortal
       return theme
     }
-    isThemeRoot = false
     return nil
-  }
-
-  internal func hasCascade(n Node) bool {
-    if n.DefaultStyle != nil { return true }
-    if ThemeScopeCount == 0 { return Owner?.EffectiveThemeInternal != nil }
-    return effectiveTheme(n, out var _) != nil
   }
 
   private func collectCascade(n Node) bool {
     cascadeStyles.Clear()
-    baseLayers.Clear()
-    hoverLayers.Clear()
-    focusLayers.Clear()
-    activeLayers.Clear()
-    disabledLayers.Clear()
-    let theme = effectiveTheme(n, out var isThemeRoot)
-    let defStyle = n.DefaultStyle
-    if defStyle == nil && theme == nil { return false }
-
-    if let def = defStyle { addCascadeStyle(def) }
-    if let activeTheme = theme {
-      if isThemeRoot {
-        addCascadeStyle(activeTheme)
-      } else {
-        if let inherited = activeTheme.ScopedInheritedEntries() {
-          baseLayers.Add(inherited)
-        }
-        if n.Kind == NodeKind.Container || n.Kind == NodeKind.Editor {
-          if let scrollbars = activeTheme.ScopedScrollbarEntries() {
-            baseLayers.Add(scrollbars)
-          }
-        }
-      }
-      if let slot = activeTheme.SlotFor(n.DeclaredBlobKind) {
-        addCascadeStyle(slot)
-      }
-      if activeTheme.HasClasses {
-        if let classAttr = n.ClassName {
-          collectClassStyles(activeTheme, classAttr)
-        }
-      }
+    for i in 0 ... 5 { layers[i].Clear() }
+    let theme = effectiveTheme(n, out var isRoot)
+    if n.DefaultStyle == nil && theme == nil { return false }
+    if let def = n.DefaultStyle { addCascadeStyle(def) }
+    if let t = theme {
+      if isRoot { addCascadeStyle(t) }
+      else if (n.Kind == NodeKind.Container || n.Kind == NodeKind.Editor)
+        && t.ScopedScrollbarEntries() is StyleEntries sb { layers[0].Add(sb) }
+      if let slot = t.SlotFor(n.DeclaredBlobKind) { addCascadeStyle(slot) }
+      if t.HasClasses && n.ClassName is string cls { collectClassStyles(t, cls) }
     }
     return true
   }
 
   private func addCascadeStyle(style Style) {
     cascadeStyles.Add(style)
-    if let baseEntries = style.Entries() { baseLayers.Add(baseEntries) }
-    if let inter = style.StyleInteraction {
-      if let h = inter.HoverStyle?.Entries() { hoverLayers.Add(h) }
-      if let f = inter.FocusStyle?.Entries() { focusLayers.Add(f) }
-      if let a = inter.ActiveStyle?.Entries() { activeLayers.Add(a) }
-      if let d = inter.DisabledStyle?.Entries() { disabledLayers.Add(d) }
+    if let e = style.Entries() { layers[0].Add(e) }
+    if let i = style.StyleInteraction {
+      if let h = i.HoverStyle?.Entries() { layers[1].Add(h) }
+      if let f = i.FocusStyle?.Entries() { layers[2].Add(f) }
+      if let a = i.ActiveStyle?.Entries() { layers[3].Add(a) }
+      if let d = i.DisabledStyle?.Entries() { layers[4].Add(d) }
     }
   }
 
-  private func collectClassStyles(theme Theme, classAttr string) {
-    let len = classAttr.Length
-    var i int32 = 0
+  private func collectClassStyles(theme Theme, cls string) {
+    let len = cls.Length
+    var i = 0
     while i < len {
-      while i < len && Char.IsWhiteSpace(classAttr[i]) { i++ }
+      while i < len && Char.IsWhiteSpace(cls[i]) { i++ }
       if i >= len { break }
       let start = i
-      while i < len && !Char.IsWhiteSpace(classAttr[i]) { i++ }
-      if theme.TryGetClass(classAttr.AsSpan(start, i - start), out var style) {
-        if let resolved = style { addCascadeStyle(resolved) }
+      while i < len && !Char.IsWhiteSpace(cls[i]) { i++ }
+      if theme.TryGetClass(cls.AsSpan(start, i - start), out var style) && style != nil {
+        addCascadeStyle(style)
       }
     }
+  }
+
+  private func overlayMotion(n Node, inter StyleInteractionData, ref lt LayoutTransition?) {
+    if inter.Has(uint16(16)) { n.TransitionMs = float64(inter.TransitionMs) }
+    if inter.Has(uint16(32)) { n.TransitionDelayMs = float64(inter.TransitionDelayMs) }
+    if inter.Has(uint16(64)) { n.TransitionEasing = inter.TransitionEasing }
+    if inter.Has(uint16(128)) { n.TransitionSelection = inter.TransitionSelection }
+    if inter.Has(uint16(256)) { lt = inter.LayoutTransition }
   }
 
   private func resolveCascadeMotionAndHitTest(n Node) {
-    var ms float64 = 0.0
-    var delay float64 = 0.0
-    var easing = Easing.Linear
-    var sel = allTransitionSelection()
+    n.TransitionMs = 0.0
+    n.TransitionDelayMs = 0.0
+    n.TransitionEasing = Easing.Linear
+    n.TransitionSelection = allTransitionSelection()
     var lt LayoutTransition? = nil
-    var cascadeHit = false
+    var hit = false
     for i in 0 ... cascadeStyles.Count {
       let s = cascadeStyles[i]
       if let inter = s.StyleInteraction {
-        if inter.HasTransitionMs { ms = float64(inter.TransitionMs) }
-        if inter.HasTransitionDelayMs { delay = float64(inter.TransitionDelayMs) }
-        if inter.HasTransitionEasing { easing = inter.TransitionEasing }
-        if inter.HasTransitionSelection { sel = inter.TransitionSelection }
-        if inter.HasLayoutTransition { lt = inter.LayoutTransition }
-        if !cascadeHit && (inter.HoverStyle != nil || inter.ActiveStyle != nil) { cascadeHit = true }
+        overlayMotion(n, inter, ref lt)
+        if !hit && (inter.HoverStyle != nil || inter.ActiveStyle != nil) { hit = true }
       }
-      if !cascadeHit && inputStyleRequiresHitTest(s.Entries()) { cascadeHit = true }
+      if !hit && inputStyleRequiresHitTest(s.Entries()) { hit = true }
     }
-    if let inline = n.InlineInteraction {
-      if inline.HasTransitionMs { ms = float64(inline.TransitionMs) }
-      if inline.HasTransitionDelayMs { delay = float64(inline.TransitionDelayMs) }
-      if inline.HasTransitionEasing { easing = inline.TransitionEasing }
-      if inline.HasTransitionSelection { sel = inline.TransitionSelection }
-      if inline.HasLayoutTransition { lt = inline.LayoutTransition }
-    }
-    n.TransitionMs = ms
-    n.TransitionDelayMs = delay
-    n.TransitionEasing = easing
-    n.TransitionSelection = sel
+    if let inline = n.InlineInteraction { overlayMotion(n, inline, ref lt) }
     Owner?.ConfigureNodeLayoutTransition(n, lt)
     if !n.HasExplicitHitTestSelf {
-      let nextHit = n.InlineHitTestSelf || cascadeHit
-      if n.HitTestSelf != nextHit {
-        n.HitTestSelf = nextHit
+      let next = n.InlineHitTestSelf || hit
+      if n.HitTestSelf != next {
+        n.HitTestSelf = next
         pendingEffects = pendingEffects | ReconcileEffects.Input
       }
     }
   }
 
-  private func layersMask(n Node, layers List[StyleEntries], inlineEntries StyleEntries?) StyleMask {
+  private func layersMask(n Node, ls List[StyleEntries], inline StyleEntries?) StyleMask {
     var m = StyleMask{}
-    for i in 0 ... layers.Count {
-      m = styleMaskUnion(m, fieldsMask(n, layers[i], true))
-    }
-    if let inline = inlineEntries {
-      m = styleMaskUnion(m, fieldsMask(n, inline))
-    }
-    return m
+    for i in 0 ... ls.Count { m = m.Or(fieldsMask(n, ls[i], true)) }
+    return inline != nil ? m.Or(fieldsMask(n, inline)) : m
   }
 
-  private func applyCascadeLayers(n Node, layers List[StyleEntries], inlineEntries StyleEntries?,
-    mask StyleMask, initial bool, directFast bool, upperShadow StyleMask, remap bool,
-    ref changedInherited StyleMask) StyleMask {
+  private func applyCascadeLayers(n Node, ls List[StyleEntries], inline StyleEntries?,
+    mask StyleMask, initial bool, upper StyleMask, remap bool) StyleMask {
     var m = mask
-    let count = layers.Count
-    let inlineMask = inlineEntries != nil ? fieldsMask(n, inlineEntries) : StyleMask{}
-    let baseShadow = styleMaskUnion(upperShadow, inlineMask)
-    if count == 1 {
-      m = applyListCore(n, layers[0], m, initial, directFast, baseShadow, remap, ref changedInherited, true)
-    } else if count > 1 {
+    let count = ls.Count
+    let baseSh = inline != nil ? upper.Or(fieldsMask(n, inline)) : upper
+    if count == 1 { m = applyListCore(n, ls[0], m, initial, baseSh, remap, true) }
+    else if count > 1 {
       layerSuffixMasks.Clear()
       for _ in 0 ... count { layerSuffixMasks.Add(StyleMask{}) }
-      var suffix = baseShadow
+      var suf = baseSh
       var idx = count - 1
       while idx >= 0 {
-        layerSuffixMasks[idx] = suffix
-        if idx > 0 { suffix = styleMaskUnion(suffix, fieldsMask(n, layers[idx], true)) }
+        layerSuffixMasks[idx] = suf
+        if idx > 0 { suf = suf.Or(fieldsMask(n, ls[idx], true)) }
         idx--
       }
-      for i in 0 ... count {
-        m = applyListCore(n, layers[i], m, initial, directFast, layerSuffixMasks[i], remap, ref changedInherited, true)
-      }
+      for i in 0 ... count { m = applyListCore(n, ls[i], m, initial, layerSuffixMasks[i], remap, true) }
     }
-    if inlineEntries != nil {
-      m = applyListCore(n, inlineEntries, m, initial, directFast, upperShadow, remap, ref changedInherited, false)
-    }
-    return m
+    return inline != nil ? applyListCore(n, inline, m, initial, upper, remap, false) : m
   }
 
-  private func cascadeHasPaintBindings(layers List[StyleEntries]) bool {
-    for i in 0 ... layers.Count {
-      if layers[i].HasPaintBindings { return true }
-    }
+  private func cascadeHasPaintBindings(ls List[StyleEntries]) bool {
+    for i in 0 ... ls.Count { if ls[i].HasPaintBindings { return true } }
     return false
   }
 
-  private func declaredDirectionLayers(layers List[StyleEntries], inlineEntries StyleEntries?,
+  private func declaredDirectionLayers(ls List[StyleEntries], inline StyleEntries?,
     fallback Direction) Direction {
-    var result = fallback
-    for i in 0 ... layers.Count {
-      result = declaredDirection(layers[i], result)
-    }
-    return declaredDirection(inlineEntries, result)
+    var r = fallback
+    for i in 0 ... ls.Count { r = declaredDirection(ls[i], r) }
+    return declaredDirection(inline, r)
   }
 
-  private func applyKindDefaultsIfMissing(n Node, localMask StyleMask, initial bool, directFast bool) {
+  private func applyMissing(n Node, lm StyleMask, f StyleField, initial bool) {
+    if !lm.Has(f) { writeField(n, defaultStyleEntryFor(n, f), initial) }
+  }
+
+  private func applyKindDefaultsIfMissing(n Node, lm StyleMask, initial bool) {
     if n.DeclaredBlobKind == BlobKind.Button || n.Kind == NodeKind.Button {
-      if !styleMaskHas(localMask, StyleField.JustifyContent) {
-        applyKindDefaultField(n, StyleField.JustifyContent, initial, directFast)
-      }
-      if !styleMaskHas(localMask, StyleField.AlignItems) {
-        applyKindDefaultField(n, StyleField.AlignItems, initial, directFast)
-      }
+      applyMissing(n, lm, StyleField.JustifyContent, initial)
+      applyMissing(n, lm, StyleField.AlignItems, initial)
     } else if n.DeclaredBlobKind == BlobKind.Virtual {
-      if !styleMaskHas(localMask, StyleField.Position) {
-        applyKindDefaultField(n, StyleField.Position, initial, directFast)
-      }
-      if !styleMaskHas(localMask, StyleField.OverflowX) {
-        applyKindDefaultField(n, StyleField.OverflowX, initial, directFast)
-      }
-      if !styleMaskHas(localMask, StyleField.OverflowY) {
-        applyKindDefaultField(n, StyleField.OverflowY, initial, directFast)
-      }
-    }
-  }
-
-  private func applyKindDefaultField(n Node, f StyleField, initial bool, directFast bool) {
-    let e = defaultStyleEntryFor(n, f)
-    if directFast {
-      if applyFieldValue(n, e, nil, Owner) {
-        let info = StyleFields.Info(f)
-        n.BumpScenePaintVersion()
-        if (info.Effects & ReconcileEffects.Layout) != ReconcileEffects.None {
-          FlexLayoutEngine.Invalidate(n)
-          ResolvedLayoutCause = LayoutOrigin.Combine(ResolvedLayoutCause, LayoutOrigin.Current)
-        }
-        pendingEffects = ReconcileEffects(int32(pendingEffects) | int32(info.Effects))
-        VisualDirty = true
-      }
-    } else {
-      writeField(n, e, initial)
+      applyMissing(n, lm, StyleField.Position, initial)
+      applyMissing(n, lm, StyleField.OverflowX, initial)
+      applyMissing(n, lm, StyleField.OverflowY, initial)
     }
   }
 }
 
-internal func styleFieldAppliesCascade(n Node, f StyleField) bool {
-  if !styleFieldApplies(n, f) { return false }
-  if n.Kind == NodeKind.Shape {
-    if f is StyleField.BackgroundColor or StyleField.BackgroundGradient or StyleField.BackgroundImageSource {
-      return false
-    }
-  }
-  return true
-}
+internal func styleFieldAppliesCascade(n Node, f StyleField) bool ->
+  styleFieldApplies(n, f) && (n.Kind != NodeKind.Shape
+    || !(f is StyleField.BackgroundColor or StyleField.BackgroundGradient or StyleField.BackgroundImageSource))
 
 internal func defaultStyleEntryFor(n Node, f StyleField) StyleEntry {
   if n.DeclaredBlobKind == BlobKind.Button || n.Kind == NodeKind.Button {
-    if f == StyleField.JustifyContent {
-      return StyleEntry{ Field: f, A: float32(int32(JustifyContent.Center)) }
-    }
-    if f == StyleField.AlignItems {
-      return StyleEntry{ Field: f, A: float32(int32(AlignItems.Center)) }
-    }
+    if f == StyleField.JustifyContent { return StyleEntry{ Field: f, A: float32(int32(JustifyContent.Center)) } }
+    if f == StyleField.AlignItems { return StyleEntry{ Field: f, A: float32(int32(AlignItems.Center)) } }
   } else if n.DeclaredBlobKind == BlobKind.Virtual {
-    if f == StyleField.Position {
-      return StyleEntry{ Field: f, A: float32(int32(PositionType.Relative)) }
-    }
-    if f == StyleField.OverflowX || f == StyleField.OverflowY {
-      return StyleEntry{ Field: f, A: float32(int32(Overflow.Scroll)) }
-    }
+    if f == StyleField.Position { return StyleEntry{ Field: f, A: float32(int32(PositionType.Relative)) } }
+    if f == StyleField.OverflowX || f == StyleField.OverflowY { return StyleEntry{ Field: f, A: float32(int32(Overflow.Scroll)) } }
   }
   return StyleFields.Default(f)
 }
 
-internal func sameNullableColor(a Color?, b Color?) bool {
-  guard let left = a else { return b == nil }
-  guard let right = b else { return false }
-  return left.R == right.R && left.G == right.G && left.B == right.B && left.A == right.A
-}
-
-internal func clampOvershootField(f StyleField, value float32) float32 -> switch f {
-  case StyleField.Opacity: Math.Clamp(value, 0.0F, 1.0F)
-  case StyleField.BackdropBlur: Math.Clamp(value, 0.0F, 64.0F)
-  case StyleField.Width, StyleField.Height, StyleField.MinWidth, StyleField.MinHeight,
-    StyleField.MaxWidth, StyleField.MaxHeight, StyleField.AspectRatio,
-    StyleField.PaddingLeft, StyleField.PaddingTop, StyleField.PaddingRight, StyleField.PaddingBottom,
-    StyleField.Gap, StyleField.RowGap, StyleField.ColumnGap,
-    StyleField.FlexGrow, StyleField.FlexShrink, StyleField.FlexBasis,
-    StyleField.BorderRadius, StyleField.BorderTopLeftRadius, StyleField.BorderTopRightRadius,
-    StyleField.BorderBottomLeftRadius, StyleField.BorderBottomRightRadius,
-    StyleField.BorderLeftWidth, StyleField.BorderTopWidth, StyleField.BorderRightWidth, StyleField.BorderBottomWidth,
-    StyleField.FontSize, StyleField.FontWeight, StyleField.LineHeight,
-    StyleField.OutlineWidth, StyleField.TextStrokeWidth, StyleField.ShapeStrokeWidth,
-    StyleField.OverflowFadeLeft, StyleField.OverflowFadeTop, StyleField.OverflowFadeRight, StyleField.OverflowFadeBottom:
-    value < 0.0F ? 0.0F : value
-  case _: value
+internal func clampOvershootField(f StyleField, value float32) float32 {
+  if f == StyleField.Opacity { return Math.Clamp(value, 0.0F, 1.0F) }
+  if f == StyleField.BackdropBlur { return Math.Clamp(value, 0.0F, 64.0F) }
+  let nonNeg = f <= StyleField.PaddingBottom || (f >= StyleField.Gap && f <= StyleField.ColumnGap)
+    || (f >= StyleField.FlexGrow && f <= StyleField.FlexBasis) || (f >= StyleField.BorderRadius && f <= StyleField.BorderBottomWidth)
+    || (f >= StyleField.OverflowFadeLeft && f <= StyleField.OverflowFadeBottom)
+    || f is StyleField.FontSize or StyleField.FontWeight or StyleField.LineHeight
+      or StyleField.OutlineWidth or StyleField.TextStrokeWidth or StyleField.ShapeStrokeWidth
+  return nonNeg && value < 0.0F ? 0.0F : value
 }
 
 internal func clampOvershootFloat64(f StyleField, value float64) float64 -> switch f {

@@ -13,7 +13,7 @@ try {
 
 internal shared partial class Repo {
     private let Root string = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."))
-    private let Lanes[]string = []string{"lint", "api", "gestures", "metadata", "core", "image", "devtools"}
+    private let Lanes[]string = []string{"lint", "api", "metadata", "tests", "gpu", "vulkan"}
 
     internal func Execute(arguments[]string) {
         let verb = if arguments.Length == 0 {
@@ -88,8 +88,7 @@ internal shared partial class Repo {
             arguments.Length != 0 &&
             (
             arguments[0] is ".github/scripts/build-sdl-linux-x64.sh" or
-                ".github/scripts/fetch-sdl-win-x64.sh" or
-                ".github/scripts/fetch-sdl-win-arm64.sh"
+                ".github/scripts/build-sdl-windows.sh"
         ) {
             start.Environment["TMPDIR"] = Environment.GetEnvironmentVariable("GOO_REPO_TEMP")
         }
@@ -137,10 +136,14 @@ internal shared partial class Repo {
         []string{"run", "--project", "tools/" + name, "-c", "Release", "--"}.Concat(arguments).ToArray()
     )
 
-    private func Test(name string) -> Run(
-        "dotnet",
-        []string{"test", Project("tests/" + name), "-c", "Release", "-p:TreatWarningsAsErrors=true"}
-    )
+    private func RunFastTests(mode string) {
+        let dll = Path.Combine(Root, "tests/Goo.Tests/bin/Release/net10.0/Goo.Tests.dll")
+        Run(
+            "dotnet",
+            []string{"build", "tests/Goo.Tests/Goo.Tests.gsproj", "-c", "Release", "-p:TreatWarningsAsErrors=true"}
+        )
+        Run("dotnet", []string{dll, "--mode=" + mode})
+    }
 
     private func Check(lane string) {
         if lane == "lint" {
@@ -156,54 +159,13 @@ internal shared partial class Repo {
         } else if lane == "api" {
             BuildAndroid()
             Build("Goo.Wasm")
-            Test("Goo.ApiContractTests")
-        } else if lane == "gestures" {
-            Run(
-                "dotnet",
-                []string{
-                    "test",
-                    Project("tests/Goo.CoreBehaviorTests"),
-                    "-c",
-                    "Release",
-                    "-p:TreatWarningsAsErrors=true",
-                    "--filter",
-                    "FullyQualifiedName~GestureFixtures"
-                }
-            )
+            RunFastTests("api")
         } else if lane == "metadata" {
             Tool("Goo.RepositoryChecks", []string{"onboarding"})
-        } else if lane == "image" {
-            Test("Goo.ImageLoadingTests")
-        } else if lane == "devtools" {
-            Build("tools/Goo.DevTools.Cli")
-            Test("Goo.DevTools.Cli.Tests")
-        } else if lane == "core" {
-            if !OperatingSystem.IsLinux() {
-                throw PlatformNotSupportedException("The core CI lane needs Linux. Use check gestures on this host.")
-            }
-            if !File.Exists("artifacts/native/libSDL3.so") {
-                Run("bash", []string{".github/scripts/build-sdl-linux-x64.sh", "artifacts/native/libSDL3.so"})
-            }
-            Run(
-                "bash",
-                []string{
-                    ".github/scripts/with-headless-wayland.sh",
-                    "env",
-                    "SDL_VIDEODRIVER=wayland",
-                    "LIBGL_ALWAYS_SOFTWARE=1",
-                    "VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation",
-                    "LD_LIBRARY_PATH=" + Path.Combine(Root, "artifacts/native") +
-                        ":" +
-                        Environment.GetEnvironmentVariable("LD_LIBRARY_PATH"),
-                    "dotnet",
-                    "test",
-                    Project("tests/Goo.CoreBehaviorTests"),
-                    "-c",
-                    "Release",
-                    "-p:TreatWarningsAsErrors=true",
-                    "-p:GooLinuxSdlPath=" + Path.Combine(Root, "artifacts/native/libSDL3.so")
-                }
-            )
+        } else if lane == "tests" {
+            RunFastTests("all")
+        } else if lane == "gpu" || lane == "vulkan" {
+            RunFastTests("gpu")
         }
     }
 
@@ -217,10 +179,10 @@ internal shared partial class Repo {
             Run("bash", []string{".github/scripts/build-sdl-linux-x64.sh", "artifacts/native/libSDL3.so"})
         }
         if !File.Exists("artifacts/native/win-x64/SDL3.dll") {
-            Run("bash", []string{".github/scripts/fetch-sdl-win-x64.sh", "artifacts/native/win-x64/SDL3.dll"})
+            Run("bash", []string{".github/scripts/build-sdl-windows.sh", "x64", "artifacts/native/win-x64/SDL3.dll"})
         }
         if !File.Exists("artifacts/native/win-arm64/SDL3.dll") {
-            Run("bash", []string{".github/scripts/fetch-sdl-win-arm64.sh", "artifacts/native/win-arm64/SDL3.dll"})
+            Run("bash", []string{".github/scripts/build-sdl-windows.sh", "arm64", "artifacts/native/win-arm64/SDL3.dll"})
         }
         Run(
             "dotnet",

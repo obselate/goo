@@ -187,7 +187,7 @@ def macos_install_name(path):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--manifest", required=True, type=Path)
-    parser.add_argument("--target", required=True, choices=("linux-x64", "osx-arm64", "win-x64", "win-arm64", "android-arm64", "android-x64"))
+    parser.add_argument("--target", required=True, choices=("linux-x64", "linux-arm64", "osx-arm64", "osx-x64", "win-x64", "win-arm64", "android-arm64", "android-x64"))
     parser.add_argument("--artifact", required=True, action="append", metavar="NAME=PATH")
     parser.add_argument("--tool-prefix", default="")
     args = parser.parse_args()
@@ -206,12 +206,12 @@ def main():
         path = Path(value)
         if path.name != manifest["outputs"][args.target][name]:
             raise SystemExit(f"{name} output name drift")
-        if args.target == "linux-x64":
+        if args.target in ("linux-x64", "linux-arm64"):
             symbols = linux_symbols(path)
             needed = linux_needed(path)
             dynamic_paths = linux_dynamic_paths(path)
             image_format = linux_format(path)
-            linux_policy = manifest["build"]["linux"]
+            linux_policy = manifest["build"]["linuxArm64" if args.target == "linux-arm64" else "linux"]
             required_format = linux_policy["requiredFormat"]
             if required_format not in image_format:
                 raise SystemExit(f"{path.name} format drift: {image_format}")
@@ -222,7 +222,7 @@ def main():
             if dynamic_paths["runpath"] != linux_policy["requiredRunpath"][name]:
                 raise SystemExit(f"{name} Linux RUNPATH drift: {dynamic_paths['runpath']}")
             glibc_versions = linux_glibc_versions(path)
-            maximum = manifest["build"]["linux"]["maxGlibc"]
+            maximum = linux_policy["maxGlibc"]
             if glibc_versions and tuple(int(item) for item in glibc_versions[-1].split(".")) > tuple(int(item) for item in maximum.split(".")):
                 raise SystemExit(f"{name} GLIBC drift: {glibc_versions[-1]}")
             image_name = None
@@ -269,9 +269,11 @@ def main():
             architectures = macos_architectures(path)
             image_name = macos_install_name(path)
             needed = sorted(value for value in needed if value != image_name)
-            if policy["requiredFormat"] not in image_format:
+            required_format = policy["requiredFormat"][args.target]
+            required_archs = policy["requiredArchitectures"][args.target]
+            if required_format not in image_format:
                 raise SystemExit(f"{path.name} format drift: {image_format}")
-            if architectures != sorted(policy["requiredArchitectures"]):
+            if architectures != sorted(required_archs):
                 raise SystemExit(f"{name} macOS architecture drift: {architectures}")
             if needed != sorted(policy["requiredNeeded"][name]):
                 raise SystemExit(f"{name} macOS dependency drift: {needed}")
@@ -292,7 +294,7 @@ def main():
             "exports": symbols,
             "needed": needed,
         }
-        if args.target == "linux-x64":
+        if args.target in ("linux-x64", "linux-arm64"):
             artifact["format"] = image_format
             artifact["rpath"] = dynamic_paths["rpath"]
             artifact["runpath"] = dynamic_paths["runpath"]

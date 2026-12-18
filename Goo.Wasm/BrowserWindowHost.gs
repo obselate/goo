@@ -4,7 +4,10 @@ import Goo
 import Goo.Embedding
 import Goo.Wasm.Interop
 import System
+import System.Collections.Generic
 import System.IO
+import System.Text
+import System.Threading
 import System.Threading.Tasks
 
 /// Hosts one Goo window in a WebGPU canvas with browser-owned frame pacing.
@@ -13,35 +16,59 @@ public class BrowserWindowHost : EmbeddedWindowHost {
   private var lastTimestamp float64
   private var inFrame bool
   private var ready bool
+  private var wheelX float64
+  private var wheelY float64
+  private var lastCursor Cursor = Cursor.Default
+  private var clipboardText string = ""
 
   private init() { }
 
   shared {
+    private var defaultFontLoaded bool
+
     /// Routes Application.Run to the canvas without changing application source.
     public func Configure(canvasId string = "goo") {
+      EnsureOpenUriHost()
       Application.RunHost = (window Window) -> { Start(window, canvasId) }
     }
 
-    private async func Start(window Window, canvasId string) void {
-      try {
-        await AttachAsync(window, canvasId)
-      } catch (error Exception) {
-        Console.Error.WriteLine(error.ToString())
-        rethrow
+    private func EnsureOpenUriHost() {
+      if Application.OpenUriHost != nil { return }
+      Application.OpenUriHost = (uri Uri, token CancellationToken) -> {
+        if token.IsCancellationRequested { return Task.FromCanceled[bool](token) }
+        return Task.FromResult(BrowserInterop.OpenUri(uri.AbsoluteUri))
       }
+    }
+
+    private async func Start(window Window, canvasId string) void {
+      await AttachAsync(window, canvasId)
     }
 
     /// Initializes WebGPU asynchronously, then attaches the window without SDL.
     public async func AttachAsync(window Window, canvasId string) Task[BrowserWindowHost] {
       if !OperatingSystem.IsBrowser() { throw PlatformNotSupportedException("The browser host requires browser-wasm") }
+      EnsureOpenUriHost()
+      EnsureDefaultFont()
       let host = BrowserWindowHost()
-      host.handle = await BrowserInterop.Initialize(canvasId, Shader("analytic.vert"),
-        Shader("analytic_solid.frag"), Shader("analytic_border.frag"),
-        Shader("browser_text.vert"), Shader("browser_text.frag"),
-        host.Frame, host.Metrics, host.Pointer, host.Visibility)
+      host.handle = await BrowserInterop.Initialize(canvasId, []string{
+        Shader("batched_ui.vert"),
+        Shader("batched_ui_fast.frag"),
+        Shader("batched_ui.frag"),
+        Shader("path_band.vert"),
+        Shader("path_band.frag"),
+        Shader("path_stroke.frag"),
+        Shader("analytic.vert"),
+        Shader("analytic_blend.frag"),
+        Shader("browser_text.vert"),
+        Shader("browser_text_fast.frag"),
+        Shader("browser_text.frag"),
+        Shader("browser_text_paint.frag"),
+        Shader("shader_effect.vert"),
+      }, host.Frame, host.Metrics, host.Spatial, host.TextEvent)
       try {
         window.Attach(host)
         host.AttachPresentation()
+        BrowserInterop.SyncPreferences(host.handle)
         host.ready = true
         host.RequestFrame()
         return host
@@ -50,6 +77,16 @@ public class BrowserWindowHost : EmbeddedWindowHost {
         host.Dispose()
         rethrow
       }
+    }
+
+    private func EnsureDefaultFont() {
+      if defaultFontLoaded { return }
+      using let stream = typeof(BrowserWindowHost).Assembly.GetManifestResourceStream("Goo.Wasm.DefaultSans.ttf")
+      if stream == nil { return }
+      let bytes = [int32(stream.Length)]uint8
+      stream.ReadExactly(bytes)
+      FontRegistry.SetFallback(FontSource.FromMemory("sans-serif", bytes))
+      defaultFontLoaded = true
     }
 
     private func Shader(name string) string {
@@ -62,28 +99,122 @@ public class BrowserWindowHost : EmbeddedWindowHost {
 
   private func Frame(timestamp float64) {
     if !ready || IsSuspended { return }
-    let dt = if lastTimestamp == 0.0 { 0.0 } else { Math.Max(0.0, (timestamp - lastTimestamp) / 1000.0) }
+    let dt = if lastTimestamp == 0.0 { TimeSpan.Zero } else { TimeSpan.FromMilliseconds(Math.Max(0.0, timestamp - lastTimestamp)) }
     lastTimestamp = timestamp
     inFrame = true
     try { RenderFrame(dt) } finally { inFrame = false }
-    BrowserInterop.Schedule(handle, NextFrameDelaySeconds)
+    BrowserInterop.Schedule(handle, NextFrameDelay?.TotalSeconds ?? Double.PositiveInfinity)
   }
 
   private func Metrics(width float64, height float64, scale float64) {
     Resize(int32(width), int32(height), int32(Math.Round(width * scale)), int32(Math.Round(height * scale)))
   }
 
-  private func Pointer(kind float64, x float64, y float64) {
+  private func Spatial(meta int32, a float64, b float64) {
+    let op = meta & 15
+    if op == 13 {
+      Visibility(a != 0.0)
+      return
+    }
+    if op == 12 {
+      if Window != nil { SetFocused(a != 0.0) }
+      return
+    }
     guard let window = Window else { return }
-    let input = window.PlatformInput
-    if kind == 0.0 {
-      input.PointerMove(1L, PointerDevice.Mouse, float32(x), float32(y), KeyModifiers.None, 0.0F)
-    } else if kind == 1.0 {
-      input.PointerPress(1L, PointerDevice.Mouse, float32(x), float32(y), PointerButton.Primary, KeyModifiers.None, 1.0F)
-    } else if kind == 2.0 {
-      input.PointerRelease(1L, PointerDevice.Mouse, float32(x), float32(y), PointerButton.Primary, KeyModifiers.None, 0.0F)
-    } else {
-      input.PointerCancel(1L, PointerDevice.Mouse)
+    let input = Input
+    let modifiers = KeyModifiers(uint8((meta >> 9) & 15))
+    if op <= 3 {
+      let device = PointerDevice((meta >> 4) & 3)
+      let slot = int64((meta >> 13) & 1023)
+      let pointerId = if device == PointerDevice.Mouse { 1L } else { slot }
+      let pressure = float32((meta >> 23) & 255) / 255.0F
+      if op == 0 {
+        input.PointerMove(pointerId, device, a, b, modifiers, pressure)
+      } else if op == 1 {
+        input.PointerPress(pointerId, device, a, b, PointerButton((meta >> 6) & 7), modifiers, pressure)
+      } else if op == 2 {
+        input.PointerRelease(pointerId, device, a, b, PointerButton((meta >> 6) & 7), modifiers, pressure)
+      } else {
+        input.PointerCancel(pointerId, device)
+      }
+      RequestFrame()
+      return
+    }
+    if op == 4 {
+      input.PointerHoverInvalidated()
+      RequestFrame()
+      return
+    }
+    if op == 5 {
+      wheelX = a
+      wheelY = b
+      return
+    }
+    if op == 6 {
+      input.PointerWheel(wheelX, wheelY, a, b, modifiers, WheelPrecision((meta >> 13) & 3))
+      RequestFrame()
+      return
+    }
+    if op == 7 {
+      input.PointerPinch(PointerEventKind.PinchBegin, float32(wheelX), float32(wheelY), float32(a))
+      RequestFrame()
+      return
+    }
+    if op == 8 {
+      input.PointerPinch(PointerEventKind.PinchUpdate, float32(wheelX), float32(wheelY), float32(a))
+      RequestFrame()
+      return
+    }
+    if op == 9 {
+      input.PointerPinch(PointerEventKind.PinchEnd, float32(wheelX), float32(wheelY), float32(a))
+      RequestFrame()
+      return
+    }
+    if op == 10 {
+      input.KeyPress(Key(int32(a)), modifiers)
+      RequestFrame()
+      return
+    }
+    if op == 11 {
+      input.KeyRelease(Key(int32(a)), modifiers)
+      RequestFrame()
+    }
+  }
+
+  private func TextEvent(kindAndA int32, value string, b int32) {
+    let kind = kindAndA & 15
+    let a = kindAndA >> 4
+    if kind == 3 {
+      InputPolicy.Mac = b != 0
+      let theme = SystemTheme(a & 3)
+      let rmCode = (a >> 4) & 3
+      let hcCode = (a >> 8) & 3
+      let reducedMotion bool? = if rmCode == 0 { nil } else { rmCode == 2 }
+      let highContrast bool? = if hcCode == 0 { nil } else { hcCode == 2 }
+      let locales IReadOnlyList[string]? = if value.Length == 0 { nil }
+        else { value.Split('\n', StringSplitOptions.RemoveEmptyEntries) }
+      UpdatePreferences(PlatformPreferences{
+        Theme: theme,
+        ReducedMotion: reducedMotion,
+        HighContrast: highContrast,
+        PreferredLocales: locales,
+      })
+      return
+    }
+    guard let window = Window else { return }
+    let input = Input
+    if kind == 0 {
+      input.QueueTextInput(value)
+    } else if kind == 1 {
+      input.QueueTextComposition(value, a, b)
+    } else if kind == 2 {
+      input.QueueTextCompositionCancel()
+    } else if kind == 4 {
+      clipboardText = value
+      BrowserInterop.SetClipboardCache(handle, value, false)
+      let pasteMods = KeyModifiers.Primary
+      input.KeyPress(Key.V, pasteMods)
+      input.KeyRelease(Key.V, pasteMods)
     }
     RequestFrame()
   }
@@ -102,13 +233,184 @@ public class BrowserWindowHost : EmbeddedWindowHost {
     if ready && !inFrame && !IsSuspended { BrowserInterop.Schedule(handle, 0.0) }
   }
 
-  internal override func CreateRenderTarget(bridge EmbeddedWindowBridge) WindowRenderTarget ->
-    WebGpuWindowTarget(handle)
+  protected override func SetCursor(value Cursor) {
+    if value == lastCursor { return }
+    lastCursor = value
+    if handle != 0 { BrowserInterop.SetCursor(handle, int32(value)) }
+  }
+
+  protected override prop CanPickFiles bool { get -> handle != 0 }
+
+  protected override async func ShowFileDialogAsync(kind FileDialogKind, options FileDialogOptions,
+    cancellationToken CancellationToken) Task[IReadOnlyList[PickedFile]] {
+    cancellationToken.ThrowIfCancellationRequested()
+    if handle == 0 || kind == FileDialogKind.Folder { return Array.Empty[PickedFile]() }
+    if kind == FileDialogKind.SaveFile {
+      let fileName = if options.SuggestedName.Length > 0 { options.SuggestedName } else { "download" }
+      let uri = Uri("blob:goo-save/" + Uri.EscapeDataString(fileName))
+      let file = PickedFile.FromStreams(fileName, uri, nil, nil, (token CancellationToken) -> {
+        if token.IsCancellationRequested { return Task.FromCanceled[Stream](token) }
+        let stream Stream = BrowserDownloadStream(fileName)
+        return Task.FromResult[Stream](stream)
+      })
+      return []PickedFile{ file }
+    }
+    let accept = buildAcceptAttribute(options.Filters)
+    let payload = await BrowserInterop.PickFiles(accept, options.Multiple).WaitAsync(cancellationToken)
+    if payload == nil || payload.Length == 0 { return Array.Empty[PickedFile]() }
+    let lines = payload.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+    let results = List[PickedFile](lines.Length)
+    for line in lines {
+      let tab = line.IndexOf('\t')
+      if tab <= 0 { continue }
+      let name = line.Substring(0, tab)
+      let base64 = line.Substring(tab + 1)
+      let bytes = Convert.FromBase64String(base64)
+      let uri = Uri("blob:goo-pick/" + Uri.EscapeDataString(name))
+      results.Add(PickedFile.FromStreams(name, uri, nil, (token CancellationToken) -> {
+        if token.IsCancellationRequested { return Task.FromCanceled[Stream](token) }
+        let stream Stream = MemoryStream(bytes, false)
+        return Task.FromResult[Stream](stream)
+      }, nil))
+    }
+    return results
+  }
+
+  private func buildAcceptAttribute(filters IReadOnlyList[FileDialogFilter]) string {
+    if filters.Count == 0 { return "" }
+    let parts = List[string]()
+    for filter in filters {
+      for pattern in filter.Pattern.Split(';') {
+        let trimmed = pattern.Trim()
+        if trimmed.Length == 0 || trimmed == "*" || trimmed == "*.*" { continue }
+        if trimmed.StartsWith("*.", StringComparison.Ordinal) {
+          parts.Add(trimmed.Substring(1))
+        } else if trimmed.StartsWith(".", StringComparison.Ordinal) {
+          parts.Add(trimmed)
+        } else {
+          parts.Add("." + trimmed)
+        }
+      }
+    }
+    return String.Join(",", parts)
+  }
+
+  internal override func ChangeTitle(value string) {
+    if handle != 0 { BrowserInterop.SetTitle(value) }
+  }
+
+  protected override func StartTextInput() bool {
+    if handle == 0 { return false }
+    BrowserInterop.StartTextInput(handle)
+    return true
+  }
+
+  protected override func StopTextInput() {
+    if handle != 0 { BrowserInterop.StopTextInput(handle) }
+  }
+
+  protected override func SetImeArea(x int32, y int32, width int32, height int32, cursor int32) bool {
+    if handle == 0 { return false }
+    BrowserInterop.SetImeArea(handle, x, y, width, height)
+    return true
+  }
+
+  protected override func ReadClipboardTextAsync(cancellationToken CancellationToken) Task[string?] {
+    if cancellationToken.IsCancellationRequested { return Task.FromCanceled[string?](cancellationToken) }
+    return Task.FromResult[string?](if clipboardText.Length == 0 { nil } else { clipboardText })
+  }
+
+  protected override async func WriteClipboardTextAsync(value string, cancellationToken CancellationToken) Task[bool] {
+    cancellationToken.ThrowIfCancellationRequested()
+    if !ClipboardTransfer.TextFits(value) { return false }
+    clipboardText = value
+    if handle != 0 {
+      BrowserInterop.SetClipboardCache(handle, value, false)
+      return await BrowserInterop.WriteSystemClipboard(value).WaitAsync(cancellationToken)
+    }
+    return true
+  }
+
+  protected override func GetClipboardFormatsAsync(cancellationToken CancellationToken) Task[IReadOnlyList[string]] {
+    if cancellationToken.IsCancellationRequested { return Task.FromCanceled[IReadOnlyList[string]](cancellationToken) }
+    return Task.FromResult[IReadOnlyList[string]](if clipboardText.Length == 0 { Array.Empty[string]() } else { []string{"text/plain"} })
+  }
+
+  protected override async func ReadClipboardAsync(contentTypes IReadOnlyList[string],
+    cancellationToken CancellationToken) Task[TransferData?] {
+    cancellationToken.ThrowIfCancellationRequested()
+    var wantsText = false
+    for contentType in contentTypes {
+      if String.Equals(contentType, "text/plain", StringComparison.OrdinalIgnoreCase) {
+        wantsText = true
+        break
+      }
+    }
+    if !wantsText { return nil }
+    var text = clipboardText
+    if handle != 0 {
+      try {
+        if let systemText = await BrowserInterop.ReadSystemClipboard(handle).WaitAsync(cancellationToken) {
+          text = systemText
+          clipboardText = systemText
+        }
+      } catch (_ OperationCanceledException) { rethrow }
+      catch (_ Exception) { }
+    }
+    if text.Length == 0 || !ClipboardTransfer.TextFits(text) { return nil }
+    let rep = TransferRepresentation("text/plain", Encoding.UTF8.GetBytes(text))
+    return TransferData([]TransferRepresentation{rep}, Array.Empty[Uri]())
+  }
+
+  protected override async func WriteClipboardAsync(data TransferData, intent ClipboardIntent,
+    cancellationToken CancellationToken) Task[bool] {
+    cancellationToken.ThrowIfCancellationRequested()
+    if data.Uris.Count > 0 { return false }
+    for rep in data.Representations {
+      if String.Equals(rep.ContentType, "text/plain", StringComparison.OrdinalIgnoreCase) {
+        let text = Encoding.UTF8.GetString(rep.Bytes.Span)
+        if !ClipboardTransfer.TextFits(text) { return false }
+        clipboardText = text
+        if handle != 0 {
+          BrowserInterop.SetClipboardCache(handle, text, false)
+          return await BrowserInterop.WriteSystemClipboard(text).WaitAsync(cancellationToken)
+        }
+        return true
+      }
+    }
+    return false
+  }
+
+  internal override func CreateRenderTarget(bridge EmbeddedWindowBridge) WindowRenderTarget {
+    if BrowserInterop.IsSoftware(handle) {
+      let target = SoftwareWindowTarget(Canvas2dSurfaceHost(handle))
+      target.RasterizerWorkers = 1
+      return target
+    }
+    return WebGpuWindowTarget(handle)
+  }
   internal override async func DrainCloseCallbacks(window Window) void {
     ready = false
     while window.IsOpen {
       await Task.Delay(1)
       window.Close()
     }
+  }
+}
+
+internal sealed class BrowserDownloadStream : MemoryStream {
+  private let fileName string
+  private var saved bool
+
+  internal init(fileName string) {
+    this.fileName = fileName
+  }
+
+  protected override func Dispose(disposing bool) {
+    if disposing && !saved {
+      saved = true
+      let _ = BrowserInterop.SaveFile(fileName, Convert.ToBase64String(ToArray()))
+    }
+    base.Dispose(disposing)
   }
 }

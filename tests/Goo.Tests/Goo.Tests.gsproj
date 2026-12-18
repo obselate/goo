@@ -1,0 +1,33 @@
+<Project Sdk="Gsharp.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>GooTests</RootNamespace>
+    <AssemblyName>Goo.Tests</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Product>Goo.Tests</Product>
+    <InformationalVersion>1.0.0+fast-tests</InformationalVersion>
+    <GooPackageId>io.github.obselate.goo.tests</GooPackageId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Goo/Goo.gsproj" />
+    <ProjectReference Include="../../Goo.Audio/Goo.Audio.gsproj" />
+    <ProjectReference Include="../../Goo.Accessibility/Goo.Accessibility.gsproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="PublicApiSnapshot.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Assets/**" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Goldens/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="UseGooLinuxSdlForFastTests"
+          AfterTargets="CopyFilesToOutputDirectory">
+    <Copy SourceFiles="$(GooLinuxArm64SdlPath)"
+          DestinationFiles="$(TargetDir)libSDL3.so"
+          Condition="('$(RuntimeIdentifier)' == 'linux-arm64' or ('$(RuntimeIdentifier)' == '' and '$(NETCoreSdkRuntimeIdentifier)' == 'linux-arm64')) and '$(GooLinuxArm64SdlPath)' != '' and Exists('$(GooLinuxArm64SdlPath)')" />
+    <Copy SourceFiles="$(GooLinuxSdlPath)"
+          DestinationFiles="$(TargetDir)libSDL3.so"
+          Condition="'$(RuntimeIdentifier)' != 'linux-arm64' and ('$(RuntimeIdentifier)' != '' or '$(NETCoreSdkRuntimeIdentifier)' != 'linux-arm64') and '$(GooLinuxSdlPath)' != '' and Exists('$(GooLinuxSdlPath)')" />
+  </Target>
+  <Import Project="../../Goo/Goo.targets" />
+</Project>

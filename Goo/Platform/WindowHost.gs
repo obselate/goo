@@ -5,23 +5,12 @@ import System.Collections.Generic
 import System.Numerics
 
 internal enum WindowHitResult {
-  Normal;
-  Draggable;
-  TopLeft;
-  Top;
-  TopRight;
-  Right;
-  BottomRight;
-  Bottom;
-  BottomLeft;
-  Left;
-  MaximizeButton;
+  Normal; Draggable; TopLeft; Top; TopRight; Right; BottomRight; Bottom; BottomLeft; Left; MaximizeButton
 }
 
-internal enum WindowCloseReason {
-  WindowRequest;
-  Terminating;
-}
+internal enum WindowCloseReason { WindowRequest; Terminating }
+internal enum WindowReadbackRequestStatus { Accepted; Busy; BudgetExceeded; NotReady; Failed; DeviceLost }
+internal enum WindowReadbackPollStatus { NotReady; Complete; Failed; DeviceLost }
 
 internal interface PinchInputHost {
   event Pinch Action[GestureInputKind, float32, float32, float32]
@@ -39,12 +28,11 @@ internal interface WindowHost {
   event CloseRequested Action[WindowCloseReason]
   event Closed Action?
   event Exposed Action
-  event PointerMoved Action[int64, PointerDevice, float32, float32,
-    PointerButtons, float32, KeyModifiers]
-  event PointerPressed Action[int64, PointerDevice, float32, float32,
-    PointerButton, PointerButtons, float32, KeyModifiers]
-  event PointerReleased Action[int64, PointerDevice, float32, float32,
-    PointerButton, PointerButtons, float32, KeyModifiers]
+  event PointerMoved Action[int64, PointerDevice, float32, float32, PointerButtons, float32, KeyModifiers]
+  event PointerPressed Action[
+    int64, PointerDevice, float32, float32, PointerButton, PointerButtons, float32, KeyModifiers]
+  event PointerReleased Action[
+    int64, PointerDevice, float32, float32, PointerButton, PointerButtons, float32, KeyModifiers]
   event PointerCanceled Action[int64, PointerDevice]
   event PointerHoverInvalidated Action
   event Wheel Action[float32, float32, float32, float32, KeyModifiers, WheelPrecision]
@@ -112,22 +100,6 @@ internal interface WindowHost {
   func Dispose();
 }
 
-internal enum WindowReadbackRequestStatus {
-  Accepted;
-  Busy;
-  BudgetExceeded;
-  NotReady;
-  Failed;
-  DeviceLost;
-}
-
-internal enum WindowReadbackPollStatus {
-  NotReady;
-  Complete;
-  Failed;
-  DeviceLost;
-}
-
 internal interface WindowReadbackResult {
   prop Width uint32 { get; }
   prop Height uint32 { get; }
@@ -141,6 +113,8 @@ internal interface WindowReadbackResult {
 
 internal interface WindowRenderTarget {
   event PresentationAccepted Action[int64]
+  prop RenderingDevice RenderingDeviceInfo { get; }
+  prop IsTransparent bool { get; }
   prop ProfileSink FrameProfileSink? { get; }
   prop NeedsRender bool { get; }
   prop MemoryPressureWaiting bool { get; }
@@ -148,6 +122,8 @@ internal interface WindowRenderTarget {
   prop LastFrameDamageResult DamageResult { get; }
   prop QueueWorkPending bool { get; }
   prop RetirementWorkPending bool { get; }
+  prop SupportsShaders bool { get; }
+  prop CaptureFailure Exception? { get; }
 
   func PrepareClose() bool;
   func WaitForClose();
@@ -155,21 +131,60 @@ internal interface WindowRenderTarget {
   func SetHidden(value bool);
   func SetFrameDemand(presentRequired bool, forceRender bool);
   func BeginFrame();
-  func Render(root Node?, portalRoot Node?, background Color, dpi Vector2,
-    overlay DiagnosticOverlay?);
+  func Render(root Node?, portalRoot Node?, background Color, dpi Vector2, overlay DiagnosticOverlay?);
   func Present();
   func ServicePendingSubmission() bool;
   func PollQueueCompletion() bool;
   func Resize(width int32, height int32) bool;
-  func RequestCapture(
-    root Node?,
-    portalRoot Node?,
-    background Color,
-    dpi Vector2,
-    reusablePixels([]uint8)? = nil
-  ) WindowReadbackRequestStatus;
+  func RequestCapture(root Node?, portalRoot Node?, background Color, dpi Vector2,
+    reusablePixels([]uint8)? = nil) WindowReadbackRequestStatus;
   func PollCapture() WindowReadbackPollStatus;
-  prop CaptureFailure Exception? { get; }
   func TakeCaptureResult() WindowReadbackResult?;
   func Dispose();
+}
+
+internal interface EmbeddedPopupSurface : IDisposable {
+  func Open(anchor ElementRect, width int32, height int32, placement PortalPlacement) bool;
+  func UpdatePlacement(anchor ElementRect, width int32, height int32,
+    placement PortalPlacement) WindowOperationResult;
+  func RequestClose();
+}
+
+internal class PopupInputContext {
+  shared {
+    internal var Timestamp uint64
+  }
+}
+
+/// Shows CPU-rendered pixels in a native window.
+internal interface SoftwarePresenter : IDisposable {
+  prop SupportsPerPixelAlpha bool { get; }
+  func Present(pixels ReadOnlySpan[uint32], width int32, height int32,
+    damage VulkanDamageRegion) bool;
+}
+
+/// A window host that can show CPU-rendered pixels.
+internal interface SoftwareSurfaceHost {
+  func CreateSoftwarePresenter() SoftwarePresenter;
+}
+
+internal struct NativeTransferResult {
+  internal let Status DataTransferStatus
+  internal let Effect DragEffect
+  internal let SourceRemovalRequired bool
+  internal let Error string
+
+  internal init(status DataTransferStatus, effect DragEffect = DragEffect.None,
+    sourceRemovalRequired bool = false, error string = "") {
+    Status = status
+    Effect = effect
+    SourceRemovalRequired = sourceRemovalRequired
+    Error = error.Length <= 1024 ? error : error.Substring(0, 1024)
+  }
+}
+
+internal interface NativeDragHost {
+  func BeginNativeDrag(data TransferData, effects DragEffect,
+    completed Action[NativeTransferResult]) NativeTransferResult;
+  func CancelNativeDrag();
 }

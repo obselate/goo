@@ -6,59 +6,59 @@ import System.Collections.Generic
 internal open class MotionParticle {
   internal var registrationPump MotionPump?
   internal var registrationGeneration int64
-
   internal open func Tick(now float64) bool;
   internal open func RequestsFrame() bool -> true
   internal open func HasCompletion() bool -> false
   internal open func DeliverCompletion() { }
   internal open func Dispose();
-  internal open func Bind(pump MotionPump);
+  internal open func Bind(pump MotionPump) { }
+  internal open prop PaintSource object? { get -> nil }
+  internal open prop PaintDisposed bool { get -> true }
+  internal open prop PaintPump MotionPump? { get -> nil }
+  internal open func BindPaint(pump MotionPump, node Node) { }
+  internal open func UnbindPaint(node Node) { }
 }
 
-internal sealed class AnimHandle[T] : MotionParticle {
-  private let owner Anim[T]
-
-  internal init(owner Anim[T]) { this.owner = owner }
-
+private sealed class AnimHandle[T](owner Anim[T]) : MotionParticle {
   internal override func Tick(now float64) bool -> owner.tickInternal(now)
   internal override func RequestsFrame() bool -> owner.requestsFrameInternal()
-  internal override func HasCompletion() bool -> owner.hasCompletionInternal()
-  internal override func DeliverCompletion() { owner.completeInternal() }
-  internal override func Dispose() { owner.disposeInternal() }
-  internal override func Bind(pump MotionPump) { owner.bindInternal(pump) }
+  internal override func HasCompletion() bool -> owner.pending != nil
+  internal override func DeliverCompletion() -> owner.completeInternal()
+  internal override func Dispose() -> owner.disposeInternal()
+  internal override func Bind(pump MotionPump) -> owner.bindInternal(pump)
+  internal override prop PaintSource object? { get -> owner }
+  internal override prop PaintDisposed bool { get -> owner.IsDisposed }
+  internal override prop PaintPump MotionPump? { get -> owner.pump }
+  internal override func BindPaint(pump MotionPump, node Node) -> owner.BindPaint(pump, node)
+  internal override func UnbindPaint(node Node) { owner.targets?.Remove(node) }
 }
 
 /// Bridges scalar simulations to a Cell-owned animated value.
 /// @typeparam T animated value type
 public class Anim[T] {
-  private let converter MotionConverter[T]
+  private let conv MotionConverter[T]
   private let sims []Simulation?
-  private let nextSims []Simulation?
   private let work []float64
   private let notified []float64
-  private let toDims []float64
   private let velDims []float64
-  private let velRead []float64
-  private let invalidate Action?
-  private let onChange Action[T]?
-  private let dependency StateDependency = StateDependency()
-  private let handle AnimHandle[T]
-  private var currentT T
-  private var toT T
-  private var startTime float64
-  private var elapsedOffset float64
+  private let onChg Action[T]?
+  private let dep StateDependency = StateDependency()
+  internal let Handle MotionParticle
+  private var cur T
+  private var dst T
+  private var t0 float64
+  private var dtOff float64
   private var paused bool
   private var running bool
   private var disposed bool
   private var mutating bool
-  private var boundPump MotionPump?
-  private var memoTime float64
-  private var memoScale float64
-  private var memoValue T
-  private var memoValid bool
-  private var pendingCompletion MotionCompletionReason?
+  internal var pump MotionPump?
+  private var memoT float64 = Double.NaN
+  private var memoS float64
+  private var memoV T
+  internal var pending MotionCompletionReason?
   private var owner Cell?
-  private var paintTargets List[Node]?
+  internal var targets List[Node]?
   private var infinite bool
 
   /// Reports completion once after the owning motion pump settles, on its UI thread.
@@ -67,30 +67,22 @@ public class Anim[T] {
   /// after the remaining completion batch is delivered, unless the window closes.
   public event Completed Action[MotionCompletionReason]
 
-  internal init(initial T, converter MotionConverter[T], invalidate Action?, onChange Action[T]?) {
-    if converter == nil {
-      throw ArgumentNullException("converter")
-    }
-    let dimensions = converter.Dimensions
-    if dimensions < 1 {
-      throw ArgumentOutOfRangeException("converter")
-    }
-    this.converter = converter
-    sims = [dimensions]Simulation?
-    nextSims = [dimensions]Simulation?
-    work = [dimensions]float64
-    notified = [dimensions]float64
-    toDims = [dimensions]float64
-    velDims = [dimensions]float64
-    velRead = [dimensions]float64
-    converter.Read(initial, Span[float64](work))
-    for var i = 0; i < dimensions; i++ { notified[i] = work[i] }
-    currentT = initial
-    toT = initial
-    memoValue = initial
-    this.invalidate = invalidate
-    this.onChange = onChange
-    handle = AnimHandle[T](this)
+  internal init(initial T, converter MotionConverter[T], owner Cell?, onChange Action[T]?) {
+    conv = converter ?? throw ArgumentNullException("converter")
+    let n = conv.Dimensions
+    if n < 1 { throw ArgumentOutOfRangeException("converter") }
+    sims = [n]Simulation?
+    work = [n]float64
+    notified = [n]float64
+    velDims = [n]float64
+    conv.Read(initial, Span[float64](work))
+    Array.Copy(work, notified, n)
+    cur = initial
+    dst = initial
+    memoV = initial
+    this.owner = owner
+    onChg = onChange
+    Handle = AnimHandle[T](this)
   }
 
   /// Gets the current value at the current motion clock time.
@@ -98,7 +90,7 @@ public class Anim[T] {
   public prop Value T {
     get {
       if ContextEnvironment.HasActiveBuildScope() {
-        if let reader = StateDependency.Reader() { dependency.Read(reader) }
+        if let r = StateDependency.Reader() { dep.Read(r) }
       }
       return RawValue
     }
@@ -106,77 +98,51 @@ public class Anim[T] {
 
   internal prop RawValue T {
     get {
-      if !running || paused {
-        return currentT
-      }
-      if boundPump == nil { return currentT }
-      let now = currentNow()
-      return if memoValid && memoTime == now && memoScale == Motion.TimeScale { memoValue } else { memoize(now) }
+      if !running || paused || pump == nil { return cur }
+      let now = nowVal()
+      return memoT == now && memoS == Motion.TimeScale ? memoV : memoize(now)
     }
   }
 
   /// Gets the target value for the current or last animation.
-  public prop Target T{ get -> toT }
+  public prop Target T { get -> dst }
 
   /// Gets the current velocity in converter-coordinate units per second.
   /// A resting or paused animation reports zero velocity in every dimension.
-  public prop Velocity MotionVelocity{
+  public prop Velocity MotionVelocity {
     get {
-      if !running || paused || disposed {
-        return zeroVelocity()
-      }
-      if boundPump == nil { return zeroVelocity() }
-      let elapsed = elapsedAt(currentNow())
-      for var i = 0; i < sims.Length; i++ {
-        velRead[i] = simAt(i).Velocity(elapsed)
-      }
-      return if velRead.Length == 1 { MotionVelocity.Uniform(velRead[0]) } else { MotionVelocity.Components(velRead) }
+      if !running || paused || disposed || pump == nil { return MotionVelocity.Uniform(0.0) }
+      let dt = secondsToTimeSpan(elapsedAt(nowVal()))
+      for i in 0 ... sims.Length { velDims[i] = simAt(i).Velocity(dt) }
+      return velDims.Length == 1 ? MotionVelocity.Uniform(velDims[0]) : MotionVelocity.Components(velDims)
     }
   }
 
   /// Gets whether an animation is active, including while paused.
-  public prop IsRunning bool{ get -> running }
-
+  public prop IsRunning bool { get -> running }
   /// Gets whether this animation is paused. A paused animation remains running.
-  public prop IsPaused bool{ get -> paused }
-
+  public prop IsPaused bool { get -> paused }
   /// Gets whether the owning Cell has disposed this animation.
-  public prop IsDisposed bool{ get -> disposed }
+  public prop IsDisposed bool { get -> disposed }
 
-  internal prop Handle MotionParticle{ get -> handle }
-  internal prop PaintPump MotionPump? { get -> boundPump }
-  internal func SetOwner(cell Cell) { owner = cell }
-
-  internal func BindPaint(pump MotionPump, node Node) {
-    if boundPump != pump {
-      throw InvalidOperationException("A paint animation must belong to the element's window")
-    }
-    paintTargets ??= List[Node]()
-    paintTargets!!.Add(node)
+  internal func BindPaint(p MotionPump, node Node) {
+    if pump != p { throw InvalidOperationException("A paint animation must belong to the element's window") }
+    (targets ??= List[Node]()).Add(node)
   }
 
-  internal func UnbindPaint(node Node) { paintTargets?.Remove(node) }
-
-  private func wakePaint() {
-    if paintTargets?.Count > 0 { boundPump?.PaintWake?.Invoke() }
-  }
+  private func wakePaint() { if let ts = targets && ts.Count > 0 { pump?.PaintWake?.Invoke() } }
 
   /// Animates toward target with Motion.Default.
   /// @param target value to animate toward
-  public func To(target T) {
-    retargetDefault(target, MotionVelocity{}, false)
-  }
+  public func To(target T) -> retarget(target, MotionVelocity{}, false, true, nil, nil)
 
   /// Animates toward target with one shared or one-per-dimension specification.
   /// @param target value to animate toward
   /// @param spec first specification
   /// @param specs remaining specifications, empty for shared behavior
-  public func To(
-    target T,
-    spec(float64, float64, float64) -> Simulation,
-    specs ... ((float64, float64, float64) -> Simulation)) {
-      retargetRequired(target, MotionVelocity{}, false, spec, specs)
-    }
+  public func To(target T, spec (float64, float64, float64) -> Simulation,
+    specs ... ((float64, float64, float64) -> Simulation)) ->
+    retarget(target, MotionVelocity{}, false, false, spec, specs)
 
   /// Snaps to the start value, then animates with Motion.Default.
   /// Restarts on every call. Call it from an event, Mounted or a callback, not unconditionally in Build.
@@ -193,447 +159,251 @@ public class Anim[T] {
   /// @param to value to animate toward
   /// @param spec first specification
   /// @param specs remaining specifications, empty for shared behavior
-  public func Play(
-    from T,
-    to T,
-    spec(float64, float64, float64) -> Simulation,
+  public func Play(from T, to T, spec (float64, float64, float64) -> Simulation,
     specs ... ((float64, float64, float64) -> Simulation)) {
-      Snap(from)
-      To(to, spec, specs)
-    }
+    Snap(from)
+    To(to, spec, specs)
+  }
 
   /// Animates toward target with an explicit initial converter-coordinate velocity.
   /// @param target value to animate toward
   /// @param velocity uniform or dimension-ordered initial velocity
-  public func To(target T, velocity MotionVelocity) {
-    retargetDefault(target, velocity, true)
-  }
+  public func To(target T, velocity MotionVelocity) -> retarget(target, velocity, true, true, nil, nil)
 
   /// Animates toward target with explicit velocity and shared or per-dimension specifications.
   /// @param target value to animate toward
   /// @param velocity uniform or dimension-ordered initial velocity
   /// @param spec first specification
   /// @param specs remaining specifications, empty for shared behavior
-  public func To(
-    target T,
-    velocity MotionVelocity,
-    spec(float64, float64, float64) -> Simulation,
-    specs ... ((float64, float64, float64) -> Simulation)) {
-      retargetRequired(target, velocity, true, spec, specs)
-    }
+  public func To(target T, velocity MotionVelocity, spec (float64, float64, float64) -> Simulation,
+    specs ... ((float64, float64, float64) -> Simulation)) ->
+    retarget(target, velocity, true, false, spec, specs)
+
+  private func mutate(fn Action) {
+    if disposed { return }
+    if mutating { throw InvalidOperationException("Anim cannot be mutated during a motion callback") }
+    mutating = true
+    try { fn() } finally { mutating = false }
+  }
 
   /// Holds the current value until Resume, retargeting, or forced completion.
   public func Pause() {
-    if disposed || !running || paused { return }
-    beginMutation()
-    try {
-      let now = currentNow()
-      currentT = memoize(now)
-      elapsedOffset = elapsedAt(now)
+    if !running || paused { return }
+    mutate(() -> {
+      let now = nowVal()
+      cur = memoize(now)
+      dtOff = elapsedAt(now)
       paused = true
-    } finally {
-      mutating = false
-    }
+    })
   }
 
   /// Continues a paused animation from its held elapsed time.
   public func Resume() {
-    if disposed || !paused { return }
-    beginMutation()
-    try {
-      startTime = currentNow()
+    if !paused { return }
+    mutate(() -> {
+      t0 = nowVal()
       paused = false
-      memoValid = false
-    } finally {
-      mutating = false
-    }
+      memoT = Double.NaN
+    })
   }
 
   /// Sets elapsed time on an active Motion.Tween animation, preserving pause state.
   /// Times beyond the duration land on the target. Completion is delivered on the
   /// next pump, even when paused. Non-tween or inactive animations throw InvalidOperationException.
-  /// @param elapsedMs finite, nonnegative elapsed milliseconds, independent of TimeScale
-  public func Seek(elapsedMs float64) {
-    if disposed { return }
-    beginMutation()
-    try {
-      if !motionFinite(elapsedMs) || elapsedMs < 0.0 {
-        throw ArgumentOutOfRangeException("elapsedMs")
-      }
-      if !running {
-        throw InvalidOperationException("Seek requires an active Motion.Tween animation")
-      }
-      for var i = 0; i < sims.Length; i++ {
+  /// @param elapsed nonnegative elapsed time, independent of TimeScale
+  public func Seek(elapsed TimeSpan) {
+    mutate(() -> {
+      let s = CoreSubMotionNonNeg(elapsed.TotalSeconds, "elapsed")
+      if !running { throw InvalidOperationException("Seek requires an active Motion.Tween animation") }
+      for i in 0 ... sims.Length {
         if !(simAt(i) is LinearTimed) {
           throw InvalidOperationException("Seek requires Motion.Tween in every dimension")
         }
       }
-      elapsedOffset = elapsedMs / 1000.0
-      startTime = currentNow()
-      memoValid = false
-      currentT = memoize(startTime)
-      notifyOwner(currentT)
-    } finally {
-      mutating = false
-    }
+      dtOff = s
+      t0 = nowVal()
+      memoT = Double.NaN
+      cur = memoize(t0)
+      notifyOwner(cur)
+    })
   }
-
-  /// Sets elapsed time on an active Motion.Tween animation, preserving pause state.
-  public func Seek(elapsed TimeSpan) { Seek(elapsed.TotalMilliseconds) }
 
   /// Snaps to value, stops all scalar simulations, and notifies the owner.
   /// @param value value to set
-  public func Set(value T) {
-    applySnap(value, true)
-  }
+  public func Set(value T) -> applySnap(value, true)
 
   /// Snaps to value and stops all scalar simulations without invalidating the
   /// owner. Safe during Build; the build in progress reads the new value.
   /// @param value value to set
-  public func Snap(value T) {
-    applySnap(value, false)
-  }
+  public func Snap(value T) -> applySnap(value, false)
 
   private func applySnap(value T, notify bool) {
-    if disposed {
-      return
-    }
+    if disposed { return }
     if notify && Cell.IsBuilding {
-      throw InvalidOperationException("Anim.Set cannot be called during Build: use Snap during Build or Set from an event handler.")
+      throw InvalidOperationException("Anim.Set cannot be called during Build: use Snap during Build.")
     }
-    beginMutation()
-    try {
-      converter.Read(value, Span[float64](toDims))
-      if notify {
-        dependency.Changed()
-        if let rebuild = invalidate {
-          rebuild()
-        }
-      }
-      for var i = 0; i < work.Length; i++ {
-        work[i] = toDims[i]
-        notified[i] = toDims[i]
-        sims[i] = nil
-        nextSims[i] = nil
-      }
-      currentT = value
-      toT = value
-      memoValid = false
-      running = false
-      paused = false
-      pendingCompletion = nil
-      if let owner = handle.registrationPump {
-        owner.Deregister(handle)
-      }
+    mutate(() -> {
+      conv.Read(value, Span[float64](velDims))
+      if notify { dep.Changed() }
+      Array.Copy(velDims, work, work.Length)
+      Array.Copy(velDims, notified, work.Length)
+      cur = value
+      dst = value
+      stopSims(true)
       wakePaint()
-      if notify {
-        notifyChange(value)
-      }
-    } finally {
-      mutating = false
-    }
+      if notify { onChg?.Invoke(value) }
+    })
   }
 
-  private func zeroVelocity() MotionVelocity -> MotionVelocity.Uniform(0.0)
-
-  private func retargetDefault(target T, velocity MotionVelocity, explicitVelocity bool) {
-    if disposed {
-      return
-    }
-    beginMutation()
-    var committed = false
-    try {
-      let spec = Motion.Default
-      if spec == nil {
-        throw InvalidOperationException("Motion.Default is nil")
-      }
-      committed = buildSims(target, velocity, explicitVelocity, (i int32) -> spec)
-    } finally {
-      if !committed {
-        clearNextSims()
-      }
-      mutating = false
-    }
-  }
-
-  private func retargetRequired(
-    target T,
-    velocity MotionVelocity,
-    explicitVelocity bool,
-    spec(float64, float64, float64) -> Simulation,
-    specs ... ((float64, float64, float64) -> Simulation)) {
-      if disposed {
-        return
-      }
-      beginMutation()
-      var committed = false
-      try {
-        validateRequiredSpecs(spec, specs)
-        committed = buildSims(target, velocity, explicitVelocity,
-          (i int32) -> specs.Length == 0 || i == 0 ? spec : specs[i - 1])
-      } finally {
-        if !committed {
-          clearNextSims()
+  private func retarget(target T, vel MotionVelocity, explicitVel bool, useDef bool,
+    spec ((float64, float64, float64) -> Simulation)?,
+    specs ([]((float64, float64, float64) -> Simulation))?) {
+    mutate(() -> {
+      let n = sims.Length
+      let defSpec = useDef
+        ? (Motion.Default ?? throw InvalidOperationException("Motion.Default is nil"))
+        : (spec ?? throw ArgumentNullException("spec"))
+      if let extra = specs {
+        if extra.Length > 0 && extra.Length + 1 != n {
+          throw ArgumentException("spec count must be one or match converter dimensions", "specs")
         }
-        mutating = false
+        for s in extra { if s == nil { throw ArgumentNullException("specs") } }
       }
-    }
-
-  private func buildSims(target T, velocity MotionVelocity, explicitVelocity bool,
-    selectSpec(int32) -> (float64, float64, float64) -> Simulation) bool{
-      let now = prepareRetarget(target, velocity, explicitVelocity)
-      for var i = 0; i < sims.Length; i++ {
-        let built = selectSpec(i)(work[i], toDims[i], velDims[i])
-        if built == nil {
-          throw InvalidOperationException("motion specification returned nil")
+      let (toDims, next) = ([n]float64, [n]Simulation?)
+      conv.Read(target, Span[float64](toDims))
+      if running && pump != nil {
+        let dt = secondsToTimeSpan(elapsedAt(nowVal()))
+        for i in 0 ... n {
+          let s = simAt(i)
+          work[i] = s.Position(dt)
+          velDims[i] = paused ? 0.0 : s.Velocity(dt)
         }
-        nextSims[i] = built
+      } else { Array.Clear(velDims, 0, n) }
+      if explicitVel { vel.CopyInto(velDims) }
+      var allInf = true
+      for i in 0 ... n {
+        let fn = if let extra = specs && extra.Length > 0 && i > 0 { extra[i - 1] } else { defSpec }
+        let built = fn(work[i], toDims[i], velDims[i])
+          ?? throw InvalidOperationException("motion specification returned nil")
+        next[i] = built
+        if !built.IsInfinite { allInf = false }
       }
-      commitRetarget(target, now)
-      return true
-    }
-
-  private func prepareRetarget(target T, velocity MotionVelocity, explicitVelocity bool) float64 {
-    converter.Read(target, Span[float64](toDims))
-    let now = currentNow()
-    if running && boundPump != nil {
-      let elapsed = elapsedAt(now)
-      for var i = 0; i < sims.Length; i++ {
-        let sim = simAt(i)
-        work[i] = sim.Position(elapsed)
-        velDims[i] = if paused { 0.0 } else { sim.Velocity(elapsed) }
-      }
-    } else {
-      for var i = 0; i < velDims.Length; i++ {
-        velDims[i] = 0.0
-      }
-    }
-    if explicitVelocity {
-      velocity.CopyInto(velDims)
-    }
-    return now
+      Array.Copy(next, sims, n)
+      resetRun(true)
+      infinite = allInf
+      dst = target
+      t0 = nowVal()
+      if let p = pump && Handle.registrationPump != p { p.Register(Handle) }
+    })
   }
 
-  private func commitRetarget(target T, now float64) {
-    pendingCompletion = nil
-    for var i = 0; i < sims.Length; i++ {
-      sims[i] = nextSims[i]
-      nextSims[i] = nil
-    }
-    toT = target
-    infinite = true
-    for sim in sims {
-      if sim?.IsInfinite != true { infinite = false }
-    }
-    startTime = if infinite { boundPump?.WallNow ?? now } else { boundPump?.Now ?? now }
-    elapsedOffset = 0.0
+  private func resetRun(run bool) {
+    running = run
     paused = false
-    memoValid = false
-    running = true
-    if let pump = boundPump {
-      if handle.registrationPump != pump {
-        pump.Register(handle)
-      }
-    }
+    pending = nil
+    dtOff = 0.0
+    memoT = Double.NaN
   }
 
-  private func validateRequiredSpecs(
-    spec(float64, float64, float64) -> Simulation,
-    specs []((float64, float64, float64) -> Simulation)) {
-      let count = specs.Length + 1
-      if count != 1 && count != sims.Length {
-        throw ArgumentException("spec count must be one or match converter dimensions", "specs")
-      }
-      if spec == nil {
-        throw ArgumentNullException("spec")
-      }
-      for var i = 0; i < specs.Length; i++ {
-        if specs[i] == nil {
-          throw ArgumentNullException("specs")
-        }
-      }
-    }
-
-  private func beginMutation() {
-    if mutating {
-      throw InvalidOperationException("Anim cannot be mutated while a motion callback is running")
-    }
-    mutating = true
-  }
-
-  private func clearNextSims() {
-    for var i = 0; i < nextSims.Length; i++ {
-      nextSims[i] = nil
-    }
+  private func stopSims(dereg bool) {
+    resetRun(false)
+    Array.Clear(sims, 0, sims.Length)
+    if dereg { Handle.registrationPump?.Deregister(Handle) }
   }
 
   private func memoize(now float64) T {
-    let scale = Motion.TimeScale
-    let elapsed = elapsedAt(now)
-    for var i = 0; i < sims.Length; i++ {
-      work[i] = simAt(i).Position(elapsed)
-    }
-    let value = converter.Write(ReadOnlySpan[float64](work))
-    memoTime = now
-    memoScale = scale
-    memoValue = value
-    memoValid = true
-    return value
+    let dt = secondsToTimeSpan(elapsedAt(now))
+    for i in 0 ... sims.Length { work[i] = simAt(i).Position(dt) }
+    memoT = now
+    memoS = Motion.TimeScale
+    memoV = conv.Write(ReadOnlySpan[float64](work))
+    return memoV
   }
 
   internal func disposeInternal() {
-    if disposed {
-      return
-    }
+    if disposed { return }
     disposed = true
     wakePaint()
-    try {
-      if running {
-        currentT = RawValue
-      }
-    } finally {
-      running = false
-      paused = false
-      pendingCompletion = nil
-      if let owner = handle.registrationPump {
-        owner.Deregister(handle)
-      }
-      boundPump = nil
+    try { if running { cur = RawValue } } finally {
+      stopSims(true)
+      pump = nil
       owner = nil
-      paintTargets?.Clear()
-      memoValid = false
-      for var i = 0; i < sims.Length; i++ {
-        sims[i] = nil
-        nextSims[i] = nil
-      }
+      targets?.Clear()
     }
   }
 
+  private func finish(value T, reason MotionCompletionReason) bool {
+    cur = value
+    stopSims(false)
+    pending = reason
+    notifyOwner(value)
+    return false
+  }
+
+  private prop instant bool { get -> Motion.TimeScale <= 0.0 || pump?.ReducedMotion == true }
+
   internal func tickInternal(time float64) bool {
-    let now = if infinite { boundPump?.WallNow ?? time } else { time }
-    if !running {
-      return false
+    if !running { return false }
+    if instant {
+      conv.Read(dst, Span[float64](work))
+      return finish(dst, Motion.TimeScale <= 0.0
+        ? MotionCompletionReason.Disabled : MotionCompletionReason.ReducedMotion)
     }
-    if Motion.TimeScale <= 0.0 || boundPump?.ReducedMotion == true {
-      converter.Read(toT, Span[float64](work))
-      currentT = toT
-      running = false
-      paused = false
-      clearSims()
-      pendingCompletion = if Motion.TimeScale <= 0.0 { MotionCompletionReason.Disabled }
-        else { MotionCompletionReason.ReducedMotion }
-      notifyOwner(currentT)
-      return false
-    }
-    let elapsed = elapsedAt(now)
+    let now = infinite ? (pump?.WallNow ?? time) : time
+    let dt = secondsToTimeSpan(elapsedAt(now))
     var done = true
-    for var i = 0; i < sims.Length; i++ {
-      if !simAt(i).Done(elapsed) {
-        done = false
-      }
-    }
-    if done {
-      currentT = memoize(now)
-      running = false
-      paused = false
-      clearSims()
-      memoValid = false
-      pendingCompletion = MotionCompletionReason.Finished
-      notifyOwner(currentT)
-      return false
-    }
-    if paused { return true }
-    let value = memoize(now)
-    var changed = false
-    for var i = 0; i < work.Length; i++ {
-      if work[i] != notified[i] { changed = true }
-    }
-    if changed {
-      notifyOwner(value)
+    for i in 0 ... sims.Length { if !simAt(i).Done(dt) { done = false } }
+    if done { return finish(memoize(now), MotionCompletionReason.Finished) }
+    if !paused {
+      let value = memoize(now)
+      if !ReadOnlySpan[float64](work).SequenceEqual(notified) { notifyOwner(value) }
     }
     return true
   }
 
   internal func requestsFrameInternal() bool {
-    if !infinite || Motion.TimeScale <= 0.0 || boundPump?.ReducedMotion == true { return true }
-    let window = boundPump?.Owner
-    if paintTargets?.Count > 0 {
-      for node in paintTargets!! {
-        if motionNodeVisible(node, window) { return true }
-      }
+    if !infinite || instant { return true }
+    let w = pump?.Owner
+    if let list = targets && list.Count > 0 {
+      for i in 0 ... list.Count { if motionNodeVisible(list[i], w) { return true } }
       return false
     }
-    return (dependency.HasReaders || invalidate != nil || onChange != nil)
-      && motionNodeVisible(owner?.mountedNode, window)
+    return (dep.HasReaders || onChg != nil) && motionNodeVisible(owner?.mountedNode, w)
   }
 
   private func notifyOwner(value T) {
-    for var i = 0; i < work.Length; i++ { notified[i] = work[i] }
-    dependency.Changed()
-    if let rebuild = invalidate {
-      rebuild()
+    Array.Copy(work, notified, work.Length)
+    dep.Changed()
+    if let fn = onChg {
+      let prev = mutating
+      mutating = true
+      try { fn(value) } finally { mutating = prev }
     }
-    notifyChange(value)
     wakePaint()
   }
 
-  private func notifyChange(value T) {
-    guard let changed = onChange else {
-      return
-    }
-    let wasMutating = mutating
-    mutating = true
-    try {
-      changed(value)
-    } finally {
-      mutating = wasMutating
-    }
-  }
-  internal func hasCompletionInternal() bool -> pendingCompletion != nil
-
   internal func completeInternal() {
-    guard let reason = pendingCompletion else { return }
-    pendingCompletion = nil
+    guard let reason = pending else { return }
+    pending = nil
     if !disposed { Completed?.Invoke(reason) }
   }
-  private func currentNow() float64 {
-    guard let pump = boundPump else {
-      return 0.0
-    }
-    return if infinite { pump.WallNow } else { pump.Now }
-  }
 
-  internal func bindInternal(pump MotionPump) {
-    if disposed || boundPump == pump {
-      return
-    }
-    if paintTargets?.Count > 0 && boundPump != pump {
+  private func nowVal() float64 -> if let p = pump { infinite ? p.WallNow : p.Now } else { 0.0 }
+
+  internal func bindInternal(p MotionPump) {
+    if disposed || pump == p { return }
+    if let ts = targets && ts.Count > 0 {
       throw InvalidOperationException("A paint animation cannot move to another window while bound")
     }
-    if let owner = handle.registrationPump {
-      owner.Deregister(handle)
-    }
-    boundPump = pump
+    Handle.registrationPump?.Deregister(Handle)
+    pump = p
     if running {
-      startTime = currentNow()
-      memoValid = false
-      pump.Register(handle)
+      t0 = nowVal()
+      memoT = Double.NaN
+      p.Register(Handle)
     }
   }
 
-  private func clearSims() {
-    for var i = 0; i < sims.Length; i++ {
-      sims[i] = nil
-    }
-  }
-
-  private func elapsedAt(now float64) float64 ->
-    if paused { elapsedOffset } else { elapsedOffset + (now - startTime) * Motion.TimeScale }
-
-  private func simAt(i int32) Simulation {
-    guard let sim = sims[i] else {
-      throw InvalidOperationException("running animation is missing a simulation")
-    }
-    return sim
-  }
+  private func elapsedAt(now float64) float64 -> paused ? dtOff : dtOff + (now - t0) * Motion.TimeScale
+  private func simAt(i int32) Simulation -> sims[i] ?? throw InvalidOperationException("missing simulation")
 }

@@ -38,6 +38,10 @@ private sealed class SoftwareBackdropBlur {
     private var horizontal []uint32 = Array.Empty[uint32]()
     private var horizontalStart int32
     private var horizontalCount int32
+    private var mipRow []Vector4 = Array.Empty[Vector4]()
+    private var xTapOffsets []int32 = Array.Empty[int32]()
+    private var xTapWeights []float32 = Array.Empty[float32]()
+    private var xTapCounts []int32 = Array.Empty[int32]()
     private var capture VulkanDamageRegion
     private var backingWidth int32
     private var backingHeight int32
@@ -259,18 +263,37 @@ private sealed class SoftwareBackdropBlur {
         horizontal = pool.Acquire(SoftwareLayerBufferPool.BlurHorizontalSlot, horizontalCount)
         let values = MemoryMarshal.Cast[uint32, Vector4](Span[uint32](horizontal, 0, horizontalCount))
 
+        let maxTaps = MaxTaps
+        let neededTaps = width * maxTaps
+        if xTapOffsets.Length < neededTaps {
+            xTapOffsets = [neededTaps]int32
+            xTapWeights = [neededTaps]float32
+        }
+        if xTapCounts.Length < width { xTapCounts = [width]int32 }
+        if mipRow.Length < mipWidth { mipRow = [mipWidth]Vector4 }
         for x in 0 ... width {
             let center = SampleAxis(x + Area.X, capture.X, texelScale.X)
             let count = BuildTaps(center, minSample.X, maxSample.X, mipWidth, countX,
                 offsetsX, weightsX, horizontalTaps)
-            for y in top ... bottom {
-                let row = mipOffset + y * mipWidth
+            xTapCounts[x] = count
+            let baseTap = x * maxTaps
+            for i in 0 ... count {
+                xTapOffsets[baseTap + i] = horizontalTaps[i].Offset
+                xTapWeights[baseTap + i] = horizontalTaps[i].Weight
+            }
+        }
+        for y in top ... bottom {
+            let row = mipOffset + y * mipWidth
+            for mx in 0 ... mipWidth { mipRow[mx] = SoftwareRasterBand.Decode(pixels[row + mx]) }
+            let dstRow = (y - top) * width
+            for x in 0 ... width {
+                let count = xTapCounts[x]
+                let baseTap = x * maxTaps
                 var color = Vector4.Zero
                 for i in 0 ... count {
-                    let tap = horizontalTaps[i]
-                    color += SoftwareRasterBand.Decode(pixels[row + tap.Offset]) * tap.Weight
+                    color += mipRow[xTapOffsets[baseTap + i]] * xTapWeights[baseTap + i]
                 }
-                values[(y - top) * width + x] = color
+                values[dstRow + x] = color
             }
         }
     }

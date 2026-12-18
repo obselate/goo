@@ -4,167 +4,338 @@ import System
 import System.Collections.Generic
 import System.Threading
 
-internal class TextLine {
-  internal prop Content string{ get; init; }
-  internal prop Shape ShapedText? { get; init; }
-  internal prop Width float32{ get; set; }
-  internal prop WidthLimit float32{ get; init; }
-  internal prop DisplayStart int32{ get; set; }
-  internal prop DisplayEnd int32{ get; set; }
-  internal prop VisibleEnd int32{ get; set; }
-  internal prop RightToLeft bool{ get; set; }
-  internal prop EndsWithBreak bool{ get; set; }
-  internal prop DisplayWidth float32{
-    get {
-      if let shaped = Shape { return shaped.Width }
-      return Width
-    }
-  }
+internal data struct TextRichKey(Signature uint64, BaseColor Color, BaseDecoration TextDecoration,
+  BaseStrokeWidth float32, BaseStrokeColor Color, RootFontSize float32)
+internal data struct TextLayoutKey(Content string, Font RenderSubFontKey, FontGen uint64,
+  MaxLines int32, LineHeight float64, Policy int32)
 
-  internal init() {
-    Content = ""
-    WidthLimit = Single.PositiveInfinity
-  }
+internal class TextLine {
+  internal var Content string = ""
+  internal var Shape ShapedText?
+  internal var Width float32
+  internal var WidthLimit float32 = Single.PositiveInfinity
+  internal var DisplayStart int32
+  internal var DisplayEnd int32
+  internal var VisibleEnd int32
+  internal var RightToLeft bool
+  internal var EndsWithBreak bool
+  internal prop DisplayWidth float32 { get -> Shape?.Width ?? Width }
 }
 
 internal class TextLayout {
-  private var rich TextRichLayout?
   private var minWidth float32 = -1.0F
   internal var References int32 = 1
-
-  internal prop Content string{ get; init; }
-  internal prop FontFamily string{ get; init; }
-  internal prop Language string{ get; init; }
-  internal prop FontSize float32{ get; init; }
-  internal prop FontWeight float64{ get; init; }
-  internal prop FontRegistryGeneration uint64{ get; init; }
-  internal prop Policy int32{ get; init; }
-  internal prop TextMaxLines int32{ get; init; }
-  internal prop LetterSpacing float32{ get; init; }
-  internal prop LineHeight float64{ get; init; }
-  internal prop MaxWidth float32{ get; init; }
-  internal prop RichSignature uint64{ get; init; }
-  internal prop RichRanges [] ? TextStyleRange{ get; init; }
-  internal prop RichBaseColor Color{ get; init; }
-  internal prop RichBaseDecoration TextDecoration{ get; init; }
-  internal prop RichBaseStrokeWidth float32{ get; init; }
-  internal prop RichBaseStrokeColor Color{ get; init; }
-  internal prop RichBaseShadows []?BoxShadow { get; init; }
-  internal prop RichRootFontSize float32{ get; init; }
+  internal var Key TextLayoutKey
+  internal prop FontRegistryGeneration uint64 { get -> Key.FontGen }
+  internal prop FontSize float32 { get -> Key.Font.Size }
+  internal var MaxWidth float32
+  internal var RichKey TextRichKey
+  internal var RichRanges []?TextStyleRange
+  internal var RichBaseShadows []?BoxShadow
   internal var CacheMinWidth float32
   internal var CacheMaxWidth float32 = Single.PositiveInfinity
   internal var WidthLimit float32 = Single.PositiveInfinity
   internal var EstimatedBytes int64
-  internal prop MinWidth float32{
+  internal var Rich TextRichLayout?
+  internal let Lines List[TextLine] = List[TextLine]()
+  internal var Ascent float32
+  internal var Descent float32
+  internal var Width float32
+  internal var Height float32
+  internal var Clamped bool
+  internal prop Content string { get -> Key.Content }
+  internal prop LetterSpacing float32 { get -> Key.Font.Spacing }
+  internal prop MinWidth float32 {
     get {
-      let current = Volatile.Read(in minWidth)
-      if current >= 0.0F { return current }
-      let computed = TextLayouts.ComputeLazyMinWidth(this)
-      Volatile.Write(ref minWidth, computed)
-      return computed
+      let cur = Volatile.Read(in minWidth)
+      if cur >= 0.0F { return cur }
+      let v = TextLayouts.ComputeLazyMinWidth(this)
+      Volatile.Write(ref minWidth, v)
+      return v
     }
-    set {
-      Volatile.Write(ref minWidth, value)
-    }
-  }
-  internal prop Rich TextRichLayout? {
-    get -> rich
-    set -> rich = value
-  }
-  internal prop Lines List[TextLine]{ get; init; }
-  internal prop Ascent float32{ get; set; }
-  internal prop Descent float32{ get; set; }
-  internal prop Width float32{ get; set; }
-  internal prop Height float32{ get; set; }
-  internal prop Clamped bool{ get; set; }
-
-  internal init() {
-    Content = ""
-    FontFamily = ""
-    Language = ""
-    Lines = List[TextLine]()
+    set -> Volatile.Write(ref minWidth, value)
   }
 }
 
-private sealed class SharedLayoutCacheNode {
-  internal let Key string
-  internal let Layout TextLayout
-  internal var Prev SharedLayoutCacheNode?
-  internal var Next SharedLayoutCacheNode?
-
-  internal init(key string, layout TextLayout) {
-    Key = key
-    Layout = layout
+private func findNodeCached(n Node, maxWidth float32, ranges []?TextStyleRange,
+  sig uint64, rootSize float32, promote bool) TextLayout? {
+  if let c = n.TextLayout && TextLayouts.matches(c, n, maxWidth, ranges, sig, rootSize) { return c }
+  if let p = n.PriorTextLayout && TextLayouts.matches(p, n, maxWidth, ranges, sig, rootSize) {
+    if promote {
+      n.PriorTextLayout = n.TextLayout
+      n.TextLayout = p
+    }
+    return p
   }
+  if let cache = n.TextLayoutCache {
+    for c in cache {
+      if !TextLayouts.matches(c, n, maxWidth, ranges, sig, rootSize) { continue }
+      if promote { n.TextLayout = c }
+      return c
+    }
+  }
+  return nil
+}
+
+private func findSharedLocked(n Node, maxWidth float32, ranges []?TextStyleRange,
+  sig uint64, rootSize float32) TextLayout? {
+  if !TextLayouts.sharedLayouts.TryGetValue(n.Content, out var bucket) { return nil }
+  for node in bucket {
+    if !TextLayouts.matches(node.Value, n, maxWidth, ranges, sig, rootSize) { continue }
+    if !Object.ReferenceEquals(TextLayouts.sharedLru.First, node) {
+      TextLayouts.sharedLru.Remove(node)
+      TextLayouts.sharedLru.AddFirst(node)
+    }
+    Interlocked.Increment(ref node.Value.References)
+    return node.Value
+  }
+  return nil
+}
+
+private func sharedLayout(n Node, maxWidth float32, ranges []?TextStyleRange,
+  sig uint64, rootSize float32) TextLayout {
+  TextLayouts.sharedLock.Enter()
+  try {
+    if let hit = findSharedLocked(n, maxWidth, ranges, sig, rootSize) {
+      TextLayouts.sharedHits++
+      return hit
+    }
+    TextLayouts.sharedMisses++
+  } finally { TextLayouts.sharedLock.Exit() }
+  let built = TextLayouts.build(n, maxWidth, ranges, sig, rootSize)
+  if built.EstimatedBytes > TextLayouts.MaxSharedLayoutBytes / 2L { return built }
+  var (displaced, winner) = (cast[List[TextLayout]?](nil), built)
+  TextLayouts.sharedLock.Enter()
+  try {
+    if let existing = findSharedLocked(n, maxWidth, ranges, sig, rootSize) { winner = existing }
+    else {
+      while TextLayouts.sharedBytes + built.EstimatedBytes > TextLayouts.MaxSharedLayoutBytes {
+        guard let tail = TextLayouts.sharedLru.Last else { break }
+        TextLayouts.sharedLru.RemoveLast()
+        let ret = tail.Value
+        if TextLayouts.sharedLayouts.TryGetValue(ret.Content, out var b) {
+          b.Remove(tail)
+          if b.Count == 0 { TextLayouts.sharedLayouts.Remove(ret.Content) }
+        }
+        TextLayouts.sharedBytes -= ret.EstimatedBytes
+        TextLayouts.sharedEvictions++
+        (displaced ??= List[TextLayout]()).Add(ret)
+      }
+      let entry = TextLayouts.sharedLru.AddFirst(built)
+      if !TextLayouts.sharedLayouts.TryGetValue(built.Content, out var list) {
+        list = List[LinkedListNode[TextLayout]]()
+        TextLayouts.sharedLayouts.Add(built.Content, list)
+      }
+      list.Add(entry)
+      TextLayouts.sharedBytes += built.EstimatedBytes
+      Interlocked.Increment(ref built.References)
+    }
+  } finally { TextLayouts.sharedLock.Exit() }
+  if !Object.ReferenceEquals(winner, built) { TextLayouts.dispose(built) }
+  if let retired = displaced { for item in retired { TextLayouts.dispose(item) } }
+  return winner
+}
+
+private func materializeLine(n Node, res TextLayout, sp ShapedParagraph, s int32, e int32,
+  baseStyle TextResolvedStyle) TextLine {
+  if let rich = res.Rich {
+    let line = sp.MaterializeRichLine(n, s, e, baseStyle, out var rl)
+    rich.Lines.Add(rl)
+    return line
+  }
+  return sp.MaterializePlainLine(s, e)
+}
+
+private func makeLayoutKey(n Node) TextLayoutKey -> TextLayoutKey(n.Content,
+  RenderSubFontKey.From(n), FontRegistry.Generation, n.TextMaxLines, n.LineHeight, TextLayouts.textPolicy(n))
+
+private func makeRichKey(n Node, sig uint64, rootSize float32) TextRichKey ->
+  TextRichKey(sig, n.Color, n.TextDecoration, n.TextStrokeWidth.PxValue, n.TextStrokeColor, rootSize)
+
+private func ellipsizePlain(n Node, text string, dir int32, maxWidth float32,
+  existing ShapedText?, out limit float32, out display string) ShapedText {
+  limit = Single.PositiveInfinity
+  let (fs, ls) = (TextLayouts.fontSize(n), TextLayouts.letterSpacing(n))
+  let it = n.FontStyle == FontStyle.Italic
+  display = maxWidth < 0.0F ? text + "\u2026"
+    : TextShaping.Ellipsize(text, n.FontFamily, fs, int32(n.FontWeight), it, ls, dir,
+      maxWidth, out limit, n.Language, existing)
+  existing?.Dispose()
+  return TextShaping.Shape(display, n.FontFamily, fs, int32(n.FontWeight), it, ls, dir, n.Language)
+}
+
+private func makeLine(content string, shape ShapedText?, width float32, widthLimit float32,
+  start int32, end int32, visibleEnd int32, rtl bool) TextLine -> TextLine{
+  Content: content, Shape: shape, Width: width, WidthLimit: widthLimit,
+  DisplayStart: start, DisplayEnd: end, VisibleEnd: visibleEnd, RightToLeft: rtl,
+}
+
+private func buildNoWrapLine(n Node, sp ShapedParagraph, baseStyle TextResolvedStyle,
+  ranges []?TextStyleRange, maxWidth float32, out widthLimit float32,
+  out minWidth float32, out richLine TextRichLine?) TextLine {
+  let (text, start) = (sp.Text, sp.Paragraph.Start)
+  let end = start + text.Length
+  let (canEllip, isRich) = (n.TextTrimming == TextTrimming.Ellipsis && maxWidth >= 0.0F, ranges != nil)
+  widthLimit = Single.PositiveInfinity
+  richLine = nil
+  var fullRich TextRichLine? = nil
+  let whole = if isRich {
+    let l = sp.MaterializeRichLine(n, 0, text.Length, baseStyle, out var fr)
+    fullRich = fr
+    l
+  } else if canEllip { TextLayouts.shape(n, sp.Paragraph, 0, text.Length) }
+    else { sp.MaterializePlainLine(0, text.Length) }
+  let w = isRich ? fullRich!!.Width : whole.Width
+  if !canEllip || w <= maxWidth {
+    richLine = fullRich
+    minWidth = n.TextTrimming == TextTrimming.Fade && maxWidth >= 0.0F ? MathF.Min(w, maxWidth) : w
+    return whole
+  }
+  if !isRich {
+    let s = ellipsizePlain(n, text, TextShaping.BaseDirection(text, int32(n.Direction)),
+      maxWidth, whole.Shape, out var lim, out var d)
+    widthLimit = MathF.Min(lim, w)
+    minWidth = d == text ? w : maxWidth
+    return makeLine(d, s, w, widthLimit, start, end, d == text ? end : start + d.Length - 1, s.RightToLeft)
+  }
+  disposeRichLine(fullRich!!)
+  let el = ellipsizeRichLine(n, makeLine(text, nil, whole.Width, Single.PositiveInfinity,
+    start, end, end, whole.RightToLeft), start, maxWidth)
+  let br = makeRichLine(n, el, start)
+  richLine = br
+  minWidth = el.Content == text ? br.Width : maxWidth
+  widthLimit = maxWidth
+  return makeLine(el.Content, nil, MathF.Max(whole.Width, br.Width), maxWidth, start, end,
+    el.Content == text ? end : start + el.Content.Length - 1, whole.RightToLeft)
+}
+
+private func accumulateWidths(shaped ShapedText, baseOffset int32, widthAt []float32) {
+  for run in shaped.Runs {
+    let count = run.Glyphs.Length
+    if count == 0 { continue }
+    let (off, total) = (baseOffset + run.LogicalStart, MathF.Abs(run.VisualEnd - run.VisualStart))
+    if !run.RightToLeft {
+      let prevX = MathF.Min(run.VisualStart, run.VisualEnd)
+      var g int32 = 0
+      while g < count {
+        let cs = int32(run.Clusters[g])
+        let penStart = g == 0 ? prevX : run.Points[g].X
+        var ng = g + 1
+        while ng < count && int32(run.Clusters[ng]) == cs { ng++ }
+        let penEnd = ng < count ? run.Points[ng].X : prevX + total
+        if penEnd > penStart && off + cs >= 0 && off + cs < widthAt.Length {
+          widthAt[off + cs] += penEnd - penStart
+        }
+        g = ng
+      }
+    } else {
+      let span = run.Text.Length > 0 ? total / float32(run.Text.Length) : total
+      for g in 0 ... count {
+        let t = off + int32(run.Clusters[g])
+        if t >= 0 && t < widthAt.Length { widthAt[t] += span }
+      }
+    }
+  }
+}
+
+private func makeRichLine(n Node, line TextLine, displayStart int32) TextRichLine {
+  let base = TextResolvedStyles.Base(n)
+  if line.Content.Length == 0 {
+    let m = TextShaping.Metrics(base.FontFamily, base.FontSize,
+      int32(base.FontWeight), base.FontStyle == FontStyle.Italic)
+    return TextRichLine(displayStart, line.DisplayWidth, m.Ascent, m.Descent, base.FontSize * base.LineHeight)
+  }
+  let temp = TextParagraphAnalysis(displayStart, displayStart + line.Content.Length,
+    line.Content, TextShaping.ResolveParagraph(line.Content, int32(base.Direction)),
+    base.FontFamily, base.FontSize, base.FontWeight, base.FontStyle == FontStyle.Italic,
+    base.LetterSpacing, base.Direction, base.Language)
+  using let sp = ShapedParagraph.Build(temp, base, PassiveTextPresentations.Read(n) ?? []TextStyleRange{}, n)
+  let _ = sp.MaterializeRichLine(n, 0, line.Content.Length, base, out var br)
+  return br
+}
+
+private func disposeRichLine(line TextRichLine) { for r in line.Runs { r.Shape?.Dispose() } }
+
+private func ellipsizeRichLine(n Node, line TextLine, displayStart int32, maxWidth float32) TextLine {
+  let dir = if let s = line.Shape { s.RightToLeft ? 2 : 1 }
+    else if line.RightToLeft { 2 } else { TextShaping.BaseDirection(line.Content, int32(n.Direction)) }
+  let content = TextEllipsizePrefix(line.Content, maxWidth, cand -> {
+    let r = makeRichLine(n, TextLine{ Content: cand, RightToLeft: dir == 2 }, displayStart)
+    let w = r.Width
+    disposeRichLine(r)
+    return w
+  }, out _)
+  line.Shape?.Dispose()
+  return makeLine(content, nil, line.Width, Single.PositiveInfinity, displayStart,
+    line.DisplayEnd, displayStart + content.Length - 1, dir == 2)
+}
+
+private func rootFontSize(n Node) float32 {
+  var root = n
+  while let parent = root.Parent { root = parent }
+  return root.FontSize.Px * n.TextScaleFactor
+}
+
+private func estimateLayoutBytes(layout TextLayout) int64 {
+  var total = 256L + int64(layout.Content.Length) * 2L + int64(layout.Lines.Count) * 96L
+  for line in layout.Lines {
+    total += int64(line.Content.Length) * 2L + (line.Shape != nil ? shapedBytes(line.Shape!!) : 0L)
+  }
+  if let rich = layout.Rich {
+    for rl in rich.Lines {
+      total += 64L + int64(rl.Runs.Count) * 80L
+      for r in rl.Runs { if let rs = r.Shape { total += shapedBytes(rs) } }
+    }
+  }
+  return total
+}
+
+private func shapedBytes(s ShapedText) int64 {
+  var t = 64L + int64(s.Runs.Count) * 96L
+  for r in s.Runs { t += int64(r.Glyphs.Length) * 16L }
+  return t
+}
+
+private func scratchLen(e StyleEntry, em float32, rem float32) float32 {
+  let lv = entryLength(e)
+  return lv.Unit == LengthUnit.Em ? lv.Value * em : (lv.Unit == LengthUnit.Rem ? lv.Value * rem : lv.PxValue)
 }
 
 internal class TextLayouts {
   shared {
-    private const MaxSharedLayoutBytes int64 = 32L * 1024L * 1024L
-    private let sharedLayouts Dictionary[string, List[SharedLayoutCacheNode]] =
-    Dictionary[string, List[SharedLayoutCacheNode]](StringComparer.Ordinal)
-    private let sharedLock Lock = Lock()
-    private var lruHead SharedLayoutCacheNode?
-    private var lruTail SharedLayoutCacheNode?
-    private var sharedCacheBytes int64
-    private var sharedCacheEntries int32
-    private var sharedCacheHits int64
-    private var sharedCacheMisses int64
-    private var sharedCacheEvictions int64
+    internal const MaxSharedLayoutBytes int64 = 32L * 1024L * 1024L
+    internal let sharedLayouts Dictionary[string, List[LinkedListNode[TextLayout]]] =
+      Dictionary[string, List[LinkedListNode[TextLayout]]](StringComparer.Ordinal)
+    internal let sharedLru LinkedList[TextLayout] = LinkedList[TextLayout]()
+    internal let sharedLock Lock = Lock()
+    internal var sharedBytes int64
+    internal var sharedHits int64
+    internal var sharedMisses int64
+    internal var sharedEvictions int64
+    private let defaultScratch Node = Node{ Kind: NodeKind.Text, TextWrap: TextWrap.Wrap, Color: Color.Black }
 
     internal func CacheStats() TextCacheStats {
       sharedLock.Enter()
-      try {
-        return TextCacheStats(sharedCacheBytes, sharedCacheEntries,
-          sharedCacheHits, sharedCacheMisses, sharedCacheEvictions)
-      } finally {
-        sharedLock.Exit()
-      }
+      try { return TextCacheStats(sharedBytes, sharedLru.Count, sharedHits, sharedMisses, sharedEvictions) }
+      finally { sharedLock.Exit() }
     }
 
     internal func For(n Node, requestedWidth float32, measuring bool = false) TextLayout {
-      let maxWidth = if n.TextWrap == TextWrap.NoWrap && n.TextTrimming == TextTrimming.None {
-        -1.0F
-      } else {
-        !measuring && n.RetainedLayoutTransition != nil ? BoxGeometry.ContentWidth(n, true) : requestedWidth
-      }
-      let richRanges = PassiveTextPresentations.Read(n)
-      let richSig = PassiveTextPresentations.Signature(n)
-      let rootSize = richRanges != nil ? rootFontSize(n) : 0.0F
-      if let cached = n.TextLayout {
-        if matches(cached, n, maxWidth, richRanges, richSig, rootSize) {
-          return cached
-        }
-      }
-      if let prior = n.PriorTextLayout {
-        if matches(prior, n, maxWidth, richRanges, richSig, rootSize) {
-          n.PriorTextLayout = n.TextLayout
-          n.TextLayout = prior
-          return prior
-        }
-      }
-      if let cache = n.TextLayoutCache {
-        for i in 0 ... cache.Count {
-          let cached = cache[i]
-          if matches(cached, n, maxWidth, richRanges, richSig, rootSize) {
-            n.TextLayout = cached
-            return cached
-          }
-        }
-      }
-      let layout = sharedLayout(n, maxWidth, richRanges, richSig, rootSize)
-      if n.TextLayoutCache == nil {
-        if let previous = n.TextLayout {
-          if let prior = n.PriorTextLayout {
-            let cache = List[TextLayout](4)
-            cache.Add(prior)
-            cache.Add(previous)
-            n.TextLayoutCache = cache
-            n.PriorTextLayout = nil
-          } else {
-            n.PriorTextLayout = previous
-          }
-        }
+      let maxWidth = if n.TextWrap == TextWrap.NoWrap && n.TextTrimming == TextTrimming.None { -1.0F }
+        else if !measuring && n.RetainedLayoutTransition != nil { BoxGeometry.ContentWidth(n, true) }
+        else { requestedWidth }
+      let (ranges, sig) = (PassiveTextPresentations.Read(n), PassiveTextPresentations.Signature(n))
+      let rootSize = ranges != nil ? rootFontSize(n) : 0.0F
+      if let hit = findNodeCached(n, maxWidth, ranges, sig, rootSize, true) { return hit }
+      let layout = sharedLayout(n, maxWidth, ranges, sig, rootSize)
+      if let prev = n.TextLayout && n.TextLayoutCache == nil {
+        if let prior = n.PriorTextLayout {
+          let c = List[TextLayout](4)
+          c.Add(prior)
+          c.Add(prev)
+          n.TextLayoutCache = c
+          n.PriorTextLayout = nil
+        } else { n.PriorTextLayout = prev }
       }
       if let cache = n.TextLayoutCache {
         if cache.Count == 4 {
@@ -177,123 +348,10 @@ internal class TextLayouts {
       return layout
     }
 
-    private func sharedLayout(n Node, maxWidth float32, richRanges [] ? TextStyleRange,
-      richSig uint64, rootSize float32) TextLayout {
-        sharedLock.Enter()
-        try {
-          if sharedLayouts.TryGetValue(n.Content, out var cached) {
-            for i in 0 ... cached.Count {
-              let cacheNode = cached[i]
-              if matches(cacheNode.Layout, n, maxWidth, richRanges, richSig, rootSize) {
-                moveSharedToHead(cacheNode)
-                sharedCacheHits++
-                Interlocked.Increment(ref cacheNode.Layout.References)
-                return cacheNode.Layout
-              }
-            }
-          }
-          sharedCacheMisses++
-        } finally {
-          sharedLock.Exit()
-        }
-        let built = build(n, maxWidth, richRanges, richSig, rootSize)
-        if built.EstimatedBytes > MaxSharedLayoutBytes / 2L {
-          return built
-        }
-        var displaced List[TextLayout]? = nil
-        var winner = built
-        var discardBuilt = false
-        sharedLock.Enter()
-        try {
-          if sharedLayouts.TryGetValue(n.Content, out var existingBucket) {
-            for i in 0 ... existingBucket.Count {
-              let existingNode = existingBucket[i]
-              if matches(existingNode.Layout, n, maxWidth, richRanges, richSig, rootSize) {
-                moveSharedToHead(existingNode)
-                Interlocked.Increment(ref existingNode.Layout.References)
-                winner = existingNode.Layout
-                discardBuilt = true
-                break
-              }
-            }
-          }
-          if !discardBuilt {
-            while sharedCacheBytes + built.EstimatedBytes > MaxSharedLayoutBytes {
-              guard let retired = lruTail else { break }
-              removeSharedNode(retired)
-              if sharedLayouts.TryGetValue(retired.Key, out var bucket) {
-                bucket.Remove(retired)
-                if bucket.Count == 0 { sharedLayouts.Remove(retired.Key) }
-              }
-              sharedCacheBytes = sharedCacheBytes - retired.Layout.EstimatedBytes
-              sharedCacheEntries--
-              sharedCacheEvictions++
-              let displacedList = displaced ?? List[TextLayout]()
-              displaced = displacedList
-              displacedList.Add(retired.Layout)
-            }
-            let nodeEntry = SharedLayoutCacheNode(built.Content, built)
-            addSharedToHead(nodeEntry)
-            if !sharedLayouts.TryGetValue(built.Content, out var list) {
-              list = List[SharedLayoutCacheNode]()
-              sharedLayouts.Add(built.Content, list)
-            }
-            list.Add(nodeEntry)
-            sharedCacheBytes = sharedCacheBytes + built.EstimatedBytes
-            sharedCacheEntries++
-            Interlocked.Increment(ref built.References)
-          }
-        } finally {
-          sharedLock.Exit()
-        }
-        if discardBuilt { dispose(built) }
-        if let retired = displaced {
-          for item in retired { dispose(item) }
-        }
-        return winner
-      }
-
-    private func addSharedToHead(node SharedLayoutCacheNode) {
-      node.Prev = nil
-      node.Next = lruHead
-      if let head = lruHead { head.Prev = node }
-      lruHead = node
-      if lruTail == nil { lruTail = node }
-    }
-
-    private func removeSharedNode(node SharedLayoutCacheNode) {
-      let prev = node.Prev
-      let next = node.Next
-      if let p = prev { p.Next = next } else { lruHead = next }
-      if let n = next { n.Prev = prev } else { lruTail = prev }
-      node.Prev = nil
-      node.Next = nil
-    }
-
-    private func moveSharedToHead(node SharedLayoutCacheNode) {
-      if Object.ReferenceEquals(lruHead, node) { return }
-      removeSharedNode(node)
-      addSharedToHead(node)
-    }
-
     internal func CurrentForGeometry(n Node) TextLayout? {
-      let width = BoxGeometry.ContentWidth(n, true)
-      let richRanges = PassiveTextPresentations.Read(n)
-      let richSig = PassiveTextPresentations.Signature(n)
-      let rootSize = richRanges != nil ? rootFontSize(n) : 0.0F
-      if let layout = n.TextLayout {
-        if matches(layout, n, width, richRanges, richSig, rootSize) { return layout }
-      }
-      if let prior = n.PriorTextLayout {
-        if matches(prior, n, width, richRanges, richSig, rootSize) { return prior }
-      }
-      if let cache = n.TextLayoutCache {
-        for i in 0 ... cache.Count {
-          let item = cache[i]
-          if matches(item, n, width, richRanges, richSig, rootSize) { return item }
-        }
-      }
-      return nil
+      let ranges = PassiveTextPresentations.Read(n)
+      return findNodeCached(n, BoxGeometry.ContentWidth(n, true), ranges,
+        PassiveTextPresentations.Signature(n), ranges != nil ? rootFontSize(n) : 0.0F, false)
     }
 
     internal func Invalidate(n Node, retainContentCache bool = false) {
@@ -302,608 +360,249 @@ internal class TextLayouts {
     }
 
     internal func RefreshRich(n Node) {
-      let hadLayout = n.TextLayout != nil
-      let previousWidth = if let current = n.TextLayout { current.MaxWidth }
-      else { BoxGeometry.ContentWidth(n, true) }
+      let had = n.TextLayout != nil
+      let w = n.TextLayout?.MaxWidth ?? BoxGeometry.ContentWidth(n, true)
       disposeCached(n)
-      if hadLayout {
-        let _ = For(n, previousWidth)
-      }
+      if had { let _ = For(n, w) }
     }
 
     internal func Dispose(n Node) {
       disposeCached(n)
       TextAnalyses.Remove(n)
       PassiveTextPresentations.Remove(n)
-      if let entryShape = n.EntryShape {
-        entryShape.Shape?.Dispose()
-        entryShape.PlaceholderShape?.Dispose()
+      if let es = n.EntryShape {
+        es.Shape?.Dispose()
+        es.PlaceholderShape?.Dispose()
         n.EntryShape = nil
       }
     }
 
     internal func disposeCached(n Node) {
-      if let cache = n.TextLayoutCache {
-        for i in 0 ... cache.Count {
-          dispose(cache[i])
-        }
-      } else if let cached = n.TextLayout {
-        dispose(cached)
-      }
+      if let cache = n.TextLayoutCache { for item in cache { dispose(item) } }
+      else if let cached = n.TextLayout { dispose(cached) }
       if let prior = n.PriorTextLayout { dispose(prior) }
       n.TextLayout = nil
       n.PriorTextLayout = nil
       n.TextLayoutCache = nil
     }
 
-    internal func IsShapingField(f StyleField) bool -> StyleFields.Has(f, StyleFieldFlags.Shaping)
-
     internal func dispose(layout TextLayout) {
       if Interlocked.Decrement(ref layout.References) != 0 { return }
-      for line in layout.Lines {
-        line.Shape?.Dispose()
-      }
-      if let rich = layout.Rich {
-        for line in rich.Lines { disposeRichLine(line) }
-      }
+      for line in layout.Lines { line.Shape?.Dispose() }
+      if let rich = layout.Rich { for line in rich.Lines { disposeRichLine(line) } }
     }
 
     internal func lineOffset(n Node, line TextLine, contentWidth float32) float32 ->
-    lineOffset(n, line.DisplayWidth, line.RightToLeft, contentWidth)
+      lineOffset(n, line.DisplayWidth, line.RightToLeft, contentWidth)
 
-    internal func lineOffset(n Node, displayWidth float32, rtl bool,
-      contentWidth float32) float32{
-        let free = contentWidth - displayWidth
-        if free <= 0.0F { return 0.0F }
-        return switch n.TextAlign {
-          case TextAlign.Center: free * 0.5F
-          case TextAlign.Right: free
-          case TextAlign.Start: rtl ? free : 0.0F
-          case TextAlign.End: rtl ? 0.0F : free
-          default: 0.0F
-        }
+    internal func lineOffset(n Node, displayWidth float32, rtl bool, contentWidth float32) float32 {
+      let free = contentWidth - displayWidth
+      if free <= 0.0F { return 0.0F }
+      return switch n.TextAlign {
+        case TextAlign.Center: free * 0.5F
+        case TextAlign.Right: free
+        case TextAlign.Start: rtl ? free : 0.0F
+        case TextAlign.End: rtl ? 0.0F : free
+        default: 0.0F
+      }
     }
 
-    internal func build(n Node, maxWidth float32, richRanges [] ? TextStyleRange = nil,
+    internal func build(n Node, maxWidth float32, richRanges []?TextStyleRange = nil,
       richSig uint64 = 0uL, rootSize float32 = 0.0F) TextLayout {
-      let analysis = TextAnalyses.For(n)
-      let baseStyle = TextResolvedStyles.Base(n)
+      let (analysis, baseStyle) = (TextAnalyses.For(n), TextResolvedStyles.Base(n))
       let ranges = richRanges ?? PassiveTextPresentations.Read(n)
-      let rich TextRichLayout? = if ranges != nil { TextRichLayout() } else { nil }
-      let result = TextLayout{
-        Content: n.Content,
-        FontFamily: n.FontFamily,
-        Language: n.Language,
-        FontRegistryGeneration: FontRegistry.Generation,
-        FontSize: fontSize(n),
-        FontWeight: n.FontWeight,
-        Policy: textPolicy(n),
-        TextMaxLines: n.TextMaxLines,
-        LetterSpacing: letterSpacing(n),
-        LineHeight: n.LineHeight,
-        MaxWidth: maxWidth,
-        RichSignature: richSig,
-        RichRanges: ranges,
-        RichBaseColor: ranges != nil ? n.Color : Color.Transparent,
-        RichBaseDecoration: ranges != nil ? n.TextDecoration : TextDecoration.None,
-        RichBaseStrokeWidth: ranges != nil ? n.TextStrokeWidth.PxValue : 0.0F,
-        RichBaseStrokeColor: ranges != nil ? n.TextStrokeColor : Color.Transparent,
-        RichBaseShadows: ranges != nil ? n.TextShadows : nil,
-        RichRootFontSize: rootSize,
-        Rich: rich,
+      let hasRich = ranges != nil
+      let res = TextLayout{
+        Key: makeLayoutKey(n), MaxWidth: maxWidth,
+        RichKey: hasRich ? makeRichKey(n, richSig, rootSize) : TextRichKey{},
+        RichRanges: ranges, RichBaseShadows: hasRich ? n.TextShadows : nil,
+        Rich: hasRich ? TextRichLayout() : nil,
       }
-      var intervalMin = 0.0F
-      var intervalMax = Single.PositiveInfinity
-      var splitWordMin = -1.0F
-      let wrappedLines = List[ParagraphWrappedLine]()
+      var (iMin, iMax, splitMin) = (0.0F, Single.PositiveInfinity, -1.0F)
+      let wrapped = List[ParagraphWrappedLine]()
       for i in 0 ... analysis.ParagraphCount {
-        let paragraph = analysis.Paragraph(i)
-        if lineLimitReached(result, n) {
-          result.Clamped = true
+        let p = analysis.Paragraph(i)
+        if n.TextMaxLines > 0 && res.Lines.Count >= n.TextMaxLines {
+          res.Clamped = true
           break
         }
-        using let shapedParagraph = ShapedParagraph.Build(paragraph, baseStyle, ranges, n)
-        if paragraph.Text == "" {
-          let line = if let rich = result.Rich {
-            let l = shapedParagraph.MaterializeRichLine(n, 0, 0, baseStyle, out var richLine)
-            rich.Lines.Add(richLine)
-            l
-          } else {
-            shapedParagraph.MaterializePlainLine(0, 0)
-          }
-          result.Lines.Add(line)
-        } else if n.TextWrap == TextWrap.NoWrap {
-          let line = buildNoWrapLine(n, shapedParagraph, baseStyle, ranges, maxWidth,
-            out var widthLimit, out var noWrapMin, out var noWrapRich)
-          if let rich = result.Rich { rich.Lines.Add(noWrapRich!!) }
-          result.Lines.Add(line)
-          if result.Lines.Count == 1 {
-            result.MinWidth = noWrapMin
-            result.WidthLimit = widthLimit
-            intervalMin = noWrapMin
-            intervalMax = widthLimit
-          } else {
-            let curMin = result.MinWidth
-            if noWrapMin > curMin { result.MinWidth = noWrapMin }
-            result.WidthLimit = MathF.Min(result.WidthLimit, widthLimit)
-            intervalMin = MathF.Max(intervalMin, noWrapMin)
-            intervalMax = MathF.Min(intervalMax, widthLimit)
-          }
+        using let sp = ShapedParagraph.Build(p, baseStyle, ranges, n)
+        if p.Text == "" { res.Lines.Add(materializeLine(n, res, sp, 0, 0, baseStyle)) }
+        else if n.TextWrap == TextWrap.NoWrap {
+          let line = buildNoWrapLine(n, sp, baseStyle, ranges, maxWidth, out var wLim,
+            out var nwMin, out var nwRich)
+          if let rich = res.Rich { rich.Lines.Add(nwRich!!) }
+          res.Lines.Add(line)
+          let first = res.Lines.Count == 1
+          res.MinWidth = first ? nwMin : MathF.Max(res.MinWidth, nwMin)
+          res.WidthLimit = first ? wLim : MathF.Min(res.WidthLimit, wLim)
+          iMin = first ? nwMin : MathF.Max(iMin, nwMin)
+          iMax = first ? wLim : MathF.Min(iMax, wLim)
         } else {
-          shapedParagraph.WrapLines(maxWidth, wrappedLines, out var pMin, out var pMax)
-          if pMin > intervalMin { intervalMin = pMin }
-          if pMax < intervalMax { intervalMax = pMax }
-          let totalParagraphLines = wrappedLines.Count
-          var wIdx int32 = 0
-          while wIdx < totalParagraphLines {
-            let slice = wrappedLines[wIdx]
-            let line = if let rich = result.Rich {
-              let l = shapedParagraph.MaterializeRichLine(n, slice.Start, slice.End, baseStyle, out var richLine)
-              rich.Lines.Add(richLine)
-              l
-            } else {
-              shapedParagraph.MaterializePlainLine(slice.Start, slice.End)
+          sp.WrapLines(maxWidth, wrapped, out var pMin, out var pMax)
+          iMin = MathF.Max(iMin, pMin)
+          iMax = MathF.Min(iMax, pMax)
+          for wIdx in 0 ... wrapped.Count {
+            let sl = wrapped[wIdx]
+            let line = materializeLine(n, res, sp, sl.Start, sl.End, baseStyle)
+            res.Lines.Add(line)
+            if !line.EndsWithBreak && wIdx + 1 < wrapped.Count {
+              splitMin = MathF.Max(splitMin, sp.ComputeMinContentWidth())
             }
-            result.Lines.Add(line)
-            if !line.EndsWithBreak && wIdx + 1 < totalParagraphLines {
-              let pMinWord = shapedParagraph.ComputeMinContentWidth()
-              if pMinWord > splitWordMin { splitWordMin = pMinWord }
-            }
-            wIdx++
-            if lineLimitReached(result, n) && wIdx < totalParagraphLines {
-              result.Clamped = true
+            if n.TextMaxLines > 0 && res.Lines.Count >= n.TextMaxLines && wIdx + 1 < wrapped.Count {
+              res.Clamped = true
               break
             }
           }
         }
-        if result.Clamped { break }
-        if i + 1 < analysis.ParagraphCount && lineLimitReached(result, n) {
-          result.Clamped = true
+        if res.Clamped || (i + 1 < analysis.ParagraphCount
+          && n.TextMaxLines > 0 && res.Lines.Count >= n.TextMaxLines) {
+          res.Clamped = true
           break
         }
       }
-      if result.Clamped && n.TextTrimming == TextTrimming.Ellipsis && result.Lines.Count > 0 {
-        let last = result.Lines.Count - 1
-        let prior = result.Lines[last]
+      if res.Clamped && n.TextTrimming == TextTrimming.Ellipsis && res.Lines.Count > 0 {
+        let last = res.Lines.Count - 1
+        let prior = res.Lines[last]
         let elided = ellipsizeClampedLine(n, prior, maxWidth, prior.DisplayStart)
-        result.Lines[last] = elided
-        if elided.Content != prior.Content {
-          if let retained = result.Rich {
-            let priorRich = retained.Lines[last]
-            disposeRichLine(priorRich)
-            retained.Lines[last] = makeRichLine(n, elided, priorRich.DisplayStart)
-            elided.Width = retained.Lines[last].Width
-          }
+        res.Lines[last] = elided
+        if let retained = res.Rich && elided.Content != prior.Content {
+          let pr = retained.Lines[last]
+          disposeRichLine(pr)
+          retained.Lines[last] = makeRichLine(n, elided, pr.DisplayStart)
+          elided.Width = retained.Lines[last].Width
         }
-        intervalMin = maxWidth
-        intervalMax = maxWidth < 0.0F ? Single.PositiveInfinity : MathF.BitIncrement(maxWidth)
+        iMin = maxWidth
+        iMax = maxWidth < 0.0F ? Single.PositiveInfinity : MathF.BitIncrement(maxWidth)
       }
-      if intervalMax < intervalMin { intervalMax = intervalMin }
-      result.CacheMinWidth = intervalMin
-      result.CacheMaxWidth = intervalMax
-      if splitWordMin >= 0.0F { result.MinWidth = splitWordMin }
-      for i in 0 ... result.Lines.Count {
-        let width = lineWidth(result, i)
-        if width > result.Width {
-          result.Width = width
-        }
-      }
-      if let retained = result.Rich {
-        for line in retained.Lines { result.Height = result.Height + line.Height }
+      res.CacheMinWidth = iMin
+      res.CacheMaxWidth = MathF.Max(iMin, iMax)
+      if splitMin >= 0.0F { res.MinWidth = splitMin }
+      for i in 0 ... res.Lines.Count { res.Width = MathF.Max(res.Width, lineWidth(res, i)) }
+      if let retained = res.Rich {
+        for line in retained.Lines { res.Height += line.Height }
         if retained.Lines.Count > 0 {
-          result.Ascent = retained.Lines[0].Ascent
-          result.Descent = retained.Lines[0].Descent
+          res.Ascent = retained.Lines[0].Ascent
+          res.Descent = retained.Lines[0].Descent
         }
-      } else if result.Lines.Count > 0 {
-        if let shaped = result.Lines[0].Shape {
-          result.Ascent = shaped.Ascent
-          result.Descent = shaped.Descent
-        }
-        result.Height = float32(result.Lines.Count) * resolvedLineHeight(n)
+      } else if res.Lines.Count > 0 {
+        res.Ascent = res.Lines[0].Shape?.Ascent ?? 0.0F
+        res.Descent = res.Lines[0].Shape?.Descent ?? 0.0F
+        res.Height = float32(res.Lines.Count) * resolvedLineHeight(n)
       }
-      result.EstimatedBytes = estimateLayoutBytes(result)
-      return result
+      res.EstimatedBytes = estimateLayoutBytes(res)
+      return res
     }
 
-    private func buildNoWrapLine(n Node, shapedParagraph ShapedParagraph, baseStyle TextResolvedStyle,
-      ranges [] ? TextStyleRange, maxWidth float32, out widthLimit float32,
-      out minWidth float32, out richLine TextRichLine?) TextLine {
-        let text = shapedParagraph.Text
-        let start = shapedParagraph.Paragraph.Start
-        widthLimit = Single.PositiveInfinity
-        richLine = nil
-        if ranges == nil {
-          let whole = if n.TextTrimming == TextTrimming.Ellipsis && maxWidth >= 0.0F {
-            shape(n, shapedParagraph.Paragraph, 0, text.Length)
-          } else {
-            shapedParagraph.MaterializePlainLine(0, text.Length)
-          }
-          if n.TextTrimming != TextTrimming.Ellipsis || maxWidth < 0.0F || whole.Width <= maxWidth {
-            minWidth = if n.TextTrimming == TextTrimming.Fade && maxWidth >= 0.0F {
-              MathF.Min(whole.Width, maxWidth)
-            } else {
-              whole.Width
-            }
-            return whole
-          }
-          let direction = TextShaping.BaseDirection(text, int32(n.Direction))
-          let display = TextShaping.Ellipsize(text, n.FontFamily, fontSize(n), int32(n.FontWeight),
-            n.FontStyle == FontStyle.Italic, letterSpacing(n), direction, maxWidth, out var limit,
-            n.Language, whole.Shape)
-          let logicalWidth = whole.Width
-          whole.Shape?.Dispose()
-          let shaped = TextShaping.Shape(display, n.FontFamily, fontSize(n), int32(n.FontWeight),
-            n.FontStyle == FontStyle.Italic, letterSpacing(n), direction, n.Language)
-          widthLimit = MathF.Min(limit, logicalWidth)
-          minWidth = display == text ? logicalWidth : maxWidth
-          let displayEnd = start + text.Length
-          let visibleEnd = display == text ? displayEnd : start + display.Length - 1
-          return TextLine{
-            Content: display, Shape: shaped, Width: logicalWidth,
-            WidthLimit: widthLimit, DisplayStart: start, DisplayEnd: displayEnd,
-            VisibleEnd: visibleEnd, RightToLeft: shaped.RightToLeft,
-          }
-        }
-        var fullRich TextRichLine
-        let whole = shapedParagraph.MaterializeRichLine(n, 0, text.Length, baseStyle, out fullRich)
-        if n.TextTrimming != TextTrimming.Ellipsis || maxWidth < 0.0F || fullRich.Width <= maxWidth {
-          richLine = fullRich
-          minWidth = if n.TextTrimming == TextTrimming.Fade && maxWidth >= 0.0F {
-            MathF.Min(fullRich.Width, maxWidth)
-          } else {
-            fullRich.Width
-          }
-          return whole
-        }
-        disposeRichLine(fullRich)
-        let dummyShape = TextShaping.ShapeLine(text, 0, text.Length, n.FontFamily, fontSize(n),
-          int32(n.FontWeight), n.FontStyle == FontStyle.Italic, letterSpacing(n),
-          int32(n.Direction), shapedParagraph.Paragraph.Resolution, n.Language)
-        let elidedLine = ellipsizeRichLine(n, TextLine{
-          Content: text, Shape: dummyShape, Width: whole.Width,
-          DisplayStart: start, DisplayEnd: start + text.Length, VisibleEnd: start + text.Length,
-          RightToLeft: whole.RightToLeft,
-        }, start, maxWidth)
-        let builtRich = makeRichLine(n, elidedLine, start)
-        elidedLine.Shape?.Dispose()
-        richLine = builtRich
-        minWidth = elidedLine.Content == text ? builtRich.Width : maxWidth
-        widthLimit = maxWidth
-        return TextLine{
-          Content: elidedLine.Content, Shape: nil, Width: MathF.Max(whole.Width, builtRich.Width),
-          WidthLimit: maxWidth, DisplayStart: start, DisplayEnd: start + text.Length,
-          VisibleEnd: elidedLine.Content == text ? start + text.Length : start + elidedLine.Content.Length - 1,
-          RightToLeft: whole.RightToLeft,
-        }
-      }
-
     internal func ComputeLazyMinWidth(layout TextLayout) float32 {
-      var maxWordWidth = 0.0F
-      var currentWordWidth = 0.0F
-      var prevLineEnd = -1
-      var prevEndedWithBreak = true
-      var prevEndedWithSpace = false
+      var (maxW, curW, prevEnd, prevBreak) = (0.0F, 0.0F, -1, true)
       let spacing = layout.LetterSpacing
       for i in 0 ... layout.Lines.Count {
         let line = layout.Lines[i]
         let text = line.Content
-        let sameParagraph = i > 0 && line.DisplayStart == prevLineEnd
-        if !sameParagraph || prevEndedWithBreak {
-          if currentWordWidth > maxWordWidth { maxWordWidth = currentWordWidth }
-          currentWordWidth = 0.0F
-        }
-        if text.Length == 0 {
-          prevLineEnd = line.DisplayEnd
-          prevEndedWithBreak = true
-          prevEndedWithSpace = false
-          continue
+        let samePara = i > 0 && line.DisplayStart == prevEnd
+        if !samePara || prevBreak {
+          maxW = MathF.Max(maxW, curW)
+          curW = 0.0F
         }
         let len = text.Length
-        let breakFlags = [len + 1]uint8
-        LineBreakOpportunities.FillFlags(text, breakFlags, uint8(1))
-        // Collect per-cluster widths along the line without any HarfBuzz calls
-        let runWidths = [len + 1]float32
-        var firstCluster = true
-        if let shaped = line.Shape {
-          accumulateShapeWidths(shaped, runWidths, spacing, ref firstCluster)
-        } else if let rich = layout.Rich {
-          for paintRun in rich.Lines[i].Runs {
-            if let rShape = paintRun.Shape {
-              let offset = paintRun.DisplayStart - line.DisplayStart
-              accumulatePaintRunWidths(rShape, offset, runWidths, paintRun.Style.LetterSpacing, ref firstCluster)
+        if len > 0 {
+          let breakFlags = [len + 1]uint8
+          LineBreakOpportunities.FillFlags(text, breakFlags, uint8(1))
+          let runWidths = [len + 1]float32
+          if let s = line.Shape { accumulateWidths(s, 0, runWidths) }
+          else if let rich = layout.Rich {
+            for pr in rich.Lines[i].Runs {
+              if let rs = pr.Shape { accumulateWidths(rs, pr.DisplayStart - line.DisplayStart, runWidths) }
             }
           }
-        }
-        let scratchOwner = TextShaping.AnalysisScratch()
-        let scratch = scratchOwner.Rent(len)
-        try {
-          let gStarts = UnicodeGraphemes.Starts(text, scratch.BeginGraphemeScalars(len),
-            scratch.BeginGlyphStarts(len))
-          var wordStart int32 = 0
-          for gIdx in 1 ... gStarts.Count + 1 {
-            let idx = gIdx < gStarts.Count ? gStarts[gIdx] : len
-            let isLineEnd = idx == len
-            let breakAllowed = isLineEnd ? line.EndsWithBreak : (breakFlags[idx] & uint8(1)) != uint8(0)
-            if breakAllowed || isLineEnd {
-              let prevG = gStarts[gIdx - 1]
-              let trimmed = isWhitespace(text[idx - 1])
-              let end = trimmed ? prevG : idx
-              if end > wordStart {
-                var segmentWidth = 0.0F
-                for u in wordStart ... end { segmentWidth = segmentWidth + runWidths[u] }
-                if trimmed && spacing != 0.0F { segmentWidth = segmentWidth - spacing }
-                if segmentWidth < 0.0F { segmentWidth = 0.0F }
-                if !sameParagraph || wordStart > 0 || prevEndedWithBreak {
-                  currentWordWidth = segmentWidth
-                } else {
-                  currentWordWidth = currentWordWidth + segmentWidth
-                }
-                if currentWordWidth > maxWordWidth { maxWordWidth = currentWordWidth }
+          let owner = TextShaping.AnalysisScratch()
+          let scratch = owner.Rent(len)
+          try {
+            let gs = UnicodeGraphemes.Starts(
+              text, scratch.BeginGraphemeScalars(len), scratch.BeginGlyphStarts(len))
+            var ws int32 = 0
+            for gi in 1 ... gs.Count + 1 {
+              let idx = gi < gs.Count ? gs[gi] : len
+              let isEnd = idx == len
+              let canBreak = isEnd ? line.EndsWithBreak : (breakFlags[idx] & uint8(1)) != uint8(0)
+              if !canBreak && !isEnd { continue }
+              let trimmed = text[idx - 1] == 9 || text[idx - 1] == 32
+              let end = trimmed ? gs[gi - 1] : idx
+              if end > ws {
+                var segW = 0.0F
+                for u in ws ... end { segW += runWidths[u] }
+                segW = MathF.Max(0.0F, trimmed && spacing != 0.0F ? segW - spacing : segW)
+                curW = !samePara || ws > 0 || prevBreak ? segW : curW + segW
+                maxW = MathF.Max(maxW, curW)
               }
-              if breakAllowed && !isLineEnd {
-                currentWordWidth = 0.0F
-              }
-              wordStart = idx
+              if canBreak && !isEnd { curW = 0.0F }
+              ws = idx
             }
-          }
-        } finally {
-          scratchOwner.Return(scratch)
+          } finally { owner.Return(scratch) }
         }
-        prevLineEnd = line.DisplayEnd
-        prevEndedWithBreak = line.EndsWithBreak
-        prevEndedWithSpace = len > 0 && isWhitespace(text[len - 1])
+        prevEnd = line.DisplayEnd
+        prevBreak = len == 0 || line.EndsWithBreak
       }
-      if currentWordWidth > maxWordWidth { maxWordWidth = currentWordWidth }
-      return maxWordWidth
+      return MathF.Max(maxW, curW)
     }
 
-    private func accumulateShapeWidths(shaped ShapedText, clusterWidthAt []float32,
-      letterSpacing float32, ref firstCluster bool) {
-        for run in shaped.Runs {
-          accumulateRunAdvances(run, run.LogicalStart, clusterWidthAt, letterSpacing, ref firstCluster)
-        }
-      }
-
-    private func accumulatePaintRunWidths(shape ShapedText, baseOffset int32,
-      clusterWidthAt []float32, letterSpacing float32, ref firstCluster bool) {
-        for run in shape.Runs {
-          accumulateRunAdvances(run, baseOffset + run.LogicalStart, clusterWidthAt, letterSpacing, ref firstCluster)
-        }
-      }
-
-    private func accumulateRunAdvances(run ShapedRun, offset int32, clusterWidthAt []float32,
-      letterSpacing float32, ref firstCluster bool) {
-        let count = run.Glyphs.Length
-        if count == 0 { return }
-        let total = MathF.Abs(run.VisualEnd - run.VisualStart)
-        if !run.RightToLeft {
-          let prevX = MathF.Min(run.VisualStart, run.VisualEnd)
-          var g int32 = 0
-          while g < count {
-            let cStart = int32(run.Clusters[g])
-            let target = offset + cStart
-            let penStart = if g == 0 { prevX } else { run.Points[g].X }
-            var nextG = g + 1
-            while nextG < count && int32(run.Clusters[nextG]) == cStart { nextG++ }
-            let penEnd = if nextG < count { run.Points[nextG].X } else { prevX + total }
-            let w = penEnd > penStart ? penEnd - penStart : 0.0F
-            if target >= 0 && target < clusterWidthAt.Length {
-              clusterWidthAt[target] = clusterWidthAt[target] + w
-            }
-            firstCluster = false
-            g = nextG
-          }
-        } else {
-          let spanPerCluster = if run.Text.Length > 0 { total / float32(run.Text.Length) } else { total }
-          for g in 0 ... count {
-            let target = offset + int32(run.Clusters[g])
-            if target >= 0 && target < clusterWidthAt.Length {
-              clusterWidthAt[target] = clusterWidthAt[target] + spanPerCluster
-            }
-          }
-        }
-      }
-
-    internal func lineLimitReached(result TextLayout, n Node) bool -> n.TextMaxLines > 0 && result.Lines.Count >= n.TextMaxLines
-
-    internal func shape(n Node, paragraph TextParagraphAnalysis, start int32,
-      end int32) TextLine{
-        let shaped = TextAnalyses.ShapeLine(paragraph, start, end)
-        return TextLine{
-          Content: paragraph.Text.Substring(start, end - start),
-          Shape: shaped,
-          Width: shaped.Width,
-          DisplayStart: paragraph.Start + start,
-          DisplayEnd: paragraph.Start + end,
-          VisibleEnd: paragraph.Start + end,
-          RightToLeft: shaped.RightToLeft,
-        }
-      }
-
-    internal func shapeNoWrap(n Node, paragraph TextParagraphAnalysis,
-      maxWidth float32) TextLine{
-        let baseStyle = TextResolvedStyles.Base(n)
-        let ranges = PassiveTextPresentations.Read(n)
-        using let shapedParagraph = ShapedParagraph.Build(paragraph, baseStyle, ranges, n)
-        let line = buildNoWrapLine(n, shapedParagraph, baseStyle, ranges, maxWidth,
-          out _, out _, out var noWrapRich)
-        if let rich = noWrapRich { disposeRichLine(rich) }
-        return line
-      }
-
-    internal func lineWidth(layout TextLayout, index int32) float32 {
-      if let rich = layout.Rich { return rich.Lines[index].Width }
-      return layout.Lines[index].Width
+    internal func shape(n Node, p TextParagraphAnalysis, start int32, end int32) TextLine {
+      let s = TextAnalyses.ShapeLine(p, start, end)
+      return makeLine(p.Text.Substring(start, end - start), s, s.Width, Single.PositiveInfinity,
+        p.Start + start, p.Start + end, p.Start + end, s.RightToLeft)
     }
 
-    private func makeRichLine(n Node, line TextLine, displayStart int32) TextRichLine {
-      let ranges = PassiveTextPresentations.Read(n) ?? []TextStyleRange{}
-      let base = TextResolvedStyles.Base(n)
-      let baseMetrics = TextShaping.Metrics(base.FontFamily, base.FontSize,
-        int32(base.FontWeight), base.FontStyle == FontStyle.Italic)
-      let ascent = baseMetrics.Ascent
-      let descent = baseMetrics.Descent
-      let height = base.FontSize * base.LineHeight
-      let paintTop = ascent
-      let paintBottom = textDecorationBottom(base.Decoration, ascent, descent)
-      let result = TextRichLine(displayStart, line.DisplayWidth, ascent, descent, height)
-      if line.Content.Length == 0 { return result }
-      let rtl = line.RightToLeft
-      let tempParagraph = TextParagraphAnalysis(displayStart, displayStart + line.Content.Length,
-        line.Content, TextShaping.ResolveParagraph(line.Content, int32(base.Direction)),
-        base.FontFamily, base.FontSize, base.FontWeight, base.FontStyle == FontStyle.Italic,
-        base.LetterSpacing, base.Direction, base.Language)
-      using let sp = ShapedParagraph.Build(tempParagraph, base, ranges, n)
-      let built = sp.MaterializeRichLine(n, 0, line.Content.Length, base, out var builtRich)
-      return builtRich
+    internal func shapeNoWrap(n Node, p TextParagraphAnalysis, maxWidth float32) TextLine {
+      let (baseStyle, ranges) = (TextResolvedStyles.Base(n), PassiveTextPresentations.Read(n))
+      using let sp = ShapedParagraph.Build(p, baseStyle, ranges, n)
+      let line = buildNoWrapLine(n, sp, baseStyle, ranges, maxWidth, out _, out _, out var rich)
+      if let r = rich { disposeRichLine(r) }
+      return line
     }
 
-    private func disposeRichLine(line TextRichLine) {
-      for run in line.Runs { run.Shape?.Dispose() }
-    }
+    internal func lineWidth(layout TextLayout, index int32) float32 ->
+      layout.Rich != nil ? layout.Rich!!.Lines[index].Width : layout.Lines[index].Width
 
     internal func ellipsizeClampedLine(n Node, line TextLine, maxWidth float32,
       displayStart int32 = 0) TextLine {
-      if line.Content.Length > 0 && line.Content[line.Content.Length - 1] == 8230 {
-        return line
-      }
-      if PassiveTextPresentations.Read(n) != nil {
-        return ellipsizeRichLine(n, line, displayStart, maxWidth)
-      }
-      let direction = if let existing = line.Shape {
-        existing.RightToLeft ? 2 : 1
-      } else {
-        TextShaping.BaseDirection(line.Content, int32(n.Direction))
-      }
-      let display = maxWidth < 0.0F
-      ? line.Content + "\u2026" : TextShaping.Ellipsize(line.Content, n.FontFamily, fontSize(n), int32(n.FontWeight),
-        n.FontStyle == FontStyle.Italic, letterSpacing(n), direction, maxWidth, out var widthLimit, n.Language, line.Shape)
-      line.Shape?.Dispose()
-      let shaped = TextShaping.Shape(display, n.FontFamily, fontSize(n), int32(n.FontWeight),
-        n.FontStyle == FontStyle.Italic, letterSpacing(n), direction, n.Language)
-      let visibleEnd = display == line.Content ? line.DisplayEnd : displayStart + display.Length - 1
-      return TextLine{
-        Content: display,
-        Shape: shaped,
-        Width: shaped.Width > line.Width ? shaped.Width : line.Width,
-        DisplayStart: displayStart,
-        DisplayEnd: line.DisplayEnd,
-        VisibleEnd: visibleEnd,
-        RightToLeft: shaped.RightToLeft,
-      }
-    }
-
-    private func ellipsizeRichLine(n Node, line TextLine, displayStart int32,
-      maxWidth float32) TextLine {
-      let elements = UnicodeGraphemes.Starts(line.Content)
-      let direction = if let shape = line.Shape { shape.RightToLeft ? 2 : 1 }
-        else { line.RightToLeft ? 2 : TextShaping.BaseDirection(line.Content, int32(n.Direction)) }
-      var low = maxWidth < 0.0F ? elements.Length : 0
-      var high = elements.Length
-      while low < high {
-        let middle = low + (high - low + 1) / 2
-        let end = middle < elements.Length ? elements[middle] : line.Content.Length
-        let content = line.Content.Substring(0, end) + "\u2026"
-        let candidate = makeRichLine(n, TextLine{Content: content, RightToLeft: direction == 2}, displayStart)
-        let fits = candidate.Width <= maxWidth
-        disposeRichLine(candidate)
-        if fits { low = middle } else { high = middle - 1 }
-      }
-      let end = low < elements.Length ? elements[low] : line.Content.Length
-      let content = line.Content.Substring(0, end) + "\u2026"
-      line.Shape?.Dispose()
-      return TextLine{
-        Content: content,
-        Shape: nil,
-        Width: line.Width,
-        DisplayStart: displayStart,
-        DisplayEnd: line.DisplayEnd,
-        VisibleEnd: displayStart + content.Length - 1,
-        RightToLeft: direction == 2,
-      }
+      if line.Content.Length > 0 && line.Content[line.Content.Length - 1] == 8230 { return line }
+      if PassiveTextPresentations.Read(n) != nil { return ellipsizeRichLine(n, line, displayStart, maxWidth) }
+      let dir = if let s = line.Shape { s.RightToLeft ? 2 : 1 }
+        else { TextShaping.BaseDirection(line.Content, int32(n.Direction)) }
+      let s = ellipsizePlain(n, line.Content, dir, maxWidth, line.Shape, out _, out var d)
+      return makeLine(d, s, MathF.Max(s.Width, line.Width), Single.PositiveInfinity, displayStart,
+        line.DisplayEnd, d == line.Content ? line.DisplayEnd : displayStart + d.Length - 1, s.RightToLeft)
     }
 
     internal func matches(layout TextLayout, n Node, maxWidth float32,
-      richRanges [] ? TextStyleRange = nil, richSig uint64 = 0uL,
-      rootSize float32 = 0.0F) bool {
-      if layout.Content != n.Content || layout.Language != n.Language || layout.FontFamily != n.FontFamily
-        || layout.FontRegistryGeneration != FontRegistry.Generation
-        || layout.FontSize != fontSize(n) || layout.FontWeight != n.FontWeight
-        || layout.Policy != textPolicy(n) || layout.LetterSpacing != letterSpacing(n)
-        || layout.TextMaxLines != n.TextMaxLines || layout.LineHeight != n.LineHeight {
-          return false
-        }
+      richRanges []?TextStyleRange = nil, richSig uint64 = 0uL, rootSize float32 = 0.0F) bool {
+      if layout.Key != makeLayoutKey(n) { return false }
       let activeRanges = richRanges ?? PassiveTextPresentations.Read(n)
-      if activeRanges == nil {
-        if layout.Rich != nil { return false }
-      } else {
-        if layout.Rich == nil { return false }
+      if (activeRanges == nil) != (layout.Rich == nil) { return false }
+      if let active = activeRanges {
         let sig = richSig != 0uL ? richSig : PassiveTextPresentations.Signature(n)
         let rSize = rootSize > 0.0F ? rootSize : rootFontSize(n)
-        if layout.RichSignature != sig || layout.RichBaseColor != n.Color
-          || layout.RichBaseDecoration != n.TextDecoration
-          || layout.RichBaseStrokeWidth != n.TextStrokeWidth.PxValue
-          || layout.RichBaseStrokeColor != n.TextStrokeColor
-          || layout.RichRootFontSize != rSize
+        if layout.RichKey != makeRichKey(n, sig, rSize)
           || !sameBoxShadows(layout.RichBaseShadows, n.TextShadows)
-          || !PassiveTextPresentations.SameDisplayRanges(layout.RichRanges, activeRanges) {
-            return false
-          }
+          || !PassiveTextPresentations.SameDisplayRanges(layout.RichRanges, active) { return false }
       }
       if layout.MaxWidth == maxWidth { return true }
       if n.TextWrap == TextWrap.NoWrap {
         if n.TextTrimming == TextTrimming.None { return true }
         if n.TextTrimming == TextTrimming.Fade {
-          return maxWidth < 0.0F
-            ? layout.MinWidth >= layout.Width
-            : (layout.MinWidth == MathF.Min(layout.Width, maxWidth))
+          return maxWidth < 0.0F ? layout.MinWidth >= layout.Width
+            : layout.MinWidth == MathF.Min(layout.Width, maxWidth)
         }
         return !layout.Clamped && layout.Rich == nil
           && maxWidth >= layout.MinWidth && maxWidth < layout.WidthLimit
       }
-      if maxWidth < 0.0F {
-        return !layout.Clamped && layout.CacheMaxWidth == Single.PositiveInfinity
-      }
-      return maxWidth >= layout.CacheMinWidth && maxWidth < layout.CacheMaxWidth
+      return maxWidth < 0.0F ? (!layout.Clamped && layout.CacheMaxWidth == Single.PositiveInfinity)
+        : (maxWidth >= layout.CacheMinWidth && maxWidth < layout.CacheMaxWidth)
     }
 
-    private func rootFontSize(n Node) float32 {
-      var root = n
-      while let parent = root.Parent { root = parent }
-      return root.FontSize.Px * n.TextScaleFactor
-    }
-
-    private func estimateLayoutBytes(layout TextLayout) int64 {
-      var total = 256L + int64(layout.Content.Length) * 2L + int64(layout.Lines.Count) * 96L
-      for line in layout.Lines {
-        total = total + int64(line.Content.Length) * 2L
-        if let shaped = line.Shape {
-          total = total + estimateShapedTextBytes(shaped)
-        }
-      }
-      if let rich = layout.Rich {
-        for rLine in rich.Lines {
-          total = total + 64L + int64(rLine.Runs.Count) * 80L
-          for run in rLine.Runs {
-            if let rShape = run.Shape {
-              total = total + estimateShapedTextBytes(rShape)
-            }
-          }
-        }
-      }
-      return total
-    }
-
-    private func estimateShapedTextBytes(shaped ShapedText) int64 {
-      var total = 64L + int64(shaped.Runs.Count) * 96L
-      for run in shaped.Runs {
-        total = total + int64(run.Glyphs.Length) * 16L
-      }
-      return total
-    }
-
-    internal func textPolicy(n Node) int32 -> int32(n.FontStyle) | (int32(n.TextWrap) << 2) | (int32(n.TextTrimming) << 3)
-    | (int32(n.TextTransform) << 5) | (int32(n.Direction) << 8)
+    internal func textPolicy(n Node) int32 -> int32(n.FontStyle) | (int32(n.TextWrap) << 2)
+      | (int32(n.TextTrimming) << 3) | (int32(n.TextTransform) << 5) | (int32(n.Direction) << 8)
 
     internal func transformText(content string, transform TextTransform) string -> switch transform {
       case TextTransform.Uppercase: content.ToUpperInvariant()
@@ -912,13 +611,92 @@ internal class TextLayouts {
     }
 
     internal func fontSize(n Node) float32 -> n.FontSize.Px * n.TextScaleFactor
-
     internal func letterSpacing(n Node) float32 -> n.LetterSpacing.Px
-
     internal func resolvedLineHeight(n Node) float32 -> fontSize(n) * float32(n.LineHeight)
 
-    internal func isWhitespace(c char) bool -> c == 9 || c == 32
+    internal func PopulateScratchNode(target Node, text string, style Style?,
+      baseNode Node?, wrapByDefault bool) {
+      let src = baseNode ?? defaultScratch
+      target.Kind = NodeKind.Text
+      target.Content = text
+      target.FontFamily = src.FontFamily
+      target.Language = src.Language
+      target.FontSize = src.FontSize
+      target.FontWeight = src.FontWeight
+      target.FontStyle = src.FontStyle
+      target.LetterSpacing = src.LetterSpacing
+      target.LineHeight = src.LineHeight
+      target.TextTransform = src.TextTransform
+      target.Direction = src.Direction
+      target.TextAlign = src.TextAlign
+      target.TextWrap = wrapByDefault ? src.TextWrap : TextWrap.NoWrap
+      target.TextTrimming = src.TextTrimming
+      target.TextMaxLines = src.TextMaxLines
+      target.Color = src.Color
+      target.TextDecoration = src.TextDecoration
+      target.TextStrokeWidth = src.TextStrokeWidth
+      target.TextStrokeColor = src.TextStrokeColor
+      target.TextShadows = src.TextShadows
+      target.TextScaleFactor = src.TextScaleFactor
+      target.LogicalLayout = baseNode != nil ? src.LogicalLayout : LayoutResult{}
+      var (em, rem) = (baseNode != nil && src.FontSize.Px > 0.0F ? src.FontSize.Px : 16.0F, 16.0F)
+      if let owner = baseNode {
+        let r = rootFontSize(owner) / (owner.TextScaleFactor > 0.0F ? owner.TextScaleFactor : 1.0F)
+        if r > 0.0F { rem = r }
+      }
+      guard let s = style, let values = s.Entries() else { return }
+      var cur = values.Cursor()
+      while cur.MoveNext() {
+        let e = cur.Current
+        switch e.Field {
+          case StyleField.FontFamily { target.FontFamily = entryText(e) ?? "" }
+          case StyleField.Language { target.Language = entryText(e) ?? "" }
+          case StyleField.FontSize {
+            let v = scratchLen(e, em, rem)
+            target.FontSize = Length.Px(float64(v))
+            if v > 0.0F { em = v }
+          }
+          case StyleField.FontWeight { target.FontWeight = int32(e.A) }
+          case StyleField.FontStyle { target.FontStyle = FontStyle(int32(e.A)) }
+          case StyleField.LetterSpacing { target.LetterSpacing = Length.Px(float64(scratchLen(e, em, rem))) }
+          case StyleField.LineHeight { target.LineHeight = float64(e.A) }
+          case StyleField.TextTransform { target.TextTransform = TextTransform(int32(e.A)) }
+          case StyleField.Direction { target.Direction = Direction(int32(e.A)) }
+          case StyleField.TextAlign { target.TextAlign = TextAlign(int32(e.A)) }
+          case StyleField.TextWrap { target.TextWrap = TextWrap(int32(e.A)) }
+          case StyleField.TextTrimming { target.TextTrimming = TextTrimming(int32(e.A)) }
+          case StyleField.TextMaxLines { target.TextMaxLines = int32(e.A) }
+          case StyleField.Color { if e.A >= 0.0F { target.Color = Color.FromNormalized(e.A, e.B, e.C, e.D) } }
+          case StyleField.TextDecoration { target.TextDecoration = TextDecoration(int32(e.A)) }
+          case StyleField.TextStrokeWidth { target.TextStrokeWidth = Length.Px(float64(scratchLen(e, em, rem))) }
+          case StyleField.TextStrokeColor {
+            if e.A >= 0.0F { target.TextStrokeColor = Color.FromNormalized(e.A, e.B, e.C, e.D) }
+          }
+          case StyleField.TextShadows { target.TextShadows = entryShadows(e) }
+          case _ { }
+        }
+      }
+    }
 
-    internal func isNewline(c char) bool -> c == 10 || c == 13
+    internal func MeasureStandalone(text string, style Style? = nil, maxWidth float64? = nil,
+      baseNode Node? = nil, reusable Node? = nil) LayoutSize {
+      ArgumentNullException.ThrowIfNull(text)
+      if let mw = maxWidth && (!Double.IsFinite(mw) || mw < 0.0) {
+        throw ArgumentOutOfRangeException("maxWidth")
+      }
+      let scratch = reusable ?? Node{ Kind: NodeKind.Text }
+      PopulateScratchNode(scratch, text, style, baseNode, maxWidth != nil)
+      let prevFonts = FontRegistry.EnterLive()
+      var (width, height) = (0.0F, 0.0F)
+      try {
+        let layout = For(scratch, maxWidth != nil ? float32(maxWidth) : -1.0F, measuring: true)
+        for line in layout.Lines { width = MathF.Max(width, line.DisplayWidth) }
+        height = float32(layout.Lines.Count) * resolvedLineHeight(scratch)
+        if reusable == nil { Dispose(scratch) }
+      } finally { FontRegistry.ExitFrame(prevFonts) }
+      let scale = baseNode != nil ? TransformGeometry.PixelDensity(baseNode) : 1.0F
+      return LayoutSize(float64(float32(FlexLayoutEngine.PixelRound(width, scale, ceil: true))),
+        float64(float32(FlexLayoutEngine.PixelRound(height, scale, ceil: true))))
+    }
   }
 }

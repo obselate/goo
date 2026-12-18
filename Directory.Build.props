@@ -1,16 +1,24 @@
 <Project>
   <PropertyGroup>
-    <GooReleaseVersion>0.33.1</GooReleaseVersion>
+    <GooReleaseVersion>0.34.0</GooReleaseVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <GooLinuxSdlPath Condition="'$(GooLinuxSdlPath)' == '' and Exists('$(MSBuildThisFileDirectory)artifacts/gallery-native/runtimes/linux-x64/native/libSDL3.so')">$(MSBuildThisFileDirectory)artifacts/gallery-native/runtimes/linux-x64/native/libSDL3.so</GooLinuxSdlPath>
     <GooLinuxSdlPath Condition="'$(GooLinuxSdlPath)' == '' and Exists('$(MSBuildThisFileDirectory)artifacts/native/libSDL3.so')">$(MSBuildThisFileDirectory)artifacts/native/libSDL3.so</GooLinuxSdlPath>
     <GooLinuxSdlStaticPath Condition="'$(GooLinuxSdlStaticPath)' == '' and Exists('$(MSBuildThisFileDirectory)artifacts/native/libSDL3.a')">$(MSBuildThisFileDirectory)artifacts/native/libSDL3.a</GooLinuxSdlStaticPath>
     <GooLinuxTextStaticRoot Condition="'$(GooLinuxTextStaticRoot)' == '' and Exists('$(MSBuildThisFileDirectory)artifacts/native/text/libgoo-harfbuzz.a')">$(MSBuildThisFileDirectory)artifacts/native/text</GooLinuxTextStaticRoot>
+    <GooLinuxArm64SdlPath Condition="'$(GooLinuxArm64SdlPath)' == '' and Exists('$(MSBuildThisFileDirectory)artifacts/gallery-native/runtimes/linux-arm64/native/libSDL3.so')">$(MSBuildThisFileDirectory)artifacts/gallery-native/runtimes/linux-arm64/native/libSDL3.so</GooLinuxArm64SdlPath>
+    <GooLinuxArm64SdlPath Condition="'$(GooLinuxArm64SdlPath)' == '' and Exists('$(MSBuildThisFileDirectory)artifacts/native/linux-arm64/libSDL3.so')">$(MSBuildThisFileDirectory)artifacts/native/linux-arm64/libSDL3.so</GooLinuxArm64SdlPath>
+    <GooLinuxArm64SdlStaticPath Condition="'$(GooLinuxArm64SdlStaticPath)' == '' and Exists('$(MSBuildThisFileDirectory)artifacts/native/linux-arm64/libSDL3.a')">$(MSBuildThisFileDirectory)artifacts/native/linux-arm64/libSDL3.a</GooLinuxArm64SdlStaticPath>
+    <GooLinuxArm64TextStaticRoot Condition="'$(GooLinuxArm64TextStaticRoot)' == '' and Exists('$(MSBuildThisFileDirectory)artifacts/native/linux-arm64/text/libgoo-harfbuzz.a')">$(MSBuildThisFileDirectory)artifacts/native/linux-arm64/text</GooLinuxArm64TextStaticRoot>
     <GooWindowsSdlPath Condition="'$(GooWindowsSdlPath)' == '' and Exists('$(MSBuildThisFileDirectory)artifacts/gallery-native/runtimes/win-x64/native/SDL3.dll')">$(MSBuildThisFileDirectory)artifacts/gallery-native/runtimes/win-x64/native/SDL3.dll</GooWindowsSdlPath>
     <GooWindowsSdlPath Condition="'$(GooWindowsSdlPath)' == '' and Exists('$(MSBuildThisFileDirectory)artifacts/native/win-x64/SDL3.dll')">$(MSBuildThisFileDirectory)artifacts/native/win-x64/SDL3.dll</GooWindowsSdlPath>
     <GooWindowsArm64SdlPath Condition="'$(GooWindowsArm64SdlPath)' == '' and Exists('$(MSBuildThisFileDirectory)artifacts/gallery-native/runtimes/win-arm64/native/SDL3.dll')">$(MSBuildThisFileDirectory)artifacts/gallery-native/runtimes/win-arm64/native/SDL3.dll</GooWindowsArm64SdlPath>
     <GooWindowsArm64SdlPath Condition="'$(GooWindowsArm64SdlPath)' == '' and Exists('$(MSBuildThisFileDirectory)artifacts/native/win-arm64/SDL3.dll')">$(MSBuildThisFileDirectory)artifacts/native/win-arm64/SDL3.dll</GooWindowsArm64SdlPath>
     <GooMacOsArm64NativeRoot Condition="'$(GooMacOsArm64NativeRoot)' == '' and Exists('$(MSBuildThisFileDirectory)artifacts/gallery-native/runtimes/osx-arm64/native/libSDL3.dylib')">$(MSBuildThisFileDirectory)artifacts/gallery-native/runtimes/osx-arm64/native</GooMacOsArm64NativeRoot>
+    <GooMacOsArm64NativeRoot Condition="'$(GooMacOsArm64NativeRoot)' == '' and Exists('$(MSBuildThisFileDirectory)artifacts/native/osx-arm64/libSDL3.dylib')">$(MSBuildThisFileDirectory)artifacts/native/osx-arm64</GooMacOsArm64NativeRoot>
+    <GooMacOsX64NativeRoot Condition="'$(GooMacOsX64NativeRoot)' == '' and Exists('$(MSBuildThisFileDirectory)artifacts/gallery-native/runtimes/osx-x64/native/libSDL3.dylib')">$(MSBuildThisFileDirectory)artifacts/gallery-native/runtimes/osx-x64/native</GooMacOsX64NativeRoot>
+    <GooMacOsX64NativeRoot Condition="'$(GooMacOsX64NativeRoot)' == '' and Exists('$(MSBuildThisFileDirectory)artifacts/native/osx-x64/libSDL3.dylib')">$(MSBuildThisFileDirectory)artifacts/native/osx-x64</GooMacOsX64NativeRoot>
+    <GooWasmNativeRoot Condition="'$(GooWasmNativeRoot)' == '' and Exists('$(MSBuildThisFileDirectory)artifacts/wasm-native/net10.0/goo-harfbuzz.a')">$(MSBuildThisFileDirectory)artifacts/wasm-native</GooWasmNativeRoot>
   </PropertyGroup>
   <!-- Custom Release configurations still require optimized G# output. -->
   <PropertyGroup Condition="$([System.String]::Copy('$(Configuration)').EndsWith('Release'))">

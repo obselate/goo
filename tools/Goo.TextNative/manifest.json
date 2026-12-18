@@ -44,11 +44,23 @@
         "CXXFLAGS": "-O3 -g0 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -fstack-protector-strong -fcf-protection=full -ffile-prefix-map=<temporary-source-root>=.",
         "LDFLAGS": "-Wl,--build-id=none"
       },
+      "linux-arm64": {
+        "SOURCE_DATE_EPOCH": "0",
+        "CFLAGS": "-O3 -g0 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -fstack-protector-strong -ffile-prefix-map=<temporary-source-root>=.",
+        "CXXFLAGS": "-O3 -g0 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -fstack-protector-strong -ffile-prefix-map=<temporary-source-root>=.",
+        "LDFLAGS": "-Wl,--build-id=none"
+      },
       "osx-arm64": {
         "SOURCE_DATE_EPOCH": "0",
-        "CFLAGS": "-O3 -g0 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -fstack-protector-strong -mbranch-protection=standard -ffile-prefix-map=<temporary-source-root>=.",
-        "CXXFLAGS": "-O3 -g0 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -fstack-protector-strong -mbranch-protection=standard -ffile-prefix-map=<temporary-source-root>=.",
-        "LDFLAGS": "-Wl,-dead_strip"
+        "CFLAGS": "-arch arm64 -mmacosx-version-min=13.0 -O3 -g0 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -fstack-protector-strong -mbranch-protection=standard -ffile-prefix-map=<temporary-source-root>=.",
+        "CXXFLAGS": "-arch arm64 -mmacosx-version-min=13.0 -O3 -g0 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -fstack-protector-strong -mbranch-protection=standard -ffile-prefix-map=<temporary-source-root>=.",
+        "LDFLAGS": "-arch arm64 -mmacosx-version-min=13.0 -Wl,-dead_strip"
+      },
+      "osx-x64": {
+        "SOURCE_DATE_EPOCH": "0",
+        "CFLAGS": "-arch x86_64 -mmacosx-version-min=13.0 -O3 -g0 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -fstack-protector-strong -fcf-protection=full -ffile-prefix-map=<temporary-source-root>=.",
+        "CXXFLAGS": "-arch x86_64 -mmacosx-version-min=13.0 -O3 -g0 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -fstack-protector-strong -fcf-protection=full -ffile-prefix-map=<temporary-source-root>=.",
+        "LDFLAGS": "-arch x86_64 -mmacosx-version-min=13.0 -Wl,-dead_strip"
       },
       "win-x64": {
         "SOURCE_DATE_EPOCH": "0",
@@ -136,11 +148,48 @@
         ]
       }
     },
+    "linuxArm64": {
+      "requiredFormat": "ELF 64-bit LSB shared object, ARM aarch64",
+      "maxGlibc": "2.27",
+      "requiredRpath": {
+        "harfbuzz": [],
+        "gpu": []
+      },
+      "requiredRunpath": {
+        "harfbuzz": [],
+        "gpu": [
+          "$ORIGIN/"
+        ]
+      },
+      "requiredNeeded": {
+        "harfbuzz": [
+          "ld-linux-aarch64.so.1",
+          "libc.so.6",
+          "libm.so.6",
+          "libpthread.so.0"
+        ],
+        "gpu": [
+          "ld-linux-aarch64.so.1",
+          "libc.so.6",
+          "libgoo-harfbuzz.so",
+          "libm.so.6",
+          "libpthread.so.0"
+        ]
+      }
+    },
     "macos": {
-      "requiredFormat": "Mach-O 64-bit dynamically linked shared library arm64",
-      "requiredArchitectures": [
-        "arm64"
-      ],
+      "requiredFormat": {
+        "osx-arm64": "Mach-O 64-bit dynamically linked shared library arm64",
+        "osx-x64": "Mach-O 64-bit dynamically linked shared library x86_64"
+      },
+      "requiredArchitectures": {
+        "osx-arm64": [
+          "arm64"
+        ],
+        "osx-x64": [
+          "x86_64"
+        ]
+      },
       "requiredInstallName": {
         "harfbuzz": "@rpath/libgoo-harfbuzz.dylib",
         "gpu": "@rpath/libgoo-harfbuzz-gpu.dylib"
@@ -328,7 +377,15 @@
       "harfbuzz": "libgoo-harfbuzz.so",
       "gpu": "libgoo-harfbuzz-gpu.so"
     },
+    "linux-arm64": {
+      "harfbuzz": "libgoo-harfbuzz.so",
+      "gpu": "libgoo-harfbuzz-gpu.so"
+    },
     "osx-arm64": {
+      "harfbuzz": "libgoo-harfbuzz.dylib",
+      "gpu": "libgoo-harfbuzz-gpu.dylib"
+    },
+    "osx-x64": {
       "harfbuzz": "libgoo-harfbuzz.dylib",
       "gpu": "libgoo-harfbuzz-gpu.dylib"
     },

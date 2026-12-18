@@ -1,12 +1,10 @@
-Goo.PackageSmoke.deps.json
-Goo.PackageSmoke.dll
-Goo.PackageSmoke.runtimeconfig.json
+Goo.PackageTests.deps.json
+Goo.PackageTests.dll
+Goo.PackageTests.runtimeconfig.json
 Goo.dll
 Gsharp.Extensions.dll
 Gsharp.Runtime.Channels.dll
 Gsharp.Runtime.Values.dll
-Hexa.NET.SDL3.dll
-HexaGen.Runtime.dll
 Tmds.DBus.Protocol.dll
 Unicode.Bidi.dll
 libSDL3.so

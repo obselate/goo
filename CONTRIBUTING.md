@@ -75,11 +75,11 @@ Python 3 and archive tools:
 ```sh
 bash .github/scripts/build-text-native-android.sh android-arm64 Goo/Runtime/Vulkan/android-arm64 "$ANDROID_NDK_HOME"
 bash .github/scripts/build-text-native-android.sh android-x64 Goo/Runtime/Vulkan/android-x64 "$ANDROID_NDK_HOME"
-dotnet build tests/Goo.AndroidSmoke/Goo.AndroidSmoke.gsproj -c Release -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME"
-dotnet run --project tools/Goo.RepositoryChecks -c Release -- android tests/Goo.AndroidSmoke/bin/Release/net10.0-android/org.goo.androidsmoke-Signed.apk
-dotnet run --project tools/Goo.RepositoryChecks -c Release -- android tests/Goo.AndroidSmoke/bin/Release/net10.0-android/org.goo.androidsmoke.aab
-"$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 tests/Goo.AndroidSmoke/bin/Release/net10.0-android/org.goo.androidsmoke-Signed.apk
-adb install -r tests/Goo.AndroidSmoke/bin/Release/net10.0-android/org.goo.androidsmoke-Signed.apk
+dotnet build tests/Goo.AndroidTests/Goo.AndroidTests.gsproj -c Release -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME"
+dotnet run --project tools/Goo.RepositoryChecks -c Release -- android tests/Goo.AndroidTests/bin/Release/net10.0-android/org.goo.androidtests-Signed.apk
+dotnet run --project tools/Goo.RepositoryChecks -c Release -- android tests/Goo.AndroidTests/bin/Release/net10.0-android/org.goo.androidtests.aab
+"$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 tests/Goo.AndroidTests/bin/Release/net10.0-android/org.goo.androidtests-Signed.apk
+adb install -r tests/Goo.AndroidTests/bin/Release/net10.0-android/org.goo.androidtests-Signed.apk
 ```
 
 The package checker verifies payload provenance, ABI, dependencies and page alignment.
@@ -88,10 +88,10 @@ For one ABI, pass `--abi arm64-v8a` or `--abi x86_64`. APK alignment is separate
 | Device check | Command and result |
 | --- | --- |
 | Accessibility | `.github/scripts/run-android-accessibility.sh APK` uses pinned API 36 UiAutomation and Linux KVM. Logs and a capture go to `artifacts/android-accessibility-36/logs`. It does not test TalkBack speech. |
-| Input | `adb shell am start -S -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p org.goo.androidsmoke --ez goo.input_smoke true`, then `adb logcat -d -s GooInputSmoke:I`. Wait for `PASS`. |
-| Gestures | `adb shell am instrument -w -r org.goo.androidsmoke/org.goo.androidsmoke.GestureChecks`. Wait for `GOO_GESTURES_PASS`. |
-| Popups | Launch with `--ez goo.popup_smoke true`, then read `adb logcat -d -s GooPopupSmoke:I`. Wait for `PASS`. |
-| Native menus | `adb shell am start -n org.goo.androidsmoke/.MainActivity --ez goo.native_menu_smoke true`. Open Actions and Select, then press Back on cancellation. Read `adb logcat -s GooNativeMenus` for `passed`. |
+| Input | `adb shell am start -S -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p org.goo.androidtests --ez goo.input_test true`, then `adb logcat -d -s GooInputTest:I`. Wait for `PASS`. |
+| Gestures | `adb shell am instrument -w -r org.goo.androidtests/org.goo.androidtests.GestureChecks`. Wait for `GOO_GESTURES_PASS`. |
+| Popups | Launch with `--ez goo.popup_test true`, then read `adb logcat -d -s GooPopupTest:I`. Wait for `PASS`. |
+| Native menus | `adb shell am start -n org.goo.androidtests/.MainActivity --ez goo.native_menu_test true`. Open Actions and Select, then press Back on cancellation. Read `adb logcat -s GooNativeMenus` for `passed`. |
 
 On a compatible device, also check first-frame text/images, taps, touch scrolling,
 selection/composition, password privacy, rotation, background/resume and Surface
@@ -143,7 +143,7 @@ Ship the plugin with its matching Goo.DevTools version.
 ```md
 ## Fixed
 
-- Keep queued diagnostics connections alive when a probe disconnects.
+- Keep queued diagnostics connections alive when a client disconnects.
 ```
 
 Use one `## Added`, `## Changed`, `## Fixed` or `## Removed` heading per fragment and one line per bullet. `release --write` validates and joins fragments, then deletes them. Release PRs consume fragments instead of adding one.

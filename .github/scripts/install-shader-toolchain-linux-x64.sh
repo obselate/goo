@@ -2,7 +2,15 @@
 set -euo pipefail
 
 root="${1:?usage: install-shader-toolchain-linux-x64.sh OUTPUT_ROOT}"
-archive="$root/slang-2026.16-linux-x86_64-glibc-2.27.tar.gz"
+host_arch="$(uname -m)"
+if [[ "$host_arch" == "aarch64" ]]; then
+  slang_archive_name="slang-2026.16-linux-aarch64-glibc-2.28.tar.gz"
+  slang_sha256="20c718a9c71cca8bd388323f0283c0e3147ffea3cc5bdbde2943806d75e5a8b4"
+else
+  slang_archive_name="slang-2026.16-linux-x86_64-glibc-2.27.tar.gz"
+  slang_sha256="b9c5e195ce9a7124147d47febe78b7f8c59c96829add50b0938bd04b8056fb88"
+fi
+archive="$root/$slang_archive_name"
 slang_sdk="$root/slang-2026.16"
 spirv_source="$root/SPIRV-Tools-1.4.357.0"
 spirv_headers="$spirv_source/external/spirv-headers"
@@ -18,8 +26,8 @@ rm -rf "$slang_sdk" "$spirv_source" "$spirv_build" "$vulkan_sdk"
 mkdir -p "$root" "$slang_sdk"
 curl --fail --location --retry 5 --retry-all-errors --retry-delay 2 \
   --output "$archive" \
-  https://github.com/shader-slang/slang/releases/download/v2026.16/slang-2026.16-linux-x86_64-glibc-2.27.tar.gz
-echo "b9c5e195ce9a7124147d47febe78b7f8c59c96829add50b0938bd04b8056fb88  $archive" \
+  "https://github.com/shader-slang/slang/releases/download/v2026.16/$slang_archive_name"
+echo "$slang_sha256  $archive" \
   | sha256sum --check -
 tar -xzf "$archive" -C "$slang_sdk"
 test "$("$slang_sdk/bin/slangc" -version 2>&1)" = "2026.16"

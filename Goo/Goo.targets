@@ -1,4 +1,7 @@
 <Project>
+  <PropertyGroup>
+    <_GooTargetsImported>true</_GooTargetsImported>
+  </PropertyGroup>
   <ItemGroup Condition="'$(GooPackageId)' != ''">
     <AssemblyMetadata Include="GooApplicationId" Value="$(GooPackageId)" />
   </ItemGroup>
@@ -26,13 +29,16 @@
   <PropertyGroup Condition="'$(PublishAot)' == 'true'">
     <IlcFoldIdenticalMethodBodies Condition="'$(IlcFoldIdenticalMethodBodies)' == ''">true</IlcFoldIdenticalMethodBodies>
   </PropertyGroup>
+  <ItemGroup Condition="'$(PublishTrimmed)' == 'true'">
+    <TrimmableAssembly Include="Goo;Unicode.Bidi" />
+  </ItemGroup>
   <ItemGroup Condition="'$(PublishAot)' == 'true' and '$(TargetPlatformIdentifier)' == 'android'">
     <TrimmerRootDescriptor Include="$(MSBuildThisFileDirectory)Goo.Android.NativeAot.xml" />
   </ItemGroup>
-  <PropertyGroup Condition="'$(PublishAot)' == 'true' and '$(RuntimeIdentifier)' == 'linux-x64'">
-    <GooNativeAotStaticRoot Condition="'$(GooNativeAotStaticRoot)' == ''">$(MSBuildThisFileDirectory)native/linux-x64</GooNativeAotStaticRoot>
+  <PropertyGroup Condition="'$(PublishAot)' == 'true' and ('$(RuntimeIdentifier)' == 'linux-x64' or '$(RuntimeIdentifier)' == 'linux-arm64')">
+    <GooNativeAotStaticRoot Condition="'$(GooNativeAotStaticRoot)' == ''">$(MSBuildThisFileDirectory)native/$(RuntimeIdentifier)</GooNativeAotStaticRoot>
   </PropertyGroup>
-  <ItemGroup Condition="'$(PublishAot)' == 'true' and '$(RuntimeIdentifier)' == 'linux-x64'">
+  <ItemGroup Condition="'$(PublishAot)' == 'true' and ('$(RuntimeIdentifier)' == 'linux-x64' or '$(RuntimeIdentifier)' == 'linux-arm64')">
     <DirectPInvoke Include="SDL3;goo-harfbuzz;goo-harfbuzz-gpu" />
     <IlcArg Include="--export-dynamic-symbol:SDL_%2A" />
     <IlcArg Include="--export-dynamic-symbol:Goo_%2A" />
@@ -42,126 +48,128 @@
   </ItemGroup>
   <Target Name="ValidateGooNativeAotStaticPayload"
           BeforeTargets="ComputeFilesToPublish"
-          Condition="'$(PublishAot)' == 'true' and '$(RuntimeIdentifier)' == 'linux-x64'">
+          Condition="'$(PublishAot)' == 'true' and ('$(RuntimeIdentifier)' == 'linux-x64' or '$(RuntimeIdentifier)' == 'linux-arm64')">
     <Error Condition="!Exists('$(GooNativeAotStaticRoot)/libSDL3.a') or !Exists('$(GooNativeAotStaticRoot)/libgoo-harfbuzz.a') or !Exists('$(GooNativeAotStaticRoot)/libgoo-harfbuzz-gpu.a')"
-           Text="Goo Linux NativeAOT requires its three packaged static native archives." />
+           Text="Goo Linux NativeAOT requires its three packaged static native archives for $(RuntimeIdentifier)." />
   </Target>
   <Target Name="RemoveGooDynamicNativePayloadFromAotPublish"
           AfterTargets="ComputeFilesToPublish"
-          Condition="'$(PublishAot)' == 'true' and '$(RuntimeIdentifier)' == 'linux-x64'">
+          Condition="'$(PublishAot)' == 'true' and ('$(RuntimeIdentifier)' == 'linux-x64' or '$(RuntimeIdentifier)' == 'linux-arm64')">
     <ItemGroup>
       <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
                              Condition="'%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'libSDL3.so' or '%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'libgoo-harfbuzz.so' or '%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'libgoo-harfbuzz-gpu.so'" />
     </ItemGroup>
   </Target>
   <PropertyGroup>
-    <GooShaderEffectToolPath
-        Condition="'$(GooShaderEffectToolPath)' == '' and Exists('$(MSBuildThisFileDirectory)..\tools\net10.0\any\Goo.ShaderEffectTool.dll')">$(MSBuildThisFileDirectory)..\tools\net10.0\any\Goo.ShaderEffectTool.dll</GooShaderEffectToolPath>
-    <GooShaderEffectToolProject
-        Condition="'$(GooShaderEffectToolProject)' == '' and Exists('$(MSBuildThisFileDirectory)..\tools\Goo.ShaderEffectTool\Goo.ShaderEffectTool.gsproj')">$(MSBuildThisFileDirectory)..\tools\Goo.ShaderEffectTool\Goo.ShaderEffectTool.gsproj</GooShaderEffectToolProject>
-    <_GooShaderEffectToolDir Condition="'$(GooShaderEffectToolProject)' != ''">$([System.IO.Path]::GetDirectoryName('$(GooShaderEffectToolProject)'))</_GooShaderEffectToolDir>
-    <GooShaderEffectToolPath
-        Condition="'$(GooShaderEffectToolPath)' == '' and '$(_GooShaderEffectToolDir)' != ''">$(_GooShaderEffectToolDir)\bin\$(Configuration)\net10.0\Goo.ShaderEffectTool.dll</GooShaderEffectToolPath>
-    <_GooShaderEffectToolDeps>$([System.IO.Path]::ChangeExtension('$(GooShaderEffectToolPath)', '.deps.json'))</_GooShaderEffectToolDeps>
-    <_GooShaderEffectToolRuntimeConfig>$([System.IO.Path]::ChangeExtension('$(GooShaderEffectToolPath)', '.runtimeconfig.json'))</_GooShaderEffectToolRuntimeConfig>
-    <GooShaderEffectAuthoringRoot
-        Condition="'$(GooShaderEffectAuthoringRoot)' == '' and Exists('$(MSBuildThisFileDirectory)Shaders\Authoring\goo_effect.slang')">$(MSBuildThisFileDirectory)Shaders\Authoring</GooShaderEffectAuthoringRoot>
-    <GooShaderEffectAuthoringRoot
-        Condition="'$(GooShaderEffectAuthoringRoot)' == ''">$(MSBuildThisFileDirectory)..\contentFiles\any\any\Vulkan\Shaders\Authoring</GooShaderEffectAuthoringRoot>
-    <GooShaderEffectDotNetHost
-        Condition="'$(GooShaderEffectDotNetHost)' == '' and '$(DOTNET_HOST_PATH)' != ''">$(DOTNET_HOST_PATH)</GooShaderEffectDotNetHost>
-    <GooShaderEffectDotNetHost
-        Condition="'$(GooShaderEffectDotNetHost)' == '' and '$(DotNetHostPath)' != ''">$(DotNetHostPath)</GooShaderEffectDotNetHost>
-    <GooShaderEffectDotNetHost
-        Condition="'$(GooShaderEffectDotNetHost)' == ''">dotnet</GooShaderEffectDotNetHost>
-    <GooShaderEffectIntermediateRoot
-        Condition="'$(GooShaderEffectIntermediateRoot)' == ''">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', '$(Configuration)', '$(TargetFramework)', '$(RuntimeIdentifier)', 'Goo', 'ShaderEffects'))</GooShaderEffectIntermediateRoot>
+    <GooShaderToolPath
+        Condition="'$(GooShaderToolPath)' == '' and Exists('$(MSBuildThisFileDirectory)..\tools\net10.0\any\Goo.ShaderTool.dll')">$(MSBuildThisFileDirectory)..\tools\net10.0\any\Goo.ShaderTool.dll</GooShaderToolPath>
+    <GooShaderToolProject
+        Condition="'$(GooShaderToolProject)' == '' and Exists('$(MSBuildThisFileDirectory)..\tools\Goo.ShaderTool\Goo.ShaderTool.gsproj')">$(MSBuildThisFileDirectory)..\tools\Goo.ShaderTool\Goo.ShaderTool.gsproj</GooShaderToolProject>
+    <_GooShaderToolDir Condition="'$(GooShaderToolProject)' != ''">$([System.IO.Path]::GetDirectoryName('$(GooShaderToolProject)'))</_GooShaderToolDir>
+    <GooShaderToolPath
+        Condition="'$(GooShaderToolPath)' == '' and '$(_GooShaderToolDir)' != ''">$(_GooShaderToolDir)\bin\$(Configuration)\net10.0\Goo.ShaderTool.dll</GooShaderToolPath>
+    <_GooShaderToolDeps>$([System.IO.Path]::ChangeExtension('$(GooShaderToolPath)', '.deps.json'))</_GooShaderToolDeps>
+    <_GooShaderToolRuntimeConfig>$([System.IO.Path]::ChangeExtension('$(GooShaderToolPath)', '.runtimeconfig.json'))</_GooShaderToolRuntimeConfig>
+    <GooShaderAuthoringRoot
+        Condition="'$(GooShaderAuthoringRoot)' == '' and Exists('$(MSBuildThisFileDirectory)Shaders\Authoring\goo.slang')">$(MSBuildThisFileDirectory)Shaders\Authoring</GooShaderAuthoringRoot>
+    <GooShaderAuthoringRoot
+        Condition="'$(GooShaderAuthoringRoot)' == ''">$(MSBuildThisFileDirectory)..\contentFiles\any\any\Shaders\Authoring</GooShaderAuthoringRoot>
+    <GooShaderDotNetHost
+        Condition="'$(GooShaderDotNetHost)' == '' and '$(DOTNET_HOST_PATH)' != ''">$(DOTNET_HOST_PATH)</GooShaderDotNetHost>
+    <GooShaderDotNetHost
+        Condition="'$(GooShaderDotNetHost)' == '' and '$(DotNetHostPath)' != ''">$(DotNetHostPath)</GooShaderDotNetHost>
+    <GooShaderDotNetHost
+        Condition="'$(GooShaderDotNetHost)' == ''">dotnet</GooShaderDotNetHost>
+    <GooShaderIntermediateRoot
+        Condition="'$(GooShaderIntermediateRoot)' == ''">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', '$(Configuration)', '$(TargetFramework)', '$(RuntimeIdentifier)', 'Goo', 'Shaders'))</GooShaderIntermediateRoot>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(_GooShaderEffectToolDir)' != ''">
-    <_GooShaderEffectToolSource Include="$(GooShaderEffectToolProject)" />
-    <_GooShaderEffectToolSource Include="$(_GooShaderEffectToolDir)\**\*.gs"
-                                Exclude="$(_GooShaderEffectToolDir)\bin\**\*.gs;$(_GooShaderEffectToolDir)\obj\**\*.gs" />
-    <_GooShaderEffectToolSource Include="$(_GooShaderEffectToolDir)\..\Goo.ShaderGen\SpirvReflection.gs"
-                                Condition="Exists('$(_GooShaderEffectToolDir)\..\Goo.ShaderGen\SpirvReflection.gs')" />
-    <_GooShaderEffectToolSource Include="$(MSBuildThisFileDirectory)..\Directory.Build.props" />
-    <_GooShaderEffectToolSource Include="$(MSBuildThisFileDirectory)..\Directory.Packages.props" />
-    <_GooShaderEffectToolSource Include="$(MSBuildThisFileDirectory)..\global.json" />
+  <ItemGroup Condition="'$(EnableDefaultGooShaders)' != 'false'">
+    <GooShader Include="**/*.slang"
+               Exclude="$(DefaultItemExcludes);$(DefaultExcludesInProjectFolder);$(BaseIntermediateOutputPath)**;$(BaseOutputPath)**;bin/**;obj/**;@(GooShader);@(GooShaderExclude)" />
   </ItemGroup>
 
-  <Target Name="_PrepareGooShaderEffects"
-          Condition="'@(GooShaderEffect)' != '' and '$(DesignTimeBuild)' != 'true'">
+  <ItemGroup Condition="'$(_GooShaderToolDir)' != ''">
+    <_GooShaderToolSource Include="$(GooShaderToolProject)" />
+    <_GooShaderToolSource Include="$(_GooShaderToolDir)\**\*.gs"
+                          Exclude="$(_GooShaderToolDir)\bin\**\*.gs;$(_GooShaderToolDir)\obj\**\*.gs" />
+    <_GooShaderToolSource Include="$(_GooShaderToolDir)\..\Goo.ShaderGen\SpirvReflection.gs"
+                          Condition="Exists('$(_GooShaderToolDir)\..\Goo.ShaderGen\SpirvReflection.gs')" />
+    <_GooShaderToolSource Include="$(MSBuildThisFileDirectory)..\Directory.Build.props" />
+    <_GooShaderToolSource Include="$(MSBuildThisFileDirectory)..\Directory.Packages.props" />
+    <_GooShaderToolSource Include="$(MSBuildThisFileDirectory)..\global.json" />
+  </ItemGroup>
+
+  <Target Name="_PrepareGooShaders"
+          Condition="'@(GooShader)' != '' and '$(DesignTimeBuild)' != 'true'">
     <ItemGroup>
-      <_GooShaderEffect Remove="@(_GooShaderEffect)" />
-      <_GooShaderEffect Include="@(GooShaderEffect)">
-        <ProgramPath>$(GooShaderEffectIntermediateRoot)/$([MSBuild]::StableStringHash('%(GooShaderEffect.FullPath)', 'Sha256'))/%(GooShaderEffect.SourceIndependent)/%(GooShaderEffect.Filename).goo-effect</ProgramPath>
-        <OutputTargetPath Condition="'%(GooShaderEffect.TargetPath)' != ''">$([System.String]::Copy('%(GooShaderEffect.TargetPath)').Replace('\', '/'))</OutputTargetPath>
-        <OutputTargetPath Condition="'%(GooShaderEffect.TargetPath)' == ''">$([System.String]::Copy('%(GooShaderEffect.RelativeDir)%(GooShaderEffect.Filename).goo-effect').Replace('\', '/'))</OutputTargetPath>
-      </_GooShaderEffect>
+      <_GooShader Remove="@(_GooShader)" />
+      <_GooShader Include="@(GooShader)">
+        <ProgramPath>$(GooShaderIntermediateRoot)/$([MSBuild]::StableStringHash('%(GooShader.FullPath)', 'Sha256'))/%(GooShader.Filename).gsp</ProgramPath>
+        <RawShaderPath Condition="'%(GooShader.Link)' != ''">$([System.Text.RegularExpressions.Regex]::Replace($([System.String]::Copy('%(GooShader.Link)').Replace('\', '/')), '^(\./)+', ''))</RawShaderPath>
+        <RawShaderPath Condition="'%(GooShader.Link)' == ''">$([System.Text.RegularExpressions.Regex]::Replace($([System.String]::Copy('%(GooShader.Identity)').Replace('\', '/')), '^(\./)+', ''))</RawShaderPath>
+      </_GooShader>
+      <_GooShader Update="@(_GooShader)">
+        <CanonicalName>$([System.Text.RegularExpressions.Regex]::Replace('%(_GooShader.RawShaderPath)', '(?i)(\.frag)?\.slang$', ''))</CanonicalName>
+      </_GooShader>
     </ItemGroup>
+    <Error Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(_GooShader.RawShaderPath)', '^(/|[A-Za-z]:)|(^|/)\.\.(/|$)'))"
+           Text="GooShader '%(_GooShader.Identity)' requires a project-relative name without '..'. Use Link for files outside the project." />
   </Target>
 
-  <Target Name="_RecordGooShaderEffectToolInputs"
-          DependsOnTargets="_PrepareGooShaderEffects"
-          Condition="'@(GooShaderEffect)' != '' and '$(GooShaderEffectToolProject)' != '' and '$(DesignTimeBuild)' != 'true'">
-    <WriteLinesToFile File="$(IntermediateOutputPath)Goo.ShaderEffectTool.inputs"
-                      Lines="@(_GooShaderEffectToolSource->'%(FullPath)')"
+  <Target Name="_RecordGooShaderToolInputs"
+          DependsOnTargets="_PrepareGooShaders"
+          Condition="'@(GooShader)' != '' and '$(GooShaderToolProject)' != '' and '$(DesignTimeBuild)' != 'true'">
+    <WriteLinesToFile File="$(IntermediateOutputPath)Goo.ShaderTool.inputs"
+                      Lines="@(_GooShaderToolSource->'%(FullPath)')"
                       Overwrite="true"
                       WriteOnlyWhenDifferent="true" />
     <ItemGroup>
-      <FileWrites Include="$(IntermediateOutputPath)Goo.ShaderEffectTool.inputs" />
+      <FileWrites Include="$(IntermediateOutputPath)Goo.ShaderTool.inputs" />
     </ItemGroup>
   </Target>
 
-  <Target Name="_BuildGooShaderEffectTool"
-          DependsOnTargets="_PrepareGooShaderEffects;_RecordGooShaderEffectToolInputs"
-          Condition="'@(GooShaderEffect)' != '' and '$(GooShaderEffectToolProject)' != '' and '$(DesignTimeBuild)' != 'true'"
-          Inputs="@(_GooShaderEffectToolSource);$(IntermediateOutputPath)Goo.ShaderEffectTool.inputs"
-          Outputs="$(GooShaderEffectToolPath);$([System.IO.Path]::ChangeExtension('$(GooShaderEffectToolPath)', '.deps.json'));$([System.IO.Path]::ChangeExtension('$(GooShaderEffectToolPath)', '.runtimeconfig.json'))">
-    <MSBuild Projects="$(GooShaderEffectToolProject)"
+  <Target Name="_BuildGooShaderTool"
+          DependsOnTargets="_PrepareGooShaders;_RecordGooShaderToolInputs"
+          Condition="'@(GooShader)' != '' and '$(GooShaderToolProject)' != '' and '$(DesignTimeBuild)' != 'true'"
+          Inputs="@(_GooShaderToolSource);$(IntermediateOutputPath)Goo.ShaderTool.inputs"
+          Outputs="$(GooShaderToolPath);$([System.IO.Path]::ChangeExtension('$(GooShaderToolPath)', '.deps.json'));$([System.IO.Path]::ChangeExtension('$(GooShaderToolPath)', '.runtimeconfig.json'))">
+    <MSBuild Projects="$(GooShaderToolProject)"
              Targets="Restore;Build"
              RemoveProperties="RuntimeIdentifier;RuntimeIdentifiers;SelfContained;PublishAot"
              Properties="Configuration=$(Configuration);TreatWarningsAsErrors=true" />
-    <Touch Files="$(GooShaderEffectToolPath)" Condition="Exists('$(GooShaderEffectToolPath)')" />
-    <Touch Files="$(_GooShaderEffectToolDeps)" Condition="Exists('$(_GooShaderEffectToolDeps)')" />
-    <Touch Files="$(_GooShaderEffectToolRuntimeConfig)" Condition="Exists('$(_GooShaderEffectToolRuntimeConfig)')" />
+    <Touch Files="$(GooShaderToolPath)" Condition="Exists('$(GooShaderToolPath)')" />
+    <Touch Files="$(_GooShaderToolDeps)" Condition="Exists('$(_GooShaderToolDeps)')" />
+    <Touch Files="$(_GooShaderToolRuntimeConfig)" Condition="Exists('$(_GooShaderToolRuntimeConfig)')" />
   </Target>
 
-  <Target Name="GooCompileShaderEffects"
-          DependsOnTargets="_PrepareGooShaderEffects;_BuildGooShaderEffectTool"
-          Condition="'@(GooShaderEffect)' != '' and '$(DesignTimeBuild)' != 'true'"
-          Inputs="@(_GooShaderEffect->'%(FullPath)');$(GooShaderEffectAuthoringRoot)\goo_effect.slang;$(GooShaderEffectAuthoringRoot)\goo_effect.glsl;$(GooShaderEffectToolPath);$(MSBuildThisFileFullPath)"
-          Outputs="@(_GooShaderEffect->'%(ProgramPath)')">
-    <Error Condition="!Exists('$(GooShaderEffectToolPath)')"
-           Text="Goo ShaderEffect compiler is missing: $(GooShaderEffectToolPath)" />
-    <Error Condition="!Exists('$(GooShaderEffectAuthoringRoot)\goo_effect.slang') or !Exists('$(GooShaderEffectAuthoringRoot)\goo_effect.glsl')"
-           Text="Goo ShaderEffect authoring modules are missing: $(GooShaderEffectAuthoringRoot)" />
-    <Exec Command="&quot;$(GooShaderEffectDotNetHost)&quot; exec &quot;$(GooShaderEffectToolPath)&quot; compile &quot;%(_GooShaderEffect.FullPath)&quot; &quot;$(GooShaderEffectAuthoringRoot)&quot; &quot;%(_GooShaderEffect.ProgramPath)&quot; &quot;%(_GooShaderEffect.SourceIndependent)&quot;" />
+  <Target Name="GooCompileShaders"
+          DependsOnTargets="_PrepareGooShaders;_BuildGooShaderTool"
+          Condition="'@(GooShader)' != '' and '$(DesignTimeBuild)' != 'true'"
+          Inputs="@(_GooShader->'%(FullPath)');$(GooShaderAuthoringRoot)\goo.slang;$(GooShaderToolPath);$(MSBuildThisFileFullPath)"
+          Outputs="@(_GooShader->'%(ProgramPath)')">
+    <Error Condition="!Exists('$(GooShaderToolPath)')"
+           Text="Goo shader compiler is missing: $(GooShaderToolPath)" />
+    <Error Condition="!Exists('$(GooShaderAuthoringRoot)\goo.slang')"
+           Text="Goo shader authoring module is missing: $(GooShaderAuthoringRoot)\goo.slang" />
+    <Exec Command="&quot;$(GooShaderDotNetHost)&quot; exec &quot;$(GooShaderToolPath)&quot; compile &quot;%(_GooShader.FullPath)&quot; &quot;$(GooShaderAuthoringRoot)&quot; &quot;%(_GooShader.ProgramPath)&quot;" />
   </Target>
 
-  <Target Name="_RegisterGooShaderEffectOutputs"
+  <Target Name="_RegisterGooShaderOutputs"
           BeforeTargets="AssignTargetPaths"
-          DependsOnTargets="_PrepareGooShaderEffects;GooCompileShaderEffects"
-          Condition="'@(GooShaderEffect)' != '' and '$(DesignTimeBuild)' != 'true'">
-    <Error Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(_GooShaderEffect.OutputTargetPath)', '^(/|[A-Za-z]:)|(^|/)\.\.(/|$)'))"
-           Text="GooShaderEffect '%(_GooShaderEffect.Identity)' requires a project-relative TargetPath without '..'." />
+          DependsOnTargets="_PrepareGooShaders;GooCompileShaders"
+          Condition="'@(GooShader)' != '' and '$(DesignTimeBuild)' != 'true'">
     <ItemGroup>
-      <EmbeddedResource Include="%(_GooShaderEffect.ProgramPath)"
-                        LogicalName="%(_GooShaderEffect.OutputTargetPath)"
-                        WithCulture="false"
-                        Condition="'%(_GooShaderEffect.Embed)' == 'true'" />
-      <Content Include="%(_GooShaderEffect.ProgramPath)"
-               Condition="'%(_GooShaderEffect.Embed)' != 'true'"
-               TargetPath="%(_GooShaderEffect.OutputTargetPath)"
-               CopyToOutputDirectory="PreserveNewest"
-               CopyToPublishDirectory="Always" />
-      <FileWrites Include="%(_GooShaderEffect.ProgramPath)" />
+      <EmbeddedResource Include="%(_GooShader.ProgramPath)"
+                        LogicalName="Goo.Shaders.%(_GooShader.CanonicalName)"
+                        WithCulture="false" />
+      <FileWrites Include="%(_GooShader.ProgramPath)" />
     </ItemGroup>
   </Target>
 
-  <Target Name="_CleanGooShaderEffects"
+  <Target Name="_CleanGooShaders"
           AfterTargets="Clean"
-          Condition="'@(GooShaderEffect)' != ''">
-    <RemoveDir Directories="$(GooShaderEffectIntermediateRoot)" />
+          Condition="'@(GooShader)' != ''">
+    <RemoveDir Directories="$(GooShaderIntermediateRoot)" />
   </Target>
 </Project>

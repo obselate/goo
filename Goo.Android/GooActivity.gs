@@ -10,11 +10,16 @@ import Goo
 import Java.Lang
 import System
 import System.Collections.Generic
+import System.Threading
+import System.Threading.Tasks
+import AndroidUri = Android.Net.Uri
+import GooApp = Goo.Application
 
 /// Hosts a Goo window and forwards Android activity lifecycle and activation events.
 abstract class GooActivity : Activity {
     internal var PermissionsResultReceived Action[int32, []string, []Permission]?
     internal var Destroyed Action?
+    internal var FilePicker AndroidFilePicker?
     private var view GooView?
     private var insets InsetsListener?
     private var content FrameLayout?
@@ -25,20 +30,13 @@ abstract class GooActivity : Activity {
         private set;
     }
 
-    /// Gets the Activity-owned system document picker and content URI stream service.
-    public prop Documents AndroidDocuments {
-        get;
-        private set;
-    }
-
     protected open func CreateWindow() Goo.Window;
     protected prop GooView GooView -> view ??
         throw InvalidOperationException("The activity has not created its Goo view.")
 
     private var _lastActivationStatus ActivationPostStatus = ActivationPostStatus.NotInitialized
 
-    /// Gets the result of forwarding the most recent Android activation.
-    protected prop LastActivationStatus ActivationPostStatus {
+    internal prop LastActivationStatus ActivationPostStatus {
         get {
             return _lastActivationStatus
         }
@@ -58,7 +56,24 @@ abstract class GooActivity : Activity {
     protected open override func OnCreate(savedInstanceState Bundle?) {
         base.OnCreate(savedInstanceState)
         SavedInstanceState = savedInstanceState
-        Documents = AndroidDocuments(this)
+        FilePicker = AndroidFilePicker(this)
+        GooApp.OpenUriHost = (uri Uri, token CancellationToken) -> {
+            if token.IsCancellationRequested { return Task.FromCanceled[bool](token) }
+            try {
+                using let intent = Intent(Intent.ActionView, AndroidUri.Parse(uri.AbsoluteUri))
+                intent.AddFlags(ActivityFlags.NewTask)
+                StartActivity(intent)
+                return Task.FromResult(true)
+            } catch (_ ActivityNotFoundException) {
+                return Task.FromResult(false)
+            } catch (_ Java.Lang.Exception) {
+                return Task.FromResult(false)
+            }
+        }
+        GooApp.NotificationHost = (options NotificationOptions) -> {
+            let opened = AndroidNotifications.Open(this, options)
+            return if opened.IsSuccess { opened.Service } else { nil }
+        }
         if !OperatingSystem.IsAndroidVersionAtLeast(35) {
             Window!!.SetDecorFitsSystemWindows(false)
         }
@@ -69,7 +84,7 @@ abstract class GooActivity : Activity {
             view,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent)
         )
-        insets = InsetsListener()
+        insets = InsetsListener(view!!)
         content!!.SetOnApplyWindowInsetsListener(insets)
         SetContentView(content)
         content!!.RequestApplyInsets()
@@ -197,12 +212,16 @@ abstract class GooActivity : Activity {
     }
 
     protected open override func OnActivityResult(requestCode int32, resultCode Result, data Intent?) {
-        if Documents.HandleResult(requestCode, resultCode, data) { return }
+        if FilePicker?.HandleResult(requestCode, resultCode, data) == true { return }
         base.OnActivityResult(requestCode, resultCode, data)
     }
 
     protected open override func OnDestroy() {
-        Documents?.Dispose()
+        FilePicker?.Dispose()
+        FilePicker = nil
+        GooApp.ResetNotificationService()
+        GooApp.NotificationHost = nil
+        GooApp.OpenUriHost = nil
         Destroyed?.Invoke()
         Destroyed = nil
         PermissionsResultReceived = nil
@@ -220,13 +239,14 @@ abstract class GooActivity : Activity {
         base.OnDestroy()
     }
 
-    private class InsetsListener : Java.Lang.Object, View.IOnApplyWindowInsetsListener {
-        func OnApplyWindowInsets(target View?, value WindowInsets?) WindowInsets {
+    private class InsetsListener(view GooView) : Java.Lang.Object, Android.Views.View.IOnApplyWindowInsetsListener {
+        func OnApplyWindowInsets(target Android.Views.View?, value WindowInsets?) WindowInsets {
             ArgumentNullException.ThrowIfNull(value, paramName: "value")
             let safe = value!!.GetInsets(
-                WindowInsets.Type.SystemBars() | WindowInsets.Type.DisplayCutout() | WindowInsets.Type.Ime()
+                WindowInsets.Type.SystemBars() | WindowInsets.Type.DisplayCutout()
             )
-            target?.SetPadding(safe.Left, safe.Top, safe.Right, safe.Bottom)
+            let ime = value!!.GetInsets(WindowInsets.Type.Ime())
+            view.ApplyWindowInsets(safe, ime)
             return value!!
         }
     }

@@ -4,9 +4,9 @@ import System.Collections.Generic
 
 internal sealed class NodeRareStyle {
   internal var Clip ClipPathValue?
-  internal var Outline OutlineValue?
+  internal var Outline StrokeBoxValue?
   internal var TextShadows []?BoxShadow
-  internal var TextStroke TextStrokeValue?
+  internal var TextStroke StrokeBoxValue?
   internal var Transform TransformValue?
   internal var Scrollbar ScrollbarNodeValues?
   internal var StackingOrder List[Node]?
@@ -18,25 +18,15 @@ internal sealed class NodeRareStyle {
   internal var OverflowFade OverflowFadeValue?
 
   internal prop IsEmpty bool {
-    get -> Clip == nil && Outline == nil && TextShadows == nil
-      && TextStroke == nil && Transform == nil && Scrollbar == nil && StackingOrder == nil
-      && ShaderEffect == nil && BackgroundImage == nil && ImageSource == nil && GpuSurface == nil
+    get -> Clip == nil && Outline == nil && TextShadows == nil && TextStroke == nil
+      && Transform == nil && Scrollbar == nil && StackingOrder == nil && ShaderEffect == nil
+      && BackgroundImage == nil && ImageSource == nil && GpuSurface == nil
       && Vector == nil && OverflowFade == nil
   }
 
   shared {
-    internal func Ensure(n Node) NodeRareStyle {
-      if let rare = n.RareStyle { return rare }
-      let rare = NodeRareStyle()
-      n.RareStyle = rare
-      return rare
-    }
-
-    internal func Prune(n Node) {
-      if let rare = n.RareStyle {
-        if rare.IsEmpty { n.RareStyle = nil }
-      }
-    }
+    internal func Ensure(n Node) NodeRareStyle -> n.RareStyle ??= NodeRareStyle()
+    internal func Prune(n Node) { if let rare = n.RareStyle && rare.IsEmpty { n.RareStyle = nil } }
   }
 }
 
@@ -50,76 +40,62 @@ internal class ClipPaths {
       n.HasClipPath = false
     }
 
-    // Nil means no clip. Fit-only state remains available through Fit.
-    internal func Get(n Node) ClipPathValue? {
-      if !n.HasClipPath { return nil }
-      guard let value = n.RareStyle?.Clip else { return nil }
-      return value.Path.CommandCount == 0 ? nil : value
+    internal func Get(n Node) ClipPathValue? ->
+      n.HasClipPath && n.RareStyle?.Clip is ClipPathValue v && v.Path.CommandCount != 0 ? v : nil
+    internal func Path(n Node) VectorPath -> Get(n)?.Path ?? VectorPath.Empty
+    internal func Fit(n Node) ContentFit -> n.RareStyle?.Clip?.Fit ?? ContentFit.Fill
+    internal func FillRule(n Node) FillRule -> n.RareStyle?.Clip?.FillRule ?? FillRule.NonZero
+
+    internal func SetFillRule(n Node, fr FillRule) {
+      if let v = n.RareStyle?.Clip {
+        v.FillRule = fr
+        prune(n, v)
+      } else if fr != FillRule.NonZero { NodeRareStyle.Ensure(n).Clip = ClipPathValue{ FillRule: fr } }
     }
 
-    internal func Path(n Node) VectorPath ->
-      if let value = Get(n) { value.Path } else { VectorPath.Empty }
-
-    internal func Fit(n Node) ContentFit ->
-      if let value = n.RareStyle?.Clip { value.Fit } else { ContentFit.Fill }
-
-    internal func FillRule(n Node) FillRule ->
-      if let value = n.RareStyle?.Clip { value.FillRule } else { FillRule.NonZero }
-
-    internal func SetPath(n Node, path VectorPath) {
-      if let value = n.RareStyle?.Clip {
-        value.Path = path
-        n.HasClipPath = path.CommandCount != 0
-        prune(n, value)
-        return
+    internal func Visit(n Node, w bool, ref e StyleEntry) bool {
+      let f = e.Field
+      if !w {
+        e = switch f {
+          case StyleField.ClipPath: StyleEntry{ Field: f, Payload: Path(n).payload }
+          case StyleField.ClipPathFit: StyleEntry{ Field: f, A: float32(int32(Fit(n))) }
+          default: StyleEntry{ Field: f, A: float32(int32(FillRule(n))) }
+        }
+        return false
       }
-      if path.CommandCount == 0 {
-        n.HasClipPath = false
-        return
+      if f == StyleField.ClipPath {
+        let p = entryPath(e)
+        if samePath(Path(n), p) { return false }
+        n.HasClipPath = p.CommandCount != 0
+        if let v = n.RareStyle?.Clip {
+          v.Path = p
+          prune(n, v)
+        } else if n.HasClipPath { NodeRareStyle.Ensure(n).Clip = ClipPathValue{ Path: p } }
+      } else if f == StyleField.ClipPathFit {
+        let fit = ContentFit(int32(e.A))
+        if Fit(n) == fit { return false }
+        if let v = n.RareStyle?.Clip {
+          v.Fit = fit
+          prune(n, v)
+        } else if fit != ContentFit.Fill { NodeRareStyle.Ensure(n).Clip = ClipPathValue{ Fit: fit } }
+      } else {
+        let fr = Goo.FillRule(int32(e.A))
+        if FillRule(n) == fr { return false }
+        SetFillRule(n, fr)
       }
-      n.HasClipPath = true
-      NodeRareStyle.Ensure(n).Clip = ClipPathValue{ Path: path, Fit: ContentFit.Fill, FillRule: FillRule.NonZero }
+      return true
     }
 
-    internal func SetFit(n Node, fit ContentFit) {
-      if let value = n.RareStyle?.Clip {
-        value.Fit = fit
-        prune(n, value)
-        return
+    private func prune(n Node, v ClipPathValue) {
+      if v.Path.CommandCount == 0 && v.Fit == ContentFit.Fill && v.FillRule == Goo.FillRule.NonZero {
+        Remove(n)
       }
-      if fit == ContentFit.Fill { return }
-      NodeRareStyle.Ensure(n).Clip = ClipPathValue{ Fit: fit }
-    }
-
-    internal func SetFillRule(n Node, fillRule FillRule) {
-      if let value = n.RareStyle?.Clip {
-        value.FillRule = fillRule
-        prune(n, value)
-        return
-      }
-      if fillRule == FillRule.NonZero { return }
-      NodeRareStyle.Ensure(n).Clip = ClipPathValue{ FillRule: fillRule }
-    }
-
-    private func prune(n Node, value ClipPathValue) {
-      if value.Path.CommandCount != 0 || value.Fit != ContentFit.Fill || value.FillRule != FillRule.NonZero { return }
-      if let rare = n.RareStyle {
-        rare.Clip = nil
-        NodeRareStyle.Prune(n)
-      }
-      n.HasClipPath = false
     }
   }
 }
 
 internal class ClipPathValue {
-  internal var Path VectorPath
-  internal var Fit ContentFit
+  internal var Path VectorPath = VectorPath.Empty
+  internal var Fit ContentFit = ContentFit.Fill
   internal var FillRule FillRule
-
-  internal init() {
-    Path = VectorPath.Empty
-    Fit = ContentFit.Fill
-    FillRule = Goo.FillRule.NonZero
-  }
 }

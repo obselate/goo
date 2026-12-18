@@ -6,6 +6,7 @@ import Android.Views
 import Android.Views.InputMethods
 import AndroidKeyEvent = Android.Views.KeyEvent
 import Goo
+import Goo.Embedding
 import Java.Lang
 import Math = System.Math
 
@@ -17,7 +18,7 @@ internal class GooInputConnection(view GooView, focusId int64) : BaseInputConnec
             if closed {
                 return nil
             }
-            return if let editor = view.Window.Focus.Editor && editor.FocusId == focusId {
+            return if let editor = view.Input.Editor && editor.FocusId == focusId {
                 editor
             } else {
                 nil
@@ -73,7 +74,7 @@ internal class GooInputConnection(view GooView, focusId int64) : BaseInputConnec
         }
         let cursor = int32(Math.Clamp(requested, 0, updated.Text.Length))
         if updated.SelectionStart != cursor || updated.SelectionEnd != cursor {
-            view.Window.Focus.SetSelection(cursor, cursor)
+            view.Window.Input.SetSelection(cursor, cursor)
         }
         return true
     }
@@ -94,7 +95,7 @@ internal class GooInputConnection(view GooView, focusId int64) : BaseInputConnec
 
     override func FinishComposingText() bool -> Editor != nil && view.Input.FinishComposition()
 
-    override func SetSelection(start int32, end int32) bool -> Editor != nil && view.Window.Focus.SetSelection(start, end)
+    override func SetSelection(start int32, end int32) bool -> Editor != nil && view.Window.Input.SetSelection(start, end)
 
     override func DeleteSurroundingText(beforeLength int32, afterLength int32) bool -> Editor != nil &&
         beforeLength >= 0 &&
@@ -231,12 +232,12 @@ internal class GooInputConnection(view GooView, focusId int64) : BaseInputConnec
             return false
         }
         if actionCode == ImeAction.Next {
-            return view.Window.Focus.Move(true)
+            return view.Window.Input.MoveFocus(true)
         }
         if actionCode == ImeAction.Previous {
-            return view.Window.Focus.Move(false)
+            return view.Window.Input.MoveFocus(false)
         }
-        let result = view.Window.Focus.Execute(TextCommand(TextCommandKind.Submit, "", false))
+        let result = view.Window.Input.Execute(TextCommand(TextCommandKind.Submit, "", false))
         if actionCode == ImeAction.Done && view.DismissKeyboardOnSubmit {
             view.EndTextInput()
         }
@@ -258,14 +259,10 @@ internal class GooInputConnection(view GooView, focusId int64) : BaseInputConnec
         if kind == nil || editor.IsPassword && (kind is TextCommandKind.Copy or TextCommandKind.Cut) {
             return false
         }
-        return view.Window.Focus.Execute(
+        return view.Window.Input.Execute(
             TextCommand(
                 kind,
-                if kind == TextCommandKind.Paste {
-                    view.GetClipboardText()
-                } else {
-                    ""
-                },
+                if kind == TextCommandKind.Paste { nil } else { "" },
                 false
             )
         )

@@ -4,293 +4,192 @@ import System
 import System.Collections.Generic
 import System.Diagnostics
 
-internal class KeyboardInput {
-  private let focus FocusManager
-  private let queue InputEventQueue
-  private let releases Dictionary[Key, PendingKeyRelease] = Dictionary[Key, PendingKeyRelease]()
-  private var heldTargetMount NodeMount
-  private prop heldTarget Node? {
-    get -> heldTargetMount.Current
-    set -> heldTargetMount = NodeMount(value)
-  }
-  private var heldFocusGeneration int64
-  private var dispatchingKey Key
-  private var heldKey Key
-  private var heldModifiers KeyModifiers
+internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
+  private var heldTargetM NodeMount
+  private var heldFocusGen int64
+  private var dispatchingKey Key = Key.Unknown
+  private var heldKey Key = Key.Unknown
+  private var heldMods KeyModifiers
   private var heldT float64
   private var nextRepeatTicks int64
   private var skipRepeatStep bool
-  private var pressedButtonMount NodeMount
-  private prop pressedButton Node? {
-    get -> pressedButtonMount.Current
-    set -> pressedButtonMount = NodeMount(value)
-  }
-  private var pressedKey Key
-  private var pressedFocusGeneration int64
-  private var control InputDispatchControl
-  private var diagnosticsHook((Key, KeyModifiers) -> bool)?
-  private var dispatchGeneration int64
+  private var pressedBtnM NodeMount
+  private var pressedKey Key = Key.Unknown
+  private var pressedFocusGen int64
+  private let control InputDispatchControl = InputDispatchControl()
+  private var diagHook((Key, KeyModifiers) -> bool)?
+  private var dispatchGen int64
   private var suppressedTextKey Key
-  private var compositionActive bool
-  private var compositionCommitPending bool
-  private var compositionFocusGeneration int64
+  private var compActive bool
+  private var compCommitPending bool
+  private var compFocusGen int64
 
-  internal func RetainsInteraction(root Node) bool {
-    if FocusScopes.Contains(root, heldTarget) || FocusScopes.Contains(root, pressedButton) { return true }
-    for release in releases.Values {
-      if FocusScopes.Contains(root, release.Target.Current)
-        || FocusScopes.Contains(root, release.Owner.Current) { return true }
-    }
-    return false
-  }
-
-  internal init(focus FocusManager, queue InputEventQueue) {
-    this.focus = focus
-    this.queue = queue
-    heldKey = Key.Unknown
-    pressedKey = Key.Unknown
-    dispatchingKey = Key.Unknown
-    control = InputDispatchControl()
-  }
-
-  internal func SetDiagnosticsHook(value((Key, KeyModifiers) -> bool)?) {
-    diagnosticsHook = value
-  }
+  internal func RetainsInteraction(root Node) bool ->
+    FocusScopes.Contains(root, heldTargetM.Current) || FocusScopes.Contains(root, pressedBtnM.Current)
+  internal func SetDiagnosticsHook(value((Key, KeyModifiers) -> bool)?) -> diagHook = value
 
   internal func Bind(host WindowHost) {
-    host.KeyPressed += (key Key, modifiers KeyModifiers) -> {
-      QueueKeyPress(key, modifiers)
-    }
-    host.KeyReleased += (key Key, modifiers KeyModifiers) -> {
-      QueueKeyRelease(key, modifiers)
-    }
+    host.KeyPressed += QueueKeyPress
+    host.KeyReleased += QueueKeyRelease
   }
 
-  internal func QueueKeyPress(key Key, modifiers KeyModifiers) {
-    queue.Add(KeyboardEvent{ Kind: KeyboardEventKind.Press, Key: key, Modifiers: modifiers })
-  }
-
-  internal func QueueKeyRelease(key Key, modifiers KeyModifiers) {
-    queue.Add(KeyboardEvent{ Kind: KeyboardEventKind.Release, Key: key, Modifiers: modifiers })
-  }
-
-  internal func QueueText(text string, focusGeneration int64) {
-    queue.Add(KeyboardEvent{ Kind: KeyboardEventKind.Text, Text: text,
-      TextFocusGeneration: focusGeneration })
-  }
-
-  internal func QueueComposition(text string, selectionStart int32, selectionLength int32,
-    focusGeneration int64) {
-      queue.Add(KeyboardEvent{
-        Kind: KeyboardEventKind.Composition,
-        Text: text,
-        SelectionStart: selectionStart,
-        SelectionLength: selectionLength,
-        TextFocusGeneration: focusGeneration,
-      })
-    }
-
-  internal func QueueCompositionCandidates(candidates IReadOnlyList[string], selected int32,
-    horizontal bool, focusGeneration int64) {
-      queue.Add(KeyboardEvent{
-        Kind: KeyboardEventKind.CompositionCandidates,
-        Candidates: candidates,
-        SelectedCandidate: selected,
-        CandidatesHorizontal: horizontal,
-        TextFocusGeneration: focusGeneration,
-      })
-    }
-
-  internal func QueueCompositionCancel(focusGeneration int64) {
-    queue.Add(KeyboardEvent{ Kind: KeyboardEventKind.CompositionCancel,
-      TextFocusGeneration: focusGeneration })
-  }
+  internal func QueueKeyPress(k Key, m KeyModifiers) ->
+    queue.Add(KeyboardEvent{ Kind: KeyboardEventKind.Press, Key: k, Modifiers: m })
+  internal func QueueKeyRelease(k Key, m KeyModifiers) ->
+    queue.Add(KeyboardEvent{ Kind: KeyboardEventKind.Release, Key: k, Modifiers: m })
+  internal func QueueText(text string, gen int64) ->
+    queue.Add(KeyboardEvent{ Kind: KeyboardEventKind.Text, Text: text, TextFocusGeneration: gen })
+  internal func QueueComposition(text string, s int32, l int32, gen int64) ->
+    queue.Add(KeyboardEvent{ Kind: KeyboardEventKind.Composition, Text: text, SelectionStart: s,
+      SelectionLength: l, TextFocusGeneration: gen })
+  internal func QueueCompositionCandidates(cands IReadOnlyList[string], sel int32, horiz bool, gen int64) ->
+    queue.Add(KeyboardEvent{ Kind: KeyboardEventKind.CompositionCandidates, Candidates: cands,
+      SelectedCandidate: sel, CandidatesHorizontal: horiz, TextFocusGeneration: gen })
+  internal func QueueCompositionCancel(gen int64) ->
+    queue.Add(KeyboardEvent{ Kind: KeyboardEventKind.CompositionCancel, TextFocusGeneration: gen })
 
   internal func Dispatch(e KeyboardEvent, root Node?, resolver Resolver, text TextInput,
     onKeyPress Action[Key, KeyModifiers]?, repeatStartTicks int64, pointer PointerInput) bool {
-    if e.Kind == KeyboardEventKind.Press || e.Kind == KeyboardEventKind.Release {
-      heldModifiers = e.Modifiers
-    }
-    if e.Kind == KeyboardEventKind.Press {
-      if e.Key == Key.Tab || e.Key == Key.Left || e.Key == Key.Right || e.Key == Key.Up
-        || e.Key == Key.Down || e.Key == Key.Home || e.Key == Key.End
-        || e.Key == Key.PageUp || e.Key == Key.PageDown {
+    switch e.Kind {
+      case KeyboardEventKind.Press {
+        heldMods = e.Modifiers
+        if e.Key == Key.Tab || (e.Key >= Key.Right && e.Key <= Key.End) {
           focus.SetKeyboardModality(resolver, true)
         }
-      if compositionActive && (compositionFocusGeneration != focus.Generation
-        || focus.FocusedNode()?.EditorReadOnly == true) {
-        compositionActive = false
-      }
-      suppressedTextKey = Key.Unknown
-      compositionCommitPending = false
-      if let hook = diagnosticsHook {
-        if hook(e.Key, e.Modifiers) { return true }
-      }
-      if e.Key == Key.Escape && !compositionActive && Portals.Dismiss(root, PopupDismissReason.Escape) {
-        return true
-      }
-      if resolver.Owner?.PreviewKeyPress(e.Key, e.Modifiers) == true { return true }
-      if root == nil || FocusScopes.ModalRoot(root) == nil {
-        onKeyPress?.Invoke(e.Key, e.Modifiers)
-      }
-      pointer.UpdateDragModifiers(root, e.Modifiers)
-      let target = focus.FocusedNode() ?? root
-      let dispatch = DispatchKeyDown(target, e.Key, e.Modifiers, false, root, resolver, text, pointer)
-      if !compositionActive && dispatch.SuppressTextInput { suppressedTextKey = e.Key }
-      if dispatch.Repeat && focus.FocusedNode() == target {
-        StartKeyRepeat(e.Key, e.Modifiers, repeatStartTicks)
-      }
-      return dispatch.Handled
-    }
-    if e.Kind == KeyboardEventKind.Release {
-      try {
-        pointer.UpdateDragModifiers(root, e.Modifiers)
-        return dispatchKey(focus.FocusedNode() ?? root, e.Key, e.Modifiers, false, false,
-          root, resolver, text, pointer).Handled
-      } finally {
-        if e.Key == suppressedTextKey { suppressedTextKey = Key.Unknown }
-        if e.Key == pressedKey { EndPress(root, resolver, pressedButton, false) }
-        releases.Remove(e.Key)
-        StopKeyRepeat(e.Key)
-      }
-    }
-    if e.TextFocusGeneration != focus.Generation { return false }
-    if let value = e.Text {
-      if e.Kind == KeyboardEventKind.Text {
-        let fromComposition = compositionActive || compositionCommitPending
-        compositionActive = false
-        compositionCommitPending = false
-        if !fromComposition && suppressedTextKey != Key.Unknown { return false }
-        return text.HandleChar(root, value)
-      }
-      if e.Kind == KeyboardEventKind.Composition {
-        compositionActive = focus.FocusedNode()?.EditorReadOnly != true
-        compositionFocusGeneration = focus.Generation
-        compositionCommitPending = false
+        if compActive && (compFocusGen != focus.Generation || focus.FocusedNode()?.EditorReadOnly == true) {
+          compActive = false
+        }
         suppressedTextKey = Key.Unknown
-        return text.HandleComposition(root, value, e.SelectionStart, e.SelectionLength)
+        compCommitPending = false
+        if diagHook?.Invoke(e.Key, e.Modifiers) == true { return true }
+        if e.Key == Key.Escape && !compActive && Portals.Dismiss(root, PopupDismissReason.Escape) { return true }
+        if resolver.Owner?.PreviewKeyPress(e.Key, e.Modifiers) == true { return true }
+        let modalFree = root == nil || FocusScopes.ModalRoot(root) == nil
+        if modalFree { onKeyPress?.Invoke(e.Key, e.Modifiers) }
+        pointer.UpdateDragModifiers(root, e.Modifiers)
+        let target = focus.FocusedNode() ?? root
+        let d = dispatchKey(target, e.Key, e.Modifiers, false, true, root, resolver, text, pointer)
+        if !compActive && d.SuppressTextInput { suppressedTextKey = e.Key }
+        if d.Repeat && focus.FocusedNode() == target {
+          heldTargetM = NodeMount(focus.FocusedNode())
+          heldFocusGen = focus.Generation
+          heldKey = e.Key
+          heldMods = e.Modifiers
+          heldT = 0.0
+          nextRepeatTicks = repeatStartTicks == 0 ? 0
+            : repeatStartTicks + int64(Math.Ceiling(0.4 * float64(Stopwatch.Frequency)))
+          skipRepeatStep = repeatStartTicks != 0
+        }
+        if !d.Handled && !compActive && modalFree
+          && resolver.Owner?.TryActivateMenuBarShortcut(e.Key, e.Modifiers) == true {
+          suppressedTextKey = e.Key
+          return true
+        }
+        return d.Handled
       }
+      case KeyboardEventKind.Release {
+        heldMods = e.Modifiers
+        try {
+          pointer.UpdateDragModifiers(root, e.Modifiers)
+          return dispatchKey(focus.FocusedNode() ?? root, e.Key, e.Modifiers, false, false,
+            root, resolver, text, pointer).Handled
+        } finally {
+          if e.Key == suppressedTextKey { suppressedTextKey = Key.Unknown }
+          if e.Key == pressedKey { EndPress(root, resolver, pressedBtnM.Current, false) }
+          StopKeyRepeat(e.Key)
+        }
+      }
+      case KeyboardEventKind.Text {
+        if e.TextFocusGeneration != focus.Generation { return false }
+        let fromComp = compActive || compCommitPending
+        compActive = false
+        compCommitPending = false
+        return e.Text != nil && (fromComp || suppressedTextKey == Key.Unknown) && text.HandleChar(root, e.Text!!)
+      }
+      case KeyboardEventKind.Composition {
+        guard let v = e.Text && e.TextFocusGeneration == focus.Generation else { return false }
+        compActive = focus.FocusedNode()?.EditorReadOnly != true
+        compFocusGen = focus.Generation
+        compCommitPending = false
+        suppressedTextKey = Key.Unknown
+        return text.HandleComposition(root, v, e.SelectionStart, e.SelectionLength)
+      }
+      case KeyboardEventKind.CompositionCandidates {
+        if e.TextFocusGeneration == focus.Generation {
+          text.HandleCompositionCandidates(e.Candidates, e.SelectedCandidate, e.CandidatesHorizontal)
+        }
+        return false
+      }
+      case KeyboardEventKind.CompositionCancel {
+        if e.TextFocusGeneration != focus.Generation { return false }
+        compCommitPending = compActive
+        compActive = false
+        return text.HandleCompositionCancel(root)
+      }
+      case _ { return false }
     }
-    if e.Kind == KeyboardEventKind.CompositionCandidates {
-      text.HandleCompositionCandidates(e.Candidates, e.SelectedCandidate, e.CandidatesHorizontal)
-    }
-    if e.Kind == KeyboardEventKind.CompositionCancel {
-      compositionCommitPending = compositionActive
-      compositionActive = false
-      return text.HandleCompositionCancel(root)
-    }
-    return false
   }
+
+  private func repeatStillValid() bool ->
+    if let t = heldTargetM.Current {
+      t == focus.FocusedNode() && heldFocusGen == focus.Generation && canReceiveInput(t)
+    } else { false }
 
   internal func Step(dt float64, nowTicks int64, root Node?, resolver Resolver,
     text TextInput, pointer PointerInput) bool {
-    if let target = heldTarget {
-      if target != focus.FocusedNode() || heldFocusGeneration != focus.Generation || !canReceiveInput(target) {
-        resetRepeat()
-      }
-    } else {
-      resetRepeat()
-    }
-    if heldKey == Key.Unknown {
-      return false
-    }
+    if !repeatStillValid() { resetRepeat() }
+    if heldKey == Key.Unknown { return false }
     if skipRepeatStep {
       skipRepeatStep = false
       return false
     }
     if nextRepeatTicks != 0 {
-      if nowTicks < nextRepeatTicks {
-        return false
-      }
-      nextRepeatTicks = nowTicks + repeatIntervalTicks()
-      try {
-        return HandleRepeatedKey(root, resolver, text, pointer)
-      } catch (error Exception) {
-        resetRepeat()
-        rethrow
-      }
-    }
-    var changed = false
-    heldT = heldT + dt
-    if heldT >= 0.4 {
+      if nowTicks < nextRepeatTicks { return false }
+      nextRepeatTicks = nowTicks + int64(Math.Ceiling(float64(Stopwatch.Frequency) / 30.0))
+    } else {
+      heldT += dt
+      if heldT < 0.4 { return false }
       heldT = 0.4 - 1.0 / 30.0
-      try {
-        changed = HandleRepeatedKey(root, resolver, text, pointer)
-      } catch (error Exception) {
-        resetRepeat()
-        rethrow
-      }
     }
-    return changed
+    try {
+      resolver.Owner?.SetInputModifiers(heldMods)
+      let d = dispatchKey(heldTargetM.Current, heldKey, heldMods, true, true, root, resolver, text, pointer)
+      if !d.Repeat { resetRepeat() }
+      return d.Handled
+    } catch (_ Exception) {
+      resetRepeat()
+      rethrow
+    }
   }
 
   internal func RepeatDeadlineSeconds(elapsed float64 = 0.0) float64 {
-    if heldKey == Key.Unknown {
-      return Double.PositiveInfinity
-    }
-    if nextRepeatTicks != 0 {
-      let remaining = nextRepeatTicks - Stopwatch.GetTimestamp()
-      return remaining <= 0 ? 0.0 : float64(remaining) / float64(Stopwatch.Frequency)
-    }
-    let remaining = 0.4 - heldT - elapsed
-    return remaining <= 0.0 ? 0.0 : remaining
+    if heldKey == Key.Unknown { return Double.PositiveInfinity }
+    if nextRepeatTicks == 0 { return Math.Max(0.0, 0.4 - heldT - elapsed) }
+    let rem = nextRepeatTicks - Stopwatch.GetTimestamp()
+    return rem <= 0 ? 0.0 : float64(rem) / float64(Stopwatch.Frequency)
   }
 
   internal func Reset(resolver Resolver) {
-    releases.Clear()
     resetRepeat()
     suppressedTextKey = Key.Unknown
-    compositionActive = false
-    compositionCommitPending = false
+    compActive = false
+    compCommitPending = false
     clearButtonPress(resolver)
   }
 
   internal func AfterTreeUpdated(resolver Resolver) {
     ClearStalePress(resolver)
-    if releases.Count > 0 {
-      let stale = List[Key]()
-      for item in releases {
-        let target = item.Value.Target.Current
-        if target == nil || target != focus.FocusedNode() || item.Value.Generation != focus.Generation
-          || !canReceiveInput(target) {
-          stale.Add(item.Key)
-        }
-      }
-      for key in stale { releases.Remove(key) }
-    }
-    guard let focused = focus.FocusedNode() else {
-      resetRepeat()
-      return
-    }
-    if focused != heldTarget || heldFocusGeneration != focus.Generation || !canReceiveInput(focused) {
-      resetRepeat()
-    }
+    if !repeatStillValid() { resetRepeat() }
   }
 
-  private func StartKeyRepeat(key Key, modifiers KeyModifiers, repeatStartTicks int64) {
-    heldTarget = focus.FocusedNode()
-    heldFocusGeneration = focus.Generation
-    heldKey = key
-    heldModifiers = modifiers
-    heldT = 0.0
-    nextRepeatTicks = repeatStartTicks == 0 ? 0 : repeatStartTicks + firstRepeatDelayTicks()
-    skipRepeatStep = repeatStartTicks != 0
-  }
-
-  internal func StopKeyRepeat(key Key) {
-    if key == heldKey {
-      resetRepeat()
-    }
-  }
+  internal func StopKeyRepeat(key Key) { if key == heldKey { resetRepeat() } }
 
   internal func BeginPress(resolver Resolver, n Node) bool {
-    if n.Kind != NodeKind.Button || focus.FocusedNode() != n || !canReceiveInput(n) {
-      return false
-    }
+    if n.Kind != NodeKind.Button || focus.FocusedNode() != n || !canReceiveInput(n) { return false }
     clearButtonPress(resolver)
-    pressedButton = n
+    pressedBtnM = NodeMount(n)
     pressedKey = dispatchingKey
-    pressedFocusGeneration = focus.Generation
+    pressedFocusGen = focus.Generation
     n.KeyboardPressed = true
     n.Pressed = true
     resolver.Invalidate(n, false)
@@ -298,162 +197,140 @@ internal class KeyboardInput {
   }
 
   internal func EndPress(root Node?, resolver Resolver, target Node?, activate bool) bool {
-    guard let n = pressedButton else { return false }
-    if n != target { return false }
-    let shouldActivate = activate && focus.FocusedNode() == n
-      && pressedFocusGeneration == focus.Generation && canReceiveInput(n)
+    guard let n = pressedBtnM.Current && n == target else { return false }
+    let fire = activate && focus.FocusedNode() == n && pressedFocusGen == focus.Generation && canReceiveInput(n)
     clearButtonPress(resolver)
-    if shouldActivate { hitActivate(root, n) }
+    if fire { hitActivate(root, n) }
     return true
   }
 
   private func resetRepeat() {
-    heldTarget = nil
+    heldTargetM = NodeMount{}
     heldKey = Key.Unknown
-    heldModifiers = KeyModifiers{}
+    heldMods = KeyModifiers{}
     heldT = 0.0
     nextRepeatTicks = 0
     skipRepeatStep = false
   }
 
-  private func HandleRepeatedKey(root Node?, resolver Resolver, text TextInput, pointer PointerInput) bool {
-    resolver.Owner?.SetInputModifiers(heldModifiers)
-    let dispatch = DispatchKeyDown(heldTarget, heldKey, heldModifiers, true, root, resolver, text, pointer)
-    if !dispatch.Repeat { resetRepeat() }
-    return dispatch.Handled
+  private func kdr(h bool, r bool = false, s bool = true) KeyboardDispatchResult -> KeyboardDispatchResult(h, r, s)
+
+  private func invokeKeyHandler(n Node, down bool, key Key, mods KeyModifiers,
+    repeat bool, editsText bool, gen int64) bool {
+    guard let h = down ? InputCallbacks.KeyDown(n) : InputCallbacks.KeyUp(n) else { return false }
+    let owner = CallbackDispatch.ResolveOwner(h, CellOwnership.ForCallback(n))
+    let prev = owner?.BeginCallbackScope()
+    var handled = false
+    try {
+      handled = h(KeyEvent{ Key: key, Modifiers: mods, Repeat: repeat, IsComposing: compActive,
+        targetEditsText: editsText, Control: control, Generation: gen })
+    } finally { owner?.EndCallbackScope(prev, handled) }
+    return handled
   }
 
-  private func DispatchKeyDown(target Node?, key Key, modifiers KeyModifiers, repeat bool,
-    root Node?, resolver Resolver, text TextInput, pointer PointerInput) KeyboardDispatchResult ->
-    dispatchKey(target, key, modifiers, repeat, true, root, resolver, text, pointer)
+  private func canRepeat(down bool, focusGen int64, startM NodeMount, start Node) bool ->
+    down && !compActive && focusGen == focus.Generation && startM.Current != nil && canReceiveInput(start)
 
-  private func dispatchKey(target Node?, key Key, modifiers KeyModifiers, repeat bool,
-    down bool, root Node?, resolver Resolver, text TextInput, pointer PointerInput) KeyboardDispatchResult{
-      var result KeyboardDispatchResult
-      guard let start = target else { return result }
-      let targetEditsText = WindowFocus.TargetEditsText(focus.FocusedNode())
-      let startMount = NodeMount(start)
-      if !canReceiveInput(start) {
-        return result
-      }
-      dispatchGeneration++
-      let generation = dispatchGeneration
-      control.Begin(generation)
-      let previousKey = dispatchingKey
-      dispatchingKey = down ? key : Key.Unknown
-      try {
-        let focusGeneration = focus.Generation
-        // 1. Focused leaf handler runs first so custom controls can intercept before built-in defaults.
-        if let leafHandler = down ? InputCallbacks.KeyDown(start) : InputCallbacks.KeyUp(start) {
-          let owner = CellOwnership.ForCallback(start)
-          let previousContext = owner?.BeginCallbackScope()
-          var handled = false
-          try {
-            handled = leafHandler(KeyEvent{ Key: key, Modifiers: modifiers, Repeat: repeat,
-              IsComposing: compositionActive, targetEditsText: targetEditsText, Control: control, Generation: generation })
-          } finally { owner?.EndCallbackScope(previousContext, handled) }
-          if handled {
-            result.Handled = true
-            result.SuppressTextInput = down
-            result.Repeat = down && !compositionActive && focusGeneration == focus.Generation
-              && startMount.Current != nil && canReceiveInput(start)
-            return result
-          }
-          if startMount.Current == nil { return result }
-        }
-        // 2. Focused leaf built-in activation (Button) and editing (TextEntry/TextEditor/Selectable Text).
-        if !control.DefaultPrevented && focusGeneration == focus.Generation
-          && startMount.Current != nil && canReceiveInput(start) && start == focus.FocusedNode() {
-          if start.Kind == NodeKind.Button {
-            if down && !compositionActive {
-              if (key == Key.Enter || key == Key.KeypadEnter) && modifiers == KeyModifiers.None {
-                result.Handled = true
-                result.SuppressTextInput = true
-                if !repeat { hitActivate(root, start) }
-                return result
-              }
-              if key == Key.Space && modifiers == KeyModifiers.None {
-                result.Handled = true
-                result.SuppressTextInput = true
-                if !repeat { BeginPress(resolver, start) }
-                return result
-              }
-              if key == Key.Escape && pressedButton == start {
-                EndPress(root, resolver, start, false)
-                result.Handled = true
-                result.SuppressTextInput = true
-                return result
-              }
-            } else if !down && key == Key.Space && pressedButton == start && pressedKey == Key.Space {
-              EndPress(root, resolver, start, true)
-              result.Handled = true
-              return result
-            }
-          } else if down && !(compositionActive && key != Key.Escape)
-            && (start.Kind == NodeKind.Entry || start.Kind == NodeKind.Editor || start.Selectable) {
-              result = dispatchTextDefault(start, key, modifiers, repeat, root, resolver, text, pointer)
-              if result.Handled { return result }
-            }
-        }
-        // 3. Bubble unhandled keys upward to ancestors up to the FocusScope boundary.
-        if !control.PropagationStopped && !start.FocusScopeBoundary {
-          var current = start.Parent
-          while let node = current {
-            let nodeMount = NodeMount(node)
-            if let handler = down ? InputCallbacks.KeyDown(node) : InputCallbacks.KeyUp(node) {
-              let owner = CellOwnership.ForCallback(node)
-              let previousContext = owner?.BeginCallbackScope()
-              var handled = false
-              try {
-                handled = handler(KeyEvent{ Key: key, Modifiers: modifiers, Repeat: repeat,
-                  IsComposing: compositionActive, targetEditsText: targetEditsText, Control: control, Generation: generation })
-              } finally { owner?.EndCallbackScope(previousContext, handled) }
-              if handled {
-                result.Handled = true
-                result.SuppressTextInput = down
-                result.Repeat = down && !compositionActive && focusGeneration == focus.Generation
-                  && startMount.Current != nil && canReceiveInput(start)
-                return result
-              }
-            }
-            if nodeMount.Current == nil { return result }
-            if control.PropagationStopped || node.FocusScopeBoundary { break }
-            current = node.Parent
-          }
-        }
-        if control.DefaultPrevented {
-          result.SuppressTextInput = down
-          result.Repeat = down && !compositionActive && focusGeneration == focus.Generation
-            && startMount.Current != nil && canReceiveInput(start)
-          return result
-        }
-        if focusGeneration != focus.Generation || startMount.Current == nil || !canReceiveInput(start) {
-          return result
-        }
-        if down && compositionActive && key != Key.Escape { return result }
-        if down && key == Key.Tab && !modifiers.HasCtrl && !modifiers.HasAlt && !modifiers.HasSuper {
-          result.Handled = true
-          result.SuppressTextInput = true
-          if !repeat { focus.MoveFocus(root, resolver, !modifiers.HasShift) }
-        }
-        return result
-      } finally {
-        control.Finish(generation)
-        dispatchingKey = previousKey
-      }
-    }
-
-  private func dispatchTextDefault(target Node, key Key, modifiers KeyModifiers, repeat bool,
+  private func dispatchKey(target Node?, key Key, mods KeyModifiers, repeat bool, down bool,
     root Node?, resolver Resolver, text TextInput, pointer PointerInput) KeyboardDispatchResult {
-    var result KeyboardDispatchResult
-    let plain = !modifiers.HasCtrl && !modifiers.HasAlt && !modifiers.HasSuper
-    let primary = InputPolicy.Mac
-      ? modifiers.HasSuper && !modifiers.HasCtrl && !modifiers.HasAlt
-      : modifiers.HasCtrl && !modifiers.HasSuper && !modifiers.HasAlt
-    let word = InputPolicy.Mac
-      ? modifiers.HasAlt && !modifiers.HasCtrl && !modifiers.HasSuper : primary
+    guard let start = target && canReceiveInput(start) else { return KeyboardDispatchResult{} }
+    let (editsText, startM) = (WindowInput.TargetEditsText(focus.FocusedNode()), NodeMount(start))
+    dispatchGen++
+    let gen = dispatchGen
+    control.Begin(gen)
+    let prevKey = dispatchingKey
+    dispatchingKey = down ? key : Key.Unknown
+    try {
+      let focusGen = focus.Generation
+      if invokeKeyHandler(start, down, key, mods, repeat, editsText, gen) {
+        return kdr(true, canRepeat(down, focusGen, startM, start), down)
+      }
+      if startM.Current == nil { return KeyboardDispatchResult{} }
+      if !control.DefaultPrevented && focusGen == focus.Generation
+        && canReceiveInput(start) && start == focus.FocusedNode() {
+        let def = dispatchFocusedDefault(start, key, mods, repeat, down, root, resolver, text, pointer)
+        if def.Handled { return def }
+      }
+      if !control.PropagationStopped && !start.FocusScopeBoundary {
+        var cur = start.Parent
+        while let n = cur {
+          let m = NodeMount(n)
+          if invokeKeyHandler(n, down, key, mods, repeat, editsText, gen) {
+            return kdr(true, canRepeat(down, focusGen, startM, start), down)
+          }
+          if m.Current == nil { return KeyboardDispatchResult{} }
+          if control.PropagationStopped || n.FocusScopeBoundary { break }
+          cur = n.Parent
+        }
+      }
+      if control.DefaultPrevented { return kdr(false, canRepeat(down, focusGen, startM, start), down) }
+      if focusGen == focus.Generation && startM.Current != nil && canReceiveInput(start)
+        && down && (!compActive || key == Key.Escape)
+        && key == Key.Tab && !mods.HasCtrl && !mods.HasAlt && !mods.HasSuper {
+        if !repeat { focus.MoveFocus(root, resolver, !mods.HasShift) }
+        return kdr(true)
+      }
+      return KeyboardDispatchResult{}
+    } finally {
+      control.Finish(gen)
+      dispatchingKey = prevKey
+    }
+  }
+
+  private func dispatchFocusedDefault(start Node, key Key, mods KeyModifiers, repeat bool, down bool,
+    root Node?, resolver Resolver, text TextInput, pointer PointerInput) KeyboardDispatchResult {
+    let isEnter = key == Key.Enter || key == Key.KeypadEnter
+    if start.Kind == NodeKind.Button {
+      if down && !compActive {
+        if mods == KeyModifiers.None && (isEnter || key == Key.Space) {
+          if !repeat { if isEnter { hitActivate(root, start) } else { BeginPress(resolver, start) } }
+          return kdr(true)
+        }
+        if key == Key.Escape && pressedBtnM.Current == start {
+          EndPress(root, resolver, start, false)
+          return kdr(true)
+        }
+      } else if !down && key == Key.Space && pressedBtnM.Current == start && pressedKey == Key.Space {
+        EndPress(root, resolver, start, true)
+        return kdr(true, false, false)
+      }
+      return KeyboardDispatchResult{}
+    }
+    if start.Kind == NodeKind.Text && start.FocusedTextLink >= 0 && down && !compActive
+      && isEnter && mods == KeyModifiers.None {
+      if !repeat { TextLinks.Activate(start, start.FocusedTextLink) }
+      return kdr(true)
+    }
+    return down && (!compActive || key == Key.Escape) && (inputSubIsTextKind(start) || start.Selectable)
+      ? dispatchTextDefault(start, key, mods, repeat, root, resolver, text, pointer)
+      : KeyboardDispatchResult{}
+  }
+
+  private func dispatchTextDefault(target Node, key Key, mods KeyModifiers, repeat bool,
+    root Node?, resolver Resolver, text TextInput, pointer PointerInput) KeyboardDispatchResult {
+    let plain = !mods.HasCtrl && !mods.HasAlt && !mods.HasSuper
+    let primary = InputPolicy.Mac ? mods.HasSuper && !mods.HasCtrl && !mods.HasAlt
+      : mods.HasCtrl && !mods.HasSuper && !mods.HasAlt
+    let word = InputPolicy.Mac ? mods.HasAlt && !mods.HasCtrl && !mods.HasSuper : primary
     var kind TextCommandKind?
     if plain {
+      if key == Key.Tab {
+        if !repeat {
+          if target.Kind == NodeKind.Editor && !target.EditorReadOnly && target.EditorAcceptsTab {
+            text.ExecuteEditorCommand(root, resolver,
+              TextCommand(mods.HasShift ? TextCommandKind.Outdent : TextCommandKind.InsertTab))
+          } else { focus.MoveFocus(root, resolver, !mods.HasShift) }
+        }
+        return kdr(true)
+      }
+      if !target.Selectable && key == Key.Escape && !mods.HasShift {
+        if !repeat && !pointer.CancelDrag(root) && !text.HandleCompositionCancel(root) {
+          text.ExecuteEditorCommand(root, resolver, TextCommand(TextCommandKind.CancelEdit))
+        }
+        compActive = false
+        compCommitPending = false
+        return kdr(true)
+      }
       kind = switch key {
         case Key.Left: TextCommandKind.MoveLeft
         case Key.Right: TextCommandKind.MoveRight
@@ -467,30 +344,9 @@ internal class KeyboardInput {
         case Key.Delete: TextCommandKind.DeleteForward
         case _: nil
       }
-      if key == Key.Tab {
-        result.Handled = true
-        result.SuppressTextInput = true
-        if !repeat {
-          if target.Kind == NodeKind.Editor && !target.EditorReadOnly && target.EditorAcceptsTab {
-            text.ExecuteEditorCommand(root, resolver, TextCommand{
-              Kind: modifiers.HasShift ? TextCommandKind.Outdent : TextCommandKind.InsertTab })
-          } else { focus.MoveFocus(root, resolver, !modifiers.HasShift) }
-        }
-        return result
-      }
       if !target.Selectable && (key == Key.Enter || key == Key.KeypadEnter) {
         kind = target.Kind == NodeKind.Editor && !target.EditorReadOnly
           ? TextCommandKind.Insert : TextCommandKind.Submit
-      }
-      if !target.Selectable && key == Key.Escape && !modifiers.HasShift {
-        result.Handled = true
-        result.SuppressTextInput = true
-        if !repeat && !pointer.CancelDrag(root) && !text.HandleCompositionCancel(root) {
-          text.ExecuteEditorCommand(root, resolver, TextCommand{ Kind: TextCommandKind.CancelEdit })
-        }
-        compositionActive = false
-        compositionCommitPending = false
-        return result
       }
     }
     if primary {
@@ -500,8 +356,8 @@ internal class KeyboardInput {
         case Key.A: TextCommandKind.SelectAll
         case Key.C: TextCommandKind.Copy
         case Key.X: TextCommandKind.Cut
-        case Key.V: TextCommandKind.Paste
-        case Key.Z: modifiers.HasShift ? TextCommandKind.Redo : TextCommandKind.Undo
+        case Key.V: mods.HasShift ? TextCommandKind.PastePlainText : TextCommandKind.Paste
+        case Key.Z: mods.HasShift ? TextCommandKind.Redo : TextCommandKind.Undo
         case _: kind
       }
     }
@@ -514,60 +370,37 @@ internal class KeyboardInput {
         case _: kind
       }
     }
-    if key == Key.Y && modifiers == KeyModifiers.Ctrl { kind = TextCommandKind.Redo }
-    guard let command = kind else { return result }
-    result.Handled = !target.Selectable
-    result.Repeat = command == TextCommandKind.MoveLeft || command == TextCommandKind.MoveRight
-      || command == TextCommandKind.MoveUp || command == TextCommandKind.MoveDown
-      || command == TextCommandKind.PageUp || command == TextCommandKind.PageDown
-      || command == TextCommandKind.MoveLineStart || command == TextCommandKind.MoveLineEnd
-      || command == TextCommandKind.MoveDocumentStart || command == TextCommandKind.MoveDocumentEnd
-      || command == TextCommandKind.MoveWordLeft || command == TextCommandKind.MoveWordRight
-      || command == TextCommandKind.DeleteBackward || command == TextCommandKind.DeleteForward
-      || command == TextCommandKind.DeleteWordBackward || command == TextCommandKind.DeleteWordForward
-    if !repeat || result.Repeat {
-      let handled = text.ExecuteEditorCommand(root, resolver, command == TextCommandKind.Insert
-        ? TextCommand{ Kind: command, Text: "\n" }
-        : TextCommand{ Kind: command, ExtendSelection: modifiers.HasShift })
-      if target.Selectable { result.Handled = handled }
+    if key == Key.Y && mods == KeyModifiers.Ctrl { kind = TextCommandKind.Redo }
+    guard let cmd = kind else { return KeyboardDispatchResult{} }
+    var handled = !target.Selectable
+    let repeatable = cmd >= TextCommandKind.DeleteBackward && cmd <= TextCommandKind.PageDown
+    if !repeat || repeatable {
+      let ok = text.ExecuteEditorCommand(root, resolver,
+        cmd == TextCommandKind.Insert ? TextCommand(cmd, "\n") : TextCommand(cmd, mods.HasShift))
+      if target.Selectable { handled = ok }
     }
-    result.SuppressTextInput = result.Handled
-    return result
+    return kdr(handled, repeatable, handled)
   }
 
-  private func firstRepeatDelayTicks() int64 -> int64(Math.Ceiling(0.4 * float64(Stopwatch.Frequency)))
-
-  private func repeatIntervalTicks() int64 -> int64(Math.Ceiling(float64(Stopwatch.Frequency) / 30.0))
-
   internal func ClearStalePress(resolver Resolver) bool {
-    if let n = pressedButtonMount.Captured {
-      if focus.FocusedNode() != n || pressedFocusGeneration != focus.Generation || !canReceiveInput(n) {
-        clearButtonPress(resolver)
-        return true
-      }
-    }
-    return false
+    guard let n = pressedBtnM.Captured else { return false }
+    if focus.FocusedNode() == n && pressedFocusGen == focus.Generation && canReceiveInput(n) { return false }
+    clearButtonPress(resolver)
+    return true
   }
 
   private func clearButtonPress(resolver Resolver) {
-    if let n = pressedButtonMount.Captured {
+    if let n = pressedBtnM.Captured {
       n.KeyboardPressed = false
       n.Pressed = n.PointerPressCount > 0
       resolver.Invalidate(n, false)
     }
-    pressedButton = nil
+    pressedBtnM = NodeMount{}
     pressedKey = Key.Unknown
   }
 }
 
-internal enum KeyboardEventKind {
-  Press;
-  Release;
-  Text;
-  Composition;
-  CompositionCandidates;
-  CompositionCancel;
-}
+internal enum KeyboardEventKind { Press; Release; Text; Composition; CompositionCandidates; CompositionCancel }
 
 internal data struct KeyboardEvent {
   internal var Kind KeyboardEventKind
@@ -582,15 +415,4 @@ internal data struct KeyboardEvent {
   internal var TextFocusGeneration int64
 }
 
-internal data struct KeyboardDispatchResult {
-  internal var Handled bool
-  internal var Repeat bool
-  internal var SuppressTextInput bool
-}
-
-internal data struct PendingKeyRelease {
-  internal var Target NodeMount
-  internal var Generation int64
-  internal var Owner NodeMount
-  internal var Action Action
-}
+internal data struct KeyboardDispatchResult(Handled bool, Repeat bool, SuppressTextInput bool)

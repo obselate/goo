@@ -8,52 +8,12 @@ internal unsafe struct VkPhysicalDeviceMemoryProperties {
   var memoryTypes_0 VkMemoryType
   var memoryTypes_1 VkMemoryType
   var memoryTypes_2 VkMemoryType
-  var memoryTypes_3 VkMemoryType
-  var memoryTypes_4 VkMemoryType
-  var memoryTypes_5 VkMemoryType
-  var memoryTypes_6 VkMemoryType
-  var memoryTypes_7 VkMemoryType
-  var memoryTypes_8 VkMemoryType
-  var memoryTypes_9 VkMemoryType
-  var memoryTypes_10 VkMemoryType
-  var memoryTypes_11 VkMemoryType
-  var memoryTypes_12 VkMemoryType
-  var memoryTypes_13 VkMemoryType
-  var memoryTypes_14 VkMemoryType
-  var memoryTypes_15 VkMemoryType
-  var memoryTypes_16 VkMemoryType
-  var memoryTypes_17 VkMemoryType
-  var memoryTypes_18 VkMemoryType
-  var memoryTypes_19 VkMemoryType
-  var memoryTypes_20 VkMemoryType
-  var memoryTypes_21 VkMemoryType
-  var memoryTypes_22 VkMemoryType
-  var memoryTypes_23 VkMemoryType
-  var memoryTypes_24 VkMemoryType
-  var memoryTypes_25 VkMemoryType
-  var memoryTypes_26 VkMemoryType
-  var memoryTypes_27 VkMemoryType
-  var memoryTypes_28 VkMemoryType
-  var memoryTypes_29 VkMemoryType
-  var memoryTypes_30 VkMemoryType
-  var memoryTypes_31 VkMemoryType
+  fixed _padTypes[58]uint32
   var memoryHeapCount uint32
   var memoryHeaps_0 VkMemoryHeap
   var memoryHeaps_1 VkMemoryHeap
   var memoryHeaps_2 VkMemoryHeap
-  var memoryHeaps_3 VkMemoryHeap
-  var memoryHeaps_4 VkMemoryHeap
-  var memoryHeaps_5 VkMemoryHeap
-  var memoryHeaps_6 VkMemoryHeap
-  var memoryHeaps_7 VkMemoryHeap
-  var memoryHeaps_8 VkMemoryHeap
-  var memoryHeaps_9 VkMemoryHeap
-  var memoryHeaps_10 VkMemoryHeap
-  var memoryHeaps_11 VkMemoryHeap
-  var memoryHeaps_12 VkMemoryHeap
-  var memoryHeaps_13 VkMemoryHeap
-  var memoryHeaps_14 VkMemoryHeap
-  var memoryHeaps_15 VkMemoryHeap
+  fixed _padHeaps[26]uint64
 }
 
 @StructLayout(LayoutKind.Sequential)
@@ -81,16 +41,7 @@ internal unsafe struct VkPhysicalDeviceProperties {
   fixed deviceName[256]int8
   fixed pipelineCacheUUID[16]uint8
   var limits VkPhysicalDeviceLimits
-  var sparseProperties VkPhysicalDeviceSparseProperties
-}
-
-@StructLayout(LayoutKind.Sequential)
-internal unsafe struct VkPhysicalDeviceSparseProperties {
-  var residencyStandard2DBlockShape VkBool32
-  var residencyStandard2DMultisampleBlockShape VkBool32
-  var residencyStandard3DBlockShape VkBool32
-  var residencyAlignedMipSize VkBool32
-  var residencyNonResidentStrict VkBool32
+  fixed _sparseProperties[5]VkBool32
 }
 
 @StructLayout(LayoutKind.Sequential)
@@ -104,74 +55,22 @@ internal unsafe struct VkPhysicalDeviceSwapchainMaintenance1FeaturesEXT {
 internal unsafe struct VkPhysicalDeviceVulkan12Features {
   var sType VkStructureType
   var pNext * void
-  var samplerMirrorClampToEdge VkBool32
-  var drawIndirectCount VkBool32
-  var storageBuffer8BitAccess VkBool32
-  var uniformAndStorageBuffer8BitAccess VkBool32
-  var storagePushConstant8 VkBool32
-  var shaderBufferInt64Atomics VkBool32
-  var shaderSharedInt64Atomics VkBool32
-  var shaderFloat16 VkBool32
-  var shaderInt8 VkBool32
-  var descriptorIndexing VkBool32
-  var shaderInputAttachmentArrayDynamicIndexing VkBool32
-  var shaderUniformTexelBufferArrayDynamicIndexing VkBool32
-  var shaderStorageTexelBufferArrayDynamicIndexing VkBool32
-  var shaderUniformBufferArrayNonUniformIndexing VkBool32
-  var shaderSampledImageArrayNonUniformIndexing VkBool32
-  var shaderStorageBufferArrayNonUniformIndexing VkBool32
-  var shaderStorageImageArrayNonUniformIndexing VkBool32
-  var shaderInputAttachmentArrayNonUniformIndexing VkBool32
-  var shaderUniformTexelBufferArrayNonUniformIndexing VkBool32
-  var shaderStorageTexelBufferArrayNonUniformIndexing VkBool32
-  var descriptorBindingUniformBufferUpdateAfterBind VkBool32
-  var descriptorBindingSampledImageUpdateAfterBind VkBool32
-  var descriptorBindingStorageImageUpdateAfterBind VkBool32
-  var descriptorBindingStorageBufferUpdateAfterBind VkBool32
-  var descriptorBindingUniformTexelBufferUpdateAfterBind VkBool32
-  var descriptorBindingStorageTexelBufferUpdateAfterBind VkBool32
-  var descriptorBindingUpdateUnusedWhilePending VkBool32
-  var descriptorBindingPartiallyBound VkBool32
-  var descriptorBindingVariableDescriptorCount VkBool32
-  var runtimeDescriptorArray VkBool32
-  var samplerFilterMinmax VkBool32
-  var scalarBlockLayout VkBool32
-  var imagelessFramebuffer VkBool32
-  var uniformBufferStandardLayout VkBool32
-  var shaderSubgroupExtendedTypes VkBool32
-  var separateDepthStencilLayouts VkBool32
-  var hostQueryReset VkBool32
+  fixed _pad0[37]VkBool32
   var timelineSemaphore VkBool32
-  var bufferDeviceAddress VkBool32
-  var bufferDeviceAddressCaptureReplay VkBool32
-  var bufferDeviceAddressMultiDevice VkBool32
-  var vulkanMemoryModel VkBool32
-  var vulkanMemoryModelDeviceScope VkBool32
-  var vulkanMemoryModelAvailabilityVisibilityChains VkBool32
-  var shaderOutputViewportIndex VkBool32
-  var shaderOutputLayer VkBool32
-  var subgroupBroadcastDynamicId VkBool32
+  fixed _pad1[9]VkBool32
 }
 
 @StructLayout(LayoutKind.Sequential)
 internal unsafe struct VkPhysicalDeviceVulkan13Features {
   var sType VkStructureType
   var pNext * void
-  var robustImageAccess VkBool32
-  var inlineUniformBlock VkBool32
-  var descriptorBindingInlineUniformBlockUpdateAfterBind VkBool32
-  var pipelineCreationCacheControl VkBool32
-  var privateData VkBool32
+  fixed _pad0[5]VkBool32
   var shaderDemoteToHelperInvocation VkBool32
-  var shaderTerminateInvocation VkBool32
-  var subgroupSizeControl VkBool32
-  var computeFullSubgroups VkBool32
+  fixed _pad1[3]VkBool32
   var synchronization2 VkBool32
-  var textureCompressionASTC_HDR VkBool32
-  var shaderZeroInitializeWorkgroupMemory VkBool32
+  fixed _pad2[2]VkBool32
   var dynamicRendering VkBool32
-  var shaderIntegerDotProduct VkBool32
-  var maintenance4 VkBool32
+  fixed _pad3[2]VkBool32
 }
 
 @StructLayout(LayoutKind.Sequential)
@@ -196,22 +95,6 @@ internal unsafe struct VkPipelineColorBlendStateCreateInfo {
   var attachmentCount uint32
   var pAttachments * VkPipelineColorBlendAttachmentState
   fixed blendConstants[4]float32
-}
-
-@StructLayout(LayoutKind.Sequential)
-internal unsafe struct VkPipelineDepthStencilStateCreateInfo {
-  var sType VkStructureType
-  var pNext * void
-  var flags VkPipelineDepthStencilStateCreateFlags
-  var depthTestEnable VkBool32
-  var depthWriteEnable VkBool32
-  var depthCompareOp VkCompareOp
-  var depthBoundsTestEnable VkBool32
-  var stencilTestEnable VkBool32
-  var front VkStencilOpState
-  var back VkStencilOpState
-  var minDepthBounds float32
-  var maxDepthBounds float32
 }
 
 @StructLayout(LayoutKind.Sequential)
@@ -296,22 +179,14 @@ internal unsafe struct VkPipelineShaderStageCreateInfo {
 }
 
 @StructLayout(LayoutKind.Sequential)
-internal unsafe struct VkPipelineTessellationStateCreateInfo {
-  var sType VkStructureType
-  var pNext * void
-  var flags VkPipelineTessellationStateCreateFlags
-  var patchControlPoints uint32
-}
-
-@StructLayout(LayoutKind.Sequential)
 internal unsafe struct VkPipelineVertexInputStateCreateInfo {
   var sType VkStructureType
   var pNext * void
   var flags VkPipelineVertexInputStateCreateFlags
   var vertexBindingDescriptionCount uint32
-  var pVertexBindingDescriptions * VkVertexInputBindingDescription
+  var pVertexBindingDescriptions * void
   var vertexAttributeDescriptionCount uint32
-  var pVertexAttributeDescriptions * VkVertexInputAttributeDescription
+  var pVertexAttributeDescriptions * void
 }
 
 @StructLayout(LayoutKind.Sequential)
@@ -486,27 +361,9 @@ internal unsafe struct VkShaderModuleCreateInfo {
 @StructLayout(LayoutKind.Sequential)
 internal unsafe struct VkSpecializationInfo {
   var mapEntryCount uint32
-  var pMapEntries * VkSpecializationMapEntry
+  var pMapEntries * void
   var dataSize nuint
   var pData * void
-}
-
-@StructLayout(LayoutKind.Sequential)
-internal unsafe struct VkSpecializationMapEntry {
-  var constantID uint32
-  var offset uint32
-  var size nuint
-}
-
-@StructLayout(LayoutKind.Sequential)
-internal unsafe struct VkStencilOpState {
-  var failOp VkStencilOp
-  var passOp VkStencilOp
-  var depthFailOp VkStencilOp
-  var compareOp VkCompareOp
-  var compareMask uint32
-  var writeMask uint32
-  var reference uint32
 }
 
 @StructLayout(LayoutKind.Sequential)
@@ -578,21 +435,6 @@ internal unsafe struct VkSwapchainPresentFenceInfoEXT {
   var pNext * void
   var swapchainCount uint32
   var pFences * VkFence
-}
-
-@StructLayout(LayoutKind.Sequential)
-internal unsafe struct VkVertexInputAttributeDescription {
-  var location uint32
-  var binding uint32
-  var format VkFormat
-  var offset uint32
-}
-
-@StructLayout(LayoutKind.Sequential)
-internal unsafe struct VkVertexInputBindingDescription {
-  var binding uint32
-  var stride uint32
-  var inputRate VkVertexInputRate
 }
 
 @StructLayout(LayoutKind.Sequential)

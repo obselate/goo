@@ -4,11 +4,8 @@ import System
 import System.Collections.Generic
 import System.Runtime.CompilerServices
 
-internal struct CustomLayoutChild {
-  internal var Node Node
-  internal var Bounds ElementRect
-  internal var Arranged bool
-}
+internal data struct CustomLayoutChild(
+  Node Node, Bounds ElementRect = default(ElementRect), Arranged bool = false)
 
 internal class CustomLayoutState {
   internal let Node Node
@@ -21,8 +18,8 @@ internal class CustomLayoutState {
   private var calls int32
   private var version int64 = 1L
   private var arrangedVersion int64
-  private var arrangedWidth float64 = -1.0
-  private var arrangedHeight float64 = -1.0
+  private var arrangedW float32 = -1.0F
+  private var arrangedH float32 = -1.0F
   private var arrangedDensity float32
   internal var ContentWidth float32
   internal var ContentHeight float32
@@ -47,79 +44,64 @@ internal class CustomLayoutState {
   }
 
   internal func SyncChildren() {
-    let nodeChildren = Node.Children
-    let nodeCount = nodeChildren.Count
-    var same = true
+    let nc = Node.Children
     var slot = 0
-    for i in 0 ... nodeCount {
-      let child = nodeChildren[i]
-      if child.IsPortal { continue }
-      if slot >= Children.Count || Children[slot].Node != child {
-        same = false
-        break
+    for i in 0 ... nc.Count {
+      let c = nc[i]
+      if c.IsPortal { continue }
+      if slot < Children.Count && Children[slot].Node == c {
+        slot++
+        continue
       }
-      slot++
+      Children.RemoveRange(slot, Children.Count - slot)
+      for j in i ... nc.Count { if !nc[j].IsPortal { Children.Add(CustomLayoutChild(nc[j])) } }
+      version++
+      return
     }
-    if same && slot == Children.Count { return }
-    Children.Clear()
-    for i in 0 ... nodeCount {
-      let child = nodeChildren[i]
-      if !child.IsPortal {
-        Children.Add(CustomLayoutChild{Node: child})
-      }
+    if slot < Children.Count {
+      Children.RemoveRange(slot, Children.Count - slot)
+      version++
     }
-    version++
   }
 
-  internal func ChildInvalidated() {
-    if !Active { version++ }
+  internal func ChildInvalidated() { if !Active { version++ } }
+
+  private func readActive[T](v T) T {
+    requireActive()
+    return v
   }
 
-  internal func ChildCount() int32 {
-    RequireActive()
-    return Children.Count
-  }
+  internal func ChildCount() int32 -> readActive(Children.Count)
+  internal func EffectiveDensity() float64 -> readActive(float64(CustomLayouts.Density))
+  internal func ContextVersion() int64 -> readActive(version)
 
-  private func resolveInheritedDirection() Direction {
-    var cursor Node? = Node
-    while let current = cursor {
-      if current.Direction != Direction.Auto { return current.Direction }
-      if current.LogicalLayout.Valid { return current.LogicalLayout.Direction }
-      cursor = current.Parent
+  private func inheritedDir() Direction {
+    var cur Node? = Node
+    while let n = cur {
+      if n.Direction != Direction.Auto { return n.Direction }
+      if n.LogicalLayout.Valid { return n.LogicalLayout.Direction }
+      cur = n.Parent
     }
     return Direction.LeftToRight
   }
 
-  internal func EffectiveDirection() Direction {
-    RequireActive()
-    if activeDirection != Direction.Auto { return activeDirection }
-    if Node.LogicalLayout.Valid { return Node.LogicalLayout.Direction }
-    return resolveInheritedDirection()
+  internal func EffectiveDirection() Direction ->
+    readActive(activeDirection != Direction.Auto ? activeDirection
+      : (Node.LogicalLayout.Valid ? Node.LogicalLayout.Direction : inheritedDir()))
+
+  private func gap(h bool) float64 {
+    requireActive()
+    let dim = h ? availableSize.Width : availableSize.Height
+    return float64(FlexLayoutEngine.Shared.Gap(Node, h, Double.IsFinite(dim) ? float32(dim) : Single.NaN))
   }
 
-  internal func EffectiveDensity() float64 {
-    RequireActive()
-    return float64(CustomLayouts.Density)
-  }
-
-  internal func RowGap() float64 {
-    RequireActive()
-    let basis = Double.IsFinite(availableSize.Height) ? float32(availableSize.Height) : Single.NaN
-    return float64(FlexLayoutEngine.Shared.Gap(Node, false, basis))
-  }
-
-  internal func ColumnGap() float64 {
-    RequireActive()
-    let basis = Double.IsFinite(availableSize.Width) ? float32(availableSize.Width) : Single.NaN
-    return float64(FlexLayoutEngine.Shared.Gap(Node, true, basis))
-  }
-
-  internal func ChildDisplay(index int32) Display -> Child(index).Node.Display
+  internal func RowGap() float64 -> gap(false)
+  internal func ColumnGap() float64 -> gap(true)
+  internal func ChildDisplay(index int32) Display -> child(index).Node.Display
 
   internal func TryGetChildTrait[T any](index int32, key LayoutKey[T], out value T) bool {
     if key == nil { throw ArgumentNullException("key") }
-    let child = Child(index)
-    return LayoutTraits.TryGetNode(child.Node, key, out value)
+    return LayoutTraits.TryGetNode(child(index).Node, key, out value)
   }
 
   internal func ChildTrait[T any](index int32, key LayoutKey[T]) T {
@@ -127,28 +109,37 @@ internal class CustomLayoutState {
     return value
   }
 
-  private func RequireActive() {
-    if !Active || Node.Retired || activeThreadId != Environment.CurrentManagedThreadId { throw InvalidOperationException("${Algorithm.GetType().Name} used an inactive LayoutContext or the wrong thread: use the context only inside its current Measure or Arrange callback.") }
+  private func fail(msg string) InvalidOperationException ->
+    InvalidOperationException("${Algorithm.GetType().Name}$msg")
+
+  private func requireActive() {
+    if !Active || Node.Retired || activeThreadId != Environment.CurrentManagedThreadId {
+      throw fail(" used an inactive LayoutContext or wrong thread.")
+    }
   }
 
-  private func Child(index int32) CustomLayoutChild {
-    RequireActive()
+  private func child(index int32) CustomLayoutChild {
+    requireActive()
     if index < 0 || index >= Children.Count { throw ArgumentOutOfRangeException("index") }
     return Children[index]
   }
 
-  private func Begin(isArrange bool, state FlexThreadState, frame uint64) {
-    if Active || CustomLayouts.Depth >= 64 { throw InvalidOperationException("${Algorithm.GetType().Name} reentered custom layout or exceeded 64 nested panels: remove recursive layout calls or reduce panel nesting.") }
+  private func begin(isArrange bool, avail LayoutSize, dir Direction, state FlexThreadState, frame uint64) {
+    if Active || CustomLayouts.Depth >= 64 {
+      throw fail(" reentered custom layout or exceeded 64 nested panels.")
+    }
     Active = true
     activeThreadId = Environment.CurrentManagedThreadId
     arranging = isArrange
+    availableSize = avail
+    activeDirection = dir
     activeState = state
     activeFrame = frame
     calls = 0
     CustomLayouts.Depth++
   }
 
-  private func End() {
+  private func end() {
     CustomLayouts.Depth--
     Active = false
     arranging = false
@@ -157,120 +148,92 @@ internal class CustomLayoutState {
     activeFrame = 0uL
   }
 
-  internal func Measure(available LayoutSize, state FlexThreadState, frame uint64, direction Direction = Direction.Auto) LayoutSize {
+  internal func Measure(
+    available LayoutSize, state FlexThreadState, frame uint64, direction Direction = Direction.Auto) LayoutSize {
     SyncChildren()
-    Begin(false, state, frame)
+    begin(false, available, direction != Direction.Auto ? direction : inheritedDir(), state, frame)
     try {
-      availableSize = available
-      activeDirection = direction != Direction.Auto ? direction : resolveInheritedDirection()
-      let result = Algorithm.Measure(context, available)
-      CustomLayouts.ValidateSize(result, false)
-      return LayoutSize(Math.Min(result.Width, available.Width), Math.Min(result.Height, available.Height))
-    } finally { End() }
+      let res = Algorithm.Measure(context, available)
+      CustomLayouts.ValidateSize(res, false)
+      return LayoutSize(Math.Min(res.Width, available.Width), Math.Min(res.Height, available.Height))
+    } finally { end() }
   }
 
   internal func ResolveLength(value Length, axis LayoutAxis) float64? {
-    RequireActive()
+    requireActive()
     if axis != LayoutAxis.Horizontal && axis != LayoutAxis.Vertical { throw ArgumentOutOfRangeException("axis") }
     if value.Unit == LengthUnit.Auto || value.IsIntrinsic { return nil }
     if !value.IsFinite { throw ArgumentOutOfRangeException("value") }
     if value.Unit == LengthUnit.Percent {
-      let basis = float32(axis == LayoutAxis.Horizontal ? availableSize.Width : availableSize.Height)
-      if !Single.IsFinite(basis) { return nil }
-      return float64(value.Value * basis / 100.0F)
+      let b = float32(axis == LayoutAxis.Horizontal ? availableSize.Width : availableSize.Height)
+      return if Single.IsFinite(b) { float64(value.Value * b / 100.0F) } else { nil }
     }
     return float64(LengthDeclarations.Pixels(value, Node, CustomLayouts.ViewportWidth, CustomLayouts.ViewportHeight, false))
   }
 
-  private func validateConstraint(constraint LayoutConstraint) {
-    if constraint.Mode == LayoutMeasureMode.AtMost || constraint.Mode == LayoutMeasureMode.Exactly {
-      if !Double.IsFinite(constraint.Size) || constraint.Size < 0.0 || constraint.Size > float64(Single.MaxValue) {
-        throw ArgumentOutOfRangeException("constraint")
-      }
-    } else if constraint.Mode != LayoutMeasureMode.Unbounded && constraint.Mode != LayoutMeasureMode.MinContent {
+  private func validateConstraint(c LayoutConstraint) {
+    let sized = c.Mode == LayoutMeasureMode.AtMost || c.Mode == LayoutMeasureMode.Exactly
+    if sized ? !CustomLayouts.ValidDim(c.Size, false) : (c.Mode != LayoutMeasureMode.Unbounded && c.Mode != LayoutMeasureMode.MinContent) {
       throw ArgumentOutOfRangeException("constraint")
     }
   }
 
-  private func flexConstraint(constraint LayoutConstraint, margin float32) FlexConstraint -> switch constraint.Mode {
-    case LayoutMeasureMode.Exactly: FlexConstraint.Exact(float32(constraint.Size) - margin)
-    case LayoutMeasureMode.AtMost: FlexConstraint.Cap(float32(constraint.Size) - margin)
+  private func flexConstraint(c LayoutConstraint, margin float32) FlexConstraint -> switch c.Mode {
+    case LayoutMeasureMode.Exactly: FlexConstraint.Exact(float32(c.Size) - margin)
+    case LayoutMeasureMode.AtMost: FlexConstraint.Cap(float32(c.Size) - margin)
     case LayoutMeasureMode.MinContent: FlexConstraint.Minimum()
     case _: FlexConstraint{}
   }
 
-  private func ownerBasis(constraint LayoutConstraint) float32 ->
-    constraint.Mode == LayoutMeasureMode.AtMost || constraint.Mode == LayoutMeasureMode.Exactly
-    ? float32(constraint.Size) : Single.NaN
+  private func ownerBasis(c LayoutConstraint) float32 ->
+    c.Mode == LayoutMeasureMode.AtMost || c.Mode == LayoutMeasureMode.Exactly ? float32(c.Size) : Single.NaN
+
+  private func clampAtMost(v float32, c LayoutConstraint) float64 ->
+    Math.Max(0.0, c.Mode == LayoutMeasureMode.AtMost ? Math.Min(float64(v), c.Size) : float64(v))
 
   private func measureCore(
-    index int32,
-    width LayoutConstraint,
-    height LayoutConstraint,
-    wantBaseline bool,
-    out baseline float64?
-  ) LayoutSize {
-    let child = Child(index)
+    index int32, width LayoutConstraint, height LayoutConstraint, wantBase bool, out baseline float64?) LayoutSize {
+    let n = child(index).Node
     validateConstraint(width)
     validateConstraint(height)
     calls++
-    if calls > Math.Min(65536, Math.Max(32, Children.Count * 16)) { throw InvalidOperationException("${Algorithm.GetType().Name}.MeasureChild exceeded the measurement budget for child $index after $calls calls: bound measurement loops and reuse measured sizes.") }
-    let n = child.Node
-    if n.Display == Display.None {
-      baseline = nil
-      return LayoutSize(0.0, 0.0)
+    if calls > Math.Min(65536, Math.Max(32, Children.Count * 16)) {
+      throw fail(".MeasureChild exceeded measurement budget for child $index after $calls calls.")
     }
-    let engine = FlexLayoutEngine.Shared
-    let ownerW = ownerBasis(width)
-    let ownerH = ownerBasis(height)
-    var request = engine.RootRequest(ownerW, ownerH, CustomLayouts.Density, EffectiveDirection())
-    request.Override = FlexOverride.Capped
-    request.Baseline = wantBaseline
-    let margin = engine.ResolveMargins(n, in request)
-    request.Width = flexConstraint(width, margin.Sum(true))
-    request.Height = flexConstraint(height, margin.Sum(false))
-    let threadState = activeState ?? FlexThreadState.Current()
-    let savedTop = threadState.Arena.Top
+    baseline = nil
+    if n.Display == Display.None { return LayoutSize(0.0, 0.0) }
+    let eng = FlexLayoutEngine.Shared
+    var req = eng.RootRequest(ownerBasis(width), ownerBasis(height), CustomLayouts.Density, EffectiveDirection())
+    req.Override = FlexOverride.Capped
+    req.Baseline = wantBase
+    let m = eng.ResolveMargins(n, in req)
+    req.Width = flexConstraint(width, m.Sum(true))
+    req.Height = flexConstraint(height, m.Sum(false))
+    let ts = activeState ?? FlexThreadState.Current()
+    let top = ts.Arena.Top
     var measured FlexSize
-    try {
-      measured = engine.Solve(n, ref request, false, activeFrame, threadState)
-    } finally {
-      threadState.Arena.Release(savedTop)
-    }
-    baseline = if wantBaseline && measured.TextBaseline { float64(margin.Top + measured.Baseline) } else { nil }
-    var w = float64(measured.Width + margin.Sum(true))
-    var h = float64(measured.Height + margin.Sum(false))
-    if width.Mode == LayoutMeasureMode.AtMost { w = Math.Min(w, width.Size) }
-    if height.Mode == LayoutMeasureMode.AtMost { h = Math.Min(h, height.Size) }
-    return LayoutSize(Math.Max(0.0, w), Math.Max(0.0, h))
+    try { measured = eng.Solve(n, ref req, false, activeFrame, ts) } finally { ts.Arena.Release(top) }
+    if wantBase && measured.TextBaseline { baseline = float64(m.Top + measured.Baseline) }
+    return LayoutSize(
+      clampAtMost(measured.Width + m.Sum(true), width),
+      clampAtMost(measured.Height + m.Sum(false), height))
   }
 
   internal func MeasureChild(index int32, available LayoutSize) LayoutSize {
     CustomLayouts.ValidateSize(available, true)
-    return measureCore(
-      index,
-      LayoutConstraint.AtMost(available.Width),
-      LayoutConstraint.AtMost(available.Height),
-      false,
-      out var ignored
-    )
+    return measureCore(index, LayoutConstraint.AtMost(available.Width), LayoutConstraint.AtMost(available.Height), false, out _)
   }
 
   internal func MeasureChild(index int32, width LayoutConstraint, height LayoutConstraint) LayoutSize ->
-    measureCore(index, width, height, false, out var ignored)
+    measureCore(index, width, height, false, out _)
 
   internal func MeasureChildBaseline(index int32, width LayoutConstraint, height LayoutConstraint) float64? {
     measureCore(index, width, height, true, out var baseline)
     return baseline
   }
 
-  internal func ContextVersion() int64 {
-    RequireActive()
-    return version
-  }
-
   internal func GetScratch[T class init()]() T {
-    RequireActive()
+    requireActive()
     if let existing = RetainedAlgorithmScratch as T? { return existing }
     let created = T()
     RetainedAlgorithmScratch = created
@@ -278,137 +241,109 @@ internal class CustomLayoutState {
   }
 
   internal func ArrangeChild(index int32, bounds ElementRect) {
-    let child = Child(index)
-    if !arranging { throw InvalidOperationException("${Algorithm.GetType().Name}.ArrangeChild($index) ran during Measure: call ArrangeChild only from Arrange.") }
-    if child.Arranged { throw InvalidOperationException("${Algorithm.GetType().Name}.ArrangeChild($index) ran twice: arrange each child exactly once per Arrange callback.") }
+    let c = child(index)
+    if !arranging { throw fail(".ArrangeChild($index) ran during Measure.") }
+    if c.Arranged { throw fail(".ArrangeChild($index) ran twice.") }
     CustomLayouts.ValidateSize(LayoutSize(bounds.Width, bounds.Height), false)
-    if !Double.IsFinite(bounds.X) || !Double.IsFinite(bounds.Y) || Math.Abs(bounds.X) > float64(Single.MaxValue) || Math.Abs(bounds.Y) > float64(Single.MaxValue) {
+    let lim = float64(Single.MaxValue)
+    if !(Math.Abs(bounds.X) <= lim && Math.Abs(bounds.Y) <= lim) {
       throw ArgumentOutOfRangeException("bounds")
     }
-    Children[index] = CustomLayoutChild{Node: child.Node, Bounds: bounds, Arranged: true}
+    Children[index] = CustomLayoutChild(c.Node, bounds, true)
   }
 
   internal func Arrange(state FlexThreadState, frame uint64) {
     SyncChildren()
-    let logical = Node.LogicalLayout
-    let width = MathF.Max(0.0F, logical.Snapped.W - logical.Border.Sum(true) - logical.Padding.Sum(true))
-    let height = MathF.Max(0.0F, logical.Snapped.H - logical.Border.Sum(false) - logical.Padding.Sum(false))
-    let density = logical.Density
-    if arrangedVersion == version && arrangedWidth == float64(width)
-      && arrangedHeight == float64(height) && arrangedDensity == density { return }
-    Begin(true, state, frame)
+    let ll = Node.LogicalLayout
+    let w = MathF.Max(0.0F, ll.Snapped.W - ll.Border.Sum(true) - ll.Padding.Sum(true))
+    let h = MathF.Max(0.0F, ll.Snapped.H - ll.Border.Sum(false) - ll.Padding.Sum(false))
+    if arrangedVersion == version && arrangedW == w && arrangedH == h && arrangedDensity == ll.Density { return }
+    let dir = ll.Valid ? ll.Direction : inheritedDir()
+    begin(true, LayoutSize(float64(w), float64(h)), dir, state, frame)
     try {
       arrangedVersion = 0L
-      for i in 0 ... Children.Count {
-        var child = Children[i]
-        child.Arranged = false
-        Children[i] = child
-      }
-      let effectiveDir = Node.LogicalLayout.Valid ? Node.LogicalLayout.Direction : resolveInheritedDirection()
-      activeDirection = effectiveDir
-      availableSize = LayoutSize(float64(width), float64(height))
+      for i in 0 ... Children.Count { Children[i] = CustomLayoutChild(Children[i].Node) }
       Algorithm.Arrange(context, availableSize)
       ContentWidth = 0.0F
       ContentHeight = 0.0F
       for i in 0 ... Children.Count {
-        var child = Children[i]
-        if !child.Arranged {
-          if child.Node.Display == Display.None {
-            child = CustomLayoutChild{ Node: child.Node, Bounds: ElementRect{}, Arranged: true }
-            Children[i] = child
-          } else {
-            throw InvalidOperationException("${Algorithm.GetType().Name}.Arrange omitted a child with key '${child.Node.Key ?? "<unkeyed>"}': call ArrangeChild once for every visible child.")
-          }
+        let c = Children[i]
+        if !c.Arranged && c.Node.Display != Display.None {
+          throw fail(".Arrange omitted child '${c.Node.Key ?? "<unkeyed>"}'.")
         }
-        CustomLayouts.ArrangeRoot(child.Node, child.Bounds, effectiveDir, density, state, frame)
-        let rect = child.Node.LogicalLayout.Snapped
-        ContentWidth = Math.Max(ContentWidth, float32(child.Bounds.X) + rect.X + rect.W)
-        ContentHeight = Math.Max(ContentHeight, float32(child.Bounds.Y) + rect.Y + rect.H)
+        CustomLayouts.ArrangeRoot(c.Node, c.Bounds, dir, ll.Density, state, frame)
+        let r = c.Node.LogicalLayout.Snapped
+        ContentWidth = Math.Max(ContentWidth, float32(c.Bounds.X) + r.X + r.W)
+        ContentHeight = Math.Max(ContentHeight, float32(c.Bounds.Y) + r.Y + r.H)
       }
-      if !Single.IsFinite(ContentWidth) || !Single.IsFinite(ContentHeight) { throw InvalidOperationException("Custom layout content extent overflowed") }
-      arrangedWidth = float64(width)
-      arrangedHeight = float64(height)
-      arrangedDensity = density
+      if !Single.IsFinite(ContentWidth) || !Single.IsFinite(ContentHeight) {
+        throw InvalidOperationException("Custom layout content extent overflowed")
+      }
+      arrangedW = w
+      arrangedH = h
+      arrangedDensity = ll.Density
       arrangedVersion = version
-    } finally { End() }
+    } finally { end() }
   }
 }
 
 internal class CustomLayouts {
   shared {
-    @ThreadStatic
-    internal var Depth int32
-    @ThreadStatic
-    internal var ViewportWidth float32
-    @ThreadStatic
-    internal var ViewportHeight float32
-    @ThreadStatic
-    internal var Density float32
+    @ThreadStatic internal var Depth int32
+    @ThreadStatic internal var ViewportWidth float32
+    @ThreadStatic internal var ViewportHeight float32
+    @ThreadStatic internal var Density float32
 
-    internal func Remove(node Node) {
-      Configure(node, nil)
-    }
-
+    internal func Remove(node Node) { Configure(node, nil) }
     internal func BlobValue(blob Element) LayoutAlgorithm? -> blob.Rare?.CustomLayout
-
-    internal func SetBlobValue(blob Element, algorithm LayoutAlgorithm?) {
-      if let value = algorithm {
-        blob.EnsureRare().CustomLayout = value
-      } else if let rare = blob.Rare {
-        rare.CustomLayout = nil
-      }
-    }
-
     internal func State(node Node) CustomLayoutState? -> node.RetainedCustomLayout
 
-    private func algorithmsMatch(current LayoutAlgorithm, selected LayoutAlgorithm) bool ->
-      Object.ReferenceEquals(current, selected) || current.Equals(selected)
+    internal func SetBlobValue(blob Element, algorithm LayoutAlgorithm?) {
+      if let v = algorithm { blob.EnsureRare().CustomLayout = v }
+      else if let rare = blob.Rare { rare.CustomLayout = nil }
+    }
 
     internal func Configure(node Node, algorithm LayoutAlgorithm?) bool {
-      let current = node.RetainedCustomLayout
-      if let selected = algorithm {
-        if let state = current {
-          if algorithmsMatch(state.Algorithm, selected) { return false }
-          state.Algorithm = selected
-          state.RetainedAlgorithmScratch = nil
-          state.Invalidate()
-        } else {
-          node.RetainedCustomLayout = CustomLayoutState(node, selected)
-          FlexLayoutEngine.Invalidate(node)
+      let cur = node.RetainedCustomLayout
+      if let sel = algorithm {
+        if let s = cur {
+          if Object.ReferenceEquals(s.Algorithm, sel) || s.Algorithm.Equals(sel) { return false }
+          s.Algorithm = sel
+          s.RetainedAlgorithmScratch = nil
+          s.Invalidate()
+          return true
         }
-        return true
+        node.RetainedCustomLayout = CustomLayoutState(node, sel)
+      } else {
+        guard let s = cur else { return false }
+        if s.Active {
+          throw InvalidOperationException("${s.Algorithm.GetType().Name} changed custom layout in callback.")
+        }
+        node.RetainedCustomLayout = nil
       }
-      guard let state = current else { return false }
-      if state.Active { throw InvalidOperationException("${state.Algorithm.GetType().Name} changed its custom layout during a callback: defer the change until Measure or Arrange returns.") }
       FlexLayoutEngine.Invalidate(node)
-      node.RetainedCustomLayout = nil
       return true
     }
 
     internal func ValidateSize(value LayoutSize, unbounded bool) {
-      if !ValidDimension(value.Width, unbounded) || !ValidDimension(value.Height, unbounded) {
-        throw ArgumentOutOfRangeException("size", "Layout sizes must be nonnegative and fit finite layout coordinates; only constraints permit positive infinity")
+      if !ValidDim(value.Width, unbounded) || !ValidDim(value.Height, unbounded) {
+        throw ArgumentOutOfRangeException("size", "Layout sizes must be nonnegative and finite.")
       }
     }
 
-    private func ValidDimension(value float64, unbounded bool) bool -> value >= 0.0 && (value <= float64(Single.MaxValue) || (unbounded && Double.IsPositiveInfinity(value)))
+    internal func ValidDim(v float64, unbounded bool) bool ->
+      v >= 0.0 && (v <= float64(Single.MaxValue) || (unbounded && Double.IsPositiveInfinity(v)))
+
     internal func ArrangeRoot(
-      node Node,
-      bounds ElementRect,
-      direction Direction,
-      density float32,
-      state FlexThreadState,
-      frame uint64
+      node Node, bounds ElementRect, dir Direction, density float32, state FlexThreadState, frame uint64
     ) {
-      let engine = FlexLayoutEngine.Shared
-      let width = float32(bounds.Width)
-      let height = float32(bounds.Height)
-      var request = engine.RootRequest(width, height, density, direction)
-      let margin = engine.ResolveMargins(node, in request)
-      request.Override = FlexOverride.AssignedBox
-      request.Width = FlexConstraint.Exact(width - margin.Sum(true))
-      request.Height = FlexConstraint.Exact(height - margin.Sum(false))
-      engine.ArrangeSubtreeWithState(node, ref request, frame, state)
+      let eng = FlexLayoutEngine.Shared
+      var req = eng.RootRequest(float32(bounds.Width), float32(bounds.Height), density, dir)
+      let m = eng.ResolveMargins(node, in req)
+      req.Override = FlexOverride.AssignedBox
+      req.Width = FlexConstraint.Exact(req.OwnerWidth - m.Sum(true))
+      req.Height = FlexConstraint.Exact(req.OwnerHeight - m.Sum(false))
+      eng.ArrangeSubtreeWithState(node, ref req, frame, state)
     }
   }
 }

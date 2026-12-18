@@ -12,36 +12,27 @@ func Main() {
         Console.WriteLine(String.Join(" | ", request.Arguments))
     }
     let arguments = Environment.GetCommandLineArgs()
-    let result = Application.AcquireSingleInstance(arguments[1..])
-    if result.Status == SingleInstanceStatus.Forwarded { return }
-    if result.Status != SingleInstanceStatus.Primary {
-        Console.Error.WriteLine(result.Status.ToString() + ": " + result.Error)
+    guard let lease = Application.AcquireSingleInstance(arguments[1..]) else {
+        // Another primary instance accepted the forwarded request (or acquisition was unavailable).
         return
     }
-    using let lease = result.Lease!!
+    using let guardLease = lease
     let window = Window{Size: LayoutSize(320, 200), Root: AppCell{}}
     Application.Run(window)
 }
 ```
 
-Reference `Goo`. Configure identity and acquire on the UI thread before opening a window. `AcquireSingleInstance` parses the startup arguments and starts activation delivery. Keep the primary lease until shutdown.
-
-| Result | Action |
-| --- | --- |
-| `Primary` | Keep the returned lease and run the app. |
-| `Forwarded` | Exit. The primary accepted the request into its queue. Its handler may not have run yet. |
-| `TimedOut` | Report the failure. Do not start a second primary or resend the request. |
-| `Rejected`, `Unsupported`, `Failed` | Report the status and error. |
+Reference `Goo`. Configure identity and acquire on the UI thread before opening a window. `Application.AcquireSingleInstance(arguments, timeout: TimeSpan?)` parses the startup arguments, starts activation delivery, and returns a `SingleInstanceGuard?`. Keep the guard until shutdown; a `nil` return means another instance already owns the session and received the forwarded arguments.
 
 - Acquisition is scoped to the current user and session. Linux uses the private `XDG_RUNTIME_DIR`.
 - Forwarding preserves argument boundaries, empty strings, Unicode and the sender's working directory. It does not change the receiver's current directory.
 - A forwarded Launch becomes Arguments with `IsInitial == false`.
-- Closing the last window ends `Run`. A lease, tray icon or notification service does not add a background application lifetime.
-- See `Application` and `ActivationArguments` XML docs for request limits and outcomes. Android uses [Activity activation](android.md#activation), not desktop single-instance acquisition.
+- Closing the last window and tray icons ends `Run`.
+- See `Application` XML docs for single-instance request limits and outcomes. Android uses [Activity activation](android.md#activation), not desktop single-instance acquisition.
 
 ## File associations
 
-`ActivationArguments.Read` excludes the executable name. The installer owns the association commands:
+Pass command-line arguments without the executable name to `Application.AcquireSingleInstance`. The installer owns the association commands:
 
 | Arguments | Request |
 | --- | --- |
@@ -103,44 +94,38 @@ Forwarding preserves the launcher's activation token. Call `RequestActivation` o
 ## Native dialogs
 
 ```gsharp
-let result = await NativeDialogs.ShowMessageBoxAsync(window, MessageBoxOptions{
+let choice = await window.ShowMessageBoxAsync(MessageBoxOptions{
     Title: "Save changes?",
     Message: "Save this document before closing?",
     Buttons: []MessageBoxButton{
-        MessageBoxButton{Id: 1, Text: "Save"},
-        MessageBoxButton{Id: 2, Text: "Discard"},
+        MessageBoxButton(1, "Save", isDefault: true),
+        MessageBoxButton(2, "Discard", isCancel: true),
     },
 })
-if result.Status == MessageBoxStatus.Success {
-    window.Post(() -> SaveOrDiscard(result.ButtonId))
+if let buttonId = choice {
+    SaveOrDiscard(buttonId)
 }
 ```
 
-Call from the open owner's UI thread. Options are copied before launch. Use the app's UI dispatch path after awaiting a task.
+Call `window.ShowMessageBoxAsync` and `window.ShowFileDialogAsync` from the open owner's UI thread. Options are copied before launch. `ShowMessageBoxAsync` returns `int32?` (the clicked `MessageBoxButton.Id`, or `nil` when dismissed or unavailable). `ShowFileDialogAsync` returns `IReadOnlyList[PickedFile]` (empty when cancelled or unavailable). On Windows in C#, mark `Main` with `[STAThread]` for native file choosers.
 
 | Platform | Behavior |
 | --- | --- |
-| Windows and macOS | Owned native dialog. Rendering, timers and posted actions block until dismissal. |
-| Wayland | `Unsupported`. SDL's zenity backend does not parent the box. |
-| Android | Owned `AlertDialog` through `Goo.Android`. Up to three buttons. No blocking of the main thread. Explicit Return or Escape defaults are unsupported. |
-
-A selected Cancel button returns `Success` with its ID. Dismissal without selection returns `Cancelled`. `ButtonId` is `-1` outside `Success`. Conflicting modal work returns `Busy`. Owner close returns `OwnerClosed`. See `NativeDialogs` XML docs for limits and focus restoration.
+| Windows and macOS | Owned native dialog. |
+| Wayland | File dialogs use the XDG FileChooser portal. Native message boxes return `nil` when unsupported. |
+| Android | Owned `AlertDialog` and SAF document picker through `Goo.Android`. |
 
 ## Native menus
 
-The view Cell handles activation on the owner's UI queue. It reads one model value for Save availability and republishes the menu after that value changes:
+Assign `window.MenuBar` (`IReadOnlyList[MenuItem]`) and subscribe to `window.MenuActivated` (`Action[string]`) on the open window's UI thread. Republish the menu list whenever enabled or checked state changes:
 
 ```gsharp
 private func PublishMenu() {
-    let result = bar.SetItems([]NativeMenuItem{
-        NativeMenuItem{Id: "file", Text: "File", Items: []NativeMenuItem{
-            NativeMenuItem{
-                Id: "save", Text: "Save", Enabled: model.CanSave,
-                Shortcut: NativeMenuShortcut{Key: "s", Modifiers: KeyModifiers.Super},
-            },
-        }},
-    })
-    status = result.Status.ToString()
+    window.MenuBar = []MenuItem{
+        MenuItem.Submenu("file", "File",
+            MenuItem("save", "Save", MenuShortcut.Primary("S"), enabled: model.CanSave)
+        ),
+    }
 }
 
 private func Save() {
@@ -168,13 +153,12 @@ private func SaveDocument(document DocumentSnapshot, token CancellationToken) {
 }
 ```
 
-- Create `bar = NativeMenuBar(window)` on the open owner's UI thread. Subscribe once with `bar.Activated += id -> { if id == "save" { Save() } }`.
-- `model`, `storage` and `DocumentSnapshot` are app types. Model methods change domain state. The storage service performs I/O.
-- `Lifetime` cancels at Cell unmount or window close. `Post` drops results after unmount and applies Goo's callback rebuild rule. Dispose the bar on the UI thread.
+- Subscribe once with `window.MenuActivated += id -> { if id == "save" { Save() } }`.
+- For context menus, await `window.ShowContextMenuAsync(point, items) -> Task[string?]` (returns the activated `MenuItem.Id`, or `nil`).
+- `Lifetime` cancels at Cell unmount or window close. `Post` drops results after unmount and applies Goo's auto-rebuild rule.
 - Call `PublishMenu()` after edits or any other change to `model.CanSave`. Goo has no `Command` type.
-- Publish a complete snapshot with unique IDs and shortcuts. A separator has an empty ID, no children and no shortcut.
-- Bar activation uses the Goo UI queue. Context selection completes its task. Context points use owner-content layout units.
-- Desktop menu tracking blocks Goo scheduling. Check `Cancelled`, `Busy`, `OwnerClosed` and other result statuses.
+- Publish a complete snapshot with unique IDs and shortcuts (`MenuItem.CreateSeparator()` creates a separator).
+- Context points use owner-content layout units.
 
 | Platform | Bar | Context |
 | --- | --- | --- |
@@ -183,96 +167,76 @@ private func SaveDocument(document DocumentSnapshot, token CancellationToken) {
 | Wayland | Unsupported | Unsupported |
 | Android | Unsupported | ContextMenu through GooActivity |
 
-macOS preserves the application and system menus. `Super` means Command. Windows uses the active keyboard layout and does not support `Super`. See `NativeMenu` XML docs for details.
+macOS preserves the application and system menus. `MenuShortcut.Primary(...)` maps to Command on macOS and Ctrl on Windows/Linux.
 
 ## Tray icons
 
 ```gsharp
 let iconImage = ImageSource(1, 1, []uint8{255, 255, 255, 255})
-let result = TrayIcon.Create(
-    window,
+if let icon = Application.TryOpenTrayIcon(
     "org.example.App",
     TrayOptions(
         iconImage,
         "Example",
-        []NativeMenuItem{NativeMenuItem{Id: "open", Text: "Open"}}
+        []MenuItem{MenuItem("open", "Open")}
     )
-)
-if let icon = result.Icon {
+) {
     icon.CommandActivated += id -> { window.RequestActivation() }
 }
 ```
 
-Keep the icon and its owner alive. Pump the owner on its UI thread, even while hidden. Dispose the icon to unregister it. Closing the owner disposes it.
+Keep the icon alive and dispose it to unregister. `Application.CanOpenTrayIcon` reports tray host availability and `icon.Status` (`TrayStatus`: `Registered`, `NoHost`, `Unsupported`, `Closed`, `Failed`) reports live registration state.
 
-| Platform or result | Meaning |
+| Platform or status | Meaning |
 | --- | --- |
 | Windows | `Shell_NotifyIcon`. |
 | macOS | `NSStatusItem`. |
 | Linux | StatusNotifierItem and DBusMenu on session D-Bus. GNOME needs an SNI extension. |
 | `Registered` | The host accepted registration. Visibility is not guaranteed. |
 | `NoHost` | A live icon may register when a host appears. |
-| Android or embedded owner | `Unsupported`. |
+| Android or embedded owner | `TryOpenTrayIcon` returns `nil`. |
 
 Keep an Open command in the menu. Some hosts consume primary activation. See `TrayIcon` XML docs for updates and events.
 
 ## Notifications
 
 ```gsharp
-let opened = Notifications.Open(NotificationOptions{ActivationScheme: "example-notification"})
-if opened.Status != NotificationStatus.Success {
-    Console.Error.WriteLine(opened.Status)
-    return
-}
-using let notifications = opened.Service!!
+Application.ConfigureNotifications(NotificationOptions{ActivationScheme: "example-notification"})
 ```
 
-Configure the installed application ID and subscribe to `Application.Activated` first. Open and dispose on the UI thread. On macOS, open before `Application.AcquireSingleInstance` and before the first window opens.
-
-Request permission from an explicit user action. `ShowAsync` never requests it:
+Configure the installed application ID and subscribe to `Application.Activated` first. Request permission from an explicit user action before showing notifications:
 
 ```gsharp
-async func Send(service NotificationService) Task[NotificationResult] {
-    let permission = await service.RequestPermissionAsync()
-    if permission.Permission != NotificationPermission.Granted
-        && permission.Permission != NotificationPermission.Unknown {
-        return permission
+async func SendAsync() Task[bool] {
+    if !await Application.RequestNotificationPermissionAsync() {
+        return false
     }
-    return await service.ShowAsync(NotificationMessage{
-        Id: "download-42", Title: "Download complete",
-        Body: "The report is ready.", Payload: "report-42",
+    return await Application.ShowNotificationAsync(Notification{
+        Id: "download-42",
+        Title: "Download complete",
+        Body: "The report is ready.",
+        Payload: "report-42",
     })
 }
 ```
 
-| Result | Meaning |
-| --- | --- |
-| `Accepted` | The native service accepted submission. It does not prove a banner appeared. |
-| `PresentInCenter` | The native query found the notification. It does not prove the user read it. |
-| `Unknown` | Permission or presence cannot be reported. |
-| `Denied`, `Disabled`, `MissingIdentity`, `Unsupported` | The requested operation is not available. |
-
-Reusing an ID replaces that app notification. `RemoveAsync` removes it where the OS permits. Await without blocking and post later window changes through the UI queue.
+Reusing an ID replaces that app notification. `Application.RemoveNotificationAsync(id)` removes it where the OS permits. `Application.CanShowNotifications` reports whether notification delivery is configured and supported.
 
 Clicks use `Application.Activated` with `Kind == ApplicationActivationKind.Notification`. Read `NotificationId`, `ActionId` and `Payload`. Default clicks have an empty `ActionId`. Validate payloads before use.
 
 - Windows needs a Start-menu shortcut with the configured AUMID, a stub toast-activator CLSID and a private protocol registered with `--goo-notification`. No COM activator server is required.
 - The private URI is `example-notification://activate?notificationId=...&actionId=...&payload=...`. Escape each field as URI data. All fields are required and may be empty. Use the [association route](#file-associations), not `--goo-open-uri`.
 - macOS needs a signed app bundle with a matching `CFBundleIdentifier`. Goo owns `UNUserNotificationCenter.delegate` and does not replace an existing delegate.
-- Linux needs a session D-Bus notification daemon. Permission and presence are `Unknown`. Default clicks are `WarmOnly` with daemon action support, otherwise `None`. Reopen after the daemon owner changes. No cold-start route is supported.
-- `WarmAndCold` describes an installed route that can also launch the app. It is not a delivery guarantee. On Wayland, call `RequestActivation` in the activation handler to use its token.
-- See [Android notifications](android.md#notifications) for the Activity service and `Notifications` XML docs for limits.
+- Linux needs a session D-Bus notification daemon. On Wayland, call `RequestActivation` in the activation handler to use its token.
+- See [Android notifications](android.md#notifications) for Android setup.
 
 ## Saved window placement
 
 ```gsharp
 func RunSaved(saved WindowPlacement) {
     let window = Window{InitiallyVisible: false, Root: AppCell{}}.Open()
-    let result = window.RestorePlacement(saved)
-    if result.Status != WindowOperationResult.Accepted {
-        Console.Error.WriteLine(result.Status.ToString() + ": " + result.Error)
-        window.RequestClose()
-        window.Pump(0.0)
+    if !window.RestorePlacement(saved) {
+        window.Close()
         return
     }
     window.Show()
@@ -280,4 +244,4 @@ func RunSaved(saved WindowPlacement) {
 }
 ```
 
-Capture on the open window's UI thread before closing. The app owns serialization and the settings file. Use generated serializer metadata for NativeAOT. Restore selects a current display and clamps normal geometry to its usable bounds. `Accepted` means fields were submitted, not that final placement is known. Capture after native configure to observe it. See the [window guide](guides/window.md) for Wayland position and activation limits.
+Call `window.CapturePlacement() -> WindowPlacement?` on the open window's UI thread before closing. The app owns serialization and the settings file. Use generated serializer metadata for NativeAOT. `RestorePlacement` selects a current display, clamps normal geometry to its usable bounds, and returns `bool`. See the [window guide](guides/window.md) for Wayland position and activation limits.

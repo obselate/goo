@@ -23,7 +23,7 @@ class Counter : Goo.Cell {
             Padding = 10
             BorderRadius = 10
             BackgroundColor = [Color]::Rgb(54, 100, 224)
-            OnClick = [Callback]::new($this.Increment)
+            OnClick = $this.Increment
         }
         $btn.Children.Add([Text]@{ Content = 'Add one'; Color = [Color]::White })
         $col.Children.Add($btn)

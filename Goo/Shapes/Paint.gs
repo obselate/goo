@@ -6,52 +6,38 @@ import System.Collections.ObjectModel
 import System.Threading
 
 /// Describes one immutable vector fill or stroke paint (solid color, gradient, or inherited CurrentColor).
-public data struct Paint {
-  private let color Color
-  private let gradient Gradient?
-  private let isCurrentColor bool
-
+public struct Paint : IEquatable[Paint] {
   /// Gets the solid color, or transparent when this paint is a gradient.
   /// For CurrentColor paints, the alpha channel carries the opacity multiplier.
-  public prop Color Color { get -> color }
+  public prop Color Color { get; }
   /// Gets the gradient, or nil for a solid or currentColor paint.
-  public prop Gradient Gradient? { get -> gradient }
+  public prop Gradient Gradient? { get; }
   /// Gets whether this paint resolves against the element's inherited Color.
-  public prop IsCurrentColor bool { get -> isCurrentColor }
+  public prop IsCurrentColor bool { get; }
 
   /// Creates a solid color paint.
-  public init(color Color) {
-    this.color = color
-    gradient = nil
-    isCurrentColor = false
-  }
+  public init(color Color) { Color = color }
 
   /// Creates a gradient paint.
   public init(gradient Gradient) {
-    if Object.ReferenceEquals(gradient, nil) { throw ArgumentNullException("gradient") }
-    color = Color.Transparent
-    this.gradient = gradient
-    isCurrentColor = false
+    ArgumentNullException.ThrowIfNull(gradient)
+    Color = Color.Transparent
+    Gradient = gradient
   }
 
   private init(alpha uint8, currentColor bool) {
-    color = Color(uint8(0), uint8(0), uint8(0), alpha)
-    gradient = nil
-    isCurrentColor = currentColor
+    Color = Color(uint8(0), uint8(0), uint8(0), alpha)
+    IsCurrentColor = currentColor
   }
 
   /// Returns a paint with its opacity scaled by the given factor from 0 through 1.
   public func WithOpacity(opacity float64) Paint {
     if Double.IsNaN(opacity) { throw ArgumentOutOfRangeException("opacity") }
-    let factor = if opacity <= 0.0 { 0.0F } else if opacity >= 1.0 { 1.0F } else { float32(opacity) }
-    if factor >= 1.0F { return this }
-    if isCurrentColor {
-      return Paint(uint8(clamp255(color.A01 * factor)), true)
-    }
-    if let grad = gradient {
-      return Paint(scaleGradientOpacity(grad, factor))
-    }
-    return Paint(color.WithAlpha(float64(color.A01 * factor)))
+    let f = float32(Math.Clamp(opacity, 0.0, 1.0))
+    if f >= 1.0F { return this }
+    if IsCurrentColor { return Paint(uint8(clamp255(Color.A01 * f)), true) }
+    if let g = Gradient { return Paint(scaleGradientOpacity(g, f)) }
+    return Paint(Color.WithOpacity(float64(Color.A01 * f)))
   }
 
   /// Converts a solid color into a paint.
@@ -62,239 +48,206 @@ public data struct Paint {
 
   shared {
     private let currentColorPaint Paint = Paint(uint8(255), true)
-
     /// Gets a paint that resolves dynamically against the element's inherited Color.
     public prop CurrentColor Paint { get -> currentColorPaint }
   }
+
+  /// Reports whether this paint equals another.
+  public func Equals(other Paint) bool ->
+    Color == other.Color && Object.Equals(Gradient, other.Gradient)
+      && IsCurrentColor == other.IsCurrentColor
+
+  /// Reports whether this paint equals another object.
+  public override func Equals(obj object?) bool -> obj is Paint other && Equals(other)
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 -> HashCode.Combine(Color, Gradient, IsCurrentColor)
 }
+
+/// Reports whether two paints are equal.
+public func (left Paint) operator == (right Paint) bool -> left.Equals(right)
+
+/// Reports whether two paints differ.
+public func (left Paint) operator != (right Paint) bool -> !left.Equals(right)
 
 internal sealed class CachedDashStrokeWords {
   internal let Revision uint64
   internal let Total float32
   internal let Words []uint32
 
-  internal init(pattern DashPattern) {
-    Revision = pattern.Revision
-    let count = pattern.Intervals.Count
-    let packed = [count]uint32
+  internal init(p DashPattern) {
+    Revision = p.Revision
+    Words = [p.Intervals.Count]uint32
     var total = 0.0F
-    for index in 0 ... count {
-      let interval = float32(pattern.Intervals[index])
-      packed[index] = uint32(BitConverter.SingleToInt32Bits(interval))
-      total += interval
+    for i in 0 ... Words.Length {
+      let v = float32(p.Intervals[i])
+      Words[i] = uint32(BitConverter.SingleToInt32Bits(v))
+      total += v
     }
     Total = total
-    Words = packed
   }
 }
 
 internal class DashPattern {
-  private let intervals ReadOnlyCollection[float64]
-  private let values []float64
-  private var offset float64
-  private var revision uint64
-  private var transitionOwned bool
-  private var cachedStrokeWords CachedDashStrokeWords?
+  private let vals []float64
+  private var cachedWords CachedDashStrokeWords?
 
-  internal prop Intervals IReadOnlyList[float64] { get -> intervals }
-  internal prop RawValues []float64 { get -> values }
-  internal prop Offset float64 { get -> offset }
-  internal prop Revision uint64 { get -> revision }
-  internal prop TransitionOwned bool { get -> transitionOwned init -> transitionOwned = value }
-  internal prop Count int32 { get -> values.Length }
-  internal prop IsEmpty bool { get -> values.Length == 0 }
-
-  internal func At(index int32) float64 -> values[index]
+  internal prop Intervals IReadOnlyList[float64] { get; }
+  internal prop Offset float64 { get; private set }
+  internal prop Revision uint64 { get; private set }
+  internal prop TransitionOwned bool { get; init }
 
   internal func ResolveStrokeWords() CachedDashStrokeWords {
-    let current = Volatile.Read(in cachedStrokeWords)
-    if current != nil && current.Revision == revision { return current }
+    if let cur = Volatile.Read(in cachedWords) && cur.Revision == Revision { return cur }
     let created = CachedDashStrokeWords(this)
-    Volatile.Write(ref cachedStrokeWords, created)
+    Volatile.Write(ref cachedWords, created)
     return created
   }
 
   internal init(intervals []float64, offset float64 = 0.0) {
     if !Double.IsFinite(offset) { throw ArgumentOutOfRangeException("offset") }
-    if intervals.Length == 0 {
-      values = []float64{}
-      this.intervals = ReadOnlyCollection[float64](values)
-      this.offset = offset
-      return
+    if intervals.Length == 0 || sumDashes(intervals, "intervals") <= 0.0 { vals = []float64{} }
+    else {
+      let odd = (intervals.Length & 1) != 0
+      vals = [odd ? intervals.Length * 2 : intervals.Length]float64
+      for i in 0 ... intervals.Length {
+        vals[i] = intervals[i]
+        if odd { vals[i + intervals.Length] = intervals[i] }
+      }
     }
-    var sum = 0.0
-    for i in 0 ... intervals.Length {
-      let v = intervals[i]
-      if !Double.IsFinite(v) || v < 0.0 { throw ArgumentOutOfRangeException("intervals") }
-      sum += v
-    }
-    if sum <= 0.0 {
-      values = []float64{}
-      this.intervals = ReadOnlyCollection[float64](values)
-      this.offset = offset
-      return
-    }
-    let odd = (intervals.Length & 1) != 0
-    let count = odd ? intervals.Length * 2 : intervals.Length
-    let normalized = [count]float64
-    for i in 0 ... intervals.Length {
-      normalized[i] = intervals[i]
-      if odd { normalized[i + intervals.Length] = intervals[i] }
-    }
-    values = normalized
-    this.intervals = ReadOnlyCollection[float64](normalized)
-    this.offset = offset
+    Intervals = ReadOnlyCollection[float64](vals)
+    Offset = offset
   }
 
   internal init(source DashPattern, offset float64) {
-    values = [source.values.Length]float64
-    Array.Copy(source.values, values, values.Length)
-    intervals = ReadOnlyCollection[float64](values)
-    this.offset = offset
-    transitionOwned = true
+    vals = source.vals.AsSpan().ToArray()
+    Intervals = ReadOnlyCollection[float64](vals)
+    Offset = offset
+    TransitionOwned = true
   }
 
-  internal func InterpolateIntervals(from DashPattern, to DashPattern, t float64) {
-    for i in 0 ... values.Length {
-      values[i] = if t >= 1.0 { to.values[i] } else { from.values[i] + (to.values[i] - from.values[i]) * t }
+  internal func SampleFrom(from DashPattern, to DashPattern, t float64) {
+    for i in 0 ... vals.Length {
+      vals[i] = t >= 1.0 ? to.vals[i] : from.vals[i] + (to.vals[i] - from.vals[i]) * t
     }
-    revision++
+    Revision++
   }
 
   internal func SetOffset(next float64) {
     if !motionFiniteFloat32(next) { throw ArgumentOutOfRangeException("offset") }
-    if offset != next {
-      offset = next
-      revision++
+    if Offset != next {
+      Offset = next
+      Revision++
     }
   }
 
   shared {
     internal func Normalize(dashes IReadOnlyList[float64]?, offset float64) DashPattern? {
       if !Double.IsFinite(offset) { throw ArgumentOutOfRangeException("offset") }
-      guard let source = dashes else { return nil }
-      if source.Count == 0 { return nil }
+      guard let src = dashes && src.Count > 0 else { return nil }
+      let arr = [src.Count]float64
+      for i in 0 ... src.Count { arr[i] = src[i] }
+      return sumDashes(arr, "dashes") <= 0.0 ? nil : DashPattern(arr, offset)
+    }
+
+    private func sumDashes(arr []float64, name string) float64 {
       var sum = 0.0
-      for i in 0 ... source.Count {
-        let v = source[i]
-        if !Double.IsFinite(v) || v < 0.0 { throw ArgumentOutOfRangeException("dashes") }
+      for v in arr {
+        if !Double.IsFinite(v) || v < 0.0 { throw ArgumentOutOfRangeException(name) }
         sum += v
       }
-      if sum <= 0.0 { return nil }
-      let arr = [source.Count]float64
-      for i in 0 ... source.Count { arr[i] = source[i] }
-      return DashPattern(arr, offset)
+      return sum
     }
   }
 }
 
-internal sealed class DashTransitionValues {
-  internal let From DashPattern
-  internal let To DashPattern
-  internal let Work DashPattern
-
-  internal init(from DashPattern, to DashPattern) {
-    From = from
-    To = to
-    Work = DashPattern(from, from.Offset)
-  }
-
-  internal func Sample(t float64) {
-    Work.InterpolateIntervals(From, To, t)
-  }
+internal sealed class DashTransitionValues(from DashPattern, to DashPattern) {
+  internal let From DashPattern = from
+  internal let To DashPattern = to
+  internal let Work DashPattern = DashPattern(from, from.Offset)
+  internal func Sample(t float64) -> Work.SampleFrom(from, to, t)
 }
 
 internal func sameDashIntervals(left DashPattern?, right DashPattern?) bool {
   if Object.ReferenceEquals(left, right) { return true }
   if (left?.Intervals.Count ?? 0) != (right?.Intervals.Count ?? 0) { return false }
   guard let a = left, let b = right else { return true }
-  for i in 0 ... a.Intervals.Count {
-    if a.Intervals[i] != b.Intervals[i] { return false }
-  }
+  for i in 0 ... a.Intervals.Count { if a.Intervals[i] != b.Intervals[i] { return false } }
   return true
 }
 
-internal func sameDashPattern(left DashPattern?, right DashPattern?) bool ->
-  sameDashIntervals(left, right) && (left?.Offset ?? 0.0) == (right?.Offset ?? 0.0)
-
 /// Describes one immutable vector stroke.
 public struct Stroke : IEquatable[Stroke] {
-  private let paint Paint
-  private let width float64
-  private let cap StrokeCap
-  private let join StrokeJoin
-  private let miterLimit float64
-  private let vectorEffect VectorEffect
   private let dashes DashPattern?
 
   /// Gets the stroke paint.
-  public prop Paint Paint { get -> paint }
+  public prop Paint Paint { get; }
   /// Gets the non-negative stroke width.
-  public prop Width float64 { get -> width }
+  public prop Width float64 { get; }
   /// Gets the line cap style.
-  public prop Cap StrokeCap { get -> cap }
+  public prop Cap StrokeCap { get; }
   /// Gets the line join style.
-  public prop Join StrokeJoin { get -> join }
+  public prop Join StrokeJoin { get; }
   /// Gets the miter limit.
-  public prop MiterLimit float64 { get -> miterLimit }
+  public prop MiterLimit float64 { get; }
   /// Gets the stroke scaling behavior.
-  public prop VectorEffect VectorEffect { get -> vectorEffect }
+  public prop VectorEffect VectorEffect { get; }
   /// Gets the normalized dash interval lengths, or nil for a solid stroke.
-  public prop Dashes IReadOnlyList[float64]? { get -> if let d = dashes { d.Intervals } else { nil } }
+  public prop Dashes IReadOnlyList[float64]? { get -> dashes?.Intervals }
   /// Gets the dash pattern phase offset.
   public prop DashOffset float64 { get -> dashes?.Offset ?? 0.0 }
 
   internal prop InternalDashes DashPattern? { get -> dashes }
 
   /// Creates an immutable solid or dashed stroke.
-  public init(paint Paint, width float64 = 1.0, cap StrokeCap = StrokeCap.Butt,
+  public init(
+    paint Paint, width float64 = 1.0, cap StrokeCap = StrokeCap.Butt,
     join StrokeJoin = StrokeJoin.Miter, miterLimit float64 = 4.0,
     vectorEffect VectorEffect = VectorEffect.None,
-    dashes IReadOnlyList[float64]? = nil, dashOffset float64 = 0.0) {
+    dashes IReadOnlyList[float64]? = nil, dashOffset float64 = 0.0
+  ) {
     if !Double.IsFinite(width) || width < 0.0 { throw ArgumentOutOfRangeException("width") }
     if !Enum.IsDefined(cap) { throw ArgumentOutOfRangeException("cap") }
     if !Enum.IsDefined(join) { throw ArgumentOutOfRangeException("join") }
     if !Double.IsFinite(miterLimit) || miterLimit < 0.0 { throw ArgumentOutOfRangeException("miterLimit") }
     if !Enum.IsDefined(vectorEffect) { throw ArgumentOutOfRangeException("vectorEffect") }
-    this.paint = paint
-    this.width = width
-    this.cap = cap
-    this.join = join
-    this.miterLimit = miterLimit
-    this.vectorEffect = vectorEffect
+    Paint = paint
+    Width = width
+    Cap = cap
+    Join = join
+    MiterLimit = miterLimit
+    VectorEffect = vectorEffect
     this.dashes = DashPattern.Normalize(dashes, dashOffset)
   }
 
   /// Reports whether another stroke has equal paint, geometry, and dash settings.
   public func Equals(other Stroke) bool ->
-    paint.Equals(other.paint)
-      && width == other.width
-      && cap == other.cap
-      && join == other.join
-      && miterLimit == other.miterLimit
-      && vectorEffect == other.vectorEffect
-      && sameDashPattern(dashes, other.dashes)
+    Paint.Equals(other.Paint) && Width == other.Width && Cap == other.Cap && Join == other.Join
+      && MiterLimit == other.MiterLimit && VectorEffect == other.VectorEffect
+      && sameDashIntervals(dashes, other.dashes) && DashOffset == other.DashOffset
 
   /// Reports whether an object is an equal stroke.
-  public override func Equals(obj object?) bool -> if obj is Stroke other { Equals(other) } else { false }
+  public override func Equals(obj object?) bool -> obj is Stroke other && Equals(other)
 
   /// Returns a hash code consistent with value equality.
   public override func GetHashCode() int32 ->
-    HashCode.Combine(paint, width, int32(cap), int32(join), miterLimit, int32(vectorEffect), dashes)
+    HashCode.Combine(Paint, Width, int32(Cap), int32(Join), MiterLimit, int32(VectorEffect), dashes)
 
   shared {
     /// Creates a solid stroke.
-    public func Solid(paint Paint, width float64 = 1.0, cap StrokeCap = StrokeCap.Butt,
+    public func Solid(
+      paint Paint, width float64 = 1.0, cap StrokeCap = StrokeCap.Butt,
       join StrokeJoin = StrokeJoin.Miter, miterLimit float64 = 4.0,
-      vectorEffect VectorEffect = VectorEffect.None) Stroke ->
-      Stroke(paint, width, cap, join, miterLimit, vectorEffect, nil, 0.0)
+      vectorEffect VectorEffect = VectorEffect.None
+    ) Stroke -> Stroke(paint, width, cap, join, miterLimit, vectorEffect, nil, 0.0)
 
     /// Creates a dashed stroke.
-    public func Dashed(paint Paint, width float64, dashes IReadOnlyList[float64],
+    public func Dashed(
+      paint Paint, width float64, dashes IReadOnlyList[float64],
       offset float64 = 0.0, cap StrokeCap = StrokeCap.Butt,
       join StrokeJoin = StrokeJoin.Miter, miterLimit float64 = 4.0,
-      vectorEffect VectorEffect = VectorEffect.None) Stroke ->
-      Stroke(paint, width, cap, join, miterLimit, vectorEffect, dashes, offset)
+      vectorEffect VectorEffect = VectorEffect.None
+    ) Stroke -> Stroke(paint, width, cap, join, miterLimit, vectorEffect, dashes, offset)
   }
 }
 
@@ -307,20 +260,18 @@ public func (left Stroke) operator != (right Stroke) bool -> !left.Equals(right)
 internal func compatibleDashIntervals(a DashPattern?, b DashPattern?) bool ->
   a != nil && b != nil && a.Intervals.Count > 0 && a.Intervals.Count == b.Intervals.Count
 
-private func scaleGradientOpacity(source Gradient, factor float32) Gradient {
-  let srcStops = source.Stops
-  let scaled = [srcStops.Count]GradientStop
-  for i in 0 ... srcStops.Count {
-    let s = srcStops[i]
-    scaled[i] = GradientStop(s.Offset, s.Color.WithAlpha(float64(s.Color.A01 * factor)))
+private func scaleGradientOpacity(s Gradient, factor float32) Gradient {
+  let (src, scaled) = (s.Stops, [s.Stops.Count]GradientStop)
+  for i in 0 ... src.Count {
+    scaled[i] = GradientStop(src[i].Offset, src[i].Color.WithOpacity(float64(src[i].Color.A01 * factor)))
   }
-  if let lin = source as LinearGradient { return LinearGradient(lin.Angle, scaled) }
-  if let rad = source as RadialGradient { return RadialGradient(rad.CenterX, rad.CenterY, rad.Radius, scaled) }
-  if let vlin = source as VectorLinearGradient {
-    return VectorLinearGradient(vlin.X0, vlin.Y0, vlin.X1, vlin.Y1, scaled, vlin.CurrentColorStops)
+  return switch s {
+    case lin is LinearGradient: LinearGradient(lin.Angle, scaled)
+    case rad is RadialGradient: RadialGradient(rad.CenterX, rad.CenterY, rad.Radius, scaled)
+    case vl is VectorLinearGradient:
+      VectorLinearGradient(vl.X0, vl.Y0, vl.X1, vl.Y1, scaled, vl.CurrentColorStops)
+    case vr is VectorRadialGradient:
+      VectorRadialGradient(vr.CenterX, vr.CenterY, vr.RadiusX, vr.RadiusY, scaled, vr.CurrentColorStops)
+    case _: throw NotSupportedException("Unsupported gradient type: " + s.GetType().Name)
   }
-  if let vrad = source as VectorRadialGradient {
-    return VectorRadialGradient(vrad.CenterX, vrad.CenterY, vrad.RadiusX, vrad.RadiusY, scaled, vrad.CurrentColorStops)
-  }
-  throw NotSupportedException("Unsupported gradient type: " + source.GetType().Name)
 }

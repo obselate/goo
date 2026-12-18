@@ -4,44 +4,6 @@ import Goo
 
 internal class GalleryStageView {
     shared {
-        private func Transient(
-            catalog GalleryCatalog,
-            currentShowcase int32,
-            compact bool,
-            assets GalleryMathAssets,
-            programs GalleryShaderPrograms,
-            window Window?
-        ) Blob {
-            if currentShowcase == 0 {
-                return Hero{Key: "showcase-hero", Programs: programs, Compact: compact, Active: true}
-            }
-            let showcase = catalog.Showcases[currentShowcase]
-            return switch showcase.Chapter {
-                case 0: Blob(ComposeChapter{Key: "showcase-compose", Showcase: showcase.Local, Window: window})
-                case 1: Container{Key: "showcase-surfaces-placeholder", Display: Display.None}
-                case 2: Blob(
-                    MotionChapter{
-                        Key: "showcase-motion",
-                        Assets: assets,
-                        Programs: programs,
-                        Compact: compact,
-                        Showcase: showcase.Local,
-                        Active: true
-                    }
-                )
-                case 3: Blob(
-                    ShaderLab{
-                        Key: "showcase-shaders",
-                        Programs: programs,
-                        Compact: false,
-                        Showcase: showcase.Local,
-                        Active: true
-                    }
-                )
-                default: Container{Key: "showcase-empty", Display: Display.None}
-            }
-        }
-
         internal func Build(
             catalog GalleryCatalog,
             currentShowcase int32,
@@ -50,48 +12,54 @@ internal class GalleryStageView {
             programs GalleryShaderPrograms,
             window Window?
         ) Blob {
-            let showcase = catalog.Showcases[currentShowcase]
-            let surfacesActive = showcase.Chapter == 1
-            let transient = Transient(catalog, currentShowcase, compact, assets, programs, window)
+            let s = catalog.Showcases[currentShowcase]
+            let surfacesActive = s.Chapter == 1
+            let host = (key string, visible bool, child Blob) -> Container{
+                Key: key,
+                Display: visible ? Display.Flex : Display.None,
+                Position: PositionType.Absolute,
+                Left: 0,
+                Top: 0,
+                Right: 0,
+                Bottom: 0,
+                AlignItems: AlignItems.Center,
+                JustifyContent: JustifyContent.Center,
+                child,
+            }
+            let transient Blob = currentShowcase == 0
+            ? Cell.Mount[Hero, HeroCell](Hero(programs, compact, true), "showcase-hero")
+            : switch s.Chapter {
+                case 0: Cell.Mount[ComposeChapter, ComposeChapterCell](
+                    ComposeChapter(s.Local, window),
+                    "showcase-compose"
+                )
+                case 1: Container{Key: "showcase-surfaces-placeholder", Display: Display.None}
+                case 2: Cell.Mount[MotionChapter, MotionChapterCell](
+                    MotionChapter(assets, programs, compact, s.Local, true),
+                    "showcase-motion"
+                )
+                case 3: Cell.Mount[ShaderLab, ShaderLabCell](
+                    ShaderLab(programs, false, s.Local, true),
+                    "showcase-shaders"
+                )
+                default: Container{Key: "showcase-empty", Display: Display.None}
+            }
             return Container{
                 Key: "gallery-stage",
-                Width: Length.Percent(100),
-                Height: Length.Percent(100),
+                Width: GalleryTheme.Full,
+                Height: GalleryTheme.Full,
                 MinWidth: 0,
                 MinHeight: 0,
                 Position: PositionType.Relative,
-                Container{
-                    Key: "persistent-surfaces-host",
-                    Display: if surfacesActive {
-                        Display.Flex
-                    } else {
-                        Display.None
-                    },
-                    Position: PositionType.Absolute,
-                    Left: 0,
-                    Top: 0,
-                    Right: 0,
-                    Bottom: 0,
-                    AlignItems: AlignItems.Center,
-                    JustifyContent: JustifyContent.Center,
-                    StateSurfacesChapter{Key: "showcase-surfaces", Compact: compact, Active: surfacesActive},
-                },
-                Container{
-                    Key: "transient-showcase-host",
-                    Display: if surfacesActive {
-                        Display.None
-                    } else {
-                        Display.Flex
-                    },
-                    Position: PositionType.Absolute,
-                    Left: 0,
-                    Top: 0,
-                    Right: 0,
-                    Bottom: 0,
-                    AlignItems: AlignItems.Center,
-                    JustifyContent: JustifyContent.Center,
-                    transient,
-                },
+                host(
+                    "persistent-surfaces-host",
+                    surfacesActive,
+                    Cell.Mount[StateSurfacesChapter, StateSurfacesChapterCell](
+                        StateSurfacesChapter(compact, surfacesActive),
+                        "showcase-surfaces"
+                    )
+                ),
+                host("transient-showcase-host", !surfacesActive, transient),
             }
         }
     }

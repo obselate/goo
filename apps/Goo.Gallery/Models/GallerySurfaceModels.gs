@@ -17,7 +17,7 @@ class GallerySurfaceLetter {
     internal var DrawerRank int32
     internal var TransitionFrom Point
     internal var TransitionRotation float64
-    internal var TransitionScale float64
+    internal var TransitionScale float64 = 1.0
 
     internal init(id int32, sourceIndex int32, character char, magnet Point, rotation float64) {
         Id = id
@@ -32,25 +32,16 @@ class GallerySurfaceLetter {
         DrawerRank = id
         TransitionFrom = magnet
         TransitionRotation = rotation
-        TransitionScale = 1.0
     }
 }
 
-class GalleryCipherStep {
-    internal let BeforeSlots[]int32
-    internal let AfterSlots[]int32
-    internal let MovingId int32
-    internal let FromSlot int32
-    internal let ToSlot int32
-
-    internal init(beforeSlots[]int32, afterSlots[]int32, movingId int32, fromSlot int32, toSlot int32) {
-        BeforeSlots = beforeSlots
-        AfterSlots = afterSlots
-        MovingId = movingId
-        FromSlot = fromSlot
-        ToSlot = toSlot
-    }
-}
+internal data struct GalleryCipherStep(
+    BeforeSlots[]int32,
+    AfterSlots[]int32,
+    MovingId int32,
+    FromSlot int32,
+    ToSlot int32
+) { }
 
 class GalleryHandGlyph {
     internal let RevealBias float64
@@ -61,8 +52,7 @@ class GalleryHandGlyph {
         PenPoints = penPoints
     }
 
-    internal func Reveal(progress float64) float64 ->
-    Math.Pow(Math.Clamp(progress, 0.0, 1.0), RevealBias)
+    internal func Reveal(progress float64) float64 -> Math.Pow(Math.Clamp(progress, 0.0, 1.0), RevealBias)
 
     internal func Pen(progress float64) Point {
         if PenPoints.Length == 0 {
@@ -76,149 +66,34 @@ class GalleryHandGlyph {
         if index >= PenPoints.Length - 1 {
             return PenPoints[PenPoints.Length - 1]
         }
-        let local = scaled - float64(index)
-        let from = PenPoints[index]
-        let to = PenPoints[index + 1]
-        return Point{X: from.X + (to.X - from.X) * local, Y: from.Y + (to.Y - from.Y) * local,}
+        return GalleryTheme.LerpPt(PenPoints[index], PenPoints[index + 1], scaled - float64(index))
     }
 }
 
 class GalleryHandAlphabet {
-    private let glyphs Dictionary[char, GalleryHandGlyph]
+    private let glyphs Dictionary[char, GalleryHandGlyph] = Dictionary[char, GalleryHandGlyph]()
 
     internal init() {
-        glyphs = Dictionary[char, GalleryHandGlyph]()
-        glyphs.Add('S', buildUpperS())
-        glyphs.Add('t', buildT())
-        glyphs.Add('a', buildA())
-        glyphs.Add('e', buildE())
-        glyphs.Add('c', buildC())
-        glyphs.Add('r', buildR())
-        glyphs.Add('o', buildO())
-        glyphs.Add('s', buildS())
-        glyphs.Add('u', buildU())
-        glyphs.Add('f', buildF())
+        for spec in[]string{
+            "S 220 82 18 52 7 20 30 48 49 77 68 55 93 16 81",
+            "t 160 56 10 54 45 53 78 73 82 27 37 78 37",
+            "a 190 77 76 71 42 50 36 22 65 47 84 76 58 76 88",
+            "e 180 23 61 42 35 78 55 23 64 48 91 80 76",
+            "c 140 79 45 52 31 22 62 48 93 81 76",
+            "r 120 28 88 29 38 29 51 52 34 77 44",
+            "o 170 74 48 50 30 22 61 52 94 75 77 74 48",
+            "s 160 75 43 48 32 26 52 53 66 73 77 48 94 22 84",
+            "u 170 25 39 25 70 46 91 75 70 76 39 76 88",
+            "f 150 65 13 38 18 36 88 18 39 76 39",
+        } {
+            let tok = spec.Split(' ')
+            let pts = [(tok.Length - 2) / 2]Point
+            for i in 0 ... pts.Length {
+                pts[i] = Point{X: float64(Int32.Parse(tok[2 + i * 2])), Y: float64(Int32.Parse(tok[3 + i * 2]))}
+            }
+            glyphs[tok[0][0]] = GalleryHandGlyph(float64(Int32.Parse(tok[1])), pts)
+        }
     }
 
     internal func Glyph(value char) GalleryHandGlyph -> glyphs[value]
-
-    private func buildUpperS() GalleryHandGlyph -> GalleryHandGlyph(
-        220.0,
-        []Point{
-            Point{X: 82.0, Y: 18.0},
-            Point{X: 52.0, Y: 7.0},
-            Point{X: 20.0, Y: 30.0},
-            Point{X: 48.0, Y: 49.0},
-            Point{X: 77.0, Y: 68.0},
-            Point{X: 55.0, Y: 93.0},
-            Point{X: 16.0, Y: 81.0},
-        }
-    )
-
-    private func buildT() GalleryHandGlyph -> GalleryHandGlyph(
-        160.0,
-        []Point{
-            Point{X: 56.0, Y: 10.0},
-            Point{X: 54.0, Y: 45.0},
-            Point{X: 53.0, Y: 78.0},
-            Point{X: 73.0, Y: 82.0},
-            Point{X: 27.0, Y: 37.0},
-            Point{X: 78.0, Y: 37.0},
-        }
-    )
-
-    private func buildA() GalleryHandGlyph -> GalleryHandGlyph(
-        190.0,
-        []Point{
-            Point{X: 77.0, Y: 76.0},
-            Point{X: 71.0, Y: 42.0},
-            Point{X: 50.0, Y: 36.0},
-            Point{X: 22.0, Y: 65.0},
-            Point{X: 47.0, Y: 84.0},
-            Point{X: 76.0, Y: 58.0},
-            Point{X: 76.0, Y: 88.0},
-        }
-    )
-
-    private func buildE() GalleryHandGlyph -> GalleryHandGlyph(
-        180.0,
-        []Point{
-            Point{X: 23.0, Y: 61.0},
-            Point{X: 42.0, Y: 35.0},
-            Point{X: 78.0, Y: 55.0},
-            Point{X: 23.0, Y: 64.0},
-            Point{X: 48.0, Y: 91.0},
-            Point{X: 80.0, Y: 76.0},
-        }
-    )
-
-    private func buildC() GalleryHandGlyph -> GalleryHandGlyph(
-        140.0,
-        []Point{
-            Point{X: 79.0, Y: 45.0},
-            Point{X: 52.0, Y: 31.0},
-            Point{X: 22.0, Y: 62.0},
-            Point{X: 48.0, Y: 93.0},
-            Point{X: 81.0, Y: 76.0},
-        }
-    )
-
-    private func buildR() GalleryHandGlyph -> GalleryHandGlyph(
-        120.0,
-        []Point{
-            Point{X: 28.0, Y: 88.0},
-            Point{X: 29.0, Y: 38.0},
-            Point{X: 29.0, Y: 51.0},
-            Point{X: 52.0, Y: 34.0},
-            Point{X: 77.0, Y: 44.0},
-        }
-    )
-
-    private func buildO() GalleryHandGlyph -> GalleryHandGlyph(
-        170.0,
-        []Point{
-            Point{X: 74.0, Y: 48.0},
-            Point{X: 50.0, Y: 30.0},
-            Point{X: 22.0, Y: 61.0},
-            Point{X: 52.0, Y: 94.0},
-            Point{X: 75.0, Y: 77.0},
-            Point{X: 74.0, Y: 48.0},
-        }
-    )
-
-    private func buildS() GalleryHandGlyph -> GalleryHandGlyph(
-        160.0,
-        []Point{
-            Point{X: 75.0, Y: 43.0},
-            Point{X: 48.0, Y: 32.0},
-            Point{X: 26.0, Y: 52.0},
-            Point{X: 53.0, Y: 66.0},
-            Point{X: 73.0, Y: 77.0},
-            Point{X: 48.0, Y: 94.0},
-            Point{X: 22.0, Y: 84.0},
-        }
-    )
-
-    private func buildU() GalleryHandGlyph -> GalleryHandGlyph(
-        170.0,
-        []Point{
-            Point{X: 25.0, Y: 39.0},
-            Point{X: 25.0, Y: 70.0},
-            Point{X: 46.0, Y: 91.0},
-            Point{X: 75.0, Y: 70.0},
-            Point{X: 76.0, Y: 39.0},
-            Point{X: 76.0, Y: 88.0},
-        }
-    )
-
-    private func buildF() GalleryHandGlyph -> GalleryHandGlyph(
-        150.0,
-        []Point{
-            Point{X: 65.0, Y: 13.0},
-            Point{X: 38.0, Y: 18.0},
-            Point{X: 36.0, Y: 88.0},
-            Point{X: 18.0, Y: 39.0},
-            Point{X: 76.0, Y: 39.0},
-        }
-    )
 }

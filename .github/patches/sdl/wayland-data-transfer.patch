@@ -16,10 +16,10 @@ index ec2e97b..40b9906 100644
      SDL_LoadSurface_IO;
      SDL_LoadSurface;
 diff --git a/src/video/wayland/SDL_waylanddatamanager.h b/src/video/wayland/SDL_waylanddatamanager.h
-index bdde6a2..9e95eb8 100644
+index 74fc991..98e77a3 100644
 --- a/src/video/wayland/SDL_waylanddatamanager.h
 +++ b/src/video/wayland/SDL_waylanddatamanager.h
-@@ -35,6 +35,7 @@
+@@ -34,6 +34,7 @@
  
  typedef struct SDL_WaylandDataDevice SDL_WaylandDataDevice;
  typedef struct SDL_WaylandPrimarySelectionDevice SDL_WaylandPrimarySelectionDevice;
@@ -27,7 +27,7 @@ index bdde6a2..9e95eb8 100644
  
  typedef struct
  {
-@@ -56,6 +57,12 @@ typedef struct
+@@ -55,6 +56,12 @@ typedef struct
      SDL_WaylandDataDevice *data_device;
      SDL_ClipboardDataCallback callback;
      SDL_WaylandUserdata userdata;
@@ -40,7 +40,7 @@ index bdde6a2..9e95eb8 100644
  } SDL_WaylandDataSource;
  
  typedef struct
-@@ -76,6 +83,8 @@ typedef struct
+@@ -75,6 +82,8 @@ typedef struct
      // Callback data for queued receive.
      struct wl_callback *callback;
      int read_fd;
@@ -49,7 +49,7 @@ index bdde6a2..9e95eb8 100644
  } SDL_WaylandDataOffer;
  
  typedef struct
-@@ -98,6 +107,8 @@ struct SDL_WaylandDataDevice
+@@ -97,6 +106,8 @@ struct SDL_WaylandDataDevice
      const char *mime_type;
      bool has_mime_file, has_mime_text;
      SDL_Window *dnd_window;
@@ -57,9 +57,9 @@ index bdde6a2..9e95eb8 100644
 +    GooDataDropState *goo_drop;
  
      // Clipboard and Primary Selection
-     uint32_t selection_serial;
+     SDL_WaylandDataSource *selection_source;
 diff --git a/src/video/wayland/SDL_waylandevents.c b/src/video/wayland/SDL_waylandevents.c
-index 3fe2db2..2031b86 100644
+index 004686e..c5ce6bc 100644
 --- a/src/video/wayland/SDL_waylandevents.c
 +++ b/src/video/wayland/SDL_waylandevents.c
 @@ -65,6 +65,7 @@
@@ -70,13 +70,17 @@ index 3fe2db2..2031b86 100644
  #include <poll.h>
  #include <time.h>
  #include <sys/mman.h>
-@@ -1059,8 +1060,14 @@ static void pointer_handle_button_common(SDL_WaylandSeat *seat, uint32_t serial,
+@@ -1035,12 +1036,18 @@ static void pointer_handle_button_common(SDL_WaylandSeat *seat, uint32_t serial,
          if (state) {
              Wayland_UpdateImplicitGrabSerial(seat, serial);
              seat->pointer.buttons_pressed |= SDL_BUTTON_MASK(sdl_button);
 +            if (sdl_button == SDL_BUTTON_LEFT) {
 +                seat->goo_drag_serial = serial;
 +            }
+ 
+             if (sdl_button == SDL_BUTTON_LEFT && Wayland_ProcessHitTest(seat, seat->last_implicit_grab_serial)) {
+                 return; // don't pass this event on to app.
+             }
          } else {
              seat->pointer.buttons_pressed &= ~(SDL_BUTTON_MASK(sdl_button));
 +            if (sdl_button == SDL_BUTTON_LEFT) {
@@ -84,8 +88,8 @@ index 3fe2db2..2031b86 100644
 +            }
          }
  
-         if (down && sdl_button != SDL_BUTTON_LEFT) {
-@@ -2616,19 +2623,47 @@ static const struct wl_seat_listener seat_listener = {
+         // Possibly ignore this click if it was to gain focus.
+@@ -2601,19 +2608,47 @@ static const struct wl_seat_listener seat_listener = {
  static void data_source_handle_target(void *data, struct wl_data_source *wl_data_source,
                                        const char *mime_type)
  {
@@ -135,7 +139,7 @@ index 3fe2db2..2031b86 100644
      }
  }
  
-@@ -2638,11 +2673,14 @@ static void data_source_handle_dnd_drop_performed(void *data, struct wl_data_sou
+@@ -2623,11 +2658,14 @@ static void data_source_handle_dnd_drop_performed(void *data, struct wl_data_sou
  
  static void data_source_handle_dnd_finished(void *data, struct wl_data_source *wl_data_source)
  {
@@ -150,7 +154,7 @@ index 3fe2db2..2031b86 100644
  }
  
  static const struct wl_data_source_listener data_source_listener = {
-@@ -2654,6 +2692,303 @@ static const struct wl_data_source_listener data_source_listener = {
+@@ -2639,6 +2677,304 @@ static const struct wl_data_source_listener data_source_listener = {
      data_source_handle_action,             // Version 3
  };
  
@@ -451,10 +455,11 @@ index 3fe2db2..2031b86 100644
 +    Goo_CancelDrop(state, 0);
 +}
 +
++
  static void primary_selection_source_send(void *data, struct zwp_primary_selection_source_v1 *zwp_primary_selection_source_v1,
                                            const char *mime_type, int32_t fd)
  {
-@@ -2750,15 +3085,22 @@ static void data_offer_handle_offer(void *data, struct wl_data_offer *wl_data_of
+@@ -2735,15 +3071,22 @@ static void data_offer_handle_offer(void *data, struct wl_data_offer *wl_data_of
  static void data_offer_handle_source_actions(void *data, struct wl_data_offer *wl_data_offer,
                                               uint32_t source_actions)
  {
@@ -477,26 +482,18 @@ index 3fe2db2..2031b86 100644
      SDL_LogTrace(SDL_LOG_CATEGORY_INPUT,
                   ". In wl_data_offer_listener . data_offer_handle_actions on data_offer 0x%08x for DND Actions '%d'",
                   (wl_data_offer ? WAYLAND_wl_proxy_get_id((struct wl_proxy *)wl_data_offer) : -1),
-@@ -2812,12 +3154,18 @@ static void data_device_handle_enter(void *data, struct wl_data_device *wl_data_
-     SDL_WaylandDataDevice *data_device = data;
-     data_device->has_mime_file = false;
-     data_device->has_mime_text = false;
-+    data_device->dnd_window = NULL;
-     uint32_t dnd_action = WL_DATA_DEVICE_MANAGER_DND_ACTION_NONE;
- 
-     data_device->drag_serial = serial;
- 
+@@ -2804,6 +3147,10 @@ static void data_device_handle_enter(void *data, struct wl_data_device *wl_data_
+     // Save the drag offer so it can be freed later.
      if (id) {
          data_device->drag_offer = wl_data_offer_get_user_data(id);
-+        SDL_WindowData *goo_window = surface ? Wayland_GetWindowDataForOwnedSurface(surface) : NULL;
-+        if (goo_window && Goo_EnterDrop(data_device, goo_window->sdlwindow, data_device->drag_offer,
-+                                       (float)wl_fixed_to_double(x), (float)wl_fixed_to_double(y))) {
++        if (window && Goo_EnterDrop(data_device, window->sdlwindow, data_device->drag_offer,
++                                    (float)wl_fixed_to_double(x), (float)wl_fixed_to_double(y))) {
 +            return;
 +        }
+     }
  
-         // TODO: SDL Support more mime types
- #ifdef SDL_USE_LIBDBUS
-@@ -2892,6 +3240,12 @@ static void data_device_handle_enter(void *data, struct wl_data_device *wl_data_
+     if (data_device->drag_offer && window && window->accepts_drag_and_drop) {
+@@ -2878,6 +3225,12 @@ static void data_device_handle_enter(void *data, struct wl_data_device *wl_data_
  static void data_device_handle_leave(void *data, struct wl_data_device *wl_data_device)
  {
      SDL_WaylandDataDevice *data_device = data;
@@ -509,7 +506,7 @@ index 3fe2db2..2031b86 100644
  
      if (data_device->drag_offer) {
          if (data_device->dnd_window) {
-@@ -2921,6 +3275,13 @@ static void data_device_handle_motion(void *data, struct wl_data_device *wl_data
+@@ -2907,6 +3260,13 @@ static void data_device_handle_motion(void *data, struct wl_data_device *wl_data
                                        uint32_t time, wl_fixed_t x, wl_fixed_t y)
  {
      SDL_WaylandDataDevice *data_device = data;
@@ -522,8 +519,8 @@ index 3fe2db2..2031b86 100644
 +    }
  
      if (data_device->drag_offer && data_device->dnd_window && (data_device->has_mime_file || data_device->has_mime_text)) {
-         const float dx = (float)wl_fixed_to_double(x);
-@@ -2946,6 +3307,13 @@ static void data_device_handle_motion(void *data, struct wl_data_device *wl_data
+         const float dx = (float)(wl_fixed_to_double(x) * data_device->dnd_window->internal->pointer_scale.x);
+@@ -2932,6 +3292,13 @@ static void data_device_handle_motion(void *data, struct wl_data_device *wl_data
  static void data_device_handle_drop(void *data, struct wl_data_device *wl_data_device)
  {
      SDL_WaylandDataDevice *data_device = data;
@@ -537,7 +534,7 @@ index 3fe2db2..2031b86 100644
  
      if (data_device->drag_offer && data_device->dnd_window && (data_device->has_mime_file || data_device->has_mime_text)) {
          SDL_LogTrace(SDL_LOG_CATEGORY_INPUT,
-@@ -3716,6 +4084,12 @@ void Wayland_SeatDestroy(SDL_WaylandSeat *seat, bool shutting_down)
+@@ -3704,6 +4071,12 @@ void Wayland_SeatDestroy(SDL_WaylandSeat *seat, bool shutting_down)
      SDL_free(seat->name);
  
      if (seat->data_device) {
@@ -551,10 +548,10 @@ index 3fe2db2..2031b86 100644
          if (seat->data_device->selection_offer) {
              Wayland_data_offer_destroy(seat->data_device->selection_offer);
 diff --git a/src/video/wayland/SDL_waylandevents_c.h b/src/video/wayland/SDL_waylandevents_c.h
-index 6a78ea5..57ef79c 100644
+index ad06528..677d052 100644
 --- a/src/video/wayland/SDL_waylandevents_c.h
 +++ b/src/video/wayland/SDL_waylandevents_c.h
-@@ -127,6 +127,7 @@ typedef struct SDL_WaylandSeat
+@@ -130,6 +130,7 @@ typedef struct SDL_WaylandSeat
      struct wl_list link;
  
      Uint32 last_implicit_grab_serial; // The serial of the last implicit grab event for window activation and selection data.

@@ -17,30 +17,25 @@
     <RepositoryUrl>https://github.com/obselate/goo</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <IsPackable>true</IsPackable>
-    <IncludeSymbols>false</IncludeSymbols>
-    <DebugType>embedded</DebugType>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <DebugType>portable</DebugType>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Goo.Android" />
     <InternalsVisibleTo Include="Goo.Wasm" />
     <InternalsVisibleTo Include="Goo.Audio" />
+    <InternalsVisibleTo Include="Goo.DevTools" />
     <InternalsVisibleTo Include="Goo.DevTools.Cli" />
+    <InternalsVisibleTo Include="Goo.PluginMcp" />
     <InternalsVisibleTo Include="Goo.InputFuzz" />
-    <InternalsVisibleTo Include="Goo.Widgets" />
     <VulkanShaderAsset Include="Shaders/Vulkan/*.spv" />
-    <EmbeddedResource Include="Shaders/Effects/*.goo-effect"
-                      LogicalName="Goo.Effects.%(Filename)%(Extension)" />
+    <MetalShaderAsset Include="Shaders/Metal/*.metal" />
+    <EmbeddedResource Include="Shaders/Effects/*.gsp"
+                      LogicalName="Goo.Shaders.Internal.%(Filename)" />
     <EmbeddedResource Include="Rendering/Text/Data/*.bin"
                       LogicalName="Goo.Text.Data.%(Filename)%(Extension)" />
-    <PackageReference Include="Hexa.NET.SDL3" ExcludeAssets="native" />
     <PackageReference Include="Unicode.Bidi" />
-    <PackageReference Include="Tmds.DBus.Protocol" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(IncludeTestInternals)' == 'true' or '$(IncludeTestFixtures)' == 'true'">
-    <InternalsVisibleTo Include="Goo.AsyncReadbackSmoke" />
-    <InternalsVisibleTo Include="Goo.CoreBehaviorTests" />
-    <InternalsVisibleTo Include="Goo.ImageLoadingTests" />
-    <InternalsVisibleTo Include="Goo.SoftwareRendererFixtures" />
   </ItemGroup>
   <UsingTask TaskName="CompressVulkanShaderAssets" TaskFactory="RoslynCodeTaskFactory"
              AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
@@ -101,7 +96,20 @@
       <FileWrites Include="@(VulkanShaderAsset->'$(IntermediateOutputPath)shaders/%(Filename)%(Extension).gz');$(IntermediateOutputPath)shaders/shaders.sha256.gz" />
     </ItemGroup>
   </Target>
-  <Import Project="../tests/Shared/Goo.TestFixtures.props"
-          Condition="'$(IncludeTestFixtures)' == 'true'" />
+  <Target Name="CompressMetalShaders" BeforeTargets="AssignTargetPaths"
+          Condition="'@(MetalShaderAsset)' != ''"
+          Inputs="@(MetalShaderAsset);$(MSBuildProjectFullPath)" Outputs="@(MetalShaderAsset->'$(IntermediateOutputPath)metal-shaders/%(Filename)%(Extension).gz');$(IntermediateOutputPath)metal-shaders/shaders.sha256.gz">
+    <CompressVulkanShaderAssets Sources="@(MetalShaderAsset)" OutputDirectory="$(IntermediateOutputPath)metal-shaders" />
+  </Target>
+  <Target Name="EmbedCompressedMetalShaders" BeforeTargets="AssignTargetPaths" DependsOnTargets="CompressMetalShaders"
+          Condition="'@(MetalShaderAsset)' != ''">
+    <ItemGroup>
+      <EmbeddedResource Include="@(MetalShaderAsset->'$(IntermediateOutputPath)metal-shaders/%(Filename)%(Extension).gz')"
+                        LogicalName="Goo.Metal.Shaders.%(Filename)%(Extension)" />
+      <EmbeddedResource Include="$(IntermediateOutputPath)metal-shaders/shaders.sha256.gz"
+                        LogicalName="Goo.Metal.Shaders.shaders.sha256" />
+      <FileWrites Include="@(MetalShaderAsset->'$(IntermediateOutputPath)metal-shaders/%(Filename)%(Extension).gz');$(IntermediateOutputPath)metal-shaders/shaders.sha256.gz" />
+    </ItemGroup>
+  </Target>
   <Import Project="Goo.Packaging.targets" />
 </Project>

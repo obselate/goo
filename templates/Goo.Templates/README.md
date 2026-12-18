@@ -10,7 +10,7 @@ goo dev
 
 `dotnet new goo` creates a C# app by default. Pass `-lang "F#"`, `-lang "G#"`, `-lang VB`, or `-lang PowerShell` for other .NET languages. For PowerShell, build with `-r <rid>` (`linux-x64`, `win-x64`, `win-arm64`, or `osx-arm64`) and launch `pwsh -NoProfile -File Start.ps1`.
 
-Templates reference Goo 0.33.1. Use `--goo-version` to select another compatible version.
+Templates reference Goo 0.34.0. Use `--goo-version` to select another compatible version.
 See [platform requirements](https://github.com/obselate/goo/blob/main/docs/platform-preflight.md).
 
 ## Android
@@ -24,5 +24,16 @@ dotnet build HelloGoo/HelloGoo.gsproj -c Release
 - Includes an Activity, a Vulkan manifest, and a shared G# library.
 - Requires API 33 and a compatible Vulkan 1.3 device.
 - Use `--goo-version` to select a release that contains `Goo.Android`.
+
+## WebAssembly
+
+```sh
+dotnet new goo-wasm --name HelloGoo
+dotnet publish HelloGoo/HelloGoo.csproj -c Release
+```
+
+- Creates a C# browser app by default. Pass `-lang "F#"`, `-lang "G#"`, or `-lang VB` for other .NET languages.
+- Install the `wasm-tools` workload (and `wasm-tools-net10` for `net10.0` under a .NET 11 SDK).
+- Serve `bin/Release/net10.0/browser-wasm/publish/wwwroot` over HTTP.
 
 The package is MIT licensed.

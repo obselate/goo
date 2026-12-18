@@ -2,581 +2,473 @@ package Goo
 
 import System
 import System.Collections.Generic
-import System.Collections.ObjectModel
 import System.Runtime.InteropServices
-import Hexa.NET.SDL3
+
+@StructLayout(LayoutKind.Sequential)
+internal data struct SdlPinchEventNative(
+  Type uint32, Reserved uint32, Timestamp uint64, Scale float32, WindowId uint32) {
+
+  shared {
+    internal const BeginType uint32 = uint32(SDLEventType.PinchBegin)
+    internal const UpdateType uint32 = uint32(SDLEventType.PinchUpdate)
+    internal const EndType uint32 = uint32(SDLEventType.PinchEnd)
+    private var pinchWindowId uint32
+
+    internal func Matches(type uint32) bool -> type >= BeginType && type <= EndType
+    internal func Read(value SDLEvent) SdlPinchEventNative ->
+      MemoryMarshal.Read[SdlPinchEventNative](MemoryMarshal.AsBytes[SDLEvent](
+        MemoryMarshal.CreateReadOnlySpan[SDLEvent](in value, 1)))
+
+    internal func WindowIdFor(value SDLEvent) uint32 {
+      let p = Read(value)
+      if p.Type == BeginType {
+        pinchWindowId = p.WindowId
+        if pinchWindowId == 0u {
+          let f = SDL.SDL_GetMouseFocus()
+          if !f.IsNull { pinchWindowId = SDL.GetWindowID(f) }
+        }
+      }
+      let res = pinchWindowId
+      if p.Type == EndType { pinchWindowId = 0u }
+      return res
+    }
+  }
+}
 
 internal unsafe partial class SdlHost {
+  shared {
+    private let keys40 []Key = []Key{
+      Key.Enter, Key.Escape, Key.Backspace, Key.Tab, Key.Space, Key.Minus, Key.Equal,
+      Key.LeftBracket, Key.RightBracket, Key.BackSlash, Key.Unknown, Key.Semicolon,
+      Key.Apostrophe, Key.GraveAccent, Key.Comma, Key.Period, Key.Slash, Key.CapsLock,
+    }
+    private let keys70 []Key = []Key{
+      Key.PrintScreen, Key.ScrollLock, Key.Pause, Key.Insert, Key.Home, Key.PageUp,
+      Key.Delete, Key.End, Key.PageDown,
+    }
+    private let keysMod []Key = []Key{
+      Key.ControlLeft, Key.ShiftLeft, Key.AltLeft, Key.SuperLeft,
+      Key.ControlRight, Key.ShiftRight, Key.AltRight, Key.SuperRight,
+    }
+  }
+
+  public event Pinch Action[GestureInputKind, float32, float32, float32]
   private var liveExposedHandled bool
   private var liveExposedTimestamp uint64
+  private var waylandTitlebarClickTs uint64
+  private var waylandTitlebarClickX int32
+  private var waylandTitlebarClickY int32
+  private var prevPinchScale float32 = 1.0F
+  private var pinchX float32
+  private var pinchY float32
 
-  private func RaiseExposed() {
-    if occlusionSupported {
-      OcclusionChanged?.Invoke(WindowOcclusion.Unoccluded)
-    }
-    RefreshDisplayPacing(true)
+  private data struct TouchContactKey(TouchId int64, FingerId int64) { }
+
+  private func RaiseExposed(resetPacing bool = false) {
+    if occlusionSupported { OcclusionChanged?.Invoke(WindowOcclusion.Unoccluded) }
+    RefreshDisplayPacing(resetPacing)
     Exposed?.Invoke()
   }
 
   internal func QueuePresentationExpose() {
     if disposed || windowId == 0u { return }
-    var nativeEvent = SDLEvent{}
-    nativeEvent.Window.Type = SDLEventType.WindowExposed
-    nativeEvent.Window.WindowID = windowId
-    PeepEventNative(ref nativeEvent, 1, int32(SDLEventAction.Addevent), 0u, 0u)
+    var ev = SDLEvent{}
+    ev.Window.Type = SDLEventType.WindowExposed
+    ev.Window.WindowID = windowId
+    SDL.PeepEvents(&ev, 1, SDLEventAction.Addevent, 0u, 0u)
     SdlRuntime.Wake()
-  }
-
-  shared {
-    @DllImport("SDL3", EntryPoint: "SDL_PeepEvents", CallingConvention: CallingConvention.Cdecl)
-    private func PeepEventNative(ref nativeEvent SDLEvent, numevents int32, action int32,
-      minType uint32, maxType uint32) int32;
   }
 
   private func NotifyLiveExposed(timestamp uint64) {
     liveExposedHandled = true
     liveExposedTimestamp = timestamp
-    RaiseExposed()
+    RaiseExposed(false)
   }
 
-  private func Dispatch(nativeEvent SDLEvent) {
-    using let callbackScope = CallbackScope(CallbackContext)
+  private func EmitButton(down bool, id int64, dev PointerDevice, x float32, y float32,
+    btn PointerButton, btns PointerButtons, p float32, mods KeyModifiers) {
+    if down { PointerPressed?.Invoke(id, dev, x, y, btn, btns, p, mods) }
+    else { PointerReleased?.Invoke(id, dev, x, y, btn, btns, p, mods) }
+  }
+
+  private func Dispatch(ev SDLEvent) {
+    using let _ = CallbackScope(CallbackContext)
+    let t = SDLEventType(ev.Type)
+    if t == SDLEventType.SystemThemeChanged || t == SDLEventType.LocaleChanged {
+      if t == SDLEventType.LocaleChanged { preferredLocalesRead = false }
+      let _ = RefreshPreferences(true)
+      return
+    }
+    if t == SDLEventType.Quit || t == SDLEventType.Terminating {
+      pendingEvents = true
+      RequestClose(t == SDLEventType.Terminating || SdlRuntime.HasWaylandDisplayError()
+        ? WindowCloseReason.Terminating : WindowCloseReason.WindowRequest)
+      return
+    }
+    if t >= SDLEventType.DisplayFirst && t <= SDLEventType.DisplayLast {
+      pendingEvents = true
+      RefreshDisplayPacingForDisplay(ev.Window.WindowID)
+      return
+    }
+    if t >= SDLEventType.WindowFirst && t <= SDLEventType.WindowLast {
+      if ev.Window.WindowID == windowId {
+        pendingEvents = true
+        DispatchWindow(t, ev.Window)
+      }
+      return
+    }
     pendingEvents = true
-    let eventType = SDLEventType(nativeEvent.Type)
-    if eventType == SDLEventType.SystemThemeChanged || eventType == SDLEventType.LocaleChanged {
-      if eventType == SDLEventType.LocaleChanged { preferredLocalesRead = false }
-      RefreshPreferences(true)
-      return
-    }
-    if eventType == SDLEventType.Quit || eventType == SDLEventType.Terminating {
-      RequestClose(eventType == SDLEventType.Terminating ? WindowCloseReason.Terminating : WindowCloseReason.WindowRequest)
-      return
-    }
-    if eventType >= SDLEventType.DisplayFirst && eventType <= SDLEventType.DisplayLast {
-      RefreshDisplayPacingForDisplay(nativeEvent.Display.DisplayID)
-      return
-    }
-    if eventType >= SDLEventType.WindowFirst && eventType <= SDLEventType.WindowLast {
-      if nativeEvent.Window.WindowID == windowId {
-        DispatchWindow(eventType, nativeEvent.Window)
+    let mods = MapModifiers(SdlRuntime.EventModifierMask)
+    if t >= SDLEventType.DropFile && t <= SDLEventType.DropPosition {
+      if ev.Drop.WindowID == windowId && !IsClosing {
+        NativeDropState.Dispatch(this, t, nint(ev.Drop.Data), ev.Drop.X, ev.Drop.Y, mods)
       }
       return
     }
-
-    if eventType >= SDLEventType.DropFile && eventType <= SDLEventType.DropPosition {
-      if nativeEvent.Drop.WindowID == windowId && !IsClosing {
-        let data = nint(nativeEvent.Drop.Data)
-        NativeDropState.Dispatch(this, eventType, data, nativeEvent.Drop.X, nativeEvent.Drop.Y, MapModifiers(SdlRuntime.EventModifierMask))
-      }
+    if SdlPinchEventNative.Matches(ev.Type) {
+      DispatchPinch(ev)
       return
     }
-    if SdlPinchEventNative.Matches(nativeEvent.Type) {
-      DispatchPinch(nativeEvent)
-      return
-    }
-    if eventType == SDLEventType.MouseMotion {
-      if nativeEvent.Motion.WindowID == windowId && !IsSyntheticMouse(nativeEvent.Motion.Which) {
-        pointerButtons = MapPointerButtons(nativeEvent.Motion.State)
-        PointerMoved?.Invoke(MousePointerId, PointerDevice.Mouse,
-          nativeEvent.Motion.X, nativeEvent.Motion.Y, pointerButtons,
-          MousePressure(pointerButtons), MapModifiers(SdlRuntime.EventModifierMask))
-      }
-      return
-    }
-    if eventType == SDLEventType.MouseButtonDown {
-      if nativeEvent.Button.WindowID == windowId && !IsSyntheticMouse(nativeEvent.Button.Which) {
-        let button = MapPointerButton(nativeEvent.Button.Button)
-        if button != PointerButton.None {
-          pointerButtons = PointerButtons(
-            int32(pointerButtons) | int32(ToPointerButtons(button)))
-          SDL.CaptureMouse(true)
-          PointerPressed?.Invoke(MousePointerId, PointerDevice.Mouse,
-            nativeEvent.Button.X, nativeEvent.Button.Y, button, pointerButtons,
-            MousePressure(pointerButtons), MapModifiers(SdlRuntime.EventModifierMask))
+    let isFinger = t >= SDLEventType.FingerDown && t <= SDLEventType.FingerCanceled
+    if !isFinger && t != SDLEventType.PenProximityOut && ev.Window.WindowID != windowId { return }
+    switch t {
+      case SDLEventType.MouseMotion {
+        if ev.Motion.Which < uint32.MaxValue - 1u {
+          pointerButtons = MapPointerButtons(ev.Motion.State)
+          PointerMoved?.Invoke(MousePointerId, PointerDevice.Mouse, ev.Motion.X, ev.Motion.Y,
+            pointerButtons, MousePressure(pointerButtons), mods)
         }
       }
-      return
-    }
-    if eventType == SDLEventType.MouseButtonUp {
-      if nativeEvent.Button.WindowID == windowId && !IsSyntheticMouse(nativeEvent.Button.Which) {
-        let button = MapPointerButton(nativeEvent.Button.Button)
-        if button != PointerButton.None {
-          pointerButtons = PointerButtons(
-            int32(pointerButtons) & ~int32(ToPointerButtons(button)))
-          if pointerButtons == PointerButtons.None {
-            SDL.CaptureMouse(false)
+      case SDLEventType.MouseButtonDown or SDLEventType.MouseButtonUp {
+        let mb = ev.Button
+        let btn = mb.Which < uint32.MaxValue - 1u ? MapPointerButton(mb.Button) : PointerButton.None
+        if btn == PointerButton.None { return }
+        let down = t == SDLEventType.MouseButtonDown
+        if down && hasWaylandSurface && hitTestEnabled && HandleWaylandTitlebarClick(mb, btn) { return }
+        pointerButtons = down
+          ? addPointerButton(pointerButtons, btn) : removePointerButton(pointerButtons, btn)
+        if down { SDL.SDL_CaptureMouse(uint8(1)) }
+        else if pointerButtons == PointerButtons.None { SDL.SDL_CaptureMouse(0) }
+        EmitButton(down, MousePointerId, PointerDevice.Mouse, mb.X, mb.Y, btn,
+          pointerButtons, MousePressure(pointerButtons), mods)
+      }
+      case SDLEventType.MouseWheel {
+        Wheel?.Invoke(ev.Wheel.MouseX, ev.Wheel.MouseY, ev.Wheel.X, ev.Wheel.Y, mods,
+          MacWheelPrecision.Consume(ev.Wheel.Timestamp, ev.Wheel.WindowID, ev.Wheel.Reserved))
+      }
+      case SDLEventType.FingerDown or SDLEventType.FingerMotion
+        or SDLEventType.FingerUp or SDLEventType.FingerCanceled {
+        let tf = ev.Tfinger
+        if tf.WindowID != windowId || tf.TouchID == -1L || tf.TouchID == -2L { return }
+        let key = TouchContactKey(tf.TouchID, tf.FingerID)
+        let tx = tf.X * float32(LogicalWidth)
+        let ty = tf.Y * float32(LogicalHeight)
+        let p = NormP(tf.Pressure)
+        if t == SDLEventType.FingerDown {
+          EmitButton(true, GetTouchPointerId(key), PointerDevice.Touch, tx, ty,
+            PointerButton.Primary, PointerButtons.Primary, p, mods)
+        } else if t == SDLEventType.FingerMotion {
+          if touchPointers.TryGetValue(key, out var pid) {
+            PointerMoved?.Invoke(pid, PointerDevice.Touch, tx, ty, PointerButtons.Primary, p, mods)
           }
-          PointerReleased?.Invoke(MousePointerId, PointerDevice.Mouse,
-            nativeEvent.Button.X, nativeEvent.Button.Y, button, pointerButtons,
-            MousePressure(pointerButtons), MapModifiers(SdlRuntime.EventModifierMask))
-        }
-      }
-      return
-    }
-    if eventType == SDLEventType.MouseWheel {
-      if nativeEvent.Wheel.WindowID == windowId {
-        Wheel?.Invoke(nativeEvent.Wheel.MouseX, nativeEvent.Wheel.MouseY,
-          nativeEvent.Wheel.X, nativeEvent.Wheel.Y, MapModifiers(SdlRuntime.EventModifierMask),
-          MacWheelPrecision.Decode(nativeEvent.Wheel.Reserved))
-      }
-      return
-    }
-    if eventType == SDLEventType.FingerDown {
-      if nativeEvent.Tfinger.WindowID == windowId && !IsSyntheticTouch(nativeEvent.Tfinger.TouchID) {
-        let pointerId = GetTouchPointerId(nativeEvent.Tfinger.TouchID, nativeEvent.Tfinger.FingerID)
-        PointerPressed?.Invoke(pointerId, PointerDevice.Touch,
-          TouchX(nativeEvent.Tfinger.X), TouchY(nativeEvent.Tfinger.Y),
-          PointerButton.Primary, PointerButtons.Primary,
-          NormalizePressure(nativeEvent.Tfinger.Pressure), MapModifiers(SdlRuntime.EventModifierMask))
-      }
-      return
-    }
-    if eventType == SDLEventType.FingerMotion {
-      if nativeEvent.Tfinger.WindowID == windowId && !IsSyntheticTouch(nativeEvent.Tfinger.TouchID) {
-        if touchPointers.TryGetValue(
-          TouchContactKey(nativeEvent.Tfinger.TouchID, nativeEvent.Tfinger.FingerID),
-          out var pointerId) {
-            PointerMoved?.Invoke(pointerId, PointerDevice.Touch,
-              TouchX(nativeEvent.Tfinger.X), TouchY(nativeEvent.Tfinger.Y),
-              PointerButtons.Primary, NormalizePressure(nativeEvent.Tfinger.Pressure),
-              MapModifiers(SdlRuntime.EventModifierMask))
+        } else if touchPointers.Remove(key, out var pid) {
+          if t == SDLEventType.FingerCanceled { PointerCanceled?.Invoke(pid, PointerDevice.Touch) }
+          else {
+            EmitButton(false, pid, PointerDevice.Touch, tx, ty, PointerButton.Primary,
+              PointerButtons.None, p, mods)
           }
-      }
-      return
-    }
-    if eventType == SDLEventType.FingerUp {
-      if nativeEvent.Tfinger.WindowID == windowId && !IsSyntheticTouch(nativeEvent.Tfinger.TouchID) {
-        ReleaseTouchPointer(nativeEvent.Tfinger, false)
-      }
-      return
-    }
-    if eventType == SDLEventType.FingerCanceled {
-      if nativeEvent.Tfinger.WindowID == windowId && !IsSyntheticTouch(nativeEvent.Tfinger.TouchID) {
-        ReleaseTouchPointer(nativeEvent.Tfinger, true)
-      }
-      return
-    }
-    if eventType == SDLEventType.PenDown {
-      if nativeEvent.Ptouch.WindowID == windowId {
-        let buttons = PointerButtons(
-          int32(PenButtons(nativeEvent.Ptouch.PenState)) |
-          int32(PointerButtons.Primary))
-        PointerPressed?.Invoke(int64(nativeEvent.Ptouch.Which), PointerDevice.Pen,
-          nativeEvent.Ptouch.X, nativeEvent.Ptouch.Y, PointerButton.Primary,
-          buttons, PenPressure(int64(nativeEvent.Ptouch.Which)), MapModifiers(SdlRuntime.EventModifierMask))
-      }
-      return
-    }
-    if eventType == SDLEventType.PenMotion {
-      if nativeEvent.Pmotion.WindowID == windowId {
-        PointerMoved?.Invoke(int64(nativeEvent.Pmotion.Which), PointerDevice.Pen,
-          nativeEvent.Pmotion.X, nativeEvent.Pmotion.Y,
-          PenButtons(nativeEvent.Pmotion.PenState),
-          PenPressure(int64(nativeEvent.Pmotion.Which)), MapModifiers(SdlRuntime.EventModifierMask))
-      }
-      return
-    }
-    if eventType == SDLEventType.PenUp {
-      if nativeEvent.Ptouch.WindowID == windowId {
-        let buttons = PointerButtons(
-          int32(PenButtons(nativeEvent.Ptouch.PenState)) & ~int32(PointerButtons.Primary))
-        PointerReleased?.Invoke(int64(nativeEvent.Ptouch.Which), PointerDevice.Pen,
-          nativeEvent.Ptouch.X, nativeEvent.Ptouch.Y, PointerButton.Primary,
-          buttons, PenPressure(int64(nativeEvent.Ptouch.Which)), MapModifiers(SdlRuntime.EventModifierMask))
-      }
-      return
-    }
-    if eventType == SDLEventType.PenAxis {
-      if nativeEvent.Paxis.WindowID == windowId && nativeEvent.Paxis.Axis == SDLPenAxis.Pressure {
-        if penPressures == nil {
-          penPressures = Dictionary[int64, float32]()
-        }
-        penPressures!! [int64(nativeEvent.Paxis.Which)] = NormalizePressure(nativeEvent.Paxis.Value)
-      }
-      return
-    }
-    if eventType == SDLEventType.PenButtonDown {
-      if nativeEvent.Pbutton.WindowID == windowId {
-        DispatchPenButton(nativeEvent.Pbutton, true)
-      }
-      return
-    }
-    if eventType == SDLEventType.PenButtonUp {
-      if nativeEvent.Pbutton.WindowID == windowId {
-        DispatchPenButton(nativeEvent.Pbutton, false)
-      }
-      return
-    }
-    if eventType == SDLEventType.PenProximityOut {
-      if nativeEvent.Pproximity.WindowID == 0u || nativeEvent.Pproximity.WindowID == windowId {
-        penPressures?.Remove(int64(nativeEvent.Pproximity.Which))
-        PointerCanceled?.Invoke(int64(nativeEvent.Pproximity.Which), PointerDevice.Pen)
-      }
-      return
-    }
-    if eventType == SDLEventType.KeyDown {
-      if nativeEvent.Key.WindowID == windowId && nativeEvent.Key.Repeat == uint8(0) {
-        KeyPressed?.Invoke(MapKey(nativeEvent.Key.Scancode), MapModifiers(nativeEvent.Key.Mod))
-      }
-      return
-    }
-    if eventType == SDLEventType.KeyUp {
-      if nativeEvent.Key.WindowID == windowId {
-        KeyReleased?.Invoke(MapKey(nativeEvent.Key.Scancode), MapModifiers(nativeEvent.Key.Mod))
-      }
-      return
-    }
-    if eventType == SDLEventType.TextInput {
-      if nativeEvent.Text.WindowID == windowId {
-        let pointer = nativeEvent.Text.Text
-        if pointer == nil { return }
-        let text = Marshal.PtrToStringUTF8(nint(pointer)) ?? ""
-        if text.Length != 0 {
-          TextEntered?.Invoke(text)
         }
       }
-      return
-    }
-    if eventType == SDLEventType.TextEditing {
-      if nativeEvent.Edit.WindowID == windowId {
-        var editing = ""
-        let pointer = nativeEvent.Edit.Text
-        if pointer != nil {
-          editing = Marshal.PtrToStringUTF8(nint(pointer)) ?? ""
-        }
-        if editing.Length == 0 {
-          TextCompositionCanceled?.Invoke()
-        } else {
-          ConvertCompositionRange(editing, nativeEvent.Edit.Start, nativeEvent.Edit.Length,
-            out var selectionStart, out var selectionLength)
-          TextEditing?.Invoke(editing, selectionStart, selectionLength)
+      case SDLEventType.PenDown or SDLEventType.PenUp {
+        EmitPenButton(int64(ev.Pen.Which), ev.Pen.X, ev.Pen.Y, PointerButton.Primary,
+          ev.Pen.PenState, t == SDLEventType.PenDown, mods)
+      }
+      case SDLEventType.PenMotion {
+        let pm = ev.Pen
+        PointerMoved?.Invoke(int64(pm.Which), PointerDevice.Pen, pm.X, pm.Y,
+          PenButtons(pm.PenState), PenPressure(int64(pm.Which)), mods)
+      }
+      case SDLEventType.PenAxis {
+        if ev.Paxis.Axis == 0 {
+          penPressures ??= Dictionary[int64, float32]()
+          penPressures!![int64(ev.Paxis.Which)] = NormP(ev.Paxis.Value)
         }
       }
-      return
-    }
-    if eventType == SDLEventType.TextEditingCandidates {
-      if nativeEvent.EditCandidates.WindowID == windowId {
-        let candidates = CopyCandidates(nativeEvent.EditCandidates)
-        var selected = nativeEvent.EditCandidates.SelectedCandidate
-        if selected < 0 || selected >= candidates.Length {
-          selected = -1
+      case SDLEventType.PenButtonDown or SDLEventType.PenButtonUp {
+        let pb = ev.Pen
+        if pb.Button >= 1 && pb.Button <= 4 {
+          EmitPenButton(int64(pb.Which), pb.X, pb.Y, PointerButton(int32(pb.Button) + 1),
+            pb.PenState, t == SDLEventType.PenButtonDown, mods)
         }
-        TextEditingCandidates?.Invoke(
-          Array.AsReadOnly(candidates), selected,
-          (nativeEvent.EditCandidates.Horizontal != uint8(0)))
       }
+      case SDLEventType.PenProximityOut {
+        if ev.Pen.WindowID == 0u || ev.Pen.WindowID == windowId {
+          penPressures?.Remove(int64(ev.Pen.Which))
+          PointerCanceled?.Invoke(int64(ev.Pen.Which), PointerDevice.Pen)
+        }
+      }
+      case SDLEventType.KeyDown or SDLEventType.KeyUp {
+        let k = MapKey(ev.Key.Scancode)
+        let m = MapModifiers(ev.Key.Mod)
+        if t == SDLEventType.KeyUp { KeyReleased?.Invoke(k, m) }
+        else if ev.Key.Repeat == 0 { KeyPressed?.Invoke(k, m) }
+      }
+      case SDLEventType.TextInput {
+        if ev.Edit.Text != nint(0) {
+          let text = Marshal.PtrToStringUTF8(ev.Edit.Text) ?? ""
+          if text.Length != 0 { TextEntered?.Invoke(text) }
+        }
+      }
+      case SDLEventType.TextEditing {
+        let text = ev.Edit.Text != nint(0) ? (Marshal.PtrToStringUTF8(ev.Edit.Text) ?? "") : ""
+        if text.Length == 0 { TextCompositionCanceled?.Invoke() }
+        else {
+          let (s, l) = ConvertCompositionRange(text, ev.Edit.Start, ev.Edit.Length)
+          TextEditing?.Invoke(text, s, l)
+        }
+      }
+      case SDLEventType.TextEditingCandidates {
+        let ec = ev.EditCandidates
+        let cands = ec.Candidates != nint(0) && ec.NumCandidates > 0
+          ? [ec.NumCandidates]string : Array.Empty[string]()
+        for i in 0 ... cands.Length { cands[i] = Marshal.PtrToStringUTF8((*nint(ec.Candidates))[i]) ?? "" }
+        let sel = ec.SelectedCandidate >= 0 && ec.SelectedCandidate < cands.Length ? ec.SelectedCandidate : -1
+        TextEditingCandidates?.Invoke(Array.AsReadOnly(cands), sel, ec.Horizontal != 0)
+      }
+      default { }
     }
   }
 
-  private func DispatchWindow(eventType SDLEventType, nativeEvent SDLWindowEvent) {
-    if eventType == SDLEventType.WindowMoved || eventType == SDLEventType.WindowResized ||
-      eventType == SDLEventType.WindowPixelSizeChanged || eventType == SDLEventType.WindowMaximized ||
-      eventType == SDLEventType.WindowRestored || eventType == SDLEventType.WindowMouseLeave {
+  private func HandleWaylandTitlebarClick(mb SDLMouseButtonEvent, btn PointerButton) bool {
+    let hx = int32(mb.X)
+    let hy = int32(mb.Y)
+    if btn != PointerButton.Primary || hitTest(hx, hy) != WindowHitResult.Draggable {
+      waylandTitlebarClickTs = 0uL
+      return false
+    }
+    let ts = mb.Timestamp
+    let dbl = waylandTitlebarClickTs != 0uL && ts >= waylandTitlebarClickTs
+      && (ts - waylandTitlebarClickTs) <= 500_000_000uL
+      && Math.Abs(hx - waylandTitlebarClickX) <= 8 && Math.Abs(hy - waylandTitlebarClickY) <= 8
+    waylandTitlebarClickTs = dbl ? 0uL : ts
+    waylandTitlebarClickX = hx
+    waylandTitlebarClickY = hy
+    if !dbl {
+      let _ = BeginInteraction(WindowHitResult.Draggable)
+      return true
+    }
+    if TitlebarBinding?.Owner.NativeTitlebarDoubleClick(float64(hx), float64(hy)) == true { return true }
+    let f = SDL.GetWindowFlags(window)
+    if (f & uint64(SDLWindowFlags.Resizable)) != 0uL && (f & uint64(SDLWindowFlags.Fullscreen)) == 0uL {
+      if (f & uint64(SDLWindowFlags.Maximized)) != 0uL { SDL.SDL_RestoreWindow(window) }
+      else { SDL.SDL_MaximizeWindow(window) }
+    }
+    return true
+  }
+
+  private func EmitPenButton(id int64, x float32, y float32, btn PointerButton,
+    state uint32, down bool, mods KeyModifiers) {
+    let btns = down ? addPointerButton(PenButtons(state), btn) : removePointerButton(PenButtons(state), btn)
+    EmitButton(down, id, PointerDevice.Pen, x, y, btn, btns, PenPressure(id), mods)
+  }
+
+  private func DispatchPinch(ev SDLEvent) {
+    let p = SdlPinchEventNative.Read(ev)
+    if p.Type == SdlPinchEventNative.BeginType {
+      var x = 0.0F
+      var y = 0.0F
+      SDL.SDL_GetMouseState(&x, &y)
+      pinchX = x
+      pinchY = y
+      prevPinchScale = 1.0F
+      Pinch?.Invoke(GestureInputKind.Down, pinchX, pinchY, 1.0F)
+    } else if p.Type == SdlPinchEventNative.UpdateType {
+      if !Single.IsFinite(p.Scale) || p.Scale <= 0.0F { return }
+      let s = PlatOs.Lin ? p.Scale / prevPinchScale : p.Scale
+      prevPinchScale = p.Scale
+      Pinch?.Invoke(GestureInputKind.Move, pinchX, pinchY, s)
+    } else {
+      prevPinchScale = 1.0F
+      Pinch?.Invoke(GestureInputKind.Up, pinchX, pinchY, 1.0F)
+    }
+  }
+
+  private func DispatchWindow(t SDLEventType, we SDLWindowEvent) {
+    if t == SDLEventType.WindowMoved || t == SDLEventType.WindowResized
+      || t == SDLEventType.WindowPixelSizeChanged || t == SDLEventType.WindowMaximized
+      || t == SDLEventType.WindowRestored || t == SDLEventType.WindowMouseLeave {
       PointerHoverInvalidated?.Invoke()
     }
-    if eventType == SDLEventType.WindowMoved {
-      if IsNormalPlacement(SDL.GetWindowFlags(window)) {
-        placementX = nativeEvent.Data1
-        placementY = nativeEvent.Data2
+    switch t {
+      case SDLEventType.WindowMoved {
+        if IsNormalPlacement(SDL.GetWindowFlags(window)) {
+          normalBounds = SDLRect(we.Data1, we.Data2, normalBounds.W, normalBounds.H)
+        }
+        X = we.Data1
+        Y = we.Data2
+        Moved?.Invoke(X, Y)
+        RefreshMetricsIfChanged()
       }
-      X = nativeEvent.Data1
-      Y = nativeEvent.Data2
-      Moved?.Invoke(X, Y)
-      RefreshMetrics()
-      RaiseMetrics()
-    } else if eventType == SDLEventType.WindowResized {
-      if IsNormalPlacement(SDL.GetWindowFlags(window)) {
-        placementWidth = nativeEvent.Data1
-        placementHeight = nativeEvent.Data2
-      }
-      if contentUnderTitlebar { RefreshMetrics() }
-      else {
-        LogicalWidth = nativeEvent.Data1
-        LogicalHeight = nativeEvent.Data2
-        RefreshFramebuffer()
-      }
-      RaiseMetrics()
-    } else if eventType == SDLEventType.WindowPixelSizeChanged {
-      FramebufferWidth = nativeEvent.Data1
-      FramebufferHeight = nativeEvent.Data2
-      RefreshLogical()
-      if contentUnderTitlebar { RefreshMetrics() }
-      RaiseMetrics()
-    } else if eventType == SDLEventType.WindowDisplayChanged ||
-    eventType == SDLEventType.WindowDisplayScaleChanged{
-      RefreshDisplayPacing(true)
-      pixelDensityChange = true
-      RefreshMetrics()
-      RaiseMetrics()
-      DisplayChanged?.Invoke()
-    } else if eventType == SDLEventType.WindowShown {
-      RefreshDisplayPacing(true)
-      VisibilityChanged?.Invoke()
-    } else if eventType == SDLEventType.WindowHidden {
-      VisibilityChanged?.Invoke()
-    } else if eventType == SDLEventType.WindowMinimized ||
-      eventType == SDLEventType.WindowMaximized ||
-      eventType == SDLEventType.WindowRestored ||
-      eventType == SDLEventType.WindowEnterFullscreen ||
-      eventType == SDLEventType.WindowLeaveFullscreen {
-      let state = NativePlacementState(SDL.GetWindowFlags(window))
-      if state != WindowState.Minimized { placementRestoredState = state }
-      if OperatingSystem.IsWindows() { SyncWindowsWindowState(eventType, state) }
-      if eventType == SDLEventType.WindowRestored ||
-        eventType == SDLEventType.WindowEnterFullscreen ||
-        eventType == SDLEventType.WindowLeaveFullscreen {
-        RefreshDisplayPacing(true)
-      }
-      if contentUnderTitlebar && (eventType == SDLEventType.WindowRestored ||
-        eventType == SDLEventType.WindowEnterFullscreen ||
-        eventType == SDLEventType.WindowLeaveFullscreen) {
-        RefreshMetrics()
+      case SDLEventType.WindowResized {
+        if IsNormalPlacement(SDL.GetWindowFlags(window)) {
+          normalBounds = SDLRect(normalBounds.X, normalBounds.Y, we.Data1, we.Data2)
+        }
+        if contentUnderTitlebar { RefreshMetrics() }
+        else {
+          LogicalWidth = we.Data1
+          LogicalHeight = we.Data2
+          SyncExtent(true)
+        }
         RaiseMetrics()
       }
-      if eventType == SDLEventType.WindowMinimized || eventType == SDLEventType.WindowRestored {
+      case SDLEventType.WindowPixelSizeChanged {
+        FramebufferWidth = we.Data1
+        FramebufferHeight = we.Data2
+        SyncExtent(false)
+        if contentUnderTitlebar { RefreshMetrics() }
+        RaiseMetrics()
+      }
+      case SDLEventType.WindowDisplayChanged or SDLEventType.WindowDisplayScaleChanged {
+        RefreshDisplayPacing(true)
+        pixelDensityChange = true
+        RefreshMetrics()
+        RaiseMetrics()
+        DisplayChanged?.Invoke()
+      }
+      case SDLEventType.WindowShown {
+        RefreshDisplayPacing(true)
         VisibilityChanged?.Invoke()
       }
-      if eventType == SDLEventType.WindowRestored {
-        SyncRestoredFocus()
+      case SDLEventType.WindowHidden { VisibilityChanged?.Invoke() }
+      case SDLEventType.WindowMinimized or SDLEventType.WindowMaximized or SDLEventType.WindowRestored
+        or SDLEventType.WindowEnterFullscreen or SDLEventType.WindowLeaveFullscreen {
+        let state = NativePlacementState(SDL.GetWindowFlags(window))
+        if state != WindowState.Minimized { placementRestoredState = state }
+        if PlatOs.Win { SyncWindowsState(t, state) }
+        if t == SDLEventType.WindowRestored || t == SDLEventType.WindowEnterFullscreen
+          || t == SDLEventType.WindowLeaveFullscreen {
+          RefreshDisplayPacing(true)
+          if contentUnderTitlebar {
+            RefreshMetrics()
+            RaiseMetrics()
+          }
+        }
+        if t == SDLEventType.WindowMinimized || t == SDLEventType.WindowRestored {
+          VisibilityChanged?.Invoke()
+        }
+        if t == SDLEventType.WindowRestored { SyncRestoredFocus() }
+        StateChanged?.Invoke(state)
       }
-      StateChanged?.Invoke(state)
-    } else if eventType == SDLEventType.WindowFocusGained {
-      RaiseFocusChanged(true)
-    } else if eventType == SDLEventType.WindowMouseEnter {
-      var x float32
-      var y float32
-      pointerButtons = MapPointerButtons(SDL.GetMouseState(&x, &y))
-      PointerMoved?.Invoke(MousePointerId, PointerDevice.Mouse, x, y,
-        pointerButtons, MousePressure(pointerButtons), MapModifiers(SdlRuntime.EventModifierMask))
-    } else if eventType == SDLEventType.WindowFocusLost {
-      pointerButtons = PointerButtons.None
-      SDL.CaptureMouse(false)
-      RaiseFocusChanged(false)
-    } else if eventType == SDLEventType.WindowCloseRequested {
-      RequestClose()
-    } else if eventType == SDLEventType.WindowOccluded {
-      if occlusionSupported { OcclusionChanged?.Invoke(WindowOcclusion.Occluded) }
-    } else if eventType == SDLEventType.WindowExposed {
-      if liveExposedHandled && nativeEvent.Timestamp == liveExposedTimestamp {
+      case SDLEventType.WindowFocusGained { RaiseFocusChanged(true) }
+      case SDLEventType.WindowFocusLost {
+        pointerButtons = PointerButtons.None
+        SDL.SDL_CaptureMouse(0)
+        RaiseFocusChanged(false)
+      }
+      case SDLEventType.WindowMouseEnter {
+        var x = 0.0F
+        var y = 0.0F
+        pointerButtons = MapPointerButtons(SDL.SDL_GetMouseState(&x, &y))
+        PointerMoved?.Invoke(MousePointerId, PointerDevice.Mouse, x, y, pointerButtons,
+          MousePressure(pointerButtons), MapModifiers(SdlRuntime.EventModifierMask))
+      }
+      case SDLEventType.WindowCloseRequested { RequestClose() }
+      case SDLEventType.WindowOccluded {
+        if occlusionSupported { OcclusionChanged?.Invoke(WindowOcclusion.Occluded) }
+      }
+      case SDLEventType.WindowExposed {
+        if we.Data1 == 1 { return }
+        let skip = liveExposedHandled && we.Timestamp == liveExposedTimestamp
         liveExposedHandled = false
-        return
+        if !skip { RaiseExposed(false) }
       }
-      liveExposedHandled = false
-      RaiseExposed()
+      case SDLEventType.WindowSafeAreaChanged { RefreshSafeArea() }
+      default { }
     }
   }
 
-  private func SyncWindowsWindowState(eventType SDLEventType, state WindowState) {
+  private func SyncWindowsState(t SDLEventType, state WindowState) {
     let hwnd = WindowsHandle()
-    if eventType == SDLEventType.WindowEnterFullscreen {
+    if t == SDLEventType.WindowEnterFullscreen {
       WindowsBackdrop.SetFullscreen(hwnd, true, windowDecorated)
       WindowsBackdrop.EnsureFullscreenBounds(hwnd)
-    } else if eventType == SDLEventType.WindowLeaveFullscreen {
-      WindowsBackdrop.SetFullscreen(hwnd, false, windowDecorated)
-      WindowsBackdrop.SetMaximizedCorner(hwnd, state == WindowState.Maximized, windowDecorated)
-    } else if eventType == SDLEventType.WindowMaximized || eventType == SDLEventType.WindowRestored {
-      if state != WindowState.Fullscreen && WindowsBackdrop.IsFullscreen(hwnd) {
+    } else if t == SDLEventType.WindowLeaveFullscreen
+      || ((t == SDLEventType.WindowMaximized || t == SDLEventType.WindowRestored)
+        && state != WindowState.Fullscreen) {
+      if t == SDLEventType.WindowLeaveFullscreen || WindowsBackdrop.IsFullscreen(hwnd) {
         WindowsBackdrop.SetFullscreen(hwnd, false, windowDecorated)
       }
-      if state != WindowState.Fullscreen {
-        WindowsBackdrop.SetMaximizedCorner(hwnd, state == WindowState.Maximized, windowDecorated)
-      }
+      WindowsBackdrop.SetMaximizedCorner(hwnd, state == WindowState.Maximized, windowDecorated)
     }
   }
 
-  private func IsSyntheticMouse(which uint32) bool -> which == TouchMouseId || which == PenMouseId
-
-  private func IsSyntheticTouch(touchId int64) bool -> touchId == MouseTouchId || touchId == PenTouchId
-
-  private func MapModifiers(value uint16) KeyModifiers {
-    let alt = uint16(SDL.SDL_KMOD_LALT | SDL.SDL_KMOD_RALT)
-    let shift = uint16(SDL.SDL_KMOD_LSHIFT | SDL.SDL_KMOD_RSHIFT)
-    let ctrl = uint16(SDL.SDL_KMOD_LCTRL | SDL.SDL_KMOD_RCTRL)
-    let superKey = uint16(SDL.SDL_KMOD_LGUI | SDL.SDL_KMOD_RGUI)
-    let altDown = (value & alt) != uint16(0)
-    let shiftDown = (value & shift) != uint16(0)
-    let ctrlDown = (value & ctrl) != uint16(0)
-    let superDown = (value & superKey) != uint16(0)
-    return KeyModifiers.FromFlags(altDown, shiftDown, ctrlDown, superDown)
-  }
-
-  private func MapPointerButton(button uint8) PointerButton -> switch button {
+  private func MapModifiers(v uint16) KeyModifiers -> KeyModifiers.FromFlags(
+    (v & uint16(0x0300)) != 0, (v & uint16(0x0003)) != 0,
+    (v & uint16(0x00C0)) != 0, (v & uint16(0x0C00)) != 0)
+  private func MapPointerButton(b uint8) PointerButton -> switch b {
     case SDL.SDL_BUTTON_LEFT: PointerButton.Primary
     case SDL.SDL_BUTTON_RIGHT: PointerButton.Secondary
     case SDL.SDL_BUTTON_MIDDLE: PointerButton.Middle
     case SDL.SDL_BUTTON_X1: PointerButton.Back
     case SDL.SDL_BUTTON_X2: PointerButton.Forward
-    case _: PointerButton.None
+    default: PointerButton.None
   }
+  private func MapPointerButtons(s uint32) PointerButtons ->
+    PointerButtons(int32((s & 0x19u) | ((s & 2u) << 1) | ((s & 4u) >> 1)))
+  private func NativePointerMask(b uint8) uint32 -> 1u << int32(uint32(b) - 1u)
+  private func PenButtons(s uint32) PointerButtons -> PointerButtons(int32(s & 0x1Fu))
+  private func MousePressure(b PointerButtons) float32 -> (int32(b) & 1) != 0 ? 1.0F : 0.0F
+  private func NormP(p float32) float32 -> Single.IsNaN(p) || p <= 0.0F ? 0.0F : (p >= 1.0F ? 1.0F : p)
+  private func PenPressure(id int64) float32 ->
+    penPressures != nil && penPressures!!.TryGetValue(id, out var p) ? p : 0.0F
 
-  private func MapPointerButtons(state uint32) PointerButtons {
-    var buttons = PointerButtons.None
-    if (state & NativePointerMask(SDL.SDL_BUTTON_LEFT)) != 0u {
-      buttons = PointerButtons(int32(buttons) | int32(PointerButtons.Primary))
-    }
-    if (state & NativePointerMask(SDL.SDL_BUTTON_RIGHT)) != 0u {
-      buttons = PointerButtons(int32(buttons) | int32(PointerButtons.Secondary))
-    }
-    if (state & NativePointerMask(SDL.SDL_BUTTON_MIDDLE)) != 0u {
-      buttons = PointerButtons(int32(buttons) | int32(PointerButtons.Middle))
-    }
-    if (state & NativePointerMask(SDL.SDL_BUTTON_X1)) != 0u {
-      buttons = PointerButtons(int32(buttons) | int32(PointerButtons.Back))
-    }
-    if (state & NativePointerMask(SDL.SDL_BUTTON_X2)) != 0u {
-      buttons = PointerButtons(int32(buttons) | int32(PointerButtons.Forward))
-    }
-    return buttons
-  }
-
-  private func NativePointerMask(button uint8) uint32 -> uint32(1) << int32(uint32(button) - 1u)
-
-  private func PenButtons(state uint32) PointerButtons {
-    var buttons = PointerButtons.None
-    if (state & uint32(SDLPenInputFlags.Down)) != 0u {
-      buttons = PointerButtons(int32(buttons) | int32(PointerButtons.Primary))
-    }
-    if (state & uint32(SDLPenInputFlags.Button1)) != 0u {
-      buttons = PointerButtons(int32(buttons) | int32(PointerButtons.Secondary))
-    }
-    if (state & uint32(SDLPenInputFlags.Button2)) != 0u {
-      buttons = PointerButtons(int32(buttons) | int32(PointerButtons.Middle))
-    }
-    if (state & uint32(SDLPenInputFlags.Button3)) != 0u {
-      buttons = PointerButtons(int32(buttons) | int32(PointerButtons.Back))
-    }
-    if (state & uint32(SDLPenInputFlags.Button4)) != 0u {
-      buttons = PointerButtons(int32(buttons) | int32(PointerButtons.Forward))
-    }
-    return buttons
-  }
-
-  private func MapPenButton(button uint8) PointerButton {
-    if button == uint8(1) { return PointerButton.Secondary }
-    if button == uint8(2) { return PointerButton.Middle }
-    if button == uint8(3) { return PointerButton.Back }
-    return if button == uint8(4) { PointerButton.Forward } else { PointerButton.None }
-  }
-
-  private func ToPointerButtons(button PointerButton) PointerButtons -> switch button {
-    case PointerButton.Primary: PointerButtons.Primary
-    case PointerButton.Secondary: PointerButtons.Secondary
-    case PointerButton.Middle: PointerButtons.Middle
-    case PointerButton.Back: PointerButtons.Back
-    case PointerButton.Forward: PointerButtons.Forward
-    case _: PointerButtons.None
-  }
-
-  private func MousePressure(buttons PointerButtons) float32 -> (int32(buttons) & int32(PointerButtons.Primary)) != 0 ? 1.0F : 0.0F
-
-  private func NormalizePressure(pressure float32) float32 -> if Single.IsNaN(pressure) || pressure <= 0.0F { 0.0F } else { pressure >= 1.0F ? 1.0F : pressure }
-
-  private func TouchX(normalizedX float32) float32 -> normalizedX * float32(LogicalWidth)
-  private func TouchY(normalizedY float32) float32 -> normalizedY * float32(LogicalHeight)
-
-  private func GetTouchPointerId(touchId int64, fingerId int64) int64 {
-    let key = TouchContactKey(touchId, fingerId)
-    if touchPointers.TryGetValue(key, out var pointerId) { return pointerId }
-    if nextTouchPointerId == -1L {
-      throw InvalidOperationException("SDL touch pointer ID space is exhausted.")
-    }
-    pointerId = nextTouchPointerId
+  private func GetTouchPointerId(key TouchContactKey) int64 {
+    if touchPointers.TryGetValue(key, out var pid) { return pid }
+    if nextTouchPointerId == -1L { throw InvalidOperationException("SDL touch pointer ID space exhausted.") }
+    pid = nextTouchPointerId
     nextTouchPointerId++
-    touchPointers.Add(key, pointerId)
-    return pointerId
+    touchPointers.Add(key, pid)
+    return pid
   }
 
-  private func ReleaseTouchPointer(touch SDLTouchFingerEvent, canceled bool) {
-    let key = TouchContactKey(touch.TouchID, touch.FingerID)
-    if !touchPointers.Remove(key, out var pointerId) { return }
-    if canceled {
-      PointerCanceled?.Invoke(pointerId, PointerDevice.Touch)
-      return
+  private func ConvertCompositionRange(text string, start int32, len int32) (int32, int32) {
+    if start < 0 || len < 0 { return (0, 0) }
+    var s = 0
+    var cur = 0
+    var u0 = -1
+    var u1 = -1
+    while true {
+      if s == start { u0 = cur }
+      if s == start + len { u1 = cur }
+      if cur >= text.Length { break }
+      cur += Char.IsSurrogatePair(text, cur) ? 2 : 1
+      s++
     }
-    PointerReleased?.Invoke(pointerId, PointerDevice.Touch,
-      TouchX(touch.X), TouchY(touch.Y), PointerButton.Primary,
-      PointerButtons.None, NormalizePressure(touch.Pressure),
-      MapModifiers(SdlRuntime.EventModifierMask))
+    return u0 >= 0 && u1 >= 0 ? (u0, u1 - u0) : (0, 0)
   }
 
-  private func DispatchPenButton(pen SDLPenButtonEvent, down bool) {
-    let button = MapPenButton(pen.Button)
-    if button == PointerButton.None { return }
-    var buttons = PenButtons(pen.PenState)
-    if down {
-      buttons = PointerButtons(int32(buttons) | int32(ToPointerButtons(button)))
-    } else {
-      buttons = PointerButtons(int32(buttons) & ~int32(ToPointerButtons(button)))
-    }
-    if down {
-      PointerPressed?.Invoke(int64(pen.Which), PointerDevice.Pen, pen.X, pen.Y,
-        button, buttons, PenPressure(int64(pen.Which)), MapModifiers(SdlRuntime.EventModifierMask))
-    } else {
-      PointerReleased?.Invoke(int64(pen.Which), PointerDevice.Pen, pen.X, pen.Y,
-        button, buttons, PenPressure(int64(pen.Which)), MapModifiers(SdlRuntime.EventModifierMask))
+  private func MapKey(key SDLScancode) Key {
+    let c = int32(key)
+    if c >= 4 && c <= 29 { return Key(int32(Key.A) + c - 4) }
+    if c >= 30 && c <= 38 { return Key(int32(Key.Number1) + c - 30) }
+    if c >= 40 && c <= 57 { return keys40[c - 40] }
+    if c >= 58 && c <= 69 { return Key(int32(Key.F1) + c - 58) }
+    if c >= 70 && c <= 78 { return keys70[c - 70] }
+    if c >= 79 && c <= 82 { return Key(int32(Key.Right) + c - 79) }
+    if c >= 84 && c <= 88 { return Key(int32(Key.KeypadDivide) + c - 84) }
+    if c >= 89 && c <= 97 { return Key(int32(Key.Keypad1) + c - 89) }
+    if c >= 104 && c <= 115 { return Key(int32(Key.F13) + c - 104) }
+    if c >= 224 && c <= 231 { return keysMod[c - 224] }
+    return switch c {
+      case 39: Key.Number0
+      case 83: Key.NumLock
+      case 98: Key.Keypad0
+      case 99: Key.KeypadDecimal
+      case 101 or 118: Key.Menu
+      case 103: Key.KeypadEqual
+      case 135: Key.World1
+      case 136: Key.World2
+      default: Key.Unknown
     }
   }
-
-  private func PenPressure(penId int64) float32 {
-    if let values = penPressures {
-      if values.TryGetValue(penId, out var pressure) { return pressure }
-    }
-    return 0.0F
-  }
-
-  private func CopyCandidates(nativeEvent SDLTextEditingCandidatesEvent) []string {
-    let values = nativeEvent.Candidates
-    if values == nil { return []string{} }
-    if nativeEvent.NumCandidates <= 0 { return []string{} }
-    let pointers = *SdlVulkanExtensionPointer(values)
-    let candidates = [nativeEvent.NumCandidates]string
-    var index int32 = 0
-    while index < nativeEvent.NumCandidates {
-      candidates[index] = Marshal.PtrToStringUTF8(nint(pointers[index].Value)) ?? ""
-      index++
-    }
-    return candidates
-  }
-
-  private func ConvertCompositionRange(text string, characterStart int32,
-    characterLength int32, out utf16Start int32, out utf16Length int32) {
-      if characterStart < 0 || characterLength < 0 {
-        utf16Start = 0
-        utf16Length = 0
-        return
-      }
-      var scalarCount int32 = 0
-      var cursor int32 = 0
-      while cursor < text.Length {
-        cursor += IsSurrogatePair(text, cursor) ? 2 : 1
-        scalarCount++
-      }
-      if characterStart > scalarCount || characterLength > scalarCount - characterStart {
-        utf16Start = 0
-        utf16Length = 0
-        return
-      }
-      utf16Start = Utf16Offset(text, characterStart)
-      utf16Length = Utf16Offset(text, characterStart + characterLength) - utf16Start
-    }
-
-  private func Utf16Offset(text string, characterOffset int32) int32 {
-    if characterOffset <= 0 { return 0 }
-    var scalar int32 = 0
-    var utf16 int32 = 0
-    while utf16 < text.Length && scalar < characterOffset {
-      utf16 += IsSurrogatePair(text, utf16) ? 2 : 1
-      scalar++
-    }
-    return utf16
-  }
-
-  private func IsSurrogatePair(text string, index int32) bool {
-    if index < 0 || index + 1 >= text.Length { return false }
-    let first = int32(text[index])
-    let second = int32(text[index + 1])
-    return first >= 0xD800 && first <= 0xDBFF && second >= 0xDC00 && second <= 0xDFFF
-  }
-
-  private data struct TouchContactKey(TouchId int64, FingerId int64) { }
 }

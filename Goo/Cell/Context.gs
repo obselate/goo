@@ -1,78 +1,75 @@
 package Goo
 
 import System
-import System.Buffers
 import System.Collections.Generic
 import System.Threading.Tasks
+
+private func nextCtxLineage() uint64 -> ContextEnvironment.NextLineage()
 
 /// Identifies one retained value independently of other keys of the same type.
 /// @typeparam T The value type.
 public class Context[T any] {
-  private let defaultValue T
-  private let hasDefault bool
+  private let defVal T
+  private let hasDef bool
 
   /// Creates a key without a default value.
-  public init() {
-    defaultValue = default(T)
-  }
+  public init() { defVal = default(T) }
 
   /// Creates a key with a default value used when no Scope or window value is set.
   /// @param defaultValue The fallback value returned when no provider is active.
   public init(defaultValue T) {
-    this.defaultValue = defaultValue
-    hasDefault = true
+    defVal = defaultValue
+    hasDef = true
+  }
+
+  private func resolve(createSentinel bool) ContextValue[T]? {
+    let env = ContextEnvironment.Current
+    guard let slot = FindSlot(env.Frame, ContextEnvironment.OwnedWindow(), createSentinel) else { return nil }
+    if !createSentinel && !slot.HasValue && !hasDef { return nil }
+    let owner = env.Reader ?? env.Cell?.EnsureContextReader() ?? env.Virtual?.EnsureContextReader()
+      ?? throw InvalidOperationException("Context.Read requires a Cell build or virtual callback.")
+    owner.Dep[T](this).Observe(slot, env.StateCallback)
+    return slot
+  }
+
+  private func readSlot(s ContextValue[T]?, fb T) T ->
+    if let f = s && f.HasValue { f.Value } else { hasDef ? defVal : fb }
+
+  private func req(s ContextValue[T]?, win bool) T {
+    if let f = s && f.HasValue { return f.Value }
+    if hasDef { return defVal }
+    throw InvalidOperationException(win
+      ? "Context[${typeof(T).Name}].Read(window) has no window value."
+      : "Context[${typeof(T).Name}].Read has no value in the active lineage: wrap in Scope or call Set.")
   }
 
   /// Reads the nearest retained provider and records the current owner as a dependent.
   /// Returns the default value when configured and no provider is active.
   /// @returns The nearest provided value or the configured default.
   /// @exception InvalidOperationException when no owned build is active or no value or default exists.
-  public func Read() T {
-    let environment = ContextEnvironment.Current
-    let window = ContextEnvironment.OwnedWindow()
-    let frame = FindSlot(environment.Frame, window, hasDefault)
-    guard let slot = frame else {
-      throw InvalidOperationException("Context[${typeof(T).Name}].Read has no value in the active lineage: wrap the consumer in Scope(value, build) or call Set(window, value) on the same Context instance.")
-    }
-    if !slot.HasValue && !hasDefault {
-      throw InvalidOperationException("Context[${typeof(T).Name}].Read has no value in the active lineage: wrap the consumer in Scope(value, build) or call Set(window, value) on the same Context instance.")
-    }
-    observe(environment, slot)
-    return slot.HasValue ? slot.Value : defaultValue
-  }
+  public func Read() T -> req(resolve(hasDef), false)
 
-  /// Tries to read the nearest retained provider and records the current owner as a dependent.
-  /// The dependent invalidates if a Scope or window value is later provided or changed.
-  /// @param value Receives the provided value, or the default value when absent.
+  /// Reports whether an active Scope or window value exists for this key and records the current owner as a dependent.
   /// @returns True when an active Scope or window value exists for this key.
   /// @exception InvalidOperationException when no owned build or virtual callback is active.
-  public func TryRead(out value T) bool {
-    let environment = ContextEnvironment.Current
-    let window = ContextEnvironment.OwnedWindow()
-    let slot = FindSlot(environment.Frame, window, true)!!
-    observe(environment, slot)
-    if slot.HasValue {
-      value = slot.Value
-      return true
-    }
-    value = hasDefault ? defaultValue : default(T)
-    return false
-  }
+  public func HasValue() bool -> resolve(true)!!.HasValue
 
-  private func observe(environment ContextEnvironment, slot ContextValue[T]) {
-    guard let owner = environment.Reader ?? environment.Cell?.EnsureContextReader()
-      ?? environment.Virtual?.EnsureContextReader() else {
-      throw InvalidOperationException(
-        "Context.Read requires a Cell build or virtual callback. Use Read(window) outside Build."
-      )
-    }
-    if let existing = owner.FindSubscription(this) {
-      cast[ContextDependency[T]](existing).Observe(slot, environment.StateCallback)
-      return
-    }
-    let dependency = ContextDependency[T](this, owner)
-    owner.AddSubscription(dependency)
-    dependency.Observe(slot, environment.StateCallback)
+  /// Reads the nearest retained provider and records the current owner as a dependent, or returns the default value when absent.
+  /// The dependent invalidates if a Scope or window value is later provided or changed.
+  /// @returns The provided value, configured default, or default of T when absent.
+  /// @exception InvalidOperationException when no owned build or virtual callback is active.
+  public func ReadOrDefault() T -> ReadOrDefault(default(T))
+
+  /// Reads the nearest retained provider and records the current owner as a dependent, or returns fallback when absent.
+  /// The dependent invalidates if a Scope or window value is later provided or changed.
+  /// @param fallback The value returned when no provider or configured default exists.
+  /// @returns The provided value, configured default, or fallback when absent.
+  /// @exception InvalidOperationException when no owned build or virtual callback is active.
+  public func ReadOrDefault(fallback T) T -> readSlot(resolve(true), fallback)
+
+  private func winSlot(w Window) ContextValue[T]? {
+    w.RequireContextThread()
+    return w.ContextValue(this) as ContextValue[T]?
   }
 
   /// Reads only the window value without subscribing or looking up subtree providers.
@@ -80,53 +77,43 @@ public class Context[T any] {
   /// @param window The owner-thread window.
   /// @returns The window value or configured default.
   /// @exception InvalidOperationException when absent without a default or the owner-thread rule is violated.
-  public func Read(window Window) T {
-    window.RequireContextThread()
-    if let frame = window.ContextValue(this) as ContextValue[T]? && frame.HasValue {
-      return frame.Value
-    }
-    if hasDefault { return defaultValue }
-    throw InvalidOperationException("Context[${typeof(T).Name}].Read(window) has no window value: call Set(window, value) on the same Context instance before reading.")
-  }
+  public func Read(window Window) T -> req(winSlot(window), true)
 
-  /// Tries to read only the window value without registering a dependency.
+  /// Reports whether the window has an explicit value for this key without registering a dependency.
   /// @param window The owner-thread window.
-  /// @param value Receives the value, or the default value when absent.
   /// @returns True when the window has a value for this key.
-  public func TryRead(window Window, out value T) bool {
-    window.RequireContextThread()
-    if let frame = window.ContextValue(this) as ContextValue[T]? && frame.HasValue {
-      value = frame.Value
-      return true
-    }
-    value = hasDefault ? defaultValue : default(T)
-    return false
-  }
+  public func HasValue(window Window) bool -> winSlot(window)?.HasValue == true
+
+  /// Reads only the window value without registering a dependency, or returns default(T) when absent.
+  /// @param window The owner-thread window.
+  /// @returns The window value, configured default, or default(T) when absent.
+  public func ReadOrDefault(window Window) T -> ReadOrDefault(window, default(T))
+
+  /// Reads only the window value without registering a dependency, or returns fallback when absent.
+  /// @param window The owner-thread window.
+  /// @param fallback The value returned when the window has no value and no default is configured.
+  /// @returns The window value, configured default, or fallback when absent.
+  public func ReadOrDefault(window Window, fallback T) T -> readSlot(winSlot(window), fallback)
 
   /// Sets the window value and queues affected owners without synchronously building them.
   /// Equal values are suppressed with EqualityComparer[T].Default.
   /// @param window The owner-thread window.
   /// @param value The new window value.
   public func Set(window Window, value T) {
-    window.RequireContextThread()
-    if let frame = window.ContextValue(this) as ContextValue[T]? {
-      if frame.Set(value) { frame.Notify() }
-    } else {
-      window.AddContextValue(this, ContextValue[T](this, value, true))
-    }
+    if let f = winSlot(window) { if f.Set(value) { f.Notify() } }
+    else { window.AddContextValue(this, ContextValue[T](this, value, true)) }
   }
 
   /// Clears the window-level value for this key and notifies affected dependents.
   /// @param window The owner-thread window.
   /// @returns True when a window-level value existed and was cleared.
   public func Clear(window Window) bool {
-    window.RequireContextThread()
-    if let frame = window.ContextValue(this) as ContextValue[T]? && frame.HasValue {
-      frame.ClearValue()
-      frame.Notify()
-      return true
-    }
-    return false
+    guard let f = winSlot(window) && f.HasValue else { return false }
+    f.HasValue = false
+    f.Value = default(T)
+    f.ValueVersion++
+    f.Notify()
+    return true
   }
 
   /// Describes a retained, layout-transparent provider whose builder runs under its value.
@@ -135,26 +122,38 @@ public class Context[T any] {
   /// @param key Optional stable sibling key.
   /// @returns A normal Cell mount declaration.
   public func Scope(value T, build Func[Blob], key string? = nil) Blob {
-    if build == nil { throw ArgumentNullException("build") }
-    return ContextScopeDeclaration[T]{
-      Key: key,
-      CellType: typeof(ContextProvider),
-      ContextKey: this,
-      Value: value,
-      Builder: build,
-    }
+    let fn = build ?? throw ArgumentNullException("build")
+    return CellElement{ Key: key, CellType: typeof(ContextProvider), Factory: () -> ContextProvider(),
+      Apply: (c, o) -> { if c is ContextProvider p { p.SetScope(p2 -> buildScope(p2, value, fn, o)) } } }
   }
 
-  internal func FindSlot(lineage ContextFrame?, window Window?, createWindowSentinel bool) ContextValue[T]? {
-    var current = lineage
-    while let frame = current {
+  private func buildScope(p ContextProvider, value T, build Func[Blob], owner Cell?) Blob {
+    let r = p.EnsureContextReader()
+    let frame = if let cur = r.Provider as ContextValue[T]? && cur.Key == this { cur } else {
+      r.Provider?.Clear()
+      let f = ContextValue[T](this, value, true)
+      r.Provider = f
+      f
+    }
+    frame.Owner = p.contextWindow
+    frame.Stage(p.incomingContext, value)
+    p.outgoingContext = frame
+    r.Frame = frame
+    let prev = ContextEnvironment.Enter(
+      ContextEnvironment{ Window: p.contextWindow, Frame: frame, Reader: r, CallbackCell: owner })
+    try { return build() } finally { ContextEnvironment.Current = prev }
+  }
+
+  internal func FindSlot(lineage ContextFrame?, window Window?, createSentinel bool) ContextValue[T]? {
+    var cur = lineage
+    while let frame = cur {
       if frame.Key == this { return cast[ContextValue[T]](frame) }
-      current = frame.Parent
+      cur = frame.Parent
     }
     guard let host = window else { return nil }
     if let existing = host.ContextValue(this) as ContextValue[T]? { return existing }
-    if !createWindowSentinel { return nil }
-    let sentinel = ContextValue[T](this, defaultValue, false)
+    if !createSentinel { return nil }
+    let sentinel = ContextValue[T](this, defVal, false)
     host.EnsureContextSlot(this, sentinel)
     return sentinel
   }
@@ -171,141 +170,66 @@ internal data struct ContextEnvironment {
   private var taskId int32
 
   shared {
-    @ThreadStatic
-    private var current ContextEnvironment
-
-    internal prop Current ContextEnvironment {
-      get -> current
-      set(v) { current = v }
-    }
-
+    @ThreadStatic private var current ContextEnvironment
+    private var lineageVer uint64 = 1uL
+    internal prop Current ContextEnvironment { get -> current set(v) -> current = v }
     internal prop CallbackOwner Cell? {
       get -> current.CallbackCell ?? current.Cell ?? current.Virtual?.CallbackOwner
     }
-
-    internal prop StateReader Cell? {
-      get -> current.StateCallback ? nil : current.Virtual?.CallbackOwner
-    }
+    internal prop StateReader Cell? { get -> current.StateCallback ? nil : current.Virtual?.CallbackOwner }
+    internal func NextLineage() uint64 -> ++lineageVer
 
     internal func Enter(environment ContextEnvironment) ContextEnvironment {
-      let previous = current
+      let prev = current
       current = environment
       current.taskId = Task.CurrentId ?? 0
-      return previous
+      return prev
     }
 
-    internal func HasActiveBuildScope() bool ->
-      current.Window != nil
-        && (current.Reader != nil || current.Cell != nil || current.Virtual != nil)
-        && current.taskId == (Task.CurrentId ?? 0)
+    internal func HasActiveBuildScope() bool -> current.Window != nil
+      && (current.Reader != nil || current.Cell != nil || current.Virtual != nil)
+      && current.taskId == (Task.CurrentId ?? 0)
 
     internal func OwnedWindow() Window {
       if current.taskId != (Task.CurrentId ?? 0) {
-        throw InvalidOperationException(
-          "Async tasks do not inherit Context. Use Read(window) on the owner thread."
-        )
+        throw InvalidOperationException("Async tasks do not inherit Context. Use Read(window).")
       }
-      guard let window = Current.Window else {
-        throw InvalidOperationException(
-          "Context requires an owned build or virtual callback. Use Read(window) outside Build."
-        )
-      }
-      return window
+      return Current.Window ?? throw InvalidOperationException(
+        "Context requires an owned build or virtual callback. Use Read(window) outside Build.")
     }
   }
 }
 
-internal open class ContextFrame {
-  shared {
-    private var nextLineageVersion uint64 = 1uL
-
-    internal func NextLineageVersion() uint64 {
-      nextLineageVersion++
-      return nextLineageVersion
-    }
-  }
-
-  internal let Key object
+internal open class ContextFrame(key object) {
+  internal let Key object = key
   internal var Parent ContextFrame?
   internal var Owner Window?
   internal var ValueVersion uint64
-  internal var LineageVersion uint64 = ContextFrame.NextLineageVersion()
+  internal var LineageVersion uint64 = nextCtxLineage()
   private var dependents List[ContextDependency]?
   private var notifying bool
 
-  internal init(key object) {
-    Key = key
-  }
-
-  internal func Subscribe(dependency ContextDependency) {
-    let list = dependents ?? List[ContextDependency]()
-    dependents = list
-    dependency.Slot = list.Count
-    list.Add(dependency)
-  }
-
-  internal func Unsubscribe(dependency ContextDependency) {
-    guard let list = dependents else {
-      dependency.Slot = -1
-      return
-    }
-    var index = dependency.Slot
-    if index < 0 || index >= list.Count || !object.ReferenceEquals(list[index], dependency) {
-      index = list.IndexOf(dependency)
-      if index < 0 {
-        dependency.Slot = -1
-        return
-      }
-    }
-    let last = list.Count - 1
-    if index != last {
-      let moved = list[last]
-      list[index] = moved
-      moved.Slot = index
-    }
-    list.RemoveAt(last)
-    dependency.Slot = -1
-  }
+  internal func Subscribe(dep ContextDependency) -> (dependents ??= List[ContextDependency]()).Add(dep)
+  internal func Unsubscribe(dep ContextDependency) { dependents?.Remove(dep) }
 
   internal func Notify(lineageChanged bool = false) {
     if notifying { return }
     notifying = true
     try {
       if let list = dependents {
-        let count = list.Count
-        if count == 1 {
-          list[0].Refresh()
-        } else if count > 1 {
-          let snapshot = ArrayPool[ContextDependency].Shared.Rent(count)
-          for i in 0 ... count { snapshot[i] = list[i] }
-          try {
-            var i = count - 1
-            while i >= 0 {
-              snapshot[i].Refresh()
-              i--
-            }
-          } finally {
-            ArrayPool[ContextDependency].Shared.Return(snapshot, true)
-          }
-        }
+        let snap = list.ToArray()
+        for i in 0 ... snap.Length { snap[snap.Length - 1 - i].Refresh() }
       }
-    } finally {
-      notifying = false
-    }
+    } finally { notifying = false }
     Owner?.InvalidateVirtualContexts(this, lineageChanged)
   }
 
   internal open func Commit() { }
-
   internal open func Cancel() { }
 
   internal func Clear() {
     if let list = dependents {
-      for i in 0 ... list.Count {
-        let dep = list[i]
-        dep.Slot = -1
-        dep.Subscribed = nil
-      }
+      for i in 0 ... list.Count { list[i].Subscribed = nil }
       list.Clear()
     }
     Owner = nil
@@ -313,18 +237,13 @@ internal open class ContextFrame {
   }
 }
 
-internal sealed class ContextValue[T any] : ContextFrame {
-  internal var Value T
-  internal var HasValue bool
-  private var previous T = default(T)
-  private var previousHasValue bool
-  private var previousParent ContextFrame?
-  private var pending bool
+private data struct SavedFrame[T any](Val T, Has bool, Parent ContextFrame?) { }
 
-  internal init(key object, value T, hasValue bool) : base(key) {
-    Value = value
-    HasValue = hasValue
-  }
+internal sealed class ContextValue[T any](key object, value T, hasValue bool) : ContextFrame(key) {
+  internal var Value T = value
+  internal var HasValue bool = hasValue
+  private var saved SavedFrame[T]
+  private var hasSaved bool
 
   internal func Set(value T) bool {
     if HasValue && EqualityComparer[T].Default.Equals(Value, value) { return false }
@@ -334,94 +253,71 @@ internal sealed class ContextValue[T any] : ContextFrame {
     return true
   }
 
-  internal func ClearValue() {
-    HasValue = false
-    Value = default(T)
-    ValueVersion++
+  private func reparent(p ContextFrame?) bool {
+    if Parent == p { return false }
+    Parent = p
+    LineageVersion = nextCtxLineage()
+    return true
   }
 
   internal func Stage(parent ContextFrame?, value T) {
-    if !pending {
-      previous = Value
-      previousHasValue = HasValue
-      previousParent = Parent
-      pending = true
+    if !hasSaved {
+      saved = SavedFrame[T](Value, HasValue, Parent)
+      hasSaved = true
     }
-    let moved = Parent != parent
-    Parent = parent
-    if moved { LineageVersion = ContextFrame.NextLineageVersion() }
+    let moved = reparent(parent)
     if Set(value) || moved { Notify(moved) }
   }
 
   internal override func Commit() {
-    pending = false
-    previous = default(T)
-    previousParent = nil
+    hasSaved = false
+    saved = default(SavedFrame[T])
   }
 
   internal override func Cancel() {
-    if !pending { return }
-    let moved = Parent != previousParent
-    Value = previous
-    HasValue = previousHasValue
-    Parent = previousParent
+    if !hasSaved { return }
+    let s = saved
+    hasSaved = false
+    saved = default(SavedFrame[T])
+    Value = s.Val
+    HasValue = s.Has
     ValueVersion++
-    if moved { LineageVersion = ContextFrame.NextLineageVersion() }
-    pending = false
-    previous = default(T)
-    previousParent = nil
-    Notify(moved)
+    Notify(reparent(s.Parent))
   }
 }
 
-internal open class ContextDependency {
-  internal let Key object
-  internal let Owner ContextReader
+internal open class ContextDependency(key object, owner ContextReader) {
+  internal let Key object = key
+  internal let Owner ContextReader = owner
   internal var Subscribed ContextFrame?
-  internal var Slot int32 = -1
   internal var Seen bool
   internal var Committed bool
   internal var FromState bool
   internal var StateSeen bool
 
-  internal init(key object, owner ContextReader) {
-    Key = key
-    Owner = owner
-  }
-
   internal open func Commit() { }
-
   internal open func Refresh() { }
 
   internal func Detach() {
-    if let frame = Subscribed {
-      Subscribed = nil
-      frame.Unsubscribe(this)
-    }
+    let frame = Subscribed
+    Subscribed = nil
+    frame?.Unsubscribe(this)
   }
 }
 
-internal sealed class ContextDependency[T any] : ContextDependency {
-  private let key Context[T]
-  private var value T = default(T)
-  private var hasValue bool
-  private var observed T = default(T)
-  private var observedHasValue bool
-  private var source ContextValue[T]?
-  private var sourceVersion uint64
-  private var observedSource ContextValue[T]?
-  private var observedVersion uint64
+private data struct ContextSnap[T any](Val T, Has bool, Src ContextValue[T]?, Ver uint64) { }
 
-  internal init(key Context[T], owner ContextReader) : base(key, owner) {
-    this.key = key
-  }
+private sealed class ContextDependency[T any](key Context[T], owner ContextReader) :
+  ContextDependency(key, owner) {
+  private var cur ContextSnap[T]
+  private var hasCur bool
+  private var obs ContextSnap[T]
+  private var hasObs bool
 
   internal func Observe(frame ContextValue[T], stateCallback bool) {
     Seen = true
-    observed = frame.Value
-    observedHasValue = frame.HasValue
-    observedSource = frame
-    observedVersion = frame.ValueVersion
+    obs = ContextSnap[T](frame.Value, frame.HasValue, frame, frame.ValueVersion)
+    hasObs = true
     if stateCallback {
       StateSeen = true
       Owner.StateReading = true
@@ -429,37 +325,27 @@ internal sealed class ContextDependency[T any] : ContextDependency {
   }
 
   internal override func Commit() {
-    value = observed
-    hasValue = observedHasValue
-    source = observedSource
-    sourceVersion = observedVersion
+    cur = obs
+    hasCur = hasObs
     Committed = true
     Refresh()
   }
 
   internal override func Refresh() {
-    if !Committed { return }
-    let selected = key.FindSlot(Owner.Frame, Owner.Window, Owner.Window != nil)
-    if Subscribed != selected {
+    if !hasCur { return }
+    let c = cur
+    let sel = cast[Context[T]](Key).FindSlot(Owner.Frame, Owner.Window, Owner.Window != nil)
+    if Subscribed != sel {
       Detach()
-      if let next = selected {
-        Subscribed = next
-        next.Subscribe(this)
-      }
+      Subscribed = sel
+      sel?.Subscribe(this)
     }
-    if let frame = selected {
-      if frame == source && frame.ValueVersion == sourceVersion { return }
-      if hasValue == frame.HasValue && (!hasValue || EqualityComparer[T].Default.Equals(value, frame.Value)) {
-        source = frame
-        sourceVersion = frame.ValueVersion
-        return
-      }
-    } else if !hasValue {
-      source = nil
-      sourceVersion = 0uL
-      return
-    }
-    Owner.Invalidate()
+    let same = if let f = sel {
+      (f == c.Src && f.ValueVersion == c.Ver)
+        || (c.Has == f.HasValue && (!c.Has || EqualityComparer[T].Default.Equals(c.Val, f.Value)))
+    } else { !c.Has }
+    if !same { Owner.Invalidate() }
+    else { cur = ContextSnap[T](c.Val, c.Has, sel, if let s = sel { s.ValueVersion } else { 0uL }) }
   }
 }
 
@@ -474,82 +360,46 @@ internal sealed class ContextReader {
   internal var Queued bool
   internal var NextCommit ContextReader?
   internal var StateReading bool
-  private var primaryDep ContextDependency?
-  private var dependencies List[ContextDependency]?
+  private var deps List[ContextDependency]?
   private var reading bool
 
-  internal func FindSubscription(key object) ContextDependency? {
-    if let first = primaryDep && first.Key == key { return first }
-    if let list = dependencies {
-      for index in 0 ... list.Count {
-        if list[index].Key == key { return list[index] }
-      }
+  internal func Dep[T any](key Context[T]) ContextDependency[T] {
+    let list = deps ??= List[ContextDependency]()
+    for i in 0 ... list.Count {
+      let d = list[i]
+      if d.Key == key { return cast[ContextDependency[T]](d) }
     }
-    return nil
-  }
-
-  internal func AddSubscription(dependency ContextDependency) {
-    if primaryDep == nil {
-      primaryDep = dependency
-      return
-    }
-    let list = dependencies ?? List[ContextDependency]()
-    dependencies = list
-    list.Add(dependency)
+    let created = ContextDependency[T](key, this)
+    list.Add(created)
+    return created
   }
 
   internal func Begin() {
     if reading { return }
     reading = true
     Preserve = false
-    if let first = primaryDep { first.Seen = false }
-    if let list = dependencies {
-      for index in 0 ... list.Count { list[index].Seen = false }
-    }
+    if let list = deps { for i in 0 ... list.Count { list[i].Seen = false } }
   }
 
   internal func BeginState() {
     Begin()
     StateReading = true
-    if let first = primaryDep { first.StateSeen = false }
-    if let list = dependencies {
-      for index in 0 ... list.Count { list[index].StateSeen = false }
-    }
+    if let list = deps { for i in 0 ... list.Count { list[i].StateSeen = false } }
   }
 
-  internal func Refresh() {
-    if let first = primaryDep { first.Refresh() }
-    if let list = dependencies {
-      for index in 0 ... list.Count { list[index].Refresh() }
-    }
-  }
+  internal func Refresh() { if let list = deps { for i in 0 ... list.Count { list[i].Refresh() } } }
 
   internal func Commit(preserve bool = false) {
-    if let first = primaryDep {
-      if StateReading { first.FromState = first.StateSeen }
-      if first.Seen {
-        first.Commit()
-      } else if !preserve && !first.FromState {
-        first.Detach()
-        primaryDep = nil
-      }
-    }
-    if let list = dependencies {
-      var index = list.Count - 1
-      while index >= 0 {
-        let dependency = list[index]
-        if StateReading { dependency.FromState = dependency.StateSeen }
-        if dependency.Seen {
-          dependency.Commit()
-        } else if !preserve && !dependency.FromState {
-          dependency.Detach()
-          list.RemoveAt(index)
+    if let list = deps {
+      var i = list.Count
+      while i > 0 {
+        let d = list[--i]
+        if StateReading { d.FromState = d.StateSeen }
+        if d.Seen { d.Commit() }
+        else if !preserve && !d.FromState {
+          d.Detach()
+          list.RemoveAt(i)
         }
-        index--
-      }
-      if primaryDep == nil && list.Count > 0 {
-        primaryDep = list[list.Count - 1]
-        list.RemoveAt(list.Count - 1)
       }
     }
     Provider?.Commit()
@@ -559,39 +409,23 @@ internal sealed class ContextReader {
 
   internal func Cancel() {
     Provider?.Cancel()
-    if let first = primaryDep && !first.Committed { primaryDep = nil }
-    if let list = dependencies {
-      var index = list.Count - 1
-      while index >= 0 {
-        if !list[index].Committed { list.RemoveAt(index) }
-        index--
-      }
-      if primaryDep == nil && list.Count > 0 {
-        primaryDep = list[list.Count - 1]
-        list.RemoveAt(list.Count - 1)
-      }
+    if let list = deps {
+      var i = list.Count
+      while i > 0 { if !list[--i].Committed { list.RemoveAt(i) } }
     }
     reading = false
     StateReading = false
   }
 
   internal func Invalidate() {
-    if let cell = Cell {
-      if !cell.building { cell.RestoreDirtyAndSubmit() }
-    }
+    if let cell = Cell && !cell.building { cell.RestoreDirtyAndSubmit() }
     Virtual?.InvalidateContext()
     Invalidated?.Invoke()
   }
 
   internal func Dispose() {
-    if let first = primaryDep {
-      first.Detach()
-      primaryDep = nil
-    }
-    if let list = dependencies {
-      for index in 0 ... list.Count { list[index].Detach() }
-      list.Clear()
-    }
+    if let list = deps { for i in 0 ... list.Count { list[i].Detach() } }
+    deps = nil
     Provider?.Clear()
     Provider = nil
     Frame = nil
@@ -602,64 +436,11 @@ internal sealed class ContextReader {
   }
 }
 
-internal interface IContextScopeDeclaration {
-  prop Builder Func[Blob] { get; }
-  prop ScopeCallbackOwner Cell? { get; }
-  func Prepare(provider ContextProvider) ContextFrame;
-}
-
-internal sealed class ContextScopeDeclaration[T any] : CellElement, IContextScopeDeclaration {
-  internal prop ContextKey Context[T] { get; init; }
-  internal prop Value T { get; init; }
-  internal prop Builder Func[Blob] { get; init; }
-  internal prop ScopeCallbackOwner Cell? { get -> CallbackOwner }
-
-  prop (IContextScopeDeclaration) Builder Func[Blob] { get -> Builder }
-  prop (IContextScopeDeclaration) ScopeCallbackOwner Cell? { get -> ScopeCallbackOwner }
-
-  internal override func CreateCell() Cell -> ContextProvider()
-
-  internal override func ApplyInput(cell Cell) {
-    if cell is ContextProvider {
-      cell.SetDeclaration(this)
-    }
-  }
-
-  func (IContextScopeDeclaration) Prepare(provider ContextProvider) ContextFrame {
-    let reader = provider.EnsureContextReader()
-    var frame = reader.Provider as ContextValue[T]?
-    if frame == nil || frame.Key != ContextKey {
-      reader.Provider?.Clear()
-      frame = ContextValue[T](ContextKey, Value, true)
-      reader.Provider = frame
-    }
-    frame.Owner = provider.contextWindow
-    frame.Stage(provider.incomingContext, Value)
-    return frame
-  }
-}
-
-internal sealed class ContextProvider : Cell {
-  private var declaration IContextScopeDeclaration?
-
-  internal func SetDeclaration(value IContextScopeDeclaration) {
-    declaration = value
+private sealed class ContextProvider : Cell {
+  private var buildFn ((ContextProvider) -> Blob)?
+  internal func SetScope(fn (ContextProvider) -> Blob) {
+    buildFn = fn
     MarkDirtyFromInput()
   }
-
-  override func Build() Blob {
-    let input = declaration!!
-    let frame = input.Prepare(this)
-    let reader = EnsureContextReader()
-    outgoingContext = frame
-    reader.Frame = frame
-    let previous = ContextEnvironment.Enter(ContextEnvironment{
-      Window: contextWindow, Frame: frame, Reader: reader, CallbackCell: input.ScopeCallbackOwner,
-    })
-    try {
-      return input.Builder()
-    } finally {
-      ContextEnvironment.Current = previous
-    }
-  }
+  override func Build() Blob -> buildFn!!(this)
 }

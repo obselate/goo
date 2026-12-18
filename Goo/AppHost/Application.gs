@@ -1,14 +1,50 @@
 package Goo
 
+import Goo.Embedding
 import System
 import System.Collections.Generic
+import System.ComponentModel
+import System.Diagnostics
+import System.IO
 import System.Reflection
 import System.Threading
+import System.Threading.Tasks
+
+/// Reports that a window has no usable Vulkan device, surface or required graphics feature.
+public class GraphicsUnavailableException : Exception {
+    /// Creates a graphics startup failure with its native detail.
+    /// @param message The graphics failure detail.
+    public init(message string) : base(message) { }
+
+    /// Creates a graphics startup failure that retains the underlying error.
+    /// @param message The graphics failure detail.
+    /// @param innerException The underlying renderer initialization error.
+    public init(message string, innerException Exception) : base(message, innerException) { }
+}
+
+/// Selects the renderer for windows and offscreen sessions Goo creates.
+/// A window attached to an EmbeddedWindowHost renders with the graphics device of its host.
+public enum RendererPreference {
+    /// Tries the platform hardware GPU renderer first (Metal on macOS, Vulkan on Windows, Linux, and Android), then the built-in software renderer.
+    Automatic;
+    /// Uses the platform hardware GPU renderer only (Metal on macOS, Vulkan on Windows, Linux, and Android). The built-in software renderer is not used.
+    Gpu;
+    /// Uses the built-in software renderer only. Custom shader effects are not drawn.
+    Software;
+}
+
+/// Owns the primary single-instance lock and activation pipe until disposed.
+public class SingleInstanceGuard : IDisposable {
+    internal let Lease IDisposable
+    internal init(lease IDisposable) { Lease = lease }
+    /// Releases primary single-instance ownership.
+    public func Dispose() { Lease.Dispose() }
+}
 
 /// Describes a terminal graphics failure and the renderer available after it.
 public class GraphicsUnavailableEventArgs {
-    internal init(reason string, affectedWindows IReadOnlyList[Window], newWindowsUseSoftwareRenderer bool,
-        affectedWindowsUseSoftwareRenderer bool) {
+    internal init(reason string, affectedWindows IReadOnlyList[Window],
+        newWindowsUseSoftwareRenderer bool, affectedWindowsUseSoftwareRenderer bool) {
         Reason = reason
         AffectedWindows = affectedWindows
         NewWindowsUseSoftwareRenderer = newWindowsUseSoftwareRenderer
@@ -27,16 +63,24 @@ public class GraphicsUnavailableEventArgs {
 
 /// Configures process identity, activation delivery and the desktop event loop.
 public shared class Application {
-    private var applicationName string = ""
-    private var applicationVersion string = ""
-    private var applicationIdentifier string = ""
+    private var appName string = ""
+    private var appVersion string = ""
+    private var appId string = ""
     private var nativeIdentityBound bool
-    internal prop Identifier string { get -> applicationIdentifier }
+    internal prop Identifier string { get -> appId }
     internal var RunHost Action[Window]?
+    internal var HasOpenedWindow bool
+    internal var OpenUriHost Func[Uri, CancellationToken, Task[bool]]?
+    internal var NotificationHost Func[NotificationOptions, NotificationService?]?
 
-    internal prop HasOpenedWindow bool {
-        get;
-        set;
+    private func isDesktop() bool ->
+        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()
+
+    private func reqOp(ok bool, msg string) { if !ok { throw InvalidOperationException(msg) } }
+
+    /// Reports whether native platform accessibility is available in the current environment.
+    public prop IsAccessibilityAvailable bool {
+        get -> NativeAccessibilityAdapter.IsAvailable || OperatingSystem.IsAndroid()
     }
 
     /// Gets or sets the preference for windows and offscreen sessions Goo creates. The default is Automatic.
@@ -56,190 +100,411 @@ public shared class Application {
         if String.IsNullOrWhiteSpace(version) { throw ArgumentException("version") }
         if String.IsNullOrWhiteSpace(identifier) { throw ArgumentException("identifier") }
         lock activationGate {
-            if applicationIdentifier.Length != 0 {
-                if applicationName == name && applicationVersion == version && applicationIdentifier == identifier { return }
-                throw InvalidOperationException("Goo application metadata is already configured with different values.")
+            if appId.Length != 0 {
+                reqOp(appName == name && appVersion == version && appId == identifier,
+                    "Application metadata already configured with different values.")
+                return
             }
-            if nativeIdentityBound {
-                throw InvalidOperationException("Goo application metadata must be configured before native initialization.")
-            }
-            applicationName = name
-            applicationVersion = version
-            applicationIdentifier = identifier
+            reqOp(!nativeIdentityBound, "Configure metadata before native initialization.")
+            appName = name
+            appVersion = version
+            appId = identifier
         }
     }
 
     internal func ApplyNativeIdentity() {
         lock activationGate {
             nativeIdentityBound = true
-            if applicationIdentifier.Length != 0 {
-                SdlRuntime.ApplyApplicationIdentity(applicationName, applicationVersion, applicationIdentifier)
+            if !OperatingSystem.IsBrowser() && !OperatingSystem.IsAndroid() && appId.Length != 0 {
+                SdlRuntime.ApplyApplicationIdentity(appName, appVersion, appId)
             }
         }
     }
 
     /// Configures identity from Product, InformationalVersion and GooApplicationId metadata on the entry assembly.
-    public func Configure() {
-        let assembly = Assembly.GetEntryAssembly() ?? Assembly.GetCallingAssembly()
-        Configure(assembly)
+    public func Configure() { Configure(Assembly.GetEntryAssembly() ?? Assembly.GetCallingAssembly()) }
+
+    private func reqMeta(v string?, propName string) string {
+        reqOp(!String.IsNullOrWhiteSpace(v), "Set the MSBuild " + propName + " property")
+        return v!!
     }
 
     /// Configures identity from Product, InformationalVersion and GooApplicationId assembly metadata.
     /// @param assembly The application assembly.
     /// @exception InvalidOperationException when required assembly metadata is missing.
     public func Configure(assembly Assembly) {
-        if assembly == nil {
-            throw ArgumentNullException("assembly")
+        ArgumentNullException.ThrowIfNull(assembly)
+        let name = reqMeta(assembly.GetCustomAttribute[AssemblyProductAttribute]()?.Product, "Product")
+        let ver = reqMeta(
+            assembly.GetCustomAttribute[AssemblyInformationalVersionAttribute]()?.InformationalVersion,
+            "InformationalVersion")
+        var id string?
+        for m in assembly.GetCustomAttributes[AssemblyMetadataAttribute]() {
+            if m.Key == "GooApplicationId" { id = m.Value }
         }
-        let name = assembly.GetCustomAttribute[AssemblyProductAttribute]()?.Product
-        let version = assembly.GetCustomAttribute[AssemblyInformationalVersionAttribute]()?.InformationalVersion
-        var identifier string? = nil
-        for metadata in assembly.GetCustomAttributes[AssemblyMetadataAttribute]() {
-            if metadata.Key == "GooApplicationId" {
-                identifier = metadata.Value
-            }
-        }
-        if String.IsNullOrWhiteSpace(name) {
-            throw InvalidOperationException("Set the MSBuild Product property")
-        }
-        if String.IsNullOrWhiteSpace(version) {
-            throw InvalidOperationException("Set the MSBuild InformationalVersion property")
-        }
-        if String.IsNullOrWhiteSpace(identifier) {
-            throw InvalidOperationException("Set the MSBuild GooPackageId property")
-        }
-        let separator = version.IndexOf('+')
-        Configure(name, if separator < 0 { version } else { version.Substring(0, separator) }, identifier)
+        let sep = ver.IndexOf('+')
+        Configure(name, sep < 0 ? ver : ver.Substring(0, sep), reqMeta(id, "GooPackageId"))
     }
 
     /// Initializes activation from process command-line arguments and elects a primary instance before the first window opens.
-    /// Keep the returned primary lease until shutdown. Forwarded confirms queue ownership only.
-    /// @param timeoutMs The positive connection and acknowledgement deadline in milliseconds.
-    /// @returns A primary lease or the explicit forwarding or failure result.
-    public func AcquireSingleInstance(timeoutMs float64 = 3000.0) SingleInstanceResult {
-        let commandLine = Environment.GetCommandLineArgs()
-        let arguments = if commandLine.Length <= 1 { Array.Empty[string]() } else { commandLine[1..] }
-        return AcquireSingleInstance(arguments, nil, timeoutMs)
+    /// Keep the returned primary guard until shutdown. Returns nil when forwarded to an existing primary or unavailable.
+    /// @param timeout Optional positive connection and acknowledgement deadline. Defaults to 3 seconds.
+    /// @returns A primary guard to hold until shutdown, or nil when not primary.
+    public func AcquireSingleInstance(timeout TimeSpan? = nil) SingleInstanceGuard? {
+        let cmd = Environment.GetCommandLineArgs()
+        return AcquireSingleInstance(cmd.Length <= 1 ? Array.Empty[string]() : cmd[1..], nil, timeout)
     }
 
     /// Initializes activation and elects a primary instance before the first window opens.
-    /// Keep the returned primary lease until shutdown. Forwarded confirms queue ownership only.
+    /// Keep the returned primary guard until shutdown. Returns nil when forwarded to an existing primary or unavailable.
     /// @param arguments The startup arguments, without the executable name.
-    /// @param timeoutMs The positive connection and acknowledgement deadline in milliseconds.
-    /// @returns A primary lease or the explicit forwarding or failure result.
-    public func AcquireSingleInstance(arguments[]string, timeoutMs float64 = 3000.0) SingleInstanceResult ->
-        AcquireSingleInstance(arguments, nil, timeoutMs)
+    /// @param timeout Optional positive connection and acknowledgement deadline. Defaults to 3 seconds.
+    /// @returns A primary guard to hold until shutdown, or nil when not primary.
+    public func AcquireSingleInstance(arguments []string, timeout TimeSpan? = nil) SingleInstanceGuard? ->
+        AcquireSingleInstance(arguments, nil, timeout)
 
     /// Elects a primary instance within the given scope without changing the native application identity.
     /// @param arguments The startup arguments, without the executable name.
     /// @param instanceScope A non-empty election scope, or nil for the default election.
-    /// @param timeoutMs The positive connection and acknowledgement deadline in milliseconds.
-    /// @returns A primary lease or the explicit forwarding or failure result.
-    public func AcquireSingleInstance(arguments[]string, instanceScope string?,
-        timeoutMs float64 = 3000.0) SingleInstanceResult {
-        if !Double.IsFinite(timeoutMs) || timeoutMs <= 0.0 || timeoutMs > float64(Int32.MaxValue) {
-            throw ArgumentOutOfRangeException("timeoutMs")
+    /// @param timeout Optional positive connection and acknowledgement deadline. Defaults to 3 seconds.
+    /// @returns A primary guard to hold until shutdown, or nil when not primary.
+    public func AcquireSingleInstance(arguments []string, instanceScope string?,
+        timeout TimeSpan? = nil) SingleInstanceGuard? {
+        ArgumentNullException.ThrowIfNull(arguments)
+        let ms = (timeout ?? TimeSpan.FromSeconds(3.0)).TotalMilliseconds
+        if !Double.IsFinite(ms) || ms <= 0.0 || ms > float64(Int32.MaxValue) {
+            throw ArgumentOutOfRangeException("timeout")
         }
-        if instanceScope == "" { throw ArgumentException("An election scope cannot be empty", "instanceScope") }
-        let identifier = Identifier
-        if HasOpenedWindow {
-            throw InvalidOperationException("Acquire a single instance before opening the first window")
-        }
-        if identifier.Length == 0 {
-            throw InvalidOperationException("Call Application.Configure before acquiring a single instance")
-        }
-        let parsed = ActivationArguments.Read(arguments, Environment.CurrentDirectory)
-        if parsed.Activation == nil {
-            return SingleInstanceResult(SingleInstanceStatus.Rejected, error: parsed.Error)
-        }
-        let initial = parsed.Activation
+        if instanceScope == "" { throw ArgumentException("Scope cannot be empty", "instanceScope") }
+        reqOp(!HasOpenedWindow, "Acquire a single instance before opening the first window")
+        reqOp(appId.Length != 0, "Call Application.Configure first")
+        let initial = ActivationArguments.Read(arguments, Environment.CurrentDirectory).Activation
+        if initial == nil { return nil }
         EnsureActivation(initial)
-        return InstancePipe.AcquireAsync(identifier, initial, int32(Math.Ceiling(timeoutMs)), instanceScope)
+        let lease = InstancePipe.AcquireAsync(appId, initial, int32(Math.Ceiling(ms)), instanceScope)
             .GetAwaiter().GetResult()
+        return lease == nil ? nil : SingleInstanceGuard(lease)
     }
 
-    /// Opens a window with the given root cell and optional title, then runs the UI event loop until all Goo windows close.
+    /// Runs the desktop UI event loop without opening a window, keeping the process alive while tray icons or posted work remain active.
+    public func Run() {
+        EnsureActivation()
+        Window.RunHeadlessApplication()
+    }
+
+    /// Opens a window with the given root cell and optional title, then runs the UI event loop until all Goo windows and tray icons close.
     /// @param root The root cell to mount.
     /// @param title The optional window title.
     public func Run(root Cell, title string = "") {
-        if root == nil { throw ArgumentNullException("root") }
-        let window = Window{ Title: title ?? "", Root: root }
-        Run(window)
+        ArgumentNullException.ThrowIfNull(root)
+        Run(Window{ Title: title ?? "", Root: root })
     }
 
-    /// Opens the window and runs the UI event loop until all Goo windows close.
+    /// Opens the window and runs the UI event loop until all Goo windows and tray icons close.
     /// @param window The first window, which may already be open.
     public func Run(window Window) {
-        if window == nil {
-            throw ArgumentNullException("window")
+        ArgumentNullException.ThrowIfNull(window)
+        if let run = RunHost { run(window) } else {
+            EnsureActivation()
+            window.RunApplication()
         }
-        if let run = RunHost {
-            run(window)
-            return
-        }
-        EnsureActivation()
-        window.RunApplication()
     }
+
+    private let dispatchGate object = Object()
+    private let postedWork Queue[Action] = Queue[Action]()
+    private var pendingPostedWork int32
+    private var shuttingDown bool
+    private var shutdownSource CancellationTokenSource?
+
+    internal prop HasPendingPostedWork bool { get -> Volatile.Read(in pendingPostedWork) != 0 }
+
+    private func shutdownToken() CancellationToken {
+        lock dispatchGate {
+            if shuttingDown { return CancellationToken(true) }
+            return (shutdownSource ??= CancellationTokenSource()).Token
+        }
+    }
+
+    internal func BeginDispatcherSession() {
+        lock dispatchGate {
+            shuttingDown = false
+            if shutdownSource?.IsCancellationRequested == true {
+                shutdownSource?.Dispose()
+                shutdownSource = nil
+            }
+        }
+    }
+
+    private func clearDispatcher(shutDown bool, dispose bool) {
+        var src CancellationTokenSource?
+        lock dispatchGate {
+            shuttingDown = shutDown
+            postedWork.Clear()
+            Volatile.Write(ref pendingPostedWork, 0)
+            src = shutdownSource
+            if dispose { shutdownSource = nil }
+        }
+        src?.Cancel()
+        if dispose { src?.Dispose() }
+    }
+
+    internal func BeginDispatcherShutdown() { clearDispatcher(true, false) }
+    internal func EndDispatcherSession() { clearDispatcher(false, true) }
+
+    /// Queues an action on the application's UI thread.
+    /// @param action The action to run on the UI thread.
+    /// @returns True when the action was accepted into the queue.
+    public func Post(action Action) bool {
+        ArgumentNullException.ThrowIfNull(action)
+        var wake = false
+        lock dispatchGate {
+            if shuttingDown { return false }
+            wake = postedWork.Count == 0 && Interlocked.Exchange(&pendingPostedWork, 1) == 0
+            postedWork.Enqueue(action)
+        }
+        if wake { Window.WakeForApplicationWork() }
+        return true
+    }
+
+    /// Queues an action on the application's UI thread and awaits completion or exception.
+    /// @param action The action to run on the UI thread.
+    /// @param cancellationToken Cancels pending dispatch.
+    /// @returns A task that completes when the action finishes.
+    public func InvokeAsync(action Action,
+        cancellationToken CancellationToken = default(CancellationToken)) Task {
+        ArgumentNullException.ThrowIfNull(action)
+        return InvokeAsync[bool](() -> {
+            action()
+            return true
+        }, cancellationToken)
+    }
+
+    /// Queues a function on the application's UI thread and awaits its result or exception.
+    /// @typeparam T The return type.
+    /// @param action The function to run on the UI thread.
+    /// @param cancellationToken Cancels pending dispatch.
+    /// @returns The function result.
+    public async func InvokeAsync[T any](action Func[T],
+        cancellationToken CancellationToken = default(CancellationToken)) Task[T] {
+        ArgumentNullException.ThrowIfNull(action)
+        let tok = shutdownToken()
+        let tcs = TaskCompletionSource[T](TaskCreationOptions.RunContinuationsAsynchronously)
+        using let r1 = cancellationToken.Register(() -> { tcs.TrySetCanceled(cancellationToken) })
+        using let r2 = tok.Register(() -> { tcs.TrySetCanceled(tok) })
+        if !tcs.Task.IsCompleted && !Post(() -> {
+            if tcs.Task.IsCompleted { return }
+            try { tcs.TrySetResult(action()) }
+            catch (_ OperationCanceledException) { tcs.TrySetCanceled() }
+            catch (err Exception) { tcs.TrySetException(err) }
+        }) { tcs.TrySetCanceled() }
+        return await tcs.Task.ConfigureAwait(false)
+    }
+
+    /// Queues an async action on the application's UI thread and awaits its work or exception.
+    /// @param action The async action to run on the UI thread.
+    /// @param cancellationToken Cancels dispatch or the wait for its work.
+    /// @returns A task that completes after the action's work finishes.
+    public func InvokeAsync(action Func[Task],
+        cancellationToken CancellationToken = default(CancellationToken)) Task {
+        ArgumentNullException.ThrowIfNull(action)
+        return TaskExtensions.Unwrap(InvokeAsync[Task](action, cancellationToken))
+            .WaitAsync(cancellationToken).WaitAsync(shutdownToken())
+    }
+
+    /// Queues an async function on the application's UI thread and awaits its result or exception.
+    /// @typeparam T The result type.
+    /// @param action The async function to run on the UI thread.
+    /// @param cancellationToken Cancels dispatch or the wait for its work.
+    /// @returns The result after the async function completes.
+    public async func InvokeAsync[T any](action Func[Task[T]],
+        cancellationToken CancellationToken = default(CancellationToken)) Task[T] {
+        ArgumentNullException.ThrowIfNull(action)
+        let close = shutdownToken()
+        let work = await InvokeAsync[Task[T]](action, cancellationToken).ConfigureAwait(false)
+        return await work.WaitAsync(cancellationToken).WaitAsync(close).ConfigureAwait(false)
+    }
+
+    /// Requests an orderly shutdown of the application event loop, closing open windows and tray icons.
+    public func Quit() { Window.RequestApplicationQuit() }
+
+    internal func DrainPostedActions() {
+        var count int32
+        lock dispatchGate {
+            count = postedWork.Count
+            if count == 0 { Interlocked.Exchange(&pendingPostedWork, 0) }
+        }
+        if count == 0 { return }
+        let noCtx = SynchronizationContext.Current == nil
+        if noCtx { SynchronizationContext.SetSynchronizationContext(ApplicationSynchronizationContext.Instance) }
+        try {
+            for _ in 0 ... count {
+                var work Action
+                lock dispatchGate { if !postedWork.TryDequeue(out work) { return } }
+                work()
+            }
+        } finally {
+            if noCtx { SynchronizationContext.SetSynchronizationContext(nil) }
+            lock dispatchGate { Interlocked.Exchange(&pendingPostedWork, postedWork.Count == 0 ? 0 : 1) }
+        }
+    }
+
+    /// Opens an absolute URI or file URI with the operating system or browser default handler.
+    /// Do not pass untrusted URIs. The system handler can launch executable content.
+    /// @param uri The absolute URI to open.
+    /// @param cancellationToken Cancels launch before the handler starts.
+    /// @returns True when the system handler started, or false when unsupported or failed.
+    public func OpenUriAsync(uri Uri,
+        cancellationToken CancellationToken = default(CancellationToken)) Task[bool] {
+        ArgumentNullException.ThrowIfNull(uri)
+        if !uri.IsAbsoluteUri { throw ArgumentException("URI must be absolute", "uri") }
+        if cancellationToken.IsCancellationRequested { return Task.FromCanceled[bool](cancellationToken) }
+        if let openHost = OpenUriHost { return openHost(uri, cancellationToken) }
+        return Task.Run(() -> openDesktopUri(uri, cancellationToken), cancellationToken)
+    }
+
+    private func openDesktopUri(uri Uri, token CancellationToken) bool {
+        token.ThrowIfCancellationRequested()
+        if !isDesktop() { return false }
+        let target = uri.IsFile ? uri.LocalPath : uri.AbsoluteUri
+        let win = OperatingSystem.IsWindows()
+        let cmd = OperatingSystem.IsMacOS() ? "open" : "xdg-open"
+        let start = ProcessStartInfo{ FileName: win ? target : cmd, UseShellExecute: win }
+        if !win { start.ArgumentList.Add(target) }
+        token.ThrowIfCancellationRequested()
+        try {
+            using let proc = Process.Start(start)
+            return proc != nil || win
+        } catch (e Exception) {
+            if e is not Win32Exception && e is not IOException
+                && e is not InvalidOperationException && e is not PlatformNotSupportedException { rethrow }
+            return false
+        }
+    }
+
+    private let notificationGate object = Object()
+    private var notificationOptions NotificationOptions = NotificationOptions()
+    private var notificationService NotificationService?
+
+    /// Reports whether the current platform supports operating-system notifications.
+    public prop CanShowNotifications bool { get -> NotificationHost != nil || isDesktop() }
+
+    private func swapNotif(options NotificationOptions?) {
+        var prev NotificationService?
+        lock notificationGate {
+            if let o = options {
+                notificationOptions = NotificationOptions(
+                    o.ActivationScheme, o.ChannelId, o.ChannelName, o.SmallIconResource)
+            }
+            prev = notificationService
+            notificationService = nil
+        }
+        prev?.Dispose()
+    }
+
+    /// Configures platform-specific notification identity, channel, and icon options.
+    /// @param options The notification platform options.
+    public func ConfigureNotifications(options NotificationOptions) {
+        ArgumentNullException.ThrowIfNull(options)
+        swapNotif(options)
+    }
+
+    internal func ResetNotificationService() { swapNotif(nil) }
+
+    private func ensureNotif() NotificationService? {
+        lock notificationGate {
+            if let ex = notificationService { return ex }
+            if let host = NotificationHost { notificationService = host(notificationOptions) } else {
+                let opened = Notifications.Open(notificationOptions)
+                if opened.IsSuccess && opened.Service != nil { notificationService = opened.Service }
+            }
+            return notificationService
+        }
+    }
+
+    private async func withNotif(ct CancellationToken,
+        op Func[NotificationService, Task[NotificationResult]],
+        ok Func[NotificationResult, bool]) Task[bool] {
+        ct.ThrowIfCancellationRequested()
+        guard let svc = ensureNotif() else { return false }
+        return ok(await op(svc).WaitAsync(ct).ConfigureAwait(false))
+    }
+
+    /// Requests operating-system notification permission when prompted by the platform, or checks current permission.
+    /// @param cancellationToken Cancels waiting for the permission request.
+    /// @returns True when notification permission is granted or permitted by the platform.
+    public async func RequestNotificationPermissionAsync(
+        cancellationToken CancellationToken = default(CancellationToken)) Task[bool] {
+        return await withNotif(cancellationToken, (s) -> s.RequestPermissionAsync(),
+            (r) -> r.IsSuccess && r.Permission != NotificationPermission.Denied
+                && r.Permission != NotificationPermission.Disabled).ConfigureAwait(false)
+    }
+
+    /// Submits or replaces an operating-system notification. Clicks are delivered through Application.Activated.
+    /// @param notification The notification identity, text, and optional click payload.
+    /// @param cancellationToken Cancels waiting for native submission.
+    /// @returns True when the operating system accepted the notification.
+    public async func ShowNotificationAsync(notification Notification,
+        cancellationToken CancellationToken = default(CancellationToken)) Task[bool] {
+        notification.Validate()
+        return await withNotif(cancellationToken, (s) -> s.ShowAsync(notification),
+            (r) -> r.IsSuccess).ConfigureAwait(false)
+    }
+
+    /// Requests removal of a previously submitted notification by its application identifier.
+    /// @param id The notification identifier.
+    /// @param cancellationToken Cancels waiting for native removal.
+    /// @returns True when the operating system accepted removal.
+    public async func RemoveNotificationAsync(id string,
+        cancellationToken CancellationToken = default(CancellationToken)) Task[bool] {
+        Notification.ValidateId(id)
+        return await withNotif(cancellationToken, (s) -> s.RemoveAsync(id),
+            (r) -> r.IsSuccess).ConfigureAwait(false)
+    }
+
+    /// Reports whether the current platform supports desktop system-tray icons.
+    public prop CanOpenTrayIcon bool { get -> isDesktop() }
+
+    /// Opens a native system-tray icon on the UI thread without requiring an open Window.
+    /// @param id The stable tray icon identifier.
+    /// @param options The tray icon images, tooltip, and optional native menu.
+    /// @returns An owned TrayIcon when registered or observing host availability, or nil when unsupported or failed.
+    public func TryOpenTrayIcon(id string, options TrayOptions) TrayIcon? -> TrayIcon.Open(id, options)
 
     private const MaxPendingActivations int32 = 1024
     private let activationGate object = Object()
-    private let pendingActivations Queue[ApplicationActivation] = Queue[ApplicationActivation](MaxPendingActivations)
+    private let pendingActivations Queue[ApplicationActivation] = Queue[ApplicationActivation](1024)
     private var activationOwnerThreadId int32
     private var pendingActivationCount int32
     private var activationClosed bool
     private var activationDelivered bool
     private var deliveringActivation bool
     private var applicationActivated Action[ApplicationActivation]?
+    private var nativeActivationHeld bool
     internal prop CurrentActivationToken string? {
         get;
         set;
     }
-    private var nativeActivationHeld bool
 
-    internal func PrepareNativeApplicationActivation(out initial[]ApplicationActivation) WindowOperationResult {
+    internal func PrepareNativeApplicationActivation(out initial []ApplicationActivation) WindowOperationResult {
         initial = Array.Empty[ApplicationActivation]()
-        RequireActivationThread()
-        if activationOwnerThreadId == 0 || activationClosed {
-            return WindowOperationResult.Accepted
-        }
+        if OperatingSystem.IsBrowser() { return WindowOperationResult.Accepted }
+        reqActThread()
+        if activationOwnerThreadId == 0 || activationClosed { return WindowOperationResult.Accepted }
         SdlRuntime.RequireMainThread("Application.AcquireSingleInstance")
         if !nativeActivationHeld {
-            try {
-                SdlRuntime.Acquire()
-            } catch (_ InvalidOperationException) {
-                return WindowOperationResult.Failed
-            }
+            try { SdlRuntime.Acquire() }
+            catch (_ InvalidOperationException) { return WindowOperationResult.Failed }
             nativeActivationHeld = true
         }
         SdlRuntime.PollEvents()
         lock activationGate {
-            var count int32 = 0
-            for value in pendingActivations {
-                if value.IsInitial && value.Kind != ApplicationActivationKind.Launch {
-                    count++
-                }
+            let list = List[ApplicationActivation]()
+            for v in pendingActivations {
+                if v.IsInitial && v.Kind != ApplicationActivationKind.Launch { list.Add(v) }
             }
-            if count == 0 {
-                return WindowOperationResult.Accepted
-            }
-            initial = [count]ApplicationActivation
-            count = 0
-            for value in pendingActivations {
-                if value.IsInitial && value.Kind != ApplicationActivationKind.Launch {
-                    initial[count] = value
-                    count++
-                }
-            }
+            if list.Count != 0 { initial = list.ToArray() }
         }
         return WindowOperationResult.Accepted
-    }
-
-    private func ReleaseNativeApplicationActivation() {
-        if !nativeActivationHeld {
-            return
-        }
-        nativeActivationHeld = false
-        SdlRuntime.Release()
     }
 
     /// Occurs once per application activation on the process UI thread, not once per open window.
@@ -249,12 +514,12 @@ public shared class Application {
     /// Native requests outside these limits, or received before initialization or after close, are dropped.
     public event Activated Action[ApplicationActivation] {
         add {
-            RequireActivationThread()
+            reqActThread()
             applicationActivated += value
             Window.WakeForApplicationActivations()
         }
         remove {
-            RequireActivationThread()
+            reqActThread()
             applicationActivated -= value
         }
     }
@@ -270,96 +535,65 @@ public shared class Application {
         GraphicsUnavailable?.Invoke(args)
     }
 
+    private func enqueueLocked(owned ApplicationActivation) {
+        pendingActivations.Enqueue(owned)
+        Volatile.Write(ref pendingActivationCount, pendingActivations.Count)
+    }
+
     internal func InitializeActivation(initial ApplicationActivation) WindowOperationResult {
-        if initial == nil {
-            throw ArgumentNullException("initial")
-        }
-        RequireActivationThread()
-        if !initial.TrySnapshot(out var owned) {
-            return WindowOperationResult.Failed
-        }
+        ArgumentNullException.ThrowIfNull(initial)
+        reqActThread()
+        if !initial.TrySnapshot(out var owned) { return WindowOperationResult.Failed }
         lock activationGate {
-            if activationOwnerThreadId != 0 && !activationClosed {
-                throw InvalidOperationException("Application activation is already initialized")
-            }
+            reqOp(activationOwnerThreadId == 0 || activationClosed, "Activation already initialized")
             activationOwnerThreadId = Environment.CurrentManagedThreadId
             activationClosed = false
             activationDelivered = false
-            pendingActivations.Enqueue(owned!!)
-            Volatile.Write(ref pendingActivationCount, pendingActivations.Count)
+            enqueueLocked(owned!!)
         }
         Window.WakeForApplicationActivations()
         return WindowOperationResult.Accepted
     }
 
-    /// Copies and queues a request from any thread for the process-wide activation event.
-    /// Accepted confirms queue ownership, not handler completion, document access, or focus.
-    /// Requests allow 4096 arguments and documents each, 64 KiB per UTF-8 string and 1 MiB total text.
-    /// @param value The owned request data to copy. Relative URIs and null values are invalid arguments.
-    /// @returns Accepted, NotInitialized, Closed, QueueFull at 1024 pending requests, or TooLarge.
-    public func PostActivation(value ApplicationActivation) ActivationPostStatus {
-        if value == nil {
-            throw ArgumentNullException("value")
-        }
+    internal func PostActivation(value ApplicationActivation) ActivationPostStatus {
+        ArgumentNullException.ThrowIfNull(value)
         lock activationGate {
-            let status = ActivationQueueStatus()
-            if status != ActivationPostStatus.Accepted {
-                return status
-            }
+            let st = queueStatus()
+            if st != ActivationPostStatus.Accepted { return st }
         }
-        if !value.TrySnapshot(out var owned) {
-            return ActivationPostStatus.TooLarge
-        }
+        if !value.TrySnapshot(out var owned) { return ActivationPostStatus.TooLarge }
         lock activationGate {
-            let status = ActivationQueueStatus()
-            if status != ActivationPostStatus.Accepted {
-                return status
-            }
+            let st = queueStatus()
+            if st != ActivationPostStatus.Accepted { return st }
             if !activationDelivered && value.IsInitial && pendingActivations.Count == 1
-            && pendingActivations.Peek().Kind == ApplicationActivationKind.Launch {
+                && pendingActivations.Peek().Kind == ApplicationActivationKind.Launch {
                 pendingActivations.Dequeue()
             }
-            pendingActivations.Enqueue(owned!!)
-            Volatile.Write(ref pendingActivationCount, pendingActivations.Count)
+            enqueueLocked(owned!!)
         }
         Window.WakeForApplicationActivations()
         return ActivationPostStatus.Accepted
     }
 
-    private func ActivationQueueStatus() ActivationPostStatus {
-        if activationOwnerThreadId == 0 {
-            return ActivationPostStatus.NotInitialized
-        }
-        if activationClosed {
-            return ActivationPostStatus.Closed
-        }
-        return if pendingActivations.Count >= MaxPendingActivations {
-            ActivationPostStatus.QueueFull
-        } else {
-            ActivationPostStatus.Accepted
-        }
-    }
+    private func queueStatus() ActivationPostStatus ->
+        activationOwnerThreadId == 0 ? ActivationPostStatus.NotInitialized
+        : (activationClosed ? ActivationPostStatus.Closed
+        : (pendingActivations.Count >= MaxPendingActivations ? ActivationPostStatus.QueueFull
+        : ActivationPostStatus.Accepted))
 
-    private func RequireActivationThread() {
+    private func reqActThread() {
         let owner = Volatile.Read(in activationOwnerThreadId)
-        if owner != 0 && owner != Environment.CurrentManagedThreadId {
-            throw InvalidOperationException("Application activation belongs to the process UI thread")
-        }
+        reqOp(owner == 0 || owner == Environment.CurrentManagedThreadId,
+            "Application activation belongs to the process UI thread")
     }
 
     internal func EnsureActivation(initial ApplicationActivation? = nil) {
-        RequireActivationThread()
-        if activationOwnerThreadId == 0 || activationClosed {
-            let startup = initial ?? ActivationArguments.Read(
-                Environment.GetCommandLineArgs()[1 ..],
-                Environment.CurrentDirectory
-            )
-                .Activation
-            if startup == nil {
-                throw ArgumentException("Invalid application activation arguments")
-            }
-            InitializeActivation(startup)
-        }
+        reqActThread()
+        if activationOwnerThreadId != 0 && !activationClosed { return }
+        let startup = initial ?? ActivationArguments.Read(
+            Environment.GetCommandLineArgs()[1..], Environment.CurrentDirectory).Activation
+        if startup == nil { throw ArgumentException("Invalid activation arguments") }
+        InitializeActivation(startup)
     }
 
     internal prop HasPendingActivation bool {
@@ -371,55 +605,55 @@ public shared class Application {
     }
 
     internal func DrainActivations() {
-        if !HasPendingActivation || deliveringActivation {
-            return
-        }
-        RequireActivationThread()
+        if !HasPendingActivation || deliveringActivation { return }
+        reqActThread()
         var count int32
-        lock activationGate {
-            count = pendingActivations.Count
-        }
+        lock activationGate { count = pendingActivations.Count }
         deliveringActivation = true
         try {
-            for i in 0 ... count {
+            for _ in 0 ... count {
                 var value ApplicationActivation
                 lock activationGate {
-                    if pendingActivations.Count == 0 {
-                        return
-                    }
+                    if pendingActivations.Count == 0 { return }
                     value = pendingActivations.Dequeue()
                     activationDelivered = true
                     Volatile.Write(ref pendingActivationCount, pendingActivations.Count)
                 }
                 CurrentActivationToken = value.NativeActivationToken
-                try {
-                    applicationActivated?.Invoke(value)
-                } finally {
-                    CurrentActivationToken = nil
-                }
+                try { applicationActivated?.Invoke(value) }
+                finally { CurrentActivationToken = nil }
             }
-        } finally {
-            deliveringActivation = false
-        }
+        } finally { deliveringActivation = false }
     }
 
-    internal func CloseActivations() {
+    private func clearActivations(closed bool, resetOwner bool) {
         lock activationGate {
-            activationClosed = true
+            if resetOwner {
+                Volatile.Write(ref activationOwnerThreadId, 0)
+                activationDelivered = false
+            }
+            activationClosed = closed
             pendingActivations.Clear()
             Volatile.Write(ref pendingActivationCount, 0)
         }
-        ReleaseNativeApplicationActivation()
+        if !OperatingSystem.IsBrowser() && nativeActivationHeld {
+            nativeActivationHeld = false
+            SdlRuntime.Release()
+        }
     }
 
-    internal func ResetActivationsForTest() {
-        lock activationGate {
-            Volatile.Write(ref activationOwnerThreadId, 0)
-            activationClosed = false
-            activationDelivered = false
-            pendingActivations.Clear()
-            Volatile.Write(ref pendingActivationCount, 0)
-        }
-        ReleaseNativeApplicationActivation()
+    internal func CloseActivations() { clearActivations(true, false) }
+    internal func ResetActivationsForTest() { clearActivations(false, true) }
+}
+
+internal sealed class ApplicationSynchronizationContext : SynchronizationContext {
+    shared {
+        internal let Instance ApplicationSynchronizationContext = ApplicationSynchronizationContext()
+    }
+    private init() { }
+    public override func CreateCopy() SynchronizationContext -> Instance
+    public override func Post(d SendOrPostCallback, state object?) {
+        ArgumentNullException.ThrowIfNull(d)
+        let _ = Application.Post(() -> d(state))
     }
 }

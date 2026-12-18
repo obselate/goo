@@ -31,6 +31,23 @@ Module Program
             If Microsoft.VisualBasic.Strings.StrReverse("ydaeR") <> "Ready" Then
                 Throw New InvalidOperationException("Visual Basic runtime failed.")
             End If
+            Dim state = New State(Of Integer)(7)
+            state.Value = 9
+            If state.Value <> 9 Then
+                Throw New InvalidOperationException("State(Of Integer) failed.")
+            End If
+            Dim parsed As Color
+            If Not Color.TryParse("#3664e0", parsed) OrElse parsed <> SampleTheme.Accent Then
+                Throw New InvalidOperationException("Color.TryParse failed.")
+            End If
+            Dim variadicRow = New Row(New Text("One"), New Text("Two")) With {.Gap = SampleTheme.Spacing}
+            If variadicRow.Children.Count <> 2 Then
+                Throw New InvalidOperationException("Variadic Row constructor failed.")
+            End If
+            Dim pxEdges = New Edges(12.0, 16.0)
+            If pxEdges.Top <> Length.Px(12.0) OrElse pxEdges.Left <> Length.Px(16.0) Then
+                Throw New InvalidOperationException("Edges double constructor failed.")
+            End If
             Console.WriteLine("VB interop checks passed.")
         Else
             Application.Run(window)
@@ -73,17 +90,14 @@ Public NotInheritable Class Counter
     End Function
 
     Protected Overrides Function Build() As Blob
-        Return New Container With {
-            .Gap = SampleTheme.Spacing,
-            .Children = New List(Of Blob) From {
-                New Text With {.Content = $"Count: {count}"},
-                New Button With {
-                    .BasedOn = SampleTheme.ButtonStyle,
-                    .Handle = buttonHandle,
-                    .OnClick = New Callback(New Action(AddressOf Increment)),
-                    .Children = New List(Of Blob) From {New Text With {.Content = "Add one"}}
-                }
+        Return New Container(
+            New Text With {.Content = $"Count: {count}"},
+            New Button(New Action(AddressOf Increment), New Text("Add one")) With {
+                .Style = SampleTheme.ButtonStyle,
+                .Handle = buttonHandle
             }
+        ) With {
+            .Gap = SampleTheme.Spacing
         }
     End Function
 
@@ -98,9 +112,11 @@ End Class
 
 Public NotInheritable Class AccountInput
     Public ReadOnly Property Name As String
+    Public ReadOnly Property OnEdited As Action(Of Integer)
 
-    Public Sub New(name As String)
+    Public Sub New(name As String, Optional onEdited As Action(Of Integer) = Nothing)
         Me.Name = name
+        Me.OnEdited = onEdited
     End Sub
 End Class
 
@@ -110,17 +126,14 @@ Public NotInheritable Class AccountCell
     Private edits As Integer
 
     Protected Overrides Function Build() As Blob
-        Return New Button With {
-            .BasedOn = SampleTheme.ButtonStyle,
-            .OnClick = New Callback(New Action(AddressOf Edit)),
-            .Children = New List(Of Blob) From {
-                New Text With {.Content = $"{Props.Name}: {edits}"}
-            }
+        Return New Button(New Action(AddressOf Edit), New Text($"{Props.Name}: {edits}")) With {
+            .Style = SampleTheme.ButtonStyle
         }
     End Function
 
     Private Sub Edit()
         edits += 1
+        Dispatch(Props.OnEdited, edits)
     End Sub
 End Class
 
@@ -130,16 +143,13 @@ Public NotInheritable Class AsyncStatus
     Private status As String = "Idle"
 
     Protected Overrides Function Build() As Blob
-        Return New Container With {
-            .Gap = SampleTheme.Spacing,
-            .Children = New List(Of Blob) From {
-                New Text With {.Content = status},
-                New Button With {
-                    .BasedOn = SampleTheme.ButtonStyle,
-                    .OnClick = New Callback(New Func(Of Task)(AddressOf RefreshAsync)),
-                    .Children = New List(Of Blob) From {New Text With {.Content = "Refresh"}}
-                }
+        Return New Container(
+            New Text(status),
+            New Button(New Func(Of Task)(AddressOf RefreshAsync), New Text("Refresh")) With {
+                .Style = SampleTheme.ButtonStyle
             }
+        ) With {
+            .Gap = SampleTheme.Spacing
         }
     End Function
 
@@ -253,10 +263,8 @@ Public NotInheritable Class Examples
         Dim rows = data.Select(Function(value) DirectCast(New Text With {.Key = value, .Content = value}, Blob))
         Dim children = New List(Of Blob) From {New Text With {.Content = "Account"}}
         children.AddRange(rows)
-        children.Add(New Button With {
-            .BasedOn = SampleTheme.ButtonStyle,
-            .OnClick = New Callback(New Action(Sub() Console.WriteLine("Save"))),
-            .Children = New List(Of Blob) From {New Text With {.Content = "Save"}}
+        children.Add(New Button(New Action(Sub() Console.WriteLine("Save")), New Text("Save")) With {
+            .Style = SampleTheme.ButtonStyle
         })
         Return New Container With {
             .Width = Length.Px(320), .MaxWidth = Length.Percent(100),
@@ -265,12 +273,11 @@ Public NotInheritable Class Examples
     End Function
 
     Protected Overrides Function Build() As Blob
-        Return New Container With {
-            .BasedOn = SampleTheme.PageStyle,
-            .Children = New List(Of Blob) From {
-                New Text With {.Content = $"Visual Basic / {sample}"},
-                BuildScene()
-            }
+        Return New Container(
+            New Text($"Visual Basic / {sample}"),
+            BuildScene()
+        ) With {
+            .Style = SampleTheme.PageStyle
         }
     End Function
 
@@ -287,52 +294,37 @@ Public NotInheritable Class Examples
                     .ScrollbarY = SampleTheme.ScrollbarStyle
                 }
             Case "variants"
-                Return New Container With {
-                    .Gap = SampleTheme.Spacing,
-                    .Children = New List(Of Blob) From {
-                        New Button With {
-                            .BasedOn = SampleTheme.ButtonStyle,
-                            .Children = New List(Of Blob) From {New Text With {.Content = "Base"}}
-                        },
-                        New Button With {
-                            .BasedOn = SampleTheme.ButtonStyle,
-                            .BackgroundColor = SampleTheme.Background,
-                            .Children = New List(Of Blob) From {New Text With {.Content = "Override"}}
-                        }
+                Return New Container(
+                    New Button(New Text("Base")) With {.Style = SampleTheme.ButtonStyle},
+                    New Button(New Text("Override")) With {
+                        .Style = SampleTheme.ButtonStyle,
+                        .BackgroundColor = SampleTheme.Background
                     }
-                }
+                ) With {.Gap = SampleTheme.Spacing}
             Case "layout"
-                Return New Container With {
-                    .FlexDirection = FlexDirection.Row, .Gap = SampleTheme.Spacing,
-                    .Children = New List(Of Blob) From {
-                        New Text With {.Content = "One", .FlexGrow = 1, .MinWidth = 0},
-                        New Text With {.Content = "Two", .FlexGrow = 1, .MinWidth = 0}
-                    }
-                }
+                Return New Row(
+                    New Text("One") With {.FlexGrow = 1, .MinWidth = 0},
+                    New Text("Two") With {.FlexGrow = 1, .MinWidth = 0}
+                ) With {.Gap = SampleTheme.Spacing}
             Case "dialog"
                 Dim children = New List(Of Blob) From {
-                    New Button With {
-                        .BasedOn = SampleTheme.ButtonStyle,
-                        .OnClick = New Callback(New Action(AddressOf OpenDialog)),
-                        .Children = New List(Of Blob) From {New Text With {.Content = "Open dialog"}}
+                    New Button(New Action(AddressOf OpenDialog), New Text("Open dialog")) With {
+                        .Style = SampleTheme.ButtonStyle
                     }
                 }
                 If isOpen Then
-                    children.Add(New Portal With {
+                    children.Add(New Portal(
+                        New Text("Save account?"),
+                        New Button(New Action(AddressOf CloseDialog), New Text("Confirm")) With {
+                            .Style = SampleTheme.ButtonStyle
+                        }
+                    ) With {
                         .FocusScope = New FocusScopeOptions(True),
-                        .OnDismiss = New Callback(Of PopupDismissReason)(New Action(Of PopupDismissReason)(Sub(reason) CloseDialog())),
+                        .OnDismiss = New Action(Of PopupDismissReason)(Sub(reason) CloseDialog()),
                         .Padding = SampleTheme.DialogPadding,
                         .Gap = SampleTheme.Spacing,
                         .BackgroundColor = SampleTheme.Surface,
-                        .BorderRadius = 8,
-                        .Children = New List(Of Blob) From {
-                            New Text With {.Content = "Save account?"},
-                            New Button With {
-                                .BasedOn = SampleTheme.ButtonStyle,
-                                .OnClick = New Callback(New Action(AddressOf CloseDialog)),
-                                .Children = New List(Of Blob) From {New Text With {.Content = "Confirm"}}
-                            }
-                        }
+                        .BorderRadius = 8
                     })
                 End If
                 Return New Container With {.FlexGrow = 1, .Children = children}
@@ -352,12 +344,10 @@ Public NotInheritable Class Examples
     End Sub
 
     Public Shared Function HitTest(handle As ElementHandle, point As Point) As TextPosition?
-        Dim position As TextPosition
-        If handle.TryGetTextPositionAt(point, position, TextCoordinateSpace.Window) Then Return position
-        Return Nothing
+        Return handle.GetTextPositionAt(point, TextCoordinateSpace.Window)
     End Function
 
-    Public Shared Async Function PickFile(window As Window) As Task(Of FileDialogResult)
+    Public Shared Async Function PickFile(window As Window) As Task(Of IReadOnlyList(Of PickedFile))
         Return Await window.ShowFileDialogAsync(FileDialogKind.OpenFile)
     End Function
 End Class

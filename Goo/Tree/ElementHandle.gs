@@ -11,6 +11,7 @@ public class ElementHandle {
   private var selectionStart int32
   private var selectionEnd int32
   private var selectionPending bool
+  private var focusPending bool
   private var scrollFrames int32
   internal var AccessibilityAttachments List[AccessibilityAttachmentCell]?
   internal var metricState ElementMetricSubscription?
@@ -20,63 +21,56 @@ public class ElementHandle {
 
   /// Reports whether this handle is attached to an element.
   public prop IsMounted bool { get -> mountedNode() != nil }
-
   /// Reports whether this mounted element directly owns keyboard focus.
   public prop IsFocused bool { get -> mountedNode(true)?.Focused ?? false }
-
   /// Reports whether this mounted element resolves FocusStyle through direct focus or projection.
   public prop IsFocusVisible bool { get -> mountedNode(true)?.FocusVisible ?? false }
+
+  private func run(f Func[Window, Node, bool], flush bool = false) bool ->
+    if let n = mountedNode(flush), let o = window { f(o, n) } else { false }
+
+  private func rectOrEmpty(f Func[Node, ElementRect]) ElementRect ->
+    if let n = mountedNode(true) { f(n) } else { ElementRect{} }
+
+  private func scrollEnd(horizontal bool) bool {
+    guard let n = mountedNode(true) else { return true }
+    let r = scrollRange(n)
+    return if horizontal { atScrollEnd(float64(n.ScrollX), r.X, window?.RenderScale.X ?? 1.0F) }
+      else { atScrollEnd(float64(n.ScrollY), r.Y, window?.RenderScale.Y ?? 1.0F) }
+  }
 
   /// Sets the descendant that also resolves FocusStyle while this owner has visible focus.
   /// An unmounted target is retained for remounting. The next rebuild restores Blob.FocusTarget.
   /// @param target The descendant handle, or nil to clear projection.
   /// @returns False when this owner is unmounted.
-  public func SetFocusTarget(target ElementHandle?) bool {
-    guard let n = mountedNode(), let owner = window else { return false }
-    return owner.SetElementFocusTarget(n, target)
-  }
+  public func SetFocusTarget(target ElementHandle?) bool ->
+    run((o, n) -> o.SetElementFocusTarget(n, target))
 
   /// Gets the transformed border box in window logical coordinates.
   /// An unmounted handle returns an empty rectangle.
-  public prop BorderBox ElementRect {
-    get -> if let n = mountedNode(true) { ElementHandles.BorderBox(n) } else { ElementRect{} }
-  }
-
+  public prop BorderBox ElementRect { get -> rectOrEmpty(n -> ElementHandles.BorderBox(n)) }
   /// Gets the transformed pre-snapping layout box in window logical coordinates.
   /// Pure-move transforms use their drawn, device-pixel-snapped translation.
   /// Use it to position popups that must share this element's device-pixel phase.
   /// An unmounted handle returns an empty rectangle.
-  public prop RawBorderBox ElementRect {
-    get -> if let n = mountedNode(true) { ElementHandles.RawBorderBox(n) } else { ElementRect{} }
-  }
-
+  public prop RawBorderBox ElementRect { get -> rectOrEmpty(n -> ElementHandles.RawBorderBox(n)) }
   /// Gets the transformed content box in window logical coordinates.
   /// An unmounted handle returns an empty rectangle.
-  public prop ContentBox ElementRect {
-    get -> if let n = mountedNode(true) { ElementHandles.ContentBox(n) } else { ElementRect{} }
-  }
-
+  public prop ContentBox ElementRect { get -> rectOrEmpty(n -> ElementHandles.ContentBox(n)) }
   /// Gets the current logical scroll offset.
   /// An unmounted handle returns the origin.
   public prop ScrollOffset Point {
-    get -> if let n = mountedNode(true) { Point{ X: float64(n.ScrollX), Y: float64(n.ScrollY) } } else { Point{} }
+    get -> if let n = mountedNode(true) {
+      Point{ X: float64(n.ScrollX), Y: float64(n.ScrollY) }
+    } else { Point{} }
   }
-
   /// Gets the maximum legal logical scroll offset.
   /// An unmounted handle returns the origin.
-  public prop ScrollRange Point {
-    get -> if let n = mountedNode(true) { scrollRange(n) } else { Point{} }
-  }
-
+  public prop ScrollRange Point { get -> if let n = mountedNode(true) { scrollRange(n) } else { Point{} } }
   /// Reports whether the horizontal offset is within one device pixel of the range end.
-  public prop IsAtEndX bool {
-    get -> if let n = mountedNode(true) { atScrollEnd(float64(n.ScrollX), scrollRange(n).X, window?.RenderScale.X ?? 1.0F) } else { true }
-  }
-
+  public prop IsAtEndX bool { get -> scrollEnd(true) }
   /// Reports whether the vertical offset is within one device pixel of the range end.
-  public prop IsAtEndY bool {
-    get -> if let n = mountedNode(true) { atScrollEnd(float64(n.ScrollY), scrollRange(n).Y, window?.RenderScale.Y ?? 1.0F) } else { true }
-  }
+  public prop IsAtEndY bool { get -> scrollEnd(false) }
 
   /// Occurs after this mounted element reaches a new stable geometry or scroll state.
   /// Callbacks run on the window UI thread after reconciliation and layout.
@@ -85,11 +79,14 @@ public class ElementHandle {
     remove { MetricSubscriptions.RemoveElement(this, value) }
   }
 
-  /// Moves keyboard focus to this focusable mounted element.
-  /// @returns False when the handle is unmounted or the element cannot receive focus.
+  /// Moves keyboard focus to this focusable element.
+  /// An unmounted handle retains one request until its next mount and layout.
+  /// @returns True when stored or applied, false when mounted without an owner window or on an element that cannot receive focus.
   public func Focus() bool {
-    guard let n = mountedNode(), let owner = window else { return false }
-    return owner.FocusElement(n)
+    focusPending = false
+    if let n = mountedNode() { return window?.FocusElement(n) == true }
+    focusPending = true
+    return true
   }
 
   /// Focuses this text control and selects UTF-16 offsets [start, end).
@@ -98,58 +95,54 @@ public class ElementHandle {
   /// @param end The active selection offset.
   /// @returns True when stored or applied, false for an ineligible control or invalid range.
   public func SelectText(start int32, end int32) bool {
+    focusPending = false
     selectionPending = false
     if start < 0 || end < 0 { return false }
-    guard let n = mountedNode(), let owner = window else {
-      selectionStart = start
-      selectionEnd = end
-      selectionPending = true
-      return true
-    }
-    return owner.SelectElementText(n, start, end)
+    if let n = mountedNode(), let o = window { return o.SelectElementText(n, start, end) }
+    selectionStart = start
+    selectionEnd = end
+    selectionPending = true
+    return true
   }
 
   /// Cancels recognizer sessions owned by this element without replaying pending input.
   /// @returns True when at least one session was canceled.
-  public func CancelGestures() bool {
-    guard let n = mountedNode(), let owner = window else { return false }
-    return owner.CancelElementGestures(n)
-  }
+  public func CancelGestures() bool -> run((o, n) -> o.CancelElementGestures(n))
 
-  /// Begins a nested focus scope on this mounted, visible, enabled, focusable element.
+  /// Opens a nested focus scope on this mounted, visible, enabled, focusable element.
   /// @param options Modal blocking, initial focus, and restoration policy.
   /// @returns A scope to dispose when the overlay closes; removal also closes it automatically.
-  public func BeginFocusScope(options FocusScopeOptions? = nil) FocusScope {
-    guard let n = mountedNode(), let owner = window else {
+  public func FocusScope(options FocusScopeOptions? = nil) FocusScope {
+    guard let n = mountedNode(), let o = window else {
       throw InvalidOperationException("A focus scope requires a mounted element")
     }
-    return owner.BeginFocusScope(n, options ?? FocusScopeOptions())
+    return o.BeginFocusScope(n, options ?? FocusScopeOptions())
   }
 
   /// Removes keyboard focus when this element owns it.
   /// @returns False when the handle is unmounted or does not own focus.
   public func Blur() bool {
-    guard let n = mountedNode(), let owner = window else { return false }
-    return owner.BlurElement(n)
+    focusPending = false
+    return run((o, n) -> o.BlurElement(n))
   }
 
   /// Invokes this eligible mounted button's click callback and rebuilds its owning cell.
   /// @returns False when unmounted, ineligible, or not a button with a click callback.
-  public func Activate() bool {
-    guard let n = mountedNode(), let owner = window else { return false }
-    return owner.ActivateElement(n)
+  public func Activate() bool -> run((o, n) -> o.ActivateElement(n))
+
+  private func scrollAbs(x float64?, y float64?, jump bool) bool {
+    if let v = x && (!Single.IsFinite(float32(v)) || v < 0.0) { throw ArgumentOutOfRangeException("x") }
+    if let v = y && (!Single.IsFinite(float32(v)) || v < 0.0) { throw ArgumentOutOfRangeException("y") }
+    return run((o, n) -> jump
+      ? o.JumpElementTo(n, x ?? float64(n.ScrollX), y ?? float64(n.ScrollY))
+      : o.ScrollElementTo(n, x ?? float64(n.ScrollX), y ?? float64(n.ScrollY)))
   }
 
   /// Sets this element's logical scroll target. A nil axis keeps its current offset.
   /// @param x The non-negative horizontal target, or nil to keep the offset.
   /// @param y The non-negative vertical target, or nil to keep the offset.
   /// @returns False when the handle is unmounted or the element is not scrollable.
-  public func ScrollTo(x float64? = nil, y float64? = nil) bool {
-    if let value = x && !validScrollOffset(value) { throw ArgumentOutOfRangeException("x") }
-    if let value = y && !validScrollOffset(value) { throw ArgumentOutOfRangeException("y") }
-    guard let n = mountedNode(), let owner = window else { return false }
-    return owner.ScrollElementTo(n, x ?? float64(n.ScrollX), y ?? float64(n.ScrollY))
-  }
+  public func ScrollTo(x float64? = nil, y float64? = nil) bool -> scrollAbs(x, y, false)
 
   /// Offsets this element's logical scroll target by finite deltas.
   /// @param dx The finite horizontal delta in logical units.
@@ -158,27 +151,41 @@ public class ElementHandle {
   public func ScrollBy(dx float64 = 0.0, dy float64 = 0.0) bool {
     if !Double.IsFinite(dx) { throw ArgumentOutOfRangeException("dx") }
     if !Double.IsFinite(dy) { throw ArgumentOutOfRangeException("dy") }
-    guard let n = mountedNode(), let owner = window else { return false }
-    return owner.ScrollElementBy(n, dx, dy)
+    return run((o, n) -> o.ScrollElementBy(n, dx, dy))
   }
 
   /// Immediately sets this element's logical scroll offset. A nil axis keeps its offset.
   /// @param x The non-negative horizontal offset, or nil to keep the offset.
   /// @param y The non-negative vertical offset, or nil to keep the offset.
   /// @returns False when the handle is unmounted or the element is not scrollable.
-  public func JumpTo(x float64? = nil, y float64? = nil) bool {
-    if let value = x && !validScrollOffset(value) { throw ArgumentOutOfRangeException("x") }
-    if let value = y && !validScrollOffset(value) { throw ArgumentOutOfRangeException("y") }
-    guard let n = mountedNode(), let owner = window else { return false }
-    return owner.JumpElementTo(n, x ?? float64(n.ScrollX), y ?? float64(n.ScrollY))
-  }
+  public func JumpTo(x float64? = nil, y float64? = nil) bool -> scrollAbs(x, y, true)
 
   /// Animates this element to the range end on both scrollable axes.
   /// @returns False when the handle is unmounted or the element is not scrollable.
   public func ScrollToEnd() bool {
-    guard let n = mountedNode(true), let owner = window else { return false }
-    let maximum = scrollRange(n)
-    return owner.ScrollElementTo(n, maximum.X, maximum.Y)
+    guard let n = mountedNode(true), let o = window else { return false }
+    let m = scrollRange(n)
+    return o.ScrollElementTo(n, m.X, m.Y)
+  }
+
+  private func checkVirtualArgs(key string, alignment ScrollAlignment) {
+    if String.IsNullOrEmpty(key) { throw ArgumentException("Virtual item keys must be nonempty", "key") }
+    if alignment < ScrollAlignment.Start || alignment > ScrollAlignment.Nearest { throw ArgumentOutOfRangeException("alignment") }
+  }
+
+  private func scrollVirtual(key string, align ScrollAlignment, anchor Point?, settle bool, allowPending bool) bool {
+    guard let n = mountedNode(), let o = window, let s = Virtualization.State(n) else { return false }
+    s.CancelScroll()
+    if let target = s.ScrollOffsetForKey(n, key, align, anchor) {
+      if !o.JumpElementTo(n, target.X, target.Y) { return false }
+      if settle { s.RequestScroll(key, align, anchor, target) }
+      return true
+    }
+    if !allowPending { return false }
+    s.RequestPendingScroll(key, align, settle, Point{ X: float64(n.ScrollX), Y: float64(n.ScrollY) })
+    scrollFrames = 0
+    o.QueueElementRequest(this)
+    return true
   }
 
   /// Scrolls to an item and optionally corrects alignment while rows are measured.
@@ -187,20 +194,10 @@ public class ElementHandle {
   /// @param alignment The item's alignment in the viewport.
   /// @param settle Whether to correct the offset after measurement.
   /// @returns True when applied or stored, false for an unmounted or nonvirtual element.
-  public func ScrollToItem(key string, alignment ScrollAlignment = ScrollAlignment.Start, settle bool = true) bool {
-    if String.IsNullOrEmpty(key) { throw ArgumentException("Virtual item keys must be nonempty", "key") }
-    if alignment < ScrollAlignment.Start || alignment > ScrollAlignment.Nearest { throw ArgumentOutOfRangeException("alignment") }
-    guard let n = mountedNode(), let owner = window, let state = Virtualization.State(n) else { return false }
-    state.CancelScroll()
-    if let target = state.ScrollOffsetForKey(n, key, alignment) {
-      if !owner.JumpElementTo(n, target.X, target.Y) { return false }
-      if settle { state.RequestScroll(key, alignment, nil, target) }
-    } else {
-      state.RequestPendingScroll(key, alignment, settle, Point{ X: float64(n.ScrollX), Y: float64(n.ScrollY) })
-      scrollFrames = 0
-      owner.QueueElementRequest(this)
-    }
-    return true
+  public func ScrollToItem(key string, alignment ScrollAlignment = ScrollAlignment.Start,
+    settle bool = true) bool {
+    checkVirtualArgs(key, alignment)
+    return scrollVirtual(key, alignment, nil, settle, true)
   }
 
   /// Returns a clamped item target for ScrollTo or a consumer animation.
@@ -208,90 +205,83 @@ public class ElementHandle {
   /// @param alignment The item's alignment in the viewport.
   /// @returns The current measured or estimated target, or nil when unavailable.
   public func ScrollOffsetOf(key string, alignment ScrollAlignment = ScrollAlignment.Start) Point? {
-    if String.IsNullOrEmpty(key) { throw ArgumentException("Virtual item keys must be nonempty", "key") }
-    if alignment < ScrollAlignment.Start || alignment > ScrollAlignment.Nearest { throw ArgumentOutOfRangeException("alignment") }
-    guard let n = mountedNode(true), let state = Virtualization.State(n) else { return nil }
-    return state.ScrollOffsetForKey(n, key, alignment)
+    checkVirtualArgs(key, alignment)
+    return if let n = mountedNode(true), let s = Virtualization.State(n) {
+      s.ScrollOffsetForKey(n, key, alignment)
+    } else { nil }
   }
 
   /// Gets the first visible virtual item's key and signed position inside the viewport.
   public prop VisibleAnchor VirtualScrollAnchor? {
-    get -> if let n = mountedNode(true), let state = Virtualization.State(n) { state.VisibleAnchor(n) } else { nil }
-  }
-
+    get -> if let n = mountedNode(true), let s = Virtualization.State(n) { s.VisibleAnchor(n) } else { nil } }
   /// Gets whether a virtual item request is still being corrected after layout.
   public prop IsScrollSettling bool {
-    get -> if let n = mountedNode() { Virtualization.State(n)?.IsScrollSettling ?? false } else { false }
-  }
+    get -> if let n = mountedNode() { Virtualization.State(n)?.IsScrollSettling ?? false } else { false } }
 
   /// Restores a saved virtual item position and corrects it while visible rows are measured.
   /// @param anchor The saved item key and signed viewport position.
   /// @param settle Whether to correct the offset after measurement.
   /// @returns False when the handle, collection, or key is unavailable.
   public func RestoreAnchor(anchor VirtualScrollAnchor, settle bool = true) bool {
-    if String.IsNullOrEmpty(anchor.Key) { throw ArgumentException("Virtual item keys must be nonempty", "anchor") }
-    if !Double.IsFinite(anchor.Offset.X) || !Double.IsFinite(anchor.Offset.Y) { throw ArgumentOutOfRangeException("anchor") }
-    guard let n = mountedNode(), let owner = window, let state = Virtualization.State(n) else { return false }
-    state.CancelScroll()
-    guard let target = state.ScrollOffsetForKey(n, anchor.Key, ScrollAlignment.Start, anchor.Offset) else { return false }
-    if !owner.JumpElementTo(n, target.X, target.Y) { return false }
-    if settle { state.RequestScroll(anchor.Key, ScrollAlignment.Start, anchor.Offset, target) }
-    return true
+    if String.IsNullOrEmpty(anchor.Key) {
+      throw ArgumentException("Virtual item keys must be nonempty", "anchor")
+    }
+    if !Double.IsFinite(anchor.Offset.X) || !Double.IsFinite(anchor.Offset.Y) {
+      throw ArgumentOutOfRangeException("anchor")
+    }
+    return scrollVirtual(anchor.Key, ScrollAlignment.Start, anchor.Offset, settle, false)
   }
 
   /// Scrolls each scrollable ancestor enough to reveal this element.
   /// @returns False when the handle is unmounted.
-  public func ScrollIntoView() bool {
-    guard let n = mountedNode(), let owner = window else { return false }
-    return owner.ScrollElementIntoView(n)
-  }
+  public func ScrollIntoView() bool -> run((o, n) -> o.ScrollElementIntoView(n))
 
   /// Sets the native IME caret/input rectangle in window logical coordinates.
   /// @returns False when the element is ineligible or native text input is unavailable.
   public func SetTextInputArea(area ElementRect) bool {
     validateTextInputArea(area)
-    guard let n = mountedNode(), let owner = window else { return false }
-    return owner.SetTextInputArea(n, area)
+    return run((o, n) -> o.SetTextInputArea(n, area))
   }
 
-  /// Gets the retained text position nearest to a point.
-  public func TryGetTextPositionAt(point Point, out position TextPosition,
-    space TextCoordinateSpace = TextCoordinateSpace.Window) bool {
-    position = TextPosition{}
-    guard let n = mountedNode(true) else { return false }
-    return TextGeometryQueries.PositionAt(n, point, space, out position)
-  }
+  /// Gets the retained text position nearest to a point, or nil when unavailable.
+  /// @param point The point to hit-test.
+  /// @param space The coordinate space of point.
+  /// @returns The nearest text position, or nil when unavailable.
+  public func GetTextPositionAt(point Point, space TextCoordinateSpace = TextCoordinateSpace.Window) TextPosition? ->
+    if let n = mountedNode(true) && TextGeometryQueries.PositionAt(n, point, space, out var pos) { pos } else { nil }
 
-  /// Gets the retained caret rectangle for a source UTF-16 text position.
-  public func TryGetTextCaretRect(position TextPosition, out rect ElementRect,
-    space TextCoordinateSpace = TextCoordinateSpace.Window) bool {
-    rect = ElementRect{}
-    guard let n = mountedNode(true) else { return false }
-    return TextGeometryQueries.CaretRect(n, position, space, out rect)
-  }
+  /// Gets the retained caret rectangle for a source UTF-16 text position, or nil when unavailable.
+  /// @param position The UTF-16 text position.
+  /// @param space The coordinate space for the returned rectangle.
+  /// @returns The caret rectangle, or nil when unavailable.
+  public func GetTextCaretRect(position TextPosition, space TextCoordinateSpace = TextCoordinateSpace.Window) ElementRect? ->
+    if let n = mountedNode(true) && TextGeometryQueries.CaretRect(n, position, space, out var r) { r } else { nil }
 
-  /// Copies retained rectangles for a source UTF-16 range into destination.
-  /// Returns false (while setting required) when destination is too small or the query cannot run.
-  public func TryCopyTextRangeRects(textRange TextRange, destination Span[ElementRect],
+  internal func TryCopyTextRangeRects(textRange TextRange, destination Span[ElementRect],
     out required int32, space TextCoordinateSpace = TextCoordinateSpace.Window) bool {
     required = 0
     guard let n = mountedNode(true) else { return false }
-    if !TextGeometryQueries.CopyRangeRects(n, textRange, space, destination, out required) { return false }
-    return destination.Length >= required
+    return TextGeometryQueries.CopyRangeRects(n, textRange, space, destination, out required) && destination.Length >= required
   }
 
-  /// Returns the retained rectangles for a source UTF-16 range, or an empty array when unavailable.
-  public func GetTextRangeRects(textRange TextRange,
-    space TextCoordinateSpace = TextCoordinateSpace.Window) []ElementRect {
+  /// Returns the retained rectangles for a source UTF-16 range, or an empty list when unavailable.
+  /// @param textRange The UTF-16 source range.
+  /// @param space The coordinate space for the returned rectangles.
+  /// @returns The rectangles covering the range.
+  public func GetTextRangeRects(textRange TextRange, space TextCoordinateSpace = TextCoordinateSpace.Window) IReadOnlyList[ElementRect] {
     guard let n = mountedNode(true) else { return Array.Empty[ElementRect]() }
-    if !TextGeometryQueries.CopyRangeRects(n, textRange, space, Span[ElementRect].Empty, out var required) || required <= 0 {
+    if !TextGeometryQueries.CopyRangeRects(n, textRange, space, Span[ElementRect].Empty, out var req) || req <= 0 {
       return Array.Empty[ElementRect]()
     }
-    let result = [required]ElementRect
-    if !TextGeometryQueries.CopyRangeRects(n, textRange, space, result.AsSpan(), out _) {
-      return Array.Empty[ElementRect]()
+    let result = [req]ElementRect
+    return TextGeometryQueries.CopyRangeRects(n, textRange, space, result.AsSpan(), out _)
+      ? result : Array.Empty[ElementRect]()
+  }
+
+  private func invalidateAttachments() {
+    if let list = AccessibilityAttachments {
+      for item in list { item.Invalidate() }
     }
-    return result
   }
 
   internal func Attach(n Node, owner Window?) {
@@ -300,21 +290,18 @@ public class ElementHandle {
     }
     node = n
     window = owner
-    if selectionPending { owner?.QueueElementRequest(this) }
-    if let attachments = AccessibilityAttachments {
-      for attachment in attachments { attachment.Invalidate() }
-    }
+    if focusPending || selectionPending { owner?.QueueElementRequest(this) }
+    invalidateAttachments()
   }
 
   internal func Detach(n Node) {
     if node != n { return }
+    focusPending = false
     selectionPending = false
     Virtualization.State(n)?.CancelScroll()
     node = nil
     window = nil
-    if let attachments = AccessibilityAttachments {
-      for attachment in attachments { attachment.Invalidate() }
-    }
+    invalidateAttachments()
   }
 
   internal func AttachedNode() Node? -> node
@@ -322,25 +309,26 @@ public class ElementHandle {
 
   internal func FlushRequests(owner Window) bool {
     guard let n = AttachedNodeFor(owner) else { return false }
+    if focusPending {
+      focusPending = false
+      owner.FocusElement(n)
+    }
     if selectionPending {
       selectionPending = false
       owner.SelectElementText(n, selectionStart, selectionEnd)
     }
-    guard let state = Virtualization.State(n) else { return false }
-    if !state.IsWaitingForKey { return false }
+    guard let s = Virtualization.State(n) && s.IsWaitingForKey else { return false }
     scrollFrames++
     if scrollFrames >= 3 {
-      state.CancelScroll()
+      s.CancelScroll()
       return false
     }
     return true
   }
 
-  internal func AttachedNodeFor(owner Window) Node? {
-    if window != owner { return nil }
-    if let current = node && !current.Retired && ElementHandles.Owns(current, this) { return current }
-    return nil
-  }
+  internal func AttachedNodeFor(owner Window) Node? ->
+    if let cur = node && window == owner && !cur.Retired && ElementHandles.Owns(cur, this) { cur }
+    else { nil }
 
   private func mountedNode(flush bool = false) Node? {
     if let owner = window {
@@ -355,63 +343,72 @@ public class ElementHandle {
     return nil
   }
 
-  private func validScrollOffset(value float64) bool ->
-    Single.IsFinite(float32(value)) && value >= 0.0
-
-  private func validateTextInputArea(area ElementRect) {
-    if !Double.IsFinite(area.X) || !Double.IsFinite(area.Y)
-      || !Double.IsFinite(area.Width) || !Double.IsFinite(area.Height)
-      || area.Width < 0.0 || area.Height < 0.0 {
-      throw ArgumentOutOfRangeException("area")
-    }
-    let left = Math.Floor(area.X)
-    let top = Math.Floor(area.Y)
-    let right = Math.Ceiling(area.X + area.Width)
-    let bottom = Math.Ceiling(area.Y + area.Height)
-    let width = right - left
-    let height = bottom - top
-    if !Double.IsFinite(right) || !Double.IsFinite(bottom)
-      || left < float64(Int32.MinValue) || top < float64(Int32.MinValue)
-      || right > float64(Int32.MaxValue) || bottom > float64(Int32.MaxValue)
-      || width > float64(Int32.MaxValue) || height > float64(Int32.MaxValue) {
-      throw ArgumentOutOfRangeException("area")
-    }
+  private func validateTextInputArea(a ElementRect) {
+    let l = Math.Floor(a.X)
+    let t = Math.Floor(a.Y)
+    let r = Math.Ceiling(a.X + a.Width)
+    let b = Math.Ceiling(a.Y + a.Height)
+    let lo = float64(Int32.MinValue)
+    let hi = float64(Int32.MaxValue)
+    if !Double.IsFinite(a.X) || !Double.IsFinite(a.Y) || !Double.IsFinite(a.Width)
+      || !Double.IsFinite(a.Height) || a.Width < 0.0 || a.Height < 0.0 || !Double.IsFinite(r)
+      || !Double.IsFinite(b) || l < lo || t < lo || r > hi || b > hi || (r - l) > hi
+      || (b - t) > hi { throw ArgumentOutOfRangeException("area") }
   }
 }
 
 /// Describes one stable mounted-element geometry snapshot.
-public data struct ElementMetrics {
-  private var isMounted bool
-  private var borderBox ElementRect
-  private var contentBox ElementRect
-  private var scrollOffset Point
-  private var scrollRange Point
-  private var rawBorderBox ElementRect
+public struct ElementMetrics : IEquatable[ElementMetrics] {
   private var isAtEndX bool
   private var isAtEndY bool
 
   /// Reports whether the element is mounted.
-  public prop IsMounted bool { get -> isMounted init -> isMounted = value }
+  public prop IsMounted bool { get; init }
   /// Gets the transformed border box in window logical coordinates.
-  public prop BorderBox ElementRect { get -> borderBox init -> borderBox = value }
+  public prop BorderBox ElementRect { get; init }
   /// Gets the transformed pre-snapping layout box in window logical coordinates.
   /// Pure-move transforms use their drawn, device-pixel-snapped translation.
   /// Use it to position popups that must share this element's device-pixel phase.
-  public prop RawBorderBox ElementRect { get -> rawBorderBox init -> rawBorderBox = value }
+  public prop RawBorderBox ElementRect { get; init }
   /// Gets the transformed content box in window logical coordinates.
-  public prop ContentBox ElementRect { get -> contentBox init -> contentBox = value }
+  public prop ContentBox ElementRect { get; init }
   /// Gets the current logical scroll offset.
-  public prop ScrollOffset Point { get -> scrollOffset init -> scrollOffset = value }
+  public prop ScrollOffset Point { get; init }
   /// Gets the maximum legal logical scroll offset.
-  public prop ScrollRange Point { get -> scrollRange init -> scrollRange = value }
+  public prop ScrollRange Point { get; init }
   /// Reports whether the horizontal offset is within one device pixel of the range end.
-  public prop IsAtEndX bool { get -> scrollRange.X == 0.0 || isAtEndX; init -> isAtEndX = value }
+  public prop IsAtEndX bool { get -> ScrollRange.X == 0.0 || isAtEndX init -> isAtEndX = value }
   /// Reports whether the vertical offset is within one device pixel of the range end.
-  public prop IsAtEndY bool { get -> scrollRange.Y == 0.0 || isAtEndY; init -> isAtEndY = value }
+  public prop IsAtEndY bool { get -> ScrollRange.Y == 0.0 || isAtEndY init -> isAtEndY = value }
+
+  /// Reports whether these metrics equal another snapshot.
+  public func Equals(other ElementMetrics) bool ->
+    IsMounted == other.IsMounted && BorderBox == other.BorderBox && ContentBox == other.ContentBox
+      && ScrollOffset == other.ScrollOffset && ScrollRange == other.ScrollRange
+      && RawBorderBox == other.RawBorderBox && IsAtEndX == other.IsAtEndX && IsAtEndY == other.IsAtEndY
+
+  /// Reports whether these metrics equal another object.
+  public override func Equals(obj object?) bool ->
+    if obj is ElementMetrics other { Equals(other) } else { false }
+
+  /// Returns a hash code consistent with value equality.
+  public override func GetHashCode() int32 ->
+    HashCode.Combine(IsMounted, BorderBox, ContentBox, ScrollOffset, ScrollRange, RawBorderBox,
+      IsAtEndX, IsAtEndY)
 }
 
+/// Reports whether two element metric snapshots are equal.
+public func (left ElementMetrics) operator == (right ElementMetrics) bool -> left.Equals(right)
+
+/// Reports whether two element metric snapshots differ.
+public func (left ElementMetrics) operator != (right ElementMetrics) bool -> !left.Equals(right)
+
 /// Specifies the coordinate space used by mounted text geometry queries.
-public enum TextCoordinateSpace { Element; Content; Window }
+public enum TextCoordinateSpace {
+  Element;
+  Content;
+  Window;
+}
 
 /// Represents an axis-aligned rectangle in the requested logical coordinate space.
 public data struct ElementRect {
@@ -452,14 +449,21 @@ public data struct ElementRect {
   /// @param point The point to test in the same coordinate space.
   /// @returns True when Width and Height are positive and the point lies within [X, Right) by [Y, Bottom).
   public func Contains(point Point) bool ->
-    width > 0.0 && height > 0.0 && point.X >= x && point.X < x + width && point.Y >= y && point.Y < y + height
+    width > 0.0 && height > 0.0 && point.X >= x && point.X < x + width
+      && point.Y >= y && point.Y < y + height
 }
 
 internal class ElementHandles {
   shared {
+    private func detachNode(n Node, h ElementHandle, owner Window?) {
+      MetricSubscriptions.DetachElement(h, owner ?? h.AttachedWindow())
+      n.AttachedHandle = nil
+      h.Detach(n)
+      n.HasElementHandle = false
+    }
+
     internal func Bind(n Node, handle ElementHandle?, owner Window?) {
       let current = n.AttachedHandle
-      if handle == nil && current == nil { return }
       if current == handle {
         if let same = handle {
           let unchanged = same.AttachedNode() == n && same.AttachedWindow() == owner
@@ -472,12 +476,7 @@ internal class ElementHandles {
         next.Attach(n, owner)
         MetricSubscriptions.AttachElement(next, owner)
       }
-      if let prior = current {
-        MetricSubscriptions.DetachElement(prior, owner ?? prior.AttachedWindow())
-        n.AttachedHandle = nil
-        prior.Detach(n)
-        n.HasElementHandle = false
-      }
+      if let prior = current { detachNode(n, prior, owner) }
       if let next = handle {
         n.AttachedHandle = next
         n.HasElementHandle = true
@@ -490,50 +489,35 @@ internal class ElementHandles {
         n.HasElementHandle = false
         return nil
       }
-      MetricSubscriptions.DetachElement(value, value.AttachedWindow())
-      n.AttachedHandle = nil
-      value.Detach(n)
-      n.HasElementHandle = false
+      detachNode(n, value, nil)
       return value
     }
 
     internal func Owns(n Node, handle ElementHandle) bool -> n.AttachedHandle == handle
     internal func Current(n Node) ElementHandle? -> n.AttachedHandle
-
-    internal func RawBorderBox(n Node) ElementRect {
-      let bounds = TransformGeometry.RawBoundsToWindow(n)
-      return ElementRect{ X: float64(bounds.X), Y: float64(bounds.Y), Width: float64(bounds.W), Height: float64(bounds.H) }
-    }
-
-    internal func BorderBox(n Node) ElementRect {
-      let bounds = TransformGeometry.BoundsToWindow(n)
-      return ElementRect{ X: float64(bounds.X), Y: float64(bounds.Y), Width: float64(bounds.W), Height: float64(bounds.H) }
-    }
+    private func toRect(b TransformBounds) ElementRect ->
+      ElementRect(float64(b.X), float64(b.Y), float64(b.W), float64(b.H))
+    internal func RawBorderBox(n Node) ElementRect -> toRect(TransformGeometry.RawBoundsToWindow(n))
+    internal func BorderBox(n Node) ElementRect -> toRect(TransformGeometry.BoundsToWindow(n))
 
     internal func ContentBox(n Node) ElementRect {
-      let left = BoxGeometry.ContentLeft(n)
-      let top = BoxGeometry.ContentTop(n)
-      let width = BoxGeometry.ContentWidth(n)
-      let height = BoxGeometry.ContentHeight(n)
-      if tryNodeWindowBounds(n, left, top, width, height, out var bounds) { return bounds }
-      return ElementRect{ X: float64(left), Y: float64(top), Width: float64(width), Height: float64(height) }
+      let (l, t, w, h) = (BoxGeometry.ContentLeft(n), BoxGeometry.ContentTop(n), BoxGeometry.ContentWidth(n), BoxGeometry.ContentHeight(n))
+      return tryNodeWindowBounds(n, l, t, w, h, out var b)
+        ? b : ElementRect(float64(l), float64(t), float64(w), float64(h))
     }
   }
 }
 
-internal func tryNodeWindowBounds(n Node, x float32, y float32, w float32, h float32, out rect ElementRect) bool {
-  let p0 = TransformGeometry.NodeToWindow(n, x, y)
-  let p1 = TransformGeometry.NodeToWindow(n, x + w, y)
-  let p2 = TransformGeometry.NodeToWindow(n, x, y + h)
-  let p3 = TransformGeometry.NodeToWindow(n, x + w, y + h)
+internal func tryNodeWindowBounds(n Node, x float32, y float32, w float32, h float32,
+  out rect ElementRect) bool {
+  let (p0, p1) = (TransformGeometry.NodeToWindow(n, x, y), TransformGeometry.NodeToWindow(n, x + w, y))
+  let (p2, p3) = (TransformGeometry.NodeToWindow(n, x, y + h), TransformGeometry.NodeToWindow(n, x + w, y + h))
   if !p0.Valid || !p1.Valid || !p2.Valid || !p3.Valid {
     rect = ElementRect{}
     return false
   }
-  let left = TransformGeometry.min4(p0.X, p1.X, p2.X, p3.X)
-  let top = TransformGeometry.min4(p0.Y, p1.Y, p2.Y, p3.Y)
-  let right = TransformGeometry.max4(p0.X, p1.X, p2.X, p3.X)
-  let bottom = TransformGeometry.max4(p0.Y, p1.Y, p2.Y, p3.Y)
-  rect = ElementRect{ X: float64(left), Y: float64(top), Width: float64(right - left), Height: float64(bottom - top) }
+  let (l, t) = (TransformGeometry.min4(p0.X, p1.X, p2.X, p3.X), TransformGeometry.min4(p0.Y, p1.Y, p2.Y, p3.Y))
+  let (r, b) = (TransformGeometry.max4(p0.X, p1.X, p2.X, p3.X), TransformGeometry.max4(p0.Y, p1.Y, p2.Y, p3.Y))
+  rect = ElementRect(float64(l), float64(t), float64(r - l), float64(b - t))
   return true
 }

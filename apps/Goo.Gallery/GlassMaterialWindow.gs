@@ -3,487 +3,362 @@ package GooGallery
 import Goo
 import System
 import System.Collections.Generic
-import System.IO
 import System.Numerics
 
-internal data struct GlassMaterialBackdrop {
-    private func refractionLines() Container {
+internal sealed class GlassMaterialBackdrop : View {
+    protected override func Build() Blob {
         let lines = List[Blob]()
-        for index in 0 ... 7 {
+        for i in 0 ... 7 {
             lines.Add(
                 Container{
                     Position: PositionType.Absolute,
                     Left: -100,
-                    Top: 250 + index * 28,
+                    Top: 250 + i * 28,
                     Width: 1300,
-                    Height: index == 3 ? 4 : 1,
-                    BackgroundColor: Color.Rgba(255, 255, 255, index == 3 ? 170 : 78),
-                    Transform: Transform{Rotate: -22.0},
+                    Height: i == 3 ? 4 : 1,
+                    BackgroundColor: rgba(255, 255, 255, i == 3 ? 170 : 78),
+                    Transform: Transform{Rotate: -22},
                 }
             )
         }
-        return Container{Position: PositionType.Absolute, Left: 0, Top: 0, Right: 0, Bottom: 0, Children: lines,}
+        let orb = (sz float64, ang float64, c1 Color, c2 Color, l Length, r Length, top Length, bot Length) ->
+        Container{
+            Position: PositionType.Absolute,
+            Left: l,
+            Right: r,
+            Top: top,
+            Bottom: bot,
+            Width: sz,
+            Height: sz,
+            BorderRadius: sz * 0.5,
+            BackgroundGradient: LinearGradient(ang, c1, c2),
+        }
+        let a = Length.Auto
+        return absFill(
+            rgb(226, 239, 235),
+            List[Blob](){
+                orb(390, 35, rgb(73, 173, 154), rgb(168, 221, 203), -90, a, 72, a),
+                orb(430, 140, rgb(112, 129, 204), rgb(185, 205, 237), a, -82, -96, a),
+                orb(430, 25, rgb(79, 159, 190), rgb(169, 216, 227), a, 118, a, -142),
+                Container{
+                    Position: PositionType.Absolute,
+                    Left: 72,
+                    Right: 72,
+                    Top: 150,
+                    Height: 1,
+                    BackgroundColor: rgba(38, 78, 91, 72)
+                },
+                Container{
+                    Position: PositionType.Absolute,
+                    Left: 158,
+                    Top: 68,
+                    Bottom: 62,
+                    Width: 1,
+                    BackgroundColor: rgba(38, 78, 91, 58)
+                },
+                Container{
+                    Position: PositionType.Absolute,
+                    Right: 188,
+                    Top: 104,
+                    Bottom: 88,
+                    Width: 1,
+                    BackgroundColor: rgba(38, 78, 91, 45)
+                },
+                absFill(Color.Transparent, lines),
+                Text{
+                    Content: "Material study",
+                    Position: PositionType.Absolute,
+                    Left: 72,
+                    Top: 72,
+                    FontFamily: GalleryTheme.GalleryFontFamily,
+                    FontSize: 18,
+                    FontWeight: 650,
+                    Color: rgba(32, 66, 74, 190),
+                },
+                Text{
+                    Content: "Liquid glass and terminal glass",
+                    Position: PositionType.Absolute,
+                    Left: 72,
+                    Top: 116,
+                    FontFamily: "monospace",
+                    FontSize: 11,
+                    FontWeight: 600,
+                    Color: rgba(32, 66, 74, 126),
+                },
+                Text{
+                    Content: "goo",
+                    Position: PositionType.Absolute,
+                    Right: 76,
+                    Bottom: 36,
+                    FontFamily: GalleryTheme.GalleryFontFamily,
+                    FontSize: 112,
+                    FontWeight: 700,
+                    LetterSpacing: -7,
+                    Color: rgba(41, 83, 95, 42),
+                },
+            },
+            key: "glass-lab-backdrop",
+            clip: true
+        )
     }
 
-    internal func Build() Blob -> Container{
-        Key: "glass-lab-backdrop",
-        Position: PositionType.Absolute,
-        Left: 0,
-        Top: 0,
-        Right: 0,
-        Bottom: 0,
-        OverflowX: Overflow.Hidden,
-        OverflowY: Overflow.Hidden,
-        BackgroundColor: Color.Rgb(226, 239, 235),
-        Container{
-            Position: PositionType.Absolute,
-            Left: -90,
-            Top: 72,
-            Width: 390,
-            Height: 390,
-            BorderRadius: 195,
-            BackgroundGradient: LinearGradient(35.0, Color.Rgb(73, 173, 154), Color.Rgb(168, 221, 203)),
-        },
-        Container{
-            Position: PositionType.Absolute,
-            Right: -82,
-            Top: -96,
-            Width: 430,
-            Height: 430,
-            BorderRadius: 215,
-            BackgroundGradient: LinearGradient(140.0, Color.Rgb(112, 129, 204), Color.Rgb(185, 205, 237)),
-        },
-        Container{
-            Position: PositionType.Absolute,
-            Right: 118,
-            Bottom: -142,
-            Width: 430,
-            Height: 430,
-            BorderRadius: 215,
-            BackgroundGradient: LinearGradient(25.0, Color.Rgb(79, 159, 190), Color.Rgb(169, 216, 227)),
-        },
-        Container{
-            Position: PositionType.Absolute,
-            Left: 72,
-            Right: 72,
-            Top: 150,
-            Height: 1,
-            BackgroundColor: Color.Rgba(38, 78, 91, 72),
-        },
-        Container{
-            Position: PositionType.Absolute,
-            Left: 158,
-            Top: 68,
-            Bottom: 62,
-            Width: 1,
-            BackgroundColor: Color.Rgba(38, 78, 91, 58),
-        },
-        Container{
-            Position: PositionType.Absolute,
-            Right: 188,
-            Top: 104,
-            Bottom: 88,
-            Width: 1,
-            BackgroundColor: Color.Rgba(38, 78, 91, 45),
-        },
-        refractionLines(),
-        Text{
-            Content: "Material study",
-            Position: PositionType.Absolute,
-            Left: 72,
-            Top: 72,
-            FontFamily: GalleryTheme.GalleryFontFamily,
-            FontSize: 18,
-            FontWeight: 650,
-            Color: Color.Rgba(32, 66, 74, 190),
-        },
-        Text{
-            Content: "Liquid glass and terminal glass",
-            Position: PositionType.Absolute,
-            Left: 72,
-            Top: 116,
-            FontFamily: "monospace",
-            FontSize: 11,
-            FontWeight: 600,
-            LetterSpacing: 0.0,
-            Color: Color.Rgba(32, 66, 74, 126),
-        },
-        Text{
-            Content: "goo",
-            Position: PositionType.Absolute,
-            Right: 76,
-            Bottom: 36,
-            FontFamily: GalleryTheme.GalleryFontFamily,
-            FontSize: 112,
-            FontWeight: 700,
-            LetterSpacing: -7,
-            Color: Color.Rgba(41, 83, 95, 42),
-        },
-    }
+    protected override func ShouldRebuild(previous View) bool -> false
 }
 
-internal func operator implicit(value GlassMaterialBackdrop) Blob -> value.Build()
-
-internal data struct GlassMaterialPanel {
-    var Key string?
-    var LiquidEffect ShaderEffect
-    var TerminalEffect ShaderEffect
-    var InitialTerminal bool
-}
-
-internal func operator implicit(value GlassMaterialPanel) Blob -> Cell.Mount[
-    GlassMaterialPanel,
-    GlassMaterialPanelCell
-](value, value.Key)
+internal data struct GlassMaterialPanel(LiquidEffect Shader, TerminalEffect Shader, InitialTerminal bool) { }
 
 internal class GlassMaterialPanelCell : Cell[GlassMaterialPanel] {
     private let surfaceHandle ElementHandle = ElementHandle{}
-    private var liquidEffect ShaderEffect?
-    private var terminalEffect ShaderEffect?
     private var terminalMode bool
     private var initialized bool
 
     protected override func PropsChanged(previous GlassMaterialPanel) {
-        liquidEffect = Props.LiquidEffect
-        terminalEffect = Props.TerminalEffect
         if !initialized {
             terminalMode = Props.InitialTerminal
             initialized = true
         }
     }
 
-    private func selectedEffect() ShaderEffect? -> terminalMode ? terminalEffect : liquidEffect
+    private func selectedFx() Shader -> terminalMode ? Props.TerminalEffect : Props.LiquidEffect
 
-    private func primaryInk() Color -> terminalMode
-    ? Color.Rgb(242, 247, 250) : Color.Rgb(24, 53, 62)
+    private func gTxt(s string, sz float64, c Color, w int32 = 500) Text ->
+    Text{Content: s, FontFamily: GalleryTheme.GalleryFontFamily, FontSize: sz, FontWeight: w, Color: c}
 
-    private func secondaryInk() Color -> terminalMode
-    ? Color.Rgba(196, 211, 220, 230) : Color.Rgba(31, 70, 80, 225)
+    private func mono(s string, c Color, bold bool = false) Text -> GalleryTheme.Mono(s, 12, c, bold ? 650 : 450)
 
-    private func accentInk() Color -> terminalMode
-    ? Color.Rgb(116, 221, 200) : Color.Rgb(25, 113, 91)
-
-    private func selectMode(terminal bool) {
-        if terminalMode == terminal {
-            return
+    protected override func Build() Blob {
+        let tm = terminalMode
+        let pInk = tm ? rgb(242, 247, 250) : rgb(24, 53, 62)
+        let sInk = tm ? rgba(196, 211, 220, 230) : rgba(31, 70, 80, 225)
+        let aInk = tm ? rgb(116, 221, 200) : rgb(25, 113, 91)
+        let modeBtn = (label string, term bool) -> {
+            let act = tm == term
+            return Button{
+                Key: term ? "terminal-glass" : "liquid-glass",
+                Height: 36,
+                Padding: hEdges(16),
+                BorderRadius: 18,
+                BorderWidth: 1,
+                BorderColor: act ? rgba(39, 72, 82, 62) : rgba(39, 72, 82, 24),
+                BackgroundColor: act ? rgba(249, 253, 252, 218) : rgba(249, 253, 252, 160),
+                HoverStyle: Style{BackgroundColor: rgba(249, 253, 252, 236)},
+                OnClick: () -> {
+                    if terminalMode == term {
+                        return
+                    }
+                    terminalMode = term
+                    selectedFx().SetParameter(1, Vector4(0.5F, 0.5F, 0.0F, 0.0F))
+                    Rebuild()
+                },
+                gTxt(label, 13, act ? rgb(27, 54, 63) : rgba(27, 54, 63, 220), act ? 650 : 500),
+            }
         }
-        terminalMode = terminal
-        selectedEffect()?.SetParameter(1, Vector4(0.5F, 0.5F, 0.0F, 0.0F))
-        Rebuild()
-    }
-
-    private func trackPointer(event PointerEvent) {
-        let bounds = surfaceHandle.BorderBox
-        let x = float32(Math.Clamp(event.Position.X / Math.Max(bounds.Width, 1.0), 0.0, 1.0))
-        let y = float32(Math.Clamp(event.Position.Y / Math.Max(bounds.Height, 1.0), 0.0, 1.0))
-        selectedEffect()?.SetParameter(1, Vector4(x, y, float32(event.Pressure), 0.0F))
-    }
-
-    private func modeButton(label string, terminal bool) Button {
-        let active = terminalMode == terminal
-        return Button{
-            Key: terminal ? "terminal-glass" : "liquid-glass",
-            Height: 36,
-            Padding: Edges{Left: 16, Right: 16,},
-            BorderRadius: 18,
-            BorderWidth: 1,
-            BorderColor: active ? Color.Rgba(39, 72, 82, 62) : Color.Rgba(39, 72, 82, 24),
-            BackgroundColor: active ? Color.Rgba(249, 253, 252, 218) : Color.Rgba(249, 253, 252, 160),
-            HoverStyle: Style{BackgroundColor: Color.Rgba(249, 253, 252, 236)},
-            OnClick: () -> {
-                selectMode(terminal)
+        let radius = tm ? 18 : 30
+        let shaderBox = absFill(Color.Transparent, List[Blob](), r: radius)
+        shaderBox.Shader = selectedFx()
+        let contentBox = absFill(
+            Color.Transparent,
+            List[Blob](){
+                Row{
+                    Height: 54,
+                    Padding: hEdges(20),
+                    AlignItems: AlignItems.Center,
+                    Gap: 10,
+                    BorderWidth: Edges{Bottom: 1},
+                    BorderColor: Edges[Color]{Bottom: tm ? rgba(226, 238, 242, 28) : rgba(31, 70, 80, 34)},
+                    Container{Width: 9, Height: 9, BorderRadius: 5, BackgroundColor: rgb(112, 213, 174)},
+                    gTxt("Goo", 14, pInk, 650),
+                    gTxt("Development workspace", 12, sInk, 400),
+                    Container{FlexGrow: 1},
+                    Container{
+                        Padding: hEdges(10, 5),
+                        BorderRadius: 12,
+                        BackgroundColor: rgba(109, 222, 166, 22),
+                        mono("ready", aInk, true),
+                    },
+                },
+                Row{
+                    FlexGrow: 1,
+                    MinHeight: 0,
+                    Container{
+                        Width: 176,
+                        Padding: Edges{Left: 18, Top: 18, Right: 14},
+                        Gap: 12,
+                        BorderWidth: Edges{Right: 1},
+                        BorderColor: Edges[Color]{Right: tm ? rgba(226, 238, 242, 24) : rgba(31, 70, 80, 32)},
+                        GalleryTheme.Mono("Workspace", 9, sInk, 700),
+                        gTxt("goo-gsharp", 14, pInk, 650),
+                        mono("  Goo", sInk),
+                        mono("  Rendering", sInk),
+                        Container{
+                            Padding: Edges{Left: 8, Top: 7, Bottom: 7},
+                            BorderRadius: 7,
+                            BackgroundColor: tm ? rgba(116, 196, 176, 24) : rgba(25, 113, 91, 20),
+                            mono("  Vulkan", aInk, true),
+                        },
+                        mono("  Shaders", sInk),
+                        mono("  tests", sInk),
+                    },
+                    Container{
+                        FlexGrow: 1,
+                        MinWidth: 0,
+                        Padding: Edges{Left: 22, Top: 20, Right: 22},
+                        Gap: 10,
+                        mono("~/Projects/goo-gsharp", sInk),
+                        mono("$ goo verify --target gallery", pInk, true),
+                        Row{
+                            AlignItems: AlignItems.Center,
+                            Gap: 9,
+                            Container{Width: 7, Height: 7, BorderRadius: 4, BackgroundColor: rgb(109, 222, 166)},
+                            mono("checks passed", aInk, true),
+                            mono("  0 warnings  ·  0 errors", sInk),
+                        },
+                        mono("$ git status --short", pInk, true),
+                        mono(" M  apps/Goo.Gallery", tm ? rgba(157, 196, 233, 188) : rgb(47, 96, 150)),
+                        Container{Height: 5},
+                        mono("$ _", pInk, true),
+                    },
+                },
+                Row{
+                    Height: 34,
+                    Padding: hEdges(18),
+                    AlignItems: AlignItems.Center,
+                    Gap: 14,
+                    BorderWidth: Edges{Top: 1},
+                    BorderColor: Edges[Color]{Top: tm ? rgba(226, 238, 242, 22) : rgba(31, 70, 80, 28)},
+                    mono("main", tm ? rgba(157, 196, 233, 178) : rgb(47, 96, 150)),
+                    mono("Vulkan", sInk),
+                    Container{FlexGrow: 1},
+                    mono("UTF-8", sInk),
+                },
             },
-            Text{
-                Content: label,
-                FontFamily: GalleryTheme.GalleryFontFamily,
-                FontSize: 13,
-                FontWeight: active ? 650 : 500,
-                Color: active ? Color.Rgb(27, 54, 63) : Color.Rgba(27, 54, 63, 220),
+            r: radius,
+            clip: true
+        )
+        contentBox.BorderWidth = 1
+        contentBox.BorderColor = tm ? Color.Transparent : rgba(255, 255, 255, 40)
+        return Container{
+            Width: GalleryTheme.Full,
+            MaxWidth: 760,
+            Gap: 18,
+            AlignItems: AlignItems.Center,
+            Row{
+                AlignItems: AlignItems.Center,
+                Gap: 8,
+                Padding: 4,
+                BorderRadius: 23,
+                BackgroundColor: rgba(240, 249, 247, 122),
+                BoxShadows: []BoxShadow{BoxShadow{OffsetY: 10, Blur: 30, Spread: -14, Color: rgba(34, 70, 80, 58)},},
+                modeBtn("Liquid glass", false),
+                modeBtn("Terminal glass", true),
             },
+            Container{
+                Width: GalleryTheme.Full,
+                MaxWidth: 700,
+                Height: 420,
+                Position: PositionType.Relative,
+                Handle: surfaceHandle,
+                BorderRadius: radius,
+                BackgroundColor: Color.Transparent,
+                BoxShadows: []BoxShadow{
+                    BoxShadow{
+                        OffsetY: 30,
+                        Blur: 64,
+                        Spread: -18,
+                        Color: tm ? rgba(10, 25, 40, 102) : rgba(28, 60, 71, 28),
+                    },
+                    BoxShadow{
+                        OffsetY: 1,
+                        Blur: 1,
+                        Inset: true,
+                        Color: tm ? rgba(210, 232, 244, 48) : rgba(255, 255, 255, 28),
+                    },
+                },
+                OnPointerMove: (e PointerEvent) -> {
+                    let uv = GalleryTheme.PointerUv(surfaceHandle, e)
+                    selectedFx().SetParameter(1, Vector4(float32(uv.X), float32(uv.Y), float32(e.Pressure), 0.0F))
+                },
+                shaderBox,
+                contentBox,
+            },
+            gTxt(
+                tm ? "Quiet contrast for focused work" : "Responsive lensing over the scene beneath",
+                12,
+                rgba(35, 68, 77, 154)
+            ),
         }
-    }
-
-    private func terminalLine(text string, color Color, bold bool = false) Text -> Text{
-        Content: text,
-        FontFamily: "monospace",
-        FontSize: 12,
-        FontWeight: bold ? 650 : 450,
-        Color: color,
-    }
-
-    private func buildProjectRail() Container -> Container{
-        Width: 176,
-        Padding: Edges{Left: 18, Top: 18, Right: 14,},
-        Gap: 12,
-        BorderWidth: Edges{Right: 1},
-        BorderColor: Edges[Color]{Right: terminalMode ? Color.Rgba(226, 238, 242, 24) : Color.Rgba(31, 70, 80, 32)},
-        Text{
-            Content: "Workspace",
-            FontFamily: "monospace",
-            FontSize: 9,
-            FontWeight: 700,
-            LetterSpacing: 0.0,
-            Color: secondaryInk(),
-        },
-        Text{
-            Content: "goo-gsharp",
-            FontFamily: GalleryTheme.GalleryFontFamily,
-            FontSize: 14,
-            FontWeight: 650,
-            Color: primaryInk(),
-        },
-        terminalLine("  Goo", secondaryInk()),
-        terminalLine("  Rendering", secondaryInk()),
-        Container{
-            Padding: Edges{Left: 8, Top: 7, Bottom: 7,},
-            BorderRadius: 7,
-            BackgroundColor: terminalMode ? Color.Rgba(116, 196, 176, 24) : Color.Rgba(25, 113, 91, 20),
-            terminalLine("  Vulkan", accentInk(), true),
-        },
-        terminalLine("  Shaders", secondaryInk()),
-        terminalLine("  tests", secondaryInk()),
-    }
-
-    private func buildTerminal() Container -> Container{
-        FlexGrow: 1,
-        MinWidth: 0,
-        Padding: Edges{Left: 22, Top: 20, Right: 22,},
-        Gap: 10,
-        terminalLine("~/Projects/goo-gsharp", secondaryInk()),
-        terminalLine("$ goo verify --target gallery", primaryInk(), true),
-        Container{
-            FlexDirection: FlexDirection.Row,
-            AlignItems: AlignItems.Center,
-            Gap: 9,
-            Container{Width: 7, Height: 7, BorderRadius: 4, BackgroundColor: Color.Rgb(109, 222, 166)},
-            terminalLine("checks passed", accentInk(), true),
-            terminalLine("  0 warnings  ·  0 errors", secondaryInk()),
-        },
-        terminalLine("$ git status --short", primaryInk(), true),
-        terminalLine(" M  apps/Goo.Gallery", terminalMode ? Color.Rgba(157, 196, 233, 188) : Color.Rgb(47, 96, 150)),
-        Container{Height: 5},
-        terminalLine("$ _", primaryInk(), true),
-    }
-
-    private func buildSurface() Container -> Container{
-        Width: Length.Percent(100),
-        MaxWidth: 700,
-        Height: 420,
-        Position: PositionType.Relative,
-        Handle: surfaceHandle,
-        BorderRadius: terminalMode ? 18 : 30,
-        BoxShadows: []BoxShadow{
-            BoxShadow{
-                OffsetX: 0.0,
-                OffsetY: 30.0,
-                Blur: 64.0,
-                Spread: -18.0,
-                Color: terminalMode ? Color.Rgba(10, 25, 40, 102) : Color.Rgba(28, 60, 71, 28),
-                Inset: false
-            },
-            BoxShadow{
-                OffsetX: 0.0,
-                OffsetY: 1.0,
-                Blur: 1.0,
-                Spread: 0.0,
-                Color: terminalMode ? Color.Rgba(210, 232, 244, 48) : Color.Rgba(255, 255, 255, 28),
-                Inset: true
-            },
-        },
-        BackgroundColor: Color.Transparent,
-        OnPointerMove: (event PointerEvent) -> {
-            trackPointer(event)
-        },
-        Container{
-            Position: PositionType.Absolute,
-            Left: 0,
-            Top: 0,
-            Right: 0,
-            Bottom: 0,
-            BorderRadius: terminalMode ? 18 : 30,
-            BackgroundColor: Color.Transparent,
-            ShaderEffect: selectedEffect(),
-        },
-        Container{
-            Position: PositionType.Absolute,
-            Left: 0,
-            Top: 0,
-            Right: 0,
-            Bottom: 0,
-            BorderRadius: terminalMode ? 18 : 30,
-            OverflowX: Overflow.Hidden,
-            OverflowY: Overflow.Hidden,
-            BorderWidth: 1,
-            BorderColor: terminalMode ? Color.Transparent : Color.Rgba(255, 255, 255, 40),
-            BackgroundColor: Color.Transparent,
-            Container{
-                Height: 54,
-                Padding: Edges{Left: 20, Right: 20,},
-                FlexDirection: FlexDirection.Row,
-                AlignItems: AlignItems.Center,
-                Gap: 10,
-                BorderWidth: Edges{Bottom: 1},
-                BorderColor: Edges[Color]{
-                    Bottom: terminalMode ? Color.Rgba(226, 238, 242, 28) : Color.Rgba(31, 70, 80, 34)
-                },
-                Container{Width: 9, Height: 9, BorderRadius: 5, BackgroundColor: Color.Rgb(112, 213, 174)},
-                Text{
-                    Content: "Goo",
-                    FontFamily: GalleryTheme.GalleryFontFamily,
-                    FontSize: 14,
-                    FontWeight: 650,
-                    Color: primaryInk(),
-                },
-                Text{
-                    Content: "Development workspace",
-                    FontFamily: GalleryTheme.GalleryFontFamily,
-                    FontSize: 12,
-                    Color: secondaryInk(),
-                },
-                Container{FlexGrow: 1.0},
-                Container{
-                    Padding: Edges{Left: 10, Right: 10, Top: 5, Bottom: 5,},
-                    BorderRadius: 12,
-                    BackgroundColor: Color.Rgba(109, 222, 166, 22),
-                    terminalLine("ready", accentInk(), true),
-                },
-            },
-            Container{
-                FlexGrow: 1.0,
-                MinHeight: 0,
-                FlexDirection: FlexDirection.Row,
-                buildProjectRail(),
-                buildTerminal(),
-            },
-            Container{
-                Height: 34,
-                Padding: Edges{Left: 18, Right: 18,},
-                FlexDirection: FlexDirection.Row,
-                AlignItems: AlignItems.Center,
-                Gap: 14,
-                BorderWidth: Edges{Top: 1},
-                BorderColor: Edges[Color]{
-                    Top: terminalMode ? Color.Rgba(226, 238, 242, 22) : Color.Rgba(31, 70, 80, 28)
-                },
-                terminalLine("main", terminalMode ? Color.Rgba(157, 196, 233, 178) : Color.Rgb(47, 96, 150)),
-                terminalLine("Vulkan", secondaryInk()),
-                Container{FlexGrow: 1.0},
-                terminalLine("UTF-8", secondaryInk()),
-            },
-        },
-    }
-
-    protected override func Build() Blob -> Container{
-        Width: Length.Percent(100),
-        MaxWidth: 760,
-        Gap: 18,
-        AlignItems: AlignItems.Center,
-        Container{
-            FlexDirection: FlexDirection.Row,
-            AlignItems: AlignItems.Center,
-            Gap: 8,
-            Padding: 4,
-            BorderRadius: 23,
-            BackgroundColor: Color.Rgba(240, 249, 247, 122),
-            BoxShadows: []BoxShadow{
-                BoxShadow{
-                    OffsetX: 0.0,
-                    OffsetY: 10.0,
-                    Blur: 30.0,
-                    Spread: -14.0,
-                    Color: Color.Rgba(34, 70, 80, 58),
-                    Inset: false
-                },
-            },
-            modeButton("Liquid glass", false),
-            modeButton("Terminal glass", true),
-        },
-        buildSurface(),
-        Text{
-            Content: terminalMode ? "Quiet contrast for focused work" : "Responsive lensing over the scene beneath",
-            FontFamily: GalleryTheme.GalleryFontFamily,
-            FontSize: 12,
-            FontWeight: 500,
-            Color: Color.Rgba(35, 68, 77, 154),
-        },
     }
 }
 
 internal class GlassMaterialRootCell : Cell {
-    private let liquidEffect ShaderEffect
-    private let terminalEffect ShaderEffect
-    private let initialTerminal bool
+    private let liquid Shader
+    private let terminal Shader
+    private let initTerm bool
 
-    internal init(liquidEffect ShaderEffect, terminalEffect ShaderEffect, initialTerminal bool) {
-        this.liquidEffect = liquidEffect
-        this.terminalEffect = terminalEffect
-        this.initialTerminal = initialTerminal
+    internal init(liquid Shader, terminal Shader, initTerm bool) {
+        this.liquid = liquid
+        this.terminal = terminal
+        this.initTerm = initTerm
     }
 
     protected override func Build() Blob -> Container{
-        Width: Length.Percent(100),
-        Height: Length.Percent(100),
+        Width: GalleryTheme.Full,
+        Height: GalleryTheme.Full,
         Position: PositionType.Relative,
-        Padding: Edges{Left: 28, Right: 28,},
+        Padding: hEdges(28),
         AlignItems: AlignItems.Center,
         JustifyContent: JustifyContent.Center,
-        BackgroundColor: Color.Rgb(226, 239, 235),
+        BackgroundColor: rgb(226, 239, 235),
         GlassMaterialBackdrop{},
-        GlassMaterialPanel{
-            Key: "glass-material-panel",
-            LiquidEffect: liquidEffect,
-            TerminalEffect: terminalEffect,
-            InitialTerminal: initialTerminal,
-        },
+        Cell.Mount[GlassMaterialPanel, GlassMaterialPanelCell](
+            GlassMaterialPanel(liquid, terminal, initTerm),
+            "glass-material-panel"
+        ),
     }
 }
 
 public class GlassMaterialWindow {
     shared {
-        private func configureLiquid(effect ShaderEffect) {
-            effect.SetParameter(1, Vector4(0.5F, 0.5F, 0.0F, 0.0F))
-            effect.SetParameter(2, Vector4(0.18F, 0.10F, 0.0F, 30.0F))
-            effect.SetParameter(3, Vector4(0.94F, 0.97F, 1.0F, 1.0F))
-            effect.SetParameter(4, Vector4(1.2F, 1.0F, 0.0F, 1.0F))
-        }
-
-        private func configureTerminal(effect ShaderEffect) {
-            effect.SetParameter(1, Vector4(0.5F, 0.5F, 0.0F, 0.0F))
-            effect.SetParameter(2, Vector4(0.24F, 0.58F, 0.05F, 18.0F))
-            effect.SetParameter(3, Vector4(0.018F, 0.045F, 0.072F, 1.0F))
-            effect.SetParameter(4, Vector4(0.34F, 1.0F, 0.0F, 1.0F))
+        private func makeEffect(path string, p2 Vector4, p3 Vector4, p4 Vector4) Shader {
+            let fx = Shader(path){.BackdropOutset: 24.0}
+            fx.SetParameter(1, Vector4(0.5F, 0.5F, 0.0F, 0.0F))
+            fx.SetParameter(2, p2)
+            fx.SetParameter(3, p3)
+            fx.SetParameter(4, p4)
+            return fx
         }
 
         public func CreateWindow() Window {
-            let liquidProgram = ShaderEffectProgram.Load(
-                Path.Combine(AppContext.BaseDirectory, "Shaders", "liquid_glass.goo-effect")
+            let liquid = makeEffect(
+                "Shaders/liquid_glass.slang",
+                Vector4(0.18F, 0.10F, 0.0F, 30.0F),
+                Vector4(0.94F, 0.97F, 1.0F, 1.0F),
+                Vector4(1.2F, 1.0F, 0.0F, 1.0F)
             )
-            let terminalProgram = ShaderEffectProgram.Load(
-                Path.Combine(AppContext.BaseDirectory, "Shaders", "terminal_glass.goo-effect")
+            let terminal = makeEffect(
+                "Shaders/terminal_glass.slang",
+                Vector4(0.24F, 0.58F, 0.05F, 18.0F),
+                Vector4(0.018F, 0.045F, 0.072F, 1.0F),
+                Vector4(0.34F, 1.0F, 0.0F, 1.0F)
             )
-            let liquidEffect = ShaderEffect(liquidProgram, samplesBackdrop: true, backdropOutset: 24.0)
-            let terminalEffect = ShaderEffect(terminalProgram, samplesBackdrop: true, backdropOutset: 24.0)
-            configureLiquid(liquidEffect)
-            configureTerminal(terminalEffect)
-            let requested = Environment.GetEnvironmentVariable("GOO_GLASS_MATERIAL")
-            if requested != nil && requested != "liquid" && requested != "terminal" {
+            let req = Environment.GetEnvironmentVariable("GOO_GLASS_MATERIAL")
+            if req != nil && req != "liquid" && req != "terminal" {
                 throw ArgumentException("GOO_GLASS_MATERIAL must be liquid or terminal")
             }
-            let initialTerminal = requested == "terminal"
             return Window{
                 Title: "Glass materials",
                 Size: LayoutSize(1120, 760),
                 Resizable: true,
                 VSync: true,
-                Background: Color.Rgb(226, 239, 235),
-                Root: GlassMaterialRootCell(liquidEffect, terminalEffect, initialTerminal),
+                Background: rgb(226, 239, 235),
+                Root: GlassMaterialRootCell(liquid, terminal, req == "terminal"),
             }
         }
 
         public func Run() {
-            let window = CreateWindow()
-            window.Open()
-            Application.Run(window)
+            let w = CreateWindow()
+            w.Open()
+            Application.Run(w)
         }
     }
 }

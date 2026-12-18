@@ -1,6 +1,6 @@
 {
   "name": "goo",
-  "version": "0.33.1",
+  "version": "0.34.0",
   "description": "Declarative .NET GUI authoring, API lookup, live UI inspection, and opt-in input automation.",
   "author": {
     "name": "Xaz"

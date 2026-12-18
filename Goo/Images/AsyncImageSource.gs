@@ -5,39 +5,37 @@ import System.Collections.Generic
 import System.Threading
 import System.Threading.Tasks
 
-/// Shares a deferred image across mounted leases. Keep this source in a field or model.
-/// Keeping the source in a Cell field makes that Cell rebuild after every callback.
-public class AsyncImageSource : ImageSourceProvider, IDisposable {
-  private let gate object = Object()
+internal sealed class AsyncImageSource : ImageSource {
   private let runtimeId uint64 = DecodedImage.AllocateRuntimeId()
   private let load (CancellationToken) -> Task[ImageSource]
   private let leases List[ImageSourceLease] = List[ImageSourceLease]()
   private var pending CancellationTokenSource?
   private var result ImageSource?
-  private var disposed bool
 
-  internal prop RuntimeProviderId uint64 { get -> runtimeId }
-  internal prop IsProviderDisposed bool { get { lock gate { return disposed } } }
+  internal override prop RuntimeProviderId uint64 { get -> runtimeId }
+  public override prop Width int32 { get { lock gate { return result?.Width ?? 0 } } }
+  public override prop Height int32 { get { lock gate { return result?.Height ?? 0 } } }
 
-  /// Creates a source whose Task-returning loader runs off the UI thread.
-  /// The source owns the returned image. The last pending lease cancels the load.
-  public init(load (CancellationToken) -> Task[ImageSource]) {
-    if Object.ReferenceEquals(load, nil) { throw ArgumentNullException("load") }
-    this.load = load
+  internal init(load (CancellationToken) -> Task[ImageSource]) : base() {
+    this.load = load ?? throw ArgumentNullException("load")
   }
 
-  /// Gets the fixed version of this source.
-  public prop ContentVersion uint64 { get -> 1uL }
-  /// Never raised. Completion is delivered through each lease.
-  public event ContentChanged Action
+  private func cancel(cts CancellationTokenSource?) {
+    try { cts?.Cancel() } catch (_ ObjectDisposedException) { }
+  }
 
-  /// Acquires the shared result or starts a load. Failed loads can be retried.
-  public func Acquire() ImageSourceLease {
+  private func drainLocked() []ImageSourceLease {
+    let arr = leases.ToArray()
+    leases.Clear()
+    return arr
+  }
+
+  internal override func Acquire() ImageSourceLease {
     var start CancellationTokenSource?
     var lease ImageSourceLease
     lock gate {
       if disposed { throw ObjectDisposedException("AsyncImageSource") }
-      if let image = result { return image.Acquire() }
+      if let img = result { return img.Acquire() }
       lease = ImageSourceLease()
       leases.Add(lease)
       lease.Released += () -> release(lease)
@@ -46,77 +44,66 @@ public class AsyncImageSource : ImageSourceProvider, IDisposable {
         pending = start
       }
     }
-    if let cancellation = start { Task.Run(Func[Task](() -> run(cancellation))) }
+    if let cts = start { Task.Run(Func[Task](() -> run(cts))) }
     return lease
   }
 
   private func release(lease ImageSourceLease) {
-    var cancellation CancellationTokenSource?
+    var cts CancellationTokenSource?
     lock gate {
       if leases.Remove(lease) && leases.Count == 0 {
-        cancellation = pending
+        cts = pending
         pending = nil
       }
     }
-    try { cancellation?.Cancel() } catch (error ObjectDisposedException) { }
+    cancel(cts)
   }
 
-  private async func run(cancellation CancellationTokenSource) Task {
-    var image ImageSource?
-    var retained ImageSource?
+  private async func run(cts CancellationTokenSource) Task {
+    var (img, ret) = (cast[ImageSource?](nil), cast[ImageSource?](nil))
     try {
-      image = await load(cancellation.Token).ConfigureAwait(false)
-      if image == nil { throw InvalidOperationException("The image loader returned no source") }
-      if !cancellation.IsCancellationRequested {
-        retained = image.RetainSource()
-      }
-    } catch (error Exception) {
-      image?.Dispose()
-      image = nil
+      img = await load(cts.Token).ConfigureAwait(false)
+      if img != nil && !cts.IsCancellationRequested { ret = img.RetainSource() }
+    } catch (_ Exception) {
+      img?.Dispose()
+      img = nil
     }
-    var waiting []ImageSourceLease = Array.Empty[ImageSourceLease]()
-    var completion ImageSource?
+    var waiting = Array.Empty[ImageSourceLease]()
+    var done ImageSource?
     lock gate {
-      if Object.ReferenceEquals(pending, cancellation) && !disposed {
+      if Object.ReferenceEquals(pending, cts) && !disposed {
         pending = nil
-        waiting = leases.ToArray()
-        leases.Clear()
-        if !cancellation.IsCancellationRequested && retained != nil {
-          result = image
-          completion = retained
-          image = nil
-          retained = nil
+        waiting = drainLocked()
+        if !cts.IsCancellationRequested && ret != nil {
+          result = img
+          done = ret
+          img = nil
+          ret = nil
         }
       }
-      cancellation.Dispose()
+      cts.Dispose()
     }
-    retained?.Dispose()
-    image?.Dispose()
-    try {
-      for lease in waiting {
-        if let loaded = completion { lease.Complete(loaded) } else { lease.Fail() }
-      }
-    } finally { completion?.Dispose() }
+    ret?.Dispose()
+    img?.Dispose()
+    try { for l in waiting { if let loaded = done { l.Complete(loaded) } else { l.Fail() } } }
+    finally { done?.Dispose() }
   }
 
-  /// Cancels pending work and releases the cached image. Existing completed leases stay valid.
-  public func Dispose() {
-    var image ImageSource?
-    var cancellation CancellationTokenSource?
+  public override func Dispose() {
+    var (img, cts) = (cast[ImageSource?](nil), cast[CancellationTokenSource?](nil))
     var waiting []ImageSourceLease
     lock gate {
       if disposed { return }
       disposed = true
-      cancellation = pending
+      cts = pending
       pending = nil
-      image = result
+      img = result
       result = nil
-      waiting = leases.ToArray()
-      leases.Clear()
+      waiting = drainLocked()
     }
-    try { cancellation?.Cancel() } catch (error ObjectDisposedException) { }
-    for lease in waiting { lease.Fail() }
-    image?.Dispose()
+    cancel(cts)
+    for l in waiting { l.Fail() }
+    img?.Dispose()
     ImageSource.BumpDisposeEpoch()
   }
 }

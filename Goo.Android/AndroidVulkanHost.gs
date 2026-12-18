@@ -6,6 +6,7 @@ import Android.Views
 import Goo
 import System
 import System.Collections.Generic
+import System.Threading
 import System.Threading.Tasks
 import System.Runtime.InteropServices
 
@@ -68,20 +69,47 @@ internal class AndroidVulkanHost(view GooView) : EmbeddedWindowHost {
         cursor int32
     ) bool -> view.SetImeArea(x, y, width, height)
 
-    protected override func ReadClipboardText() ClipboardTextResult -> view.Clipboard.ReadText()
+    protected override prop CanPickFiles bool { get -> view.HostActivity?.FilePicker != nil }
 
-    protected override func WriteClipboardText(value string) ClipboardWriteResult {
-        view.SetClipboardText(value)
-        return ClipboardWriteResult(DataTransferStatus.Success)
+    protected override func ShowFileDialogAsync(kind FileDialogKind, options FileDialogOptions,
+        cancellationToken CancellationToken) Task[IReadOnlyList[PickedFile]] {
+        guard let picker = view.HostActivity?.FilePicker else {
+            return Task.FromResult[IReadOnlyList[PickedFile]](Array.Empty[PickedFile]())
+        }
+        return picker.ShowAsync(kind, options, cancellationToken)
     }
 
-    protected override func QueryClipboardFormats() ClipboardFormats -> view.Clipboard.Query()
+    protected override func ReadClipboardTextAsync(cancellationToken CancellationToken) Task[string?] {
+        if cancellationToken.IsCancellationRequested { return Task.FromCanceled[string?](cancellationToken) }
+        let result = view.Clipboard.ReadText()
+        return Task.FromResult[string?](if result.Status == ClipboardReadStatus.Success { result.Text } else { nil })
+    }
 
-    protected override func ReadClipboardDataAsync(contentTypes IReadOnlyList[string]) Task[ClipboardDataResult] ->
-        view.Clipboard.Read(contentTypes)
+    protected override func WriteClipboardTextAsync(value string, cancellationToken CancellationToken) Task[bool] {
+        if cancellationToken.IsCancellationRequested { return Task.FromCanceled[bool](cancellationToken) }
+        view.SetClipboardText(value)
+        return Task.FromResult(true)
+    }
 
-    protected override func WriteClipboardAsync(data TransferData, intent ClipboardIntent) Task[ClipboardWriteResult] ->
-        view.Clipboard.Write(data, intent)
+    protected override func GetClipboardFormatsAsync(cancellationToken CancellationToken) Task[IReadOnlyList[string]] {
+        if cancellationToken.IsCancellationRequested { return Task.FromCanceled[IReadOnlyList[string]](cancellationToken) }
+        let result = view.Clipboard.Query()
+        return Task.FromResult[IReadOnlyList[string]](if result.Status == ClipboardReadStatus.Success { result.Formats } else { Array.Empty[string]() })
+    }
+
+    protected override async func ReadClipboardAsync(contentTypes IReadOnlyList[string],
+        cancellationToken CancellationToken) Task[TransferData?] {
+        cancellationToken.ThrowIfCancellationRequested()
+        let result = await view.Clipboard.Read(contentTypes).WaitAsync(cancellationToken).ConfigureAwait(false)
+        return if result.Status == ClipboardReadStatus.Success { result.Data } else { nil }
+    }
+
+    protected override async func WriteClipboardAsync(data TransferData, intent ClipboardIntent,
+        cancellationToken CancellationToken) Task[bool] {
+        cancellationToken.ThrowIfCancellationRequested()
+        let result = await view.Clipboard.Write(data, intent).WaitAsync(cancellationToken).ConfigureAwait(false)
+        return result.Status == DataTransferStatus.Success
+    }
 
     protected override func RequestFrame() -> view.RequestFrame()
 
@@ -104,15 +132,14 @@ internal class AndroidVulkanHost(view GooView) : EmbeddedWindowHost {
         library = 0
     }
 
-    protected override func CreateVulkanSurface(instance nint, out surface uint64) bool {
+    protected override func CreateVulkanSurface(instance nint) int64? {
         unsafe {
-            surface = uint64(0)
             if nativeWindow == 0 {
-                return false
+                return nil
             }
             let get = GetVulkanGetInstanceProcAddr() as (unmanaged[Cdecl](nint, *uint8) -> nint)?
             if get == nil {
-                return false
+                return nil
             }
             let name = []uint8{
                 0x76,
@@ -147,18 +174,17 @@ internal class AndroidVulkanHost(view GooView) : EmbeddedWindowHost {
                     unmanaged[Cdecl](nint, *AndroidSurfaceCreateInfo, nint, *uint64) -> int32
                 )?
                 if create == nil {
-                    return false
+                    return nil
                 }
                 var info = AndroidSurfaceCreateInfo{Type: 1000008000, Window: nativeWindow}
                 var created uint64 = uint64(0)
                 let result = create(instance, &info, 0, &created)
-                surface = created
-                return result == 0
+                return result == 0 ? unchecked(int64(created)) : nil
             }
         }
     }
 
-    protected override func DestroyVulkanSurface(instance nint, surface uint64) {
+    protected override func DestroyVulkanSurface(instance nint, surface int64) {
         unsafe {
             let get = GetVulkanGetInstanceProcAddr() as (unmanaged[Cdecl](nint, *uint8) -> nint)?
             if get == nil {
@@ -189,7 +215,7 @@ internal class AndroidVulkanHost(view GooView) : EmbeddedWindowHost {
             fixed pointer *uint8 = name {
                 let destroy = get(instance, pointer) as (unmanaged[Cdecl](nint, uint64, nint) -> void)?
                 if destroy != nil {
-                    destroy(instance, surface, 0)
+                    destroy(instance, unchecked(uint64(surface)), 0)
                 }
             }
         }

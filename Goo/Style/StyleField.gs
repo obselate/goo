@@ -20,7 +20,8 @@ internal enum StyleField {
   BorderLeftWidth = 41; BorderTopWidth = 42; BorderRightWidth = 43; BorderBottomWidth = 44;
   BorderLeftColor = 45; BorderTopColor = 46; BorderRightColor = 47; BorderBottomColor = 48;
   Opacity = 49; BoxShadows = 50;
-  Color = 51; FontFamily = 52; FontSize = 53; FontStyle = 54; FontWeight = 55; LetterSpacing = 56; LineHeight = 57; TextAlign = 58;
+  Color = 51; FontFamily = 52; FontSize = 53; FontStyle = 54; FontWeight = 55;
+  LetterSpacing = 56; LineHeight = 57; TextAlign = 58;
   BackgroundGradient = 59; Cursor = 60; ZIndex = 61;
   TextWrap = 62; TextTrimming = 63; TextTransform = 64;
   OutlineWidth = 65; OutlineColor = 66; OutlineOffset = 67;
@@ -32,7 +33,7 @@ internal enum StyleField {
   BackgroundImageFit = 83; ClipPath = 84; ClipPathFit = 85;
   BorderStyle = 86; BlendMode = 87;
   TransformScaleX = 88; TransformScaleY = 89; TransformSkewX = 90; TransformSkewY = 91;
-  BackgroundImageSource = 92; ClipPathFillRule = 93; ShaderEffect = 94;
+  BackgroundImageSource = 92; ClipPathFillRule = 93; Shader = 94;
   Reserved95 = 95; Reserved96 = 96; ScrollbarX = 97; ScrollbarY = 98; Language = 99;
   BackdropBlur = 100; ShapeCornerRadius = 101; StrokeStart = 102; StrokeEnd = 103; MiterLimit = 104;
   DashOffset = 105; DashIntervals = 106; SelectionColor = 107; CaretColor = 108;
@@ -53,42 +54,31 @@ internal enum StyleField {
 internal data struct StyleMask {
   internal var Low uint64
   internal var High uint64
-}
 
-private func styleMaskOrdinal(field StyleField) int32 {
-  let ordinal = int32(field)
-  if ordinal < 0 || ordinal >= 128 { throw ArgumentOutOfRangeException("field") }
-  return ordinal
-}
-
-internal func styleMaskWith(mask StyleMask, field StyleField) StyleMask {
-  let ordinal = styleMaskOrdinal(field)
-  return if ordinal < 64 {
-    StyleMask{ Low: mask.Low | (uint64(1) << ordinal), High: mask.High }
-  } else {
-    StyleMask{ Low: mask.Low, High: mask.High | (uint64(1) << (ordinal - 64)) }
+  internal prop IsEmpty bool { get -> Low == uint64(0) && High == uint64(0) }
+  internal func Or(b StyleMask) StyleMask -> StyleMask{ Low: Low | b.Low, High: High | b.High }
+  internal func Sub(b StyleMask) StyleMask -> StyleMask{ Low: Low & ~b.Low, High: High & ~b.High }
+  internal func With(field StyleField) StyleMask {
+    let o = maskOrd(field)
+    return o < 64
+      ? StyleMask{ Low: Low | (uint64(1) << o), High: High }
+      : StyleMask{ Low: Low, High: High | (uint64(1) << (o - 64)) }
+  }
+  internal func Has(field StyleField) bool {
+    let o = maskOrd(field)
+    return ((o < 64 ? Low : High) & (uint64(1) << (o & 63))) != uint64(0)
   }
 }
 
-internal func styleMaskHas(mask StyleMask, field StyleField) bool {
-  let ordinal = styleMaskOrdinal(field)
-  return if ordinal < 64 {
-    (mask.Low & (uint64(1) << ordinal)) != uint64(0)
-  } else {
-    (mask.High & (uint64(1) << (ordinal - 64))) != uint64(0)
-  }
+private func maskOrd(field StyleField) int32 {
+  let ord = int32(field)
+  if ord < 0 || ord >= 128 { throw ArgumentOutOfRangeException("field") }
+  return ord
 }
 
-internal func styleMaskUnion(left StyleMask, right StyleMask) StyleMask ->
-  StyleMask{ Low: left.Low | right.Low, High: left.High | right.High }
-
-internal func styleMaskExcept(left StyleMask, right StyleMask) StyleMask ->
-  StyleMask{ Low: left.Low & ~right.Low, High: left.High & ~right.High }
-
-internal func styleMaskIntersect(left StyleMask, right StyleMask) StyleMask ->
-  StyleMask{ Low: left.Low & right.Low, High: left.High & right.High }
-
-internal func styleMaskEmpty(mask StyleMask) bool -> mask.Low == uint64(0) && mask.High == uint64(0)
+internal func styleMaskWith(m StyleMask, field StyleField) StyleMask -> m.With(field)
+internal func styleMaskHas(m StyleMask, field StyleField) bool -> m.Has(field)
+internal func styleMaskEmpty(m StyleMask) bool -> m.IsEmpty
 
 internal data struct StyleEntry {
   internal var Field StyleField
@@ -108,14 +98,9 @@ internal data struct StyleEntryCursor {
   internal var Current StyleEntry
 
   internal prop Index int32 { get -> index - 1 }
-
   internal func MoveNext() bool {
     if index >= totalCount { return false }
-    if index < baseCount {
-      Current = baseEntries!!.LocalAt(index)
-    } else {
-      Current = entries.LocalAt(index - baseCount)
-    }
+    Current = index < baseCount ? baseEntries!!.LocalAt(index) : entries.LocalAt(index - baseCount)
     index++
     return true
   }
@@ -130,122 +115,92 @@ internal class StyleEntries {
   private var localCount int32
   private var flags uint8
 
+  private func flag(bit uint8) bool -> (flags & bit) != uint8(0)
   internal prop LocalCount int32 { get -> localCount }
   internal prop Count int32 { get -> (Base?.localCount ?? 0) + localCount }
   internal prop FieldMask StyleMask { get -> fieldMask }
-  internal prop HasScrollbar bool { get -> (flags & uint8(1)) != uint8(0) }
-  internal prop HasDirection bool { get -> (flags & uint8(2)) != uint8(0) }
-  internal prop HasPaintBindings bool { get -> (flags & uint8(4)) != uint8(0) }
-  internal prop HasLogical bool { get -> (flags & uint8(8)) != uint8(0) }
-  internal prop HasDuplicates bool { get -> (flags & uint8(16)) != uint8(0) }
-  internal prop HasShorthand bool { get -> (flags & uint8(32)) != uint8(0) }
+  internal prop HasScrollbar bool { get -> flag(uint8(1)) }
+  internal prop HasDirection bool { get -> flag(uint8(2)) }
+  internal prop HasPaintBindings bool { get -> flag(uint8(4)) }
+  internal prop HasLogical bool { get -> flag(uint8(8)) }
+  internal prop HasDuplicates bool { get -> flag(uint8(16)) }
+  internal prop HasShorthand bool { get -> flag(uint8(32)) }
   internal func MarkScrollbar() { flags = flags | uint8(1) }
 
   internal init() { }
 
   shared {
     internal func Single(field StyleField, a float32) StyleEntries {
-      let entries = StyleEntries()
-      entries.Add(StyleEntry{ Field: field, A: a })
-      return entries
+      let e = StyleEntries()
+      e.Add(StyleEntry{ Field: field, A: a })
+      return e
     }
   }
 
-  // Shares a frozen flat StyleEntries without copying its entries.
   internal init(frozenBase StyleEntries) {
     Base = frozenBase
     fieldMask = frozenBase.fieldMask
     flags = frozenBase.flags
   }
 
+  private func addBits(ref slot uint64, bits uint64) {
+    if (slot & bits) != uint64(0) { flags = flags | uint8(16) }
+    slot = slot | bits
+  }
+
   internal func Add(value StyleEntry) {
     let ord = int32(value.Field)
     if value.Field == StyleField.Direction { flags = flags | uint8(2) }
-    if value.Payload is PaintBinding {
-      flags = flags | uint8(4)
-    } else if ord >= int32(StyleField.MarginStart) {
-      flags = flags | uint8(8)
-    } else if value.Field == StyleField.Margin {
+    if value.Payload is PaintBinding { flags = flags | uint8(4) }
+    else if ord >= int32(StyleField.MarginStart) { flags = flags | uint8(8) }
+    else if value.Field == StyleField.Margin || value.Field == StyleField.Padding {
       flags = flags | uint8(32)
-      let bits = uint64(15) << int32(StyleField.MarginLeft)
-      if (fieldMask.Low & bits) != uint64(0) { flags = flags | uint8(16) }
-      fieldMask.Low = fieldMask.Low | bits
-    } else if value.Field == StyleField.Padding {
-      flags = flags | uint8(32)
-      let bits = uint64(15) << int32(StyleField.PaddingLeft)
-      if (fieldMask.Low & bits) != uint64(0) { flags = flags | uint8(16) }
-      fieldMask.Low = fieldMask.Low | bits
-    } else if ord < 64 {
-      let bit = uint64(1) << ord
-      if (fieldMask.Low & bit) != uint64(0) { flags = flags | uint8(16) }
-      else { fieldMask.Low = fieldMask.Low | bit }
-    } else if ord < 128 {
-      let bit = uint64(1) << (ord - 64)
-      if (fieldMask.High & bit) != uint64(0) { flags = flags | uint8(16) }
-      else { fieldMask.High = fieldMask.High | bit }
-    }
-    let idx = localCount
-    switch idx {
-      case 0 { first = value }
-      case 1 { second = value }
-      default {
-        let slot = idx - 2
-        if spill == nil {
-          spill = [4]StyleEntry
-        } else if slot >= spill!!.Length {
-          var next = [spill!!.Length * 2]StyleEntry
-          Array.Copy(spill!!, next, spill!!.Length)
-          spill = next
-        }
-        spill!![slot] = value
+      let b = value.Field == StyleField.Margin ? StyleField.MarginLeft : StyleField.PaddingLeft
+      addBits(ref fieldMask.Low, uint64(15) << int32(b))
+    } else if ord < 64 { addBits(ref fieldMask.Low, uint64(1) << ord) }
+    else if ord < 128 { addBits(ref fieldMask.High, uint64(1) << (ord - 64)) }
+    if localCount == 0 { first = value }
+    else if localCount == 1 { second = value }
+    else {
+      let slot = localCount - 2
+      if spill == nil { spill = [4]StyleEntry }
+      else if slot >= spill!!.Length {
+        let next = [spill!!.Length * 2]StyleEntry
+        Array.Copy(spill!!, next, spill!!.Length)
+        spill = next
       }
+      spill!![slot] = value
     }
     localCount++
   }
 
   internal func AddRange(values StyleEntries) {
     if values.HasScrollbar { MarkScrollbar() }
-    var cursor = values.Cursor()
-    while cursor.MoveNext() { Add(cursor.Current) }
+    var c = values.Cursor()
+    while c.MoveNext() { Add(c.Current) }
   }
 
   internal func Cursor() StyleEntryCursor {
-    let baseCount = Base?.localCount ?? 0
-    return StyleEntryCursor{
-      baseEntries: Base,
-      entries: this,
-      baseCount: baseCount,
-      totalCount: baseCount + localCount,
-    }
+    let bc = Base?.localCount ?? 0
+    return StyleEntryCursor{ baseEntries: Base, entries: this, baseCount: bc, totalCount: bc + localCount }
   }
 
-  internal func LocalAt(index int32) StyleEntry -> switch index {
-    case 0: first
-    case 1: second
-    default: spill!![index - 2]
-  }
+  internal func LocalAt(index int32) StyleEntry ->
+    index == 0 ? first : (index == 1 ? second : spill!![index - 2])
 
   internal func At(index int32) StyleEntry {
-    let baseCount = Base?.localCount ?? 0
-    if index < 0 || index >= baseCount + localCount { throw ArgumentOutOfRangeException("index") }
-    return if index < baseCount { Base!!.LocalAt(index) } else { LocalAt(index - baseCount) }
+    let bc = Base?.localCount ?? 0
+    if index < 0 || index >= bc + localCount { throw ArgumentOutOfRangeException("index") }
+    return index < bc ? Base!!.LocalAt(index) : LocalAt(index - bc)
   }
 
-  internal func RemoveField(field StyleField) {
+  private func keepIf(keep Func[StyleEntry, bool]) {
     let total = Count
     if total == 0 { return }
     let kept = List[StyleEntry](total)
-    var cursor = Cursor()
-    var removed = false
-    while cursor.MoveNext() {
-      let item = cursor.Current
-      if item.Field == field {
-        removed = true
-      } else {
-        kept.Add(item)
-      }
-    }
-    if !removed { return }
+    var c = Cursor()
+    while c.MoveNext() { if keep(c.Current) { kept.Add(c.Current) } }
+    if kept.Count == total { return }
     Base = nil
     localCount = 0
     fieldMask = StyleMask{}
@@ -253,49 +208,20 @@ internal class StyleEntries {
     for i in 0 ... kept.Count { Add(kept[i]) }
   }
 
+  internal func RemoveField(field StyleField) { keepIf(e -> e.Field != field) }
   internal func RemovePaintBindings() {
-    if !HasPaintBindings { return }
-    let total = Count
-    if total == 0 { return }
-    let kept = List[StyleEntry](total)
-    var cursor = Cursor()
-    while cursor.MoveNext() {
-      let item = cursor.Current
-      if !(item.Payload is PaintBinding) { kept.Add(item) }
-    }
-    Base = nil
-    localCount = 0
-    fieldMask = StyleMask{}
-    flags = uint8(0)
-    for i in 0 ... kept.Count { Add(kept[i]) }
+    if HasPaintBindings { keepIf(e -> !(e.Payload is PaintBinding)) }
   }
 }
 
-internal func isRelativeStyleLength(entry StyleEntry) bool ->
-  fieldKind(entry.Field) == FieldKind.KLength && int32(entry.B) >= int32(LengthUnit.Em)
-
-internal func entryLength(entry StyleEntry) Length ->
-  Length{ Unit: LengthUnit(int32(entry.B)), Value: entry.A }
-
-internal func packLengthEntry(field StyleField, v Length) StyleEntry ->
-  StyleEntry{ Field: field, A: v.Value, B: float32(int32(v.Unit)) }
-
-internal func entryText(entry StyleEntry) string? -> entry.Payload as string?
-
-internal func entryGradient(entry StyleEntry) Gradient? -> entry.Payload as Gradient?
-
-internal func entryShadows(entry StyleEntry) []?BoxShadow -> entry.Payload as []?BoxShadow
-
-internal func entryPath(entry StyleEntry) VectorPath ->
-  if let data = entry.Payload as VectorPathData? { VectorPath{ payload: data } } else { VectorPath.Empty }
-
-internal func entryImageSource(entry StyleEntry) ImageSourceProvider? -> entry.Payload as ImageSourceProvider?
-
-internal func entryShaderEffect(entry StyleEntry) ShaderEffect? -> entry.Payload as ShaderEffect?
-
-internal func entryScrollbar(entry StyleEntry) Scrollbar? -> entry.Payload as Scrollbar?
-
-internal func entryDashes(entry StyleEntry) DashPattern? -> entry.Payload as DashPattern?
+internal func isRelativeStyleLength(e StyleEntry) bool ->
+  StyleFields.Kind(e.Field) == FieldKind.KLength && int32(e.B) >= int32(LengthUnit.Em)
+internal func entryLength(e StyleEntry) Length -> Length{ Unit: LengthUnit(int32(e.B)), Value: e.A }
+internal func packLengthEntry(f StyleField, v Length) StyleEntry -> StyleEntry{ Field: f, A: v.Value, B: float32(int32(v.Unit)) }
+internal func entryText(e StyleEntry) string? -> e.Payload as string?
+internal func entryShadows(e StyleEntry) []?BoxShadow -> e.Payload as []?BoxShadow
+internal func entryPath(e StyleEntry) VectorPath ->
+  if let data = e.Payload as VectorPathData? { VectorPath{ payload: data } } else { VectorPath.Empty }
 
 internal func float64StyleEntry(field StyleField, value float64) StyleEntry {
   let bits = BitConverter.DoubleToInt64Bits(value)
@@ -306,36 +232,29 @@ internal func float64StyleEntry(field StyleField, value float64) StyleEntry {
   }
 }
 
-internal func entryFloat64(entry StyleEntry) float64 ->
-  BitConverter.Int64BitsToDouble((int64(entry.A) << 48) | (int64(entry.B) << 32)
-    | (int64(entry.C) << 16) | int64(entry.D))
+internal func entryFloat64(e StyleEntry) float64 ->
+  BitConverter.Int64BitsToDouble((int64(e.A) << 48) | (int64(e.B) << 32)
+    | (int64(e.C) << 16) | int64(e.D))
 
-internal func sameStyleEntry(left StyleEntry, right StyleEntry) bool {
-  if let binding = left.Payload as PaintBinding? {
-    return binding.Same(right.Payload as PaintBinding?)
+internal func sameStyleEntry(l StyleEntry, r StyleEntry) bool {
+  if let b = l.Payload as PaintBinding? { return b.Same(r.Payload as PaintBinding?) }
+  if r.Payload is PaintBinding { return false }
+  if l.Payload is LengthDeclaration || r.Payload is LengthDeclaration {
+    return sameLength(entryLength(l), entryLength(r))
   }
-  if right.Payload is PaintBinding { return false }
-  if left.Payload is LengthDeclaration || right.Payload is LengthDeclaration {
-    return sameLength(entryLength(left), entryLength(right))
+  if l.Field == StyleField.DashIntervals {
+    return sameDashIntervals(l.Payload as DashPattern?, r.Payload as DashPattern?)
   }
-  if left.Field == StyleField.DashIntervals {
-    return sameDashIntervals(entryDashes(left), entryDashes(right))
-  }
-  if left.A != right.A || left.B != right.B || left.C != right.C || left.D != right.D {
-    return false
-  }
-  if Object.ReferenceEquals(left.Payload, right.Payload) { return true }
-  return entryText(left) == entryText(right)
-    && sameGradient(entryGradient(left), entryGradient(right))
-    && sameBoxShadows(entryShadows(left), entryShadows(right))
-    && samePath(entryPath(left), entryPath(right))
-    && entryImageSource(left) == entryImageSource(right)
-    && entryShaderEffect(left) == entryShaderEffect(right)
-    && sameScrollbar(entryScrollbar(left), entryScrollbar(right))
+  if l.A != r.A || l.B != r.B || l.C != r.C || l.D != r.D { return false }
+  if Object.ReferenceEquals(l.Payload, r.Payload) { return true }
+  return (l.Payload as string?) == (r.Payload as string?)
+    && sameGradient(l.Payload as Gradient?, r.Payload as Gradient?)
+    && sameBoxShadows(entryShadows(l), entryShadows(r))
+    && samePath(entryPath(l), entryPath(r))
+    && (l.Payload as ImageSource?) == (r.Payload as ImageSource?)
+    && (l.Payload as Shader?) == (r.Payload as Shader?)
+    && sameScrollbar(l.Payload as Scrollbar?, r.Payload as Scrollbar?)
 }
 
-internal func samePath(left VectorPath, right VectorPath) bool {
-  if left.payload == right.payload { return true }
-  guard let data = left.payload else { return false }
-  return data.Equals(right.payload)
-}
+internal func samePath(left VectorPath, right VectorPath) bool ->
+  left.payload == right.payload || left.payload?.Equals(right.payload) == true

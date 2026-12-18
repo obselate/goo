@@ -1,18 +1,19 @@
-# Cell
+# Cell and View
 
-## Build props cells
+## Stateless `View` and props-driven `Cell[TProps]`
 
-Derive props-driven components from `Cell[TProps]` (`open class X : Cell[Props]` across assemblies) and override `protected override func Build() Blob`. Read the current props snapshot through `protected Props`. Equality via `EqualityComparer[TProps].Default` decides whether a child rebuilds (customize with `protected override func ShouldRebuild(previous TProps, next TProps) bool`). Derive props-dependent state in `protected override func PropsChanged(previous TProps)`, which runs before `Build`.
+Subclass `View` for stateless declarative components that drop directly into `Children`. Override `protected override func Build() Blob` and optional `ShouldRebuild(previous View) bool` (defaults to `!Equals(previous)`).
+
+Derive stateful props-driven components from `Cell[TProps]` (`open class X : Cell[Props]` across assemblies) and override `protected override func Build() Blob`. Read the current props snapshot through `protected Props`. Equality via `EqualityComparer[TProps].Default` decides whether a child rebuilds (customize with `protected override func ShouldRebuild(previous TProps, next TProps) bool`). Derive props-dependent state in `protected override func PropsChanged(previous TProps)`, which runs before `Build`.
 
 ## Rebuild a cell and handle callbacks
 
-Keep local state in ordinary fields on the `Cell`. `Callback` and `Callback[T]` wrap `Action` and `Func[Task]` handlers, capture the declaring `Cell` owner, and automatically rebuild that owning `Cell` after synchronous completion or at `await` and completion of an async task.
+Keep local state in ordinary fields on the `Cell`. UI element delegates use standard `Action`, `Action[T]`, `Func[Task]`, and `Func[KeyEvent, bool]` types and automatically rebuild the owning `Cell` after synchronous completion (or at first `await` and completion for `OnClickAsync` / `Button(Func[Task])` / `TextSpan.OnClickAsync`).
 
-- Call `SkipRebuild()` inside a callback when you intentionally did not mutate local UI state (for example when forwarding a parent `Props` `Callback`).
-- A child rendering a parent's `Callback` automatically rebuilds the parent `Cell` that created it without any manual forwarding helper.
-- Use `Callback.Bind(this, item.Id, (self, id) -> self.Select(id))` (and `Callback[T].Bind`) in loops and virtual rows to avoid per-item closure allocations.
-- High-rate pointer and wheel delegates (`OnPointerMove`, `OnPointerDrag`, `OnPointerEnter`, `OnPointerLeave`, `OnWheel`) do not auto-rebuild. Call `Rebuild()` explicitly when they mutate plain Cell fields.
-- For shared cross-cell reactive state, subclass `Observable` (`Track(ref field)`, `Track(list)`, `Track(dictionary)`, `Set(ref field, value)`, `Notify(collection)`, `Post(mutation)`). Goo automatically subscribes every `Cell` or `Cell.Scope` that reads a tracked member during `Build` and rebuilds only those readers when it changes.
+- All owned UI delegates (`OnClick`, `OnClickAsync`, `OnPointerDown`, `OnPointerMove`, `OnPointerUp`, `OnPointerCancel`, `OnPointerDrag`, `OnPointerEnter`, `OnPointerLeave`, `OnWheel`, `OnFocus`, `OnBlur`, `OnChange`, `OnSubmit`, `OnDismiss`, `OnKeyDown`/`OnKeyUp` returning `true`, `DropTarget`, gestures) auto-rebuild the owning `Cell`.
+- Call `SkipRebuild()` inside a callback when you intentionally did not mutate local UI state.
+- Inside a `Cell[TProps]` child, invoke upward `Props` callbacks through `Dispatch(Props.OnChange, value)` (0, 1, or 2 arguments) or `DispatchAsync(Props.OnSaveAsync, value)` (0 or 1 argument). Goo invokes the callback under the mounting owner's callback scope so plain parent fields auto-rebuild and async faults route to the parent's `OnError` across all supported .NET languages and NativeAOT.
+- For shared cross-cell reactive state, use `State[T]` (`Value`, `Set`, `Update`, `Notify`, `Post`) or bind existing models with `Cell.Observe(vm)` (`INotifyPropertyChanged`) and `Cell.ObserveCollection(items)` (`INotifyCollectionChanged`). Goo automatically subscribes every `Cell`, `View`, or `Cell.Scope` that reads them during `Build` and rebuilds only those readers when they change. Mutating `State[T]` or an observed model during `Build` throws `InvalidOperationException`.
 - Call `Rebuild()` explicitly only when mutating plain Cell fields outside auto-rebuilding Goo callbacks, timers, or posts. Calling `Rebuild()` during `Build` throws.
 
 ## Mount cells and inline scopes
@@ -44,12 +45,12 @@ See the [C#](../csharp.md), [F#](../fsharp.md), [Visual Basic](../visual-basic.m
 
 ## Own work, async tasks, and error boundaries
 
-`Host` is the owning `Window` (and `Window.Current` returns the ambient window during `Build` and UI callbacks). `Host` is valid from window binding, before the first `PropsChanged` or `Build`, until `Unmounting` returns.
+`Host` is the owning `Window`. `Host` is valid on the UI thread from window binding, before the first `PropsChanged` or `Build`, until `Unmounting` returns.
 
 Override `Mounted()` for work that needs mounted handles and the first layout. It runs once before paint. Override `Unmounting()` for cleanup before elements are removed. `Lifetime` is cancelled after that hook returns, then Goo calls `IDisposable.Dispose` when implemented.
 
-Use `Post(action)` from any thread to update the `Cell` on its UI thread. Use `After(delayMs, action)` or `Every(intervalMs, action)` (or their `TimeSpan` overloads) on the UI thread for owned timers. Pending actions and timers stop at unmount or close. Scheduling with `Post`, `After`, `Every`, `Run`, `RunBackground`, or `Animate` during `Build` throws.
+Use `Post(action)` from any thread to update the `Cell` on its UI thread (or `Application.Post` / `Application.InvokeAsync` outside a `Cell`). Use `After(TimeSpan, action)` or `Every(TimeSpan, action)` on the UI thread for owned timers. Pending actions and timers stop at unmount or close. Scheduling with `Post`, `After`, `Every`, `Run`, `RunBackground`, or `Animate` during `Build` throws.
 
 Start Cell-bound cancellable async work with `Run(async token -> { ... }, latest: "load")` or off-thread CPU work with `RunBackground(token -> { ... }, latest: "parse")`. You can also pass `Lifetime` or `Latest("load")` to custom async operations.
 
-Override `protected override func OnError(error Exception, source Cell) Blob?` to turn any `Cell` into an error boundary. Uncaught exceptions from `Build`, `Callback`, `Run`, and `RunBackground` bubble to the nearest ancestor `OnError`. Return a fallback `Blob` tree and call `Retry()` to clear the error and rebuild the subtree.
+Override `protected override func OnError(error Exception, source Cell) Blob?` to turn any `Cell` into an error boundary. Uncaught exceptions from `Build`, `OnClickAsync`, `DispatchAsync`, `Run`, and `RunBackground` bubble to the nearest ancestor `OnError`. Return a fallback `Blob` tree and call `Retry()` to clear the error and rebuild the subtree.

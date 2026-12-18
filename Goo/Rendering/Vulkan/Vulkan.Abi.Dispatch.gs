@@ -108,7 +108,7 @@ internal unsafe struct VkDeviceDispatch {
   var vkCreateDescriptorPool unmanaged[Cdecl](VkDevice, *VkDescriptorPoolCreateInfo, *VkAllocationCallbacks, *VkDescriptorPool) -> VkResult
   var vkDestroyDescriptorPool unmanaged[Cdecl](VkDevice, VkDescriptorPool, *VkAllocationCallbacks) -> void
   var vkAllocateDescriptorSets unmanaged[Cdecl](VkDevice, *VkDescriptorSetAllocateInfo, *VkDescriptorSet) -> VkResult
-  var vkUpdateDescriptorSets unmanaged[Cdecl](VkDevice, uint32, *VkWriteDescriptorSet, uint32, *VkCopyDescriptorSet) -> void
+  var vkUpdateDescriptorSets unmanaged[Cdecl](VkDevice, uint32, *VkWriteDescriptorSet, uint32, *void) -> void
   var vkCmdBindDescriptorSets unmanaged[Cdecl](VkCommandBuffer, VkPipelineBindPoint, VkPipelineLayout, uint32, uint32, *VkDescriptorSet, uint32, *uint32) -> void
   var ExternalMemoryKinds uint32
   var ExternalSemaphoreKinds uint32

@@ -6,27 +6,6 @@ Application.Run(AppCell{}, "My app")
 
 For frameless custom titlebars (`Window{ Decorated: false }`), set `DragsWindow: true` on the drag strip (`Container`, `Row`, or `Column`), set `MaximizesWindow: true` on the maximize `Button`, and handle double-clicks with `Window.TitlebarDoubleClicked` (`Func[Point, bool]?`).
 
-## Wayland session lock
-
-```gsharp
-using let session = SessionLock()
-session.Run(createLockWindow)
-```
-
-Supply a window factory that can authenticate the user and request unlock.
-`Run` opens one window per output and adds or removes windows on hotplug.
-Goo uses the connection inherited through `WAYLAND_SOCKET` when the compositor provides one.
-Non-Wayland hosts and compositors without
-`ext_session_lock_manager_v1` do not support this API.
-
-Call `UnlockAsync` on the UI thread only after `Locked` and successful
-authentication. Await it before exit. Closing a window, disposing the session
-or losing the connection never sends an unlock request. `Finished` reports
-compositor rejection or termination.
-
-Read `KeyboardLayoutName` after `KeyboardLayoutChanged` to show the active
-keyboard layout.
-
 ## Native library loading
 
 Goo loads its bundled patched SDL and shares that handle with its SDL bindings.
@@ -38,39 +17,17 @@ They do not need an application dependency manifest or a custom SDL search path.
 
 ## Native desktop backdrops
 
-Set `Backdrop: WindowBackdrop.Blur` with a translucent `Background`. Configure
-each platform before `Open` or replace its options on the window's UI thread:
+Set `Backdrop` to `WindowBackdrop.Opaque`, `WindowBackdrop.Transparent`, or `WindowBackdrop.Blurred` with a translucent `Background` and `BackdropFallbackColor`:
 
 ```gs
 let window = Window{
-    Backdrop: WindowBackdrop.Blur,
-    Background: Color.Parse("#090b10").WithAlpha(0.78),
+    Backdrop: WindowBackdrop.Blurred,
+    Background: Color.Parse("#090b10").WithOpacity(0.78),
     BackdropFallbackColor: Color.Parse("#090b10"),
-    WindowsBackdrop: WindowsBackdropOptions{Material: WindowsBackdropMaterial.Acrylic},
-    MacOSBackdrop: MacOSBackdropOptions{
-        Material: MacOSBackdropMaterial.UnderWindowBackground,
-        State: MacOSBackdropState.FollowWindow,
-    },
-    WaylandBackdrop: WaylandBackdropOptions{
-        Region: ElementRect{X: 0, Y: 0, Width: 320, Height: 240},
-    },
 }
 ```
 
-Other platforms ignore these options. Default options preserve full-window blur.
-Wayland `Region: nil` covers the whole surface, including after resize. An empty
-rectangle removes blur without disabling support. Coordinates use surface-local
-logical pixels and round outward. macOS `Mask` accepts an immutable
-`WindowBackdropMask(width, height, alpha)` with top-left row-major alpha bytes.
-It masks only the native material. `State` and `Emphasized` control AppKit's
-appearance and do not override accessibility preferences.
-
-Windows Mica materials use wallpaper, not live desktop blur. `Automatic` lets
-DWM choose the material and coverage, including no material. `BackdropAvailable`
-reports native acceptance, not a guarantee of visible blur. Unsupported hosts use
-the opaque fallback. Native appearance remains subject to system policy.
-Desktop-wide settings and numeric blur strength are not exposed. For blur of Goo
-content within the window, use `Style.ShaderEffect`.
+`BackdropAvailable` reports native acceptance, not a guarantee of visible blur. Unsupported hosts use `BackdropFallbackColor`. Native appearance remains subject to system policy. For blur of Goo content within the window, use `Style.Shader` or `Style.BackdropBlur`.
 
 ## Process application activation
 
@@ -86,9 +43,8 @@ Application.Run(window)
 
 Call `Application.Configure` before startup. Use `Application.AcquireSingleInstance(arguments)` before `Run` when the app needs one primary instance. Keep its primary lease until shutdown.
 
-- One process event reaches the UI thread during `Pump`, an embedded frame or `Run`.
+- One process event reaches the UI thread during an embedded frame or `Application.Run`.
 - The app chooses the target window and validates notification data.
-- `Application.PostActivation` copies requests from any thread.
 - Arguments keep their boundaries, empty values and sender directory.
 - Documents remain URIs, including Android `content:` values.
 - A document URI does not grant access to its data.
@@ -101,25 +57,11 @@ Call `Application.Configure` before startup. Use `Application.AcquireSingleInsta
 - Native document batches stay separate from drag/drop into a window.
 - Declare [URL schemes and document types](https://github.com/obselate/goo/blob/main/docs/shipping.md#macos-app-and-dmg) in the app project.
 
-| Post status | Meaning |
-| --- | --- |
-| Accepted | The queue owns the request. |
-| NotInitialized | Call `Application.AcquireSingleInstance` or `Application.Run` first. |
-| Closed | All windows closed. |
-| QueueFull | 1024 requests are pending. |
-| TooLarge | More than 4096 arguments or documents, 64 KiB per UTF-8 string, or 1 MiB total text. |
-
-Null data and relative URIs are invalid arguments.
-Native requests outside these limits are dropped.
+Activation queues hold up to 1024 pending requests, with limits of 4096 arguments or documents, 64 KiB per UTF-8 string, and 1 MiB total text. Null data, relative URIs, and native requests outside these limits are rejected or dropped.
 
 ## Visibility, activation and stacking
 
-Set `Window.Icon` (`ImageSource?`) or `Window.Icons` (`IReadOnlyList[ImageSource]?`) before
-`Open` to supply a native window icon (or multi-size icon set). Load the icon from
-embedded assets (`Assets.Open` / `ImageSource.Load`). On Wayland, the compositor
-normally uses the matching `.desktop` entry's icon. `SDL_SetWindowIcon` works
-only when the compositor supports `xdg-toplevel-icon-v1`.
-
+Set `Window.Icon` (`ImageSource?`) before `Open` to supply a native window icon. Load the icon from embedded assets (`Assets.Open(name)` / `ImageSource.FromStream`). On Wayland, the compositor normally uses the matching `.desktop` entry's icon. `SDL_SetWindowIcon` works only when the compositor supports `xdg-toplevel-icon-v1`.
 
 `Open` shows the desktop window by default. Set `InitiallyVisible: false` before
 `Open` to create and mount it while hidden, then call `Show()` or `Show(false)`.
@@ -127,40 +69,24 @@ only when the compositor supports `xdg-toplevel-icon-v1`.
 the mounted tree, cancels transient input and suspends presentation. Callbacks and
 timers still run while hidden. Hidden windows remain open until closed.
 
-Initial presentation waits for pending images for up to 500 ms. Layer-shell windows
-repeat this wait after `Show`. Later frames keep asynchronous image updates.
-After that budget, presentation proceeds even if an image is not ready. In-flight
-GPU work must still finish before the next frame can be presented.
+Initial presentation waits for pending images for up to 500 ms. Later frames keep asynchronous image updates. After that budget, presentation proceeds even if an image is not ready.
 
-Layer-shell windows require protocol version 2 or newer. `Hide` retains the native
-layer role. `Show` restores its layer and placement before mapping it again.
-
-`Show`, `Hide` and `RequestActivation` return `WindowOperationResult`: `Accepted`, `Closed`,
-`Unsupported` or `Failed`. Accepted means the native request was submitted.
+`Show`, `Hide`, and `RequestActivation` return `bool` (`true` when the native request was submitted).
 Observe `IsVisible` and `VisibilityChanged` for visibility, and `IsFocused` and
-`FocusChanged` for keyboard focus. Visibility does not guarantee that another
-window does not cover this one. `Show()` uses `RequestActivation()` for focusable
+`FocusChanged` for keyboard focus. `Show()` uses `RequestActivation()` for focusable
 windows, restoring minimized windows and requesting focus without changing the
 focused Goo element synchronously. Activation redirects to an active modal child
-and returns `Unsupported` while a native chooser blocks the owner.
+and returns `false` while a native chooser blocks the owner.
 
-`Focusable` defaults to true and `Topmost` to false. Initialize `Topmost` before
-`Open`. Use `SetTopmost(value)` at runtime and handle `Accepted`, `Unsupported`,
-`Closed` or `Failed`. Desktop policy controls observed stacking.
-Set `Focusable` before `Open` or on the owner thread afterward. Nonfocusable windows
-never request activation when shown. Unsupported `Focusable` assignments throw
-before changing the configured value.
+`Focusable` defaults to true and `Topmost` to false. Set `Topmost` before `Open` or on the owner UI thread afterward; desktop policy controls observed stacking. Set `Focusable` before `Open` or on the owner thread afterward. Nonfocusable windows never request activation when shown. Unsupported `Focusable` assignments throw before changing the configured value.
 `Capabilities` reports operations supported by the current host, or `None` before
 opening. Windows, macOS and X11 expose visibility, passive show, focusability and
 topmost requests. Wayland exposes visibility but reports the other three as
-unsupported for top-level windows. Final activation and stacking remain subject
-to desktop policy. Embedded hosts own their viewport lifecycle and return
-`Unsupported` for `Show` and `Hide`.
+unsupported for top-level windows. Embedded hosts own their viewport lifecycle and return `false` for `Show` and `Hide`.
 
 Modal windows must open visible and focusable with a visible owner. `Hide` returns
-`Unsupported` for a modal window or an owner blocked by a modal child or chooser.
-Close the modal window to release its owner. This prevents an invisible modal
-window from retaining the input block.
+`false` for a modal window or an owner blocked by a modal child or chooser.
+Close the modal window to release its owner.
 
 ## Platform preferences
 
@@ -222,7 +148,7 @@ how to apply locale tags to language and direction styles.
 
 ```gsharp
 using let popup = PopupWindow(window, TooltipCell{}, PopupKind.Tooltip)
-let result = popup.Open(anchor.BorderBox, maximum: LayoutSize(240, 120))
+let opened = popup.Open(anchor.BorderBox, maximum: LayoutSize(240, 120))
 ```
 
 A popup hosts a new Cell root outside its owner's bounds. Portal and widgets
@@ -230,13 +156,12 @@ Menu keep their current in-window behavior.
 
 | Operation | Contract |
 | --- | --- |
-| `Open` | Call once per instance on the owner thread. Use parent-content layout units. `size: LayoutSize(width, height)` sets an explicit size. Nil measures the root once within `maximum` and the display work area. Size follows the owner's UiScale. |
+| `Open` | Call once per instance on the owner thread. Returns `bool`. Use parent-content layout units. `size: LayoutSize(width, height)` sets an explicit size. Nil measures the root once within `maximum` and the display work area. Size follows the owner's UiScale. |
 | Percent root axes | Measured percentages use the smaller of `maximum` and the display work area as their basis. The popup takes the resolved size, so 50% uses half that basis and 100% fills it. |
 | `PopupKind.Menu` | Receives input. Wayland needs the native button, key or touch event being handled, or a parent popup grab. |
 | `PopupKind.Tooltip` | Receives no input. It needs no grab. |
-| `PopupResult.Status` | `Opened`, `Closed`, `Unsupported`, `RequiresUserAction`, `Busy` or `Failed`. |
 | `Metrics` | Actual logical and framebuffer sizes. Native display bounds can change placement and size. |
-| `UpdatePlacement` | Updates the parent-local anchor and size. Nil `size` measures the current root again with the same limits as `Open`. Wayland anchors must stay inside the parent. Older compositors can return `Unsupported`. |
+| `UpdatePlacement` | Updates the parent-local anchor and size and returns `bool`. Nil `size` measures the current root again with the same limits as `Open`. Wayland anchors must stay inside the parent. |
 | `Dismissed` | Runs once after descendants and pending GPU work close. The owner hide/close, Escape, outside input or focus loss dismisses the chain. |
 | `Close`, `Dispose` | Request dismissal. The host retires pending GPU work before disposal. |
 
@@ -244,21 +169,9 @@ Use another PopupWindow as the owner for a submenu. Each owner permits one popup
 Create a new root and popup for each opening. Close it when its anchor becomes
 invalid. Android uses a native PopupWindow with a separate GooView surface.
 It follows the owner view's lifecycle and the app's display bounds.
-Other embedded hosts return `Unsupported`.
-Native dialogs return `Busy` while a popup retires. Launch them after `Dismissed`.
+Other embedded hosts return `false`. Launch native dialogs after `Dismissed`.
 
 ## Native owned and modal windows
-
-Portal backends can set `ForeignParentHandle` to the request's full
-`wayland:<HANDLE>` parent identifier before `Open`. Do not combine it with `Owner`.
-Set `Modal` to request a native modal hint for that foreign parent. Goo imports the
-surface through xdg-foreign-v2 before mapping its window and releases the import on
-hide or close. Showing again imports the handle again. An expired handle, unsupported
-identifier, unavailable importer, or incompatible native payload leaves a usable
-unparented window. Modal hints require compositor xdg-dialog-v1 support. Goo cannot
-block input in another process. Parent destruction removes the foreign relationship
-without closing the Goo window. The bundled Linux SDL shared and static archives
-provide the same bridge, including NativeAOT consumers.
 
 Set `Owner` and optional `Modal: true` before `Open`. The owner must already be
 open on the same UI thread. Both windows must use desktop hosts; embedded
@@ -266,7 +179,7 @@ viewports explicitly reject these relationships. Self-ownership and cycles are
 rejected before native creation. Existing independent windows remain the default.
 
 ```gsharp
-let owner = Window{Title: "Main", Size: LayoutSize(800, 600),  Root: MainCell{}}.Open()
+let owner = Window{Title: "Main", Size: LayoutSize(800, 600), Root: MainCell{}}.Open()
 let dialog = Window{Title: "Settings", Size: LayoutSize(420, 280),
   Owner: owner, Modal: true, Root: SettingsCell{}}.Open()
 Application.Run(owner)
@@ -274,28 +187,23 @@ Application.Run(owner)
 
 `Owner` and `Modal` cannot change while open. One direct modal child may be open
 per owner; use that modal window as the owner of another nested dialog. A modeless
-child does not block its owner. `IsInputBlocked` reports the direct modal block:
-queued native input is discarded, `ElementHandle.Focus` and accessibility actions
-return false, and modifying `PlatformInput` operations throw while blocked.
-Cancellation, key release, and focus clearing remain available for cleanup.
-Activation requests for a blocked owner are forwarded to its active modal child.
+child does not block its owner. While a modal child is open, queued native input
+for the owner is discarded, `ElementHandle.Focus` and accessibility actions return
+false, and activation requests forward to the active modal child.
 
 SDL establishes the native parent and modal relationship before showing the
-child. The desktop controls stacking, taskbar grouping, minimizing/hiding and
-activation policy; child `State` is not a copy of owner `State`. Closing a modal
-restores the previous owner element's focus when it remains mounted and requests
-native owner activation. A compositor may deny focus or raising requests.
+child. Closing a modal restores the previous owner element's focus when it remains
+mounted and requests native owner activation.
 
 Once the owner accepts close, descendants close first and cannot veto it.
-Put save policy on the owner. A child `RequestClose` uses its own policy.
-New children are rejected during teardown. Native ownership failures throw
-`NotSupportedException` and release the partial child.
+Put save policy on the owner. A child `RequestClose` uses its own policy, and
+`Close()` closes unconditionally without invoking `OnClosing`.
 
 ## Native size constraints
 
 `Window.Size`, `MinSize` and `MaxSize` use layout units.
 Goo multiplies them by `UiScale` and rounds once at the native boundary.
-`NativeWidth` and `NativeHeight` report native logical units.
+`Window.Metrics` (`WindowMetrics`) reports `NativeWidth`, `NativeHeight`, `FramebufferWidth`, `FramebufferHeight`, `DisplayScaleX`, `DisplayScaleY`, and `UiScale`. Reactive `Window.SafeAreaInsets` and `Window.KeyboardInsets` report inset `Edges`.
 Zero removes a limit. Values must be nonnegative, and a nonzero maximum must be
 at least its corresponding minimum. An invalid assignment leaves the old value.
 Set these properties before `Open` or on the window's owner UI thread afterward.
@@ -346,21 +254,11 @@ Equal snapshots do not notify. A listener added after another listener has alrea
 
 ## Frame pacing and manual capture
 
-`VSync` selects the preferred native presentation mode. `FramePacing` separately
-controls `Application.Run`: `Display` is the default and `Uncapped` schedules demanded
-frames as soon as the native queue is ready. Uncapped mode does not override a
-compositor's presentation policy or render hidden and unavailable windows.
+`VSync` selects the preferred native presentation mode.
 
 `Pump(dt)` advances simulation by the supplied seconds even when native work is
-pending. A manual clock can advance once, then service the window with `Pump(0)`
-while `QueueWorkPending` is true. Keep pumping to deliver input, close requests
-and posted callbacks. A running animation does not rebuild its owner when its
-sampled value is unchanged.
-
-`PresentationAccepted` reports a successful Vulkan queue-present handoff on the
-UI thread in a later pump. `FrameIndex` counts accepted presentations for that
-window opening. `AcceptedTicks` is the monotonic `Stopwatch` timestamp when Goo
-observed acceptance. Neither value identifies display scanout or a screenshot.
+pending. Keep pumping to deliver input, close requests and posted callbacks. A
+running animation does not rebuild its owner when its sampled value is unchanged.
 
 To capture a live window frame, await `window.CaptureAsync(cancellation, reusable)` on the UI thread. The returned `WindowCapture` owns top-left-origin RGBA8 pixels (`Width`, `Height`, and `RowBytes` are `int32`), sRGB encoding, and premultiplied alpha, and provides `SavePng(path | stream)`, `EncodePng()`, `ToImageSource()`, and `IsDegraded`. DevTools and public capture cannot steal each other's request.
 
@@ -370,27 +268,24 @@ Capture replays the current scene offscreen and works on both Vulkan and the bui
 
 ```gsharp
 let width = Math.Max(
-    window.MeasureText("Save", labelStyle),
-    window.MeasureText("Save a copy", labelStyle))
-Text{BasedOn: labelStyle, Content: "Save", Width: width}
+    Text.Measure("Save", labelStyle).Width,
+    Text.Measure("Save a copy", labelStyle).Width)
+Text{Style: labelStyle, Content: "Save", Width: width}
 ```
 
-- Call on the window's UI thread, for example in `Cell.Build`.
-- The result is single-line width in layout units, with text scale and pixel-grid rounding.
-- Pass the same explicit style to measurement and Text. Parent styles are not inherited.
-- Line breaks are ignored.
-- Use this for a small fixed set of labels that must share the widest width.
+- `Text.Measure(text, style = nil, maxWidth = nil)` returns `LayoutSize` without requiring an open `Window` or mounted nodes.
+- Pass the same explicit `Style` to `Text.Measure` and `Text`. Parent styles are not inherited.
+- Use `maxWidth` to measure wrapped paragraphs.
 
 ## Render pages without presenting
 
 A batch tool can await a standalone session directly without a manual `Service()` loop:
 
 ```gsharp
-let created = OffscreenRenderSession.Create()
-if created.Status == OffscreenRenderStatus.Success {
-    using let session = created.Session!!
+if let created = OffscreenRenderSession.Create() {
+    using let session = created
     let options = OffscreenRenderOptions(LayoutSize(240.0, 180.0), scale: 2.0F, background: Color.White, settle: true)
-    let rendered = await session.RenderAsync(MyPage(), options, CancellationToken.None)
+    let capture = await session.RenderAsync(MyPage(), options, CancellationToken.None)
 }
 ```
 
@@ -408,17 +303,15 @@ class RenderPageButton : Cell, IDisposable {
     }
 
     protected override func Build() Blob ->
-        Button(RenderPageAsync){ Text{Content: "Render page"} }
+        Button(RenderPageAsync, Text("Render page"))
 
     private async func RenderPageAsync() Task {
         Dispose()
-        let created = window.CreateOffscreenSession()
-        if created.Status != OffscreenRenderStatus.Success { return }
-        let active = created.Session!!
+        guard let active = OffscreenRenderSession.Open(window) else { return }
         session = active
         let options = OffscreenRenderOptions(LayoutSize(240.0, 180.0), scale: 2.0F, background: Color.White, settle: true)
         try {
-            let rendered = await active.RenderAsync(MyPage(), options, window.Closed)
+            let capture = await active.RenderAsync(MyPage(), options, window.Closed)
         } finally {
             Dispose()
         }
@@ -433,21 +326,8 @@ class RenderPageButton : Cell, IDisposable {
 
 Mount `RenderPageButton(window)` in the window's tree. Goo disposes it on unmount
 or window close, releasing the session on the UI thread.
-Standalone `OffscreenRenderSession.Create()` sessions auto-service themselves inside `RenderAsync`, and window-created sessions complete in the window loop. Create, render and dispose on the same thread.
-The session keeps the renderer alive, not its presentation surface.
-Manual `Service` remains available for detached or suspended embedded hosts.
-
-Each page uses a fresh, unattached cell.
-Logical size sets the layout viewport. Pixel size sets resolution and the device-pixel grid used to round layout.
-`MaxBytes` bounds new GPU allocations and CPU pixels.
-Pass a previous capture to reuse its pixels at the same size.
-Do not read those pixels until the next render completes.
-
-`window.RenderOffscreenAsync` uses the window's existing renderer instead.
-Keep pumping that window until completion.
-Both paths return an explicit `OffscreenRenderStatus`.
-Closing the owner cancels pending pages.
-`window.Closed` is a cancellation token for optional owner-bound services.
+Standalone `OffscreenRenderSession.Create()` sessions auto-service themselves inside `RenderAsync`, and window-created sessions (`OffscreenRenderSession.Open(window)`) complete in the window loop. Create, render and dispose on the same thread. `RenderAsync` returns `Task[WindowCapture?]` (`nil` when cancelled or unavailable).
+Closing the owner cancels pending pages. `window.Closed` is a cancellation token for owner-bound services.
 
 ## Render an app without a display
 
@@ -519,18 +399,16 @@ let saved = WindowPlacement{
     State: WindowState.Maximized,
 }
 let window = Window{Root: AppCell{}}
-let result = window.ApplyPlacement(saved)
-if result.Status == WindowOperationResult.Accepted { Application.Run(window) }
+let applied = window.ApplyPlacement(saved)
+if applied != WindowPlacementFields.None { Application.Run(window) }
 ```
 
-Call `CapturePlacement()` on the open window's UI thread before teardown.
-Save its `Placement` only when `Status` is `Accepted`.
+Call `CapturePlacement() -> WindowPlacement?` on the open window's UI thread before teardown.
 Normal bounds remain separate from maximized, fullscreen and minimized geometry.
 Capturing a minimized window records its last non-minimized state.
 
-`ApplyPlacement()` stages normal size, position and state before `Open`, or applies them to an open window.
-`AppliedFields` lists accepted fields. Fullscreen output selection requires an open window and matching display hints.
-Capture after native configure to observe the result. Accepted does not force compositor placement.
+`ApplyPlacement()` stages normal size, position and state before `Open`, or applies them to an open window, returning the applied `WindowPlacementFields`. Fullscreen output selection requires an open window and matching display hints.
+Capture after native configure to observe the result.
 
 | Host | Supported fields |
 | --- | --- |
@@ -541,33 +419,23 @@ Capture after native configure to observe the result. Accepted does not force co
 Geometry uses SDL screen units, not framebuffer pixels. Display names, bounds and scale are matching hints.
 Do not persist `WindowDisplayId`, native handles, macOS Spaces or Windows snap groups.
 The app owns its serializer and settings file. NativeAOT serializers need generated metadata.
-Use `window.RestorePlacement(saved)` to match current displays and clamp usable bounds and size limits.
+Use `window.RestorePlacement(saved) -> bool` to match current displays and clamp usable bounds and size limits.
 Wayland has no direct unminimize request. Restore into a new window or request activation through the app's normal activation route.
 
 ## Observe window notifications
 
-Subscribe to `StateChanged`, `FocusChanged`, and `KeyPressed` with `+=` on the window UI thread. Each event supports independent listeners. Remove listeners with `-=` when their ownership ends.
+Subscribe to `StateChanged`, `FocusChanged`, `MetricsChanged`, `VisibilityChanged`, `PreferencesChanged`, and `window.Input.KeyPressed` with `+=` on the window UI thread. Each event supports independent listeners. Remove listeners with `-=` when their ownership ends.
 
-`OnClosing` is different: it is the single close-policy callback, and returning `false` vetoes the pending close request.
+`OnClosing` is the single close-policy callback; returning `false` vetoes `RequestClose()`. Call unconditional `window.Close()` on the UI thread to bypass `OnClosing` after an async save or confirmation dialog completes.
 
 `MetricsChanged` includes `UiScale` and runs when that scale changes.
 Raster selection uses `max(DisplayScaleX, DisplayScaleY) * UiScale`.
 
-## Post UI work
+## Post and await UI work
 
-Call `Window.Post` from any thread. Accepted actions use FIFO order. Post accepts work before the first `Open`. A pending `RequestClose` still accepts work because `OnClosing` can veto the request.
+Call `Application.Post(action)` (or `Cell.Post(action)` inside a `Cell`, or `State[T].Post(mutation)`) from any thread to marshal work onto the UI thread in FIFO order. `Post` returns `false` when the dispatcher or `Cell` is no longer accepting work.
 
-`Post` returns `false` when the window no longer accepts work. Callers that must not lose work check this result and handle rejection. `true` means queue acceptance, not guaranteed execution. Later teardown can discard queued work.
-
-Each `Pump` drains one fixed accepted batch after close decisions and native metrics, and before input. Posts made while that batch runs wait for the next `Pump`. Teardown is terminal and discards queued work.
-
-`Window.Closed` is cancelled after native teardown finishes or fails. Dispatch stops
-earlier and can discard an accepted action. Link asynchronous package work to this token.
-Cancellation callbacks must not throw or use torn-down UI state.
-
-Pump removes an action before it calls the action. If it throws, Pump throws the same exception and later queued actions remain for the next direct `Pump`. `Run` propagates the exception, then closes the window and discards queued work. Accessibility adapters can use `Post` before calling Window accessibility APIs.
-
-## Await UI work
+Use `Application.InvokeAsync(action, token)` from any thread to await UI-thread dispatch and capture return values or exceptions. When the last window closes or `Application.Quit()` runs, pending `InvokeAsync` waiters are cancelled.
 
 ```gsharp
 async func Load() Task {
@@ -576,48 +444,19 @@ async func Load() Task {
 }
 ```
 
-In a Goo `Callback`, an incomplete `await` resumes on the window's UI thread. A
-completed task continues inline. `ConfigureAwait(false)` opts out. Goo forwards
-continuations to an existing embedded host context. A `go` child has no UI context.
-
-After `await` and completion, Goo applies the owning Cell's callback rebuild rule (call `SkipRebuild()` to suppress). Unmounted Cells do not rebuild. Uncaught faults route to `Cell.OnError`.
-
-Use `window.InvokeAsync(action, token)` from any thread to await dispatch. It accepts
-synchronous or Task-returning callbacks and awaits all their work. Generic overloads
-return the function result. Exceptions propagate. Cancellation, closing the window,
-rejected posts and discarded accepted posts cancel the wait.
-
-Use `await window.NextPresentationAsync(token)` on the UI thread to request one
-frame and await its accepted presentation receipt. It works on an idle window.
-The receipt is a queue handoff, not display scanout.
-
-| Close phase | Behavior |
-| --- | --- |
-| Stop | Hide the window. Reject posts, rebuilds and timers. Stop input, layout and paint. |
-| Unmount | Run `Unmounting`, then cancel `Lifetime`, `Latest` and pending window tasks. |
-| Drain | Keep async handlers on the UI thread until they finish or `CloseDrainMs` expires. Other windows keep running. |
-| Late queue | After the bound, serialize continuations for this window on a background thread. Do not access UI state. |
-
-`CloseDrainMs` defaults to 2000 ms. Zero skips the wait. A task that never
-completes cannot run its handler's `finally`. Pending work does not survive process
-exit. Pass `Lifetime` to every awaited operation that accepts cancellation.
-
-An escaped async handler exception is rethrown from the pump. Cancellation is
-ignored. During the close drain, the first other exception is saved until drain
-completion. An unhandled late-queue exception stops the process.
-
+In `OnClickAsync`, `Button(Func[Task])`, `TextSpan.OnClickAsync`, `Cell.DispatchAsync`, or `Cell.Run`, an incomplete `await` resumes on the window's UI thread. A completed task continues inline. After `await` and completion, Goo auto-rebuilds the owning Cell (call `SkipRebuild()` to suppress). Unmounted Cells do not rebuild. Uncaught faults route to `Cell.OnError`.
 
 ## Schedule window timers
 
-Call `After(delayMs, action)` for one callback or `Every(intervalMs, action)` for repeated callbacks. Both return a `WindowTimer`. The window must be open, and scheduling and `Dispose` must run on its UI thread. A delay can be zero. An interval must be greater than zero. Both durations must be finite and nonnegative.
+Call `After(TimeSpan, action)` for one callback or `Every(TimeSpan, action)` for repeated callbacks (on `Cell` or `Window`). Both return a `WindowTimer`. The window must be open, and scheduling and `Dispose` must run on its UI thread. A delay can be `TimeSpan.Zero`. An interval must be positive.
 
-Timers use the window event loop, so callbacks can update UI state directly. The window wakes for the next deadline while idle. Each pump fires due timers once. An overdue interval skips missed periods instead of calling the callback in a burst. Timers scheduled inside a callback wait until a later pump.
+Timers use the window event loop, so callbacks can update UI state directly. The window wakes for the next deadline while idle. Each pump fires due timers once. An overdue interval skips missed periods instead of calling the callback in a burst.
 
-Keep the returned timer and call `Dispose` when its owner no longer needs callbacks. `IsActive` reports whether it remains scheduled. A one-shot timer becomes inactive before its callback runs. Closing the window cancels its timers, including those in an embedded window. A timer callback that closes the window stops dispatch of the remaining due callbacks.
+Keep the returned timer and call `Dispose` when its owner no longer needs callbacks. `IsActive` reports whether it remains scheduled. Closing the window cancels its timers.
 
 ## Use the native clipboard
 
-Use clipboard text methods on the open window UI thread. Reads reject more than 16 MiB of UTF-8. An empty result can mean empty data, native failure or oversize data. Set failures throw. Built-in and supplied paste share this limit and leave selection unchanged on rejection.
+Use async `window.Clipboard` methods on the open window UI thread (`ReadTextAsync`, `WriteTextAsync`, `ReadAsync`, `WriteAsync`, `GetFormatsAsync`). Reads reject more than 16 MiB of UTF-8. `ReadTextAsync()` returns `Task[string?]` (`nil` when empty or unavailable); `WriteTextAsync(value)` returns `Task[bool]`.
 
 ## Borrow the native desktop window
 
@@ -674,62 +513,28 @@ Native children are not Goo elements:
 
 ## Native file dialogs
 
-`window.ShowFileDialogAsync(FileDialogKind.OpenFile, options)` opens an owner-modal
-native chooser and returns `Task[FileDialogResult]`. `SaveFile` suggests a filename
-when `InitialPath` includes one; `Folder` selects directories. `FileDialogOptions`
-also accepts a `Title`, `Multiple` for open/folder selection, and `Filters` such as
-`FileDialogFilter("Images", "png;jpg")` or `FileDialogFilter("All files", "*")`.
-Filters contain extensions, without `*.`. Options are copied at launch. The selected
-filter index is `-1` when the backend does not report it.
+`window.ShowFileDialogAsync(FileDialogKind.OpenFile, options, cancellationToken)` opens an owner-modal native chooser and returns `Task[IReadOnlyList[PickedFile]]` (empty when cancelled or unavailable). `SaveFile` uses `SuggestedName` (or a filename in `InitialPath`); `Folder` selects directories. `FileDialogOptions` accepts `Title`, `InitialPath`, `SuggestedName`, `Multiple` for open/folder selection, and `Filters` such as `FileDialogFilter("Images", "png;jpg")` or `FileDialogFilter("All files", "*")`. On Windows in C#, mark `Main` with `[STAThread]` for native file choosers.
 
-Call the service on the open owner's UI thread and continue pumping its windows.
-The chooser blocks only its owner's Goo input and accessibility actions; independent
-windows continue rendering and accepting input. Completion releases modal ownership
-and restores the owner's previous focus on the UI thread. Task continuations follow
-normal .NET synchronization-context rules. A second chooser or an already-modal
-owner is rejected. An accepted owner close or cancelling the `CancellationToken` passed to `ShowFileDialogAsync` cancels the task, requests native dismissal,
-and retains the native owner until its callback finishes. No selected file is opened or
-written by Goo; applications perform their own import/export after success.
+Each `PickedFile` exposes `Name`, `Uri`, `LocalPath` (on desktop, `nil` on Android SAF and browser hosts), `CanRead`, `CanWrite`, `OpenReadAsync(ct) -> Task[Stream]`, and `OpenWriteAsync(ct) -> Task[Stream]`.
 
-`FileDialogResult.Status` distinguishes `Success`, `Cancelled`, `Unsupported`,
-`TooLarge`, and `Failed`. Successful paths are immutable, fully qualified owned
-strings that remain valid after owner close. Requests allow at most 64 filters, a
-256-character title/filter label, a 1,024-character filter pattern, and a
-32,768-character initial path. Results allow at most 4,096 paths, 32,768 UTF-16 code
-units per path, and 1 MiB of total path code units. Invalid options throw before any
-native work; native and result-limit errors return an explicit outcome.
-
-Windows and macOS use native choosers. Linux requires the XDG FileChooser portal
-and the bundled SDL bridge. Missing portal or bridge support returns `Unsupported`.
-Embedded hosts return `Unsupported`. Cancelling the supplied `CancellationToken` requests native dismissal.
+Call `ShowFileDialogAsync` on the open owner's UI thread and continue pumping its windows. Completion releases modal ownership and restores the owner's previous focus on the UI thread.
 
 ## Ownerless platform services
 
 ```gsharp
-let result = await Platform.OpenAsync("/absolute/path", token)
-if result.Status == PlatformOpenStatus.Failed {
-  Console.Error.WriteLine(result.Error)
-}
+let opened = await Application.OpenUriAsync(Uri("https://example.com"), token)
 ```
 
-`Platform.OpenAsync` starts the system handler on a `go` child. `Success` means the handler started, not that it opened the target. Relative paths throw `ArgumentException`. Cancellation stops a launch that has not started.
+`Application.OpenUriAsync(uri, cancellationToken)` launches the platform handler and returns `Task[bool]`.
 
-Use `NativeDialogs.ShowError(title, message)` on the main thread before any window opens or after the last window closes. It blocks the caller and returns `MessageBoxResult` with `Status` and native `Error` detail. Linux and Android return `Unsupported`. Write the message to standard error when no native box is supported.
+## File, image, and multi-format clipboard data
 
-## File and image clipboard data
+`window.Clipboard` provides async-only clipboard access on the open window UI thread:
 
-`window.Clipboard.GetFormats()` returns an owned MIME list plus `HasFiles` and `HasImage` without copying image payloads or opening listed files. `ReadFiles()` and `ReadImage()` return owned data and an explicit `ClipboardReadStatus`: `Success`, `Empty`, `Unsupported`, `TooLarge`, or `Failed`. `Error` explains failures and exceeded limits. Each call reads the current clipboard. A query and later read are not an atomic snapshot.
-
-Call these methods on the open window's UI thread. Calls before open, after close, or on another thread throw. Embedded windows report `Unsupported` because their clipboard belongs to the host. Clipboard contents are never modified by these methods. Returned paths and bytes survive later clipboard changes and window close and need no disposal.
-
-`window.Clipboard.ReadText()` returns `ClipboardTextResult` with `Status`, `Text`, and `Error`. `ClipboardReadStatus` distinguishes `Success`, `Empty`, `Unsupported`, `TooLarge`, and `Failed`. Text is limited to 16 MiB of UTF-8. `WriteText(value)` returns `ClipboardWriteResult`. Native read and write failures do not throw.
-
-File reads support local `text/uri-list`, GNOME copied-file lists, Windows `CF_HDROP`, and macOS pasteboard file URLs. Paths retain clipboard order; Goo does not read their contents. URI lists reject remote hosts, relative paths, and NUL characters. Limits are 4096 paths, 32768 UTF-16 units per path, and 1048576 total path units; MIME file-list payloads are limited to 1 MiB.
-
-Image reads prefer PNG, JPEG, GIF, BMP, then macOS TIFF. PNG/JPEG/GIF bytes keep their declared MIME type; a successful transfer does not validate their encoding. Windows DIB/BMP and macOS TIFF are converted to PNG. Every encoded result is limited to 64 MiB. Native bitmap conversion checks dimensions before raster decode, allowing at most 8192 pixels per dimension and 64 MiB of RGBA pixels. These are payload and raster limits, not peak temporary-memory limits. Encoded bytes can be saved directly or passed to an application image-loading workflow.
-
-
-## Publish multiple clipboard formats
+- `GetFormatsAsync()` returns `Task[IReadOnlyList[string]]` of offered MIME formats without copying payloads.
+- `ReadTextAsync()` returns `Task[string?]` and `WriteTextAsync(value)` returns `Task[bool]`.
+- `ReadAsync(types, ct)` returns `Task[TransferData?]` with owned `Representations` and `Uris` snapshots.
+- `WriteAsync(data, intent, ct)` returns `Task[bool]`.
 
 ```gsharp
 let plain = System.Text.Encoding.UTF8.GetBytes("Hello")
@@ -738,30 +543,14 @@ let data = TransferData([]TransferRepresentation{
   TransferRepresentation("text/plain", ReadOnlyMemory[uint8](plain)),
   TransferRepresentation("text/html", ReadOnlyMemory[uint8](html))
 }, []Uri{})
-let result = await window.Clipboard.WriteAsync(data)
+let wrote = await window.Clipboard.WriteAsync(data)
 ```
-
-Start clipboard calls on the open window's UI thread. Check `result.Status`.
-Pass a trailing `CancellationToken` to `ReadDataAsync` or `WriteAsync` to cancel the
-wait. Cancellation completes the task as canceled and discards a late native
-result. Closing the window also cancels the wait.
 
 | Contract | Behavior |
 | --- | --- |
-| Read | `window.Clipboard.ReadDataAsync(types)` copies requested formats from one offer. Include `text/uri-list` for document references. |
-| Owned data | Byte snapshots and URI values stay unchanged after replacement or window close. Caller changes cannot alter published bytes. |
+| Owned data | Byte snapshots and URI values stay unchanged after replacement or window close. |
 | Text and images | Plain text and HTML use UTF-8 without a terminator. RTF and encoded images keep their bytes. |
-| Files | Put references in `Uris`, not a second URI-list representation. Goo does not open the files. Desktop references must be local file URIs. |
-| Cut | File Cut requires URIs and never deletes sources. macOS and Android return `Unsupported`. Editor Cut writes Copy data, then removes its selection after Success. |
-| Read status | Missing requested data is `Empty`. A present zero-byte format is `Success`. Failed reads return no partial selection. |
-| Write status | Unsupported formats are not dropped. Native failures can replace or clear the old clipboard. Success does not confirm paste. |
-| Limits | At most 128 MIME names, 256 ASCII bytes per name and 64 MiB total bytes. Text is limited to 16 MiB. Existing file-list bounds apply. |
-| Platforms | These methods support Windows, macOS, Wayland and `Goo.Android`. Other hosts return `Unsupported`. Existing clipboard methods keep their behavior. |
-| Windows formats | HTML, RTF, PNG and files use native formats. PNG, JPEG and GIF also offer a native bitmap. MIME bytes use owned global memory. |
-| Windows limits | MIME names have at most 255 characters and cannot differ only by case. Plain text cannot contain NUL. An incompatible COM apartment returns `Unsupported`. |
-| macOS formats | MIME bytes use native pasteboard types. File references use separate NSURL items. All data is copied before publication. |
-| Lifetime | Windows and macOS keep data after app exit. Wayland needs a clipboard manager. A document URI does not grant persistent access. |
-| Android formats | Images and MIME alternatives use read-only content streams, not Binder byte arrays. File references must use `content://` URIs. |
-| Android access | Reads require a focused Goo view. MIME data survives view disposal and process recreation. The next MIME write releases old publication files. URI access is not persistent. |
-| Android limits | Clip metadata is limited to 512 KiB and 4096 items. A MIME stream uses one item alongside any document references. |
+| Files | Put references in `Uris`, not a second URI-list representation. Desktop references must be local file URIs. |
+| Limits | At most 128 MIME names, 256 ASCII bytes per name, 64 MiB total bytes, 16 MiB UTF-8 text, and 4096 file URIs. |
+| Platforms | Supported on Windows, macOS, Wayland, `Goo.Android`, and `Goo.Wasm` (`BrowserWindowHost`). |
 
