@@ -54,6 +54,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
   private var popupKind PopupKind
   private var normalBounds SDLRect
   private var placementRestoredState WindowState
+  private var nextPacingRefreshTicks int64
 
   internal init(title string, width int32, height int32, x int32, y int32,
     positionSet bool, state WindowState, decorated bool, resizable bool,
@@ -301,6 +302,8 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
 
   public func RefreshDisplayPacing(reset bool) {
     if disposed || window.IsNull { return }
+    let now = Stopwatch.GetTimestamp()
+    nextPacingRefreshTicks = now + Stopwatch.Frequency / 4L
     let did = SDL.GetDisplayForWindow(window)
     var rate = 0.0
     if did != 0u {
@@ -313,7 +316,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
           : float64(mode -> RefreshRate)
       }
     }
-    pacing.Refresh(did, rate, float64(Stopwatch.GetTimestamp()), reset)
+    pacing.Refresh(did, rate, float64(now), reset)
   }
 
   internal func RefreshDisplayPacingForDisplay(displayId uint32) {
@@ -793,15 +796,18 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     let fw = FramebufferWidth
     let fh = FramebufferHeight
     RefreshMetrics()
-    RefreshDisplayPacing(false)
+    let sizeChanged = lw != LogicalWidth || lh != LogicalHeight
+      || fw != FramebufferWidth || fh != FramebufferHeight
+    if metricsDirty || sizeChanged || Stopwatch.GetTimestamp() >= nextPacingRefreshTicks {
+      RefreshDisplayPacing(false)
+    }
     let scale = DisplayScale
     let changed = MathF.Abs(scale - lastDisplayScale) > ScaleEps
     if changed {
       lastDisplayScale = scale
       pixelDensityChange = true
     }
-    if metricsDirty || changed || lw != LogicalWidth || lh != LogicalHeight
-      || fw != FramebufferWidth || fh != FramebufferHeight { RaiseMetrics() }
+    if metricsDirty || changed || sizeChanged { RaiseMetrics() }
   }
 
   private func SyncExtent(pixels bool) {

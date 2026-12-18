@@ -249,6 +249,7 @@ internal sealed class WindowScheduler {
           SdlRuntime.Acquire()
           headlessSdl = true
         }
+        SdlRuntime.SetHighResolutionTimer(waitMs < 16)
         if waitMs == 0 { SdlRuntime.PumpEvents(EventBudget) }
         else {
           for w in snap { w.BeginProfileCapWait(now) }
@@ -259,6 +260,7 @@ internal sealed class WindowScheduler {
         DrainNativeStarts()
       }
     } finally {
+      SdlRuntime.SetHighResolutionTimer(false)
       running = false
       Volatile.Write(ref quitRequested, 0)
       if headlessSdl { SdlRuntime.Release() }

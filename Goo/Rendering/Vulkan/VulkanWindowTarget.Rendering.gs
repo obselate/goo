@@ -146,9 +146,12 @@ internal unsafe partial class VulkanWindowTarget {
       af.ImgPromoted = pt.SceneVersion != 0uL
       af.AppliedVer = pt.SceneVersion
     }
+    cur.ScrollCache?.AbandonRecorded()
     af.SceneVer = 0uL
     af.Damage = VulkanDamageRegion{}
     af.Partial = false
+    af.ScrollBlitted = false
+    af.ScrollUpdateRect = VulkanDamageRegion{}
     CaptureDiagnosticWsi()
     if marked == VkConstants.VK_SUBOPTIMAL_KHR && !cur.SuboptimalExpected { recreatePending = true }
     return BeginCommandBuffer(slot)
@@ -177,22 +180,25 @@ internal unsafe partial class VulkanWindowTarget {
   }
 
   private func BeginRendering(
-    cur VulkanSwapchainGeneration, slot VulkanFrameSlot, imgIdx uint32, dmg VulkanDamageRegion) {
-    let oldL = cur.CurrentLayout(imgIdx)
-    let srcS = if oldL == VkConstants.VK_IMAGE_LAYOUT_UNDEFINED { VkConstants.VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT }
-      else if oldL == VkConstants.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR { VkConstants.VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT }
-      else { throw InvalidOperationException("Vulkan swapchain image layout is invalid") }
-    if let target = cur.PersistentTarget { target.RecordBeginRendering(slot.CommandBuffer) }
-    else if let comp = cur.Composition {
-      comp.RecordOwnership(slot.CommandBuffer, queueFamilyIndex, true,
-        oldL == VkConstants.VK_IMAGE_LAYOUT_UNDEFINED)
-    } else {
-      VulkanTransitions.RecordImage(slot.CommandBuffer, dispatch.vkCmdPipelineBarrier2,
-        cur.Image(imgIdx), VulkanTransitions.ColorSubresourceRange(), oldL,
-        VkConstants.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, srcS, VkConstants.VK_ACCESS_2_NONE,
-        VkConstants.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VkConstants.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT)
+    cur VulkanSwapchainGeneration, slot VulkanFrameSlot, imgIdx uint32, dmg VulkanDamageRegion,
+    transitionImage bool = true, recordTimestamp bool = true) {
+    if transitionImage {
+      let oldL = cur.CurrentLayout(imgIdx)
+      let srcS = if oldL == VkConstants.VK_IMAGE_LAYOUT_UNDEFINED { VkConstants.VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT }
+        else if oldL == VkConstants.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR { VkConstants.VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT }
+        else { throw InvalidOperationException("Vulkan swapchain image layout is invalid") }
+      if let target = cur.PersistentTarget { target.RecordBeginRendering(slot.CommandBuffer) }
+      else if let comp = cur.Composition {
+        comp.RecordOwnership(slot.CommandBuffer, queueFamilyIndex, true,
+          oldL == VkConstants.VK_IMAGE_LAYOUT_UNDEFINED)
+      } else {
+        VulkanTransitions.RecordImage(slot.CommandBuffer, dispatch.vkCmdPipelineBarrier2,
+          cur.Image(imgIdx), VulkanTransitions.ColorSubresourceRange(), oldL,
+          VkConstants.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, srcS, VkConstants.VK_ACCESS_2_NONE,
+          VkConstants.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VkConstants.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT)
+      }
+      AddBarriers(1)
     }
-    AddBarriers(1)
     var att = VkRenderingAttachmentInfo{
       sType: VkConstants.VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
       imageView: cur.RenderImageView(imgIdx),
@@ -213,7 +219,7 @@ internal unsafe partial class VulkanWindowTarget {
       },
       layerCount: 1u, colorAttachmentCount: 1u, pColorAttachments: &att,
     }
-    BeginDiagnosticTimestamp(slot, VulkanDiagnosticTimestampStage.Main)
+    if recordTimestamp { BeginDiagnosticTimestamp(slot, VulkanDiagnosticTimestampStage.Main) }
     dispatch.vkCmdBeginRendering(slot.CommandBuffer, &rend)
     vkIgnore(() -> { diagnostics?.AddCounter(VulkanCounterId.PassCount) })
     af.RenderingBegun = true
@@ -225,6 +231,25 @@ internal unsafe partial class VulkanWindowTarget {
     if cur.PersistentTarget != nil { return }
     if let comp = cur.Composition {
       comp.RecordOwnership(slot.CommandBuffer, queueFamilyIndex, false)
+    } else if af.ScrollBlitted {
+      cur.ScrollCache!!.RecordCaptureFromSwapchain(slot.CommandBuffer, cur.Image(af.ImageIndex),
+        af.ScrollUpdateRect, af.SceneVer, sceneCompiler.Frame, true)
+      AddBarriers(2)
+      return
+    } else if let sc = cur.ScrollCache {
+      if VulkanScrollCache.IsFrameEligible(cur, sceneCompiler.Frame)
+        && (!af.Partial || sc.CanUpdatePartial(af.AppliedVer)) {
+        sc.RecordCaptureFromSwapchain(slot.CommandBuffer, cur.Image(af.ImageIndex),
+          af.Partial ? af.Damage : FullDamage(cur.Extent), af.SceneVer, sceneCompiler.Frame, false)
+        AddBarriers(2)
+        return
+      }
+      sc.Invalidate()
+      VulkanTransitions.RecordImage(slot.CommandBuffer, dispatch.vkCmdPipelineBarrier2,
+        cur.Image(af.ImageIndex), VulkanTransitions.ColorSubresourceRange(),
+        VkConstants.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VkConstants.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+        VkConstants.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VkConstants.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+        VkConstants.VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, VkConstants.VK_ACCESS_2_NONE)
     } else {
       VulkanTransitions.RecordImage(slot.CommandBuffer, dispatch.vkCmdPipelineBarrier2,
         cur.Image(af.ImageIndex), VulkanTransitions.ColorSubresourceRange(),
@@ -391,14 +416,51 @@ internal unsafe partial class VulkanWindowTarget {
           renderer.ConfigureTimestampRecording(
             ts, int32(activeFrameSlotIndex), TimestampCtx(slot.NextSubmissionSerial))
         }
-        let hoisted = renderer.RecordPreRootLayers(
-          slot.CommandBuffer, sceneCompiler.Frame, cur.Extent, af.Damage, af.Partial)
-        BeginRendering(cur, slot, af.ImageIndex, af.Damage)
-        var res = renderer.RecordInsideRendering(
-          slot.CommandBuffer, sceneCompiler.Frame, cur.Extent, af.Damage, af.Partial)
-        res.drawCallCount += hoisted.drawCallCount
-        res.pipelineChangeCount += hoisted.pipelineChangeCount
-        res.descriptorChangeCount += hoisted.descriptorChangeCount
+        let scrollEligible = VulkanScrollCache.IsFrameEligible(cur, sceneCompiler.Frame)
+        var scrollCache VulkanScrollCache? = nil
+        if scrollEligible {
+          let sc = cur.EnsureScrollCache(vkReq(memoryAllocator, "Vulkan memory allocator is unavailable"), memoryOwnerId)
+          sc.SetDisplayScale(sx, sy)
+          scrollCache = sc
+          if af.Partial && !sc.HasValidSnapshot {
+            af.Partial = false
+            af.Damage = FullDamage(cur.Extent)
+          }
+        }
+        var scrollPlan = VulkanScrollBlitPlan{}
+        let useScrollBlit = scrollEligible && !forceFullRedraw
+          && !textRedrawPending && !imageRedrawPending && scrollCache != nil
+          && scrollCache.TryPlan(sceneCompiler.Frame, af.SceneVer, cur.Extent, out scrollPlan)
+        var res VulkanPrimitiveRecordResult
+        if useScrollBlit && scrollCache != nil {
+          let hoisted = renderer.RecordPreRootLayers(
+            slot.CommandBuffer, sceneCompiler.Frame, cur.Extent, scrollPlan.DirtyUnion, true)
+          scrollCache.RecordBlitToSwapchain(
+            slot.CommandBuffer, cur.Image(af.ImageIndex), cur.CurrentLayout(af.ImageIndex), scrollPlan)
+          AddBarriers(2)
+          res = hoisted
+          for p in 0 ... scrollPlan.DirtyCount {
+            let last = p + 1 == scrollPlan.DirtyCount
+            BeginRendering(cur, slot, af.ImageIndex, scrollPlan.DirtyRects[p], transitionImage: false, recordTimestamp: p == 0)
+            let part = renderer.RecordInsideRendering(
+              slot.CommandBuffer, sceneCompiler.Frame, cur.Extent, scrollPlan.DirtyRects[p], true, releaseHoisted: last)
+            res.drawCallCount += part.drawCallCount
+            res.pipelineChangeCount += part.pipelineChangeCount
+            res.descriptorChangeCount += part.descriptorChangeCount
+            if !last { dispatch.vkCmdEndRendering(slot.CommandBuffer) }
+          }
+          af.ScrollBlitted = true
+          af.ScrollUpdateRect = scrollPlan.CacheUpdateUnion
+        } else {
+          let hoisted = renderer.RecordPreRootLayers(
+            slot.CommandBuffer, sceneCompiler.Frame, cur.Extent, af.Damage, af.Partial)
+          BeginRendering(cur, slot, af.ImageIndex, af.Damage)
+          res = renderer.RecordInsideRendering(
+            slot.CommandBuffer, sceneCompiler.Frame, cur.Extent, af.Damage, af.Partial)
+          res.drawCallCount += hoisted.drawCallCount
+          res.pipelineChangeCount += hoisted.pipelineChangeCount
+          res.descriptorChangeCount += hoisted.descriptorChangeCount
+        }
         if timestampState != nil { renderer.ClearTimestampRecording() }
         RecordDiagnosticRecord(r0, sceneCompiler.Frame, res)
         FinishRenderState(DamageResult.Rendered)
@@ -665,6 +727,7 @@ internal unsafe partial class VulkanWindowTarget {
     }
     lastFrameSubmitted = !initialImageUploadFrame
     cur.PersistentTarget?.CommitSubmitted()
+    cur.ScrollCache?.CommitSubmitted()
     try {
       if !initialImageUploadFrame { layerPool?.MarkSubmitted(serial) }
       if af.ClipMaskPrepared {

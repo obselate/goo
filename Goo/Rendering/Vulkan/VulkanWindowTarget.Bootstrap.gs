@@ -744,6 +744,7 @@ internal unsafe partial class VulkanWindowTarget {
     }
     if !startup && TryFastResizeComposition(w, h) { return true }
     if !WaitForGpu() { return false }
+    generation?.DisposeScrollCache()
     let done = CompletedGlobalSubmissionSerial()
     primitiveRenderer?.Collect(done)
     layerPool?.Collect(done, resizing: true)
@@ -1046,6 +1047,7 @@ internal unsafe partial class VulkanWindowTarget {
     vkIgnore(() -> { activeFrameSlot?.UploadBatch.Abort() })
     vkIgnore(() -> { AbortUnsubmittedClipMask() })
     layerPool?.Abort()
+    generation?.ScrollCache?.AbandonRecorded()
   }
 
   private func CancelDeferredInitialFrame() {

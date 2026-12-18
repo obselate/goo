@@ -73,6 +73,7 @@ internal struct HoistedLayerSlot {
   var Recorded bool
   var Target VulkanOffscreenLayerTarget?
   var Record LayerRecord
+  var ContentKey uint64
 }
 
 internal struct OccluderEntry {

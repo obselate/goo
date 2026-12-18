@@ -370,8 +370,8 @@ internal sealed class PathBandEncoder {
       let useful = Math.Ceiling(float64(extent) * float64(curveCount) / curveExtent)
       let maxUseful = Math.Max(1, int32(Math.Min(2048.0, useful * 2.0)))
       if maxUseful < count { return maxUseful }
-      let desired = Math.Min(2048, (curveCount - 1) / 64 + 1)
-      return desired <= count ? count : Math.Max(count, int32(Math.Min(float64(desired), useful)))
+      let desired = Math.Min(2048, (curveCount - 1) / 4 + 1)
+      return desired <= count ? count : Math.Max(count, Math.Min(desired, maxUseful))
     }
 
     private func BuildBands(

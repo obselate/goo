@@ -128,6 +128,10 @@ internal unsafe partial class SdlRuntime {
     private const ReqSub uint32 = uint32(SDLInitFlags.Video | SDLInitFlags.Events)
     @DllImport("libdl.so.2", EntryPoint: "dlopen")
     private func OpenMainModule(path nint, flags int32) nint;
+    @DllImport("winmm.dll", ExactSpelling: true)
+    private func timeBeginPeriod(uPeriod uint32) uint32;
+    @DllImport("winmm.dll", ExactSpelling: true)
+    private func timeEndPeriod(uPeriod uint32) uint32;
     private let sync object = Object()
     private let handlers Dictionary[uint32, Action[SDLEvent]] = Dictionary[uint32, Action[SDLEvent]]()
     private let liveExposed Dictionary[uint32, Action[uint64]] = Dictionary[uint32, Action[uint64]]()
@@ -156,6 +160,17 @@ internal unsafe partial class SdlRuntime {
     private var vulkanProcAddr nint
     private var vulkanExts []?string
     private var directLoader nint
+    private var winHighResTimer bool
+
+    internal func SetHighResolutionTimer(active bool) {
+      if !PlatOs.Win || winHighResTimer == active { return }
+      if active {
+        if timeBeginPeriod(1u) == 0u { winHighResTimer = true }
+      } else {
+        let _ = timeEndPeriod(1u)
+        winHighResTimer = false
+      }
+    }
 
     internal prop ReferenceCountsForTest (int32, int32) {
       get { lock sync { return (references, vulkanRefCount) } }
@@ -399,6 +414,7 @@ internal unsafe partial class SdlRuntime {
         SdlApplicationActivation.Reset()
         videoDriver = ""
         isWayland = false
+        SetHighResolutionTimer(false)
         SDL.QuitSubSystem(ReqSub)
       }
     }

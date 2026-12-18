@@ -466,6 +466,30 @@ internal partial class VulkanSceneCompiler {
     OverlapsCorner(w, clip, cornerRadii[0], 0) || OverlapsCorner(w, clip, cornerRadii[1], 1)
       || OverlapsCorner(w, clip, cornerRadii[2], 2) || OverlapsCorner(w, clip, cornerRadii[3], 3)
 
+  private func ScrollbarAxisTouchesCorner(n Node, vert bool, clip ConservativeBounds) bool {
+    if scrollbarAlpha(n, vert) <= 0.0F { return false }
+    guard let d = effectiveScrollbar(n, vert) else { return false }
+    var geom ScrollThumbGeometry
+    if !(vert ? verticalScrollThumb(n, out geom) : horizontalScrollThumb(n, out geom)) { return false }
+    if (d.TrackColor.A > uint8(0) || (d.TrackHoverColor?.A ?? uint8(0)) > uint8(0))
+      && OverlapsAnyCorner(SceneSubToBounds(geom.TrackBounds), clip) { return true }
+    var thumb = geom.Bounds
+    if let exp = d.ThumbThickness {
+      let tw = MathF.Min(float32(exp), vert ? thumb.W : thumb.H)
+      if vert {
+        thumb.X += (thumb.W - tw) * 0.5F
+        thumb.W = tw
+      } else {
+        thumb.Y += (thumb.H - tw) * 0.5F
+        thumb.H = tw
+      }
+    }
+    return OverlapsAnyCorner(SceneSubToBounds(thumb), clip)
+  }
+
+  private func ScrollbarTouchesAnyCorner(n Node, clip ConservativeBounds) bool ->
+    ScrollbarAxisTouchesCorner(n, true, clip) || ScrollbarAxisTouchesCorner(n, false, clip)
+
   private func NeedsRoundedLayer(
     n Node, b ConservativeBounds, hasBorder bool, scrolls bool,
     hasScrollbars bool, worldTr PrimitiveTransform, activeClip ConservativeBounds) bool {
@@ -507,7 +531,7 @@ internal partial class VulkanSceneCompiler {
           || (OverlapsCorner(g, clip, cornerRadii[3], 3) && ++cornerCounts[3] > limit) { return true }
       }
     }
-    if hasScrollbars { return true }
+    if hasScrollbars && ScrollbarTouchesAnyCorner(n, clip) { return true }
     let contentTr = ChildScrollTr(n, PrimitiveTransform{ A: 1.0F, D: 1.0F }, scrolls)
     var visited = 0
     let children = n.Children

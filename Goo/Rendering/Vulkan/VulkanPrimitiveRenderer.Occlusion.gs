@@ -59,6 +59,8 @@ private func chunkTouches(b ConservativeBounds, c PrimitiveClip) bool -> !b.IsEm
   && b.Bottom > float32(c.Top) && b.Y < float32(c.Bottom)
 
 private func isEmptyClip(v PrimitiveClip) bool -> v.Right <= v.Left || v.Bottom <= v.Top
+private func sameClip(a PrimitiveClip, b PrimitiveClip) bool ->
+  a.Left == b.Left && a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom
 private func clipArea(v PrimitiveClip) int64 ->
   isEmptyClip(v) ? 0L : int64(v.Right - v.Left) * int64(v.Bottom - v.Top)
 
@@ -99,7 +101,8 @@ internal unsafe partial class VulkanPrimitiveRenderer {
   private const SharedWastePad int64 = 4096L
   private const OccNone int32 = -1
   private const OccCovered int32 = -2
-  private const OccMinPixels int64 = 65536L
+  private const OccMinPixels int64 = 16384L
+  private const ShadowHollowMinPixels int64 = 8192L
   private const StageOrdered uint8 = 0u
   private const StageDirect uint8 = 1u
   private const StageAuxStop uint8 = 2u
@@ -109,6 +112,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
   private var blurEffect Shader?
   private var reuseBackdrops bool
   private var occPlan []int32 = [1]int32
+  private var occTrim []PrimitiveClip = [1]PrimitiveClip
   private var occSegs []int32 = [1]int32
   private var occRectClips []int32 = [1]int32
   private var occClipStack []int32 = [1]int32
@@ -119,7 +123,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
   private var maxOccDraw int32 = -1
   private var plannedOccCount int32
   private var skippedOccCount int32
-  private let occBands []PrimitiveClip = [4]PrimitiveClip
+  private let occBands []PrimitiveClip = [16]PrimitiveClip
   private var drawRanges []DrawRangeEntry = [1]DrawRangeEntry
   private var directSlots []uint32 = [16]uint32
   private var directSlotCount int32
@@ -641,7 +645,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
 
   private func OpaqueInterior(
     frame SceneFrame, b ConservativeBounds, col uint32, op float32, tIdx int32, rad float32) PrimitiveClip ->
-    (col & 255u) != 255u || op < 1.0F ? PrimitiveClip{} : BoxInterior(frame, b, tIdx, rad, 2.0F)
+    (col & 255u) != 255u || op < 1.0F ? PrimitiveClip{} : BoxInterior(frame, b, tIdx, rad, rad > 0.0F ? 2.0F : 0.0F)
 
   private func BoxInterior(
     frame SceneFrame, b ConservativeBounds, tIdx int32, rad float32, margin float32) PrimitiveClip {
@@ -658,21 +662,130 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     }
   }
 
-  private func HiddenRegion(r DrawRef, frame SceneFrame, idx int32) PrimitiveClip? {
-    if view.PhysExtent.width != view.Extent.width || view.PhysExtent.height != view.Extent.height {
-      return nil
+  private func TrimClipByOccluder(ref b PrimitiveClip, o PrimitiveClip) bool {
+    if isEmptyClip(b) || o.Right <= b.Left || o.Left >= b.Right || o.Bottom <= b.Top || o.Top >= b.Bottom {
+      return false
     }
-    let planned = layerDepth == 0 && idx < plannedOccCount && occPlan[idx] >= 0
-    var hidden = planned ? occs[occPlan[idx]].Rect : PrimitiveClip{}
-    if r.Kind == SceneDrawKind.Shadow {
+    var changed = false
+    if o.Top <= b.Top && o.Bottom >= b.Bottom {
+      if o.Left <= b.Left && o.Right > b.Left {
+        b.Left = Math.Min(b.Right, o.Right)
+        changed = true
+      }
+      if o.Right >= b.Right && o.Left < b.Right {
+        b.Right = Math.Max(b.Left, o.Left)
+        changed = true
+      }
+    }
+    if !isEmptyClip(b) && o.Left <= b.Left && o.Right >= b.Right {
+      if o.Top <= b.Top && o.Bottom > b.Top {
+        b.Top = Math.Min(b.Bottom, o.Bottom)
+        changed = true
+      }
+      if o.Bottom >= b.Bottom && o.Top < b.Bottom {
+        b.Bottom = Math.Max(b.Top, o.Top)
+        changed = true
+      }
+    }
+    return changed
+  }
+
+  private func SubtractClip(ref count int32, hole PrimitiveClip, minSplitArea int64) {
+    if count <= 0 || isEmptyClip(hole) { return }
+    var i = 0
+    while i < count {
+      let _ = TrimClipByOccluder(ref occBands[i], hole)
+      if isEmptyClip(occBands[i]) {
+        count--
+        occBands[i] = occBands[count]
+      } else { i++ }
+    }
+    let limit = count
+    i = 0
+    while i < limit && i < count {
+      let band = occBands[i]
+      let ov = Intersect(band, hole)
+      if clipArea(ov) < minSplitArea {
+        i++
+        continue
+      }
+      let (mt, mb) = (Math.Max(ov.Top, band.Top), Math.Min(ov.Bottom, band.Bottom))
+      var sub0 = PrimitiveClip{ Left: band.Left, Top: band.Top, Right: band.Right, Bottom: Math.Min(ov.Top, band.Bottom) }
+      var sub1 = PrimitiveClip{ Left: band.Left, Top: Math.Max(ov.Bottom, band.Top), Right: band.Right, Bottom: band.Bottom }
+      var sub2 = PrimitiveClip{ Left: band.Left, Top: mt, Right: Math.Min(ov.Left, band.Right), Bottom: mb }
+      var sub3 = PrimitiveClip{ Left: Math.Max(ov.Right, band.Left), Top: mt, Right: band.Right, Bottom: mb }
+      let n = (!isEmptyClip(sub0) ? 1 : 0) + (!isEmptyClip(sub1) ? 1 : 0)
+        + (!isEmptyClip(sub2) ? 1 : 0) + (!isEmptyClip(sub3) ? 1 : 0)
+      if n == 0 {
+        count--
+        occBands[i] = occBands[count]
+        continue
+      }
+      if count - 1 + n > occBands.Length {
+        i++
+        continue
+      }
+      var placed = false
+      for s in 0 ... 4 {
+        let cand = s == 0 ? sub0 : (s == 1 ? sub1 : (s == 2 ? sub2 : sub3))
+        if isEmptyClip(cand) { continue }
+        if !placed {
+          occBands[i] = cand
+          placed = true
+        } else {
+          occBands[count] = cand
+          count++
+        }
+      }
+      i++
+    }
+  }
+
+  private func TryEmitOccludedDraw(
+    cmd VkCommandBuffer, r DrawRef, frame SceneFrame, idx int32) bool {
+    if layerDepth != 0 || view.PhysExtent.width != view.Extent.width
+      || view.PhysExtent.height != view.Extent.height { return false }
+    let planned = idx < plannedOccCount && occPlan[idx] >= 0
+    let isShadow = r.Kind == SceneDrawKind.Shadow
+    if !planned && !isShadow { return false }
+    let dr = drawRanges[activeDrawIdx]
+    if drawRanges[activeDrawIdx + 1].OrderStart <= dr.OrderStart { return false }
+    let c = clipStack[clipDepth - 1]
+    var first = planned ? Intersect(c, occTrim[idx]) : c
+    var bandCount = isEmptyClip(first) ? 0 : 1
+    if bandCount > 0 { occBands[0] = first }
+    if isShadow && bandCount > 0 {
       let v = frame.Shadows[r.Index]
       if !v.Inset && v.MaskIndex < 0 {
         let rad = maxRadius4(v.RadiusTopLeft, v.RadiusTopRight, v.RadiusBottomRight, v.RadiusBottomLeft)
         let intr = BoxInterior(frame, v.Bounds, v.TransformIndex, rad, 3.0F)
-        if clipArea(intr) >= OccMinPixels && clipArea(intr) > clipArea(hidden) { hidden = intr }
+        if clipArea(intr) >= ShadowHollowMinPixels {
+          SubtractClip(ref bandCount, intr, ShadowHollowMinPixels)
+        }
       }
     }
-    return isEmptyClip(hidden) ? nil : hidden
+    if planned && bandCount > 0 {
+      let seg = occSegs[idx]
+      for i in 0 ... occCount {
+        let o = occs[i]
+        if o.DrawIdx <= idx || o.Seg != seg { continue }
+        SubtractClip(ref bandCount, o.Rect, OccMinPixels)
+        if bandCount == 0 { break }
+      }
+    }
+    if bandCount == 0 {
+      skippedOccCount++
+      return true
+    }
+    if bandCount == 1 && sameClip(occBands[0], c) { return false }
+    for i in 0 ... bandCount {
+      SetScissor(cmd, occBands[i])
+      primOrdinal = dr.OrderStart
+      curDirectCursor = dr.DirectStart
+      ProcessDraw(cmd, r, frame)
+    }
+    SetScissor(cmd, c)
+    return true
   }
 
   private func ShaderClipInterior(frame SceneFrame, rectClip int32, chainId int32) PrimitiveClip {
@@ -738,6 +851,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     plannedOccCount = maxOccDraw > 0 ? maxOccDraw : 0
     if plannedOccCount == 0 { return }
     vkGrow(ref occPlan, 0, plannedOccCount, 64)
+    vkGrow(ref occTrim, 0, plannedOccCount, 64)
     var cIdx = 0
     for i in 0 ... plannedOccCount {
       let seg = occSegs[i]
@@ -787,28 +901,49 @@ internal unsafe partial class VulkanPrimitiveRenderer {
   }
 
   private func PlanOneDraw(k SceneDrawKind, idx int32, seg int32, b PrimitiveClip) int32 {
-    var (best, bestArea) = (OccNone, 0L)
+    var cur = b
+    let origArea = clipArea(cur)
+    for _ in 0 ... 2 {
+      var trimmedAny = false
+      for i in 0 ... occCount {
+        let o = occs[i]
+        if o.DrawIdx <= idx || o.Seg != seg { continue }
+        if TrimClipByOccluder(ref cur, o.Rect) {
+          trimmedAny = true
+          if isEmptyClip(cur) { return OccCovered }
+        }
+      }
+      if !trimmedAny { break }
+    }
+    occTrim[idx] = cur
+    let banded = k == SceneDrawKind.SolidBox || k == SceneDrawKind.RoundedBox || k == SceneDrawKind.Shadow
+    if !banded { return OccNone }
+    if origArea - clipArea(cur) >= OccMinPixels { return 0 }
     for i in 0 ... occCount {
       let o = occs[i]
       if o.DrawIdx <= idx || o.Seg != seg { continue }
-      let ov = Intersect(b, o.Rect)
-      if ov.Left == b.Left && ov.Top == b.Top && ov.Right == b.Right && ov.Bottom == b.Bottom {
-        return OccCovered
-      }
-      let area = clipArea(ov)
-      if area > bestArea {
-        best = i
-        bestArea = area
-      }
+      if clipArea(Intersect(cur, o.Rect)) >= OccMinPixels { return i }
     }
-    let banded = k == SceneDrawKind.SolidBox || k == SceneDrawKind.RoundedBox || k == SceneDrawKind.Shadow
-    return banded && bestArea >= OccMinPixels && bestArea * 2L >= clipArea(b) ? best : OccNone
+    return OccNone
   }
 
   private func OccludableBounds(frame SceneFrame, r DrawRef, chunkBounds ConservativeBounds) PrimitiveClip? {
     let i = r.Index
     let (b, tIdx) = switch r.Kind {
-      case SceneDrawKind.SolidBox: (frame.SolidBoxes[i].Bounds, frame.SolidBoxes[i].TransformIndex)
+      case SceneDrawKind.SolidBox: {
+        let sb = frame.SolidBoxes[i].Bounds
+        if sb.IsEmpty { return nil }
+        let st = Localize(ResolveTransform(frame, frame.SolidBoxes[i].TransformIndex))
+        if st.B == 0.0F && st.C == 0.0F && st.A > 0.0F && st.D > 0.0F {
+          return PrimitiveClip{
+            Left: clampPx(MathF.Floor(st.A * sb.X + st.TX)),
+            Top: clampPx(MathF.Floor(st.D * sb.Y + st.TY)),
+            Right: clampPx(MathF.Ceiling(st.A * sb.Right + st.TX)),
+            Bottom: clampPx(MathF.Ceiling(st.D * sb.Bottom + st.TY)),
+          }
+        }
+        (sb, frame.SolidBoxes[i].TransformIndex)
+      }
       case SceneDrawKind.RoundedBox: (frame.RoundedBoxes[i].Bounds, frame.RoundedBoxes[i].TransformIndex)
       case SceneDrawKind.PerEdgeBorder: (frame.PerEdgeBorders[i].Bounds, frame.PerEdgeBorders[i].TransformIndex)
       case SceneDrawKind.LinearGradient: (frame.LinearGradients[i].Bounds, frame.LinearGradients[i].TransformIndex)
@@ -838,32 +973,6 @@ internal unsafe partial class VulkanPrimitiveRenderer {
   private func TransformedBounds(frame SceneFrame, b ConservativeBounds, tIdx int32) PrimitiveClip? ->
     b.IsEmpty ? nil
       : transformRect(ResolveTransform(frame, tIdx), b.X - 1.0F, b.Y - 1.0F, b.Right + 1.0F, b.Bottom + 1.0F)
-
-  private func ProcessDrawAround(
-    cmd VkCommandBuffer, r DrawRef, frame SceneFrame, hidden PrimitiveClip) {
-    let dr = drawRanges[activeDrawIdx]
-    if drawRanges[activeDrawIdx + 1].OrderStart <= dr.OrderStart { return }
-    let c = clipStack[clipDepth - 1]
-    let (mt, mb) = (Math.Max(hidden.Top, c.Top), Math.Min(hidden.Bottom, c.Bottom))
-    var n = AddBand(0, c.Left, c.Top, c.Right, Math.Min(hidden.Top, c.Bottom))
-    n = AddBand(n, c.Left, Math.Max(hidden.Bottom, c.Top), c.Right, c.Bottom)
-    n = AddBand(n, c.Left, mt, Math.Min(hidden.Left, c.Right), mb)
-    n = AddBand(n, Math.Max(hidden.Right, c.Left), mt, c.Right, mb)
-    if n == 0 { return }
-    for i in 0 ... n {
-      SetScissor(cmd, occBands[i])
-      primOrdinal = dr.OrderStart
-      curDirectCursor = dr.DirectStart
-      ProcessDraw(cmd, r, frame)
-    }
-    SetScissor(cmd, c)
-  }
-
-  private func AddBand(n int32, l int32, t int32, r int32, b int32) int32 {
-    if r <= l || b <= t { return n }
-    occBands[n] = PrimitiveClip{ Left: l, Top: t, Right: r, Bottom: b }
-    return n + 1
-  }
 
   private func EnsureRetainedPlanCapacity(drawCount int32) {
     vkRng(drawCount >= 0 && drawCount <= Int32.MaxValue - 1, "draw count")

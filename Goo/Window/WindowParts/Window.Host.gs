@@ -456,12 +456,16 @@ public partial class Window {
     return true
   }
 
+  private func nominalFrameSeconds() float64 ->
+    1.0 / Math.Clamp(sdl?.FramePacing.RefreshRate ?? 60.0, 30.0, 480.0)
+
   internal func SchedulerPump(now float64, frameAllowed bool) {
     requireUiThread("Window scheduled pump")
     let dt = schedulerLastTicks > 0.0 ? Math.Max(0.0, (now - schedulerLastTicks) / ticksSec()) : 0.0
     schedulerLastTicks = now
-    let simDt = frameAllowed ? hostState.SimBank + dt : 0.0
-    hostState.SimBank = frameAllowed ? 0.0 : hostState.SimBank + dt
+    let activeDt = hasDemand() ? dt : 0.0
+    let simDt = frameAllowed ? hostState.SimBank + activeDt : 0.0
+    hostState.SimBank = frameAllowed ? 0.0 : hostState.SimBank + activeDt
     pumpCore(dt, false, frameAllowed, simDt, now)
   }
 
@@ -538,11 +542,18 @@ public partial class Window {
         resolver.VisualDirty = true
       }
       if input.ConsumeScrollRectsDirty() { pendingReconcileEffects |= EfPaint | EfScroll | EfA11y }
-      let allowFrame = frameAllowed && (IsVisible || firstShowPending())
+      var effFrameAllowed = frameAllowed
+      var effSimDt = simDt
+      if !effFrameAllowed && !waitForEvents && !scheduler.InLiveResize && SchedulerFrameDue(pumpTicks) {
+        effFrameAllowed = true
+        effSimDt = hostState.SimBank > 0.0 ? hostState.SimBank : (hasScrollDemand() ? nominalFrameSeconds() : 0.0)
+        hostState.SimBank = 0.0
+      }
+      let allowFrame = effFrameAllowed && (IsVisible || firstShowPending())
         && (!swRetryPending() || native.IsFrameDue(nowTicks()))
       let treePt = profiler.Start()
       if !themeOverlayCapturePending() {
-        UpdateTree(dt, allowFrame ? Math.Min(simDt, 1.0 / 30.0) : 0.0,
+        UpdateTree(dt, allowFrame ? Math.Min(effSimDt, 1.0 / 30.0) : 0.0,
           windowTarget == nil || (allowFrame && !queuePending))
       }
       if !IsOpen { return }

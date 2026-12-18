@@ -436,6 +436,8 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
       throw InvalidOperationException("$label target unavailable")
     }
     target.RetainedBackdrop = LayerRecord{}
+    target.RetainedContentId = 0uL
+    target.RetainedContentKey = 0uL
     target.ContentExtent = layerExtents[layerIndex]
     targetSlots[idx].Leased = true
     return target
@@ -625,7 +627,17 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
   internal func FindBackdrop(record LayerRecord, source bool = false, acquire bool = false)
     VulkanOffscreenLayerTarget? -> FindRetained[VulkanOffscreenLayerTarget](targetSlots, acquire,
       (t VulkanOffscreenLayerTarget) ->
-        t.RetainedBackdropSource == source && t.HasRetained && MatchesBackdrop(t.RetainedBackdrop, record))
+        t.RetainedBackdropSource == source && t.RetainedBackdrop.BackdropVersion != 0uL
+          && MatchesBackdrop(t.RetainedBackdrop, record))
+
+  internal func FindRetainedContent(
+    logicalId uint64, contentKey uint64, contentWidth uint32, contentHeight uint32,
+    requiredExtent VkExtent2D, acquire bool = false) VulkanOffscreenLayerTarget? ->
+    FindRetained[VulkanOffscreenLayerTarget](targetSlots, acquire,
+      (t VulkanOffscreenLayerTarget) ->
+        t.RetainedContentKey == contentKey && t.RetainedContentId == logicalId
+          && t.ContentExtent.width == contentWidth && t.ContentExtent.height == contentHeight
+          && t.Extent.width == requiredExtent.width && t.Extent.height == requiredExtent.height)
 
   internal func FindRetainedBackdropPyramid(blur BackdropBlurRecord, acquire bool = false)
     VulkanBackdropMipPyramid? -> FindRetained[VulkanBackdropMipPyramid](pyramidSlots, acquire,
@@ -665,6 +677,17 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
 
   internal func DiscardBackdrops(frame SceneFrame, discardAll bool) {
     DiscardGroup[VulkanOffscreenLayerTarget](targetSlots, (t VulkanOffscreenLayerTarget) -> {
+      if t.RetainedContentKey != 0uL {
+        if resShift != 0 { return false }
+        for i in 0 ... frame.LayerCount {
+          let l = frame.Layer(i)
+          if l.OffscreenTargetId.LogicalId == t.RetainedContentId
+            && l.ExtentWidth == t.ContentExtent.width && l.ExtentHeight == t.ContentExtent.height {
+            return true
+          }
+        }
+        return false
+      }
       for i in 0 ... (discardAll ? 0 : frame.LayerCount) {
         let l = frame.Layer(i)
         if l.BackdropVersion != 0uL && MatchesBackdrop(l, t.RetainedBackdrop) { return true }

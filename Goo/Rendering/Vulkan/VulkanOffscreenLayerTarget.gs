@@ -121,7 +121,11 @@ internal unsafe sealed class VulkanOffscreenLayerTarget : VulkanPoolableImageBas
   internal prop ImageLayout VkImageLayout { get; private set }
   internal var RetainedBackdrop LayerRecord
   internal var RetainedBackdropSource bool
-  internal override prop HasRetained bool { get -> RetainedBackdrop.BackdropVersion != 0uL }
+  internal var RetainedContentId uint64
+  internal var RetainedContentKey uint64
+  internal override prop HasRetained bool {
+    get -> RetainedBackdrop.BackdropVersion != 0uL || RetainedContentKey != 0uL
+  }
 
   internal init(
     nativeDevice VkDevice, nativeDispatch VkDeviceDispatch, nativeAllocator VulkanMemoryAllocator,
@@ -150,7 +154,11 @@ internal unsafe sealed class VulkanOffscreenLayerTarget : VulkanPoolableImageBas
     }
   }
 
-  internal override func ClearRetained() -> RetainedBackdrop = LayerRecord{}
+  internal override func ClearRetained() {
+    RetainedBackdrop = LayerRecord{}
+    RetainedContentId = 0uL
+    RetainedContentKey = 0uL
+  }
 
   public override func BeginLease() {
     EnsureOpen()

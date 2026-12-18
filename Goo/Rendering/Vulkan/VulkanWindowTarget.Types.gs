@@ -37,6 +37,8 @@ internal struct WindowActiveFrameMeta {
   var SubmitStart uint64
   var PresentStart uint64
   var PresentFence VkFence
+  var ScrollBlitted bool
+  var ScrollUpdateRect VulkanDamageRegion
 }
 
 internal struct WindowBootstrapFlags {

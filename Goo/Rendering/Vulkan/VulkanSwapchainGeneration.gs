@@ -50,6 +50,7 @@ internal unsafe sealed class VulkanSwapchainGeneration : IDisposable {
   internal let Composition VulkanCompositionPresentation?
   internal let UsesPersistentTarget bool
   private var persistentTarget VulkanPersistentColorTarget? = nil
+  private var scrollCache VulkanScrollCache? = nil
 
   internal init(
     nativeDevice VkDevice, nativeDispatch VkDeviceDispatch, nativeSurface VkSurfaceKHR,
@@ -90,7 +91,9 @@ internal unsafe sealed class VulkanSwapchainGeneration : IDisposable {
     imageUsage = uint32(VkConstants.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
       | (composition != nil ? uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
          : (capabilities.supportedUsageFlags & uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_SRC_BIT)))
-      | (UsesPersistentTarget ? uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_DST_BIT) : 0u)
+      | (composition == nil
+         ? (capabilities.supportedUsageFlags & uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_DST_BIT))
+         : 0u)
     requestedImageCount = reqCount
     graphicsFamily = nativeGraphicsFamilyIndex
     presentFamily = nativePresentFamilyIndex
@@ -124,6 +127,7 @@ internal unsafe sealed class VulkanSwapchainGeneration : IDisposable {
   internal prop SurfaceFormat VkSurfaceFormatKHR { get -> Usable(surfaceFormat) }
   internal prop PresentMode VkPresentModeKHR { get -> Usable(presentMode) }
   internal prop PersistentTarget VulkanPersistentColorTarget? { get -> persistentTarget }
+  internal prop ScrollCache VulkanScrollCache? { get -> scrollCache }
   internal prop ImageCount uint32 { get -> Usable(uint32(images.Length)) }
   internal prop PresentFenceEnabled bool { get -> Usable(presentState != nil) }
 
@@ -140,6 +144,10 @@ internal unsafe sealed class VulkanSwapchainGeneration : IDisposable {
 
   internal prop SupportsTransferSource bool {
     get -> UsesPersistentTarget || (imageUsage & uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) != 0u
+  }
+
+  internal prop SupportsTransferDestination bool {
+    get -> (imageUsage & uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_DST_BIT)) != 0u
   }
 
   internal prop EstimatedPayloadBytes uint64? {
@@ -191,6 +199,22 @@ internal unsafe sealed class VulkanSwapchainGeneration : IDisposable {
     Array.Clear(appliedVersions)
     Array.Clear(pendingVersions)
     if let target = persistentTarget { target.SceneVersion = 0uL }
+    scrollCache?.Reset()
+  }
+
+  internal func EnsureScrollCache(
+    allocator VulkanMemoryAllocator, memoryOwnerId uint64 = 0uL) VulkanScrollCache {
+    EnsureUsable()
+    if let cache = scrollCache { return cache }
+    let created = VulkanScrollCache(
+      device, dispatch, allocator, accounting, extent, Format, memoryOwnerId)
+    scrollCache = created
+    return created
+  }
+
+  internal func DisposeScrollCache() {
+    scrollCache?.Dispose()
+    scrollCache = nil
   }
 
   internal func EnsurePersistentTarget(
@@ -348,6 +372,8 @@ internal unsafe sealed class VulkanSwapchainGeneration : IDisposable {
     }
     if afterDeviceLoss { persistentTarget?.DisposeAfterDeviceLoss() } else { persistentTarget?.Dispose() }
     persistentTarget = nil
+    if afterDeviceLoss { scrollCache?.DisposeAfterDeviceLoss() } else { scrollCache?.Dispose() }
+    scrollCache = nil
     if swapchain != VkSwapchainKHR.Null {
       let stale = swapchain
       if afterDeviceLoss {

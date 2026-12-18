@@ -538,8 +538,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
 
   private func DispatchDraw(
     cmd VkCommandBuffer, r DrawRef, frame SceneFrame, drawIdx int32, chunkIdx int32) {
-    if let hidden = HiddenRegion(r, frame, drawIdx) { ProcessDrawAround(cmd, r, frame, hidden) }
-    else { ProcessDraw(cmd, r, frame) }
+    if !TryEmitOccludedDraw(cmd, r, frame, drawIdx) { ProcessDraw(cmd, r, frame) }
     let k = r.Kind
     if activePyramid != nil && k != SceneDrawKind.BackdropBlur && k != SceneDrawKind.Transform
       && k != SceneDrawKind.RectClipBegin && k != SceneDrawKind.RectClipEnd {
@@ -559,6 +558,110 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
     cmd VkCommandBuffer, frame SceneFrame, ext VkExtent2D) VulkanPrimitiveRecordResult ->
     RecordPreRootLayers(cmd, frame, ext,
       VulkanDamageRegion{ Width: int32(ext.width), Height: int32(ext.height) }, false)
+
+  private func ComputeHoistedContentKey(
+    frame SceneFrame, beginDrawIdx int32, layerIdx int32, rec LayerRecord,
+    parentClip PrimitiveClip, out endLayerIdx int32) uint64 {
+    endLayerIdx = -1
+    if (layerPool?.LayerResolutionShift ?? 1) != 0 || rec.EffectIndex >= 0 || rec.BlendMode != 0u
+      || rec.OffscreenTargetId.LogicalId == 0uL
+      || (rec.Flags & (uint32(LayerRecordFlags.SamplesBackdrop)
+        | uint32(LayerRecordFlags.BorrowsParentBackdrop)
+        | uint32(LayerRecordFlags.PreservesBackdrop)
+        | uint32(LayerRecordFlags.ExpandedBackdropCapture))) != 0u { return 0uL }
+    let localClip = translateClip(parentClip, rec.OriginX, rec.OriginY,
+      VkExtent2D{ width: rec.ExtentWidth, height: rec.ExtentHeight })
+    if localClip.Left != 0 || localClip.Top != 0
+      || localClip.Right != int32(rec.ExtentWidth) || localClip.Bottom != int32(rec.ExtentHeight) {
+      return 0uL
+    }
+    let (dx, dy) = layerDither(rec, frame, layerIdx)
+    var h = mixHash(DigestBasis, rec.OffscreenTargetId.LogicalId)
+    h = mixHash(mixHash(mixHash(h, uint64(rec.ExtentWidth)), uint64(rec.ExtentHeight)), uint64(rec.Flags))
+    h = mixHashF(mixHashF(mixHashF(mixHashF(h, dx), dy), scaleX), scaleY)
+    var cIdx = ChunkOfDraw(frame, beginDrawIdx, 0)
+    var lastChunk = -1
+    var lastTr = -2
+    var depth = 1
+    var j = beginDrawIdx + 1
+    while j < frame.DrawRefCount && depth > 0 {
+      let dr = frame.DrawRefs[j]
+      let k = dr.Kind
+      if k == SceneDrawKind.LayerBegin || k == SceneDrawKind.BackdropBlur || k == SceneDrawKind.GeneratorEffect {
+        return 0uL
+      }
+      if k == SceneDrawKind.LayerEnd {
+        depth--
+        if depth == 0 {
+          endLayerIdx = dr.Index
+          break
+        }
+      }
+      cIdx = ChunkOfDraw(frame, j, cIdx)
+      if cIdx != lastChunk && cIdx < frame.ChunkCount {
+        let ch = frame.Chunks[cIdx]
+        h = mixHash(mixHash(h, ch.OwnerId), ch.ContentKey)
+        lastChunk = cIdx
+      }
+      h = mixHash(mixHash(mixHash(h, uint64(int32(k))), uint64(dr.Flags)), uint64(dr.ClipChainId))
+      if dr.ClipChainId > 0 && dr.ClipChainId < frame.ClipChainCount {
+        let cc = frame.ClipChains[dr.ClipChainId]
+        h = mixHash(h, cc.ContentKey)
+        if cc.MaskIndex >= 0 && cc.MaskIndex < frame.ClipMaskCount {
+          let mt = ResolveTransform(frame, frame.ClipMasks[cc.MaskIndex].TransformIndex)
+          h = mixHashF(mixHashF(mixHashF(mixHashF(mixHashF(mixHashF(h, mt.A), mt.B), mt.C), mt.D),
+            mt.TX - rec.OriginX), mt.TY - rec.OriginY)
+        }
+      }
+      var tIdx = -2
+      switch k {
+        case SceneDrawKind.SolidBox { tIdx = frame.SolidBoxes[dr.Index].TransformIndex }
+        case SceneDrawKind.RoundedBox { tIdx = frame.RoundedBoxes[dr.Index].TransformIndex }
+        case SceneDrawKind.PerEdgeBorder { tIdx = frame.PerEdgeBorders[dr.Index].TransformIndex }
+        case SceneDrawKind.LinearGradient { tIdx = frame.LinearGradients[dr.Index].TransformIndex }
+        case SceneDrawKind.RadialGradient { tIdx = frame.RadialGradients[dr.Index].TransformIndex }
+        case SceneDrawKind.Shadow { tIdx = frame.Shadows[dr.Index].TransformIndex }
+        case SceneDrawKind.Underline { tIdx = frame.Underlines[dr.Index].TransformIndex }
+        case SceneDrawKind.RectClipBegin, SceneDrawKind.RectClipEnd {
+          tIdx = frame.RectClips[dr.Index].TransformIndex
+        }
+        case SceneDrawKind.AnalyticPathBand {
+          let p = frame.AnalyticPathBands[dr.Index]
+          tIdx = p.TransformIndex
+          h = mixHash(mixHash(mixHash(h, p.GeometryRevision), uint64(p.AtlasWordCount)), uint64(p.CurveCount))
+          h = mixHashF(mixHashF(mixHashF(mixHashF(mixHashF(mixHash(h, uint64(p.FillColor)),
+            p.Opacity), p.ScaleX), p.ScaleY), p.TranslateX), p.TranslateY)
+        }
+        case SceneDrawKind.CachedTextSegment {
+          let ts = frame.CachedTextSegments[dr.Index]
+          tIdx = ts.TransformIndex
+          let sc = ResolveScroll(frame, tIdx)
+          h = mixHash(mixHash(mixHash(h, ts.SegmentId), ts.SegmentVersion), uint64(ts.GlyphCount))
+          h = mixHashF(mixHashF(h, -sc.PixelX - rec.OriginX), -sc.PixelY - rec.OriginY)
+        }
+        case SceneDrawKind.CachedImage {
+          let ci = frame.CachedImages[dr.Index]
+          if let im = imgs {
+            let mode = ci.Sampling == 0u ? VulkanImageSamplerMode.Nearest : VulkanImageSamplerMode.Linear
+            if im.Lookup(ci.ImageId, ci.SamplerId, mode, resGen).External != nil { return 0uL }
+          }
+          tIdx = ci.TransformIndex
+          h = mixHash(mixHash(mixHash(mixHash(h, ci.ImageId.LogicalId), ci.ImageId.Version),
+            ci.SamplerId.LogicalId), uint64(ci.Sampling))
+          h = mixHashF(h, ci.Opacity)
+        }
+        default { }
+      }
+      if tIdx != -2 && tIdx != lastTr {
+        lastTr = tIdx
+        let t = ResolveTransform(frame, tIdx)
+        h = mixHashF(mixHashF(mixHashF(mixHashF(mixHashF(mixHashF(h, t.A), t.B), t.C), t.D),
+          t.TX - rec.OriginX), t.TY - rec.OriginY)
+      }
+      j++
+    }
+    return depth == 0 && endLayerIdx >= 0 ? (h == 0uL ? 1uL : h) : 0uL
+  }
 
   internal func RecordPreRootLayers(
     cmd VkCommandBuffer, frame SceneFrame, ext VkExtent2D,
@@ -591,10 +694,27 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
             || !pool.IsLayerHoisted(r.Index) { skipDepth = 1 }
           else {
             reqIdx(r.Index, frame.LayerCount, "layer index")
+            let rec = frame.Layer(r.Index)
+            let key = ComputeHoistedContentKey(frame, i, r.Index, rec, clipStack[clipDepth - 1], out var endIdx)
+            let reqExt = pool.PreparedLayer(r.Index)?.Extent
+              ?? VkExtent2D{ width: rec.ExtentWidth, height: rec.ExtentHeight }
+            if key != 0uL && endIdx >= 0 {
+              if let cached = pool.FindRetainedContent(rec.OffscreenTargetId.LogicalId, key,
+                rec.ExtentWidth, rec.ExtentHeight, reqExt, acquire: true) {
+                hoists[r.Index].Recorded = true
+                hoists[endIdx].Target = cached
+                hoists[endIdx].Record = rec
+                hoists[endIdx].ContentKey = key
+                lastHoistedCount++
+                skipDepth = 1
+                continue
+              }
+            }
             SelectDraw(i, chunkIdx)
             drawClipChain = r.ClipChainId
-            BeginHoistedLayer(cmd, frame.Layer(r.Index), frame, r.Index)
+            BeginHoistedLayer(cmd, rec, frame, r.Index)
             hoists[r.Index].Recorded = true
+            if endIdx >= 0 { hoists[endIdx].ContentKey = key }
             lastHoistedCount++
           }
         }
@@ -619,11 +739,11 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
 
   internal func RecordInsideRendering(
     cmd VkCommandBuffer, frame SceneFrame, ext VkExtent2D,
-    dmg VulkanDamageRegion, partial bool) VulkanPrimitiveRecordResult {
+    dmg VulkanDamageRegion, partial bool, releaseHoisted bool = true) VulkanPrimitiveRecordResult {
     ValidateRecording(cmd, frame, ext, dmg, true)
     rootTsActive = tsState != nil
     if !preRootDiscarded { layerPool?.DiscardBackdrops(frame, !partial) }
-    preRootDiscarded = false
+    if releaseHoisted { preRootDiscarded = false }
     let baseClip = ResetRecording(ext, dmg, partial, false)
     vkCheck(Object.ReferenceEquals(prepClipFrame, frame) && prepClipSlot == slotIdx,
       "Vulkan clip frame data must be prepared")
@@ -653,7 +773,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
           reqIdx(r.Index, frame.LayerCount, "layer index")
           SelectDraw(i, chunkIdx)
           drawClipChain = r.ClipChainId
-          CompositeHoistedLayer(cmd, frame, r.Index)
+          CompositeHoistedLayer(cmd, frame, r.Index, releaseHoisted)
         }
       } else if layerDepth == 0 && i < plannedOccCount && occPlan[i] == OccCovered {
         skippedOccCount++
@@ -661,7 +781,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
         && !LayerIntersectsDamage(frame, r.Index, dmg) { skipLayer = 1 }
       else if k == SceneDrawKind.LayerBegin && layerDepth == 0
         && r.Index >= 0 && r.Index < hoists.Length && hoists[r.Index].Recorded {
-        hoists[r.Index].Recorded = false
+        if releaseHoisted { hoists[r.Index].Recorded = false }
         skipHoist = 1
         if activePyramid != nil { addDirtyRect(pyramidDirty, frame.Layer(r.Index).Bounds) }
       } else if !partial || layerDepth > 0 || k == SceneDrawKind.RectClipBegin || k == SceneDrawKind.RectClipEnd
@@ -678,6 +798,15 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
     }
     vkCheck(clipDepth == 1 && layerDepth == 0 && curTarget == nil, "Primitive stack unbalanced")
     FlushPendingDraws(cmd)
+    if releaseHoisted {
+      for j in 0 ... hoists.Length {
+        hoists[j].Recorded = false
+        if let t = hoists[j].Target {
+          hoists[j].Target = nil
+          layerPool?.ReleaseForReuse(t)
+        }
+      }
+    }
     ReleaseActivePyramid()
     return MakeResult()
   }
@@ -885,29 +1014,36 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
     FlushPendingDraws(cmd)
     let target = vkReq(st.Target, "Hoisted target missing")
     CloseLayerPass(cmd, st, target, false)
+    let key = hoists[idx].ContentKey
+    if key != 0uL {
+      target.RetainedContentId = st.Record.OffscreenTargetId.LogicalId
+      target.RetainedContentKey = key
+    }
     hoists[idx].Target = target
     hoists[idx].Record = st.Record
   }
 
   private func CompositeLayerAndRelease(
     cmd VkCommandBuffer, rec LayerRecord, target VulkanOffscreenLayerTarget,
-    backdrop VulkanOffscreenLayerTarget?, frame SceneFrame, idx int32, releaseBackdrop bool) {
+    backdrop VulkanOffscreenLayerTarget?, frame SceneFrame, idx int32,
+    releaseBackdrop bool, releaseTarget bool = true) {
     layerPool?.RecordLayerComposite(uint64(rec.ExtentWidth), uint64(rec.ExtentHeight))
     EmitLayer(cmd, rec, target, backdrop, frame, idx)
     FlushPendingDraws(cmd)
     if sampled.Target != nil { ClearSampled() }
     if let pool = layerPool {
-      pool.ReleaseForReuse(target)
+      if releaseTarget { pool.ReleaseForReuse(target) }
       if releaseBackdrop { if let b = backdrop { pool.ReleaseForReuse(b) } }
     }
   }
 
-  private func CompositeHoistedLayer(cmd VkCommandBuffer, frame SceneFrame, idx int32) {
+  private func CompositeHoistedLayer(
+    cmd VkCommandBuffer, frame SceneFrame, idx int32, releaseTarget bool = true) {
     reqIdx(idx, hoists.Length, "hoisted layer")
     let target = vkReq(hoists[idx].Target, "Hoisted layer target unavailable")
     let saved = hoists[idx].Record
-    hoists[idx].Target = nil
-    CompositeLayerAndRelease(cmd, saved, target, nil, frame, idx, false)
+    if releaseTarget { hoists[idx].Target = nil }
+    CompositeLayerAndRelease(cmd, saved, target, nil, frame, idx, false, releaseTarget)
   }
 
   private func BeginLayer(cmd VkCommandBuffer, rec LayerRecord, frame SceneFrame, idx int32) {
