@@ -39,6 +39,7 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
     internal var BackdropSheet bool
     internal var EraseSub bool
     internal var Tooltip bool
+    internal var Popup bool
     internal var PendingW int32
     internal var PendingH int32
     internal var Host SdlHost?
@@ -141,6 +142,10 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
           if which == 1 { st.Transparent = v }
           else if which == 2 { st.BackdropSheet = v }
           else if which == 4 { st.Tooltip = v }
+          else if which == 5 {
+            st.Popup = v
+            if v { st.Decorated = false }
+          }
           else { st.EraseSub = v }
         }
       }
@@ -269,6 +274,17 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
         : (!fs && !dec && (WinApi.GetLong(w, -16) & nint(0x00040000)) != nint(0)
           ? WinMargins(Top: 1) : WinMargins())
       return DwmExtendFrameIntoClientArea(w, ref m) >= 0
+    }
+
+    internal func ConfigurePopup(w nint, tooltip bool, suppressErase bool) {
+      if w == nint(0) { return }
+      SetFlag(w, 1, true)
+      SetFlag(w, 5, true)
+      let _ = DwmAttr(w, 33u, 1)
+      let _ = DwmAttr(w, 34u, unchecked(int32(0xFFFFFFFEu)))
+      if suppressErase { SuppressTransparentErase(w) }
+      else { let _ = SyncFrameMargins(w) }
+      if tooltip { ConfigureTooltip(w) }
     }
 
     internal func ConfigureTooltip(w nint) {
@@ -541,7 +557,7 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
         if msg == 0x0232u { SetPendingSize(w, 0, 0) }
         if st?.Fullscreen == true { return WinApi.DefSub(w, msg, wp, lp) }
         let p = *int32(lp)
-        if msg == 0x7Cu && (wp & nuint(0xffffffffu)) == nuint(0xfffffff0u) {
+        if msg == 0x7Cu && st?.Popup != true && (wp & nuint(0xffffffffu)) == nuint(0xfffffff0u) {
           p[1] = int32(ResolveWindowStyle(nint(p[1]), st?.Decorated ?? true))
         } else if msg == 0x84u {
           if SizingFrame(w) {

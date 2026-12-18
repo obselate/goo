@@ -95,8 +95,8 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
         SetBorder(decorated, resizable)
         ObserveNormalPlacement()
         SetState(state)
-      } else if PlatOs.Win && popupKind == PopupKind.Tooltip {
-        WindowsBackdrop.ConfigureTooltip(WindowsHandle())
+      } else if PlatOs.Win {
+        WindowsBackdrop.ConfigurePopup(WindowsHandle(), popupKind == PopupKind.Tooltip, !RendererSelection.Software)
       }
       SetVSync(vsync)
       RefreshMetrics()

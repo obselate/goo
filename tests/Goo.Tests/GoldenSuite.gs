@@ -7,6 +7,7 @@ import System.Diagnostics
 import System.Globalization
 import System.IO
 import System.Linq
+import System.Reflection
 import System.Text
 import System.Threading
 
@@ -400,6 +401,97 @@ internal shared class GoldenSuite {
 
     internal func RegisterGpuGoldens(runner TestRunner) {
         runner.Add("GpuGoldens", "RenderAndVerifyAll12GpuOffscreenParity", () -> RunGpuParity(), false)
+        if OperatingSystem.IsWindows() {
+            runner.Add("GpuGoldens", "PopupWindowRoundedCornersAreTransparent",
+                () -> RunPopupWindowRoundedCornersAreTransparent(), false)
+        }
+    }
+
+    private func RunPopupWindowRoundedCornersAreTransparent() {
+        let winField = Check.NotNull(
+            typeof(PopupWindow).GetField("window", BindingFlags.Instance | BindingFlags.NonPublic),
+            "PopupWindow.window field not found")
+        let owner = Window{
+            Title: "PopupCornerOwner",
+            Size: LayoutSize(200, 140),
+            Decorated: false,
+            Root: LambdaCell(() -> Container{
+                Width: Length.Percent(100), Height: Length.Percent(100),
+                BackgroundColor: Color.Rgb(235, 238, 242),
+            }),
+        }
+        let _ = owner.Open()
+        var popup PopupWindow? = nil
+        var captureTask System.Threading.Tasks.Task[WindowCapture?]? = nil
+        var captured WindowCapture? = nil
+        var failure Exception? = nil
+        var opened = false
+        var pollTimer WindowTimer? = nil
+        let guardTimer = owner.After(TimeSpan.FromSeconds(5.0), () -> {
+            failure ??= TestFailureException("PopupWindowRoundedCornersAreTransparent timed out (opened=$opened hasTask=${captureTask != nil})")
+            pollTimer?.Dispose()
+            popup?.Dispose()
+            owner.Close()
+        })
+        owner.FramePresented += () -> {
+            if opened { return }
+            opened = true
+            let card = LambdaCell(() -> Container{
+                FlexGrow: 1.0,
+                BorderRadius: Length.Px(14),
+                BackgroundColor: Color.White,
+                BorderWidth: Length.Px(1),
+                BorderColor: Color.Rgb(200, 200, 200),
+            })
+            let p = PopupWindow(owner, card, PopupKind.Tooltip)
+            popup = p
+            let popupWin = Check.NotNull(winField.GetValue(p) as Window?, "PopupWindow hosted Window was nil")
+            popupWin.Theme = Theme{ BackgroundColor: Color.Rgb(240, 240, 240) }
+            if !p.Open(ElementRect(10.0, 10.0, 40.0, 24.0), LayoutSize(120.0, 48.0), nil, PortalPlacement.BottomStart) {
+                failure ??= TestFailureException("PopupWindow.Open returned false")
+                owner.Close()
+                return
+            }
+            popupWin.FramePresented += () -> {
+                if captureTask != nil { return }
+                captureTask = popupWin.CaptureAsync()
+                pollTimer = owner.Every(TimeSpan.FromMilliseconds(16.0), () -> {
+                    if let t = captureTask && t.IsCompleted {
+                        pollTimer?.Dispose()
+                        try { captured = t.GetAwaiter().GetResult() }
+                        catch (ex Exception) { failure ??= ex }
+                        popup?.Dispose()
+                        owner.Close()
+                    }
+                })
+            }
+        }
+        try {
+            Application.Run(owner)
+        } finally {
+            pollTimer?.Dispose()
+            guardTimer.Dispose()
+            popup?.Dispose()
+            if owner.IsOpen { owner.Close() }
+        }
+        if let err = failure { throw err }
+        let cap = Check.NotNull(captured, "PopupWindow capture was nil")
+        Check.True(cap.Width >= 80 && cap.Height >= 32, "Unexpected popup capture size ${cap.Width}x${cap.Height}")
+        let px = (x int32, y int32) -> {
+            let idx = y * cap.RowBytes + x * 4
+            return (cap.Pixels[idx], cap.Pixels[idx + 1], cap.Pixels[idx + 2], cap.Pixels[idx + 3])
+        }
+        let (cr, cg, cb, ca) = px(cap.Width / 2, cap.Height / 2)
+        Check.True(cr >= uint8(250) && cg >= uint8(250) && cb >= uint8(250) && ca == uint8(255),
+            "Popup center must be opaque white, got ($cr,$cg,$cb,$ca)")
+        let corners = [](int32, int32){
+            (0, 0), (cap.Width - 1, 0), (0, cap.Height - 1), (cap.Width - 1, cap.Height - 1)
+        }
+        for (cx, cy) in corners {
+            let (r, g, b, a) = px(cx, cy)
+            Check.True(r == uint8(0) && g == uint8(0) && b == uint8(0) && a == uint8(0),
+                "Popup outer rounded corner ($cx,$cy) must be transparent (0,0,0,0), got ($r,$g,$b,$a)")
+        }
     }
 
     private func RenderAllWithSession(session OffscreenRenderSession, scenes[]GoldenSceneDef) Dictionary[string, WindowCapture] {

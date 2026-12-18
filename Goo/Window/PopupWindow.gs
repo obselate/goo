@@ -75,7 +75,10 @@ public partial class PopupWindow : IDisposable {
   }
 
   private func makeHosted(parent Window, root Cell) Window {
-    let w = Window{ Root: root, Owner: parent, InitiallyVisible: false, Background: Color.Transparent }
+    let w = Window{
+      Root: root, Owner: parent, InitiallyVisible: false,
+      Background: Color.Transparent, Backdrop: WindowBackdrop.Transparent
+    }
     w.ConfigurePopup(this)
     return w
   }

@@ -333,12 +333,12 @@ public partial class Window {
       if let under = eff.ContentUnderTitlebar { ContentUnderTitlebar = under }
       if let fb = eff.BackdropFallbackColor { BackdropFallbackColor = fb }
     }
-    let bd = nextEff?.Backdrop ?? WindowBackdrop.Opaque
+    let bd = popup != nil ? WindowBackdrop.Transparent : (nextEff?.Backdrop ?? WindowBackdrop.Opaque)
     let canBlur = sdl != nil ? (sdl!!.Transparent && IsTransparent) : (!IsOpen || IsTransparent)
     let fallbackOpaqueBg = (bd is WindowBackdrop.Blurred or WindowBackdrop.Mica) && !canBlur
     let nextBd = fallbackOpaqueBg ? WindowBackdrop.Opaque : bd
     if backdrop != nextBd { Backdrop = nextBd }
-    var targetBg = nextEff?.BackgroundColor ?? Color.White
+    var targetBg = popup != nil ? Color.Transparent : (nextEff?.BackgroundColor ?? Color.White)
     let targetFg = nextEff?.Color ?? Color.Black
     if fallbackOpaqueBg {
       targetBg = nextEff?.BackdropFallbackColor
