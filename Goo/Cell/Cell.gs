@@ -569,10 +569,10 @@ public open class Cell {
         DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)
       t Type) uint8 {
       if typeFlagsCache.TryGetValue(t, out var cached) { return cached }
-      let f = BindingFlags.Instance | BindingFlags.NonPublic
+      let f = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public
       let ov = (name string, args []Type) -> {
         let m = t.GetMethod(name, f, nil, args, nil)
-        return m != nil && m.DeclaringType != typeof(Cell)
+        return m != nil && m.IsVirtual && m.DeclaringType != typeof(Cell)
       }
       let bits = uint8(8)
         | (ov("Mounted", Type.EmptyTypes) ? uint8(1) : uint8(0))
