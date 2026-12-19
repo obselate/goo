@@ -9,6 +9,8 @@ import System.IO
 import System.IO.Compression
 import System.Linq
 import System.Numerics
+import System.Reflection
+import System.Reflection.Emit
 import System.Text
 import System.Threading
 import System.Threading.Tasks
@@ -95,6 +97,25 @@ internal sealed class SimpleView : View {
     protected override func Build() Blob {
         Builds++
         return Text("v=$KeyVal")
+    }
+}
+
+public open class PublicLifecycleProbeBase : Cell {
+    internal let Step State[int32] = State[int32](0)
+    internal var MountedCalled bool
+    internal var UnmountingCalled bool
+    internal var ErrorCaught bool
+
+    public func RecordMounted() -> MountedCalled = true
+    public func RecordUnmounting() -> UnmountingCalled = true
+    public func RecordError(error Exception, source Cell) Blob {
+        ErrorCaught = error.Message == "boom" && source == this
+        return Text("recovered")
+    }
+
+    protected override func Build() Blob {
+        if Step.Value > 0 { throw InvalidOperationException("boom") }
+        return Text("ok")
     }
 }
 
@@ -370,6 +391,47 @@ internal shared class BehaviorCoreSuite {
 
         host.Dispose()
         Check.True(cell.UnmountedCalled)
+
+        // Verify public virtual lifecycle overrides (as emitted by F#) are detected and invoked.
+        let pubCell = createPublicOverrideCell()
+        using let pubHost = TestHost()
+        let _ = pubHost.Mount(pubCell)
+        Check.True(pubCell.MountedCalled, "Public override Mounted() must run")
+        pubCell.Step.Value = 1
+        pubHost.Pump(1)
+        Check.True(pubCell.ErrorCaught, "Public override OnError() must run")
+        pubHost.Dispose()
+        Check.True(pubCell.UnmountingCalled, "Public override Unmounting() must run")
+    }
+
+    private func createPublicOverrideCell() PublicLifecycleProbeBase {
+        let asm = AssemblyBuilder.DefineDynamicAssembly(AssemblyName("GooPublicOverrideProbe"), AssemblyBuilderAccess.Run)
+        let tb = asm.DefineDynamicModule("Main").DefineType(
+            "PublicOverrideCell", TypeAttributes.Public | TypeAttributes.Class, typeof(PublicLifecycleProbeBase))
+        let ovAttrs = MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.HideBySig
+
+        let mMount = tb.DefineMethod("Mounted", ovAttrs, typeof(void), Type.EmptyTypes)
+        let ilMount = mMount.GetILGenerator()
+        ilMount.Emit(OpCodes.Ldarg_0)
+        ilMount.Emit(OpCodes.Call, Check.NotNull(typeof(PublicLifecycleProbeBase).GetMethod("RecordMounted")))
+        ilMount.Emit(OpCodes.Ret)
+
+        let mUnmount = tb.DefineMethod("Unmounting", ovAttrs, typeof(void), Type.EmptyTypes)
+        let ilUnmount = mUnmount.GetILGenerator()
+        ilUnmount.Emit(OpCodes.Ldarg_0)
+        ilUnmount.Emit(OpCodes.Call, Check.NotNull(typeof(PublicLifecycleProbeBase).GetMethod("RecordUnmounting")))
+        ilUnmount.Emit(OpCodes.Ret)
+
+        let mErr = tb.DefineMethod("OnError", ovAttrs, typeof(Blob), []Type{ typeof(Exception), typeof(Cell) })
+        let ilErr = mErr.GetILGenerator()
+        ilErr.Emit(OpCodes.Ldarg_0)
+        ilErr.Emit(OpCodes.Ldarg_1)
+        ilErr.Emit(OpCodes.Ldarg_2)
+        ilErr.Emit(OpCodes.Call, Check.NotNull(typeof(PublicLifecycleProbeBase).GetMethod("RecordError")))
+        ilErr.Emit(OpCodes.Ret)
+
+        let t = Check.NotNull(tb.CreateType())
+        return Check.NotNull(Activator.CreateInstance(t) as PublicLifecycleProbeBase)
     }
 
     private func TestDeterministicAnimAndTimers() {

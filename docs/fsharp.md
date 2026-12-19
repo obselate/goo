@@ -69,11 +69,12 @@ Cell.Mount<AccountProps, AccountCell>({ Name = "Ada"; OnEdit = Action<int>(fun n
 
 | Idiom | F# form |
 | --- | --- |
-| Children | Pass children directly to variadic `Column(...)`, `Row(...)`, `Container(...)`, `Portal(...)`, and `Button(...)` without `:> Blob` casts, or call `parent.Add(child)`. |
+| Children | Pass static children directly to variadic `Column(...)`, `Row(...)`, `Container(...)`, `Portal(...)`, and `Button(...)` without `:> Blob` casts. For dynamic sequences with named style properties, pass an explicit `Blob[]` (`Column([\| ... \|], Gap = Length.Px 8.0)`) or construct the container and call `parent.Add(child)`. |
 | Stateless views | Subclass `View` and override `Build()`. |
 | Object expressions | Mount `{ new Cell() with override _.Build() = ... }` via `Cell.Mount<Cell>(Func<Cell>(create), "key")`. |
-| Callbacks | Pass `Action(fun () -> ...)` and `Func<Task>(fun () -> task { ... })` directly. Inside `Cell<'TProps>`, invoke parent `Props` callbacks with `this.Dispatch(...)` / `this.DispatchAsync(...)`. |
-| Units and edges | Call `Length.Px`, `Length.Percent`, `Edges(12.0, 16.0)`, `Edges.Horizontal(10.0)`, and `Color.Rgb`. |
+| Callbacks and motion | Pass `Action(fun () -> ...)`, `Func<Task>(fun () -> task { ... })`, and `Func<float, float, float, Simulation>(...)` explicitly. Inside `Cell<'TProps>`, invoke parent `Props` callbacks with `this.Dispatch(...)` / `this.DispatchAsync(...)`. |
+| Protected `Cell` helpers | F# rejects calling `protected` members like `this.Animate<T>`, `this.Every`, and `this.After` inside lambdas or comprehensions (`FS0491`). Initialize `Anim<T>` arrays with `Array.zeroCreate` and a `for` loop in the constructor, or wrap the call in a `member private` helper on the cell. |
+| Units, edges, and hex colors | Call `Length.Px`, `Length.Percent`, `Edges(12.0, 16.0)`, `Edges.Horizontal(10.0)`, and `Color.Rgb`. For `Color.Hex`, pass a `0xRRGGBBu` literal or annotate helper parameters as `: uint32` to avoid `int`/`uint32` overload ambiguity (`FS0041`). |
 | Styles | Apply reusable styles via `Style = myStyle` on elements. Derive styles via `Style(BasedOn = baseStyle)`. |
 | Tuples and events | `Color.TryParse`, `Length.TryParse`, and `VectorPath.TryParse` return `(bool * 'T)`. Subscribe to `Action<_>` events with `window.add_FocusChanged` / `window.remove_FocusChanged`. |
 
