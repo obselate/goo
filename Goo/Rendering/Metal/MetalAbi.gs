@@ -180,13 +180,18 @@ internal unsafe shared class MetalAbi {
   private const MetalLib string = "/System/Library/Frameworks/Metal.framework/Metal"
   private const QuartzCoreLib string = "/System/Library/Frameworks/QuartzCore.framework/QuartzCore"
   internal const DispatchTimeForever uint64 = uint64.MaxValue
-  private var frameworksLoaded bool
+  private var quartzCore nint
 
   internal func EnsureFrameworksLoaded() {
-    if frameworksLoaded { return }
+    if quartzCore != nint(0) { return }
     let _ = NativeLibrary.Load(MetalLib)
-    let _ = NativeLibrary.Load(QuartzCoreLib)
-    frameworksLoaded = true
+    quartzCore = NativeLibrary.Load(QuartzCoreLib)
+  }
+
+  internal func TopLeftGravity(layer nint) nint {
+    let flipped = SendBool(layer, Selector("contentsAreFlipped")) != uint8(0)
+    let symbol = flipped ? "kCAGravityBottomLeft" : "kCAGravityTopLeft"
+    return Marshal.ReadIntPtr(NativeLibrary.GetExport(quartzCore, symbol))
   }
 
   internal func CreateSystemDefaultDevice() nint {
@@ -300,6 +305,8 @@ internal unsafe shared class MetalAbi {
   @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend")
   internal func SendVoidRange(receiver nint, sel nint, modifiedRange NsRange);
   @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend")
+  internal func SendBoolUInt64UInt64(receiver nint, sel nint, arg0 uint64, arg1 uint64) uint8;
+  @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend")
   internal func SendBoolInt64(receiver nint, sel nint, arg0 int64) uint8;
   @DllImport("/usr/lib/libobjc.A.dylib", EntryPoint: "objc_msgSend")
   internal func SendPtrPtr(receiver nint, sel nint, arg0 nint) nint;
@@ -380,6 +387,7 @@ internal shared class MetalSelectors {
   internal let SupportsFamily nint = MetalAbi.Selector("supportsFamily:")
   internal let NewCommandQueue nint = MetalAbi.Selector("newCommandQueue")
   internal let NewSharedEvent nint = MetalAbi.Selector("newSharedEvent")
+  internal let WaitUntilSignaledValue nint = MetalAbi.Selector("waitUntilSignaledValue:timeoutMS:")
   internal let SignaledValue nint = MetalAbi.Selector("signaledValue")
   internal let NewBufferWithLengthOptions nint = MetalAbi.Selector("newBufferWithLength:options:")
   internal let Contents nint = MetalAbi.Selector("contents")
@@ -399,9 +407,12 @@ internal shared class MetalSelectors {
   internal let RenderCommandEncoderWithDescriptor nint = MetalAbi.Selector("renderCommandEncoderWithDescriptor:")
   internal let ComputeCommandEncoder nint = MetalAbi.Selector("computeCommandEncoder")
   internal let BlitCommandEncoder nint = MetalAbi.Selector("blitCommandEncoder")
+  internal let InLiveResize nint = MetalAbi.Selector("inLiveResize")
   internal let PresentDrawable nint = MetalAbi.Selector("presentDrawable:")
   internal let EncodeSignalEventValue nint = MetalAbi.Selector("encodeSignalEvent:value:")
   internal let Commit nint = MetalAbi.Selector("commit")
+  internal let WaitUntilScheduled nint = MetalAbi.Selector("waitUntilScheduled")
+  internal let Present nint = MetalAbi.Selector("present")
   internal let WaitUntilCompleted nint = MetalAbi.Selector("waitUntilCompleted")
   internal let EndEncoding nint = MetalAbi.Selector("endEncoding")
   internal let SetRenderPipelineState nint = MetalAbi.Selector("setRenderPipelineState:")
