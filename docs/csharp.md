@@ -9,7 +9,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Goo" Version="0.34.0" />
+    <PackageReference Include="Goo" Version="0.34.1" />
   </ItemGroup>
 </Project>
 ```

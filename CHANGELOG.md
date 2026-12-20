@@ -1,6 +1,13 @@
 # Changelog
 
 
+## 0.34.1 - 2026-12-20
+
+### Fixed
+
+- Detect public virtual `Cell` lifecycle overrides (such as F# `override` methods) and update F# and PowerShell interop docs (#1122, #1123).
+- Prevent text from stretching during live resize on macOS. Keep the previous Metal frame at its original scale until the new frame is ready.
+
 ## 0.34.0 - 2026-12-18
 
 ### Added
