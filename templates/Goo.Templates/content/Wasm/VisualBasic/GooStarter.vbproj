@@ -8,6 +8,6 @@
     <RootNamespace>GooStarter</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Goo.Wasm" Version="0.34.0" />
+    <PackageReference Include="Goo.Wasm" Version="0.34.1" />
   </ItemGroup>
 </Project>
