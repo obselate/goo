@@ -12,6 +12,7 @@ internal sealed class CametalLayerBridge : IDisposable {
   private var drawableHeight int32
   private var vsyncEnabled bool = true
   private var framebufferOnly bool = true
+  private var presentsWithTransaction bool
   private var disposed bool
 
   internal init(sdlWindow nint, metalDevice nint, transparent bool, vsync bool) {
@@ -30,6 +31,8 @@ internal sealed class CametalLayerBridge : IDisposable {
       throw GraphicsUnavailableException("SDL_Metal_GetLayer returned a null CAMetalLayer")
     }
     MetalAbi.SendVoidPtr(metalLayer, SelSetDevice, metalDevice)
+    // Keep the last drawable at its original pixel size until the next one arrives.
+    MetalAbi.SendVoidPtr(metalLayer, MetalAbi.Selector("setContentsGravity:"), MetalAbi.TopLeftGravity(metalLayer))
     MetalAbi.SendVoidUInt64(metalLayer, SelSetPixelFormat, uint64(MtlPixelFormat.BGRA8Unorm))
     MetalAbi.SendVoidBool(metalLayer, SelSetOpaque, transparent ? uint8(0) : uint8(1))
     MetalAbi.SendVoidBool(metalLayer, SelSetDisplaySyncEnabled, vsync ? uint8(1) : uint8(0))
@@ -46,14 +49,15 @@ internal sealed class CametalLayerBridge : IDisposable {
   internal func ConfigureSize(pixelWidth int32, pixelHeight int32, contentsScale float64) {
     ObjectDisposedException.ThrowIf(disposed, "CametalLayerBridge")
     if pixelWidth <= 0 || pixelHeight <= 0 { return }
+    // A display change can keep the same pixel dimensions at a different scale.
+    if contentsScale > 0.0 {
+      MetalAbi.SendVoidDouble(metalLayer, SelSetContentsScale, contentsScale)
+    }
     if drawableWidth == pixelWidth && drawableHeight == pixelHeight { return }
     drawableWidth = pixelWidth
     drawableHeight = pixelHeight
     MetalAbi.SendVoidSize(metalLayer, SelSetDrawableSize,
       CgSize{ Width: float64(pixelWidth), Height: float64(pixelHeight) })
-    if contentsScale > 0.0 {
-      MetalAbi.SendVoidDouble(metalLayer, SelSetContentsScale, contentsScale)
-    }
   }
 
   internal func SetVSync(enabled bool) {
@@ -70,8 +74,14 @@ internal sealed class CametalLayerBridge : IDisposable {
     MetalAbi.SendVoidBool(metalLayer, SelSetFramebufferOnly, value ? uint8(1) : uint8(0))
   }
 
-  internal func NextDrawable() nint {
+  internal prop PresentsWithTransaction bool { get -> presentsWithTransaction }
+
+  internal func NextDrawable(transactional bool) nint {
     ObjectDisposedException.ThrowIf(disposed, "CametalLayerBridge")
+    if presentsWithTransaction != transactional {
+      MetalAbi.SendVoidBool(metalLayer, SelSetPresentsWithTransaction, transactional ? uint8(1) : uint8(0))
+      presentsWithTransaction = transactional
+    }
     return MetalAbi.SendPtr(metalLayer, SelNextDrawable)
   }
 
@@ -95,6 +105,7 @@ internal sealed class CametalLayerBridge : IDisposable {
     private let SelSetOpaque nint = MetalAbi.Selector("setOpaque:")
     private let SelSetMaximumDrawableCount nint = MetalAbi.Selector("setMaximumDrawableCount:")
     private let SelSetAllowsNextDrawableTimeout nint = MetalAbi.Selector("setAllowsNextDrawableTimeout:")
+    private let SelSetPresentsWithTransaction nint = MetalAbi.Selector("setPresentsWithTransaction:")
     private let SelNextDrawable nint = MetalAbi.Selector("nextDrawable")
 
     @DllImport("SDL3", EntryPoint: "SDL_Metal_CreateView", CallingConvention: CallingConvention.Cdecl)

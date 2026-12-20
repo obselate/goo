@@ -1,5 +1,6 @@
 package Goo
 
+import Goo.Embedding
 import System
 import System.Diagnostics
 import System.Numerics
@@ -114,6 +115,20 @@ internal unsafe sealed class MetalWindowTarget : WindowRenderTarget, IDisposable
     while PollSharedEvent() < nextSignalValue { Thread.Sleep(1) }
   }
 
+  // The scheduler services every window during a drag. Check the window that owns this layer.
+  private func isLiveResize() bool {
+    let window = host.GetNativeWindowHandle()
+    return window.Kind == NativeWindowKind.Cocoa && window.Handle != nint(0)
+      && MetalAbi.SendBool(window.Handle, MetalSelectors.InLiveResize) != uint8(0)
+  }
+
+  internal func DrainLiveResizeQueue(timeoutMs int32) {
+    if timeoutMs <= 0 || !QueueWorkPending || !isLiveResize() { return }
+    // The scheduler cannot submit the new size until the previous frame signals.
+    let _ = MetalAbi.SendBoolUInt64UInt64(sharedEvent, MetalSelectors.WaitUntilSignaledValue,
+      nextSignalValue, uint64(timeoutMs))
+  }
+
   public func SetVSync(value bool) {
     if !disposed { layerBridge.SetVSync(value) }
   }
@@ -149,9 +164,10 @@ internal unsafe sealed class MetalWindowTarget : WindowRenderTarget, IDisposable
     while slot.PendingSignalValue != 0uL && PollSharedEvent() < slot.PendingSignalValue {
       let _ = MetalAbi.WaitSemaphore(frameSemaphore, 1_000_000uL)
     }
+    let liveResize = isLiveResize()
     activePool = MetalAbi.PushAutoreleasePool()
     layerBridge.SetFramebufferOnly(!capture.Active)
-    activeDrawable = layerBridge.NextDrawable()
+    activeDrawable = layerBridge.NextDrawable(liveResize)
     if activeDrawable == nint(0) {
       MetalAbi.PopAutoreleasePool(activePool)
       activePool = nint(0)
@@ -201,9 +217,17 @@ internal unsafe sealed class MetalWindowTarget : WindowRenderTarget, IDisposable
       nextSignalValue++
       slots[activeSlotIndex].PendingSignalValue = nextSignalValue
       if capture.Active && capture.SignalValue == 0uL { capture.SignalValue = nextSignalValue }
-      MetalAbi.SendVoidPtr(activeCommandBuffer, MetalSelectors.PresentDrawable, activeDrawable)
+      let transactional = layerBridge.PresentsWithTransaction
+      if !transactional {
+        MetalAbi.SendVoidPtr(activeCommandBuffer, MetalSelectors.PresentDrawable, activeDrawable)
+      }
       MetalAbi.SendVoidPtrUInt64(activeCommandBuffer, MetalSelectors.EncodeSignalEventValue, sharedEvent, nextSignalValue)
       MetalAbi.SendVoid(activeCommandBuffer, MetalSelectors.Commit)
+      if transactional {
+        // Only a direct drawable present joins AppKit's current resize transaction.
+        MetalAbi.SendVoid(activeCommandBuffer, MetalSelectors.WaitUntilScheduled)
+        MetalAbi.SendVoid(activeDrawable, MetalSelectors.Present)
+      }
       activeSlotIndex = (activeSlotIndex + 1) % MaxFramesInFlight
       needsRender = false
       presentDemand = false

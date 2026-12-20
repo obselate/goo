@@ -704,6 +704,7 @@ public partial class Window {
 
   internal func DrainLiveResizeQueue(timeoutMs int32, waitForGpu bool = false) {
     if let vk = vkTarget { let _ = vk.CompletePendingQueueWork(timeoutMs, waitForGpu) }
+    else if let mtl = windowTarget as MetalWindowTarget? && waitForGpu { mtl.DrainLiveResizeQueue(timeoutMs) }
   }
 
   internal func SchedulerFrameDue(now float64) bool {
