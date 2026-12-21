@@ -76,6 +76,7 @@ internal unsafe sealed class VulkanDiagnosticTimestampState {
   private let frameProfileEnabled bool = FrameProfiler.ConsoleEnabled
   private let diagnostics VulkanDiagnostics?
   private let accounting VulkanObjectAccounting?
+  private var lastFrameDurationNanos int64
 
   internal init(nativeDiagnostics VulkanDiagnostics?, nativeObjectAccounting VulkanObjectAccounting?) {
     diagnostics = nativeDiagnostics
@@ -86,6 +87,7 @@ internal unsafe sealed class VulkanDiagnosticTimestampState {
   internal prop TimestampValidBits uint32 { get -> validBits }
   internal prop TimestampPeriod float32 { get -> period }
   internal prop HasLivePool bool { get -> poolCreated }
+  internal prop LastFrameDurationNanos int64 { get -> lastFrameDurationNanos }
 
   internal prop HasTraceRecorder bool {
     get {
@@ -381,6 +383,9 @@ internal unsafe sealed class VulkanDiagnosticTimestampState {
         st.flags |= TimestampStageState.FlagResolved
         st.result = r
         stages[idx] = st
+        if sIdx == int32(VulkanDiagnosticTimestampStage.Frame) && ns > 0uL {
+          lastFrameDurationNanos = int64(Math.Min(ns, uint64(Int64.MaxValue)))
+        }
         RecordStage(st, sIdx, slot)
       }
     }

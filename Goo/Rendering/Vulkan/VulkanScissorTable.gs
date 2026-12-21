@@ -27,7 +27,7 @@ internal data struct VulkanScissorTableTotals {
 }
 
 private data struct ScissorChainKey(
-  RectIdx int32, PathChain int32, SX uint32, SY uint32, OX uint32, OY uint32) { }
+  RectIdx int32, PathChain int32, SX uint32, SY uint32, OX uint32, OY uint32, PreTransform uint32) { }
 private data struct MergedRectRecord(RecordIndex int32, Bounds ConservativeBounds) { }
 private data struct ScissorBinding(Gen uint64, PathBuf VkBuffer, PathGen uint64) { }
 
@@ -55,14 +55,21 @@ internal sealed class VulkanScissorEncoder {
   private var lastChainId uint32
   private var activeFrame SceneFrame?
   private var activePathCap uint64
+  private var rootPreTransform uint32
 
   internal prop ChainCount int32 { get -> chainCount }
   internal prop RecordCount int32 { get -> recordCount }
   internal prop ActiveFrame SceneFrame? { get -> activeFrame }
 
-  internal func BeginBuild(frame SceneFrame, pathWordCapacity uint64) {
+  internal func BeginBuild(frame SceneFrame, pathWordCapacity uint64) ->
+    BeginBuild(frame, pathWordCapacity, VkExtent2D{}, 0u)
+
+  internal func BeginBuild(
+    frame SceneFrame, pathWordCapacity uint64,
+    rootExtent VkExtent2D, preTransform uint32) {
     activeFrame = frame
     activePathCap = pathWordCapacity
+    rootPreTransform = preTransform & 3u
     chainCount = 0
     recordCount = frame.ClipMaskCount
     chainMap.Clear()
@@ -73,9 +80,9 @@ internal sealed class VulkanScissorEncoder {
     for i in 0 ... frame.ClipMaskCount { maskRecs[i] = i }
     Array.Fill(rectRecs, -1, 0, frame.RectClipCount)
     let one = FloatBits(1.0F)
-    let zero = FloatBits(0.0F)
+    let (rox, roy) = OriginBits(rootExtent, rootPreTransform)
     for id in 0 ... Math.Max(frame.ClipChainCount, 1) {
-      vkCheck(AppendChain(frame, -1, id, one, one, zero, zero) == uint32(id), "Root chain order mismatch")
+      vkCheck(AppendChain(frame, -1, id, one, one, rox, roy, rootPreTransform) == uint32(id), "Root chain order mismatch")
     }
   }
 
@@ -97,26 +104,33 @@ internal sealed class VulkanScissorEncoder {
 
   internal func ResolveChainId(
     rectClipIndex int32, pathClipChainId int32, layerOriginX float32, layerOriginY float32,
-    logicalExtent VkExtent2D, physicalExtent VkExtent2D) uint32 {
+    logicalExtent VkExtent2D, physicalExtent VkExtent2D, preTransform uint32 = 0u) uint32 {
     guard let frame = activeFrame else { throw InvalidOperationException("Scissor table not building") }
     vkRange(rectClipIndex >= -1 && rectClipIndex < frame.RectClipCount
       && pathClipChainId >= 0 && (pathClipChainId == 0 || pathClipChainId < frame.ClipChainCount),
       "clipChain")
-    if rectClipIndex < 0 && pathClipChainId == 0 { return 0u }
+    let pt = preTransform & 3u
+    if rectClipIndex < 0 && pathClipChainId == 0 && pt == rootPreTransform
+      && (rootPreTransform == 0u || (layerOriginX == 0.0F && layerOriginY == 0.0F)) {
+      return 0u
+    }
     let sameX = physicalExtent.width == logicalExtent.width
       || physicalExtent.width == 0u || logicalExtent.width == 0u
     let sameY = physicalExtent.height == logicalExtent.height
       || physicalExtent.height == 0u || logicalExtent.height == 0u
-    if rectClipIndex < 0 && layerOriginX == 0.0F && layerOriginY == 0.0F && sameX && sameY {
+    if rectClipIndex < 0 && layerOriginX == 0.0F && layerOriginY == 0.0F && sameX && sameY
+      && pt == rootPreTransform {
       return uint32(pathClipChainId)
     }
     let sx = !sameX ? float32(logicalExtent.width) / float32(physicalExtent.width) : 1.0F
     let sy = !sameY ? float32(logicalExtent.height) / float32(physicalExtent.height) : 1.0F
-    let key = ScissorChainKey(rectClipIndex, pathClipChainId,
-      FloatBits(sx), FloatBits(sy), FloatBits(layerOriginX), FloatBits(layerOriginY))
+    let (oxBits, oyBits) = pt != 0u
+      ? OriginBits(logicalExtent, pt)
+      : (FloatBits(layerOriginX), FloatBits(layerOriginY))
+    let key = ScissorChainKey(rectClipIndex, pathClipChainId, FloatBits(sx), FloatBits(sy), oxBits, oyBits, pt)
     if hasLastChain && lastKey.Equals(key) { return lastChainId }
     let id = if chainMap.TryGetValue(key, out var existing) { existing }
-      else { AppendChain(frame, rectClipIndex, pathClipChainId, key.SX, key.SY, key.OX, key.OY) }
+      else { AppendChain(frame, rectClipIndex, pathClipChainId, key.SX, key.SY, key.OX, key.OY, pt) }
     hasLastChain = true
     lastKey = key
     lastChainId = id
@@ -195,9 +209,16 @@ internal sealed class VulkanScissorEncoder {
     tempRecs[count++] = value
   }
 
+  private func OriginBits(ext VkExtent2D, pt uint32) (uint32, uint32) -> switch pt {
+    case 1u: (FloatBits(float32(ext.width)), FloatBits(0.0F))
+    case 2u: (FloatBits(float32(ext.width)), FloatBits(float32(ext.height)))
+    case 3u: (FloatBits(0.0F), FloatBits(float32(ext.height)))
+    default: (FloatBits(0.0F), FloatBits(0.0F))
+  }
+
   private func AppendChain(
     frame SceneFrame, rectIdx int32, pathChain int32,
-    sx uint32, sy uint32, ox uint32, oy uint32) uint32 {
+    sx uint32, sy uint32, ox uint32, oy uint32, preTransform uint32 = 0u) uint32 {
     let idx = chainCount
     chains = GrowArray(chains, chainCount * ChainWords, (idx + 1) * ChainWords, 64 * ChainWords)
     chainHasPathBand = GrowArray(chainHasPathBand, chainCount, idx + 1, 64)
@@ -272,14 +293,14 @@ internal sealed class VulkanScissorEncoder {
       if r >= 0 { zero = true }
     }
     chains[off] = zero ? 0u : uint32(depth)
-    chains[off + 11] = zero ? VulkanShaderAbi.GooScissorChainFlagForceZero : 0u
+    chains[off + 11] = (zero ? VulkanShaderAbi.GooScissorChainFlagForceZero : 0u) | ((preTransform & 3u) << 2)
     chains[off + 12] = sx
     chains[off + 13] = sy
     chains[off + 14] = ox
     chains[off + 15] = oy
     chainHasPathBand[idx] = !zero && hasBand
     chainCount++
-    chainMap.TryAdd(ScissorChainKey(rectIdx, pathChain, sx, sy, ox, oy), uint32(idx))
+    chainMap.TryAdd(ScissorChainKey(rectIdx, pathChain, sx, sy, ox, oy, preTransform & 3u), uint32(idx))
     return uint32(idx)
   }
 
@@ -522,11 +543,18 @@ internal unsafe sealed class VulkanScissorTable : VulkanResidentFrameBase {
 
   internal func BeginBuild(
     frame SceneFrame, pathBuffer VkBuffer, pathBufferGeneration uint64,
-    pathWordCapacity uint64, slotIndex int32, completedSubmissionSerial uint64) {
+    pathWordCapacity uint64, slotIndex int32, completedSubmissionSerial uint64) ->
+    BeginBuild(frame, pathBuffer, pathBufferGeneration, pathWordCapacity, slotIndex,
+      completedSubmissionSerial, VkExtent2D{}, 0u)
+
+  internal func BeginBuild(
+    frame SceneFrame, pathBuffer VkBuffer, pathBufferGeneration uint64,
+    pathWordCapacity uint64, slotIndex int32, completedSubmissionSerial uint64,
+    rootExtent VkExtent2D, preTransform uint32) {
     CheckSlot(slotIndex)
     Collect(completedSubmissionSerial)
     buffer.EnsureSlotIdle(slotIndex, completedSubmissionSerial, "scissor table")
-    encoder.BeginBuild(frame, pathWordCapacity)
+    encoder.BeginBuild(frame, pathWordCapacity, rootExtent, preTransform)
     activePathBuf = pathBuffer
     activePathGen = pathBufferGeneration
     activeSlot = slotIndex
@@ -537,9 +565,9 @@ internal unsafe sealed class VulkanScissorTable : VulkanResidentFrameBase {
 
   internal func ResolveChainId(
     rectClipIndex int32, pathClipChainId int32, layerOriginX float32, layerOriginY float32,
-    logicalExtent VkExtent2D, physicalExtent VkExtent2D) uint32 ->
+    logicalExtent VkExtent2D, physicalExtent VkExtent2D, preTransform uint32 = 0u) uint32 ->
     encoder.ResolveChainId(
-      rectClipIndex, pathClipChainId, layerOriginX, layerOriginY, logicalExtent, physicalExtent)
+      rectClipIndex, pathClipChainId, layerOriginX, layerOriginY, logicalExtent, physicalExtent, preTransform)
 
   internal func ResolveTextClipChains(frame SceneFrame, layerPool VulkanOffscreenLayerPool?) ([]int32)? ->
     encoder.ResolveTextClipChains(frame, layerPool)
@@ -558,8 +586,9 @@ internal unsafe sealed class VulkanScissorTable : VulkanResidentFrameBase {
       activeSlot, byteCount, lastCompletedSerial, VkDeviceSize(history.WordCount) * 4uL)
     let staged = history.Stage(buffer, activeSlot, words, totalWords)
     buffer.FlushOrThrow(activeSlot, "scissor table")
-    let cur = ScissorBinding(buffer.Generation, pathBuf, pathGen)
-    let retained = !grew && staged == 0uL && lastBound.Equals(cur)
+    let slotGen = buffer.GenerationForSlot(activeSlot)
+    let cur = ScissorBinding(slotGen, pathBuf, pathGen)
+    let retained = !grew && staged == 0uL && lastBound.Equals(ScissorBinding(buffer.Generation, pathBuf, pathGen))
     if retained {
       totals.SkippedBytes += byteCount
       totals.RetainedReuse += 1uL
@@ -570,11 +599,11 @@ internal unsafe sealed class VulkanScissorTable : VulkanResidentFrameBase {
       totals.Flushes += 1uL
     }
     if !bound[activeSlot].Equals(cur) {
-      descriptors.WriteStorage(activeSlot, 0u, buffer.Buffer)
+      descriptors.WriteStorage(activeSlot, 0u, buffer.BufferForSlot(activeSlot))
       descriptors.WriteStorage(activeSlot, 1u, pathBuf)
       bound[activeSlot] = cur
     }
-    lastBound = cur
+    lastBound = ScissorBinding(buffer.Generation, pathBuf, pathGen)
     lastStats = VulkanScissorTableStats{
       SlotIndex: activeSlot, DrawCount: frame.DrawRefCount, MaskCount: frame.ClipMaskCount,
       ClipChainCount: encoder.ChainCount, RecordCount: encoder.RecordCount, ByteCount: byteCount,

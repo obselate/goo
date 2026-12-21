@@ -22,14 +22,16 @@ void main()
     float clipCoverage = gooClipCoverage();
     if (clipCoverage <= 0.0)
     {
-        discard;
+        outColor = vec4(0.0);
+        return;
     }
     bool discarded = false;
     float coverage = gooEvaluateSlugGlyph(
         v_texcoord, emsPerPixel, pixelsPerEm, dx, dy, v_glyphLoc, discarded);
     if (discarded || coverage <= 0.0)
     {
-        discard;
+        outColor = vec4(0.0);
+        return;
     }
     float alpha = clamp(v_foreground.a, 0.0, 1.0);
     vec3 foreground = alpha > 0.0 ? clamp(v_foreground.rgb / alpha, 0.0, 1.0) : vec3(0.0);

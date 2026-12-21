@@ -6,7 +6,8 @@ import System.Diagnostics
 import System.Text
 import System.Threading.Tasks
 
-private data struct FontSel(Family string, Path string?, Registration FontRegistration?) { }
+private data struct FontSel(Family string, Path string?, Registration FontRegistration?,
+  FaceIndex uint32 = 0u) { }
 private data struct FaceKey(Families string, Weight int32, Italic bool, RegistryGeneration uint64) { }
 internal data struct TextSubShapeSpec(Families string, Size float32, Weight int32, Italic bool,
   LetterSpacing float32, Direction int32, Language string) { }
@@ -125,6 +126,35 @@ private func handleFallback(ref ctx TextShapeContext, tStart int32, tLen int32, 
         : shapeUsable(ctx.Paragraph, tStart + s, len, cands[c].Provider, dir, script, ctx.Spec.Language) {
         sel[i] = c
         break
+      }
+    }
+    if sel[i] == 0 && cands.Count < 32 {
+      if let plat = SystemFontResolvers.ActivePlatformResolver() {
+        if let matched = plat.MatchFallback(ctx.Paragraph.AsSpan(tStart + s, len),
+          ctx.Spec.Families, ctx.Spec.Weight, ctx.Spec.Italic, ctx.Spec.Language) {
+          var existing = -1
+          for c in 0 ... cands.Count {
+            if cands[c].Resource.Path == matched.Path && cands[c].Resource.FaceIndex == matched.FaceIndex {
+              existing = c
+              break
+            }
+          }
+          if existing > 0 {
+            if one ? cands[existing].Provider.TryGetNominalGlyph(uint32(rune.Value), out var g) && g != 0u
+              : shapeUsable(ctx.Paragraph, tStart + s, len, cands[existing].Provider, dir, script, ctx.Spec.Language) {
+              sel[i] = existing
+            }
+          } else if existing < 0 {
+            try {
+              let lease = TextShaping.ResolveCachedPath(matched.Path, matched.FaceIndex, ctx.Spec.Weight)
+              if one ? lease.Provider.TryGetNominalGlyph(uint32(rune.Value), out var g) && g != 0u
+                : shapeUsable(ctx.Paragraph, tStart + s, len, lease.Provider, dir, script, ctx.Spec.Language) {
+                sel[i] = cands.Count
+                cands.Add(lease)
+              } else { lease.Dispose() }
+            } catch (_ Exception) { }
+          }
+        }
       }
     }
   }
@@ -314,7 +344,7 @@ private func createResource(sel FontSel, weight int32) TypefaceResource {
     r.ResourceDuration(FrameResourceKind.Font, id, "font.read", start,
       bytes: uint64(bytes.Length), end: Stopwatch.GetTimestamp())
   }
-  return TypefaceResource(sel.Family, bytes, 0u, nil, 0uL, weight)
+  return TypefaceResource(sel.Family, bytes, sel.FaceIndex, nil, 0uL, weight)
 }
 
 private func populateFallbacks(spec TextSubShapeSpec, primary TypefaceLease) List[TypefaceLease] {
@@ -324,6 +354,7 @@ private func populateFallbacks(spec TextSubShapeSpec, primary TypefaceLease) Lis
   seen.Add(primary.Family.Trim().ToLowerInvariant())
   if let p = primary.Resource.Path { seen.Add("\0" + p) }
   for name in splitFamilies(spec.Families) { tryAppendFb(name, spec.Weight, spec.Italic, seen, res) }
+  if SystemFontResolvers.ActivePlatformResolver() != nil { return res }
   let sys = OperatingSystem.IsWindows()
     ? []string{"Yu Gothic", "Malgun Gothic", "Microsoft YaHei", "Microsoft JhengHei",
       "MS Gothic", "Segoe UI Emoji"}
@@ -357,6 +388,11 @@ private func tryAppendFb(name string, weight int32, italic bool, seen HashSet[st
 
 private func tryResolveFamily(name string, weight int32, italic bool) FontSel? {
   if let f = FontRegistry.Resolve(name, weight, italic) { return FontSel(f.Family, nil, f) }
+  if let plat = SystemFontResolvers.ActivePlatformResolver() {
+    if let matched = plat.Find(name, weight, italic) {
+      return FontSel(name, matched.Path, nil, matched.FaceIndex)
+    }
+  }
   let sys = SystemFontResolvers.Current().Find(name, weight, italic)
   return sys != nil ? FontSel(name, sys, nil) : nil
 }
@@ -584,6 +620,64 @@ internal partial class TextShaping {
           } finally { lock primaryFacesLock { pendingPreloads-- } }
         }, TaskScheduler.Default)
       }
+    }
+
+    internal func ResolveCachedPath(path string, faceIndex uint32, weight int32) TypefaceLease {
+      let key = FaceKey("\0" + path + "#" + faceIndex.ToString(), weight, false, 0uL)
+      lock (primaryFacesLock) { if let ex = tryLeaseLocked(key) { return ex } }
+      let sel = FontSel(path, path, nil, faceIndex)
+      var released List[TypefaceResource]?
+      var oversize TypefaceResource?
+      var lease TypefaceLease
+      lock (primaryFacesLock) {
+        if let ex = tryLeaseLocked(key) { return ex }
+        for e in liveFaces {
+          if !e.Value.TryGetTarget(out var r) || r.IsDisposed { liveFaces.Remove(e.Key) }
+        }
+        let res = createResource(sel, weight)
+        lease = res.Lease()
+        if res.HeapByteSize > FaceCacheBudget {
+          liveFaces[key] = WeakReference[TypefaceResource](res)
+          oversize = res
+        } else {
+          primaryFaces.Add(key, res)
+          faceOrder.Enqueue(key)
+          faceCacheBytes += res.HeapByteSize
+          while faceOrder.Count > 64 || faceCacheBytes > FaceCacheBudget {
+            let oldKey = faceOrder.Dequeue()
+            if !primaryFaces.Remove(oldKey, out var rm) { continue }
+            faceCacheBytes -= rm.HeapByteSize
+            liveFaces[oldKey] = WeakReference[TypefaceResource](rm)
+            released ??= List[TypefaceResource]()
+            released.Add(rm)
+          }
+        }
+      }
+      oversize?.Release()
+      if let values = released { for v in values { v.Release() } }
+      return lease
+    }
+
+    internal func TrimCaches(clearFaces bool = false) {
+      lock (runCacheLock) {
+        runCacheMap.Clear()
+        runCacheList.Clear()
+        runCacheBytes = 0L
+      }
+      if !clearFaces { return }
+      var released List[TypefaceResource]?
+      lock (primaryFacesLock) {
+        while faceOrder.Count > 0 {
+          let oldKey = faceOrder.Dequeue()
+          if !primaryFaces.Remove(oldKey, out var rm) { continue }
+          faceCacheBytes -= rm.HeapByteSize
+          liveFaces[oldKey] = WeakReference[TypefaceResource](rm)
+          released ??= List[TypefaceResource]()
+          released.Add(rm)
+        }
+        faceCacheBytes = 0L
+      }
+      if let values = released { for v in values { v.Release() } }
     }
 
     internal func ProfileResources(recorder FrameRecorder) {

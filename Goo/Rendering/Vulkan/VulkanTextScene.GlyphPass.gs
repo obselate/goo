@@ -96,12 +96,12 @@ internal unsafe sealed partial class VulkanTextScene {
   private func TryReuseSegment(
     ex VulkanRetainedTextSegment, frame SceneFrame, pass VkTextPass,
     parent PrimitiveTransform, xform int32) bool {
-    let hit = (IsExactSegmentHit(ex, frame, pass, parent, pass.Baseline) && ProtectSegmentAtlases(ex))
-      || (IsSegmentBaseHit(ex, frame, pass, pass.Baseline) && ProtectSegmentAtlases(ex)
+    let hit = (IsExactSegmentHit(ex, frame, pass, parent, pass.LineX, pass.Baseline) && ProtectSegmentAtlases(ex))
+      || (IsSegmentBaseHit(ex, frame, pass, pass.LineX, pass.Baseline) && ProtectSegmentAtlases(ex)
         && RetransformSegment(ex, parent, xform))
       || (xform == -1 && ex.BaselineReusable && pass.EffectMode == TextEffectFill
-        && IsExactSegmentHit(ex, frame, pass, parent, ex.Baseline)
-        && ProtectSegmentAtlases(ex) && MoveSegmentBaseline(ex, pass.Baseline))
+        && IsExactSegmentHit(ex, frame, pass, parent, ex.LineX, ex.Baseline)
+        && ProtectSegmentAtlases(ex) && MoveSegmentOffset(ex, pass.LineX, pass.Baseline))
     if !hit { return false }
     ex.SizeChanged = false
     AdvanceSegmentCursor()
@@ -359,21 +359,21 @@ internal unsafe sealed partial class VulkanTextScene {
   }
 
   private func IsSegmentBaseHit(
-    s VulkanRetainedTextSegment, frame SceneFrame, pass VkTextPass, baseY float32) bool ->
+    s VulkanRetainedTextSegment, frame SceneFrame, pass VkTextPass, lx float32, baseY float32) bool ->
     s.Version != 0uL && s.RecordCount > 0 && Object.ReferenceEquals(s.Shape, pass.Shape)
       && s.AtlasGeneration == ResourceGeneration && s.ClipChainId == frame.ActiveClipChainId
       && s.Color == pass.Color && s.EffectMode == pass.EffectMode
       && !s.Unfitted && !s.HasExternalColorGlyphs
       && SceneSubExactFloat(s.FontSize, pass.FontSize)
-      && SceneSubExactFloat(s.LineX, pass.LineX) && SceneSubExactFloat(s.Baseline, baseY)
+      && SceneSubExactFloat(s.LineX, lx) && SceneSubExactFloat(s.Baseline, baseY)
       && SceneSubExactFloat(s.EffectRadiusPixels, pass.EffectRadiusPixels)
       && SceneSubExactFloat(s.EffectOffsetX, pass.EffectOffsetX)
       && SceneSubExactFloat(s.EffectOffsetY, pass.EffectOffsetY)
 
   private func IsExactSegmentHit(
     s VulkanRetainedTextSegment, frame SceneFrame,
-    pass VkTextPass, p PrimitiveTransform, baseY float32) bool ->
-    IsSegmentBaseHit(s, frame, pass, baseY)
+    pass VkTextPass, p PrimitiveTransform, lx float32, baseY float32) bool ->
+    IsSegmentBaseHit(s, frame, pass, lx, baseY)
       && SceneSubExactFloat(s.ParentTransform.A, p.A)
       && SceneSubExactFloat(s.ParentTransform.B, p.B)
       && SceneSubExactFloat(s.ParentTransform.C, p.C)
@@ -454,10 +454,15 @@ internal unsafe sealed partial class VulkanTextScene {
     return true
   }
 
-  private func MoveSegmentBaseline(seg VulkanRetainedTextSegment, baseY float32) bool {
-    if !Single.IsFinite(baseY) || seg.Version == uint64.MaxValue { return false }
+  private func MoveSegmentOffset(seg VulkanRetainedTextSegment, lx float32, baseY float32) bool {
+    if !Single.IsFinite(lx) || !Single.IsFinite(baseY) || seg.Version == uint64.MaxValue { return false }
+    let dx = lx - seg.LineX
+    if !Single.IsFinite(dx) { return false }
+    let sameX = SceneSubExactFloat(seg.LineX, lx)
+    let bx = sameX ? seg.Bounds.X : seg.Bounds.X + dx
+    if !Single.IsFinite(bx) { return false }
     let validated = seg.SceneValidationVersion == seg.Version
-    var bounds = seg.Bounds
+    var bounds = ConservativeBounds{ X: bx, Y: seg.Bounds.Y, Width: seg.Bounds.Width, Height: seg.Bounds.Height }
     for i in 0 ... seg.RecordCount {
       let r = seg.Records[i]
       let oy = baseY - seg.GlyphLocals[i].PointY
@@ -467,7 +472,10 @@ internal unsafe sealed partial class VulkanTextScene {
       let y3 = r.transform_m01 * r.glyphBounds_z + r.transform_m11 * r.glyphBounds_w + oy
       let top = MathF.Min(MathF.Min(y0, y1), MathF.Min(y2, y3))
       let bot = MathF.Max(MathF.Max(y0, y1), MathF.Max(y2, y3))
-      if !Single.IsFinite(oy) || !Single.IsFinite(top) || !Single.IsFinite(bot) || bot <= top {
+      let ox = sameX ? r.transform_m30 : r.transform_m30 + dx
+      let rx = sameX ? r.runOrigin_x : r.runOrigin_x + dx
+      if !Single.IsFinite(ox) || !Single.IsFinite(rx) || !Single.IsFinite(oy)
+        || !Single.IsFinite(top) || !Single.IsFinite(bot) || bot <= top {
         seg.Shape = nil
         return false
       }
@@ -475,11 +483,18 @@ internal unsafe sealed partial class VulkanTextScene {
       let gh = bot - top + 2.0F
       let nt = i == 0 ? gt : MathF.Min(bounds.Y, gt)
       let nh = i == 0 ? gh : MathF.Max(bounds.Bottom, gt + gh) - nt
-      bounds = ConservativeBounds{ X: bounds.X, Y: nt, Width: bounds.Width, Height: nh }
+      bounds = ConservativeBounds{ X: bx, Y: nt, Width: bounds.Width, Height: nh }
+      if !sameX {
+        seg.Records[i].transform_m30 = ox
+        seg.Records[i].runOrigin_x = rx
+        seg.GlyphLocals[i].OriginX += dx
+        seg.GlyphLocals[i].RunX += dx
+      }
       seg.Records[i].transform_m31 = oy
       seg.Records[i].runOrigin_y = baseY
     }
     seg.Bounds = bounds
+    seg.LineX = lx
     seg.Baseline = baseY
     AdvanceSegmentVersion(seg, validated)
     return true

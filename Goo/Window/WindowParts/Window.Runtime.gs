@@ -517,7 +517,11 @@ public partial class Window {
     try { for i in 0 ... timerBatch.Count { if IsOpen { timerBatch[i].Fire(now) } } }
     finally {
       timerBatch.Clear()
-      timers.RemoveAll(t -> !t.IsActive)
+      var i = timers.Count
+      while i > 0 {
+        i--
+        if !timers[i].IsActive { timers.RemoveAt(i) }
+      }
     }
   }
 
@@ -606,6 +610,17 @@ public partial class Window {
   }
 
   internal func ServiceEmbeddedPendingSubmission() bool -> windowTarget?.ServicePendingSubmission() == true
+
+  internal func PollEmbeddedQueueCompletion() bool {
+    if windowTarget?.PollQueueCompletion() == true {
+      hostState.PendingQueueCompleted = true
+      return true
+    }
+    return false
+  }
+
+  internal prop EmbeddedQueueWorkerTid int32 { get -> vkTarget?.SubmitWorkerTid ?? 0 }
+  internal prop EmbeddedLastGpuFrameNanos int64 { get -> vkTarget?.LastGpuFrameDurationNanos ?? 0L }
 
   internal func PumpEmbedded(dt float64, suspended bool) {
     let simDt = suspended || resumedFrame ? 0.0 : dt

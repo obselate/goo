@@ -363,10 +363,10 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
       FinishRecord()
       let endRes = dispatch.vkEndCommandBuffer(commandBuffer)
       NoteResult(endRes)
-      vkCheck(endRes == VkConstants.VK_SUCCESS, "vkEndCommandBuffer failed: $endRes")
+      if endRes != VkConstants.VK_SUCCESS { throw InvalidOperationException("vkEndCommandBuffer failed: $endRes") }
       State = VulkanOffscreenState.Recorded
     } catch (_ Exception) {
-      if active { vkIgnore(() -> dispatch.vkCmdEndRendering(commandBuffer)) }
+      if active { try { dispatch.vkCmdEndRendering(commandBuffer) } catch (_ Exception) { } }
       ResetCmdOrThrow("while aborting offscreen record")
       imageLayout = prevLayout
       AbortActiveWork(true, true)
@@ -382,7 +382,7 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
   private func ResetCmdOrThrow(context string) {
     let r = dispatch.vkResetCommandBuffer(commandBuffer, VkCommandBufferResetFlags(0u))
     NoteResult(r)
-    vkCheck(r == VkConstants.VK_SUCCESS, "vkResetCommandBuffer failed $context: $r")
+    if r != VkConstants.VK_SUCCESS { throw InvalidOperationException("vkResetCommandBuffer failed $context: $r") }
   }
 
   private func AbortActiveWork(ignoreRendererErrors bool, abortUploads bool) {
@@ -417,7 +417,7 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
     if !queueMailbox.BeginSubmit() { return VkConstants.VK_NOT_READY }
     if !runtime.EnqueueGraphicsSubmission(queueMailbox, validateGraphicsSubmission) {
       queueMailbox.CancelSubmit()
-      vkIgnore(() -> AbortPrepared())
+      try { AbortPrepared() } catch (_ Exception) { }
       return VkConstants.VK_NOT_READY
     }
     queuePending = true
@@ -667,7 +667,7 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
     }
     let beginRes = dispatch.vkBeginCommandBuffer(commandBuffer, &beginInfo)
     NoteResult(beginRes)
-    vkCheck(beginRes == VkConstants.VK_SUCCESS, "vkBeginCommandBuffer failed: $beginRes")
+    if beginRes != VkConstants.VK_SUCCESS { throw InvalidOperationException("vkBeginCommandBuffer failed: $beginRes") }
     if timestampEnabled {
       dispatch.vkCmdResetQueryPool(commandBuffer, timestampPool, 0u, uint32(TimestampQueryCount))
       WriteTimestamp(VkConstants.VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, 0u)
@@ -742,7 +742,7 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
     imageRefsReserved = false
     for i in 0 ... n {
       let id = reservedImageIds[i]
-      if id.IsValid { vkIgnore(() -> runtime.ImageResources.ReleaseRecording(id, ResourceGeneration)) }
+      if id.IsValid { try { runtime.ImageResources.ReleaseRecording(id, ResourceGeneration) } catch (_ Exception) { } }
     }
   }
 
@@ -768,7 +768,7 @@ internal unsafe sealed class VulkanOffscreenTarget : IDisposable {
   private func NoteResult(r VkResult) {
     lastResult = r
     if r != VkConstants.VK_SUCCESS && r != VkConstants.VK_NOT_READY && r != VkConstants.VK_TIMEOUT {
-      vkIgnore(() -> diagnostics?.RecordResult(VulkanDiagnosticEventIds.VulkanResult, int32(r)))
+      if let d = diagnostics { try { d.RecordResult(VulkanDiagnosticEventIds.VulkanResult, int32(r)) } catch (_ Exception) { } }
     }
     if r == VkConstants.VK_ERROR_DEVICE_LOST { unsafeTeardown = true }
   }

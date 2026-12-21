@@ -8,8 +8,9 @@ import System.Collections.Generic
 import System.Globalization
 import System.IO
 import System.Linq
+import Blob = Goo.Blob
 import System.Reflection
-import PEReaderExtensions = System.Reflection.Metadata.PEReaderExtensions
+import System.Reflection.Metadata
 import System.Reflection.PortableExecutable
 import System.Runtime.CompilerServices
 import System.Text
@@ -256,6 +257,7 @@ internal shared class ApiContractSuite {
         using let stream = File.OpenRead(assemblyPath)
         using let pe = PEReader(stream)
         let metadata = PEReaderExtensions.GetMetadataReader(pe)
+        let sigProvider = MetadataSignatureProvider()
         for handle in metadata.TypeDefinitions {
             let type = metadata.GetTypeDefinition(handle)
             var current = type
@@ -271,7 +273,8 @@ internal shared class ApiContractSuite {
                 let m = metadata.GetMethodDefinition(mh)
                 let acc = m.Attributes & MethodAttributes.MemberAccessMask
                 if acc == MethodAttributes.Public || acc == MethodAttributes.Family || acc == MethodAttributes.FamORAssem {
-                    let sig = Convert.ToHexString(metadata.GetBlobBytes(m.Signature))
+                    let decoded = m.DecodeSignature(sigProvider, nil)
+                    let sig = "${decoded.ReturnType}(${String.Join(",", decoded.ParameterTypes)})"
                     entries.Add("method|$fullName|${metadata.GetString(m.Name)}|${m.GetParameters().Count}|$sig")
                 }
             }
@@ -537,4 +540,38 @@ internal shared class ApiContractSuite {
         if f.IsFamilyOrAssembly { return "protected-internal" }
         return if f.IsAssembly { "internal" } else { "private" }
     }
+}
+
+private sealed class MetadataSignatureProvider : ISignatureTypeProvider[string, object?] {
+    public func GetPrimitiveType(typeCode PrimitiveTypeCode) string -> typeCode.ToString()
+
+    public func GetTypeFromDefinition(reader MetadataReader, handle TypeDefinitionHandle, rawTypeKind uint8) string {
+        let def = reader.GetTypeDefinition(handle)
+        let ns = reader.GetString(def.Namespace)
+        let nm = reader.GetString(def.Name)
+        return ns.Length == 0 ? nm : "$ns.$nm"
+    }
+
+    public func GetTypeFromReference(reader MetadataReader, handle TypeReferenceHandle, rawTypeKind uint8) string {
+        let tr = reader.GetTypeReference(handle)
+        let ns = reader.GetString(tr.Namespace)
+        let nm = reader.GetString(tr.Name)
+        return ns.Length == 0 ? nm : "$ns.$nm"
+    }
+
+    public func GetTypeFromSpecification(reader MetadataReader, genericContext object?, handle TypeSpecificationHandle, rawTypeKind uint8) string ->
+        reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext)
+
+    public func GetSZArrayType(elementType string) string -> "${elementType}[]"
+    public func GetArrayType(elementType string, shape ArrayShape) string -> "${elementType}[${String(',', Math.Max(0, shape.Rank - 1))}]"
+    public func GetByReferenceType(elementType string) string -> "${elementType}&"
+    public func GetPointerType(elementType string) string -> "${elementType}*"
+    public func GetPinnedType(elementType string) string -> elementType
+    public func GetModifiedType(modifier string, unmodifiedType string, isRequired bool) string -> unmodifiedType
+    public func GetGenericTypeParameter(genericContext object?, index int32) string -> "!$index"
+    public func GetGenericMethodParameter(genericContext object?, index int32) string -> "!!$index"
+    public func GetGenericInstantiation(genericType string, typeArguments System.Collections.Immutable.ImmutableArray[string]) string ->
+        "$genericType<${String.Join(",", typeArguments)}>"
+    public func GetFunctionPointerType(signature MethodSignature[string]) string ->
+        "fn(${String.Join(",", signature.ParameterTypes)})->${signature.ReturnType}"
 }

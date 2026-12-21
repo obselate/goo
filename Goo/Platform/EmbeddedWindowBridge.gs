@@ -49,7 +49,7 @@ internal partial class EmbeddedWindowBridge(host EmbeddedWindowHost, window Wind
   public prop HasPresentationSurface bool { get -> true }
   public prop WindowsPresentationHandle nint { get -> nint(0) }
   public prop IsPopup bool { get -> false }
-  public prop PreferMinimumSwapchainImageCount bool { get -> false }
+  public prop PreferMinimumSwapchainImageCount bool { get -> OperatingSystem.IsAndroid() }
   public prop IsPresentationUnavailable bool { get -> false }
   public prop X int32 { get -> 0 }
   public prop Y int32 { get -> 0 }

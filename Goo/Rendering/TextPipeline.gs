@@ -8,6 +8,15 @@ public enum TextAffinity { Downstream; Upstream }
 
 internal data struct RenderSubFontKey(Family string, Lang string, Size float32, Weight float64,
   Italic bool, Spacing float32, Dir Direction) {
+  internal func Matches(in o RenderSubFontKey) bool ->
+    Size == o.Size && Weight == o.Weight && Italic == o.Italic && Spacing == o.Spacing
+      && Dir == o.Dir && Family == o.Family && Lang == o.Lang
+
+  internal func Matches(n Node) bool ->
+    Size == TextLayouts.fontSize(n) && Weight == n.FontWeight
+      && Italic == (n.FontStyle == FontStyle.Italic) && Spacing == TextLayouts.letterSpacing(n)
+      && Dir == n.Direction && Family == n.FontFamily && Lang == n.Language
+
   shared {
     internal func From(n Node) RenderSubFontKey -> RenderSubFontKey(n.FontFamily, n.Language,
       TextLayouts.fontSize(n), n.FontWeight, n.FontStyle == FontStyle.Italic,
@@ -368,7 +377,7 @@ internal class TextAnalyses {
       let fk = RenderSubFontKey.From(n)
       if let cur = n.TextAnalysis {
         return cur.Source == n.Content && cur.Transform == n.TextTransform
-          && cur.Font == fk ? cur : buildInto(cur, n, fk)
+          && cur.Font.Matches(in fk) ? cur : buildInto(cur, n, fk)
       }
       let next = buildInto(TextAnalysis(), n, fk)
       n.TextAnalysis = next
@@ -429,7 +438,7 @@ internal class EntryShapeState {
   internal var Placeholder string = ""
   internal var PlaceholderShape ShapedText?
   internal func Matches(n Node) bool ->
-    Content == n.Buffer && Password == n.Password && Font == RenderSubFontKey.From(n)
+    Content == n.Buffer && Password == n.Password && Font.Matches(n)
 }
 
 internal func protectedTextMask(v string) string -> String('•', UnicodeGraphemes.Starts(v).Length)

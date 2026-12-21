@@ -30,6 +30,7 @@ internal struct WindowActiveFrameMeta {
   var FrameId uint64
   var WaylandVer uint64
   var Damage VulkanDamageRegion
+  var DamageRectCount int32
   var Partial bool
   var SceneVer uint64
   var AppliedVer uint64
@@ -37,7 +38,9 @@ internal struct WindowActiveFrameMeta {
   var SubmitStart uint64
   var PresentStart uint64
   var PresentFence VkFence
+  var ChainedPresent bool
   var ScrollBlitted bool
+  var ScrollCaptureArmed bool
   var ScrollUpdateRect VulkanDamageRegion
 }
 
@@ -281,6 +284,7 @@ internal unsafe partial class VulkanWindowTarget
   private var activeFrameSlot VulkanFrameSlot?
   private var activeFrameSlotIndex uint32
   private var af WindowActiveFrameMeta
+  private let activeDamageRects []VulkanDamageRegion = [VulkanSceneDamageJournal.MaxDamageRects]VulkanDamageRegion
   private var frameBegun bool
   private var frameRenderDeferred bool
   private var firstPresentPending bool = true
@@ -313,6 +317,9 @@ internal unsafe partial class VulkanWindowTarget
   private var pendingGlobalSubmissionSerial uint64
   private var startupRendStart uint64
   private var diagFlags uint32
+  private var hasScrollOffsetHash bool
+  private var lastScrollOffsetHash uint64
+  private var scrollCacheActiveFrames int32
   private var firstPresTicks uint64
 
   private func MarkOnce(bit uint32) bool {

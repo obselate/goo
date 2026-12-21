@@ -164,6 +164,7 @@ public class State[T any] {
   private func subscribe() { if let r = StateDependency.Reader() { dep.Read(r) } }
 
   private func attachExternal(value T) {
+    if typeof(T).IsValueType { return }
     let obj = value as object?
     if !isObservable(obj) {
       external?.Attach(nil)

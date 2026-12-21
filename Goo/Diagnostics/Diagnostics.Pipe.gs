@@ -6,6 +6,7 @@ import System.Diagnostics
 import System.Globalization
 import System.IO
 import System.IO.Pipes
+import System.Net.Sockets
 import System.Text
 import System.Text.Json
 import System.Threading
@@ -24,7 +25,7 @@ internal class DiagnosticPipeCompletion {
 }
 
 internal class DiagnosticPipeClient {
-    internal let Stream NamedPipeServerStream
+    internal let Stream Stream
     internal let Capture DiagnosticCaptureTracker = DiagnosticCaptureTracker()
     internal var Worker Thread?
     internal let RecorderGate object = Object()
@@ -33,7 +34,7 @@ internal class DiagnosticPipeClient {
     internal prop IsClosed bool { get -> Volatile.Read(&closed) != 0 }
     private var closed int32
 
-    internal init(stream NamedPipeServerStream) { Stream = stream }
+    internal init(stream Stream) { Stream = stream }
 
     internal func Close() {
         if Interlocked.Exchange(&closed, 1) != 0 { return }
@@ -54,6 +55,7 @@ internal class DiagnosticPipeHost : IDisposable {
     private let gate object = Object()
     private let clients List[DiagnosticPipeClient] = List[DiagnosticPipeClient]()
     private var listener NamedPipeServerStream?
+    private var unixListener Socket?
     private var worker Thread?
     private var disposed bool
     private var queued int32
@@ -76,12 +78,15 @@ internal class DiagnosticPipeHost : IDisposable {
     internal init(owner DevToolsSession, value DiagnosticEndpoint) {
         session = owner
         endpoint = value
-        if !OperatingSystem.IsWindows()
+        let isAbstract = endpoint.Transport.Equals("unix-abstract", StringComparison.OrdinalIgnoreCase)
+        if isAbstract {
+            if Encoding.UTF8.GetByteCount(endpoint.PipeName) + 1 >= 108 { return }
+        } else if !OperatingSystem.IsWindows()
             && Encoding.UTF8.GetByteCount(endpoint.PipeName) >= (OperatingSystem.IsMacOS() ? 104 : 108) {
             return
         }
         try {
-            let t = Thread(() -> { run() })
+            let t = Thread(() -> { if isAbstract { runUnixAbstract() } else { run() } })
             t.IsBackground = true
             worker = t
             t.Start()
@@ -97,6 +102,8 @@ internal class DiagnosticPipeHost : IDisposable {
             acceptor = worker
             listener?.Dispose()
             listener = nil
+            unixListener?.Dispose()
+            unixListener = nil
             pending = clients.ToArray()
         }
         stopped.Set()
@@ -138,7 +145,33 @@ internal class DiagnosticPipeHost : IDisposable {
         }
     }
 
-    private func admitClient(stream NamedPipeServerStream) bool {
+    private func runUnixAbstract() {
+        var sock Socket?
+        try {
+            let created = Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified)
+            created.Bind(UnixDomainSocketEndPoint("\0" + endpoint.PipeName))
+            created.Listen(MaxClients)
+            lock gate {
+                if disposed {
+                    created.Dispose()
+                    return
+                }
+                unixListener = created
+            }
+            sock = created
+            while !stopped.IsSet {
+                let accepted = created.Accept()
+                let stream = NetworkStream(accepted, ownsSocket: true)
+                if stopped.IsSet || !admitClient(stream) { stream.Dispose() }
+            }
+        } catch (_ Exception) { }
+        finally {
+            lock gate { if sock != nil && Object.ReferenceEquals(sock, unixListener) { unixListener = nil } }
+            sock?.Dispose()
+        }
+    }
+
+    private func admitClient(stream Stream) bool {
         let client = DiagnosticPipeClient(stream)
         lock gate {
             if disposed || clients.Count >= MaxClients {

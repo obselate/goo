@@ -173,8 +173,9 @@ internal unsafe class VulkanSwapchainPresenter {
             active, spec.Hwnd, reqExt, spec.Vsync, spec.PreviousComposition, spec.WindowObjectAccounting)
         }
       }
+      let ptCode = comp != nil ? 0u : VulkanPreTransform.Code(VulkanPreTransform.Select(sel.Capabilities))
       let extent = comp != nil ? reqExt
-        : VulkanSwapchainGeneration.ResolveExtent(sel.Capabilities, reqExt, spec.PreferExtent)
+        : VulkanSwapchainGeneration.ResolveExtent(sel.Capabilities, reqExt, spec.PreferExtent, ptCode)
       if extent.width == 0u || extent.height == 0u {
         comp?.Dispose()
         return VulkanSwapchainCreationResult{}

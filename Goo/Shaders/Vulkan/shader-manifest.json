@@ -145,16 +145,17 @@
     "atlasBinding": 0,
     "parts": {
       "src/hb-gpu-vertex.glsl": "a2d278b8fd6588f47e788f37f6add64e21f38a132a04f5c62e7092f4fe83a7a7",
-      "adapters/hb_gpu.vert.wrapper.glsl": "30412a28b8aa5e71328eb5d964be28183abb17f6e91d9d2ea862ad0f96f06c92",
+      "adapters/hb_gpu.vert.wrapper.glsl": "e6c1127095d23c773770f24d01cb7bd1397988c0687a1d522d4dddee02255724",
       "src/hb-gpu-fragment.glsl": "104eb5b9512467f8dc08c897e03168c001b5b25cccd026fc41da84f1f682c6e3",
       "src/hb-gpu-draw-fragment.glsl": "cb70fd3b4db78d02652d0e3a419fe859b7ec5d1f30ee97cba7eaa2cf8ed404eb",
       "src/hb-gpu-paint-fragment.glsl": "95e5868c3c1197962eb1976838b683fa2f7a7829375d170b3a59706e39538337",
-      "adapters/clip_chain_text_common.glsl": "c3f256246ba9c772304cd4c5f536b2c9b8177ec0bddc04cbe1db4d0db48a437d",
-      "adapters/clip_chain_text.glsl": "c43973f223f81377689fa0a5cef2e3dd23a7b338ee8992466435dc4654c76e1a",
+      "adapters/clip_chain_text_common.glsl": "86c7c624891c54fa7a576525ce9e8dba2df5ca37f5a64c07fd8fc01a1eceb453",
+      "adapters/clip_chain_text.glsl": "a0114e2d358fdca7a73a52fd4fc9001ff9334b21ef65888f14b31b8745ff9474",
       "adapters/hb_gpu_draw.frag.wrapper.glsl": "f1d65482caec0a887fef1c9fc559516294a27cfd8f94faf261adb1ce0729cf74",
       "adapters/hb_gpu_paint.frag.wrapper.glsl": "7d492c19e2872bbac1a120ba17e6f2324ae3f02f02ff35dfd3cabe795c19bdd7",
-      "adapters/clip_chain_text_fast.glsl": "77a3530c7d7b5f5e3d92d2f18df23590e746dfd4efa79e4d3e9de75757acc983",
-      "adapters/hb_gpu_draw_fast.frag.wrapper.glsl": "c6bb749791143b1d38fd9f2817674ace0e901299116b014b615ebbb0ca9981be"
+      "adapters/clip_chain_text_fast.glsl": "7abaa0b4f902835dffed6eda0bd1966158d0f2846d8bc95815c2ee071a44e5f1",
+      "adapters/hb_gpu_draw_fast.frag.wrapper.glsl": "b8a5907f209b42ab6d3aca7c62f25eb6ab86ebbb347d7a0208a111327979ae83",
+      "adapters/hb_gpu_draw_unclipped.frag.wrapper.glsl": "45638b1ae139f0ba755da4cf507587e1f521d587b7488948bb5b407910bcff4a"
     },
     "assemblies": {
       "hb_gpu_vertex": ["src/hb-gpu-vertex.glsl", "adapters/hb_gpu.vert.wrapper.glsl"],
@@ -179,6 +180,12 @@
         "adapters/clip_chain_text_common.glsl",
         "adapters/clip_chain_text_fast.glsl",
         "adapters/hb_gpu_draw_fast.frag.wrapper.glsl"
+      ],
+      "hb_gpu_draw_unclipped_fragment": [
+        "src/hb-gpu-fragment.glsl",
+        "src/hb-gpu-draw-fragment.glsl",
+        "adapters/clip_chain_text_common.glsl",
+        "adapters/hb_gpu_draw_unclipped.frag.wrapper.glsl"
       ]
     }
   },
@@ -208,9 +215,9 @@
       "source": "batched_ui.vert.slang",
       "output": "batched_ui.vert.spv",
       "entryPoint": "main",
-      "sourceSha256": "e7167c3aab24db4dbbf07723fa9cb757d35a315c470cdf9ae527055d173f1ce6",
-      "outputSha256": "828a5f370104b94aaf73383231240bf469ef12993ce3f303d66da5fd313c90c1",
-      "outputBytes": 5272,
+      "sourceSha256": "5b8b8b4aec3f1ca22733dc86d29c29ca6283eac278af8f5b94b548ccfa8629bf",
+      "outputSha256": "79fa7881639c3756ae5aa8bbe5c05e1c7bbee1fe78dbab7ee9ce7b79fb21b0ae",
+      "outputBytes": 8056,
       "capabilities": [1],
       "outputs": [
         { "location": 0, "type": "vec2", "name": "uv" },
@@ -231,9 +238,9 @@
       "source": "batched_ui.frag.slang",
       "output": "batched_ui.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "7ec3757c0c673541f3655e19a18f8dcadb11a0857de8cfa382f11ceecc6e74a3",
-      "outputSha256": "bab706c588919be28711be3fdfd42891770dd32f7e76163c8c97b2dfa39c5390",
-      "outputBytes": 357768,
+      "sourceSha256": "fcf22633557aab541d7fe19e7ed173ca3d0c060730c4d89342020eb8a20cb8a7",
+      "outputSha256": "7e13db299c7b216bc51ad65e7cee1e6024dffcd4b246679b066b044eb4d0bb08",
+      "outputBytes": 361220,
       "capabilities": [1, 5379],
       "inputs": [
         { "location": 0, "type": "vec2", "name": "uv" },
@@ -258,9 +265,9 @@
       "source": "analytic_blend.frag.slang",
       "output": "analytic_blend.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "d5b7fc603ec58076bb759be672ab2b2d681cbb08748cad7ca9eb230ed6ccb23d",
-      "outputSha256": "fe53d3076ad0b04f1520b264a2904c9efb46147ae748d40c7fa00742d57fe06e",
-      "outputBytes": 94468,
+      "sourceSha256": "52cd89237c91854cccd64bc32a8fd38ed817111db06fc614d56aa357e6d11413",
+      "outputSha256": "8cd82453529a862962ef53ca0a050fbe6ab4c4223b2fad6ecb183e5021c16fef",
+      "outputBytes": 95256,
       "capabilities": [1],
       "inputs": [
         { "location": 0, "type": "vec2", "name": "uv" },
@@ -284,9 +291,9 @@
       "source": "path_band.vert.slang",
       "output": "path_band.vert.spv",
       "entryPoint": "main",
-      "sourceSha256": "ba33a370a5a581c49eb205582f8c1e0fd8e8abccf52a93141b6d38c501904ab2",
-      "outputSha256": "58b90a0b6bbc51443d426d373c5e376fe51e560477fcfaf2fe3ff45a29dd9dc9",
-      "outputBytes": 4692,
+      "sourceSha256": "51364a69a31c9eae76c78aacfefa778ebd86b2c8f84f7a28c94231cf18c16e0b",
+      "outputSha256": "48083f0dcfa908558cb03333a11d3b262043dea07db340be11b58ebd619150ef",
+      "outputBytes": 5364,
       "capabilities": [1],
       "outputs": [
         { "location": 0, "type": "vec2", "name": "pathPosition" },
@@ -306,9 +313,9 @@
       "source": "path_band.frag.slang",
       "output": "path_band.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "301c7e59d993a848b01abbd94ebf3ed64eda3bcb7d4b27ff5545cb03be38e3a3",
-      "outputSha256": "4b97c2fc865d4dcfd9cbd352b1ea0da503bccade6b715a33f8e71d99c83fb357",
-      "outputBytes": 142520,
+      "sourceSha256": "cfa55c5e5843b19fe356dfc8c8be0722c94eacd1e954ffdd1f6e0fa313cc2067",
+      "outputSha256": "c51d31d73cdc254d10fffbbc459384a258db0fdc4bfe37627d5bd0ab3df1dcaf",
+      "outputBytes": 143308,
       "capabilities": [1],
       "inputs": [
         { "location": 0, "type": "vec2", "name": "pathPosition" },
@@ -331,9 +338,9 @@
       "output": "hb_gpu.vert.spv",
       "entryPoint": "main",
       "assembly": "hb_gpu_vertex",
-      "sourceSha256": "219c805cd5dc2015c908945b05df8df60da293666513e26f419d7e21f68a277b",
-      "outputSha256": "71ef7cd51228bc08f4449d7421cccaee6236fffcf113df27102232685d55f200",
-      "outputBytes": 6044,
+      "sourceSha256": "978dd7e0c1f923e86c858e46c4d4de455bf8108244e5acb74a8802d3a65cb36f",
+      "outputSha256": "12673392ac76942ef7f91d7ba66af36158ec5fed0953e1436334669ca9f32ad2",
+      "outputBytes": 7124,
       "capabilities": [1],
       "outputs": [
         { "location": 0, "type": "vec2", "name": "v_texcoord" },
@@ -343,7 +350,8 @@
         { "location": 4, "type": "vec4", "name": "v_foreground" }
       ],
       "descriptors": [
-        { "set": 2, "binding": 0, "type": "storage-buffer", "storageStruct": "HbGpuTextInstanceRecord" }
+        { "set": 2, "binding": 0, "type": "storage-buffer", "storageStruct": "HbGpuTextInstanceRecord" },
+        { "set": 2, "binding": 1, "type": "storage-buffer" }
       ],
       "pushConstants": "HbGpuTextFrameConstants"
     },
@@ -354,9 +362,9 @@
       "output": "hb_gpu_draw.frag.spv",
       "entryPoint": "main",
       "assembly": "hb_gpu_draw_fragment",
-      "sourceSha256": "a699a2fff03a1be1eca1d3a2c08280218921f44b95c209e5e1db182ecfbfebf0",
-      "outputSha256": "72afefe7a489b9920fd4aac1352723814b8c87b9fc0027da051939ed6ec9aa2f",
-      "outputBytes": 103416,
+      "sourceSha256": "53ca55ccdc8e4a5af4dc109c32ac1876fbd5d6c0135afb2e16a5a3dd840431a6",
+      "outputSha256": "375abb1fc59fd5be5a0856612fafa7dace498b14456e3e9fd7a33fea9cdbcef3",
+      "outputBytes": 89592,
       "capabilities": [1, 46, 5379],
       "inputs": [
         { "location": 0, "type": "vec2", "name": "v_texcoord" },
@@ -381,9 +389,9 @@
       "output": "hb_gpu_paint.frag.spv",
       "entryPoint": "main",
       "assembly": "hb_gpu_paint_fragment",
-      "sourceSha256": "cdf3ebdd064e88186b09d3aed8eb2992ff4ee06878e71ebb40271c6825e33ac6",
-      "outputSha256": "50cc80d5b4a82188452e44e72ae1ccd9c5706813d0c5628a9ef601023820d105",
-      "outputBytes": 198368,
+      "sourceSha256": "7001aa388d262ed65d7ad6fb715896fc94dc584f614eddf1b4694265b31c3e82",
+      "outputSha256": "f5ce2f1ea96907015a5de259ffd84a44cd76d7f1f2165d3ad37c130cc2f6c8b5",
+      "outputBytes": 200420,
       "capabilities": [1, 46],
       "inputs": [
         { "location": 0, "type": "vec2", "name": "v_texcoord" },
@@ -406,9 +414,9 @@
       "source": "path_stroke.frag.slang",
       "output": "path_stroke.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "a886f15d81ff84c2da3562878a5bc7da756ac6ce0bbd3b6ef4b14686e51c1c14",
-      "outputSha256": "28e8671b12e412d1e6b0bb872a381f376ee8d95aadd79b2aac1ee1a45d47b729",
-      "outputBytes": 212120,
+      "sourceSha256": "0d7ad68a399870cdd1627e2f51067c2f30bf7ef42426d27bd0227eb9db07f5c0",
+      "outputSha256": "38f78feac25997f797ac450dd80ad17014065605d5ab76816eac1d51e33f6de2",
+      "outputBytes": 212908,
       "capabilities": [1],
       "inputs": [
         { "location": 0, "type": "vec2", "name": "pathPosition" },
@@ -431,9 +439,9 @@
       "source": "backdrop_blur.frag.slang",
       "output": "backdrop_blur.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "706d1487822d8cffc956565b5753c11ae42dcc7a1a67c2f00215ab38d1d9e1e0",
-      "outputSha256": "9ce614db5ed3bcb568dbd3270b878ebc987d600282a1c2aec703b8298b69957c",
-      "outputBytes": 90196,
+      "sourceSha256": "763b832ee213e00421250c92ceb3462b35b7487e2b8946e96d536eb804eeb301",
+      "outputSha256": "a08f6eab3b6678f5b85261866feec1d3f1da11a17a4603633cc84930b63f96b9",
+      "outputBytes": 93808,
       "capabilities": [1, 5379],
       "inputs": [
         { "location": 0, "type": "vec2", "name": "uv" },
@@ -447,6 +455,31 @@
         { "set": 0, "binding": 0, "type": "combined-image-sampler" },
         { "set": 1, "binding": 0, "type": "storage-buffer" },
         { "set": 1, "binding": 1, "type": "storage-buffer" },
+        { "set": 2, "binding": 0, "type": "storage-buffer", "storageStruct": "VulkanPrimitiveGpuRecord" }
+      ],
+      "pushConstants": "BackdropBlurPushConstants"
+    },
+    {
+      "id": "backdrop_blur_fast_fragment",
+      "stage": "fragment",
+      "source": "backdrop_blur_fast.frag.slang",
+      "output": "backdrop_blur_fast.frag.spv",
+      "entryPoint": "main",
+      "sourceSha256": "3955f8209783f3c9ea24abd614c03f4d2fa17b366296d848b8f031566cd2e520",
+      "outputSha256": "06ec6146a9e3322ccfbf63140d8ee51d3ac13541eaff96b1c5f597cb2d4886d5",
+      "outputBytes": 28596,
+      "capabilities": [1, 5379],
+      "inputs": [
+        { "location": 0, "type": "vec2", "name": "uv" },
+        { "location": 2, "type": "uint", "name": "gooClipDrawOrdinal" },
+        { "location": 3, "type": "uint", "name": "gooPrimitiveRecordOrdinal" }
+      ],
+      "outputs": [
+        { "location": 0, "type": "vec4", "name": "outColor" }
+      ],
+      "descriptors": [
+        { "set": 0, "binding": 0, "type": "combined-image-sampler" },
+        { "set": 1, "binding": 0, "type": "storage-buffer" },
         { "set": 2, "binding": 0, "type": "storage-buffer", "storageStruct": "VulkanPrimitiveGpuRecord" }
       ],
       "pushConstants": "BackdropBlurPushConstants"
@@ -473,10 +506,10 @@
       "source": "batched_ui_fast.frag.slang",
       "output": "batched_ui_fast.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "43acfca864c93efd86f252966e9e13c23afb3ac47bffa1012bf0b80bd1884835",
-      "outputSha256": "abfe1abb7aa136b04c2bf6bcb0d8ab92825d4acc79d10f2d77b9903a58c6aab7",
-      "outputBytes": 58608,
-      "capabilities": [1, 5379],
+      "sourceSha256": "481ddfeb3735fec34f635b61ca822c99c3a91e2380b71332cea1197eaa75b1d2",
+      "outputSha256": "ada914276abf407470eb91759b68b461eeba1d85f683fde6c44cc0c40d87a93a",
+      "outputBytes": 66520,
+      "capabilities": [1],
       "inputs": [
         { "location": 0, "type": "vec2", "name": "uv" },
         { "location": 1, "type": "vec2", "name": "scrollDither" },
@@ -493,16 +526,82 @@
       ]
     },
     {
+      "id": "batched_ui_flat_fragment",
+      "stage": "fragment",
+      "source": "batched_ui_flat.frag.slang",
+      "output": "batched_ui_flat.frag.spv",
+      "entryPoint": "main",
+      "sourceSha256": "7997fb898b610c28fe7dd1ff74ab7454bc507bcc8a9819e6315afc8c61db3f92",
+      "outputSha256": "80d1cf639f873fbdb803d0a5cc652b3f03db1cc82adddca83f1a5639ec3026e2",
+      "outputBytes": 52984,
+      "capabilities": [1],
+      "inputs": [
+        { "location": 0, "type": "vec2", "name": "uv" },
+        { "location": 1, "type": "vec2", "name": "scrollDither" },
+        { "location": 2, "type": "uint", "name": "scissorChainId" },
+        { "location": 3, "type": "uint", "name": "primitiveRecordOrdinal" }
+      ],
+      "outputs": [
+        { "location": 0, "type": "vec4", "name": "outColor" }
+      ],
+      "descriptors": [
+        { "set": 1, "binding": 0, "type": "storage-buffer" },
+        { "set": 2, "binding": 0, "type": "storage-buffer", "storageStruct": "VulkanPrimitiveGpuRecord" }
+      ]
+    },
+    {
+      "id": "batched_ui_opaque_fragment",
+      "stage": "fragment",
+      "source": "batched_ui_opaque.frag.slang",
+      "output": "batched_ui_opaque.frag.spv",
+      "entryPoint": "main",
+      "sourceSha256": "f9d19df751b3cd051f95c600f5ed597b314408e28504f5fbf9cdca0aba828048",
+      "outputSha256": "ae60834322e3316f53e451f1c5c259853dd7f72954fa4c437255a21a27d455c0",
+      "outputBytes": 1728,
+      "capabilities": [1],
+      "inputs": [
+        { "location": 3, "type": "uint", "name": "primitiveRecordOrdinal" }
+      ],
+      "outputs": [
+        { "location": 0, "type": "vec4", "name": "outColor" }
+      ],
+      "descriptors": [
+        { "set": 2, "binding": 0, "type": "storage-buffer", "storageStruct": "VulkanPrimitiveGpuRecord" }
+      ]
+    },
+    {
+      "id": "batched_ui_opaque_grad_fragment",
+      "stage": "fragment",
+      "source": "batched_ui_opaque_grad.frag.slang",
+      "output": "batched_ui_opaque_grad.frag.spv",
+      "entryPoint": "main",
+      "sourceSha256": "c1d5fbb7b7f82c9da9e1657a9a6b31e83ba2e833a608ed3a37582a548fb2ac32",
+      "outputSha256": "69ce281b89811c70efaa64e90244878ba4899383c5edb5c3854f83672879649d",
+      "outputBytes": 3488,
+      "capabilities": [1],
+      "inputs": [
+        { "location": 0, "type": "vec2", "name": "uv" },
+        { "location": 1, "type": "vec2", "name": "scrollDither" },
+        { "location": 3, "type": "uint", "name": "primitiveRecordOrdinal" }
+      ],
+      "outputs": [
+        { "location": 0, "type": "vec4", "name": "outColor" }
+      ],
+      "descriptors": [
+        { "set": 2, "binding": 0, "type": "storage-buffer", "storageStruct": "VulkanPrimitiveGpuRecord" }
+      ]
+    },
+    {
       "id": "hb_gpu_draw_fast_fragment",
       "stage": "fragment",
       "source": "hb_gpu_draw_fast.frag.wrapper.glsl",
       "output": "hb_gpu_draw_fast.frag.spv",
       "entryPoint": "main",
       "assembly": "hb_gpu_draw_fast_fragment",
-      "sourceSha256": "22968494415cc9b8a181f8aef1510445c850092bc59442ee6bf714631da3ec57",
-      "outputSha256": "6b0f3f68d28c0ce946823c616f59f65bc4225e13a948f444b401931ef20dd2af",
-      "outputBytes": 45684,
-      "capabilities": [1, 46, 5379],
+      "sourceSha256": "aec2404265f1a93e8dafddf6a93548108a5cb2a03af1d0345fd7db93d182b4ff",
+      "outputSha256": "a4365d97daabb7256ca640c4f30d11b24cc3970b7913aff8a524c81dbb316145",
+      "outputBytes": 31956,
+      "capabilities": [1, 46],
       "inputs": [
         { "location": 0, "type": "vec2", "name": "v_texcoord" },
         { "location": 1, "type": "uint", "name": "v_glyphLoc" },
@@ -515,6 +614,95 @@
       "descriptors": [
         { "set": 0, "binding": 0, "type": "uniform-texel-buffer" },
         { "set": 1, "binding": 0, "type": "storage-buffer" }
+      ]
+    },
+    {
+      "id": "hb_gpu_draw_unclipped_fragment",
+      "stage": "fragment",
+      "source": "hb_gpu_draw_unclipped.frag.wrapper.glsl",
+      "output": "hb_gpu_draw_unclipped.frag.spv",
+      "entryPoint": "main",
+      "assembly": "hb_gpu_draw_unclipped_fragment",
+      "sourceSha256": "1a2dfddcb31fc48d4ed3ee7fc9969433c272947899b540e58d26ff637a8a239e",
+      "outputSha256": "d17c4202510dfee3ef67f381530eeb26ba1ac1fc92629cbb5e5682139b5dc4d1",
+      "outputBytes": 14756,
+      "capabilities": [1, 46],
+      "inputs": [
+        { "location": 0, "type": "vec2", "name": "v_texcoord" },
+        { "location": 1, "type": "uint", "name": "v_glyphLoc" },
+        { "location": 4, "type": "vec4", "name": "v_foreground" }
+      ],
+      "outputs": [
+        { "location": 0, "type": "vec4", "name": "outColor" }
+      ],
+      "descriptors": [
+        { "set": 0, "binding": 0, "type": "uniform-texel-buffer" }
+      ]
+    },
+    {
+      "id": "batched_ui_flat_unclipped_fragment",
+      "stage": "fragment",
+      "source": "batched_ui_flat_unclipped.frag.slang",
+      "output": "batched_ui_flat_unclipped.frag.spv",
+      "entryPoint": "main",
+      "sourceSha256": "12ba29226dbae335773e4c420c2b418a0c6ec20b17fa309e46eda634c5234099",
+      "outputSha256": "826add4bf63c1ba7089eb1a2e666b68617c0535659a6f231236ec40b0d4622d6",
+      "outputBytes": 36564,
+      "capabilities": [1],
+      "inputs": [
+        { "location": 0, "type": "vec2", "name": "uv" },
+        { "location": 1, "type": "vec2", "name": "scrollDither" },
+        { "location": 3, "type": "uint", "name": "primitiveRecordOrdinal" }
+      ],
+      "outputs": [
+        { "location": 0, "type": "vec4", "name": "outColor" }
+      ],
+      "descriptors": [
+        { "set": 2, "binding": 0, "type": "storage-buffer", "storageStruct": "VulkanPrimitiveGpuRecord" }
+      ]
+    },
+    {
+      "id": "batched_ui_shadow_fragment",
+      "stage": "fragment",
+      "source": "batched_ui_shadow.frag.slang",
+      "output": "batched_ui_shadow.frag.spv",
+      "entryPoint": "main",
+      "sourceSha256": "aa385c0d07b43dbc5096ca48c9fbb20d7c70492659f07ed95a9770b05390d019",
+      "outputSha256": "5306f3f3640ba43b832f2c3cf47e7eedb9e418f76fc51553982caee07e05986e",
+      "outputBytes": 24348,
+      "capabilities": [1],
+      "inputs": [
+        { "location": 0, "type": "vec2", "name": "uv" },
+        { "location": 1, "type": "vec2", "name": "scrollDither" },
+        { "location": 3, "type": "uint", "name": "primitiveRecordOrdinal" }
+      ],
+      "outputs": [
+        { "location": 0, "type": "vec4", "name": "outColor" }
+      ],
+      "descriptors": [
+        { "set": 2, "binding": 0, "type": "storage-buffer", "storageStruct": "VulkanPrimitiveGpuRecord" }
+      ]
+    },
+    {
+      "id": "path_band_fast_fragment",
+      "stage": "fragment",
+      "source": "path_band_fast.frag.slang",
+      "output": "path_band_fast.frag.spv",
+      "entryPoint": "main",
+      "sourceSha256": "8d78643a61f02eb8cfa714bfffe24f9803e2d121a98970f20e756c803b3caf4a",
+      "outputSha256": "b8e58582d76e6312b934a8351ffb8fa461265c9e5e0990530d99314004f965e2",
+      "outputBytes": 35176,
+      "capabilities": [1],
+      "inputs": [
+        { "location": 0, "type": "vec2", "name": "pathPosition" },
+        { "location": 3, "type": "uint", "name": "primitiveRecordOrdinal" }
+      ],
+      "outputs": [
+        { "location": 0, "type": "vec4", "name": "outColor" }
+      ],
+      "descriptors": [
+        { "set": 1, "binding": 1, "type": "storage-buffer" },
+        { "set": 2, "binding": 0, "type": "storage-buffer", "storageStruct": "VulkanPrimitiveGpuRecord" }
       ]
     },
     {

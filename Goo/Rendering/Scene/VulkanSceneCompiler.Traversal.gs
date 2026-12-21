@@ -732,7 +732,60 @@ internal partial class VulkanSceneCompiler {
 
   private func HasActiveScrollbars(n Node) bool ->
     (n.OverflowX == Overflow.Scroll || n.OverflowY == Overflow.Scroll || n.Kind == NodeKind.Editor)
-      && (scrollbarAlpha(n, true) > 0.0F || scrollbarAlpha(n, false) > 0.0F)
+      && (scrollbarAlpha(n, true) > 0.0F || scrollbarAlpha(n, false) > 0.0F || ScrollState.HasOverscroll(n))
+
+  private func EmitOverscrollEdge(
+    bounds ConservativeBounds, cx float32, cy float32, rx float32, ry float32,
+    strength float32, ownerOp float32, tr int32) bool {
+    if bounds.IsEmpty || rx <= 0.0F || ry <= 0.0F || strength <= 0.002F || ownerOp <= 0.0F { return false }
+    let start = frame.GradientStopCount
+    let alpha = Math.Clamp(strength * 0.34F * ownerOp, 0.0F, 1.0F)
+    frame.AddGradientStop(GradientStopRecord{
+      Offset: 0.0F,
+      Color: Color.FromNormalized(0.56F, 0.74F, 1.0F, alpha).ToPackedRgba(),
+    })
+    frame.AddGradientStop(GradientStopRecord{
+      Offset: 1.0F,
+      Color: Color.FromNormalized(0.56F, 0.74F, 1.0F, 0.0F).ToPackedRgba(),
+    })
+    frame.AddRadialGradient(RadialGradientRecord{
+      Bounds: bounds, CenterX: cx, CenterY: cy, RadiusX: rx, RadiusY: ry,
+      StopStart: start, StopCount: 2, Opacity: 1.0F, TransformIndex: tr,
+    })
+    return true
+  }
+
+  private func EmitOverscrollGlow(n Node, b ConservativeBounds, ownerOp float32, tr int32) bool {
+    if !ScrollState.TryOverscroll(n, out var ot, out var ob, out var ol, out var or_) { return false }
+    let pad = PadB(n, b)
+    if pad.IsEmpty { return false }
+    var any = false
+    if ot > 0.002F {
+      let depth = MathF.Min(pad.Height * 0.35F, 12.0F + 38.0F * ot)
+      let strip = SceneSubRect(pad.X, pad.Y, pad.Width, depth)
+      any = EmitOverscrollEdge(strip, pad.X + pad.Width * 0.5F, pad.Y - depth * 0.15F,
+        pad.Width * 0.68F, depth * 1.15F, ot, ownerOp, tr) || any
+    }
+    if ob > 0.002F {
+      let depth = MathF.Min(pad.Height * 0.35F, 12.0F + 38.0F * ob)
+      let strip = SceneSubRect(pad.X, pad.Bottom - depth, pad.Width, depth)
+      any = EmitOverscrollEdge(strip, pad.X + pad.Width * 0.5F, pad.Bottom + depth * 0.15F,
+        pad.Width * 0.68F, depth * 1.15F, ob, ownerOp, tr) || any
+    }
+    if ol > 0.002F {
+      let depth = MathF.Min(pad.Width * 0.35F, 12.0F + 38.0F * ol)
+      let strip = SceneSubRect(pad.X, pad.Y, depth, pad.Height)
+      any = EmitOverscrollEdge(strip, pad.X - depth * 0.15F, pad.Y + pad.Height * 0.5F,
+        depth * 1.15F, pad.Height * 0.68F, ol, ownerOp, tr) || any
+    }
+    if or_ > 0.002F {
+      let depth = MathF.Min(pad.Width * 0.35F, 12.0F + 38.0F * or_)
+      let strip = SceneSubRect(pad.Right - depth, pad.Y, depth, pad.Height)
+      any = EmitOverscrollEdge(strip, pad.Right + depth * 0.15F, pad.Y + pad.Height * 0.5F,
+        depth * 1.15F, pad.Height * 0.68F, or_, ownerOp, tr) || any
+    }
+    return any
+  }
 
   private func EmitScrollbarAxis(n Node, vert bool, ownerOp float32, tr int32) bool {
     let alpha = scrollbarAlpha(n, vert)
@@ -777,8 +830,9 @@ internal partial class VulkanSceneCompiler {
     let chunk = BeginCh(ownerId, b)
     let _ = AddRC(b, tr, pClip)
     cs.Clips++
+    let g = EmitOverscrollGlow(n, b, ownerOp, tr)
     let h = EmitScrollbarAxis(n, false, ownerOp, tr)
-    hadVis = EmitScrollbarAxis(n, true, ownerOp, tr) || h
+    hadVis = EmitScrollbarAxis(n, true, ownerOp, tr) || h || g
     let _ = AddRC(b, tr, pClip, false)
     frame.EndChunk()
     SetClip(ctx.Chain)

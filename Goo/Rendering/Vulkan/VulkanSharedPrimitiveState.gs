@@ -22,9 +22,9 @@ internal func vkDestroyTraced[H any](
 }
 
 internal enum VulkanShaderId {
-  AnalyticVert; ShaderEffectVert; BatchedUiVert; BatchedUiFrag; BatchedUiFastFrag;
-  BlendFrag; BackdropBlurFrag; PathVert; PathFrag; PathStrokeFrag;
-  TextVert; TextFrag; TextFastFrag; TextPaintFrag; BackdropMipComp;
+  AnalyticVert; ShaderEffectVert; BatchedUiVert; BatchedUiFrag; BatchedUiFastFrag; BatchedUiFlatFrag; BatchedUiFlatUnclippedFrag; BatchedUiOpaqueFrag; BatchedUiOpaqueGradFrag; BatchedUiShadowFrag;
+  BlendFrag; BackdropBlurFrag; BackdropBlurFastFrag; PathVert; PathFastFrag; PathFrag; PathStrokeFrag;
+  TextVert; TextFrag; TextFastFrag; TextUnclippedFrag; TextPaintFrag; BackdropMipComp;
 }
 
 internal enum VulkanPipelineLayoutId {
@@ -32,8 +32,8 @@ internal enum VulkanPipelineLayoutId {
 }
 
 internal enum VulkanBuiltInPipeline {
-  TextFast; BatchedUiFast; Text; BatchedUi; Blend;
-  BlendReplace; BackdropBlur; Path; PathStroke; TextPaint;
+  TextUnclipped; TextFast; BatchedUiFlatUnclipped; BatchedUiFlat; BatchedUiOpaque; BatchedUiOpaqueGrad; BatchedUiShadow; BatchedUiFast; Text; BatchedUi; Blend;
+  BlendReplace; BackdropBlur; BackdropBlurFast; PathFast; Path; PathStroke; TextPaint;
 }
 
 internal data struct VulkanGraphicsPipelineSpec(
@@ -73,13 +73,21 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
 
   shared {
     private let Specs []VulkanGraphicsPipelineSpec = []VulkanGraphicsPipelineSpec{
+      VulkanGraphicsPipelineSpec(VulkanShaderId.TextVert, VulkanShaderId.TextUnclippedFrag, VulkanPipelineLayoutId.Text, false),
       VulkanGraphicsPipelineSpec(VulkanShaderId.TextVert, VulkanShaderId.TextFastFrag, VulkanPipelineLayoutId.Text, false),
+      VulkanGraphicsPipelineSpec(VulkanShaderId.BatchedUiVert, VulkanShaderId.BatchedUiFlatUnclippedFrag, VulkanPipelineLayoutId.Primitive, true),
+      VulkanGraphicsPipelineSpec(VulkanShaderId.BatchedUiVert, VulkanShaderId.BatchedUiFlatFrag, VulkanPipelineLayoutId.Primitive, true),
+      VulkanGraphicsPipelineSpec(VulkanShaderId.BatchedUiVert, VulkanShaderId.BatchedUiOpaqueFrag, VulkanPipelineLayoutId.Primitive, true, false),
+      VulkanGraphicsPipelineSpec(VulkanShaderId.BatchedUiVert, VulkanShaderId.BatchedUiOpaqueGradFrag, VulkanPipelineLayoutId.Primitive, true, false, false),
+      VulkanGraphicsPipelineSpec(VulkanShaderId.BatchedUiVert, VulkanShaderId.BatchedUiShadowFrag, VulkanPipelineLayoutId.Primitive, true, true, false),
       VulkanGraphicsPipelineSpec(VulkanShaderId.BatchedUiVert, VulkanShaderId.BatchedUiFastFrag, VulkanPipelineLayoutId.Primitive, true),
       VulkanGraphicsPipelineSpec(VulkanShaderId.TextVert, VulkanShaderId.TextFrag, VulkanPipelineLayoutId.Text, false),
       VulkanGraphicsPipelineSpec(VulkanShaderId.BatchedUiVert, VulkanShaderId.BatchedUiFrag, VulkanPipelineLayoutId.Primitive, true),
       VulkanGraphicsPipelineSpec(VulkanShaderId.AnalyticVert, VulkanShaderId.BlendFrag, VulkanPipelineLayoutId.Blend, true),
       VulkanGraphicsPipelineSpec(VulkanShaderId.AnalyticVert, VulkanShaderId.BlendFrag, VulkanPipelineLayoutId.Blend, true, false),
-      VulkanGraphicsPipelineSpec(VulkanShaderId.AnalyticVert, VulkanShaderId.BackdropBlurFrag, VulkanPipelineLayoutId.BackdropBlur, true, false),
+      VulkanGraphicsPipelineSpec(VulkanShaderId.AnalyticVert, VulkanShaderId.BackdropBlurFrag, VulkanPipelineLayoutId.BackdropBlur, true, false, false),
+      VulkanGraphicsPipelineSpec(VulkanShaderId.AnalyticVert, VulkanShaderId.BackdropBlurFastFrag, VulkanPipelineLayoutId.BackdropBlur, true, false, false),
+      VulkanGraphicsPipelineSpec(VulkanShaderId.PathVert, VulkanShaderId.PathFastFrag, VulkanPipelineLayoutId.Primitive, true, true, false),
       VulkanGraphicsPipelineSpec(VulkanShaderId.PathVert, VulkanShaderId.PathFrag, VulkanPipelineLayoutId.Primitive, true),
       VulkanGraphicsPipelineSpec(VulkanShaderId.PathVert, VulkanShaderId.PathStrokeFrag, VulkanPipelineLayoutId.Primitive, true, true, false),
       VulkanGraphicsPipelineSpec(VulkanShaderId.TextVert, VulkanShaderId.TextPaintFrag, VulkanPipelineLayoutId.Text, false),
@@ -97,7 +105,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
   private let shaderEffectPipelines List[VulkanShaderEffectPipelineEntry] =
     List[VulkanShaderEffectPipelineEntry](16)
   private let retired List[VulkanRetiredPipelineEntry] = List[VulkanRetiredPipelineEntry](8)
-  private let slots []VulkanPipelineSlot = [10]VulkanPipelineSlot
+  private let slots []VulkanPipelineSlot = [18]VulkanPipelineSlot
   private var creating int32
   private var prepStopped int32
   private var nextTick uint64
@@ -142,18 +150,13 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
       ref p, VkPipeline.Null, p.Raw, (x) -> { vk.vkDestroyPipeline(dev, x, nil) })
   }
 
-  private func FinishCreate(onLocked Action) {
-    lock pipelineGate {
-      onLocked()
-      creating--
-      Monitor.PulseAll(pipelineGate)
-    }
-  }
-
   private func ResolvePipeline(kind VulkanBuiltInPipeline) VkPipeline {
-    let idx = int32(kind)
     let cur = PeekPipeline(kind)
     if !cur.IsNull { return cur }
+    return CreateBuiltInPipeline(int32(kind))
+  }
+
+  private func CreateBuiltInPipeline(idx int32) VkPipeline {
     lock pipelineGate {
       while slots[idx].Creating { Monitor.Wait(pipelineGate) }
       ObjectDisposedException.ThrowIf(disposed, "VulkanSharedPrimitiveFormatState")
@@ -172,10 +175,12 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
         owner.Layout(s.Layout), format, topo, s.BlendEnabled, FullColorWriteMask, nil)
       return pipe
     } finally {
-      FinishCreate(() -> {
+      lock pipelineGate {
         Volatile.Write(ref Unsafe.As[VkPipeline, uint64](ref slots[idx].Handle), pipe.Raw)
         slots[idx].Creating = false
-      })
+        creating--
+        Monitor.PulseAll(pipelineGate)
+      }
     }
   }
 
@@ -202,6 +207,11 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
     ObjectDisposedException.ThrowIf(disposed, "VulkanSharedPrimitiveFormatState")
     let (entry, make) = ReserveEffect(program, serial, pinned || program.IsBuiltIn)
     if !make { return entry.Pipeline }
+    return CreateShaderEffectPipeline(program, entry)
+  }
+
+  private func CreateShaderEffectPipeline(
+    program ShaderProgram, entry VulkanShaderEffectPipelineEntry) VkPipeline {
     var pipe VkPipeline
     let (dev, vk) = (owner.Device, owner.Dispatch)
     try {
@@ -213,18 +223,22 @@ internal unsafe sealed partial class VulkanSharedPrimitiveFormatState : IDisposa
           owner.ResolveShaderModule(VulkanShaderId.ShaderEffectVert), frag, Layout(VulkanPipelineLayoutId.ShaderEffect), format,
           VkConstants.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, !entry.ReplacesBackdrop, FullColorWriteMask, nil)
       } finally {
-        vkDestroyTraced(dev, FrameResourceKind.Shader, "shader.destroy", owner.ObjectAccounting,
-          ref frag, VkShaderModule.Null, frag.Raw, (x) -> { vk.vkDestroyShaderModule(dev, x, nil) })
+        if frag != VkShaderModule.Null {
+          vk.vkDestroyShaderModule(dev, frag, nil)
+          owner.ObjectAccounting?.Release()
+        }
       }
       return pipe
     } finally {
-      FinishCreate(() -> {
+      lock pipelineGate {
         entry.Creating = false
         if pipe != VkPipeline.Null {
           entry.Pipeline = pipe
           SetCached(program, entry)
         } else { shaderEffectPipelines.Remove(entry) }
-      })
+        creating--
+        Monitor.PulseAll(pipelineGate)
+      }
     }
   }
 
@@ -342,10 +356,10 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
   shared {
     private let ShaderFiles []string = []string{
       "analytic.vert.spv", "shader_effect.vert.spv", "batched_ui.vert.spv", "batched_ui.frag.spv",
-      "batched_ui_fast.frag.spv", "analytic_blend.frag.spv", "backdrop_blur.frag.spv",
-      "path_band.vert.spv", "path_band.frag.spv", "path_stroke.frag.spv", "hb_gpu.vert.spv",
-      "hb_gpu_draw.frag.spv", "hb_gpu_draw_fast.frag.spv", "hb_gpu_paint.frag.spv",
-      "backdrop_mip.comp.spv",
+      "batched_ui_fast.frag.spv", "batched_ui_flat.frag.spv", "batched_ui_flat_unclipped.frag.spv", "batched_ui_opaque.frag.spv", "batched_ui_opaque_grad.frag.spv", "batched_ui_shadow.frag.spv", "analytic_blend.frag.spv", "backdrop_blur.frag.spv",
+      "backdrop_blur_fast.frag.spv", "path_band.vert.spv", "path_band_fast.frag.spv", "path_band.frag.spv",
+      "path_stroke.frag.spv", "hb_gpu.vert.spv", "hb_gpu_draw.frag.spv",
+      "hb_gpu_draw_fast.frag.spv", "hb_gpu_draw_unclipped.frag.spv", "hb_gpu_paint.frag.spv", "backdrop_mip.comp.spv",
     }
   }
 
@@ -356,8 +370,8 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
   private let acc VulkanObjectAccounting?
   private let gen uint64
   private let formatStates []VulkanSharedPrimitiveFormatState? = [2]VulkanSharedPrimitiveFormatState?
-  private let modules []VkShaderModule = [15]VkShaderModule
-  private let descLayouts []VkDescriptorSetLayout = [8]VkDescriptorSetLayout
+  private let modules []VkShaderModule = [23]VkShaderModule
+  private let descLayouts []VkDescriptorSetLayout = [9]VkDescriptorSetLayout
   private let pipeLayouts []VkPipelineLayout = [6]VkPipelineLayout
   private let lazyGate object = Object()
   private var mipPipe VkPipeline
@@ -388,6 +402,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
       return descLayouts[7]
     }
   }
+  internal prop TextFrameDescriptorSetLayout VkDescriptorSetLayout { get -> descLayouts[8] }
 
   internal prop BackdropMipPipeline VkPipeline {
     get {
@@ -479,6 +494,9 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
       (3, []VulkanDescriptorBindingSpec{
         VulkanDescriptorBindingSpec(ssbo, f), VulkanDescriptorBindingSpec(ssbo, f),
       }),
+      (8, []VulkanDescriptorBindingSpec{
+        VulkanDescriptorBindingSpec(ssbo, v), VulkanDescriptorBindingSpec(ssbo, v),
+      }),
     } {
       descLayouts[m.Item1] = VulkanDescriptorFactory.CreateLayout(
         dev, vk, acc, ReadOnlySpan[VulkanDescriptorBindingSpec](m.Item2))
@@ -495,7 +513,7 @@ internal unsafe sealed partial class VulkanSharedPrimitiveState : IDisposable {
         f, uint32(Unsafe.SizeOf[BackdropBlurPushConstants]())),
       (VulkanPipelineLayoutId.BackdropMip, []VkDescriptorSetLayout{d[5], d[6]},
         c, uint32(Unsafe.SizeOf[BackdropMipPushConstants]())),
-      (VulkanPipelineLayoutId.Text, []VkDescriptorSetLayout{d[0], d[3], d[2]},
+      (VulkanPipelineLayoutId.Text, []VkDescriptorSetLayout{d[0], d[3], d[8]},
         v, uint32(Unsafe.SizeOf[HbGpuTextFrameConstants]())),
     } {
       pipeLayouts[int32(p.Item1)] = VulkanPipelineFactory.CreateLayout(

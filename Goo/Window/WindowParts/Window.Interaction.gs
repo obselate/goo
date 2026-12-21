@@ -242,9 +242,82 @@ public partial class Window {
     prepElement("ElementHandle.ScrollIntoView")
     if n.Retired { return false }
     Virtualization.State(n)?.CancelScroll()
-    ScrollState.IntoView(n)
+    let _ = ScrollState.IntoView(n)
     markDirtyAndRender()
     return true
+  }
+
+  internal prop HasDismissibleOverlay bool {
+    get -> HasChildPopup || Portals.HasDismissible(node)
+  }
+
+  internal func TryDismissTopOverlay() bool {
+    if HasChildPopup {
+      DismissChildPopups(PopupDismissReason.Escape)
+      markDirtyAndRender()
+      return true
+    }
+    if Portals.Dismiss(node, PopupDismissReason.Escape) {
+      markDirtyAndRender()
+      return true
+    }
+    return false
+  }
+
+  internal func TrySelectionHandleAreas(out startArea ElementRect, out endArea ElementRect) bool ->
+    input.TrySelectionHandleAreas(out startArea, out endArea)
+
+  internal func TryFocusedCaretColor(out color Color) bool ->
+    input.TryFocusedCaretColor(out color)
+
+  internal func HitTestFocusedTextOffset(windowX float32, windowY float32) int32 ->
+    input.HitTestFocusedTextOffset(windowX, windowY)
+
+  internal func SelectFocusedWordAt(windowX float32, windowY float32) bool ->
+    finishFocusMutation(input.SelectFocusedWordAt(node, windowX, windowY))
+
+  internal func RevealFocusedEditorAboveKeyboard(bottomInsetLogical float32) float32 {
+    if bottomInsetLogical <= 0.0F { return 0.0F }
+    guard let focused = input.FocusedNode() && !focused.Retired else { return 0.0F }
+    if focused.Kind != NodeKind.Entry && focused.Kind != NodeKind.Editor { return 0.0F }
+    let winH = float32(Size.Height)
+    if winH <= 0.0F { return 0.0F }
+    let maxVisibleY = MathF.Max(0.0F, winH - bottomInsetLogical - 12.0F)
+    let bounds = TransformGeometry.BoundsToWindow(focused)
+    let bottom = bounds.Y + bounds.H
+    if bottom <= maxVisibleY { return 0.0F }
+    if ScrollState.IntoView(focused, maxVisibleY) {
+      markDirtyAndRender()
+    }
+    let after = TransformGeometry.BoundsToWindow(focused)
+    return MathF.Max(0.0F, (after.Y + after.H) - maxVisibleY)
+  }
+
+  internal func EffectiveBackgroundColor() Color {
+    var cur = node
+    var depth = 0
+    while let n = cur && depth < 8 {
+      if n.BackgroundColor.A >= uint8(128) { return n.BackgroundColor }
+      if n.Children.Count == 1 {
+        cur = n.Children[0]
+        depth++
+      } else {
+        break
+      }
+    }
+    return Background
+  }
+
+  internal func HasScrollableAt(x float32, y float32) bool {
+    guard let root = node else { return false }
+    var cur = hitTopmost(root, x, y)
+    while let n = cur {
+      if n.OverflowX == Overflow.Scroll || n.OverflowY == Overflow.Scroll || n.Kind == NodeKind.Editor {
+        return true
+      }
+      cur = n.IsPortal ? nil : n.Parent
+    }
+    return false
   }
 
   private func markDirtyAndRender() {

@@ -648,8 +648,44 @@ internal shared class GoldenSuite {
                 "GPU_PARITY|scene=${s.Name}|size=${cap.Width}x${cap.Height}|mae=${report.MeanAbsError.ToString("F4", CultureInfo.InvariantCulture)}|maxDelta=${report.MaxChannelDelta}|changed=${report.ChangedPixels}/${report.TotalPixels}"
             )
         }
+        VerifyDynamicFragmentedTextParity(session, diffDir)
         Console.WriteLine(
             "GOLDENS_GPU|device=${device.Name}|kind=${device.Kind}|scenes=${scenes.Length}|pixels=$totalPx|max_mae=${maxMae.ToString("F4", CultureInfo.InvariantCulture)}|render_ms=${renderMs.ToString("F2", CultureInfo.InvariantCulture)}"
         )
+    }
+
+    private func RenderOneWithSession(session OffscreenRenderSession, cell Cell, opts OffscreenRenderOptions) WindowCapture {
+        let task = session.RenderAsync(cell, opts)
+        while !task.IsCompleted {
+            session.Service()
+            Thread.Yield()
+        }
+        return Check.NotNull(task.GetAwaiter().GetResult(), "Offscreen render returned nil")
+    }
+
+    private func VerifyDynamicFragmentedTextParity(session OffscreenRenderSession, diffDir string) {
+        let bg = Color.Rgb(18, 22, 30)
+        let opts = OffscreenRenderOptions(LayoutSize(256, 192), 1.0, bg)
+        let mk = (labels []string, topAccent Color, botAccent Color) -> LambdaCell(() -> Column{
+            Width: Length.Px(256), Height: Length.Px(192), Padding: Edges(10), Gap: Length.Px(6), BackgroundColor: bg,
+            Children: []Blob{
+                Container{ Width: Length.Px(20), Height: Length.Px(12), BackgroundColor: topAccent },
+                Text{ Content: labels[0], FontFamily: "VendSansGolden", FontSize: Length.Px(14), Color: Color.White },
+                Text{ Content: labels[1], FontFamily: "VendSansGolden", FontSize: Length.Px(14), Color: Color.Rgb(180, 220, 255) },
+                Text{ Content: labels[2], FontFamily: "VendSansGolden", FontSize: Length.Px(14), Color: Color.Rgb(255, 210, 140) },
+                Text{ Content: labels[3], FontFamily: "VendSansGolden", FontSize: Length.Px(14), Color: Color.Rgb(140, 240, 180) },
+                Text{ Content: labels[4], FontFamily: "VendSansGolden", FontSize: Length.Px(14), Color: Color.Rgb(240, 160, 200) },
+                Text{ Content: labels[5], FontFamily: "VendSansGolden", FontSize: Length.Px(14), Color: Color.White },
+                Container{ Width: Length.Px(20), Height: Length.Px(12), BackgroundColor: botAccent },
+            }
+        })
+        let finalLabels = []string{ "Done 0", "Expanded Label One 1234", "Mid 2", "Longer Label Three 5678", "End 4", "Final Five 9012" }
+        let _ = RenderOneWithSession(session, mk([]string{ "A0", "B1", "C2", "D3", "E4", "F5" }, Color.Rgb(255, 60, 60), Color.Rgb(60, 120, 255)), opts)
+        let _ = RenderOneWithSession(session, mk([]string{ "A0", "Expanded Label One 1234", "C2", "Longer Label Three 5678", "E4", "Final Five 9012" }, Color.Rgb(60, 255, 120), Color.Rgb(255, 180, 40)), opts)
+        let fragmented = RenderOneWithSession(session, mk(finalLabels, Color.Rgb(90, 200, 255), Color.Rgb(255, 90, 180)), opts)
+        using let fresh = Check.NotNull(OffscreenRenderSession.Create(), "Fresh GPU OffscreenRenderSession.Create() returned nil")
+        let clean = RenderOneWithSession(fresh, mk(finalLabels, Color.Rgb(90, 200, 255), Color.Rgb(255, 90, 180)), opts)
+        let report = PngCodec.CompareExact("dynamic_fragmented_text", clean.Width, clean.Height, clean.Pixels.ToArray(), fragmented.Pixels.ToArray(), diffDir)
+        Check.True(report.IsExactMatch, "Fragmented multi-frame text render diverged from clean render: ${report.FormatFailure()}")
     }
 }

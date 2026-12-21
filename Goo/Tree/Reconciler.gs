@@ -214,8 +214,40 @@ internal partial class Reconciler {
     })
   }
 
-  internal func Mount(b Blob, parent Node? = nil) Node -> runOp(parent, nil, false, () -> mountCore(b))
-  internal func Diff(n Node, b Blob) Node -> runOp(n.Parent, n, false, () -> diffCore(n, b))
+  internal func Mount(b Blob, parent Node? = nil) Node {
+    let prevDepth = enterTree(parent)
+    let outer = operationDepth == 0
+    operationDepth++
+    var ok = false
+    try {
+      let result = mountCore(b)
+      if outer && !DeferStyleFlush { FlushStyles() }
+      ok = true
+      return result
+    } finally {
+      operationDepth--
+      treeDepth = prevDepth
+      if outer && !ok { DiscardStyles() }
+    }
+  }
+
+  internal func Diff(n Node, b Blob) Node {
+    let prevDepth = enterTree(n.Parent)
+    let outer = operationDepth == 0
+    if outer && !recyclingRow { rememberStyleRetryRoot(n) }
+    operationDepth++
+    var ok = false
+    try {
+      let result = diffCore(n, b)
+      if outer && !DeferStyleFlush { FlushStyles() }
+      ok = true
+      return result
+    } finally {
+      operationDepth--
+      treeDepth = prevDepth
+      if outer && !ok { DiscardStyles() }
+    }
+  }
 
   private func nodeKindFor(kind BlobKind) NodeKind? -> switch kind {
     case BlobKind.Container, BlobKind.Portal, BlobKind.Virtual, BlobKind.Svg: NodeKind.Container
@@ -400,7 +432,7 @@ internal partial class Reconciler {
     let active = stateEntries(b, si?.ActiveStyle, isShape, fixedDir)
     let focus = stateEntries(b, si?.FocusStyle, isShape, fixedDir)
     let disabled = stateEntries(b, si?.DisabledStyle, isShape, fixedDir)
-    let (nextClass, nextDef) = (b.Rare?.Class, b.Rare?.DefaultStyle)
+    let (nextClass, nextDef) = (b.className, b.Rare?.DefaultStyle)
     var dirty = initial || kindCh || n.ClassName != nextClass
       || !refEq(n.DefaultStyle, nextDef) || !refEq(n.InlineInteraction, si)
     n.ClassName = nextClass
@@ -412,18 +444,19 @@ internal partial class Reconciler {
       n.BaseStyle = entries
       dirty = true
     }
+    let nextEasing = b.TransitionEasing ?? Easing.Linear
     let hasInter = si != nil || n.HoverStyle != nil || n.ActiveStyle != nil || n.FocusStyle != nil
       || n.DisabledStyle != nil || n.TransitionMs != 0.0 || n.TransitionDelayMs != 0.0
-      || n.TransitionEasing != b.TransitionEasing
+      || n.TransitionEasing != nextEasing
     if hasInter && n.SyncStateStyles(hover, active, focus, disabled) { dirty = true }
     if hasInter || !sameTransitionSelection(n.TransitionSelection, allTransitionSelection()) {
       let ms = b.TransitionDuration?.TotalMilliseconds ?? 0.0
       let dl = b.TransitionDelay?.TotalMilliseconds ?? 0.0
-      if n.TransitionMs != ms || n.TransitionDelayMs != dl || n.TransitionEasing != b.TransitionEasing
+      if n.TransitionMs != ms || n.TransitionDelayMs != dl || n.TransitionEasing != nextEasing
         || !sameTransitionSelection(n.TransitionSelection, b.TransitionSelection) {
         n.TransitionMs = ms
         n.TransitionDelayMs = dl
-        n.TransitionEasing = b.TransitionEasing ?? Easing.Linear
+        n.TransitionEasing = nextEasing
         n.TransitionSelection = b.TransitionSelection
         dirty = true
       }

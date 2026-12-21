@@ -151,6 +151,7 @@ internal unsafe partial class VulkanWindowTarget {
     af.Damage = VulkanDamageRegion{}
     af.Partial = false
     af.ScrollBlitted = false
+    af.ScrollCaptureArmed = false
     af.ScrollUpdateRect = VulkanDamageRegion{}
     CaptureDiagnosticWsi()
     if marked == VkConstants.VK_SUBOPTIMAL_KHR && !cur.SuboptimalExpected { recreatePending = true }
@@ -177,6 +178,19 @@ internal unsafe partial class VulkanWindowTarget {
     }
     ResetDiagnosticTimestamp(slot)
     return true
+  }
+
+  private func ComputeScrollOffsetHash(frame SceneFrame) uint64 {
+    var h = 14695981039346656037uL
+    for i in 0 ... frame.TransformCount {
+      let tr = frame.Transforms[i]
+      if tr.Kind == SceneTransformKind.ScrollPlacement {
+        h = (h ^ tr.ScrollOwnerId) * 1099511628211uL
+        h = (h ^ uint64(uint32(BitConverter.SingleToInt32Bits(tr.TX == 0.0F ? 0.0F : tr.TX)))) * 1099511628211uL
+        h = (h ^ uint64(uint32(BitConverter.SingleToInt32Bits(tr.TY == 0.0F ? 0.0F : tr.TY)))) * 1099511628211uL
+      }
+    }
+    return h
   }
 
   private func BeginRendering(
@@ -211,17 +225,15 @@ internal unsafe partial class VulkanWindowTarget {
       (*float32(&opaque))[3] = 1.0F
       att.clearValue = opaque
     }
+    let renderPreTransform = cur.UsesPersistentTarget ? 0u : cur.PreTransformCode
     var rend = VkRenderingInfo{
       sType: VkConstants.VK_STRUCTURE_TYPE_RENDERING_INFO,
-      renderArea: VkRect2D{
-        offset: VkOffset2D{ x: dmg.X, y: dmg.Y },
-        extent: VkExtent2D{ width: uint32(dmg.Width), height: uint32(dmg.Height) },
-      },
+      renderArea: VulkanPreTransform.TransformDamage(dmg, cur.Extent, renderPreTransform),
       layerCount: 1u, colorAttachmentCount: 1u, pColorAttachments: &att,
     }
     if recordTimestamp { BeginDiagnosticTimestamp(slot, VulkanDiagnosticTimestampStage.Main) }
     dispatch.vkCmdBeginRendering(slot.CommandBuffer, &rend)
-    vkIgnore(() -> { diagnostics?.AddCounter(VulkanCounterId.PassCount) })
+    if let d = diagnostics { try { d.AddCounter(VulkanCounterId.PassCount) } catch (_ Exception) { } }
     af.RenderingBegun = true
   }
 
@@ -236,7 +248,7 @@ internal unsafe partial class VulkanWindowTarget {
         af.ScrollUpdateRect, af.SceneVer, sceneCompiler.Frame, true)
       AddBarriers(2)
       return
-    } else if let sc = cur.ScrollCache {
+    } else if let sc = cur.ScrollCache && af.ScrollCaptureArmed {
       if VulkanScrollCache.IsFrameEligible(cur, sceneCompiler.Frame)
         && (!af.Partial || sc.CanUpdatePartial(af.AppliedVer)) {
         sc.RecordCaptureFromSwapchain(slot.CommandBuffer, cur.Image(af.ImageIndex),
@@ -251,6 +263,7 @@ internal unsafe partial class VulkanWindowTarget {
         VkConstants.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VkConstants.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
         VkConstants.VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, VkConstants.VK_ACCESS_2_NONE)
     } else {
+      cur.ScrollCache?.Invalidate()
       VulkanTransitions.RecordImage(slot.CommandBuffer, dispatch.vkCmdPipelineBarrier2,
         cur.Image(af.ImageIndex), VulkanTransitions.ColorSubresourceRange(),
         VkConstants.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VkConstants.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
@@ -320,7 +333,9 @@ internal unsafe partial class VulkanWindowTarget {
     try {
       let sx = ResolveScale(dpi.X)
       let sy = ResolveScale(dpi.Y)
-      sceneCompiler.SetBlendModeSupport(cur.SupportsTransferSource)
+      let rootPreTransform = cur.UsesPersistentTarget ? 0u : cur.PreTransformCode
+      sceneCompiler.SetBlendModeSupport(
+        cur.SupportsTransferSource && !VulkanPreTransform.IsQuarterTurn(rootPreTransform))
       textScene?.BeginCompile(completedSerial, sy)
       let p0 = DiagnosticTimestamp()
       ClearReadbackPrerequisite()
@@ -369,18 +384,21 @@ internal unsafe partial class VulkanWindowTarget {
       }
       af.SceneVer = comp.FrameVersion
       if TraceRecorder != nil { activeTraceContext.SceneVersion = af.SceneVer }
-      var hasDmg = sceneCompiler.BuildDamage(
+      var hasDmg = sceneCompiler.BuildDamageMulti(
         af.AppliedVer, af.SceneVer, sx, sy, cur.Extent.width, cur.Extent.height,
-        out var dmg, out var full)
+        out var dmg, activeDamageRects, out var dmgCount, out var full)
       if forceFullRedraw || textRedrawPending || imageRedrawPending {
         full = true
         hasDmg = true
         dmg = FullDamage(cur.Extent)
+        activeDamageRects[0] = dmg
+        dmgCount = 1
       } else if !hasDmg {
         let inPres = af.ImgPromoted || (cur.PersistentTarget == nil
           && af.ImageLayout == VkConstants.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR)
         if inPres && !forceRenderDemand {
           af.Damage = VulkanDamageRegion{}
+          af.DamageRectCount = 0
           af.Partial = false
           RecordDiagnosticDamage(af.Damage, false)
           FinishRenderState(DamageResult.PresentOnly)
@@ -389,46 +407,77 @@ internal unsafe partial class VulkanWindowTarget {
         full = true
         hasDmg = true
         dmg = FullDamage(cur.Extent)
+        activeDamageRects[0] = dmg
+        dmgCount = 1
       }
       ScaleSceneFrame(sceneCompiler.Frame, sx, sy)
       af.Damage = dmg
+      af.DamageRectCount = full ? 1 : dmgCount
+      if full { activeDamageRects[0] = dmg }
       af.Partial = hasDmg && !full
       if let slot = activeFrameSlot {
         let r0 = DiagnosticTimestamp()
         renderer.ReserveImageReferences(sceneCompiler.Frame)
         af.ClipMaskStarted = true
         renderer.PrepareClipMasks(
-          sceneCompiler.Frame, cur.Extent, int32(activeFrameSlotIndex), completedSerial)
+          sceneCompiler.Frame, cur.Extent, int32(activeFrameSlotIndex), completedSerial, rootPreTransform)
         af.ClipMaskPrepared = true
         if af.Partial && !renderer.CanRedrawBackdrops(sceneCompiler.Frame, af.Damage, cur.Extent) {
           af.Partial = false
           af.Damage = FullDamage(cur.Extent)
+          activeDamageRects[0] = af.Damage
+          af.DamageRectCount = 1
+        }
+        if af.Partial && af.DamageRectCount > 1 && sceneCompiler.Frame.BackdropBlurCount > 0 {
+          activeDamageRects[0] = af.Damage
+          af.DamageRectCount = 1
         }
         RecordDiagnosticDamage(af.Damage, hasDmg)
         renderer.SetPrimitiveFrameSlot(int32(activeFrameSlotIndex))
-        renderer.PreparePrimitiveFrame(sceneCompiler.Frame, cur.Extent, sx, sy, completedSerial)
+        renderer.PreparePrimitiveFrame(
+          sceneCompiler.Frame, cur.Extent, sx, sy, completedSerial, rootPreTransform)
         BeginDiagnosticTimestamp(slot, VulkanDiagnosticTimestampStage.PrimitiveUpload)
         renderer.RecordPrimitiveFrameUpload(slot.CommandBuffer)
         EndDiagnosticTimestamp(slot, VulkanDiagnosticTimestampStage.PrimitiveUpload)
         renderer.ConfigureLayerFrame(slot.CommandBuffer, cur.RenderImage(af.ImageIndex),
-          cur.RenderImageView(af.ImageIndex), cur.Extent, completedSerial)
+          cur.RenderImageView(af.ImageIndex), cur.Extent, completedSerial, rootPreTransform)
         if let ts = timestampState {
           renderer.ConfigureTimestampRecording(
             ts, int32(activeFrameSlotIndex), TimestampCtx(slot.NextSubmissionSerial))
         }
         let scrollEligible = VulkanScrollCache.IsFrameEligible(cur, sceneCompiler.Frame)
-        var scrollCache VulkanScrollCache? = nil
+        var scrollCacheArmed = false
         if scrollEligible {
+          let sh = ComputeScrollOffsetHash(sceneCompiler.Frame)
+          if !hasScrollOffsetHash {
+            hasScrollOffsetHash = true
+            lastScrollOffsetHash = sh
+          } else if sh != lastScrollOffsetHash {
+            lastScrollOffsetHash = sh
+            scrollCacheActiveFrames = 120
+          } else if scrollCacheActiveFrames > 0 {
+            scrollCacheActiveFrames--
+          }
+          scrollCacheArmed = scrollCacheActiveFrames > 0
+        } else {
+          hasScrollOffsetHash = false
+          scrollCacheActiveFrames = 0
+        }
+        af.ScrollCaptureArmed = scrollCacheArmed
+        var scrollCache VulkanScrollCache? = nil
+        if scrollCacheArmed {
           let sc = cur.EnsureScrollCache(vkReq(memoryAllocator, "Vulkan memory allocator is unavailable"), memoryOwnerId)
           sc.SetDisplayScale(sx, sy)
           scrollCache = sc
           if af.Partial && !sc.HasValidSnapshot {
             af.Partial = false
             af.Damage = FullDamage(cur.Extent)
+            activeDamageRects[0] = af.Damage
+            af.DamageRectCount = 1
           }
         }
         var scrollPlan = VulkanScrollBlitPlan{}
-        let useScrollBlit = scrollEligible && !forceFullRedraw
+        let useScrollBlit = scrollCacheArmed && !forceFullRedraw
           && !textRedrawPending && !imageRedrawPending && scrollCache != nil
           && scrollCache.TryPlan(sceneCompiler.Frame, af.SceneVer, cur.Extent, out scrollPlan)
         var res VulkanPrimitiveRecordResult
@@ -451,6 +500,20 @@ internal unsafe partial class VulkanWindowTarget {
           }
           af.ScrollBlitted = true
           af.ScrollUpdateRect = scrollPlan.CacheUpdateUnion
+        } else if af.Partial && af.DamageRectCount > 1 {
+          let hoisted = renderer.RecordPreRootLayers(
+            slot.CommandBuffer, sceneCompiler.Frame, cur.Extent, af.Damage, true)
+          res = hoisted
+          for p in 0 ... af.DamageRectCount {
+            let last = p + 1 == af.DamageRectCount
+            BeginRendering(cur, slot, af.ImageIndex, activeDamageRects[p], transitionImage: p == 0, recordTimestamp: p == 0)
+            let part = renderer.RecordInsideRendering(
+              slot.CommandBuffer, sceneCompiler.Frame, cur.Extent, activeDamageRects[p], true, releaseHoisted: last)
+            res.drawCallCount += part.drawCallCount
+            res.pipelineChangeCount += part.pipelineChangeCount
+            res.descriptorChangeCount += part.descriptorChangeCount
+            if !last { dispatch.vkCmdEndRendering(slot.CommandBuffer) }
+          }
         } else {
           let hoisted = renderer.RecordPreRootLayers(
             slot.CommandBuffer, sceneCompiler.Frame, cur.Extent, af.Damage, af.Partial)
@@ -469,8 +532,8 @@ internal unsafe partial class VulkanWindowTarget {
       if !(err is VulkanMemoryPressureException) { CaptureDiagnosticFatal(-1, VulkanDiagnosticEventIds.CommandRecord) }
       if frameBegun {
         if let r = primitiveRenderer {
-          vkIgnore(() -> { r.ClearTimestampRecording() })
-          vkIgnore(() -> { r.ReleaseImageReferences(sceneCompiler.Frame) })
+          try { r.ClearTimestampRecording() } catch (_ Exception) { }
+          try { r.ReleaseImageReferences(sceneCompiler.Frame) } catch (_ Exception) { }
         }
         AbortPendingFrameWork()
         if !recoveryPending {
@@ -506,6 +569,10 @@ internal unsafe partial class VulkanWindowTarget {
   private func FlushUploadStage(r VkResult) bool -> CheckResult(r, VulkanDiagnosticEventIds.UploadStage)
 
   private func AbortUnsubmittedFrameWork(markFailed bool) {
+    if af.ChainedPresent {
+      af.ChainedPresent = false
+      try { generation?.ReconcilePreparedPresent(af.ImageIndex, false) } catch (_ Exception) { }
+    }
     AbortPendingFrameWork()
     try { AbandonRecordedFrameForRetry() } catch (_ Exception) {
       if markFailed { frameFailed = true }
@@ -514,24 +581,25 @@ internal unsafe partial class VulkanWindowTarget {
   }
 
   private func FailQueue(
-    r VkResult, eventId uint64, fatal bool = false, reconcilePresent bool = false) {
+    r VkResult, eventId uint64, fatal bool = false,
+    reconcilePresent bool = false, presentAttempted bool = false) {
     if fatal {
       frameFailed = true
       recreatePending = true
       forceFullRedraw = true
       CaptureDiagnosticFatal(-1, eventId)
     }
-    vkIgnore(() -> { queueMailbox?.ResetSubmitCompletion() })
+    try { queueMailbox?.ResetSubmitCompletion() } catch (_ Exception) { }
     queueStage = QueueStageIdle
     try {
       if reconcilePresent {
-        vkIgnore(() -> { generation?.ReconcilePreparedPresent(af.ImageIndex, false) })
+        try { generation?.ReconcilePreparedPresent(af.ImageIndex, presentAttempted) } catch (_ Exception) { }
       }
       if !fatal { HandleFrameFailure(r, eventId) }
     } finally {
-      vkIgnore(() -> { CaptureDiagnosticResources() })
-      vkIgnore(() -> { CaptureDiagnosticValidationBoundary() })
-      vkIgnore(() -> { CloseDiagnosticFrame(false) })
+      try { CaptureDiagnosticResources() } catch (_ Exception) { }
+      try { CaptureDiagnosticValidationBoundary() } catch (_ Exception) { }
+      try { CloseDiagnosticFrame(false) } catch (_ Exception) { }
       ClearActiveFrame()
     }
   }
@@ -573,6 +641,34 @@ internal unsafe partial class VulkanWindowTarget {
       mb.PrepareSubmit(slot.CommandBuffer, slot.SubmitWaitSemaphore, sig)
       imageResources?.AppendExternalWaits(mb, slot.CommandBuffer)
       if !initialImageUploadFrame { cur.Composition?.PrepareSubmit(mb) }
+      af.ChainedPresent = false
+      if !initialImageUploadFrame && cur.Composition == nil && !hidden && !closing
+        && !host.IsPresentationUnavailable && host.PrepareFirstPresent()
+        && host.PresentationGeometryMatches(af.WaylandVer, cur.Extent)
+        && host.IsPresentationFrameReady() {
+        var doneId = 0uL
+        let prep = cur.TryPreparePresent(af.ImageIndex, out af.PresentFence, out doneId)
+        if prep == VkConstants.VK_SUCCESS {
+          RecordDiagnosticResult(VulkanDiagnosticEventIds.PresentWait, prep)
+          if doneId != 0uL { presentationRetirement.CompletePresent(doneId) }
+          mb.PreparePresent(cur.Handle, af.ImageIndex, cur.RenderSemaphore(af.ImageIndex),
+            af.PresentFence, cur.PresentFenceEnabled)
+          mb.PresentCompositionWidth = cur.Extent.width
+          mb.PresentCompositionHeight = cur.Extent.height
+          mb.PresentCompositionDamage = af.Damage
+          mb.PresentCompositionPartial =
+            af.Partial && lastDamageResult == DamageResult.Rendered && !af.Damage.IsEmpty
+          mb.PresentIncrementalEnabled = deviceFacts.IncrementalPresent
+          if mb.PresentIncrementalEnabled && mb.PresentCompositionPartial {
+            PopulatePresentRegions(mb, cur)
+          }
+          mb.ChainPresent = true
+          af.ChainedPresent = true
+          af.PresentStart = af.SubmitStart
+        } else {
+          af.PresentFence = VkFence.Null
+        }
+      }
       vkCheck(mb.BeginSubmit(), "Vulkan queue mailbox rejected graphics submission")
       if !active.Runtime.EnqueueGraphicsSubmission(mb, validateGraphicsSubmission) {
         queueStage = QueueStageSubmitRetry
@@ -613,6 +709,10 @@ internal unsafe partial class VulkanWindowTarget {
       return false
     }
     if active.Runtime.Terminal {
+      if af.ChainedPresent {
+        af.ChainedPresent = false
+        try { generation?.ReconcilePreparedPresent(af.ImageIndex, false) } catch (_ Exception) { }
+      }
       queueStage = QueueStageIdle
       frameFailed = true
       FinishAbortedFrame()
@@ -632,22 +732,29 @@ internal unsafe partial class VulkanWindowTarget {
     return true
   }
 
-  public func ServicePendingSubmission() bool {
-    if queueStage != QueueStageSubmit { return false }
-    guard let mb = queueMailbox else { return false }
-    if !mb.TakeSubmitCompletion(out var subR) { return false }
+  private func HandleSubmitFailure(mb VulkanQueueMailbox, subR VkResult, reconcilePresent bool) {
     TraceRecorder?.Instant(VulkanDiagnosticEventIds.Submit, VulkanDiagnosticCategories.Timing, TraceContext(), int32(subR),
       source: "submit.completion-observed")
+    if mb.SyntheticDrainPerformed {
+      RecordDiagnosticResult(VulkanDiagnosticEventIds.PresentWait, mb.SyntheticDrainResult)
+    }
+    let m = activeFrameSlot?.MarkSubmitted(subR, pendingGlobalSubmissionSerial)
+    RecordDiagnosticResult(VulkanDiagnosticEventIds.Submit, m ?? subR)
+    runtime?.Runtime.MarkDeviceLost()
+    FailQueue(VkConstants.VK_ERROR_DEVICE_LOST, VulkanDiagnosticEventIds.Submit,
+      reconcilePresent: reconcilePresent)
+  }
+
+  public func ServicePendingSubmission() bool {
+    if queueStage != QueueStageSubmit || af.ChainedPresent { return false }
+    guard let mb = queueMailbox else { return false }
+    if !mb.TakeSubmitCompletion(out var subR) { return false }
     if subR != VkConstants.VK_SUCCESS {
-      if mb.SyntheticDrainPerformed {
-        RecordDiagnosticResult(VulkanDiagnosticEventIds.PresentWait, mb.SyntheticDrainResult)
-      }
-      let m = activeFrameSlot?.MarkSubmitted(subR, pendingGlobalSubmissionSerial)
-      RecordDiagnosticResult(VulkanDiagnosticEventIds.Submit, m ?? subR)
-      runtime?.Runtime.MarkDeviceLost()
-      FailQueue(VkConstants.VK_ERROR_DEVICE_LOST, VulkanDiagnosticEventIds.Submit)
+      HandleSubmitFailure(mb, subR, false)
       return true
     }
+    TraceRecorder?.Instant(VulkanDiagnosticEventIds.Submit, VulkanDiagnosticCategories.Timing, TraceContext(), int32(subR),
+      source: "submit.completion-observed")
     CompleteQueueSubmit()
     return true
   }
@@ -658,11 +765,24 @@ internal unsafe partial class VulkanWindowTarget {
       if hideReleasePending { ReleaseHiddenResources() }
       PollRetiredSwapchains()
     }
-    if timestampState != nil && FrameRecorder.Current == nil
+    if timestampState != nil && FrameRecorder.Current == nil && !OperatingSystem.IsAndroid()
       && queueStage == QueueStageIdle && !frameBegun { RetireDetachedTimestampPool() }
     if queueStage == QueueStageSubmitRetry && !RetryQueueSubmit() { return false }
     guard let mb = queueMailbox else { return false }
     if queueStage == QueueStageSubmit {
+      if af.ChainedPresent {
+        if mb.TakeChainedCompletion(out var subR, out var presR) {
+          TraceRecorder?.Instant(VulkanDiagnosticEventIds.Submit, VulkanDiagnosticCategories.Timing,
+            TraceContext(), int32(subR), source: "submit.completion-observed")
+          if mb.PresentStartTicks != 0uL { af.PresentStart = mb.PresentStartTicks }
+          if CompleteQueueSubmitCore(true) { return CompleteQueuePresent(presR) }
+          return false
+        }
+        if mb.TakeSubmitCompletion(out var failSubR) {
+          HandleSubmitFailure(mb, failSubR, true)
+        }
+        return false
+      }
       ServicePendingSubmission()
       return false
     }
@@ -679,6 +799,22 @@ internal unsafe partial class VulkanWindowTarget {
   private func RemMs(deadline int64) int64 {
     let rem = deadline - Stopwatch.GetTimestamp()
     return rem <= 0L ? 0L : Math.Max(1L, (rem * 1000L + Stopwatch.Frequency - 1L) / Stopwatch.Frequency)
+  }
+
+  internal prop SubmitWorkerTid int32 { get -> runtime?.Runtime.QueueWorker.SubmitWorkerTid ?? 0 }
+  internal prop LastGpuFrameDurationNanos int64 { get -> timestampState?.LastFrameDurationNanos ?? 0L }
+
+  internal func WaitPendingQueueCompletion(timeoutMs int32) bool {
+    let deadline = Stopwatch.GetTimestamp() + int64(timeoutMs) * Stopwatch.Frequency / 1000L
+    while QueueWorkPending {
+      let epoch = queueMailbox?.SignalEpoch ?? 0L
+      if PollQueueCompletion() { return true }
+      if !QueueWorkPending { return false }
+      let ms = RemMs(deadline)
+      if ms == 0L { return false }
+      if let mb = queueMailbox { mb.WaitForSignalSince(epoch, int32(ms)) } else { Thread.Sleep(1) }
+    }
+    return false
   }
 
   internal func CompletePendingQueueWork(timeoutMs int32, waitForGpu bool = false) bool {
@@ -707,23 +843,27 @@ internal unsafe partial class VulkanWindowTarget {
   }
 
   private func CompleteQueueSubmit() {
+    if CompleteQueueSubmitCore(false) { TryQueuePresent() }
+  }
+
+  private func CompleteQueueSubmitCore(chained bool) bool {
     guard let mb = queueMailbox else {
       queueStage = QueueStageIdle
       ClearActiveFrame()
-      return
+      return false
     }
     guard let cur = generation, let slot = activeFrameSlot, let _ = runtime else {
-      mb.ResetSubmitCompletion()
+      if !chained { mb.ResetSubmitCompletion() }
       queueStage = QueueStageIdle
       frameFailed = true
       ClearActiveFrame()
-      return
+      return false
     }
     let serial = pendingGlobalSubmissionSerial
     let m = slot.MarkSubmitted(VkConstants.VK_SUCCESS, serial)
     if m != VkConstants.VK_SUCCESS {
-      FailQueue(m, VulkanDiagnosticEventIds.Submit)
-      return
+      FailQueue(m, VulkanDiagnosticEventIds.Submit, reconcilePresent: chained, presentAttempted: chained)
+      return false
     }
     lastFrameSubmitted = !initialImageUploadFrame
     cur.PersistentTarget?.CommitSubmitted()
@@ -764,13 +904,16 @@ internal unsafe partial class VulkanWindowTarget {
         presentationRetirement.TryBindPriorSameImageToCompletion(
           cur.Generation, af.ImageIndex, activeFrameSlotIndex, slot.SubmissionSerial)
       }
-      af.PresentStart = DiagnosticTimestamp()
-      queueStage = QueueStagePresentPrepare
+      if !chained {
+        af.PresentStart = DiagnosticTimestamp()
+        queueStage = QueueStagePresentPrepare
+      }
     } catch (_ Exception) {
-      FailQueue(VkConstants.VK_ERROR_UNKNOWN, VulkanDiagnosticEventIds.Submit, fatal: true)
+      FailQueue(VkConstants.VK_ERROR_UNKNOWN, VulkanDiagnosticEventIds.Submit,
+        fatal: true, reconcilePresent: chained, presentAttempted: chained)
       rethrow
     }
-    TryQueuePresent()
+    return true
   }
 
   private func ReplayInitialImageFrame() {
@@ -879,6 +1022,9 @@ internal unsafe partial class VulkanWindowTarget {
       mb.PresentCompositionPartial =
         af.Partial && lastDamageResult == DamageResult.Rendered && !af.Damage.IsEmpty
       mb.PresentIncrementalEnabled = deviceFacts.IncrementalPresent && cur.Composition == nil
+      if mb.PresentIncrementalEnabled && mb.PresentCompositionPartial {
+        PopulatePresentRegions(mb, cur)
+      }
     } catch (_ Exception) {
       FailQueue(VkConstants.VK_ERROR_UNKNOWN, VulkanDiagnosticEventIds.PresentWait, fatal: true, reconcilePresent: true)
       rethrow
@@ -890,12 +1036,47 @@ internal unsafe partial class VulkanWindowTarget {
     }
     if !active.Runtime.QueueWorker.EnqueuePresent(mb) {
       mb.RetryPresent()
-      vkIgnore(() -> { cur.ReconcilePreparedPresent(af.ImageIndex, false) })
+      try { cur.ReconcilePreparedPresent(af.ImageIndex, false) } catch (_ Exception) { }
       af.PresentFence = VkFence.Null
       if !active.Runtime.QueueWorker.NotifyWhenIdle(mb) { host.Wake() }
       return
     }
     queueStage = QueueStagePresent
+  }
+
+  private func PopulatePresentRegions(mb VulkanQueueMailbox, cur VulkanSwapchainGeneration) {
+    let phys = cur.SwapchainExtent
+    let maxW = int32(phys.width)
+    let maxH = int32(phys.height)
+    if maxW <= 0 || maxH <= 0 {
+      mb.PresentRegionCount = 0u
+      return
+    }
+    let cnt = af.DamageRectCount > 0 ? af.DamageRectCount : 1
+    var outCount = 0u
+    for i in 0 ... cnt {
+      let logical = af.DamageRectCount > 0 ? activeDamageRects[i] : af.Damage
+      if logical.IsEmpty { continue }
+      let tr = VulkanPreTransform.TransformDamage(logical, cur.Extent, cur.PreTransformCode)
+      let x0 = Math.Clamp(tr.offset.x, 0, maxW)
+      let y0 = Math.Clamp(tr.offset.y, 0, maxH)
+      let x1 = Math.Clamp(tr.offset.x + int32(tr.extent.width), x0, maxW)
+      let y1 = Math.Clamp(tr.offset.y + int32(tr.extent.height), y0, maxH)
+      if x1 <= x0 || y1 <= y0 { continue }
+      if outCount < uint32(mb.PresentRegions.Length) {
+        mb.PresentRegions[int32(outCount++)] = VkRectLayerKHR{
+          offset: VkOffset2D{ x: x0, y: y0 },
+          extent: VkExtent2D{ width: uint32(x1 - x0), height: uint32(y1 - y0) },
+        }
+      }
+    }
+    if outCount == 1u {
+      let r0 = mb.PresentRegions[0]
+      if r0.offset.x == 0 && r0.offset.y == 0 && r0.extent.width == phys.width && r0.extent.height == phys.height {
+        outCount = 0u
+      }
+    }
+    mb.PresentRegionCount = outCount
   }
 
   private func CompleteQueuePresent(presR VkResult) bool {

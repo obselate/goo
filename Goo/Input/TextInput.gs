@@ -804,6 +804,34 @@ internal class TextInput {
     } catch (_ Exception) { return false }
   }
 
+  private func nodeRectToWindow(n Node, r Rect, out area ElementRect) bool {
+    area = ElementRect{}
+    let (p0, p1) = (TransformGeometry.NodeToWindow(n, r.X, r.Y), TransformGeometry.NodeToWindow(n, r.X + r.W, r.Y))
+    let (p2, p3) = (TransformGeometry.NodeToWindow(n, r.X, r.Y + r.H),
+      TransformGeometry.NodeToWindow(n, r.X + r.W, r.Y + r.H))
+    if !p0.Valid || !p1.Valid || !p2.Valid || !p3.Valid { return false }
+    let (x, y) = (TransformGeometry.min4(p0.X, p1.X, p2.X, p3.X), TransformGeometry.min4(p0.Y, p1.Y, p2.Y, p3.Y))
+    area = ElementRect{ X: float64(x), Y: float64(y),
+      Width: float64(TransformGeometry.max4(p0.X, p1.X, p2.X, p3.X) - x),
+      Height: float64(TransformGeometry.max4(p0.Y, p1.Y, p2.Y, p3.Y) - y) }
+    return true
+  }
+
+  private func tryOffsetArea(n Node, offset int32, aff TextAffinity, out area ElementRect) bool {
+    area = ElementRect{}
+    var r Rect
+    if editorOf(n) != nil {
+      let cr = TextEditorLayouts.CaretRect(n, TextPosition(offset, aff))
+      r = Rect{ X: n.Rect.X + cr.X, Y: n.Rect.Y + cr.Y, W: cr.W, H: cr.H }
+    } else if n.Kind == NodeKind.Entry {
+      let m = TextMetrics.Shared
+      let clamped = Math.Clamp(offset, 0, n.Buffer.Length)
+      r = Rect{ X: m.EntryOriginX(n, m.BufferShape(n)) + m.CaretX(n, clamped), Y: BoxGeometry.ContentTop(n),
+        W: 1.5F, H: BoxGeometry.ContentHeight(n) }
+    } else { return false }
+    return nodeRectToWindow(n, r, out area)
+  }
+
   private func tryCaretArea(n Node, out area ElementRect) bool {
     area = ElementRect{}
     var r Rect
@@ -816,15 +844,68 @@ internal class TextInput {
       r = Rect{ X: m.EntryOriginX(n, m.BufferShape(n)) + m.CaretX(n, n.Caret), Y: BoxGeometry.ContentTop(n),
         W: 1.5F, H: BoxGeometry.ContentHeight(n) }
     } else { return false }
-    let (p0, p1) = (TransformGeometry.NodeToWindow(n, r.X, r.Y), TransformGeometry.NodeToWindow(n, r.X + r.W, r.Y))
-    let (p2, p3) = (TransformGeometry.NodeToWindow(n, r.X, r.Y + r.H),
-      TransformGeometry.NodeToWindow(n, r.X + r.W, r.Y + r.H))
-    if !p0.Valid || !p1.Valid || !p2.Valid || !p3.Valid { return false }
-    let (x, y) = (TransformGeometry.min4(p0.X, p1.X, p2.X, p3.X), TransformGeometry.min4(p0.Y, p1.Y, p2.Y, p3.Y))
-    area = ElementRect{ X: float64(x), Y: float64(y),
-      Width: float64(TransformGeometry.max4(p0.X, p1.X, p2.X, p3.X) - x),
-      Height: float64(TransformGeometry.max4(p0.Y, p1.Y, p2.Y, p3.Y) - y) }
+    return nodeRectToWindow(n, r, out area)
+  }
+
+  internal func TrySelectionHandleAreas(out startArea ElementRect, out endArea ElementRect) bool {
+    startArea = ElementRect{}
+    endArea = ElementRect{}
+    guard let n = focusedActive() && inputSubIsTextKind(n) else { return false }
+    var (a, b) = (n.Anchor, n.Caret)
+    var (aAff, bAff) = (n.AnchorAffinity, n.CaretAffinity)
+    if let c = editorOf(n) {
+      let sel = c.Composition != nil ? compSelection(c.Composition!!) : c.Selection
+      a = sel.Anchor.Offset
+      b = sel.Active.Offset
+      aAff = sel.Anchor.Affinity
+      bAff = sel.Active.Affinity
+    }
+    let (lo, loAff) = a <= b ? (a, aAff) : (b, bAff)
+    let (hi, hiAff) = a <= b ? (b, bAff) : (a, aAff)
+    return tryOffsetArea(n, lo, loAff, out startArea) && tryOffsetArea(n, hi, hiAff, out endArea)
+  }
+
+  internal func TryFocusedCaretColor(out color Color) bool {
+    color = Color{}
+    guard let n = focusedActive() && inputSubIsTextKind(n) else { return false }
+    guard let c = n.CaretColor && c.A > uint8(0) else { return false }
+    color = c
     return true
+  }
+
+  internal func HitTestFocusedTextOffset(windowX float32, windowY float32) int32 {
+    guard let n = focusedActive() && inputSubIsTextKind(n) else { return -1 }
+    let pt = TransformGeometry.WindowToNode(n, windowX, windowY)
+    if !pt.Valid { return -1 }
+    if editorOf(n) != nil {
+      return TextEditorLayouts.HitTest(n, pt.X - n.Rect.X, pt.Y - n.Rect.Y, false).Offset
+    }
+    if n.Kind == NodeKind.Entry {
+      return TextMetrics.Shared.HitAt(n, pt.X - BoxGeometry.ContentLeft(n), false).Index
+    }
+    return -1
+  }
+
+  internal func SelectFocusedWordAt(root Node?, windowX float32, windowY float32) bool {
+    guard let n = focusedActive() && inputSubIsTextKind(n) else { return false }
+    let pt = TransformGeometry.WindowToNode(n, windowX, windowY)
+    if !pt.Valid { return false }
+    if editorOf(n) != nil {
+      return TextEditorInputAdapter.SelectAt(n, pt.X - n.Rect.X, pt.Y - n.Rect.Y, false, 2)
+    }
+    if n.Kind == NodeKind.Entry && n.Buffer.Length > 0 {
+      let hit = TextMetrics.Shared.HitAt(n, pt.X - BoxGeometry.ContentLeft(n), true)
+      let word = TextSelectionRanges.Word(n.Buffer, hit.Index)
+      if word.Length == 0 { return false }
+      n.Anchor = word.Start
+      n.Caret = word.End
+      n.AnchorAffinity = TextAffinity.Downstream
+      n.CaretAffinity = TextAffinity.Upstream
+      n.BlinkT = 0.0
+      FollowCaret(n)
+      return true
+    }
+    return false
   }
 
   private func updateImeArea(n Node) {

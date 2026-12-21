@@ -3,18 +3,19 @@ package Goo
 import System
 
 internal class ScrollMomentum : Simulation {
+  private const DecayRate float64 = 2.6
   internal var X float32
   internal var Y float32
   internal var VelocityX float32
   internal var VelocityY float32
 
-  public override func Position(elapsed TimeSpan) float64 -> (1.0 - Velocity(elapsed)) / 8.0
+  public override func Position(elapsed TimeSpan) float64 -> (1.0 - Velocity(elapsed)) / DecayRate
 
   public override func Velocity(elapsed TimeSpan) float64 ->
-    Math.Exp(-Math.Max(0.0, elapsed.TotalSeconds) * 8.0)
+    Math.Exp(-Math.Max(0.0, elapsed.TotalSeconds) * DecayRate)
 
   public override func Done(elapsed TimeSpan) bool ->
-    float64(Math.Max(Math.Abs(VelocityX), Math.Abs(VelocityY))) * Velocity(elapsed) < 5.0
+    float64(Math.Max(Math.Abs(VelocityX), Math.Abs(VelocityY))) * Velocity(elapsed) < 8.0
 }
 
 internal partial class ScrollState {
@@ -54,6 +55,11 @@ internal partial class ScrollState {
       let x = m.X + m.VelocityX * dist
       let y = m.Y + m.VelocityY * dist
       let changed = setTarget(n, x, y, true, true)
+      if !reducedMotion {
+        let hitVx = n.ScrollX != x ? m.VelocityX * float32(m.Velocity(elapsed)) : 0.0F
+        let hitVy = n.ScrollY != y ? m.VelocityY * float32(m.Velocity(elapsed)) : 0.0F
+        if hitVx != 0.0F || hitVy != 0.0F { AbsorbOverscroll(n, hitVx, hitVy) }
+      }
       clampAxis(n.ScrollX, x, ref m.X, ref m.VelocityX)
       clampAxis(n.ScrollY, y, ref m.Y, ref m.VelocityY)
       if m.Done(elapsed) { s.Momentum = nil }

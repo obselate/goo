@@ -237,6 +237,9 @@ internal class VkConstants {
         const VK_SUBOPTIMAL_KHR VkResult = 1000001003
         const VK_SUCCESS VkResult = 0
         const VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR VkSurfaceTransformFlagBitsKHR = 1
+        const VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR VkSurfaceTransformFlagBitsKHR = 2
+        const VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR VkSurfaceTransformFlagBitsKHR = 4
+        const VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR VkSurfaceTransformFlagBitsKHR = 8
         const VK_TIMEOUT VkResult = 2
         const VK_TRUE uint32 = 1u
         const VK_WHOLE_SIZE uint64 = uint64.MaxValue

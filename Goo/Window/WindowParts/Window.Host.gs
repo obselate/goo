@@ -89,6 +89,15 @@ public partial class Window {
   internal prop HasDesktopGraphicsHost bool { get -> host is SdlHost }
   internal func NativeResizable() bool -> host?.NativeResizable == true
 
+  private func postPresentationAccepted(receipt WindowPresentationAccepted) {
+    Post(() -> {
+      if IsOpen {
+        notifications.PresentationAccepted?.Invoke(receipt)
+        notifications.FramePresented?.Invoke()
+      }
+    })
+  }
+
   private func bindTarget(target WindowRenderTarget) {
     windowTarget = target
     profiler.Sink = target.ProfileSink
@@ -99,12 +108,7 @@ public partial class Window {
       let receipt = WindowPresentationAccepted{ FrameIndex: acceptedFrameIndex, AcceptedTicks: ticks }
       completePresentationWaiters(receipt)
       if notifications.PresentationAccepted != nil || notifications.FramePresented != nil {
-        Post(() -> {
-          if IsOpen {
-            notifications.PresentationAccepted?.Invoke(receipt)
-            notifications.FramePresented?.Invoke()
-          }
-        })
+        postPresentationAccepted(receipt)
       }
     }
     presHook = cb
@@ -474,7 +478,10 @@ public partial class Window {
     validateDelta(simDt, "simulationDt")
     guard let native = host else { return }
     using let _ = CallbackScope(CallbackContext())
-    let qDoneAtEntry = hostState.PendingQueueCompleted || windowTarget?.PollQueueCompletion() == true
+    var qDoneAtEntry = hostState.PendingQueueCompleted || windowTarget?.PollQueueCompletion() == true
+    if !qDoneAtEntry && frameAllowed && queuePending {
+      if let vk = vkTarget && vk.WaitPendingQueueCompletion(2) { qDoneAtEntry = true }
+    }
     hostState.PendingQueueCompleted = false
     if callbackClosing || native.IsClosing {
       if scheduler.InLiveResize {

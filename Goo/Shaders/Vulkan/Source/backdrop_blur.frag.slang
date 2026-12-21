@@ -16,15 +16,23 @@ struct BackdropBlurPushConstants
 
 #define pc gooPrimitiveBuffer[gooPrimitiveRecordOrdinal]
 
+float axisTap(float4 values, int index)
+{
+    if (index == 0) return values.x;
+    if (index == 1) return values.y;
+    if (index == 2) return values.z;
+    return values.w;
+}
+
 void computeAxisKernel(
     float sigma,
-    out float offsets[5],
-    out float weights[5],
-    out int count)
+    out float4 offsets,
+    out float4 weights,
+    out int pairCount)
 {
-    offsets[0] = 0.0;
-    weights[0] = 1.0;
-    count = 1;
+    offsets = float4(0.0);
+    weights = float4(0.0);
+    pairCount = 0;
     if (sigma <= 0.05)
     {
         return;
@@ -33,8 +41,14 @@ void computeAxisKernel(
     float ratioStep = ratio * ratio;
     float sampleWeight = 1.0;
     float limit = min(sigma * 3.0, 8.0);
-    for (int near = 1; float(near) <= limit && count < 5; near += 2)
+    [unroll]
+    for (int tap = 0; tap < 4; tap++)
     {
+        int near = 1 + tap * 2;
+        if (float(near) > limit)
+        {
+            break;
+        }
         float far = float(near + 1);
         sampleWeight *= ratio;
         ratio *= ratioStep;
@@ -47,9 +61,12 @@ void computeAxisKernel(
         {
             break;
         }
-        offsets[count] = (float(near) * nearWeight + far * farWeight) / pairWeight;
-        weights[count] = pairWeight;
-        count++;
+        float off = (float(near) * nearWeight + far * farWeight) / pairWeight;
+        if (tap == 0) { offsets.x = off; weights.x = pairWeight; }
+        else if (tap == 1) { offsets.y = off; weights.y = pairWeight; }
+        else if (tap == 2) { offsets.z = off; weights.z = pairWeight; }
+        else { offsets.w = off; weights.w = pairWeight; }
+        pairCount = tap + 1;
     }
 }
 
@@ -61,7 +78,12 @@ void shade()
     float2 edge0 = 0.5 * invBacking0;
     float2 maxUv0 = max(edge0, contentScale - edge0);
     float2 targetPos = (pc.stopPositions.zw + uv * pc.rect.zw) * pc.stopPositions.xy;
+#if defined(GOO_METAL) || defined(GOO_WEBGPU)
     float2 baseUv = (targetPos - blurPc.grabRect.xy) * blurPc.grabRect.zw;
+#else
+    float2 samplePos = pc.packedColorsExtra.x != 0u ? gooFragmentPosition.xy : targetPos;
+    float2 baseUv = (samplePos - blurPc.grabRect.xy) * blurPc.grabRect.zw;
+#endif
     float sigmaX = pc.radii.y;
     float sigmaY = pc.radii.z;
     float maxLevel = pc.radii.w;
@@ -104,23 +126,25 @@ void shade()
     float2 maxUvL = max(edgeL, contentScale - edgeL);
     float mipLod = float(level);
 
-    float offsetsX[5];
-    float weightsX[5];
-    int countX;
-    computeAxisKernel(residualX, offsetsX, weightsX, countX);
+    float4 offsetsX;
+    float4 weightsX;
+    int pairsX;
+    computeAxisKernel(residualX, offsetsX, weightsX, pairsX);
 
-    float offsetsY[5];
-    float weightsY[5];
-    int countY;
-    computeAxisKernel(residualY, offsetsY, weightsY, countY);
+    float4 offsetsY;
+    float4 weightsY;
+    int pairsY;
+    computeAxisKernel(residualY, offsetsY, weightsY, pairsY);
 
     float4 total = float4(0.0);
     float totalWeight = 0.0;
+    int countX = pairsX + 1;
+    int countY = pairsY + 1;
     [loop]
     for (int iy = 0; iy < countY; iy++)
     {
-        float dy = offsetsY[iy] * texelL.y;
-        float wy = weightsY[iy];
+        float dy = iy == 0 ? 0.0 : axisTap(offsetsY, iy - 1) * texelL.y;
+        float wy = iy == 0 ? 1.0 : axisTap(weightsY, iy - 1);
         int signYEnd = iy == 0 ? 1 : 2;
         [loop]
         for (int sy = 0; sy < signYEnd; sy++)
@@ -131,16 +155,16 @@ void shade()
             [loop]
             for (int ix = 0; ix < countX; ix++)
             {
-                float dx = offsetsX[ix] * texelL.x;
-                float wx = weightsX[ix];
                 if (ix == 0)
                 {
                     rowSum += backdropPyramid.SampleLevel(
-                        clamp(baseUv + float2(0.0, yOff), edgeL, maxUvL), mipLod) * wx;
-                    rowWeight += wx;
+                        clamp(baseUv + float2(0.0, yOff), edgeL, maxUvL), mipLod);
+                    rowWeight += 1.0;
                 }
                 else
                 {
+                    float dx = axisTap(offsetsX, ix - 1) * texelL.x;
+                    float wx = axisTap(weightsX, ix - 1);
                     rowSum += (backdropPyramid.SampleLevel(
                         clamp(baseUv + float2(dx, yOff), edgeL, maxUvL), mipLod)
                         + backdropPyramid.SampleLevel(

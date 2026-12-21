@@ -4,6 +4,7 @@ import System
 import System.Collections.Generic
 import System.Diagnostics
 import System.Runtime.CompilerServices
+import System.Runtime.InteropServices
 import System.Threading
 
 internal class VulkanQueueMailboxPhase {
@@ -61,6 +62,10 @@ internal unsafe sealed class VulkanQueueMailbox {
   internal var PresentCompositionDamage VulkanDamageRegion
   internal var PresentCompositionPartial bool
   internal var PresentIncrementalEnabled bool
+  internal let PresentRegions []VkRectLayerKHR = [VulkanSceneDamageJournal.MaxDamageRects]VkRectLayerKHR
+  internal var PresentRegionCount uint32
+  internal var ChainPresent bool
+  internal var PresentStartTicks uint64
   internal var TraceId string?
   internal var TraceContext FrameTraceContext
 
@@ -120,6 +125,8 @@ internal unsafe sealed class VulkanQueueMailbox {
     SubmitSerial = 0uL
     SubmitHasWait = waitSem != VkSemaphore.Null
     SubmitHasSignal = signalSem != VkSemaphore.Null
+    ChainPresent = false
+    PresentStartTicks = 0uL
   }
 
   internal func AddExternalWait(semaphore VkSemaphore, value uint64, pin object) {
@@ -151,6 +158,7 @@ internal unsafe sealed class VulkanQueueMailbox {
     PresentCompositionDamage = VulkanDamageRegion{}
     PresentCompositionPartial = false
     PresentIncrementalEnabled = false
+    PresentRegionCount = 0u
   }
 
   internal func BeginSubmit() bool {
@@ -187,6 +195,17 @@ internal unsafe sealed class VulkanQueueMailbox {
   internal func TakePresentCompletion(out result VkResult) bool ->
     TakePhase(VulkanQueueMailboxPhase.Idle, VulkanQueueMailboxPhase.PresentComplete,
       presentResult, out result)
+
+  internal func TakeChainedCompletion(out subR VkResult, out presR VkResult) bool {
+    if !CasPhase(VulkanQueueMailboxPhase.Idle, VulkanQueueMailboxPhase.PresentComplete) {
+      subR = VkConstants.VK_NOT_READY
+      presR = VkConstants.VK_NOT_READY
+      return false
+    }
+    subR = submitResult
+    presR = presentResult
+    return true
+  }
 
   internal func BeginCompletionWait(device VkDevice, serial uint64, fence VkFence) {
     completionDevice = device
@@ -246,7 +265,10 @@ internal unsafe sealed class VulkanQueueMailbox {
     }
     TraceRecorder?.Duration(VulkanDiagnosticEventIds.Submit, VulkanDiagnosticCategories.Timing,
       TraceContext, start, Stopwatch.GetTimestamp(), result: int32(submitResult), source: "vkQueueSubmit2")
-    Interlocked.Exchange(ref phase, VulkanQueueMailboxPhase.SubmitComplete)
+    Interlocked.Exchange(ref phase,
+      ChainPresent && submitResult == VkConstants.VK_SUCCESS
+        ? VulkanQueueMailboxPhase.PresentQueued
+        : VulkanQueueMailboxPhase.SubmitComplete)
   }
 
   internal func RunPresent(dispatch VkDeviceDispatch, queue VkQueue, queueAccessGate object? = nil) {
@@ -261,7 +283,7 @@ internal unsafe sealed class VulkanQueueMailbox {
       sType: VkConstants.VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_EXT,
       swapchainCount: 1u, pFences: &presentFence,
     }
-    var rectLayer = VkRectLayerKHR{}
+    let rectLayers *VkRectLayerKHR = stackalloc[VulkanSceneDamageJournal.MaxDamageRects]VkRectLayerKHR
     var presentRegion = VkPresentRegionKHR{}
     var presentRegions = VkPresentRegionsKHR{}
     var swapchain = PresentSwapchain
@@ -273,28 +295,17 @@ internal unsafe sealed class VulkanQueueMailbox {
       waitSemaphoreCount: 1u, pWaitSemaphores: &waitSem,
       swapchainCount: 1u, pSwapchains: &swapchain, pImageIndices: &imageIndex,
     }
-    if PresentIncrementalEnabled && PresentCompositionPartial
-      && PresentCompositionWidth > 0u && PresentCompositionHeight > 0u {
-      let maxW = int32(PresentCompositionWidth)
-      let maxH = int32(PresentCompositionHeight)
-      let x0 = Math.Clamp(PresentCompositionDamage.X, 0, maxW)
-      let y0 = Math.Clamp(PresentCompositionDamage.Y, 0, maxH)
-      let x1 = Math.Clamp(PresentCompositionDamage.X + PresentCompositionDamage.Width, x0, maxW)
-      let y1 = Math.Clamp(PresentCompositionDamage.Y + PresentCompositionDamage.Height, y0, maxH)
-      if x1 > x0 && y1 > y0 && (x0 > 0 || y0 > 0 || x1 < maxW || y1 < maxH) {
-        rectLayer = VkRectLayerKHR{
-          offset: VkOffset2D{ x: x0, y: y0 },
-          extent: VkExtent2D{ width: uint32(x1 - x0), height: uint32(y1 - y0) },
-        }
-        presentRegion = VkPresentRegionKHR{
-          rectangleCount: 1u, pRectangles: *VkRectLayerKHR(Unsafe.AsPointer(in rectLayer)),
-        }
-        presentRegions = VkPresentRegionsKHR{
-          sType: VkConstants.VK_STRUCTURE_TYPE_PRESENT_REGIONS_KHR, pNext: presentInfo.pNext,
-          swapchainCount: 1u, pRegions: *VkPresentRegionKHR(Unsafe.AsPointer(in presentRegion)),
-        }
-        presentInfo.pNext = Unsafe.AsPointer(in presentRegions)
+    if PresentIncrementalEnabled && PresentRegionCount > 0u {
+      let cnt = Math.Min(int32(PresentRegionCount), VulkanSceneDamageJournal.MaxDamageRects)
+      for i in 0 ... cnt { rectLayers[i] = PresentRegions[i] }
+      presentRegion = VkPresentRegionKHR{
+        rectangleCount: uint32(cnt), pRectangles: rectLayers,
       }
+      presentRegions = VkPresentRegionsKHR{
+        sType: VkConstants.VK_STRUCTURE_TYPE_PRESENT_REGIONS_KHR, pNext: presentInfo.pNext,
+        swapchainCount: 1u, pRegions: *VkPresentRegionKHR(Unsafe.AsPointer(in presentRegion)),
+      }
+      presentInfo.pNext = Unsafe.AsPointer(in presentRegions)
     }
     let start = TraceRecorder != nil ? Stopwatch.GetTimestamp() : 0L
     if let g = queueAccessGate { lock g { presentResult = dispatch.vkQueuePresentKHR(queue, &presentInfo) } }
@@ -382,7 +393,7 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
   private let submissionWakeCb WaitCallback
   private var stopping bool
   private var submissionsClosed bool
-  private var presenting bool
+  private var presentingCount int32
   private var presentSequence int64
   private var faulted int32
   private var waitRunning int32
@@ -390,7 +401,10 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
   private var idleWaiters VulkanQueueMailbox?
   private var nextGraphicsSerial uint64 = 1uL
   private var submittedGraphicsSerial uint64
+  private var submitWorkerTid int32
   private var disposed bool
+
+  internal prop SubmitWorkerTid int32 { get -> Volatile.Read(in submitWorkerTid) }
 
   shared {
     private var deferEnqueue int32
@@ -423,6 +437,9 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
     internal func DeferNextEnqueueForTest() { Interlocked.Exchange(ref deferEnqueue, 1) }
     internal prop EnqueueDeferralCountForTest int64 { get -> Interlocked.Read(in enqueueDeferralCount) }
 
+    @DllImport("libc.so", EntryPoint = "gettid")
+    private func AndroidGetTid() int32;
+
     private func WaitIfHeld(ch int32, mailbox VulkanQueueMailbox) {
       var held = false
       lock holdGate {
@@ -453,6 +470,7 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
       let idx = ch
       let t = Thread(() -> RunQueueLoop(idx))
       t.IsBackground = true
+      t.Priority = ThreadPriority.AboveNormal
       t.Start()
       channels[idx].Worker = t
     }
@@ -487,6 +505,11 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
       }
       mailbox.TraceRecorder?.Instant(VulkanDiagnosticEventIds.Submit, VulkanDiagnosticCategories.Timing,
         mailbox.TraceContext, source: "submit.enqueue")
+      if mailbox.ChainPresent {
+        mailbox.TraceRecorder?.Instant(VulkanDiagnosticEventIds.SwapchainPresent,
+          VulkanDiagnosticCategories.Timing, mailbox.TraceContext, source: "present.enqueue")
+        mailbox.PrepareNativePresent()
+      }
       channels[0].Items.Enqueue(mailbox)
     }
     channels[0].Signal.Set()
@@ -594,6 +617,9 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
   }
 
   private func RunQueueLoop(idx int32) {
+    if idx == 0 && OperatingSystem.IsAndroid() {
+      try { Volatile.Write(ref submitWorkerTid, VulkanQueueWorker.AndroidGetTid()) } catch (_ Exception) { }
+    }
     let ch = channels[idx]
     let isPresent = idx == 1
     while true {
@@ -622,16 +648,26 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
       let serial = cur.SubmitSerial
       cur.RunSubmit(dispatch, graphicsQueue, GraphicsQueueGate)
       if cur.SubmitResult != VkConstants.VK_SUCCESS { MarkFaulted() }
-      else { lock gate { submittedGraphicsSerial = serial } }
+      else {
+        lock gate { submittedGraphicsSerial = serial }
+        if cur.ChainPresent {
+          cur.PresentStartTicks = cur.TraceRecorder != nil ? uint64(Stopwatch.GetTimestamp()) : 0uL
+          RunPresentItem(cur)
+        }
+      }
     } catch (_ Exception) {
       MarkFaulted()
-      cur.FailSubmit(VkConstants.VK_ERROR_DEVICE_LOST)
+      if cur.Phase < VulkanQueueMailboxPhase.SubmitComplete {
+        cur.FailSubmit(VkConstants.VK_ERROR_DEVICE_LOST)
+      } else if cur.ChainPresent && cur.Phase < VulkanQueueMailboxPhase.PresentComplete {
+        cur.FailPresent(VkConstants.VK_ERROR_DEVICE_LOST)
+      }
     }
   }
 
   private func RunPresentItem(cur VulkanQueueMailbox) {
     lock gate {
-      presenting = true
+      presentingCount++
       presentSequence++
       if stopping { Monitor.PulseAll(gate) }
     }
@@ -644,7 +680,7 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
       cur.FailPresent(VkConstants.VK_ERROR_DEVICE_LOST)
     } finally {
       lock gate {
-        presenting = false
+        presentingCount--
         if stopping { Monitor.PulseAll(gate) }
       }
     }
@@ -692,8 +728,8 @@ internal unsafe sealed class VulkanQueueWorker : IDisposable {
           continue
         }
         let present = presentSequence
-        let waitMs = presenting ? presentTimeoutMs : Timeout.Infinite
-        if !Monitor.Wait(gate, waitMs) && presenting && presentSequence == present {
+        let waitMs = presentingCount > 0 ? presentTimeoutMs : Timeout.Infinite
+        if !Monitor.Wait(gate, waitMs) && presentingCount > 0 && presentSequence == present {
           submissionsClosed = true
           return false
         }

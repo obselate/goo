@@ -23,12 +23,25 @@ static const uint GooScissorKindRoundedBox = 1u;
 static const uint GooScissorKindPathBand = 2u;
 static const uint GooScissorKindLinearMask = 3u;
 
+#if !defined(GOO_METAL) && !defined(GOO_WEBGPU)
+float2 gooUnrotateFragPos(float2 fragPos, float2 layerScale, float2 layerOrigin, uint flags)
+{
+    uint pt = (flags >> 2u) & 3u;
+    if (pt == 0u) return fragPos * layerScale + layerOrigin;
+    if (pt == 1u) return float2(layerOrigin.x - fragPos.y * layerScale.x, fragPos.x * layerScale.y + layerOrigin.y);
+    if (pt == 2u) return float2(layerOrigin.x - fragPos.x * layerScale.x, layerOrigin.y - fragPos.y * layerScale.y);
+    return float2(fragPos.y * layerScale.x + layerOrigin.x, layerOrigin.y - fragPos.x * layerScale.y);
+}
+#endif
+
 float2 gooScissorScreenPosition(uint chainId, float2 fragPos)
 {
+#if defined(GOO_METAL) || defined(GOO_WEBGPU)
     if (chainId == 0u)
     {
         return fragPos;
     }
+#endif
     uint chainCount = gooScissorBuffer[0u];
     uint chainBase = gooScissorBuffer[1u];
     if (chainCount == 0u || chainId >= chainCount)
@@ -36,13 +49,24 @@ float2 gooScissorScreenPosition(uint chainId, float2 fragPos)
         return fragPos;
     }
     uint entry = chainBase + chainId * GooScissorChainWords;
+#if !defined(GOO_METAL) && !defined(GOO_WEBGPU)
+    uint flags = gooScissorBuffer[entry + 11u];
+    if (chainId == 0u && ((flags >> 2u) & 3u) == 0u)
+    {
+        return fragPos;
+    }
+#endif
     float2 layerScale = float2(
         asfloat(gooScissorBuffer[entry + 12u]),
         asfloat(gooScissorBuffer[entry + 13u]));
     float2 layerOrigin = float2(
         asfloat(gooScissorBuffer[entry + 14u]),
         asfloat(gooScissorBuffer[entry + 15u]));
+#if defined(GOO_METAL) || defined(GOO_WEBGPU)
     return fragPos * layerScale + layerOrigin;
+#else
+    return gooUnrotateFragPos(fragPos, layerScale, layerOrigin, flags);
+#endif
 }
 
 #ifndef GOO_SCISSOR_NO_PATH_BAND
@@ -214,7 +238,12 @@ float gooScissorChainCoverage(uint chainId, float2 fragPos)
         return 0.0;
     }
     uint chainBase = chainTableBase + chainId * GooScissorChainWords;
+#if defined(GOO_METAL) || defined(GOO_WEBGPU)
     if (gooScissorBuffer[chainBase + 11u] == 2u)
+#else
+    uint flags = gooScissorBuffer[chainBase + 11u];
+    if ((flags & 2u) != 0u)
+#endif
     {
         return 0.0;
     }
@@ -229,7 +258,11 @@ float gooScissorChainCoverage(uint chainId, float2 fragPos)
     float2 layerOrigin = float2(
         asfloat(gooScissorBuffer[chainBase + 14u]),
         asfloat(gooScissorBuffer[chainBase + 15u]));
+#if defined(GOO_METAL) || defined(GOO_WEBGPU)
     float2 screen = fragPos * layerScale + layerOrigin;
+#else
+    float2 screen = gooUnrotateFragPos(fragPos, layerScale, layerOrigin, flags);
+#endif
     float coverage = 1.0;
     [loop]
     for (uint index = 0u; index < depth; index++)

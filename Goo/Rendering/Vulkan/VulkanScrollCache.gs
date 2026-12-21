@@ -54,6 +54,7 @@ internal unsafe sealed class VulkanScrollCache : IDisposable {
   private let allocator VulkanMemoryAllocator
   private let accounting VulkanObjectAccounting?
   private let extent VkExtent2D
+  private let preTransform uint32
   private var image VkImage
   private var imageView VkImageView
   private var allocation VulkanMemoryAllocation? = nil
@@ -98,15 +99,17 @@ internal unsafe sealed class VulkanScrollCache : IDisposable {
   internal init(
     nativeDevice VkDevice, nativeDispatch VkDeviceDispatch, memoryAllocator VulkanMemoryAllocator,
     nativeAccounting VulkanObjectAccounting?, targetExtent VkExtent2D, format VkFormat,
-    memoryOwnerId uint64 = 0uL) {
+    memoryOwnerId uint64 = 0uL, preTransformCode uint32 = 0u) {
     device = nativeDevice
     dispatch = nativeDispatch
     allocator = memoryAllocator
     accounting = nativeAccounting
     extent = targetExtent
+    preTransform = preTransformCode
     let usage = uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
       | uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_DST_BIT)
-    let c = VulkanImageFactory.Create2D(device, dispatch, allocator, accounting, extent, format, usage,
+    let c = VulkanImageFactory.Create2D(device, dispatch, allocator, accounting,
+      VulkanPreTransform.SwapExtent(extent, preTransform), format, usage,
       uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT), VulkanMemoryPolicy.DeviceLocalRequired,
       ownerKind: VulkanMemoryOwnerKind.LayerTarget, forceDedicated: false, ownerId: memoryOwnerId)
     image = c.Image
@@ -1101,20 +1104,29 @@ internal unsafe sealed class VulkanScrollCache : IDisposable {
     for s in 0 ... 4 {
       let r = s == 0 ? e0 : (s == 1 ? e1 : (s == 2 ? e2 : e3))
       if Empty(Inter(r, full)) { continue }
+      let tr = VulkanPreTransform.TransformRect(VkRect2D{
+        offset: VkOffset2D{ x: r.Left, y: r.Top },
+        extent: VkExtent2D{ width: uint32(r.Right - r.Left), height: uint32(r.Bottom - r.Top) },
+      }, extent, preTransform)
       regs[int32(count)] = VkImageCopy{
-        srcSubresource: sub, srcOffset: VkOffset3D{ x: r.Left, y: r.Top },
-        dstSubresource: sub, dstOffset: VkOffset3D{ x: r.Left, y: r.Top },
-        extent: VkExtent3D{ width: uint32(r.Right - r.Left), height: uint32(r.Bottom - r.Top), depth: 1u },
+        srcSubresource: sub, srcOffset: VkOffset3D{ x: tr.offset.x, y: tr.offset.y },
+        dstSubresource: sub, dstOffset: VkOffset3D{ x: tr.offset.x, y: tr.offset.y },
+        extent: VkExtent3D{ width: tr.extent.width, height: tr.extent.height, depth: 1u },
       }
       count++
     }
+    let bSrc = VulkanPreTransform.TransformRect(VkRect2D{
+      offset: VkOffset2D{ x: plan.BlitSrc.Left, y: plan.BlitSrc.Top },
+      extent: VkExtent2D{ width: uint32(plan.BlitDst.Right - plan.BlitDst.Left), height: uint32(plan.BlitDst.Bottom - plan.BlitDst.Top) },
+    }, extent, preTransform)
+    let bDst = VulkanPreTransform.TransformRect(VkRect2D{
+      offset: VkOffset2D{ x: plan.BlitDst.Left, y: plan.BlitDst.Top },
+      extent: VkExtent2D{ width: uint32(plan.BlitDst.Right - plan.BlitDst.Left), height: uint32(plan.BlitDst.Bottom - plan.BlitDst.Top) },
+    }, extent, preTransform)
     regs[int32(count)] = VkImageCopy{
-      srcSubresource: sub, srcOffset: VkOffset3D{ x: plan.BlitSrc.Left, y: plan.BlitSrc.Top },
-      dstSubresource: sub, dstOffset: VkOffset3D{ x: plan.BlitDst.Left, y: plan.BlitDst.Top },
-      extent: VkExtent3D{
-        width: uint32(plan.BlitDst.Right - plan.BlitDst.Left),
-        height: uint32(plan.BlitDst.Bottom - plan.BlitDst.Top), depth: 1u,
-      },
+      srcSubresource: sub, srcOffset: VkOffset3D{ x: bSrc.offset.x, y: bSrc.offset.y },
+      dstSubresource: sub, dstOffset: VkOffset3D{ x: bDst.offset.x, y: bDst.offset.y },
+      extent: VkExtent3D{ width: bDst.extent.width, height: bDst.extent.height, depth: 1u },
     }
     count++
     dispatch.vkCmdCopyImage(cmd, image, xSrc, swapImg, xDst, count, regs)
@@ -1148,10 +1160,11 @@ internal unsafe sealed class VulkanScrollCache : IDisposable {
       let sub = VkImageSubresourceLayers{
         aspectMask: uint32(VkConstants.VK_IMAGE_ASPECT_COLOR_BIT), layerCount: 1u,
       }
+      let ur = VulkanPreTransform.TransformDamage(updateRect, extent, preTransform)
       var reg = VkImageCopy{
-        srcSubresource: sub, srcOffset: VkOffset3D{ x: updateRect.X, y: updateRect.Y },
-        dstSubresource: sub, dstOffset: VkOffset3D{ x: updateRect.X, y: updateRect.Y },
-        extent: VkExtent3D{ width: uint32(updateRect.Width), height: uint32(updateRect.Height), depth: 1u },
+        srcSubresource: sub, srcOffset: VkOffset3D{ x: ur.offset.x, y: ur.offset.y },
+        dstSubresource: sub, dstOffset: VkOffset3D{ x: ur.offset.x, y: ur.offset.y },
+        extent: VkExtent3D{ width: ur.extent.width, height: ur.extent.height, depth: 1u },
       }
       dispatch.vkCmdCopyImage(cmd, swapImg, xSrc, image, xDst, 1u, &reg)
     }

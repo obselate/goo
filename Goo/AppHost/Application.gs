@@ -25,9 +25,9 @@ public class GraphicsUnavailableException : Exception {
 /// Selects the renderer for windows and offscreen sessions Goo creates.
 /// A window attached to an EmbeddedWindowHost renders with the graphics device of its host.
 public enum RendererPreference {
-    /// Tries the platform hardware GPU renderer first (Metal on macOS, Vulkan on Windows, Linux, and Android), then the built-in software renderer.
+    /// Tries the platform hardware GPU renderer first (Metal on macOS, Vulkan on Windows and Linux), then the built-in software renderer.
     Automatic;
-    /// Uses the platform hardware GPU renderer only (Metal on macOS, Vulkan on Windows, Linux, and Android). The built-in software renderer is not used.
+    /// Uses the platform hardware GPU renderer only (Metal on macOS, Vulkan on Windows and Linux). The built-in software renderer is not used.
     Gpu;
     /// Uses the built-in software renderer only. Custom shader effects are not drawn.
     Software;

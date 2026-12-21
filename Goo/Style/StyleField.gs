@@ -57,6 +57,7 @@ internal data struct StyleMask {
 
   internal prop IsEmpty bool { get -> Low == uint64(0) && High == uint64(0) }
   internal func Or(b StyleMask) StyleMask -> StyleMask{ Low: Low | b.Low, High: High | b.High }
+  internal func And(b StyleMask) StyleMask -> StyleMask{ Low: Low & b.Low, High: High & b.High }
   internal func Sub(b StyleMask) StyleMask -> StyleMask{ Low: Low & ~b.Low, High: High & ~b.High }
   internal func With(field StyleField) StyleMask {
     let o = maskOrd(field)
@@ -107,8 +108,10 @@ internal data struct StyleEntryCursor {
 }
 
 internal class StyleEntries {
-  private var first StyleEntry
-  private var second StyleEntry
+  private var s0 StyleEntry
+  private var s1 StyleEntry
+  private var s2 StyleEntry
+  private var s3 StyleEntry
   private var spill []?StyleEntry
   internal var Base StyleEntries?
   private var fieldMask StyleMask
@@ -159,17 +162,21 @@ internal class StyleEntries {
       addBits(ref fieldMask.Low, uint64(15) << int32(b))
     } else if ord < 64 { addBits(ref fieldMask.Low, uint64(1) << ord) }
     else if ord < 128 { addBits(ref fieldMask.High, uint64(1) << (ord - 64)) }
-    if localCount == 0 { first = value }
-    else if localCount == 1 { second = value }
-    else {
-      let slot = localCount - 2
-      if spill == nil { spill = [4]StyleEntry }
-      else if slot >= spill!!.Length {
-        let next = [spill!!.Length * 2]StyleEntry
-        Array.Copy(spill!!, next, spill!!.Length)
-        spill = next
+    switch localCount {
+      case 0 { s0 = value }
+      case 1 { s1 = value }
+      case 2 { s2 = value }
+      case 3 { s3 = value }
+      default {
+        let slot = localCount - 4
+        if spill == nil { spill = [8]StyleEntry }
+        else if slot >= spill!!.Length {
+          let next = [spill!!.Length * 2]StyleEntry
+          Array.Copy(spill!!, next, spill!!.Length)
+          spill = next
+        }
+        spill!![slot] = value
       }
-      spill!![slot] = value
     }
     localCount++
   }
@@ -185,8 +192,13 @@ internal class StyleEntries {
     return StyleEntryCursor{ baseEntries: Base, entries: this, baseCount: bc, totalCount: bc + localCount }
   }
 
-  internal func LocalAt(index int32) StyleEntry ->
-    index == 0 ? first : (index == 1 ? second : spill!![index - 2])
+  internal func LocalAt(index int32) StyleEntry -> switch index {
+    case 0: s0
+    case 1: s1
+    case 2: s2
+    case 3: s3
+    default: spill!![index - 4]
+  }
 
   internal func At(index int32) StyleEntry {
     let bc = Base?.localCount ?? 0

@@ -18,14 +18,66 @@ private struct SwapchainPresentState {
   }
 }
 
+internal shared class VulkanPreTransform {
+  internal func Select(caps VkSurfaceCapabilitiesKHR) VkSurfaceTransformFlagBitsKHR {
+    if !OperatingSystem.IsAndroid() { return VkConstants.VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR }
+    let cur = caps.currentTransform
+    let supported = (cur == VkConstants.VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
+      || cur == VkConstants.VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR
+      || cur == VkConstants.VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR
+      || cur == VkConstants.VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR)
+      && (caps.supportedTransforms & uint32(cur)) != 0u
+    return supported ? cur : VkConstants.VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
+  }
+
+  internal func Code(t VkSurfaceTransformFlagBitsKHR) uint32 -> switch t {
+    // Vulkan ROTATE_90 rotates scanout 90 deg CCW from buffer space on Android; pre-rotate CW (code 3).
+    case VkConstants.VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR: 3u
+    case VkConstants.VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR: 2u
+    case VkConstants.VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR: 1u
+    default: 0u
+  }
+
+  internal func IsQuarterTurn(code uint32) bool -> code == 1u || code == 3u
+
+  internal func SwapExtent(e VkExtent2D, code uint32) VkExtent2D ->
+    IsQuarterTurn(code) ? VkExtent2D{ width: e.height, height: e.width } : e
+
+  internal func TransformRect(r VkRect2D, logical VkExtent2D, code uint32) VkRect2D {
+    if code == 0u { return r }
+    let (lx, ly, lw, lh) = (r.offset.x, r.offset.y, int32(r.extent.width), int32(r.extent.height))
+    let (W, H) = (int32(logical.width), int32(logical.height))
+    let (px, py, pw, ph) = switch code {
+      case 1u: (ly, W - (lx + lw), lh, lw)
+      case 2u: (W - (lx + lw), H - (ly + lh), lw, lh)
+      default: (H - (ly + lh), lx, lh, lw)
+    }
+    let phys = SwapExtent(logical, code)
+    let cx = Math.Clamp(px, 0, int32(phys.width))
+    let cy = Math.Clamp(py, 0, int32(phys.height))
+    let cw = Math.Clamp(pw, 0, int32(phys.width) - cx)
+    let ch = Math.Clamp(ph, 0, int32(phys.height) - cy)
+    return VkRect2D{ offset: VkOffset2D{ x: cx, y: cy }, extent: VkExtent2D{ width: uint32(cw), height: uint32(ch) } }
+  }
+
+  internal func TransformDamage(dmg VulkanDamageRegion, logical VkExtent2D, code uint32) VkRect2D ->
+    TransformRect(VkRect2D{
+      offset: VkOffset2D{ x: dmg.X, y: dmg.Y },
+      extent: VkExtent2D{ width: uint32(dmg.Width), height: uint32(dmg.Height) },
+    }, logical, code)
+}
+
 internal unsafe sealed class VulkanSwapchainGeneration : IDisposable {
   private let device VkDevice
   private let dispatch VkDeviceDispatch
   private let surface VkSurfaceKHR
   private let surfaceFormat VkSurfaceFormatKHR
   private let presentMode VkPresentModeKHR
+  private let preTransform VkSurfaceTransformFlagBitsKHR
+  private let preTransformCode uint32
   private let suboptimalExpected bool
   private var extent VkExtent2D
+  private var swapchainExtent VkExtent2D
   private let generation uint64
   private let accounting VulkanObjectAccounting?
   private let requestedImageCount uint32
@@ -79,11 +131,16 @@ internal unsafe sealed class VulkanSwapchainGeneration : IDisposable {
     surface = nativeSurface
     surfaceFormat = chosenSurfaceFormat
     presentMode = chosenPresentMode
-    suboptimalExpected = capabilities.currentTransform != VkConstants.VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
-      || (capabilities.currentExtent.width != uint32.MaxValue
-        && (resolvedExtent.width != capabilities.currentExtent.width
-          || resolvedExtent.height != capabilities.currentExtent.height))
+    preTransform = composition != nil
+      ? VkConstants.VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
+      : VulkanPreTransform.Select(capabilities)
+    preTransformCode = VulkanPreTransform.Code(preTransform)
     extent = resolvedExtent
+    swapchainExtent = VulkanPreTransform.SwapExtent(resolvedExtent, preTransformCode)
+    suboptimalExpected = capabilities.currentTransform != preTransform
+      || (capabilities.currentExtent.width != uint32.MaxValue
+        && (swapchainExtent.width != capabilities.currentExtent.width
+          || swapchainExtent.height != capabilities.currentExtent.height))
     generation = generationId
     accounting = nativeObjectAccounting
     UsesPersistentTarget = persistentPresentation && composition == nil
@@ -123,7 +180,10 @@ internal unsafe sealed class VulkanSwapchainGeneration : IDisposable {
   internal prop Handle VkSwapchainKHR { get -> Usable(swapchain) }
   internal prop Generation uint64 { get -> Usable(generation) }
   internal prop SuboptimalExpected bool { get -> suboptimalExpected }
+  internal prop PreTransform VkSurfaceTransformFlagBitsKHR { get -> preTransform }
+  internal prop PreTransformCode uint32 { get -> preTransformCode }
   internal prop Extent VkExtent2D { get -> Usable(extent) }
+  internal prop SwapchainExtent VkExtent2D { get -> Usable(swapchainExtent) }
   internal prop SurfaceFormat VkSurfaceFormatKHR { get -> Usable(surfaceFormat) }
   internal prop PresentMode VkPresentModeKHR { get -> Usable(presentMode) }
   internal prop PersistentTarget VulkanPersistentColorTarget? { get -> persistentTarget }
@@ -207,7 +267,7 @@ internal unsafe sealed class VulkanSwapchainGeneration : IDisposable {
     EnsureUsable()
     if let cache = scrollCache { return cache }
     let created = VulkanScrollCache(
-      device, dispatch, allocator, accounting, extent, Format, memoryOwnerId)
+      device, dispatch, allocator, accounting, extent, Format, memoryOwnerId, preTransformCode)
     scrollCache = created
     return created
   }
@@ -462,10 +522,10 @@ internal unsafe sealed class VulkanSwapchainGeneration : IDisposable {
       flags: surfaceFormat.format != Format ? 4u : 0u,
       surface: surface, minImageCount: requestedImageCount,
       imageFormat: surfaceFormat.format, imageColorSpace: surfaceFormat.colorSpace,
-      imageExtent: extent, imageArrayLayers: 1u, imageUsage: imageUsage,
+      imageExtent: swapchainExtent, imageArrayLayers: 1u, imageUsage: imageUsage,
       imageSharingMode: shMode,
       queueFamilyIndexCount: concurrent ? 2u : 0u, pQueueFamilyIndices: concurrent ? families : nil,
-      preTransform: VkConstants.VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR,
+      preTransform: preTransform,
       compositeAlpha: chosenCompositeAlpha, presentMode: chosenPresentMode,
       clipped: VkConstants.VK_TRUE, oldSwapchain: oldSwapchain,
     }
@@ -519,12 +579,17 @@ internal unsafe sealed class VulkanSwapchainGeneration : IDisposable {
 
   shared {
     internal func ResolveExtent(
-      caps VkSurfaceCapabilitiesKHR, desired VkExtent2D, preferRequested bool) VkExtent2D {
-      if !preferRequested && caps.currentExtent.width != uint32.MaxValue { return caps.currentExtent }
-      return VkExtent2D{
-        width: Math.Clamp(desired.width, caps.minImageExtent.width, caps.maxImageExtent.width),
-        height: Math.Clamp(desired.height, caps.minImageExtent.height, caps.maxImageExtent.height),
+      caps VkSurfaceCapabilitiesKHR, desired VkExtent2D, preferRequested bool,
+      preTransformCode uint32 = 0u) VkExtent2D {
+      if !preferRequested && caps.currentExtent.width != uint32.MaxValue {
+        return VulkanPreTransform.SwapExtent(caps.currentExtent, preTransformCode)
       }
+      let physDesired = VulkanPreTransform.SwapExtent(desired, preTransformCode)
+      let clamped = VkExtent2D{
+        width: Math.Clamp(physDesired.width, caps.minImageExtent.width, caps.maxImageExtent.width),
+        height: Math.Clamp(physDesired.height, caps.minImageExtent.height, caps.maxImageExtent.height),
+      }
+      return VulkanPreTransform.SwapExtent(clamped, preTransformCode)
     }
   }
 }
@@ -636,7 +701,11 @@ internal sealed class VulkanPresentationRetirement {
     }
     if generation > newestGen {
       newestGen = generation
-      completed.RemoveAll((r (uint64, uint64)) -> r.Item1 < generation)
+      var k = completed.Count - 1
+      while k >= 0 {
+        if completed[k].Item1 < generation { completed.RemoveAt(k) }
+        k--
+      }
     }
     let id = nextPresentId++
     presentations.Add(PresentationRec{ Gen: generation, PresentId: id, ImageIndex: imageIndex })
@@ -659,12 +728,19 @@ internal sealed class VulkanPresentationRetirement {
     return false
   }
 
+  private func HasCompletedPresent(presentId uint64) bool {
+    for i in 0 ... completed.Count {
+      if completed[i].Item2 == presentId { return true }
+    }
+    return false
+  }
+
   private func FinishPresent(index int32) {
     let r = presentations[index]
     var isFirst = true
     for p in presentations { if p.Gen == r.Gen && p.PresentId < r.PresentId { isFirst = false } }
     for (g, pid) in completed { if g == r.Gen && pid < r.PresentId { isFirst = false } }
-    if isFirst && !completed.Exists((c (uint64, uint64)) -> c.Item2 == r.PresentId) {
+    if isFirst && !HasCompletedPresent(r.PresentId) {
       if completed.Count >= presentCap { throw OverflowException("Completed presentation capacity exceeded") }
       completed.Add((r.Gen, r.PresentId))
     }
@@ -680,9 +756,15 @@ internal sealed class VulkanPresentationRetirement {
 
   internal func CompletePresent(presentId uint64) {
     vkCheck(presentId != 0uL, "Presentation id must be nonzero")
-    let i = presentations.FindIndex((p PresentationRec) -> p.PresentId == presentId)
-    vkCheck(i >= 0, "Unknown Vulkan presentation id")
-    FinishPresent(i)
+    var idx = -1
+    for j in 0 ... presentations.Count {
+      if presentations[j].PresentId == presentId {
+        idx = j
+        break
+      }
+    }
+    vkCheck(idx >= 0, "Unknown Vulkan presentation id")
+    FinishPresent(idx)
   }
 
   internal func CollectCompleted(completionSlot uint32, lastCompletedSerial uint64) int32 {
@@ -699,8 +781,14 @@ internal sealed class VulkanPresentationRetirement {
   }
 
   internal func QueueRetiredGeneration(generation uint64) {
-    vkCheck(generation != 0uL && !retired.Exists((r RetiredGenRec) -> r.Gen == generation),
-      "Invalid retired generation")
+    var exists = false
+    for j in 0 ... retired.Count {
+      if retired[j].Gen == generation {
+        exists = true
+        break
+      }
+    }
+    vkCheck(generation != 0uL && !exists, "Invalid retired generation")
     if retired.Count >= retiredCap { throw OverflowException("Retired generation capacity exceeded") }
     retired.Add(RetiredGenRec{ Gen: generation })
   }
@@ -715,7 +803,7 @@ internal sealed class VulkanPresentationRetirement {
       if g == newestGeneration && (first == 0uL || pid < first) { first = pid }
     }
     vkCheck(first != 0uL, "Newest generation has no successful presentation")
-    let done = completed.Exists((c (uint64, uint64)) -> c.Item2 == first)
+    let done = HasCompletedPresent(first)
     for i in 0 ... retired.Count {
       var e = retired[i]
       if !e.HasAnchor {
@@ -729,22 +817,46 @@ internal sealed class VulkanPresentationRetirement {
   }
 
   private func DropGen(gen uint64) {
-    presentations.RemoveAll((r PresentationRec) -> r.Gen == gen)
-    completed.RemoveAll((c (uint64, uint64)) -> c.Item1 == gen)
+    var i = presentations.Count - 1
+    while i >= 0 {
+      if presentations[i].Gen == gen { presentations.RemoveAt(i) }
+      i--
+    }
+    var j = completed.Count - 1
+    while j >= 0 {
+      if completed[j].Item1 == gen { completed.RemoveAt(j) }
+      j--
+    }
   }
 
   internal func RetireGenerationNow(generation uint64) {
-    let i = retired.FindIndex((r RetiredGenRec) -> r.Gen == generation)
+    var i = -1
+    for j in 0 ... retired.Count {
+      if retired[j].Gen == generation {
+        i = j
+        break
+      }
+    }
     vkCheck(i >= 0, "Retired generation is missing")
     retired.RemoveAt(i)
     DropGen(generation)
   }
 
-  internal func HasReadyRetiredGeneration() bool ->
-    retired.Exists((e RetiredGenRec) -> e.HasAnchor && e.AnchorDone)
+  internal func HasReadyRetiredGeneration() bool {
+    for j in 0 ... retired.Count {
+      if retired[j].HasAnchor && retired[j].AnchorDone { return true }
+    }
+    return false
+  }
 
   internal func TryPopRetiredGeneration(out generation uint64) bool {
-    let i = retired.FindIndex((e RetiredGenRec) -> e.HasAnchor && e.AnchorDone)
+    var i = -1
+    for j in 0 ... retired.Count {
+      if retired[j].HasAnchor && retired[j].AnchorDone {
+        i = j
+        break
+      }
+    }
     if i < 0 {
       generation = 0uL
       return false

@@ -59,6 +59,8 @@ private func chunkTouches(b ConservativeBounds, c PrimitiveClip) bool -> !b.IsEm
   && b.Bottom > float32(c.Top) && b.Y < float32(c.Bottom)
 
 private func isEmptyClip(v PrimitiveClip) bool -> v.Right <= v.Left || v.Bottom <= v.Top
+private func clipsOverlap(a PrimitiveClip, b PrimitiveClip) bool ->
+  a.Left < b.Right && a.Right > b.Left && a.Top < b.Bottom && a.Bottom > b.Top
 private func sameClip(a PrimitiveClip, b PrimitiveClip) bool ->
   a.Left == b.Left && a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom
 private func clipArea(v PrimitiveClip) int64 ->
@@ -313,13 +315,18 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     let y0 = Math.Clamp(int32(MathF.Floor(float32(grab.Top) * sy)), 0, int32(view.PhysExtent.height) - 1)
     let x1 = Math.Clamp(int32(MathF.Ceiling(float32(grab.Right) * sx)), x0 + 1, int32(view.PhysExtent.width))
     let y1 = Math.Clamp(int32(MathF.Ceiling(float32(grab.Bottom) * sy)), y0 + 1, int32(view.PhysExtent.height))
-    let (sw, sh, div) = (uint32(x1 - x0), uint32(y1 - y0), 1u << pool.LayerResolutionShift)
+    let pt = ActivePreTransform()
+    let physGrab = VulkanPreTransform.TransformRect(VkRect2D{
+      offset: VkOffset2D{ x: x0, y: y0 },
+      extent: VkExtent2D{ width: uint32(x1 - x0), height: uint32(y1 - y0) },
+    }, view.PhysExtent, pt)
+    let (sw, sh, div) = (physGrab.extent.width, physGrab.extent.height, 1u << pool.LayerResolutionShift)
     let (dw, dh) = (Math.Max(1u, (sw + div - 1u) / div), Math.Max(1u, (sh + div - 1u) / div))
     guard let pyr = pool.AcquirePyramid(dw, dh, doneSerial) else {
       throw InvalidOperationException("Backdrop mip pyramid acquisition failed")
     }
-    pyr.GrabOriginX = float32(x0)
-    pyr.GrabOriginY = float32(y0)
+    pyr.GrabOriginX = float32(physGrab.offset.x)
+    pyr.GrabOriginY = float32(physGrab.offset.y)
     pyr.GrabLogicalWidth = sw
     pyr.GrabLogicalHeight = sh
     pyr.ContentExtent = VkExtent2D{ width: dw, height: dh }
@@ -341,7 +348,8 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     let sub = colorSubLayers()
     var blit = VkImageBlit{
       srcSubresource: sub, dstSubresource: sub,
-      srcOffset0: VkOffset3D{ x: x0, y: y0 }, srcOffset1: VkOffset3D{ x: x1, y: y1, z: 1 },
+      srcOffset0: VkOffset3D{ x: physGrab.offset.x, y: physGrab.offset.y },
+      srcOffset1: VkOffset3D{ x: physGrab.offset.x + int32(sw), y: physGrab.offset.y + int32(sh), z: 1 },
       dstOffset1: VkOffset3D{ x: int32(dw), y: int32(dh), z: 1 },
     }
     vk.vkCmdBlitImage(cmd, srcImg, VkConstants.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
@@ -351,7 +359,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       VkConstants.VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)
     BuildMipChain(cmd, pyr, dw, dh, mips)
     EndTs(ts, mips > 1u ? VkConstants.VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT : VkConstants.VK_PIPELINE_STAGE_2_TRANSFER_BIT)
-    ResumeActiveTarget(cmd, transitionParent: true)
+    ResumeActiveTarget(cmd, frame, transitionParent: true)
     activePipe = VkPipeline.Null
     EnsureDescriptorLayout(VkPipelineLayout.Null)
     ClearStageDescriptors()
@@ -374,17 +382,21 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     if prepass {
       let div = float32(1 << (layerPool?.LayerResolutionShift ?? 0))
       let (sx, sy) = (v.Sigma * scaleX / div, v.Sigma * scaleY / div)
+      let pt = ActivePreTransform()
+      let (rx, ry) = VulkanPreTransform.IsQuarterTurn(pt) ? (sy, sx) : (sx, sy)
       let (psx, psy) = PhysScale()
       var prim = VulkanPrimitiveGpuRecord{
-        radii_x: v.Opacity, radii_y: sx, radii_z: sy,
-        radii_w: float32(maxMipLevel(sx, sy, VulkanBackdropMipPyramid.MaxMipLevels)),
+        radii_x: v.Opacity, radii_y: rx, radii_z: ry,
+        radii_w: float32(maxMipLevel(rx, ry, VulkanBackdropMipPyramid.MaxMipLevels)),
         stopPositions_x: psx, stopPositions_y: psy,
         stopPositions_z: v.Bounds.X - view.OriginX, stopPositions_w: v.Bounds.Y - view.OriginY,
+        packedColorsExtra_x: pt != 0u ? 1u : 0u,
       }
       FillTransform(ref prim, v.Bounds, PrimitiveTransform{ A: 1.0F, D: 1.0F })
       WritePrepassRecord(ref prim, StageDirect)
       return
     }
+    if HasPendingDraws() { FlushPendingDraws(cmd) }
     let pyr = ResolveBackdropPyramid(cmd, v, frame)
     let layout = Layout(VulkanPipelineLayoutId.BackdropBlur)
     if !Object.ReferenceEquals(boundPyramid, pyr) || boundLayout != layout {
@@ -403,7 +415,8 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       vk.vkCmdPushConstants(cmd, layout, uint32(VkConstants.VK_SHADER_STAGE_FRAGMENT_BIT), 0u, 32u, *void(&push))
       boundPyramid = pyr
     }
-    QueueDirectDraw(cmd, Pipe(VulkanBuiltInPipeline.BackdropBlur), layout, 1u)
+    let hasPath = drawClipChain > 0 && scissorTable.ChainHasPathBand(uint32(drawClipChain))
+    QueueDirectDraw(cmd, Pipe(hasPath ? VulkanBuiltInPipeline.BackdropBlur : VulkanBuiltInPipeline.BackdropBlurFast), layout, 1u)
   }
 
   private func AdvanceBlurPass(
@@ -600,7 +613,7 @@ internal unsafe partial class VulkanPrimitiveRenderer {
           rDepth++
         }
         case SceneDrawKind.RectClipEnd { rDepth-- }
-        case SceneDrawKind.SolidBox, SceneDrawKind.RoundedBox {
+        case SceneDrawKind.SolidBox, SceneDrawKind.RoundedBox, SceneDrawKind.LinearGradient {
           if cIdx >= frame.ChunkCount { break }
           let cb = frame.Chunks[cIdx].Bounds
           if cb.Width * cb.Height >= minArea
@@ -626,11 +639,23 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     if r.Kind == SceneDrawKind.SolidBox {
       let v = frame.SolidBoxes[r.Index]
       OpaqueInterior(frame, v.Bounds, v.Color, v.Opacity, v.TransformIndex, 0.0F)
-    } else {
+    } else if r.Kind == SceneDrawKind.RoundedBox {
       let v = frame.RoundedBoxes[r.Index]
       OpaqueInterior(frame, v.Bounds, v.Color, v.Opacity, v.TransformIndex,
         maxRadius4(v.RadiusTopLeft, v.RadiusTopRight, v.RadiusBottomRight, v.RadiusBottomLeft))
+    } else {
+      LinearGradientOpaqueInterior(frame, frame.LinearGradients[r.Index])
     }
+
+  private func LinearGradientOpaqueInterior(frame SceneFrame, v LinearGradientRecord) PrimitiveClip {
+    if v.Opacity < 1.0F || v.StopCount < 2 || v.StopStart < 0
+      || v.StopStart > frame.GradientStopCount - v.StopCount { return PrimitiveClip{} }
+    for k in 0 ... v.StopCount {
+      if (frame.GradientStops[v.StopStart + k].Color & 255u) != 255u { return PrimitiveClip{} }
+    }
+    let rad = maxRadius4(v.RadiusTopLeft, v.RadiusTopRight, v.RadiusBottomRight, v.RadiusBottomLeft)
+    return BoxInterior(frame, v.Bounds, v.TransformIndex, rad, rad > 0.0F ? 2.0F : 0.0F)
+  }
 
   private func CompositesOver(frame SceneFrame, idx int32) bool ->
     idx >= 0 && frame.ShaderEffects[idx].Program?.Program.ReplacesBackdrop == false
@@ -749,12 +774,13 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     let isShadow = r.Kind == SceneDrawKind.Shadow
     if !planned && !isShadow { return false }
     let dr = drawRanges[activeDrawIdx]
-    if drawRanges[activeDrawIdx + 1].OrderStart <= dr.OrderStart { return false }
+    let recCnt = drawRanges[activeDrawIdx + 1].OrderStart - dr.OrderStart
+    if recCnt == 0u { return false }
     let c = clipStack[clipDepth - 1]
     var first = planned ? Intersect(c, occTrim[idx]) : c
     var bandCount = isEmptyClip(first) ? 0 : 1
     if bandCount > 0 { occBands[0] = first }
-    if isShadow && bandCount > 0 {
+    if isShadow && recCnt == 1u && bandCount > 0 {
       let v = frame.Shadows[r.Index]
       if !v.Inset && v.MaskIndex < 0 {
         let rad = maxRadius4(v.RadiusTopLeft, v.RadiusTopRight, v.RadiusBottomRight, v.RadiusBottomLeft)
@@ -766,9 +792,16 @@ internal unsafe partial class VulkanPrimitiveRenderer {
     }
     if planned && bandCount > 0 {
       let seg = occSegs[idx]
+      let shadowHole = if isShadow && recCnt > 1u {
+        let v = frame.Shadows[r.Index]
+        BoxInterior(frame, v.Bounds, v.TransformIndex,
+          maxRadius4(v.RadiusTopLeft, v.RadiusTopRight, v.RadiusBottomRight, v.RadiusBottomLeft), 3.0F)
+      } else { PrimitiveClip{} }
       for i in 0 ... occCount {
         let o = occs[i]
         if o.DrawIdx <= idx || o.Seg != seg { continue }
+        if !isEmptyClip(shadowHole) && o.Rect.Left >= shadowHole.Left - 4 && o.Rect.Top >= shadowHole.Top - 4
+          && o.Rect.Right <= shadowHole.Right + 4 && o.Rect.Bottom <= shadowHole.Bottom + 4 { continue }
         SubtractClip(ref bandCount, o.Rect, OccMinPixels)
         if bandCount == 0 { break }
       }
@@ -778,13 +811,20 @@ internal unsafe partial class VulkanPrimitiveRenderer {
       return true
     }
     if bandCount == 1 && sameClip(occBands[0], c) { return false }
-    for i in 0 ... bandCount {
-      SetScissor(cmd, occBands[i])
-      primOrdinal = dr.OrderStart
-      curDirectCursor = dr.DirectStart
-      ProcessDraw(cmd, r, frame)
+    if HasPendingDraws() {
+      if let db = DrawWorldBounds(frame, r) { FlushOverlappingPending(cmd, db) }
+      else { FlushPendingDraws(cmd) }
     }
-    SetScissor(cmd, c)
+    inOccludedBand = true
+    try {
+      for i in 0 ... bandCount {
+        SetScissor(cmd, occBands[i], false)
+        primOrdinal = dr.OrderStart
+        curDirectCursor = dr.DirectStart
+        ProcessDraw(cmd, r, frame)
+      }
+      SetScissor(cmd, c, false)
+    } finally { inOccludedBand = false }
     return true
   }
 

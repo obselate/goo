@@ -159,14 +159,14 @@ internal partial class Resolver {
       return visits
     }
     var changed = StyleMask{}
-    if needsInheritedDiff(n, initF) {
+    if needsInheritedDiff(n, initF, inh) {
       let fields = StyleFields.InheritableFields
       for i in 0 ... fields.Length { inheritedScratch[i] = readField(n, fields[i]) }
-      resolveNode(n, initF)
+      resolveNode(n, initF, inh)
       for i in 0 ... fields.Length {
         if !sameStyleEntry(inheritedScratch[i], readField(n, fields[i])) { changed = changed.With(fields[i]) }
       }
-    } else { resolveNode(n, initF) }
+    } else { resolveNode(n, initF, inh) }
     n.StyleResolvedPass = stylePass
     if !changed.IsEmpty {
       for i in 0 ... n.Children.Count { InvalidateInherited(n.Children[i], changed) }
@@ -174,9 +174,23 @@ internal partial class Resolver {
     return visits + 1
   }
 
-  private func needsInheritedDiff(n Node, initial bool) bool {
+  private func mayTouchInherited(n Node, inh StyleMask) bool {
+    if !inh.IsEmpty || n.Parent == nil || n.DefaultStyle != nil
+      || ThemeScopeCount > 0 || Owner?.EffectiveThemeInternal != nil
+      || DebugOverrides != nil || (n.Transitions != nil && n.Transitions!!.Count > 0) { return true }
+    let im = StyleFields.InheritableMask
+    if !n.LocalMask.And(im).IsEmpty { return true }
+    if let bs = n.BaseStyle && !bs.FieldMask.And(im).IsEmpty { return true }
+    if let hs = n.HoverStyle && !hs.FieldMask.And(im).IsEmpty { return true }
+    if let fs = n.FocusStyle && !fs.FieldMask.And(im).IsEmpty { return true }
+    if let act = n.ActiveStyle && !act.FieldMask.And(im).IsEmpty { return true }
+    if let ds = n.DisabledStyle && !ds.FieldMask.And(im).IsEmpty { return true }
+    return false
+  }
+
+  private func needsInheritedDiff(n Node, initial bool, inh StyleMask) bool {
     if n.Children.Count == 0 { return false }
-    if !initial { return true }
+    if !initial { return mayTouchInherited(n, inh) }
     for i in 0 ... n.Children.Count {
       let c = n.Children[i]
       if c.StyleQueuedPass != stylePass || !c.StylePendingInitial { return true }
@@ -211,7 +225,7 @@ internal partial class Resolver {
     } else { writeField(n, defaultStyleEntryFor(n, f), initF) }
   }
 
-  private func resolveNode(n Node, initF bool) {
+  private func resolveNode(n Node, initF bool, inh StyleMask) {
     let (prevCut, prevDrv) = (activeThemeCut, activeThemeDriver)
     activeThemeCut = n.StyleThemeCut
     activeThemeDriver = n.PendingThemeDriver
@@ -240,8 +254,14 @@ internal partial class Resolver {
       lm = applyLayer(n, prs, casc, 3, n.ActiveStyle, lm, initF, empty, remap)
       lm = applyLayer(n, n.Disabled, casc, 4, n.DisabledStyle, lm, initF, empty, remap)
       if initF { applyKindDefaultsIfMissing(n, lm, true) }
+      let prevLm = n.LocalMask
       n.LocalMask = lm
-      let mask = lm.Or(applyInherited(n, lm, initF))
+      let im = StyleFields.InheritableMask
+      let skipInh = !initF && n.Parent != nil && inh.IsEmpty
+        && prevLm.And(im).IsEmpty && lm.And(im).IsEmpty
+        && (n.Transitions == nil || n.Transitions!!.Count == 0)
+      let inhMask = skipInh ? im.Sub(lm) : applyInherited(n, lm, initF)
+      let mask = lm.Or(inhMask)
       let gone = n.AppliedMask.Sub(mask)
       if !gone.IsEmpty {
         resetWord(n, gone.Low, 0, lm, initF)
