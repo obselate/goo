@@ -159,7 +159,10 @@ internal sealed class FlexMeasureCache {
   private const MaxCap int32 = 16384
   private var buckets []FlexMeasureBucket = [256]FlexMeasureBucket
   private var nextSlot int32
+  private var passSlots int32
   private var nextEpoch uint64 = 1uL
+
+  internal func BeginPass() { passSlots = 0 }
 
   private func activeIndex(node Node, engineId uint32) int32 {
     let slot = node.FlexMeasures.MeasureSlot
@@ -199,11 +202,14 @@ internal sealed class FlexMeasureCache {
       if buckets[ex].Count < uint8(4) { buckets[ex].Count = uint8(int32(buckets[ex].Count) + 1) }
       return
     }
-    if nextSlot >= buckets.Length && buckets.Length < MaxCap {
-      Array.Resize[FlexMeasureBucket](ref buckets, buckets.Length * 2)
+    if passSlots >= buckets.Length && buckets.Length < MaxCap {
+      let oldLen = buckets.Length
+      Array.Resize[FlexMeasureBucket](ref buckets, oldLen * 2)
+      nextSlot = oldLen
     }
     let idx = nextSlot & (buckets.Length - 1)
-    nextSlot = buckets.Length == MaxCap ? (nextSlot + 1) & (MaxCap - 1) : nextSlot + 1
+    nextSlot = (nextSlot + 1) & (buckets.Length - 1)
+    passSlots++
     let epoch = nextEpoch == 0uL ? 1uL : nextEpoch
     nextEpoch = epoch + 1uL
     buckets[idx] = FlexMeasureBucket{EngineId: engineId, Epoch: epoch, Count: uint8(1), Next: uint8(1), P0: v}

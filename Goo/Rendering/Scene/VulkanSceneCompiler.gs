@@ -356,6 +356,21 @@ internal partial class VulkanSceneCompiler {
     return true
   }
 
+  internal func BuildDamageMulti(
+    appliedVersion uint64, currentVersion uint64,
+    scaleX float32, scaleY float32, extentWidth uint32, extentHeight uint32,
+    out region VulkanDamageRegion, rects []VulkanDamageRegion,
+    out rectCount int32, out fullRedraw bool) bool {
+    let tracked = damageJournal!!.BuildSinceMulti(appliedVersion, currentVersion, scaleX, scaleY,
+      extentWidth, extentHeight, out region, rects, out rectCount, out fullRedraw)
+    if partSafe { return tracked }
+    region = VulkanDamageRegion{ Width: int32(extentWidth), Height: int32(extentHeight) }
+    if rects.Length > 0 { rects[0] = region }
+    rectCount = rects.Length > 0 ? 1 : 0
+    fullRedraw = true
+    return true
+  }
+
   private func IncText(ref value uint64) { if value != uint64.MaxValue { value++ } }
 
   private func TransformKey(v PrimitiveTransform) uint64 {

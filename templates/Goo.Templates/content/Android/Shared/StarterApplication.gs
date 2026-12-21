@@ -25,18 +25,23 @@ class Counter : Cell {
     protected override func Build() Blob -> Column{
         Width: Length.Percent(100),
         Height: Length.Percent(100),
-        Padding: StarterTheme.Padding,
-        Gap: StarterTheme.Gap,
+        Padding: Host.SafeAreaInsets,
         BackgroundColor: StarterTheme.Background,
-        Text{Content: "Count: $count", FontSize: StarterTheme.FontSize, Color: StarterTheme.Foreground},
-        Button{
-            Padding: StarterTheme.ButtonPadding,
-            BorderRadius: StarterTheme.Radius,
-            BackgroundColor: StarterTheme.Accent,
-            OnClick: () -> {
-                count++
+        Column{
+            Width: Length.Percent(100),
+            FlexGrow: 1,
+            Padding: StarterTheme.Padding,
+            Gap: StarterTheme.Gap,
+            Text{Content: "Count: $count", FontSize: StarterTheme.FontSize, Color: StarterTheme.Foreground},
+            Button{
+                Padding: StarterTheme.ButtonPadding,
+                BorderRadius: StarterTheme.Radius,
+                BackgroundColor: StarterTheme.Accent,
+                OnClick: () -> {
+                    count++
+                },
+                Text{Content: "Add one", Color: StarterTheme.Foreground},
             },
-            Text{Content: "Add one", Color: StarterTheme.Foreground},
         },
     }
 }

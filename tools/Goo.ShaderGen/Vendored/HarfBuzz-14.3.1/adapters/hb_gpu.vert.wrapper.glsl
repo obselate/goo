@@ -12,6 +12,11 @@ layout(set = 2, binding = 0, std430) readonly buffer HbGpuTextInstanceBuffer
     HbGpuTextInstance records[];
 } hbGpuTextInstances;
 
+layout(set = 2, binding = 1, std430) readonly buffer HbGpuTextOrderBuffer
+{
+    uint indices[];
+} hbGpuTextOrder;
+
 layout(push_constant) uniform HbGpuTextFramePushBlock
 {
     vec4 viewport;
@@ -42,7 +47,7 @@ void main()
         vec2(1.0, 1.0),
         vec2(-1.0, 1.0));
 
-    HbGpuTextInstance instance = hbGpuTextInstances.records[gl_InstanceIndex];
+    HbGpuTextInstance instance = hbGpuTextInstances.records[hbGpuTextOrder.indices[gl_InstanceIndex]];
     mat4 transform = mat4(
         vec4(
             frameConstants.viewport.z,
@@ -85,7 +90,12 @@ void main()
         transform,
         frameConstants.viewport.xy);
 
-    gl_Position = transform * vec4(position, 0.0, 1.0);
+    vec4 clip = transform * vec4(position, 0.0, 1.0);
+    uint pt = frameConstants.scissor.y;
+    if (pt == 1u) clip.xy = vec2(clip.y, -clip.x);
+    else if (pt == 2u) clip.xy = -clip.xy;
+    else if (pt == 3u) clip.xy = vec2(-clip.y, clip.x);
+    gl_Position = clip;
     v_texcoord = texcoord;
     v_glyphLoc = instance.glyphInput.x;
     v_clipChains = uvec2(instance.glyphInput.z, frameConstants.scissor.x);

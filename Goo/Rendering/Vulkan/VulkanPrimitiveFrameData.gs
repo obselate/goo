@@ -44,20 +44,29 @@ internal unsafe sealed class VulkanPrimitiveFrameData : IDisposable {
   private const RecordBytes VkDeviceSize = 128uL
   private const TransformBytes VkDeviceSize = 32uL
 
+  private let device VkDevice
+  private let dispatch VkDeviceDispatch
+  private let allocator VulkanMemoryAllocator
+  private let accounting VulkanObjectAccounting?
+  private let ownerId uint64
   private let maxRange VkDeviceSize
   private let slotCount int32
   private let primBuf VulkanResidentGpuBuffer
   private let transBuf VulkanResidentGpuBuffer
-  private let orderBuf VulkanResidentGpuBuffer
   private let effectBuf VulkanResidentGpuBuffer
   private let allBufs []VulkanResidentGpuBuffer
+  private let orderBufs []VkBuffer
+  private let orderAllocs []VulkanMemoryAllocation?
+  private let orderCaps []VkDeviceSize
+  private let orderGens []uint64
+  private var orderNextGen uint64
+  private var orderCursor int32
   private var descriptors VulkanFrameDescriptorOwner
   private var boundGens []uint64 = [10]uint64
   private let chunkCache VulkanPrimitiveChunkCache = VulkanPrimitiveChunkCache()
   private let transformCache VulkanTransformSlotTable = VulkanTransformSlotTable()
   private var orderWords []uint32 = [256]uint32
   private var orderWordCount int32
-  private var orderHistory VulkanWordHistory
   private var committedPrimGen uint64
   private var committedEffectBytes VkDeviceSize
   private var committedEffectVersion uint64
@@ -89,15 +98,23 @@ internal unsafe sealed class VulkanPrimitiveFrameData : IDisposable {
       && nativeEffectDataDescriptorSetLayout != VkDescriptorSetLayout.Null, "Descriptor layout is null")
     vkRange(nativeMaxStorageBufferRange >= RecordBytes && nativeSlotCount >= 1 && nativeSlotCount <= 2,
       "nativeMaxStorageBufferRange")
+    device = nativeDevice
+    dispatch = nativeDispatch
+    allocator = nativeAllocator
+    accounting = nativeObjectAccounting
+    this.ownerId = ownerId
     maxRange = nativeMaxStorageBufferRange
     slotCount = nativeSlotCount
     let mk = (initBytes VkDeviceSize) -> VulkanResidentGpuBuffer(nativeDevice, nativeDispatch,
       nativeAllocator, maxRange, slotCount, nativeObjectAccounting, initBytes, ownerId)
     primBuf = mk(16384uL)
     transBuf = mk(4096uL)
-    orderBuf = mk(4096uL)
     effectBuf = mk(256uL)
-    allBufs = []VulkanResidentGpuBuffer{ primBuf, transBuf, orderBuf, effectBuf }
+    allBufs = []VulkanResidentGpuBuffer{ primBuf, transBuf, effectBuf }
+    orderBufs = [slotCount]VkBuffer
+    orderAllocs = [slotCount]VulkanMemoryAllocation?
+    orderCaps = [slotCount]VkDeviceSize
+    orderGens = [slotCount]uint64
     descriptors = VulkanFrameDescriptorOwner{
       Device: nativeDevice, Dispatch: nativeDispatch,
       ObjectAccounting: nativeObjectAccounting, Sets: [slotCount * 3]VkDescriptorSet,
@@ -143,9 +160,9 @@ internal unsafe sealed class VulkanPrimitiveFrameData : IDisposable {
     let _ = transBuf.BeginPrepare(
       slotIndex, VkDeviceSize(Math.Max(transformCache.HighWater, 1u)) * TransformBytes,
       completedSerial, VkDeviceSize(transformCache.CommittedHighWater) * TransformBytes)
-    let _ = orderBuf.BeginPrepare(slotIndex, Math.Max(VkDeviceSize(limit) * 4uL, 16uL), completedSerial, 0uL)
     let _ = effectBuf.BeginPrepare(slotIndex, Math.Max(dataBytes, 16uL), completedSerial, committedEffectBytes)
     orderWordCount = 0
+    orderCursor = 0
     prep = PrimitivePreparedState{
       Slot: slotIndex, DirectMode: directMode, EffectBytes: dataBytes, EffectVersion: effectVersion,
       EffectNeedsWrite: dataBytes > 0uL
@@ -253,21 +270,43 @@ internal unsafe sealed class VulkanPrimitiveFrameData : IDisposable {
     orderWordCount = needed
   }
 
+  internal func AppendDrawOrder(firstOrdinal uint32, count uint32) uint32 {
+    EnsureOpen()
+    vkCheck(prep.Slot >= 0, "Primitive frame data not prepared")
+    let slot = prep.Slot
+    let start = uint32(orderCursor)
+    let cnt = int32(count)
+    let srcBase = int32(firstOrdinal)
+    vkCheck(srcBase >= 0 && cnt >= 0 && srcBase + cnt <= orderWordCount, "Primitive order range out of bounds")
+    let capWords = orderCaps[slot] / 4uL
+    vkCheck(uint64(start) + uint64(count) <= capWords, "Primitive order buffer capacity exceeded")
+    let dst = *uint32(orderAllocs[slot]!!.mapped)
+    let baseIdx = int32(start)
+    for k in 0 ... cnt { dst[baseIdx + k] = orderWords[srcBase + k] }
+    orderCursor = baseIdx + cnt
+    return start
+  }
+
   internal func FinishPrepare() {
     EnsureOpen()
     vkCheck(prep.Slot >= 0 && prep.EffectWritten && !prep.FlushDone, "Primitive frame prepare state invalid")
     if !prep.DirectMode {
       chunkCache.ReclaimUnused(frameStamp)
       transformCache.ReclaimUnused(frameStamp)
-      if orderWordCount > 0 {
-        let _ = orderBuf.EnsureCapacity(VkDeviceSize(orderWordCount) * 4uL, 0uL)
-        prep.OrderBytes = orderHistory.Stage(orderBuf, prep.Slot, orderWords, orderWordCount)
-      } else if orderHistory.Generation != orderBuf.Generation {
-        Span[uint32](orderBuf.Stage(prep.Slot, 0uL, 16uL), 4).Clear()
-        orderHistory.Generation = orderBuf.Generation
-        orderHistory.WordCount = 0
-        prep.OrderBytes = 16uL
-      }
+      let words = Math.Max(orderWordCount, 1)
+      let reqOrderBytes = Math.Min(maxRange,
+        Math.Max(4096uL, VkDeviceSize(words) * uint64(Math.Max(VulkanSceneDamageJournal.MaxDamageRects, 8)) * 4uL))
+      EnsureOrderBuffer(prep.Slot, reqOrderBytes)
+      orderCursor = 0
+      prep.OrderBytes = 0uL
+    } else {
+      let words = Math.Max(prep.Records, 1)
+      let reqOrderBytes = Math.Min(maxRange, Math.Max(4096uL, VkDeviceSize(words) * 4uL))
+      EnsureOrderBuffer(prep.Slot, reqOrderBytes)
+      let dst = *uint32(orderAllocs[prep.Slot]!!.mapped)
+      for i in 0 ... words { dst[i] = uint32(i) }
+      orderCursor = words
+      prep.OrderBytes = VkDeviceSize(words) * 4uL
     }
     if prep.Records <= 0 && prep.DirectMode {
       prep.Records = 1
@@ -310,7 +349,6 @@ internal unsafe sealed class VulkanPrimitiveFrameData : IDisposable {
     let frag = VkConstants.VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
     let _ = primBuf.RecordUpload(commandBuffer, prep.Slot, vert | frag)
     let _ = transBuf.RecordUpload(commandBuffer, prep.Slot, vert)
-    let _ = orderBuf.RecordUpload(commandBuffer, prep.Slot, vert)
     let _ = effectBuf.RecordUpload(commandBuffer, prep.Slot, frag)
     prep.Recorded = true
     prep.RecordedCmd = commandBuffer
@@ -319,6 +357,10 @@ internal unsafe sealed class VulkanPrimitiveFrameData : IDisposable {
   internal func FlushBeforeSubmit() VkResult {
     EnsureOpen()
     vkCheck(prep.Slot < 0 || (prep.Recorded && prep.FlushDone), "Primitive upload not ready for submit")
+    if prep.Slot >= 0 && orderCursor > 0 && orderAllocs[prep.Slot] != nil {
+      let r = allocator.FlushBeforeSubmit(orderAllocs[prep.Slot]!!, 0uL, VkDeviceSize(orderCursor) * 4uL, out _)
+      if r != VkConstants.VK_SUCCESS { return r }
+    }
     return VkConstants.VK_SUCCESS
   }
 
@@ -374,7 +416,6 @@ internal unsafe sealed class VulkanPrimitiveFrameData : IDisposable {
     if !prep.DirectMode {
       chunkCache.Abort()
       transformCache.Abort()
-      if orderBuf.SlotUsedBytes(slotIndex) > 0uL { orderHistory.Invalidate() }
     }
     for b in allBufs { b.Abort(slotIndex) }
     ResetPreparedState()
@@ -387,7 +428,7 @@ internal unsafe sealed class VulkanPrimitiveFrameData : IDisposable {
     ResetPreparedState()
     chunkCache.Reset()
     transformCache.Reset()
-    orderHistory.Reset()
+    DestroyOrderBuffers()
     committedPrimGen = 0uL
     committedEffectBytes = 0uL
     committedEffectVersion = 0uL
@@ -425,34 +466,76 @@ internal unsafe sealed class VulkanPrimitiveFrameData : IDisposable {
     let slot = prep.Slot
     let baseSet = slot * 3
     let g = slot * 5
-    let pGen = primBuf.Generation
-    let tGen = transBuf.Generation
-    let oGen = orderBuf.Generation
-    let eGen = effectBuf.Generation
+    let pGen = primBuf.GenerationForSlot(slot)
+    let tGen = transBuf.GenerationForSlot(slot)
+    let oGen = orderGens[slot]
+    let eGen = effectBuf.GenerationForSlot(slot)
     if boundGens[g] != pGen || boundGens[g + 1] != tGen || boundGens[g + 2] != oGen {
-      descriptors.WriteStorage(baseSet, 0u, primBuf.Buffer)
-      descriptors.WriteStorage(baseSet, 1u, transBuf.Buffer)
-      descriptors.WriteStorage(baseSet, 2u, orderBuf.Buffer)
+      descriptors.WriteStorage(baseSet, 0u, primBuf.BufferForSlot(slot))
+      descriptors.WriteStorage(baseSet, 1u, transBuf.BufferForSlot(slot))
+      descriptors.WriteStorage(baseSet, 2u, orderBufs[slot])
       boundGens[g] = pGen
       boundGens[g + 1] = tGen
       boundGens[g + 2] = oGen
     }
     if boundGens[g + 3] != pGen {
-      descriptors.WriteStorage(baseSet + 1, 0u, primBuf.Buffer)
+      descriptors.WriteStorage(baseSet + 1, 0u, primBuf.BufferForSlot(slot))
       boundGens[g + 3] = pGen
     }
     if boundGens[g + 4] != eGen {
-      descriptors.WriteStorage(baseSet + 2, 0u, effectBuf.Buffer)
+      descriptors.WriteStorage(baseSet + 2, 0u, effectBuf.BufferForSlot(slot))
       boundGens[g + 4] = eGen
     }
+  }
+
+  private func EnsureOrderBuffer(slot int32, reqBytes VkDeviceSize) {
+    if orderBufs[slot] != VkBuffer.Null && orderCaps[slot] >= reqBytes { return }
+    var next = orderCaps[slot] == 0uL ? 4096uL : orderCaps[slot]
+    while next < reqBytes {
+      next = next > maxRange / 2uL ? maxRange : next * 2uL
+    }
+    next = Math.Min(next, maxRange)
+    if orderBufs[slot] != VkBuffer.Null {
+      var oldBuf = orderBufs[slot]
+      var oldAlloc = orderAllocs[slot]
+      orderBufs[slot] = VkBuffer.Null
+      orderAllocs[slot] = nil
+      orderCaps[slot] = 0uL
+      VulkanBufferFactory.Destroy(device, dispatch, allocator, accounting, ref oldBuf, ref oldAlloc, accounting != nil)
+    }
+    let c = VulkanBufferFactory.CreateMapped(
+      device, dispatch, allocator, accounting, next, uint32(VkConstants.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT),
+      VulkanMemoryPolicy.DeviceLocalHostVisiblePreferred, VulkanMemoryOwnerKind.Buffer, ownerId)
+    orderBufs[slot] = c.Buffer
+    orderAllocs[slot] = c.Allocation
+    orderCaps[slot] = next
+    orderNextGen++
+    orderGens[slot] = orderNextGen
+  }
+
+  private func DestroyOrderBuffers() {
+    for i in 0 ... orderBufs.Length {
+      if orderBufs[i] != VkBuffer.Null || orderAllocs[i] != nil {
+        var b = orderBufs[i]
+        var a = orderAllocs[i]
+        orderBufs[i] = VkBuffer.Null
+        orderAllocs[i] = nil
+        VulkanBufferFactory.Destroy(device, dispatch, allocator, accounting, ref b, ref a, accounting != nil)
+      }
+      orderCaps[i] = 0uL
+      orderGens[i] = 0uL
+    }
+    orderCursor = 0
   }
 
   private func ResetPreparedState() {
     prep = PrimitivePreparedState{ Slot: -1 }
     orderWordCount = 0
+    orderCursor = 0
   }
 
   private func DestroyResources() {
+    DestroyOrderBuffers()
     for b in allBufs { b.Dispose() }
     descriptors.Destroy()
   }

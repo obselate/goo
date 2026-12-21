@@ -607,41 +607,53 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
     return cast[VulkanBackdropMipPyramid](item!!)
   }
 
-  private func FindRetained[T VulkanPoolableImageBase](
-    slots []PoolSlot, acquire bool, match Func[T, bool]) T? {
-    for i in 0 ... slots.Length {
-      guard let item = slots[i].Item as T? else { continue }
-      if !match(item) { continue }
-      if acquire {
-        if !slots[i].InFrame {
-          slots[i].InFrame = true
-          slots[i].Item!!.BeginLease()
-        }
-        slots[i].Leased = true
+  private func AcquireFoundSlot(slots []PoolSlot, idx int32) {
+    if !slots[idx].InFrame {
+      slots[idx].InFrame = true
+      slots[idx].Item!!.BeginLease()
+    }
+    slots[idx].Leased = true
+  }
+
+  internal func FindBackdrop(record LayerRecord, source bool = false, acquire bool = false)
+    VulkanOffscreenLayerTarget? {
+    for i in 0 ... targetSlots.Length {
+      guard let t = targetSlots[i].Item as VulkanOffscreenLayerTarget? else { continue }
+      if t.RetainedBackdropSource == source && t.RetainedBackdrop.BackdropVersion != 0uL
+        && MatchesBackdrop(t.RetainedBackdrop, record) {
+        if acquire { AcquireFoundSlot(targetSlots, i) }
+        return t
       }
-      return item
     }
     return nil
   }
 
-  internal func FindBackdrop(record LayerRecord, source bool = false, acquire bool = false)
-    VulkanOffscreenLayerTarget? -> FindRetained[VulkanOffscreenLayerTarget](targetSlots, acquire,
-      (t VulkanOffscreenLayerTarget) ->
-        t.RetainedBackdropSource == source && t.RetainedBackdrop.BackdropVersion != 0uL
-          && MatchesBackdrop(t.RetainedBackdrop, record))
-
   internal func FindRetainedContent(
     logicalId uint64, contentKey uint64, contentWidth uint32, contentHeight uint32,
-    requiredExtent VkExtent2D, acquire bool = false) VulkanOffscreenLayerTarget? ->
-    FindRetained[VulkanOffscreenLayerTarget](targetSlots, acquire,
-      (t VulkanOffscreenLayerTarget) ->
-        t.RetainedContentKey == contentKey && t.RetainedContentId == logicalId
-          && t.ContentExtent.width == contentWidth && t.ContentExtent.height == contentHeight
-          && t.Extent.width == requiredExtent.width && t.Extent.height == requiredExtent.height)
+    requiredExtent VkExtent2D, acquire bool = false) VulkanOffscreenLayerTarget? {
+    for i in 0 ... targetSlots.Length {
+      guard let t = targetSlots[i].Item as VulkanOffscreenLayerTarget? else { continue }
+      if t.RetainedContentKey == contentKey && t.RetainedContentId == logicalId
+        && t.ContentExtent.width == contentWidth && t.ContentExtent.height == contentHeight
+        && t.Extent.width == requiredExtent.width && t.Extent.height == requiredExtent.height {
+        if acquire { AcquireFoundSlot(targetSlots, i) }
+        return t
+      }
+    }
+    return nil
+  }
 
   internal func FindRetainedBackdropPyramid(blur BackdropBlurRecord, acquire bool = false)
-    VulkanBackdropMipPyramid? -> FindRetained[VulkanBackdropMipPyramid](pyramidSlots, acquire,
-      (p VulkanBackdropMipPyramid) -> p.MatchesRetainedBlur(blur))
+    VulkanBackdropMipPyramid? {
+    for i in 0 ... pyramidSlots.Length {
+      guard let p = pyramidSlots[i].Item as VulkanBackdropMipPyramid? else { continue }
+      if p.MatchesRetainedBlur(blur) {
+        if acquire { AcquireFoundSlot(pyramidSlots, i) }
+        return p
+      }
+    }
+    return nil
+  }
 
   private func ReleaseSlotItem(slots []PoolSlot, item object, strict bool) {
     EnsureOpen()
@@ -669,38 +681,45 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
     ReleaseSlotItem(targetSlots, target, true)
   }
 
-  private func DiscardGroup[T VulkanPoolableImageBase](slots []PoolSlot, keep Func[T, bool]) {
-    for s in slots {
-      if let item = s.Item as T? && item.HasRetained && !keep(item) { item.ClearRetained() }
-    }
-  }
-
   internal func DiscardBackdrops(frame SceneFrame, discardAll bool) {
-    DiscardGroup[VulkanOffscreenLayerTarget](targetSlots, (t VulkanOffscreenLayerTarget) -> {
+    for s in targetSlots {
+      guard let t = s.Item as VulkanOffscreenLayerTarget? && t.HasRetained else { continue }
+      var keep = false
       if t.RetainedContentKey != 0uL {
-        if resShift != 0 { return false }
-        for i in 0 ... frame.LayerCount {
-          let l = frame.Layer(i)
-          if l.OffscreenTargetId.LogicalId == t.RetainedContentId
-            && l.ExtentWidth == t.ContentExtent.width && l.ExtentHeight == t.ContentExtent.height {
-            return true
+        if resShift == 0 {
+          for i in 0 ... frame.LayerCount {
+            let l = frame.Layer(i)
+            if l.OffscreenTargetId.LogicalId == t.RetainedContentId
+              && l.ExtentWidth == t.ContentExtent.width && l.ExtentHeight == t.ContentExtent.height {
+              keep = true
+              break
+            }
           }
         }
-        return false
+      } else if !discardAll {
+        for i in 0 ... frame.LayerCount {
+          let l = frame.Layer(i)
+          if l.BackdropVersion != 0uL && MatchesBackdrop(l, t.RetainedBackdrop) {
+            keep = true
+            break
+          }
+        }
       }
-      for i in 0 ... (discardAll ? 0 : frame.LayerCount) {
-        let l = frame.Layer(i)
-        if l.BackdropVersion != 0uL && MatchesBackdrop(l, t.RetainedBackdrop) { return true }
+      if !keep { t.ClearRetained() }
+    }
+    for s in pyramidSlots {
+      guard let p = s.Item as VulkanBackdropMipPyramid? && p.HasRetained else { continue }
+      var keep = false
+      if !discardAll && resShift <= 0 {
+        for i in 0 ... frame.BackdropBlurCount {
+          if p.MatchesRetainedBlur(frame.BackdropBlurs[i]) {
+            keep = true
+            break
+          }
+        }
       }
-      return false
-    })
-    DiscardGroup[VulkanBackdropMipPyramid](pyramidSlots, (p VulkanBackdropMipPyramid) -> {
-      if discardAll || resShift > 0 { return false }
-      for i in 0 ... frame.BackdropBlurCount {
-        if p.MatchesRetainedBlur(frame.BackdropBlurs[i]) { return true }
-      }
-      return false
-    })
+      if !keep { p.ClearRetained() }
+    }
   }
 
   private func IsIdleExpired(lastUse uint64, serial uint64) bool ->
@@ -869,8 +888,10 @@ internal unsafe sealed class VulkanOffscreenLayerPool : IVulkanFrameResource, Vu
     v0 uint64, v1 uint64, severity uint64 = 0uL, completionSerial uint64 = 0uL) {
     guard let cur = diagnostics else { return }
     cur.AddCounter(counter)
-    vkIgnore(() -> cur.RecordSimple(eventId, category, severity, 0, v0, v1,
-      sub: completionSerial, reqW: reqWidth, reqH: reqHeight))
+    try {
+      cur.RecordSimple(eventId, category, severity, 0, v0, v1,
+        sub: completionSerial, reqW: reqWidth, reqH: reqHeight)
+    } catch (_ Exception) { }
   }
 
   private func RetireSlot(slots []PoolSlot, idx int32, handle int32) {

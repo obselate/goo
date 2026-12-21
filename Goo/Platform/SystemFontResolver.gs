@@ -227,9 +227,20 @@ internal sealed class FileSystemFontResolver {
   }
 }
 
+internal data struct SystemFontMatch(Path string, FaceIndex uint32) { }
+
+internal interface IPlatformSystemFontResolver {
+  func Find(family string, weight int32, italic bool) SystemFontMatch?;
+  func MatchFallback(text ReadOnlySpan[char], family string, weight int32, italic bool,
+    language string) SystemFontMatch?;
+}
+
 internal shared class SystemFontResolvers {
   private let current FileSystemFontResolver = FileSystemFontResolver()
   private var testOverride FileSystemFontResolver?
+  internal var PlatformResolver IPlatformSystemFontResolver?
   internal func Current() FileSystemFontResolver -> testOverride ?? current
+  internal func ActivePlatformResolver() IPlatformSystemFontResolver? ->
+    testOverride == nil ? PlatformResolver : nil
   internal func SetTestOverride(resolver FileSystemFontResolver?) { testOverride = resolver }
 }

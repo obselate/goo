@@ -320,6 +320,27 @@ internal class TextLayouts {
       finally { sharedLock.Exit() }
     }
 
+    internal func TrimSharedCache(maxBytes int64 = 0L) {
+      let target = Math.Max(0L, maxBytes)
+      var displaced List[TextLayout]?
+      sharedLock.Enter()
+      try {
+        while sharedBytes > target {
+          guard let tail = sharedLru.Last else { break }
+          sharedLru.RemoveLast()
+          let ret = tail.Value
+          if sharedLayouts.TryGetValue(ret.Content, out var b) {
+            b.Remove(tail)
+            if b.Count == 0 { sharedLayouts.Remove(ret.Content) }
+          }
+          sharedBytes -= ret.EstimatedBytes
+          sharedEvictions++
+          (displaced ??= List[TextLayout]()).Add(ret)
+        }
+      } finally { sharedLock.Exit() }
+      if let retired = displaced { for item in retired { dispose(item) } }
+    }
+
     internal func For(n Node, requestedWidth float32, measuring bool = false) TextLayout {
       let maxWidth = if n.TextWrap == TextWrap.NoWrap && n.TextTrimming == TextTrimming.None { -1.0F }
         else if !measuring && n.RetainedLayoutTransition != nil { BoxGeometry.ContentWidth(n, true) }
@@ -575,15 +596,37 @@ internal class TextLayouts {
         line.DisplayEnd, d == line.Content ? line.DisplayEnd : displayStart + d.Length - 1, s.RightToLeft)
     }
 
+    private func sameLayoutKey(in k TextLayoutKey, n Node) bool ->
+      k.FontGen == FontRegistry.Generation
+        && k.MaxLines == n.TextMaxLines
+        && k.Policy == textPolicy(n)
+        && k.LineHeight == n.LineHeight
+        && k.Font.Size == fontSize(n)
+        && k.Font.Weight == n.FontWeight
+        && k.Font.Italic == (n.FontStyle == FontStyle.Italic)
+        && k.Font.Spacing == letterSpacing(n)
+        && k.Font.Dir == n.Direction
+        && k.Font.Family == n.FontFamily
+        && k.Font.Lang == n.Language
+        && k.Content == n.Content
+
+    private func sameRichKey(in k TextRichKey, n Node, sig uint64, rootSize float32) bool ->
+      k.Signature == sig
+        && k.RootFontSize == rootSize
+        && k.BaseDecoration == n.TextDecoration
+        && k.BaseStrokeWidth == n.TextStrokeWidth.PxValue
+        && k.BaseColor.ContentEquals(n.Color)
+        && k.BaseStrokeColor.ContentEquals(n.TextStrokeColor)
+
     internal func matches(layout TextLayout, n Node, maxWidth float32,
       richRanges []?TextStyleRange = nil, richSig uint64 = 0uL, rootSize float32 = 0.0F) bool {
-      if layout.Key != makeLayoutKey(n) { return false }
+      if !sameLayoutKey(in layout.Key, n) { return false }
       let activeRanges = richRanges ?? PassiveTextPresentations.Read(n)
       if (activeRanges == nil) != (layout.Rich == nil) { return false }
       if let active = activeRanges {
         let sig = richSig != 0uL ? richSig : PassiveTextPresentations.Signature(n)
         let rSize = rootSize > 0.0F ? rootSize : rootFontSize(n)
-        if layout.RichKey != makeRichKey(n, sig, rSize)
+        if !sameRichKey(in layout.RichKey, n, sig, rSize)
           || !sameBoxShadows(layout.RichBaseShadows, n.TextShadows)
           || !PassiveTextPresentations.SameDisplayRanges(layout.RichRanges, active) { return false }
       }

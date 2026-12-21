@@ -16,6 +16,7 @@
 [IL]: Error [ReturnPtrToStack]: [Goo.dll : Goo.NativeImage::get_Pixels()][offset] Return type is ByRef, TypedReference, ArgHandle, or ArgIterator.
 [IL]: Error [ReturnPtrToStack]: [Goo.dll : Goo.SceneSubBuf`1::Slice(int32, int32)][offset] Return type is ByRef, TypedReference, ArgHandle, or ArgIterator.
 [IL]: Error [ReturnPtrToStack]: [Goo.dll : Goo.SceneSubBuf`1::Span1(int32)][offset] Return type is ByRef, TypedReference, ArgHandle, or ArgIterator.
+[IL]: Error [StackByRef]: [Goo.Android.dll : Goo.Android.AndroidPerformanceHint::EnsureSession(int64, int32)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.Wasm.dll : Goo.Wasm.WebGpuWindowTarget::AppendCommand(uint32, uint32, uint32, uint32)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.Wasm.dll : Goo.Wasm.WebGpuWindowTarget::AppendEffectMeta(int32, int32, int32, int32)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.Wasm.dll : Goo.Wasm.WebGpuWindowTarget::AppendEffectParams([Goo]Goo.ShaderEffectRecord)][offset][found Native Int] Expected ByRef on the stack.
@@ -52,13 +53,16 @@
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanPersistentColorTarget::RecordPresentCopy([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkImage, bool, uint64)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanPipelineFactory::CreateCompute([Goo]Goo.VkDevice, [Goo]Goo.VkDeviceDispatch, [Goo]Goo.VulkanPipelineCache, [Goo]Goo.VulkanObjectAccounting, [Goo]Goo.VkShaderModule, [Goo]Goo.VkPipelineLayout)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanPipelineFactory::CreateGraphics([Goo]Goo.VkDevice, [Goo]Goo.VkDeviceDispatch, [Goo]Goo.VulkanPipelineCache, [Goo]Goo.VulkanObjectAccounting, [Goo]Goo.VkShaderModule, [Goo]Goo.VkShaderModule, [Goo]Goo.VkPipelineLayout, int32, int32, bool, uint32, [Goo]Goo.VkSpecializationInfo*)][offset][found Native Int] Expected ByRef on the stack.
+[IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanPrimitiveFrameData::AppendDrawOrder(uint32, uint32)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanPrimitiveFrameData::BeginPrepareCore(int32, uint64, int32, uint64, uint64, bool)][offset][found Native Int] Expected ByRef on the stack.
+[IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanPrimitiveFrameData::FinishPrepare()][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanPrimitiveFrameData::ResolveTransformSlot(uint64, float32, float32)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanPrimitiveRenderer::BindDescPair([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkPipelineLayout, [Goo]Goo.VkDescriptorSet, [Goo]Goo.VkDescriptorSet)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanPrimitiveRenderer::CreateFallbackDescriptors()][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanResidentGpuBuffer::IsDirty(uint32*, uint32*, int32, int32, int32)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanScrollCache::RecordCaptureFromSwapchain([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkImage, [Goo]Goo.VulkanDamageRegion, uint64, [Goo]Goo.SceneFrame, bool)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanSwapchainGeneration::CreateSwapchain(int32, int32, [Goo]Goo.VkSwapchainKHR, bool, [Goo]Goo.VulkanDiagnostics)][offset][found Native Int] Expected ByRef on the stack.
+[IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanTextFrameData::AppendOrderRange(uint32, uint32)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanWindowTarget::BeginRendering([Goo]Goo.VulkanSwapchainGeneration, [Goo]Goo.VulkanFrameSlot, uint32, [Goo]Goo.VulkanDamageRegion, bool, bool)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.VulkanWindowTarget::CreateCommandResources()][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.WaylandBackdrop::AllocPtrs([S.P.CoreLib]System.Collections.Generic.List`1<native int>, native int[])][offset][found Native Int] Expected ByRef on the stack.
@@ -72,8 +76,8 @@
 [IL]: Error [StackByRef]: [Goo.dll : Goo.WindowsSoftwarePresenter::OnMsg(native int, uint32, native uint, native int, native uint, native uint)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.WindowsSoftwarePresenter::PresentLayered([S.P.CoreLib]System.ReadOnlySpan`1<uint32>, int32, int32, [Goo]Goo.VulkanDamageRegion)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.WindowsTrayBackend::CreateImage([Goo]Goo.TrayContent)][offset][found Native Int] Expected ByRef on the stack.
-[IL]: Error [StackUnexpected]: [Goo.Audio.dll : Goo.Audio.AndroidSoundRuntime::CreateVoice(int32, int32, float32[], [S.P.CoreLib]System.Func`3<float32[],int32,int32>, float32, int32)][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.Audio.dll : Goo.Audio.AndroidSoundRuntime::Open()][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.Android.dll : Goo.Android.AndroidSystemFontResolver::matchTextLocked(string, uint16[], int32, bool, string)][offset][found address of UInt32][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.Audio.dll : Goo.Audio.AndroidSoundRuntime::openOutputStream()][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.Audio.dll : Goo.Audio.SoundRuntime+<lambda_host_<lambda1>_ordinal>::Invoke()][offset][found address of Int32][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.Audio.dll : Goo.Audio.SystemSoundRuntime::playLinux([Goo.Audio]Goo.Audio.SystemSound)][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.<Program>::createVkDevice(native int, [Goo]Goo.VkInstance, [Goo]Goo.VkInstanceDispatch, [Goo]Goo.VkPhysicalDevice, [Goo]Goo.VulkanQueueSelection, [Goo]Goo.VulkanDeviceCapabilities, [Goo]Goo.VulkanObjectAccounting)][offset][found address of '[Goo]Goo.vkFeatureChain'][expected Native Int] Unexpected type on the stack.
@@ -175,6 +179,8 @@
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WindowsTrayBackend::Notify(uint32, native int, string)][offset][found address of UInt16][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WindowsTrayBackend::ShowMenu()][offset][found address of '[Goo]Goo.TrayWinIdent'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WindowsTrayBackend::ShowMenu()][offset][found address of '[Goo]Goo.WindowsRect'][expected Native Int] Unexpected type on the stack.
+[IL]: Error [UnmanagedPointer]: [Goo.Android.dll : Goo.Android.AndroidPerformanceHint::EnsureSession(int64, int32)][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.Android.dll : Goo.Android.AndroidSystemFontResolver::matchTextLocked(string, uint16[], int32, bool, string)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.Android.dll : Goo.Android.AndroidVulkanHost::CreateVulkanSurface(native int)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.Android.dll : Goo.Android.AndroidVulkanHost::DestroyVulkanSurface(native int, int64)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.PackageTests.dll : GooPackageTests.WindowsInstalledIdentity::.ctor(string, string)][offset] Unmanaged pointers are not a verifiable type.
@@ -279,11 +285,16 @@
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanPipelineFactory::CreateLayout([Goo]Goo.VkDevice, [Goo]Goo.VkDeviceDispatch, [Goo]Goo.VulkanObjectAccounting, [S.P.CoreLib]System.ReadOnlySpan`1<Goo.VkDescriptorSetLayout>, uint32, uint32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanPipelineFactory::CreateShaderModule([Goo]Goo.VkDevice, [Goo]Goo.VkDeviceDispatch, [Goo]Goo.VulkanObjectAccounting, uint8[], string)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanPrimitiveChunkCache::MatchesCommittedSlot(int32, [Goo]Goo.VulkanPrimitiveGpuRecord&)][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanPrimitiveFrameData::AppendDrawOrder(uint32, uint32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanPrimitiveFrameData::BeginPrepareCore(int32, uint64, int32, uint64, uint64, bool)][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanPrimitiveFrameData::FinishPrepare()][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanPrimitiveFrameData::ResolveTransformSlot(uint64, float32, float32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanPrimitiveFrameData::WriteEffectData(uint8[], int32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanPrimitiveRenderer::BindDescPair([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkPipelineLayout, [Goo]Goo.VkDescriptorSet, [Goo]Goo.VkDescriptorSet)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanPrimitiveRenderer::CreateFallbackDescriptors()][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanResidentGpuBuffer::EnsureMirror(uint64, uint64)][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanResidentGpuBuffer::EnsureUmaStage(uint64, uint64)][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanResidentGpuBuffer::FlushOrThrow(int32, string)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanResidentGpuBuffer::IsDirty(uint32*, uint32*, int32, int32, int32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanResidentGpuBuffer::Stage(int32, uint64, uint64)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanResidentGpuBuffer::StageChangedBlocks(int32, uint32*, int32, uint32[]&, int32&, uint64&, int32)][offset] Unmanaged pointers are not a verifiable type.
@@ -295,6 +306,7 @@
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanTextFont::ApplyVariations(native int, [Goo]Goo.VulkanTextVariation[], [S.P.CoreLib]System.Nullable`1<int32>)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanTextFont::ResolveLanguage(string)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanTextFont::ShapeInto(string, int32, int32, [Goo]Goo.VulkanTextShapingOptions, [Goo]Goo.VulkanTextShapingWorkspace)][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanTextFrameData::AppendOrderRange(uint32, uint32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanTextFrameData::StageSegment(int32, [Goo]Goo.VulkanRetainedTextSegment, int32, int32, int32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanTextScene::PrepareUpload()][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.VulkanTextScene::SameSegmentContent([Goo]Goo.VulkanRetainedTextSegment, [Goo]Goo.VulkanTextSegmentBuildWorkspace)][offset] Unmanaged pointers are not a verifiable type.
@@ -319,6 +331,7 @@
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.WindowsMenuBridge::BuildAccels([Goo]Goo.NativeMenuSnapshot, [Goo]Goo.NativeMenuStatus&, int32)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.WindowsSoftwarePresenter::PresentLayered([S.P.CoreLib]System.ReadOnlySpan`1<uint32>, int32, int32, [Goo]Goo.VulkanDamageRegion)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.WindowsTrayBackend::CreateImage([Goo]Goo.TrayContent)][offset] Unmanaged pointers are not a verifiable type.
+[IL]: Error [Unverifiable]: [Goo.Android.dll : Goo.Android.AndroidPerformanceHint::EnsureSession(int64, int32)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.Android.dll : Goo.Android.GooView::OnTouchEvent([Mono.Android]Android.Views.MotionEvent)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.<Program>::copyRects([Goo]Goo.ShapedText, int32, int32, float32, [Goo]Goo.TextEditorVisualLine, int32, [S.P.CoreLib]System.Span`1<float32>, int32&, int32&)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.<Program>::createVkDevice(native int, [Goo]Goo.VkInstance, [Goo]Goo.VkInstanceDispatch, [Goo]Goo.VkPhysicalDevice, [Goo]Goo.VulkanQueueSelection, [Goo]Goo.VulkanDeviceCapabilities, [Goo]Goo.VulkanObjectAccounting)][offset] Instruction cannot be verified.
@@ -353,6 +366,7 @@
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanPrimitiveRenderer::BindDescPair([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkPipelineLayout, [Goo]Goo.VkDescriptorSet, [Goo]Goo.VkDescriptorSet)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanPrimitiveRenderer::CreateFallbackDescriptors()][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanPrimitiveRenderer::RecordPairedBarriers([Goo]Goo.VkCommandBuffer, [Goo]Goo.VulkanOffscreenLayerTarget, int32, [Goo]Goo.VulkanOffscreenLayerTarget, int32)][offset] Instruction cannot be verified.
+[IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanQueueMailbox::RunPresent([Goo]Goo.VkDeviceDispatch, [Goo]Goo.VkQueue, object)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanScrollCache::RecordBlitToSwapchain([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkImage, int32, [Goo]Goo.VulkanScrollBlitPlan)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanScrollCache::RecordCaptureFromSwapchain([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkImage, [Goo]Goo.VulkanDamageRegion, uint64, [Goo]Goo.SceneFrame, bool)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanStartupReport::TryLoad(string, native int&)][offset] Instruction cannot be verified.
@@ -361,6 +375,10 @@
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.VulkanWindowTarget::CreateCommandResources()][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.WindowsCompositionDevice::FindAdapter(native int, uint64, native int, uint64&)][offset] Instruction cannot be verified.
 [IL]: Error [Unverifiable]: [Goo.dll : Goo.WindowsTrayBackend::CreateImage([Goo]Goo.TrayContent)][offset] Instruction cannot be verified.
+[IL]: Error []: [Goo.Android.dll : Goo.Android.AndroidPerformanceHint::.ctor()] ImportCalli not implemented
+[IL]: Error []: [Goo.Android.dll : Goo.Android.AndroidPerformanceHint::CloseSession()] ImportCalli not implemented
+[IL]: Error []: [Goo.Android.dll : Goo.Android.AndroidPerformanceHint::Dispose()] ImportCalli not implemented
+[IL]: Error []: [Goo.Android.dll : Goo.Android.AndroidPerformanceHint::ReportWorkDuration(int64, int64, int64, int32, int64)] ImportCalli not implemented
 [IL]: Error []: [Goo.Android.dll : Goo.Android.AndroidVulkanHost::CreateVulkanSurface(native int)] ImportCalli not implemented
 [IL]: Error []: [Goo.Android.dll : Goo.Android.AndroidVulkanHost::DestroyVulkanSurface(native int, int64)] ImportCalli not implemented
 [IL]: Error []: [Goo.PackageTests.dll : GooPackageTests.WindowsInstalledIdentity::.ctor(string, string)] ImportCalli not implemented
@@ -531,19 +549,19 @@
 [IL]: Error []: [Goo.dll : Goo.VulkanPrimitiveRenderer::EmitBackdropBlurDraw([Goo]Goo.VkCommandBuffer, [Goo]Goo.BackdropBlurRecord, [Goo]Goo.SceneFrame)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanPrimitiveRenderer::EmitClippedShaderEffect([Goo]Goo.VkCommandBuffer, [Goo]Goo.LayerRecord, [Goo]Goo.VulkanOffscreenLayerTarget, [Goo]Goo.VulkanOffscreenLayerTarget, [Goo]Goo.ShaderEffectRecord, [Goo]Goo.ConservativeBounds, int32, bool, [Goo]Goo.ShaderProgram)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanPrimitiveRenderer::EmitShaderEffect([Goo]Goo.VkCommandBuffer, [Goo]Goo.LayerRecord, [Goo]Goo.VulkanOffscreenLayerTarget, [Goo]Goo.VulkanOffscreenLayerTarget, [Goo]Goo.ShaderEffectRecord, [Goo]Goo.ConservativeBounds, int32, bool)] ImportCalli not implemented
-[IL]: Error []: [Goo.dll : Goo.VulkanPrimitiveRenderer::EmitTextSegment([Goo]Goo.VkCommandBuffer, [Goo]Goo.CachedTextSegmentRefRecord, int32, [Goo]Goo.SceneFrame)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.VulkanPrimitiveRenderer::EmitTextSegmentNow([Goo]Goo.VkCommandBuffer, [Goo]Goo.CachedTextSegmentRefRecord, [Goo]Goo.VulkanRetainedTextSegment, int32, uint32, float32, float32, bool)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanPrimitiveRenderer::FlushPrimBatch([Goo]Goo.VkCommandBuffer)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanPrimitiveRenderer::FlushTextBatch([Goo]Goo.VkCommandBuffer)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanPrimitiveRenderer::RecordFallbackImageInit([Goo]Goo.VkCommandBuffer)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanPrimitiveRenderer::RenderBlurPass([Goo]Goo.VkCommandBuffer, [Goo]Goo.VkExtent2D, [Goo]Goo.VulkanOffscreenLayerTarget, [Goo]Goo.Shader, [S.P.CoreLib]System.Numerics.Vector4, [S.P.CoreLib]System.Numerics.Vector4, [Goo]Goo.VulkanOffscreenLayerTarget)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanPrimitiveRenderer::ResolveBackdropPyramid([Goo]Goo.VkCommandBuffer, [Goo]Goo.BackdropBlurRecord, [Goo]Goo.SceneFrame)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanPrimitiveRenderer::SetLayerViewport([Goo]Goo.VkCommandBuffer)] ImportCalli not implemented
-[IL]: Error []: [Goo.dll : Goo.VulkanPrimitiveRenderer::SetScissor([Goo]Goo.VkCommandBuffer, [Goo]Goo.PrimitiveClip)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.VulkanPrimitiveRenderer::SetScissor([Goo]Goo.VkCommandBuffer, [Goo]Goo.PrimitiveClip, bool)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanPrimitiveRenderer::SuspendActivePass([Goo]Goo.VkCommandBuffer)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanQueueMailbox::RunCompletionWait([Goo]Goo.VkDeviceDispatch, bool)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanResidentGpuBuffer::RecordUpload([Goo]Goo.VkCommandBuffer, int32, uint64)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanSharedPrimitiveFormatState+<closure_<lambda2>_ordinal>::Invoke([Goo]Goo.VkPipeline)] ImportCalli not implemented
-[IL]: Error []: [Goo.dll : Goo.VulkanSharedPrimitiveFormatState+<closure_<lambda3>_ordinal>::Invoke([Goo]Goo.VkShaderModule)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.VulkanSharedPrimitiveFormatState::CreateShaderEffectPipeline([Goo]Goo.ShaderProgram, [Goo]Goo.VulkanShaderEffectPipelineEntry)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanSharedPrimitiveState+<closure_<lambda1>_ordinal>::Invoke()] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanSharedPrimitiveState+<closure_<lambda2>_ordinal>::Invoke([Goo]Goo.VkPipeline)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.VulkanSharedPrimitiveState+<closure_<lambda3>_ordinal>::Invoke([Goo]Goo.VkPipelineLayout)] ImportCalli not implemented

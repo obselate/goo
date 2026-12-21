@@ -17,4 +17,13 @@ struct BatchedPrimitivePassConstants
 #else
 [[vk::push_constant]] ConstantBuffer<BatchedPrimitivePassConstants> gooPassConstants;
 #endif
+#if !defined(GOO_WEBGPU) && !defined(GOO_METAL)
+float2 gooApplyPreTransform(float2 ndc, float mode)
+{
+    if (mode < 0.5) return ndc;
+    if (mode < 1.5) return float2(ndc.y, -ndc.x);
+    if (mode < 2.5) return float2(-ndc.x, -ndc.y);
+    return float2(-ndc.y, ndc.x);
+}
+#endif
 #endif

@@ -82,7 +82,9 @@ internal class InputCoordinator {
           }
         }
       }
-      ContainerFocusScopes.Sync(owner, ContainerFocusNodes, tree, BeginFocusScope)
+      if ContainerFocusNodes.Count > 0 {
+        ContainerFocusScopes.Sync(owner, ContainerFocusNodes, tree, BeginFocusScope)
+      }
     }
     refreshScopes(root, resolver)
     if !rebuilt { return }
@@ -152,6 +154,13 @@ internal class InputCoordinator {
   internal func FocusedNode() Node? -> Focus.FocusedNode()
   internal func EditorSnapshot() FocusedEditorSnapshot? -> Text.EditorSnapshot()
   internal func EditorSelection() TextSelection? -> Text.EditorSelection()
+  internal func TrySelectionHandleAreas(out startArea ElementRect, out endArea ElementRect) bool ->
+    Text.TrySelectionHandleAreas(out startArea, out endArea)
+  internal func TryFocusedCaretColor(out color Color) bool -> Text.TryFocusedCaretColor(out color)
+  internal func HitTestFocusedTextOffset(windowX float32, windowY float32) int32 ->
+    Text.HitTestFocusedTextOffset(windowX, windowY)
+  internal func SelectFocusedWordAt(root Node?, windowX float32, windowY float32) bool ->
+    Text.SelectFocusedWordAt(root, windowX, windowY)
   internal func SelectedText() string -> Text.SelectedText()
   internal func CommitEditorText(root Node?, v string) bool -> Text.CommitPlatformText(root, v)
   internal func ClearEditorFocus(r Resolver) {

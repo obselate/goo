@@ -13,7 +13,7 @@ int4 texelFetch_0(texture2d<int, access::sample> atlas_0, int offset_0)
 }
 
 
-#line 205 "/work/Goo/Shaders/Vulkan/Source/batched_scissor.slang"
+#line 229 "/work/Goo/Shaders/Vulkan/Source/batched_scissor.slang"
 struct KernelContext_0
 {
     texture2d<int, access::sample> hb_gpu_atlas_0;
@@ -6270,7 +6270,7 @@ float gooEvaluatePathCoverage_0(uint device* pathBuffer_24, uint baseWord_16, ui
 }
 
 
-#line 49 "/work/Goo/Shaders/Vulkan/Source/batched_scissor.slang"
+#line 73 "/work/Goo/Shaders/Vulkan/Source/batched_scissor.slang"
 float gooEvaluateScissorPathRecord_0(uint recordBase_0, float2 screen_0, KernelContext_0 thread* kernelContext_13)
 {
 
@@ -6296,57 +6296,57 @@ float gooEvaluateScissorPathRecord_0(uint recordBase_0, float2 screen_0, KernelC
     uint pathWordOffset_0 = kernelContext_13->gooScissorBuffer_0[recordBase_0 + 21U];
     uint fillRule_3 = kernelContext_13->gooScissorBuffer_0[recordBase_0 + 22U];
 
-#line 72
+#line 96
     bool _S330;
 
 
     if(_S325 > 0.0f)
     {
 
-#line 75
+#line 99
         _S330 = _S329 > 0.0f;
 
-#line 75
+#line 99
     }
     else
     {
 
-#line 75
+#line 99
         _S330 = false;
 
-#line 75
+#line 99
     }
 
-#line 75
+#line 99
     float borderCoverage_0;
 
-#line 75
+#line 99
     if(_S330)
     {
         float3 borderH_0 = float3(screen_0, 1.0f);
 
-#line 82
+#line 106
         float borderCoverage_1 = gooRoundedRectCoverage_0(float2(dot(float3(_S322, _S323, _S324), borderH_0), dot(float3(_S326, _S327, _S328), borderH_0)), float2(_S325, _S329), float4(0.0f) , float2(_S322, _S326), float2(_S323, _S327));
         if(borderCoverage_1 <= 0.0f)
         {
             return 0.0f;
         }
 
-#line 85
+#line 109
         borderCoverage_0 = borderCoverage_1;
 
-#line 75
+#line 99
     }
     else
     {
 
-#line 75
+#line 99
         borderCoverage_0 = 1.0f;
 
-#line 75
+#line 99
     }
 
-#line 89
+#line 113
     float3 screenH_0 = float3(screen_0, 1.0f);
 
 
@@ -6376,62 +6376,62 @@ float gooScissorRecordCoverage_0(uint recordIndex_0, float2 screen_1, KernelCont
     float _S333 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 3U])));
     float _S334 = screen_1.x;
 
-#line 116
+#line 140
     bool _S335;
 
-#line 116
+#line 140
     if(_S334 < (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0]))))
     {
 
-#line 116
+#line 140
         _S335 = true;
 
-#line 116
+#line 140
     }
     else
     {
 
-#line 116
+#line 140
         _S335 = (screen_1.y) < _S331;
 
-#line 116
+#line 140
     }
     if(_S335)
     {
 
-#line 117
+#line 141
         _S335 = true;
 
-#line 117
+#line 141
     }
     else
     {
 
-#line 117
+#line 141
         _S335 = _S334 >= _S332;
 
-#line 117
+#line 141
     }
 
-#line 117
+#line 141
     if(_S335)
     {
 
-#line 117
+#line 141
         _S335 = true;
 
-#line 117
+#line 141
     }
     else
     {
 
-#line 117
+#line 141
         _S335 = (screen_1.y) >= _S333;
 
-#line 117
+#line 141
     }
 
-#line 116
+#line 140
     if(_S335)
     {
 
@@ -6447,55 +6447,55 @@ float gooScissorRecordCoverage_0(uint recordIndex_0, float2 screen_1, KernelCont
         if(_S334 >= (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 16U]))))
         {
 
-#line 128
+#line 152
             _S335 = (screen_1.y) >= _S336;
 
-#line 128
+#line 152
         }
         else
         {
 
-#line 128
+#line 152
             _S335 = false;
 
-#line 128
+#line 152
         }
         if(_S335)
         {
 
-#line 129
+#line 153
             _S335 = _S334 <= _S337;
 
-#line 129
+#line 153
         }
         else
         {
 
-#line 129
+#line 153
             _S335 = false;
 
-#line 129
+#line 153
         }
 
-#line 129
+#line 153
         if(_S335)
         {
 
-#line 129
+#line 153
             _S335 = (screen_1.y) <= _S338;
 
-#line 129
+#line 153
         }
         else
         {
 
-#line 129
+#line 153
             _S335 = false;
 
-#line 129
+#line 153
         }
 
-#line 128
+#line 152
         if(_S335)
         {
 
@@ -6510,7 +6510,7 @@ float gooScissorRecordCoverage_0(uint recordIndex_0, float2 screen_1, KernelCont
         float _S341 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 8U])));
         float _S342 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 9U])));
 
-#line 148
+#line 172
         float3 screenH_1 = float3(screen_1, 1.0f);
 
         float2 size_3 = float2((as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 7U]))), (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 11U]))));
@@ -6528,65 +6528,65 @@ float gooScissorRecordCoverage_0(uint recordIndex_0, float2 screen_1, KernelCont
         if(_S334 >= (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 16U]))))
         {
 
-#line 162
+#line 186
             _S335 = (screen_1.y) >= _S343;
 
-#line 162
+#line 186
         }
         else
         {
 
-#line 162
+#line 186
             _S335 = false;
 
-#line 162
+#line 186
         }
         if(_S335)
         {
 
-#line 163
+#line 187
             _S335 = _S334 <= _S344;
 
-#line 163
+#line 187
         }
         else
         {
 
-#line 163
+#line 187
             _S335 = false;
 
-#line 163
+#line 187
         }
 
-#line 163
+#line 187
         if(_S335)
         {
 
-#line 163
+#line 187
             _S335 = (screen_1.y) <= _S345;
 
-#line 163
+#line 187
         }
         else
         {
 
-#line 163
+#line 187
             _S335 = false;
 
-#line 163
+#line 187
         }
 
-#line 162
+#line 186
         if(_S335)
         {
 
             return 1.0f;
         }
 
-#line 171
+#line 195
         float _S346 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 7U])));
 
-#line 176
+#line 200
         float _S347 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 11U])));
 
         float _S348 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 12U])));
@@ -6596,60 +6596,60 @@ float gooScissorRecordCoverage_0(uint recordIndex_0, float2 screen_1, KernelCont
         float3 screenH_2 = float3(screen_1, 1.0f);
         float _S352 = dot(float3((as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 4U]))), (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 5U]))), (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 6U])))), screenH_2);
 
-#line 183
+#line 207
         float _S353 = dot(float3((as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 8U]))), (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 9U]))), (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 10U])))), screenH_2);
 
-#line 183
+#line 207
         float cov_3;
 
 
         if(_S351 > 0.0f)
         {
 
-#line 186
+#line 210
             cov_3 = saturate(_S352 / _S351);
 
-#line 186
+#line 210
         }
         else
         {
 
-#line 186
+#line 210
             cov_3 = 1.0f;
 
-#line 186
+#line 210
         }
         if(_S348 > 0.0f)
         {
 
-#line 187
+#line 211
             cov_3 = cov_3 * saturate(_S353 / _S348);
 
-#line 187
+#line 211
         }
         if(_S349 > 0.0f)
         {
 
-#line 188
+#line 212
             cov_3 = cov_3 * saturate((_S346 - _S352) / _S349);
 
-#line 188
+#line 212
         }
         if(_S350 > 0.0f)
         {
 
-#line 189
+#line 213
             cov_3 = cov_3 * saturate((_S347 - _S353) / _S350);
 
-#line 189
+#line 213
         }
         return cov_3;
     }
 
-#line 190
+#line 214
     float _S354 = gooEvaluateScissorPathRecord_0(entryBase_0, screen_1, kernelContext_14);
 
-#line 195
+#line 219
     return _S354;
 }
 
@@ -6672,8 +6672,11 @@ float gooScissorChainCoverage_0(uint chainId_0, float2 fragPos_0, KernelContext_
         return 0.0f;
     }
     uint chainBase_0 = chainTableBase_0 + chainId_0 * 16U;
+
     if(kernelContext_15->gooScissorBuffer_0[chainBase_0 + 11U] == 2U)
     {
+
+#line 248
         return 0.0f;
     }
     uint _S355 = min(kernelContext_15->gooScissorBuffer_0[chainBase_0], 10U);
@@ -6682,31 +6685,31 @@ float gooScissorChainCoverage_0(uint chainId_0, float2 fragPos_0, KernelContext_
         return 1.0f;
     }
 
-#line 232
+#line 262
     float2 _S356 = fragPos_0 * float2((as_type<float>((kernelContext_15->gooScissorBuffer_0[chainBase_0 + 12U]))), (as_type<float>((kernelContext_15->gooScissorBuffer_0[chainBase_0 + 13U])))) + float2((as_type<float>((kernelContext_15->gooScissorBuffer_0[chainBase_0 + 14U]))), (as_type<float>((kernelContext_15->gooScissorBuffer_0[chainBase_0 + 15U]))));
 
-#line 232
+#line 262
     uint index_6 = 0U;
 
-#line 232
+#line 262
     float coverage_1 = 1.0f;
 
-
+#line 268
     for(;;)
     {
 
-#line 235
+#line 268
         if(index_6 < _S355)
         {
         }
         else
         {
 
-#line 235
+#line 268
             break;
         }
 
-#line 235
+#line 268
         float _S357 = gooScissorRecordCoverage_0(kernelContext_15->gooScissorBuffer_0[chainBase_0 + 1U + index_6], _S356, kernelContext_15);
 
 
@@ -6716,21 +6719,21 @@ float gooScissorChainCoverage_0(uint chainId_0, float2 fragPos_0, KernelContext_
             return 0.0f;
         }
 
-#line 235
+#line 268
         index_6 = index_6 + 1U;
 
-#line 235
+#line 268
         coverage_1 = coverage_2;
 
-#line 235
+#line 268
     }
 
-#line 244
+#line 277
     return coverage_1;
 }
 
 
-#line 244
+#line 277
 struct pixelOutput_0
 {
     float4 output_0 [[color(0)]];

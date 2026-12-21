@@ -49,6 +49,8 @@ PathBandVertexOutput main(
     PathBandVertexOutput output;
 #if defined(GOO_WEBGPU) || defined(GOO_METAL)
     clip.y = -clip.y;
+#else
+    clip = gooApplyPreTransform(clip, gooPassConstants.ditherOffset.z);
 #endif
     output.position = float4(clip, 0.0, 1.0);
     output.pathPosition = path;

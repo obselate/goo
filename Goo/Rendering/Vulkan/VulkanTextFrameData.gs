@@ -49,6 +49,18 @@ internal unsafe sealed class VulkanTextFrameData : VulkanResidentFrameBase {
   private const RecordBytes VkDeviceSize = 128uL
   private const TopologyHashOffset uint64 = 14695981039346656037uL
 
+  private let device VkDevice
+  private let dispatch VkDeviceDispatch
+  private let allocator VulkanMemoryAllocator
+  private let accounting VulkanObjectAccounting?
+  private let ownerId uint64
+  private let orderBufs []VkBuffer
+  private let orderAllocs []VulkanMemoryAllocation?
+  private let orderCaps []VkDeviceSize
+  private let orderGens []uint64
+  private let boundOrderGens []uint64
+  private var orderNextGen uint64
+  private var orderCursor int32
   private var committedGen uint64
   private let rangeAlloc VulkanSlotRangeAllocator = VulkanSlotRangeAllocator()
   private let residentEntries Dictionary[TextSegmentKey, ResidentTextEntry] =
@@ -78,7 +90,17 @@ internal unsafe sealed class VulkanTextFrameData : VulkanResidentFrameBase {
       nativeSlotCount, nativeObjectAccounting, 4096uL, ownerId,
       "VulkanTextFrameData", "text frame", RecordBytes, nativeSlotCount) {
     vkArg(nativeDescriptorSetLayout != VkDescriptorSetLayout.Null, "Text descriptor set layout is null")
-    try { descriptors.InitStoragePool(nativeDescriptorSetLayout) } catch (_ Exception) {
+    device = nativeDevice
+    dispatch = nativeDispatch
+    allocator = nativeAllocator
+    accounting = nativeObjectAccounting
+    this.ownerId = ownerId
+    orderBufs = [nativeSlotCount]VkBuffer
+    orderAllocs = [nativeSlotCount]VulkanMemoryAllocation?
+    orderCaps = [nativeSlotCount]VkDeviceSize
+    orderGens = [nativeSlotCount]uint64
+    boundOrderGens = [nativeSlotCount]uint64
+    try { descriptors.InitStoragePool(nativeDescriptorSetLayout, 2) } catch (_ Exception) {
       Dispose()
       rethrow
     }
@@ -190,8 +212,17 @@ internal unsafe sealed class VulkanTextFrameData : VulkanResidentFrameBase {
     let full = dirtyRecs == recCount && (recCount > 0 || !canReuse)
     let mapped = dirtyRecs > 0 ? 1uL : 0uL
     let flushes = ranges > 0 ? 1uL : 0uL
+    let reqOrderBytes = Math.Max(4096uL,
+      VkDeviceSize(Math.Max(recCount, 1)) * uint64(VulkanSceneDamageJournal.MaxDamageRects) * 4uL)
+    vkRange(reqOrderBytes <= maxRange, "text order storage range")
+    EnsureOrderBuffer(slotIndex, reqOrderBytes)
+    orderCursor = 0
     buffer.FlushOrThrow(slotIndex, "text frame data")
     SyncSingleDescriptor(slotIndex)
+    if boundOrderGens[slotIndex] != orderGens[slotIndex] {
+      descriptors.WriteStorage(slotIndex, 1u, orderBufs[slotIndex])
+      boundOrderGens[slotIndex] = orderGens[slotIndex]
+    }
     activeSlot = slotIndex
     PreparedBytes = logical
     PreparedRecordCount = recCount
@@ -220,11 +251,30 @@ internal unsafe sealed class VulkanTextFrameData : VulkanResidentFrameBase {
   internal func RecordUpload(commandBuffer VkCommandBuffer) ->
     RecordCore(commandBuffer, VkConstants.VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT)
 
+  internal func AppendOrderRange(firstInstance uint32, count uint32) uint32 {
+    EnsureOpen()
+    vkCheck(activeSlot >= 0, "Text frame data is not prepared")
+    let slot = activeSlot
+    let capWords = orderCaps[slot] / 4uL
+    let start = uint32(orderCursor)
+    vkCheck(uint64(start) + uint64(count) <= capWords, "Text order buffer capacity exceeded")
+    let dst = *uint32(orderAllocs[slot]!!.mapped)
+    let cnt = int32(count)
+    let baseIdx = int32(start)
+    for k in 0 ... cnt { dst[baseIdx + k] = firstInstance + uint32(k) }
+    orderCursor = baseIdx + cnt
+    return start
+  }
+
   internal func FlushBeforeSubmit() VkResult {
     EnsureOpen()
     if activeSlot >= 0 {
       let lc = buffer.SlotLifecycle(activeSlot)
       vkCheck(lc.Prepared && lc.Recorded && lc.FlushPrepared, "Text upload not ready for submit")
+      if orderCursor > 0 && orderAllocs[activeSlot] != nil {
+        let r = allocator.FlushBeforeSubmit(orderAllocs[activeSlot]!!, 0uL, VkDeviceSize(orderCursor) * 4uL, out _)
+        if r != VkConstants.VK_SUCCESS { return r }
+      }
     }
     return VkConstants.VK_SUCCESS
   }
@@ -280,17 +330,64 @@ internal unsafe sealed class VulkanTextFrameData : VulkanResidentFrameBase {
 
   protected override func OnClearActive() {
     activeSlot = -1
+    orderCursor = 0
     PreparedBytes = 0uL
     PreparedRecordCount = 0
   }
 
   protected override func OnDeviceLoss() {
+    DestroyOrderBuffers()
     residentEntries.Clear()
     rangeAlloc.Reset()
     stagedEntries.Clear()
     pooledEntries.Clear()
     committedGen = 0uL
     lastStats = VulkanTextFrameStats{}
+  }
+
+  protected override func OnDisposeResources() {
+    DestroyOrderBuffers()
+  }
+
+  private func EnsureOrderBuffer(slot int32, reqBytes VkDeviceSize) {
+    if orderBufs[slot] != VkBuffer.Null && orderCaps[slot] >= reqBytes { return }
+    var next = orderCaps[slot] == 0uL ? 4096uL : orderCaps[slot]
+    while next < reqBytes {
+      next = next > maxRange / 2uL ? maxRange : next * 2uL
+    }
+    next = Math.Min(next, maxRange)
+    if orderBufs[slot] != VkBuffer.Null {
+      var oldBuf = orderBufs[slot]
+      var oldAlloc = orderAllocs[slot]
+      orderBufs[slot] = VkBuffer.Null
+      orderAllocs[slot] = nil
+      orderCaps[slot] = 0uL
+      VulkanBufferFactory.Destroy(device, dispatch, allocator, accounting, ref oldBuf, ref oldAlloc, accounting != nil)
+    }
+    let c = VulkanBufferFactory.CreateMapped(
+      device, dispatch, allocator, accounting, next, uint32(VkConstants.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT),
+      VulkanMemoryPolicy.DeviceLocalHostVisiblePreferred, VulkanMemoryOwnerKind.Buffer, ownerId)
+    orderBufs[slot] = c.Buffer
+    orderAllocs[slot] = c.Allocation
+    orderCaps[slot] = next
+    orderNextGen++
+    orderGens[slot] = orderNextGen
+  }
+
+  private func DestroyOrderBuffers() {
+    for i in 0 ... orderBufs.Length {
+      if orderBufs[i] != VkBuffer.Null || orderAllocs[i] != nil {
+        var b = orderBufs[i]
+        var a = orderAllocs[i]
+        orderBufs[i] = VkBuffer.Null
+        orderAllocs[i] = nil
+        VulkanBufferFactory.Destroy(device, dispatch, allocator, accounting, ref b, ref a, accounting != nil)
+      }
+      orderCaps[i] = 0uL
+      orderGens[i] = 0uL
+      boundOrderGens[i] = 0uL
+    }
+    orderCursor = 0
   }
 
   public override func Dispose() {

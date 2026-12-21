@@ -53,10 +53,6 @@ internal unsafe partial class VulkanWindowTarget {
     get -> if let r = FrameRecorder.Current && r.TraceId == activeTraceId { r } else { nil }
   }
 
-  private func SafeDiag(fn Action[VulkanDiagnostics]) {
-    if let d = diagnostics { vkIgnore(() -> { fn(d) }) }
-  }
-
   private func TracePlan(rec FrameRecorder, ctx FrameTraceContext, v0 uint64, v1 uint64, src string) ->
     rec.Instant(VulkanDiagnosticEventIds.PlanCompile, VulkanDiagnosticCategories.FramePlan, ctx, value0: v0, value1: v1, source: src)
 
@@ -179,19 +175,24 @@ internal unsafe partial class VulkanWindowTarget {
 
   private func EmitDiag(
     id uint64, cat uint64, sev uint64, res int32, v0 uint64, v1 uint64,
-    sample uint64 = 0uL, submission uint64? = nil) -> SafeDiag((d VulkanDiagnostics) -> {
+    sample uint64 = 0uL, submission uint64? = nil) {
+    guard let d = diagnostics else { return }
+    try {
       d.Record(0uL, 0uL, 0uL, DiagWinValue(), af.FrameId, sample, uint64(boot.Queue),
         submission ?? (activeFrameSlot?.SubmissionSerial ?? 0uL), 0uL, 0uL, id, cat, sev, res, v0, v1)
-    })
+    } catch (_ Exception) { }
+  }
 
   private func EmitStage(
     id uint64, cat uint64, t0 uint64, t1 uint64,
-    frame uint64? = nil, queueVal uint64? = nil, submission uint64? = nil) ->
-    SafeDiag((d VulkanDiagnostics) -> {
+    frame uint64? = nil, queueVal uint64? = nil, submission uint64? = nil) {
+    guard let d = diagnostics else { return }
+    try {
       d.RecordStage(0uL, 0uL, 0uL, DiagWinValue(), frame ?? af.FrameId, 0uL,
         queueVal ?? uint64(boot.Queue), submission ?? (activeFrameSlot?.SubmissionSerial ?? 0uL),
         0uL, id, cat, t0, t1)
-    })
+    } catch (_ Exception) { }
+  }
 
   private func TimestampCtx(sub uint64, done uint64 = 0uL) VulkanDiagnosticTimestampContext ->
     VulkanDiagnosticTimestampContext{
@@ -201,29 +202,31 @@ internal unsafe partial class VulkanWindowTarget {
     }
 
   private func ResetDiagnosticTimestamp(slot VulkanFrameSlot) {
-    if diagnostics == nil && FrameRecorder.Current == nil && !frameProfileOn {
+    let adpfGpu = OperatingSystem.IsAndroid() && timestampValidBits != 0u
+    if diagnostics == nil && FrameRecorder.Current == nil && !frameProfileOn && !adpfGpu {
       RetireDetachedTimestampPool()
       return
     }
-    vkIgnore(() -> {
-      if frameProfileOn { EnsureDiagTimestamp() }
+    try {
+      if frameProfileOn || adpfGpu { EnsureDiagTimestamp() }
       if let st = timestampState && st.ResetTimestampQueries(
         slot.CommandBuffer, int32(activeFrameSlotIndex), TimestampCtx(slot.NextSubmissionSerial)) {
         st.TraceSlot(int32(activeFrameSlotIndex), TraceRecorder, TraceContext())
         BeginDiagnosticTimestamp(slot, VulkanDiagnosticTimestampStage.Frame)
       }
-    })
+    } catch (_ Exception) { }
   }
 
   private func TimestampStage(slot VulkanFrameSlot, stage VulkanDiagnosticTimestampStage, begin bool) bool {
-    if diagnostics == nil && FrameRecorder.Current == nil && !frameProfileOn { return false }
+    let fullTs = diagnostics != nil || FrameRecorder.Current != nil || frameProfileOn
+    if !fullTs && !(OperatingSystem.IsAndroid() && stage == VulkanDiagnosticTimestampStage.Frame) { return false }
     var ok = false
-    vkIgnore(() -> {
+    try {
       let (ctx, idx) = (TimestampCtx(slot.NextSubmissionSerial), int32(activeFrameSlotIndex))
       ok = begin
         ? (timestampState?.BeginTimestampStage(slot.CommandBuffer, idx, stage, ctx) ?? false)
         : (timestampState?.EndTimestampStage(slot.CommandBuffer, idx, stage, ctx) ?? false)
-    })
+    } catch (_ Exception) { }
     return ok
   }
 
@@ -232,19 +235,19 @@ internal unsafe partial class VulkanWindowTarget {
 
   private func ResolveDiagnosticTimestamp(slot VulkanFrameSlot, idx uint32) {
     if let st = timestampState {
-      vkIgnore(() -> {
+      try {
         st.ResolveTimestampSlot(int32(idx),
           TimestampCtx(slot.LastCompletedSerial, slot.LastCompletedGlobalSubmissionSerial))
-      })
+      } catch (_ Exception) { }
     }
   }
 
   private func SubmitDiagnosticTimestamp(slot VulkanFrameSlot) {
     if let st = timestampState {
-      vkIgnore(() -> {
+      try {
         st.SubmitTimestampSlot(int32(activeFrameSlotIndex),
           TimestampCtx(slot.SubmissionSerial, slot.GlobalSubmissionSerial))
-      })
+      } catch (_ Exception) { }
     }
   }
 
@@ -255,16 +258,19 @@ internal unsafe partial class VulkanWindowTarget {
       if let slot = frameSlots.Slot(uint32(i)) { ResolveDiagnosticTimestamp(slot, uint32(i)) }
     }
     if diagnostics == nil && !frameProfileOn {
-      vkIgnore(() -> { st.DestroyTimestampQueryPool() })
+      try { st.DestroyTimestampQueryPool() } catch (_ Exception) { }
       if !st.HasLivePool { timestampState = nil }
     }
   }
 
-  private func CaptureDiagnosticValidationBoundary() -> SafeDiag((d VulkanDiagnostics) -> {
-    if d.ValidationErrorCount != 0 && !d.FatalCaptured {
-      CaptureDiagnosticFatal(int32(VkConstants.VK_ERROR_UNKNOWN), VulkanDiagnosticEventIds.ValidationMessage)
-    }
-  })
+  private func CaptureDiagnosticValidationBoundary() {
+    guard let d = diagnostics else { return }
+    try {
+      if d.ValidationErrorCount != 0 && !d.FatalCaptured {
+        CaptureDiagnosticFatal(int32(VkConstants.VK_ERROR_UNKNOWN), VulkanDiagnosticEventIds.ValidationMessage)
+      }
+    } catch (_ Exception) { }
+  }
 
   private func CloseDiagnosticFrame(accepted bool) {
     if af.FrameId == 0uL { return }
@@ -281,10 +287,11 @@ internal unsafe partial class VulkanWindowTarget {
   private func RecordDiagnosticResult(id uint64, r VkResult) {
     if IsPending(r) { return }
     TraceRecorder?.Instant(id, VulkanDiagnosticCategories.Timing, TraceContext(), int32(r), source: "result")
-    SafeDiag((d VulkanDiagnostics) -> {
+    guard let d = diagnostics else { return }
+    try {
       d.RecordResult(id, int32(r), af.FrameId, uint64(boot.Queue),
         activeFrameSlot?.SubmissionSerial ?? 0uL, 0uL)
-    })
+    } catch (_ Exception) { }
   }
 
   private func RecordDiagnosticTiming(id uint64, cat uint64, t0 uint64, trace bool = true) {
@@ -302,18 +309,26 @@ internal unsafe partial class VulkanWindowTarget {
     }
   }
 
-  private func CaptureDiagnosticLiveMemory(id uint64) -> SafeDiag((d VulkanDiagnostics) -> {
-    d.CaptureLiveMemory(id, id == VulkanDiagnosticEventIds.FirstSuccessfulPresent ? firstPresTicks : 0uL)
-  })
-
-  private func AddBarriers(n int32) {
-    if n > 0 { SafeDiag((d VulkanDiagnostics) -> { d.AddCounter(VulkanCounterId.BarrierCount, uint64(n)) }) }
+  private func CaptureDiagnosticLiveMemory(id uint64) {
+    guard let d = diagnostics else { return }
+    try {
+      d.CaptureLiveMemory(id, id == VulkanDiagnosticEventIds.FirstSuccessfulPresent ? firstPresTicks : 0uL)
+    } catch (_ Exception) { }
   }
 
-  private func CaptureDiagnosticWsi() -> SafeDiag((d VulkanDiagnostics) -> {
-    d.CaptureWsiFacts(DiagWinValue(), uint64(surface), DiagSwapchainValue(),
-      af.FrameId, generation?.Generation ?? 0uL)
-  })
+  private func AddBarriers(n int32) {
+    if n <= 0 { return }
+    guard let d = diagnostics else { return }
+    try { d.AddCounter(VulkanCounterId.BarrierCount, uint64(n)) } catch (_ Exception) { }
+  }
+
+  private func CaptureDiagnosticWsi() {
+    guard let d = diagnostics else { return }
+    try {
+      d.CaptureWsiFacts(DiagWinValue(), uint64(surface), DiagSwapchainValue(),
+        af.FrameId, generation?.Generation ?? 0uL)
+    } catch (_ Exception) { }
+  }
 
   private func RemoveTextAtlasDiag() {
     let tok = textAtlasDiagToken
@@ -336,7 +351,8 @@ internal unsafe partial class VulkanWindowTarget {
       TracePlan(rec, ctx, uint64(sceneCompiler.RangeRetainedBytes),
         uint64(sceneCompiler.RangePeakBytes), "scene.retained.bytes")
     }
-    SafeDiag((d VulkanDiagnostics) -> {
+    guard let d = diagnostics else { return }
+    try {
       var dirty = 0uL
       var reused = 0uL
       for i in 0 ... frame.ChunkCount { if frame.Chunks[i].Dirty { dirty++ } else { reused++ } }
@@ -353,36 +369,51 @@ internal unsafe partial class VulkanWindowTarget {
         EmitDiag(VulkanDiagnosticEventIds.SceneUnsupportedDropped, VulkanDiagnosticCategories.FramePlan, 0uL, res.UnsupportedDetailDropped,
           uint64(res.UnsupportedDetailDropped), uint64(res.UnsupportedDetailCount))
       }
-    })
+    } catch (_ Exception) { }
   }
 
   private func RecordDiagnosticDamage(r VulkanDamageRegion, hasDmg bool) {
+    var totalArea = 0uL
+    var rectCnt = 0uL
+    if hasDmg {
+      if af.Partial && af.DamageRectCount > 1 {
+        rectCnt = uint64(af.DamageRectCount)
+        for i in 0 ... af.DamageRectCount {
+          let dr = activeDamageRects[i]
+          if !dr.IsEmpty { totalArea += uint64(dr.Width) * uint64(dr.Height) }
+        }
+      } else if !r.IsEmpty {
+        rectCnt = 1uL
+        totalArea = uint64(r.Width) * uint64(r.Height)
+      }
+    }
     if let rec = TraceRecorder {
       rec.Publish(FrameTraceRecord{
         Kind: FrameTraceKind.Instant, Ticks: Stopwatch.GetTimestamp() - rec.Origin,
         ThreadId: Environment.CurrentManagedThreadId, Context: TraceContext(),
         EventId: VulkanDiagnosticEventIds.DamageBuild, Category: VulkanDiagnosticCategories.FramePlan,
         X: r.X, Y: r.Y, Width: r.Width, Height: r.Height, Result: af.Partial ? 1 : 0,
-        Value0: hasDmg ? 1uL : 0uL, Source: "frame.damage",
+        Value0: rectCnt, Value1: totalArea, Source: "frame.damage",
       })
     }
-    if !hasDmg || r.IsEmpty { return }
-    SafeDiag((d VulkanDiagnostics) -> {
-      let area = uint64(r.Width) * uint64(r.Height)
-      d.AddDamage(1uL, area)
+    if !hasDmg || totalArea == 0uL { return }
+    guard let d = diagnostics else { return }
+    try {
+      d.AddDamage(rectCnt, totalArea)
       EmitDiag(VulkanDiagnosticEventIds.DamageBuild, VulkanDiagnosticCategories.FramePlan, 0uL, af.Partial ? 1 : 0,
-        area, uint64(r.Width) << 32 | uint64(r.Height))
-    })
+        totalArea, uint64(r.Width) << 32 | uint64(r.Height))
+    } catch (_ Exception) { }
   }
 
   private func RecordDiagnosticUpload(t0 uint64, bytes uint64) {
     TraceDur(VulkanDiagnosticEventIds.UploadStage, t0, "upload.prepare")
     if bytes == 0uL { return }
-    SafeDiag((d VulkanDiagnostics) -> {
+    guard let d = diagnostics else { return }
+    try {
       d.AddCounter(VulkanCounterId.UploadCount)
       d.AddCounter(VulkanCounterId.UploadBytes, bytes)
       RecordDiagnosticTiming(VulkanDiagnosticEventIds.UploadStage, VulkanDiagnosticCategories.Timing, t0, false)
-    })
+    } catch (_ Exception) { }
   }
 
   private func RecordDiagnosticRecord(
@@ -394,7 +425,8 @@ internal unsafe partial class VulkanWindowTarget {
       rec.Instant(VulkanDiagnosticEventIds.CommandRecord, VulkanDiagnosticCategories.FramePlan, ctx,
         value0: res.drawCallCount, value1: res.pipelineChangeCount, source: "command.counters")
     }
-    SafeDiag((d VulkanDiagnostics) -> {
+    guard let d = diagnostics else { return }
+    try {
       d.AddCounter(VulkanCounterId.RecordCount)
       d.AddCounter(VulkanCounterId.DrawCount, res.drawCallCount)
       d.AddCounter(VulkanCounterId.PipelineChangeCount, res.pipelineChangeCount)
@@ -402,46 +434,53 @@ internal unsafe partial class VulkanWindowTarget {
       EmitDiag(VulkanDiagnosticEventIds.CommandRecord, VulkanDiagnosticCategories.FramePlan, 0uL, 0, res.drawCallCount, uint64(frame.DrawRefCount))
       RecordDiagnosticTiming(VulkanDiagnosticEventIds.CommandRecord, VulkanDiagnosticCategories.Timing, t0, false)
       CaptureDiagnosticResources()
-    })
+    } catch (_ Exception) { }
   }
 
   private func RecordDiagnosticSubmit(t0 uint64) {
     TraceDur(VulkanDiagnosticEventIds.Submit, t0, "submit.prepare-to-observed")
-    SafeDiag((d VulkanDiagnostics) -> {
+    guard let d = diagnostics else { return }
+    try {
       if MarkOnce(8u) { RecordDiagnosticTiming(VulkanDiagnosticEventIds.FirstSubmit, VulkanDiagnosticCategories.Timing, t0, false) }
       d.AddCounter(VulkanCounterId.SubmitCount)
       RecordDiagnosticTiming(VulkanDiagnosticEventIds.Submit, VulkanDiagnosticCategories.Timing, t0, false)
       if let slot = activeFrameSlot { d.CaptureSubmission(slot.SubmissionSerial, uint64(boot.Queue), 0uL) }
       CaptureDiagnosticResources()
-    })
+    } catch (_ Exception) { }
   }
 
   private func RecordDiagnosticPresent(t0 uint64) {
     TraceDur(VulkanDiagnosticEventIds.SwapchainPresent, t0, "present.prepare-to-observed")
-    SafeDiag((d VulkanDiagnostics) -> {
+    guard let d = diagnostics else { return }
+    try {
       d.AddCounter(VulkanCounterId.PresentCount)
       RecordDiagnosticTiming(VulkanDiagnosticEventIds.SwapchainPresent, VulkanDiagnosticCategories.Timing, t0, false)
       CaptureDiagnosticWsi()
-    })
+    } catch (_ Exception) { }
   }
 
-  private func CaptureDiagnosticSwapchains() -> SafeDiag((_ VulkanDiagnostics) -> {
-    var retImgs = 0uL
-    for i in 0 ... retiredSwapchains.Count {
-      retImgs += uint64(retiredSwapchains.Generation(i).ImageCount)
-    }
-    let live = generation != nil ? 1uL : 0uL
-    let liveImgs = generation?.ImageCount ?? 0u
-    let pay = if let b = generation?.EstimatedPayloadBytes { b.ToString() }
-      else if live == 0uL { "0" } else { "null" }
-    Console.Error.WriteLine("{\"kind\":\"swapchain\",\"window\":${DiagWinValue()}"
-      + ",\"generation\":${generation?.Generation ?? 0uL},\"ticks\":${Stopwatch.GetTimestamp()}"
-      + ",\"swapchainLiveCount\":$live,\"swapchainLiveImageCount\":$liveImgs"
-      + ",\"swapchainRetiredCount\":${retiredSwapchains.Count}"
-      + ",\"swapchainRetiredImageCount\":$retImgs,\"swapchainEstimatedPayloadBytes\":$pay}")
-  })
+  private func CaptureDiagnosticSwapchains() {
+    if diagnostics == nil { return }
+    try {
+      var retImgs = 0uL
+      for i in 0 ... retiredSwapchains.Count {
+        retImgs += uint64(retiredSwapchains.Generation(i).ImageCount)
+      }
+      let live = generation != nil ? 1uL : 0uL
+      let liveImgs = generation?.ImageCount ?? 0u
+      let pay = if let b = generation?.EstimatedPayloadBytes { b.ToString() }
+        else if live == 0uL { "0" } else { "null" }
+      Console.Error.WriteLine("{\"kind\":\"swapchain\",\"window\":${DiagWinValue()}"
+        + ",\"generation\":${generation?.Generation ?? 0uL},\"ticks\":${Stopwatch.GetTimestamp()}"
+        + ",\"swapchainLiveCount\":$live,\"swapchainLiveImageCount\":$liveImgs"
+        + ",\"swapchainRetiredCount\":${retiredSwapchains.Count}"
+        + ",\"swapchainRetiredImageCount\":$retImgs,\"swapchainEstimatedPayloadBytes\":$pay}")
+    } catch (_ Exception) { }
+  }
 
-  private func CaptureDiagnosticResources() -> SafeDiag((d VulkanDiagnostics) -> {
+  private func CaptureDiagnosticResources() {
+    guard let d = diagnostics else { return }
+    try {
     var allocBytes = 0uL
     var bgtAvail = 0u
     var bgtCur = 0u
@@ -497,15 +536,19 @@ internal unsafe partial class VulkanWindowTarget {
     d.SetTextCacheStats(TextLayouts.CacheStats(), TextShaping.RunShapeCacheStats())
     d.SetCounter(VulkanCounterId.CacheBytes, cacheBytes)
     d.CaptureResourceFacts(bgtAvail, bgtCur, bgt, drvUse, allocBytes, retBytes, liveObj)
-  })
+    } catch (_ Exception) { }
+  }
 
-  private func CaptureDiagnosticFatal(code int32, value uint64) -> SafeDiag((d VulkanDiagnostics) -> {
+  private func CaptureDiagnosticFatal(code int32, value uint64) {
+    guard let d = diagnostics else { return }
+    try {
     if d.FatalCaptured { return }
     CaptureDiagnosticWsi()
     CaptureDiagnosticResources()
     if let slot = activeFrameSlot { d.CaptureSubmission(slot.SubmissionSerial, uint64(boot.Queue), 0uL) }
     d.CaptureFatal(code, value)
-  })
+    } catch (_ Exception) { }
+  }
 
   private func DeferForPendingReadbackSubmission() bool {
     if readbackRequest?.SubmissionPendingReconcile != true { return false }

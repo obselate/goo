@@ -164,30 +164,29 @@ struct PathBandVertexOutput_0
 #line 49
     thread PathBandVertexOutput_0 output_0;
 
-
-
+#line 55
     (&output_0)->position_1 = float4(clip_0, 0.0f, 1.0f);
     (&output_0)->pathPosition_1 = path_0;
     (&output_0)->clipDrawOrdinal_1 = (as_type<uint>(((float4(rec_0.transform0_0) ).w)));
     (&output_0)->primitiveRecordOrdinal_1 = primitiveSlot_0;
     PathBandVertexOutput_0 _S6 = output_0;
 
-#line 57
+#line 59
     thread main_Result_0 _S7;
 
-#line 57
+#line 59
     (&_S7)->position_0 = _S6.position_1;
 
-#line 57
+#line 59
     (&_S7)->pathPosition_0 = _S6.pathPosition_1;
 
-#line 57
+#line 59
     (&_S7)->clipDrawOrdinal_0 = _S6.clipDrawOrdinal_1;
 
-#line 57
+#line 59
     (&_S7)->primitiveRecordOrdinal_0 = _S6.primitiveRecordOrdinal_1;
 
-#line 57
+#line 59
     return _S7;
 }
 

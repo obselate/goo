@@ -16,11 +16,35 @@ internal struct RendererBatchState {
   var TextScrollX float32
   var TextScrollY float32
   var TextScissor uint32
+  var TextPushValid bool
   var DrawCalls uint64
   var PipeChanges uint64
   var DescChanges uint64
   var PassValid bool
   var Pass BatchedPrimitivePassConstants
+}
+
+internal struct PendingTextDraw {
+  var Record CachedTextSegmentRefRecord
+  var Segment VulkanRetainedTextSegment?
+  var ClipChain int32
+  var RectScissor uint32
+  var ScrollX float32
+  var ScrollY float32
+  var Unclipped bool
+}
+
+internal struct PendingPathDraw {
+  var FirstRec uint32
+  var Count uint32
+  var Stroke bool
+  var Fast bool
+}
+
+internal struct PendingFlatDraw {
+  var Pipe VkPipeline
+  var FirstRec uint32
+  var Count uint32
 }
 
 internal struct RendererSampledState {
@@ -89,6 +113,9 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
   private const TextPushBytes uint32 = 48u
   private const MaxLayerDepth int32 = 32
   private const FallbackBufBytes VkDeviceSize = 16uL
+  private const PendingTextCap int32 = 256
+  private const PendingPathCap int32 = 128
+  private const PendingFlatCap int32 = 256
 
   private let dev VkDevice
   private let vk VkDeviceDispatch
@@ -119,6 +146,21 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
   private let capBlurs List[BackdropBlurRecord] = List[BackdropBlurRecord](8)
   private let dirtyRects List[ConservativeBounds] = List[ConservativeBounds](32)
   private let pyramidDirty List[ConservativeBounds] = List[ConservativeBounds](32)
+  private let pendingTexts []PendingTextDraw = [PendingTextCap]PendingTextDraw
+  private let pendingTextBounds []PrimitiveClip = [PendingTextCap]PrimitiveClip
+  private var pendingTextCount int32
+  private var pendingTextUnion PrimitiveClip
+  private var pendingTextAnyOverlap bool
+  private let pendingPaths []PendingPathDraw = [PendingPathCap]PendingPathDraw
+  private let pendingPathBounds []PrimitiveClip = [PendingPathCap]PrimitiveClip
+  private var pendingPathCount int32
+  private var pendingPathUnion PrimitiveClip
+  private let pendingFlats []PendingFlatDraw = [PendingFlatCap]PendingFlatDraw
+  private let pendingFlatBounds []PrimitiveClip = [PendingFlatCap]PrimitiveClip
+  private var pendingFlatCount int32
+  private var pendingFlatUnion PrimitiveClip
+  private var pendingFlatAnyOverlap bool
+  private var inOccludedBand bool
 
   private var batch RendererBatchState
   private var sampled RendererSampledState
@@ -137,6 +179,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
   private var rootImg VkImage
   private var rootView VkImageView
   private var rootExt VkExtent2D
+  private var rootPreTransform uint32
   private var rootLayout VkImageLayout
   private var layerPool VulkanOffscreenLayerPool?
   private var activePyramid VulkanBackdropMipPyramid?
@@ -215,7 +258,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       st.RecordBufferDescriptorSetLayout, st.EffectDataDescriptorSetLayout,
       maxStor, slotCount, acc, ownerId)
     textData = VulkanTextFrameData(
-      dev, vk, al, st.RecordBufferDescriptorSetLayout, maxStor, slotCount, acc, ownerId)
+      dev, vk, al, st.TextFrameDescriptorSetLayout, maxStor, slotCount, acc, ownerId)
     let depth = maxClipDepth + 1
     clipStack = [depth]PrimitiveClip
     rectClipStack = [depth]int32
@@ -237,7 +280,8 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
   }
 
   internal func ConfigureLayerFrame(
-    cmd VkCommandBuffer, img VkImage, imgView VkImageView, ext VkExtent2D, done uint64) {
+    cmd VkCommandBuffer, img VkImage, imgView VkImageView, ext VkExtent2D, done uint64,
+    preTransform uint32 = 0u) {
     EnsureOpen()
     vkArg(cmd != VkCommandBuffer.Null && img != VkImage.Null && imgView != VkImageView.Null,
       "Vulkan layer frame target is invalid")
@@ -246,9 +290,12 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
     rootImg = img
     rootView = imgView
     rootExt = ext
+    rootPreTransform = preTransform & 3u
     doneSerial = done
     rootLayout = VkConstants.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
   }
+
+  private func ActivePreTransform() uint32 -> layerDepth == 0 && curTarget == nil ? rootPreTransform : 0u
 
   internal func ConfigureTimestampRecording(
     st VulkanDiagnosticTimestampState?, slot int32, ctx VulkanDiagnosticTimestampContext) {
@@ -295,21 +342,23 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
     guard let im = imgs else { return }
     for i in 0 ... n {
       let img = frame.CachedImages[i]
-      if img.ImageId.IsValid { vkIgnore(() -> { im.ReleaseRecording(img.ImageId, resGen) }) }
+      if img.ImageId.IsValid { try { im.ReleaseRecording(img.ImageId, resGen) } catch (_ Exception) { } }
     }
   }
 
   internal func PrepareClipMasks(
-    frame SceneFrame, ext VkExtent2D, slot int32, done uint64) VulkanScissorTableStats {
+    frame SceneFrame, ext VkExtent2D, slot int32, done uint64,
+    preTransform uint32 = 0u) VulkanScissorTableStats {
     EnsureOpen()
     vkNotNull(frame != nil, "frame")
     vkRng(ext.width != 0u && ext.height != 0u && slot >= 0 && slot < slotCount, "clip args")
     layerPool?.PrepareLayerBudget(frame, done)
+    rootPreTransform = preTransform & 3u
     prepClipFrame = frame
     prepClipSlot = slot
     pathData.Prepare(frame, slot, done)
     scissorTable.BeginBuild(frame, pathData.Buffer(slot), pathData.BufferGeneration(slot),
-      pathData.WordCapacity(slot), slot, done)
+      pathData.WordCapacity(slot), slot, done, ext, rootPreTransform)
     return scissorTable.LastStats
   }
 
@@ -365,7 +414,8 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
   }
 
   internal func PreparePrimitiveFrame(
-    frame SceneFrame, ext VkExtent2D, sx float32, sy float32, done uint64) VulkanPrimitiveFrameStats {
+    frame SceneFrame, ext VkExtent2D, sx float32, sy float32, done uint64,
+    preTransform uint32 = 0u) VulkanPrimitiveFrameStats {
     EnsureOpen()
     vkNotNull(frame != nil, "frame")
     vkRng(ext.width != 0u && ext.height != 0u && Single.IsFinite(sx) && sx > 0.0F
@@ -380,6 +430,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
     drawClipChain = 0
     layerDepth = 0
     curTarget = nil
+    rootPreTransform = preTransform & 3u
     view = RendererTargetView{ Extent: ext, PhysExtent: ext }
     clipStack[0] = FullClip()
     rectClipStack[0] = -1
@@ -391,7 +442,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       if !Object.ReferenceEquals(prepClipFrame, frame) || prepClipSlot != slotIdx {
         pathData.Prepare(frame, slotIdx, done)
         scissorTable.BeginBuild(frame, pathData.Buffer(slotIdx),
-          pathData.BufferGeneration(slotIdx), pathData.WordCapacity(slotIdx), slotIdx, done)
+          pathData.BufferGeneration(slotIdx), pathData.WordCapacity(slotIdx), slotIdx, done, ext, rootPreTransform)
         prepClipFrame = frame
         prepClipSlot = slotIdx
       }
@@ -411,11 +462,11 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       prepared = true
       return primData.LastStats
     } catch (_ Exception) {
-      vkIgnore(() -> { primData.Abort(slotIdx) })
-      vkIgnore(() -> { textData.Abort(slotIdx) })
-      vkIgnore(() -> { strokeData?.Abort(slotIdx) })
-      vkIgnore(() -> { pathData.Abort(slotIdx) })
-      vkIgnore(() -> { scissorTable.Abort(slotIdx) })
+      try { primData.Abort(slotIdx) } catch (_ Exception) { }
+      try { textData.Abort(slotIdx) } catch (_ Exception) { }
+      try { strokeData?.Abort(slotIdx) } catch (_ Exception) { }
+      try { pathData.Abort(slotIdx) } catch (_ Exception) { }
+      try { scissorTable.Abort(slotIdx) } catch (_ Exception) { }
       scaleX = 1.0F
       scaleY = 1.0F
       prepared = false
@@ -515,6 +566,10 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
     drawClipChain = 0
     primOrdinal = 0u
     ClearStageDescriptors()
+    ClearPendingTexts()
+    ClearPendingPaths()
+    ClearPendingFlats()
+    inOccludedBand = false
     strokeBound = false
     batch = RendererBatchState{}
     let baseClip = PrimitiveClip{ Left: dmg.X, Top: dmg.Y, Right: dmg.Right, Bottom: dmg.Bottom }
@@ -853,18 +908,24 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
       let i = r.Index
       let n = switch r.Kind {
         case SceneDrawKind.SolidBox: Req1(i, frame.SolidBoxCount, "solid")
-        case SceneDrawKind.RoundedBox: Req1(i, frame.RoundedBoxCount, "rounded")
+        case SceneDrawKind.RoundedBox: {
+          reqIdx(i, frame.RoundedBoxCount, "rounded")
+          5uL
+        }
         case SceneDrawKind.Underline: Req1(i, frame.UnderlineCount, "underline")
         case SceneDrawKind.BackdropBlur: Req1(i, frame.BackdropBlurCount, "blur")
-        case SceneDrawKind.CachedImage, SceneDrawKind.Shadow, SceneDrawKind.AnalyticPathBand: 1uL
+        case SceneDrawKind.CachedImage, SceneDrawKind.AnalyticPathBand: 1uL
+        case SceneDrawKind.Shadow: 4uL
         case SceneDrawKind.GeneratorEffect: 2uL
         case SceneDrawKind.PerEdgeBorder: {
           reqIdx(i, frame.PerEdgeBorderCount, "border")
-          frame.PerEdgeBorders[i].Style == uint32(int32(BorderStyle.Solid)) ? 4uL : 1uL
+          frame.PerEdgeBorders[i].Style == uint32(int32(BorderStyle.Solid)) ? 8uL : 1uL
         }
         case SceneDrawKind.LinearGradient: {
           reqIdx(i, frame.LinearGradientCount, "linear")
-          GradRecs(frame, frame.LinearGradients[i].StopStart, frame.LinearGradients[i].StopCount)
+          let g = frame.LinearGradients[i]
+          let recs = GradRecs(frame, g.StopStart, g.StopCount)
+          g.StopCount == 2 ? 5uL : recs
         }
         case SceneDrawKind.RadialGradient: {
           reqIdx(i, frame.RadialGradientCount, "radial")
@@ -956,19 +1017,90 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
     Array.Copy(layerRectSnaps, st.ClipSnapOffset, rectClipStack, 0, clipDepth)
   }
 
-  private func ResumeActiveTarget(cmd VkCommandBuffer, transitionParent bool = false) {
+  private func ComputeRemainingRootClip(frame SceneFrame, startDrawIdx int32) PrimitiveClip {
+    let baseC = clipStack[0]
+    if startDrawIdx < 0 || startDrawIdx >= frame.DrawRefCount { return baseC }
+    var (hasAny, minL, minT, maxR, maxB) = (false, Int32.MaxValue, Int32.MaxValue, Int32.MinValue, Int32.MinValue)
+    var (depth, cIdx) = (0, activeChunkIdx)
+    for j in startDrawIdx ... frame.DrawRefCount {
+      cIdx = ChunkOfDraw(frame, j, cIdx)
+      let r = frame.DrawRefs[j]
+      let k = r.Kind
+      if k == SceneDrawKind.LayerBegin {
+        if depth == 0 && (!activePartial || LayerIntersectsDamage(frame, r.Index, activeDmg)) {
+          let b = frame.Layer(r.Index).Bounds
+          if b.IsEmpty { return baseC }
+          let pb = paddedBounds(b.X, b.Y, b.Right, b.Bottom)
+          hasAny = true
+          minL = Math.Min(minL, pb.Left)
+          minT = Math.Min(minT, pb.Top)
+          maxR = Math.Max(maxR, pb.Right)
+          maxB = Math.Max(maxB, pb.Bottom)
+        }
+        depth++
+        continue
+      }
+      if k == SceneDrawKind.LayerEnd {
+        if depth > 0 { depth-- }
+        else {
+          let b = frame.Layer(r.Index).Bounds
+          if b.IsEmpty { return baseC }
+          let pb = paddedBounds(b.X, b.Y, b.Right, b.Bottom)
+          hasAny = true
+          minL = Math.Min(minL, pb.Left)
+          minT = Math.Min(minT, pb.Top)
+          maxR = Math.Max(maxR, pb.Right)
+          maxB = Math.Max(maxB, pb.Bottom)
+        }
+        continue
+      }
+      if depth > 0 || k == SceneDrawKind.Transform || k == SceneDrawKind.RectClipBegin || k == SceneDrawKind.RectClipEnd {
+        continue
+      }
+      if k == SceneDrawKind.GeneratorEffect {
+        if activePartial && !LayerIntersectsDamage(frame, r.Index, activeDmg) { continue }
+        let b = frame.Layer(r.Index).Bounds
+        if b.IsEmpty { return baseC }
+        let pb = paddedBounds(b.X, b.Y, b.Right, b.Bottom)
+        hasAny = true
+        minL = Math.Min(minL, pb.Left)
+        minT = Math.Min(minT, pb.Top)
+        maxR = Math.Max(maxR, pb.Right)
+        maxB = Math.Max(maxB, pb.Bottom)
+      } else {
+        if cIdx >= frame.ChunkCount { return baseC }
+        let cb = frame.Chunks[cIdx].Bounds
+        if activePartial && !boundsHitsDmg(cb, activeDmg) { continue }
+        if cb.IsEmpty { return baseC }
+        let pb = paddedBounds(cb.X, cb.Y, cb.Right, cb.Bottom)
+        hasAny = true
+        minL = Math.Min(minL, pb.Left)
+        minT = Math.Min(minT, pb.Top)
+        maxR = Math.Max(maxR, pb.Right)
+        maxB = Math.Max(maxB, pb.Bottom)
+      }
+    }
+    if !hasAny { return baseC }
+    let tight = Intersect(baseC, PrimitiveClip{ Left: minL, Top: minT, Right: maxR, Bottom: maxB })
+    return isEmptyClip(tight) ? baseC : tight
+  }
+
+  private func ResumeActiveTarget(cmd VkCommandBuffer, frame SceneFrame? = nil, transitionParent bool = false) {
     if let p = curTarget {
       if transitionParent { p.TransitionToColorAttachment(cmd) }
       SetActiveTs(true)
       BeginRender(cmd, VkRect2D{ extent: view.PhysExtent }, p.ImageView, true)
     } else {
       if transitionParent { TransitionRoot(cmd, false) }
-      let c = clipStack[0]
+      let c = if let f = frame { ComputeRemainingRootClip(f, activeDrawIdx) } else { clipStack[0] }
       SetActiveTs(true)
-      BeginRender(cmd, VkRect2D{
+      BeginRender(cmd, VulkanPreTransform.TransformRect(VkRect2D{
         offset: VkOffset2D{ x: c.Left, y: c.Top },
         extent: VkExtent2D{ width: uint32(c.Right - c.Left), height: uint32(c.Bottom - c.Top) },
-      }, rootView, true)
+      }, rootExt, rootPreTransform), rootView, true)
+      SetLayerViewport(cmd)
+      SetScissor(cmd, Intersect(clipStack[clipDepth - 1], c))
+      return
     }
     SetLayerViewport(cmd)
     SetScissor(cmd, clipStack[clipDepth - 1])
@@ -1039,6 +1171,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
 
   private func CompositeHoistedLayer(
     cmd VkCommandBuffer, frame SceneFrame, idx int32, releaseTarget bool = true) {
+    if HasPendingDraws() { FlushPendingDraws(cmd) }
     reqIdx(idx, hoists.Length, "hoisted layer")
     let target = vkReq(hoists[idx].Target, "Hoisted layer target unavailable")
     let saved = hoists[idx].Record
@@ -1131,7 +1264,7 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
     guard let target = st.Target else { throw InvalidOperationException("Layer target missing") }
     let borrows = (st.Record.Flags & uint32(LayerRecordFlags.BorrowsParentBackdrop)) != 0u
     CloseLayerPass(cmd, st, target, !borrows)
-    ResumeActiveTarget(cmd)
+    ResumeActiveTarget(cmd, frame)
     CompositeLayerAndRelease(cmd, st.Record, target, st.BackdropTarget, frame, idx, !borrows)
   }
 
@@ -1231,21 +1364,25 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
           VkConstants.VK_PIPELINE_STAGE_2_TRANSFER_BIT, VkConstants.VK_ACCESS_2_TRANSFER_WRITE_BIT)
       }
       let sub = colorSubLayers()
-      if view.PhysExtent.width != view.Extent.width || view.PhysExtent.height != view.Extent.height
+      let pt = ActivePreTransform()
+      if pt == 2u || view.PhysExtent.width != view.Extent.width || view.PhysExtent.height != view.Extent.height
         || dst.ContentExtent.width != rec.ExtentWidth || dst.ContentExtent.height != rec.ExtentHeight {
         let sx = float32(view.PhysExtent.width) / float32(view.Extent.width)
         let sy = float32(view.PhysExtent.height) / float32(view.Extent.height)
         let dx = float32(dst.ContentExtent.width) / float32(rec.ExtentWidth)
         let dy = float32(dst.ContentExtent.height) / float32(rec.ExtentHeight)
+        let bx0 = int32(MathF.Floor(float32(sx0) * sx))
+        let by0 = int32(MathF.Floor(float32(sy0) * sy))
+        let bx1 = blitEnd(sx0 + w, sx, view.PhysExtent.width)
+        let by1 = blitEnd(sy0 + h, sy, view.PhysExtent.height)
+        let (rx0, ry0, rx1, ry1) = pt == 2u
+          ? (int32(view.PhysExtent.width) - bx0, int32(view.PhysExtent.height) - by0,
+             int32(view.PhysExtent.width) - bx1, int32(view.PhysExtent.height) - by1)
+          : (bx0, by0, bx1, by1)
         var blit = VkImageBlit{
           srcSubresource: sub, dstSubresource: sub,
-          srcOffset0: VkOffset3D{
-            x: int32(MathF.Floor(float32(sx0) * sx)), y: int32(MathF.Floor(float32(sy0) * sy)),
-          },
-          srcOffset1: VkOffset3D{
-            x: blitEnd(sx0 + w, sx, view.PhysExtent.width),
-            y: blitEnd(sy0 + h, sy, view.PhysExtent.height), z: 1,
-          },
+          srcOffset0: VkOffset3D{ x: rx0, y: ry0 },
+          srcOffset1: VkOffset3D{ x: rx1, y: ry1, z: 1 },
           dstOffset0: VkOffset3D{
             x: int32(MathF.Floor(float32(dx0) * dx)), y: int32(MathF.Floor(float32(dy0) * dy)),
           },
@@ -1283,8 +1420,10 @@ internal unsafe partial class VulkanPrimitiveRenderer : IVulkanFrameResource {
   }
 
   private func SetLayerViewport(cmd VkCommandBuffer) {
+    batch.TextPushValid = false
+    let phys = VulkanPreTransform.SwapExtent(view.PhysExtent, ActivePreTransform())
     var vp = VkViewport{
-      width: float32(view.PhysExtent.width), height: float32(view.PhysExtent.height),
+      width: float32(phys.width), height: float32(phys.height),
       minDepth: 0.0F, maxDepth: 1.0F,
     }
     vk.vkCmdSetViewport(cmd, 0u, 1u, &vp)

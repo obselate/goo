@@ -8,6 +8,7 @@ import System.Threading.Tasks
 public abstract class Element : Blob {
   internal var styleStorage StyleStorage
   private var children IList[Blob]?
+  internal var className string?
   internal var Interaction BlobInteractionData?
 
   internal init(kind BlobKind = BlobKind.Other) : base(kind) { styleStorage.ownerObj = this }
@@ -210,7 +211,7 @@ public abstract class Element : Blob {
 
   /// Gets or sets space-separated class tokens matched against Theme.Classes in declaration order.
   public prop Class string? {
-    get -> Rare?.Class set { if let d = mutRare(value != nil) { d.Class = value } } }
+    get -> className set -> setMut(&className, value) }
   /// Gets or sets a low-priority fallback style applied below any active Theme and inline declarations.
   public prop DefaultStyle Style? {
     get -> Rare?.DefaultStyle set { if let d = mutRare(value != nil) { d.DefaultStyle = value } } }

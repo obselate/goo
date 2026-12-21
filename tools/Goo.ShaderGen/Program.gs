@@ -327,8 +327,11 @@ internal shared class Program {
             "Unknown HarfBuzz assembly: $id")
         let (hRoot, outB) = (ResolveChild(root, hb.Root, "harfbuzz root"), List[uint8]())
         outB.AddRange(StrictUtf8.GetBytes("#version 450 core\n"))
-        if id is "hb_gpu_draw_fragment" or "hb_gpu_draw_fast_fragment" {
+        if id is "hb_gpu_draw_fragment" or "hb_gpu_draw_fast_fragment" or "hb_gpu_draw_unclipped_fragment" {
             outB.AddRange(StrictUtf8.GetBytes("#define HB_GPU_NO_MSAA\n"))
+        }
+        if id == "hb_gpu_draw_unclipped_fragment" {
+            outB.AddRange(StrictUtf8.GetBytes("#define GOO_TEXT_NO_CLIP\n"))
         }
         for part in parts {
             var b = ReadSource(ResolveChild(hRoot, part, "harfbuzz part"))

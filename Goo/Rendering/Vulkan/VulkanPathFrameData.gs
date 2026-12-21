@@ -21,8 +21,8 @@ internal unsafe sealed class VulkanPathFrameData : VulkanResidentFrameBase {
     return val
   }
 
-  internal func Buffer(slotIndex int32) VkBuffer -> Checked(slotIndex, buffer.Buffer)
-  internal func BufferGeneration(slotIndex int32) uint64 -> Checked(slotIndex, buffer.Generation)
+  internal func Buffer(slotIndex int32) VkBuffer -> Checked(slotIndex, buffer.BufferForSlot(slotIndex))
+  internal func BufferGeneration(slotIndex int32) uint64 -> Checked(slotIndex, buffer.GenerationForSlot(slotIndex))
   internal func WordCapacity(slotIndex int32) uint64 -> Checked(slotIndex, uint64(buffer.Capacity / 4uL))
 
   internal func InvalidateRetention() {

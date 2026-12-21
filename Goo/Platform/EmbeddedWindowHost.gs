@@ -275,6 +275,14 @@ public open class EmbeddedWindowHost : IDisposable {
   private func RequireWindow() Window ->
     Window ?? throw InvalidOperationException("Attach a Window before using the host")
 
+  internal func PollPendingQueueCompletion() bool {
+    RequireOwnerThread()
+    return Window?.PollEmbeddedQueueCompletion() == true
+  }
+
+  internal prop QueueWorkerTid int32 { get -> Window?.EmbeddedQueueWorkerTid ?? 0 }
+  internal prop LastGpuFrameNanos int64 { get -> Window?.EmbeddedLastGpuFrameNanos ?? 0L }
+
   internal func Wake() -> RequestFrame()
   internal open func CreateRenderTarget(bridge EmbeddedWindowBridge) WindowRenderTarget ->
     VulkanWindowTarget(bridge)

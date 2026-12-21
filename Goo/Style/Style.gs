@@ -332,7 +332,7 @@ internal struct StyleStorage {
 
   internal func SetLength(f StyleField, v Length?, m int32 = 2) {
     CheckMutable()
-    if let a = v { pushCheckedLen(f, a, f.ToString(), (m & 1) != 0, (m & 2) != 0, (m & 4) != 0) }
+    if let a = v { pushCheckedLen(f, a, nil, nil, (m & 1) != 0, (m & 2) != 0, (m & 4) != 0) }
     else { RemoveField(f) }
   }
   internal func SetEnum[T struct](f StyleField, v T?, max int32) {
@@ -371,14 +371,14 @@ internal struct StyleStorage {
     CheckMutable()
     let (t, r, b) = (StyleField(int32(l) + 1), StyleField(int32(l) + 2), StyleField(int32(l) + 3))
     if let a = v {
-      if a.Uniform && sh != StyleField.Width { pushCheckedLen(sh, a.UniformValue, name, neg, pct, false) }
+      if a.Uniform && sh != StyleField.Width { pushCheckedLen(sh, a.UniformValue, name, nil, neg, pct, false) }
       else if a.Uniform && !edgeNames {
-        for ord in int32(l) ... (int32(l) + 4) { pushCheckedLen(StyleField(ord), a.UniformValue, name, neg, pct, false) }
+        for ord in int32(l) ... (int32(l) + 4) { pushCheckedLen(StyleField(ord), a.UniformValue, name, nil, neg, pct, false) }
       } else {
-        if a.Uniform || a.HasTop { pushCheckedLen(t, a.Top, name + ".Top", neg, pct, false) }
-        if a.Uniform || a.HasRight { pushCheckedLen(r, a.Right, name + ".Right", neg, pct, false) }
-        if a.Uniform || a.HasBottom { pushCheckedLen(b, a.Bottom, name + ".Bottom", neg, pct, false) }
-        if a.Uniform || a.HasLeft { pushCheckedLen(l, a.Left, name + ".Left", neg, pct, false) }
+        if a.Uniform || a.HasTop { pushCheckedLen(t, a.Top, name, ".Top", neg, pct, false) }
+        if a.Uniform || a.HasRight { pushCheckedLen(r, a.Right, name, ".Right", neg, pct, false) }
+        if a.Uniform || a.HasBottom { pushCheckedLen(b, a.Bottom, name, ".Bottom", neg, pct, false) }
+        if a.Uniform || a.HasLeft { pushCheckedLen(l, a.Left, name, ".Left", neg, pct, false) }
       }
     } else {
       if sh != StyleField.Width { RemoveField(sh) }
@@ -615,7 +615,7 @@ internal struct StyleStorage {
     if let i = optInter(StyleInteractionData.FlagLayoutTransition, v != nil) { i.LayoutTransition = v }
   }
 
-  private func pushCheckedLen(field StyleField, v Length, name string, neg bool, pct bool, auto bool) {
+  private func pushCheckedLen(field StyleField, v Length, name string?, suffix string?, neg bool, pct bool, auto bool) {
     if v.Unit == LengthUnit.Unset {
       PushLength(field, v)
       return
@@ -627,7 +627,10 @@ internal struct StyleStorage {
         : ((v.Unit == LengthUnit.Auto && !auto) || (v.Unit == LengthUnit.Percent && !pct)
           || (v.IsRelative && !pct && (field != StyleField.FontSize || (v.Unit != LengthUnit.Em && v.Unit != LengthUnit.Rem)))
           || (!neg && v.HasMagnitude && v.Value < 0.0F)))
-    if bad { throw ArgumentOutOfRangeException(name) }
+    if bad {
+      let param = if let baseName = name { suffix != nil ? baseName + suffix : baseName } else { field.ToString() }
+      throw ArgumentOutOfRangeException(param)
+    }
     PushLength(field, v)
   }
 

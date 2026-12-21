@@ -30,6 +30,11 @@ internal class ScrollNodeActivity {
   internal let Vertical ScrollAxisActivity = ScrollAxisActivity{}
   internal var Momentum ScrollMomentum?
   internal var MomentumElapsed float64
+  internal var OverscrollTop float32
+  internal var OverscrollBottom float32
+  internal var OverscrollLeft float32
+  internal var OverscrollRight float32
+  internal var OverscrollHolding bool
 }
 
 internal class ScrollActivityStates {
@@ -45,7 +50,8 @@ internal partial class ScrollState {
     private func revealDelta(pos float32, len float32, lo float32, hi float32, ok bool) float32 ->
       !ok ? 0.0F : (pos < lo ? pos - lo : (pos + len > hi ? pos + len - hi : 0.0F))
 
-    internal func IntoView(n Node) {
+    internal func IntoView(n Node, maxVisibleWindowY float32 = Single.PositiveInfinity) bool {
+      var moved = false
       var (sx, sy) = (0.0F, 0.0F)
       var parent = n.IsPortal ? nil : n.Parent
       while let anc = parent {
@@ -55,15 +61,24 @@ internal partial class ScrollState {
           SyncEditor(anc)
           let (sub, win) = (TransformGeometry.BoundsToNode(n, anc, sx, sy), TransformGeometry.WindowMatrix(anc))
           let (prev, l, t) = (TransformGeometry.ScrollOffset(anc, win), BoxGeometry.ContentLeft(anc), BoxGeometry.ContentTop(anc))
+          var viewH = scrollViewportHeight(anc)
+          if ey && Single.IsFinite(maxVisibleWindowY) {
+            let ancWin = TransformGeometry.BoundsToWindow(anc)
+            let overlap = MathF.Max(0.0F, (ancWin.Y + ancWin.H) - maxVisibleWindowY)
+            if overlap > 0.0F { viewH = MathF.Max(0.0F, viewH - overlap) }
+          }
+          let (oldTx, oldTy) = (anc.ScrollTargetX, anc.ScrollTargetY)
           To(anc,
             anc.ScrollX + revealDelta(sub.X, sub.W, l, l + scrollViewportWidth(anc), ex),
-            anc.ScrollY + revealDelta(sub.Y, sub.H, t, t + scrollViewportHeight(anc), ey))
+            anc.ScrollY + revealDelta(sub.Y, sub.H, t, t + viewH, ey))
+          if anc.ScrollTargetX != oldTx || anc.ScrollTargetY != oldTy { moved = true }
           let next = TransformGeometry.ScrollOffset(anc, win, anc.ScrollTargetX, anc.ScrollTargetY)
           sx += prev.X - next.X
           sy += prev.Y - next.Y
         }
         parent = anc.IsPortal ? nil : anc.Parent
       }
+      return moved
     }
 
     private func axis(n Node, v bool) ScrollAxisActivity ->
@@ -247,10 +262,127 @@ internal partial class ScrollState {
       return true
     }
 
+    private var overscrollEdgeHits int32
+
+    internal func ConsumeOverscrollEdgeHit() bool {
+      if overscrollEdgeHits <= 0 { return false }
+      overscrollEdgeHits = 0
+      return true
+    }
+
+    internal func HasOverscroll(n Node) bool {
+      guard let s = ScrollActivityStates.TryGet(n) else { return false }
+      return s.OverscrollTop > 0.002F || s.OverscrollBottom > 0.002F
+        || s.OverscrollLeft > 0.002F || s.OverscrollRight > 0.002F
+    }
+
+    internal func TryOverscroll(n Node, out top float32, out bottom float32,
+      out left float32, out right float32) bool {
+      top = 0.0F
+      bottom = 0.0F
+      left = 0.0F
+      right = 0.0F
+      guard let s = ScrollActivityStates.TryGet(n) else { return false }
+      top = s.OverscrollTop
+      bottom = s.OverscrollBottom
+      left = s.OverscrollLeft
+      right = s.OverscrollRight
+      return top > 0.002F || bottom > 0.002F || left > 0.002F || right > 0.002F
+    }
+
+    private func addOverscrollPull(ref edge float32, delta float32) bool {
+      let mag = MathF.Abs(delta)
+      if mag <= 0.1F { return false }
+      let prev = edge
+      edge = MathF.Min(1.0F, prev + mag * (1.0F - prev * 0.72F) / 260.0F)
+      if prev <= 0.002F && edge > 0.002F { overscrollEdgeHits++ }
+      return edge != prev
+    }
+
+    internal func PullOverscroll(n Node, remX float32, remY float32) {
+      var changed = false
+      let mx = n.OverflowX == Overflow.Scroll ? maxScrollX(n) : 0.0F
+      let my = n.OverflowY == Overflow.Scroll ? maxScrollY(n) : 0.0F
+      if mx <= 0.0F && my <= 0.0F { return }
+      let s = ScrollActivityStates.For(n)
+      if my > 0.0F {
+        if remY < -0.1F && n.ScrollY <= 0.5F { changed = addOverscrollPull(ref s.OverscrollTop, remY) || changed }
+        else if remY > 0.1F && n.ScrollY >= my - 0.5F { changed = addOverscrollPull(ref s.OverscrollBottom, remY) || changed }
+      }
+      if mx > 0.0F {
+        if remX < -0.1F && n.ScrollX <= 0.5F { changed = addOverscrollPull(ref s.OverscrollLeft, remX) || changed }
+        else if remX > 0.1F && n.ScrollX >= mx - 0.5F { changed = addOverscrollPull(ref s.OverscrollRight, remX) || changed }
+      }
+      if changed {
+        s.OverscrollHolding = true
+        n.MarkSceneChromeDirty()
+      }
+    }
+
+    internal func AbsorbOverscroll(n Node, velX float32, velY float32) {
+      var changed = false
+      let s = ScrollActivityStates.For(n)
+      if MathF.Abs(velY) > 120.0F {
+        let pulse = Math.Clamp(MathF.Abs(velY) / 2200.0F, 0.14F, 0.75F)
+        if velY < 0.0F && pulse > s.OverscrollTop {
+          if s.OverscrollTop <= 0.002F { overscrollEdgeHits++ }
+          s.OverscrollTop = pulse
+          changed = true
+        } else if velY > 0.0F && pulse > s.OverscrollBottom {
+          if s.OverscrollBottom <= 0.002F { overscrollEdgeHits++ }
+          s.OverscrollBottom = pulse
+          changed = true
+        }
+      }
+      if MathF.Abs(velX) > 120.0F {
+        let pulse = Math.Clamp(MathF.Abs(velX) / 2200.0F, 0.14F, 0.75F)
+        if velX < 0.0F && pulse > s.OverscrollLeft {
+          if s.OverscrollLeft <= 0.002F { overscrollEdgeHits++ }
+          s.OverscrollLeft = pulse
+          changed = true
+        } else if velX > 0.0F && pulse > s.OverscrollRight {
+          if s.OverscrollRight <= 0.002F { overscrollEdgeHits++ }
+          s.OverscrollRight = pulse
+          changed = true
+        }
+      }
+      if changed {
+        s.OverscrollHolding = false
+        n.MarkSceneChromeDirty()
+      }
+    }
+
+    internal func ReleaseOverscroll(n Node?) {
+      guard let cur = n, let s = ScrollActivityStates.TryGet(cur) else { return }
+      if s.OverscrollHolding {
+        s.OverscrollHolding = false
+        cur.MarkSceneChromeDirty()
+      }
+    }
+
+    private func decayOverscroll(n Node, dt float32, reducedMotion bool) bool {
+      guard let s = ScrollActivityStates.TryGet(n) else { return false }
+      if s.OverscrollHolding { return false }
+      if s.OverscrollTop <= 0.0F && s.OverscrollBottom <= 0.0F
+        && s.OverscrollLeft <= 0.0F && s.OverscrollRight <= 0.0F { return false }
+      let factor = reducedMotion ? 0.0F : MathF.Exp(-9.5F * MathF.Max(0.0F, dt))
+      s.OverscrollTop = s.OverscrollTop * factor < 0.003F ? 0.0F : s.OverscrollTop * factor
+      s.OverscrollBottom = s.OverscrollBottom * factor < 0.003F ? 0.0F : s.OverscrollBottom * factor
+      s.OverscrollLeft = s.OverscrollLeft * factor < 0.003F ? 0.0F : s.OverscrollLeft * factor
+      s.OverscrollRight = s.OverscrollRight * factor < 0.003F ? 0.0F : s.OverscrollRight * factor
+      n.MarkSceneChromeDirty()
+      return true
+    }
+
     internal func ResetActivity(n Node) {
       guard let s = ScrollActivityStates.TryGet(n) else { return }
-      if s.Horizontal.Alpha != 0.0F || s.Vertical.Alpha != 0.0F { n.MarkSceneChromeDirty() }
+      if s.Horizontal.Alpha != 0.0F || s.Vertical.Alpha != 0.0F || HasOverscroll(n) { n.MarkSceneChromeDirty() }
       s.Momentum = nil
+      s.OverscrollTop = 0.0F
+      s.OverscrollBottom = 0.0F
+      s.OverscrollLeft = 0.0F
+      s.OverscrollRight = 0.0F
+      s.OverscrollHolding = false
       s.Horizontal.Clear()
       s.Vertical.Clear()
     }
@@ -264,7 +396,8 @@ internal partial class ScrollState {
       sync(n)
       if n.ScrollX != n.ScrollTargetX || n.ScrollY != n.ScrollTargetY { return true }
       guard let s = ScrollActivityStates.TryGet(n) else { return false }
-      return s.Momentum != nil || fadeDemand(s.Horizontal) || fadeDemand(s.Vertical)
+      return s.Momentum != nil || (!s.OverscrollHolding && HasOverscroll(n))
+        || fadeDemand(s.Horizontal) || fadeDemand(s.Vertical)
     }
 
     internal func DeadlineSeconds(n Node) float64 {
@@ -288,11 +421,12 @@ internal partial class ScrollState {
 
     internal func Step(n Node, k float32, dt float32 = 0.0F, reducedMotion bool = false) bool {
       let mom = stepMomentum(n, dt, reducedMotion)
+      let over = decayOverscroll(n, dt, reducedMotion)
       let (x, y) = (approach(n.ScrollX, n.ScrollTargetX, k), approach(n.ScrollY, n.ScrollTargetY, k))
       let changed = x != n.ScrollX || y != n.ScrollY
       n.ScrollX = x
       n.ScrollY = y
-      return changed || mom
+      return changed || mom || over
     }
 
     internal func Fade(n Node, dt float32) bool {

@@ -320,14 +320,26 @@ internal sealed class VirtualNodeState {
     } finally { ContextEnvironment.Current = prevCtx }
   }
 
-  internal func NeedsRefresh(n Node) bool -> withView(n, state -> {
-    let req = state.NeedsRealize(viewport)
-    let setl = needsScroll(n, state)
-    let anch = Math.Abs(anchorDelta(n)) > 0.01F
-    if !req && !setl && !sc.Waiting { sc.Key = nil }
-    if !ctxDirty && !req && !setl && !anch { ctxReader?.Commit(true) }
-    return ctxDirty || req || setl || anch
-  }, false)
+  internal func NeedsRefresh(n Node) bool {
+    guard let state = current else { return false }
+    let prev = viewport.Bind(n)
+    let prevCtx = enterContext()
+    ctxReader?.Begin()
+    try {
+      let req = state.NeedsRealize(viewport)
+      let setl = needsScroll(n, state)
+      let anch = Math.Abs(anchorDelta(n)) > 0.01F
+      if !req && !setl && !sc.Waiting { sc.Key = nil }
+      if !ctxDirty && !req && !setl && !anch { ctxReader?.Commit(true) }
+      return ctxDirty || req || setl || anch
+    } catch (_ Exception) {
+      ctxReader?.Cancel()
+      rethrow
+    } finally {
+      viewport.Bind(prev)
+      ContextEnvironment.Current = prevCtx
+    }
+  }
 
   internal func PrepareRefresh(n Node) IList[Blob] {
     guard let state = current else { throw InvalidOperationException("Virtual state is unavailable") }

@@ -13,6 +13,7 @@ import System.Runtime.InteropServices
 internal class AndroidVulkanHost(view GooView) : EmbeddedWindowHost {
     private var library nint
     private var nativeWindow nint
+    private var hintedFrameRate float32 = -1f
 
     internal func AcquireSurface(surface Surface) {
         if nativeWindow != 0 {
@@ -30,6 +31,16 @@ internal class AndroidVulkanHost(view GooView) : EmbeddedWindowHost {
         }
         ANativeWindow_release(nativeWindow)
         nativeWindow = 0
+        hintedFrameRate = -1f
+    }
+
+    internal func SetFrameRate(frameRate float32) {
+        if nativeWindow == 0 || hintedFrameRate == frameRate {
+            return
+        }
+        hintedFrameRate = frameRate
+        // ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_DEFAULT (0), ANATIVEWINDOW_CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS (0)
+        let _ = ANativeWindow_setFrameRateWithChangeStrategy(nativeWindow, frameRate, int8(0), int8(0))
     }
 
     internal func RefreshSurface(surface Surface) {
@@ -235,5 +246,13 @@ internal class AndroidVulkanHost(view GooView) : EmbeddedWindowHost {
 
         @DllImport("libandroid.so")
         private func ANativeWindow_release(window nint);
+
+        @DllImport("libandroid.so")
+        private func ANativeWindow_setFrameRateWithChangeStrategy(
+            window nint,
+            frameRate float32,
+            compatibility int8,
+            changeFrameRateStrategy int8
+        ) int32;
     }
 }

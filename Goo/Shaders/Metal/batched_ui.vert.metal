@@ -160,39 +160,41 @@ struct BatchedUiVertexOutput_0
     else
     {
 
-#line 38
+#line 60
         float2 uvPadding_0 = float2(float(header_0 & 1U))  / max(_S1.zw, float2(0.00009999999747379f) );
 
-#line 38
+#line 60
         expandedUv_0 = positions_0[quadVertex_0] * (float2(1.0f)  + uvPadding_0 * float2(2.0f) ) - uvPadding_0;
 
 #line 31
     }
 
-#line 42
+#line 64
     float3 homogeneous_0 = float3(expandedUv_0 * _S1.zw, 1.0f);
 
-#line 42
+#line 64
     float4 _S6 = float4(primitive_0.transform0_0) ;
 
 
 
     float3 contentH_0 = float3(float2(dot(_S6.xyz, homogeneous_0), dot(_S2.xyz, homogeneous_0)), 1.0f);
 
-#line 46
+#line 68
     float4 _S7 = float4(tr_0.row0_0) ;
 
-#line 46
+#line 68
     float4 _S8 = float4(tr_0.row1_0) ;
 
 
 
     float2 _S9 = (float2(dot(_S7.xyz, contentH_0), dot(_S8.xyz, contentH_0)) - (&kernelContext_0)->gooPassConstants_0->targetTransform_0.xy) * (&kernelContext_0)->gooPassConstants_0->targetTransform_0.zw - float2(1.0f) ;
 
-#line 50
+#line 72
     thread float2 position_2 = _S9;
 
     position_2.y = - _S9.y;
+
+
 
     thread BatchedUiVertexOutput_0 output_0;
     (&output_0)->position_1 = float4(position_2, 0.0f, 1.0f);
@@ -202,25 +204,25 @@ struct BatchedUiVertexOutput_0
     (&output_0)->primitiveRecordOrdinal_1 = primitiveSlot_0;
     BatchedUiVertexOutput_0 _S10 = output_0;
 
-#line 60
+#line 84
     thread main_Result_0 _S11;
 
-#line 60
+#line 84
     (&_S11)->position_0 = _S10.position_1;
 
-#line 60
+#line 84
     (&_S11)->uv_0 = _S10.uv_1;
 
-#line 60
+#line 84
     (&_S11)->scrollDither_0 = _S10.scrollDither_1;
 
-#line 60
+#line 84
     (&_S11)->scissorChainId_0 = _S10.scissorChainId_1;
 
-#line 60
+#line 84
     (&_S11)->primitiveRecordOrdinal_0 = _S10.primitiveRecordOrdinal_1;
 
-#line 60
+#line 84
     return _S11;
 }
 

@@ -2,6 +2,7 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Runtime.InteropServices
 
 internal data struct VulkanFrameSlotLifecycle {
   internal const FlagPrepared uint8 = 1u
@@ -94,7 +95,9 @@ internal unsafe data struct VulkanFrameDescriptorOwner {
 
   internal func CheckedBind(
     index int32, cmd VkCommandBuffer, layout VkPipelineLayout, setIndex uint32, label string) {
-    vkArg(cmd != VkCommandBuffer.Null && layout != VkPipelineLayout.Null, "Invalid $label bind args")
+    if cmd == VkCommandBuffer.Null || layout == VkPipelineLayout.Null {
+      throw ArgumentException("Invalid $label bind args")
+    }
     Bind(index, cmd, layout, setIndex)
   }
 
@@ -121,6 +124,13 @@ internal unsafe struct VulkanDeltaStagingSlot {
   internal var MaxEnd VkDeviceSize
   internal var Lifecycle VulkanFrameSlotLifecycle
   internal var IdleBurstFrames int32
+  internal var UmaBuffer VkBuffer
+  internal var UmaAllocation VulkanMemoryAllocation?
+  internal var UmaCapacity VkDeviceSize
+  internal var UmaGen uint64
+  internal var UmaNeedsFullSync bool
+  internal var CommittedCopies []VkBufferCopy
+  internal var CommittedCopyCount int32
 }
 
 internal unsafe struct VulkanWordHistory {
@@ -159,6 +169,7 @@ internal unsafe sealed class VulkanResidentGpuBuffer : IDisposable {
   private let maxRange VkDeviceSize
   private let initialBytes VkDeviceSize
   private let ownerId uint64
+  private let umaDirect bool
   private let slots []VulkanDeltaStagingSlot
   private let retired List[(VkBuffer, VulkanMemoryAllocation?, uint64)] =
     List[(VkBuffer, VulkanMemoryAllocation?, uint64)](4)
@@ -169,6 +180,12 @@ internal unsafe sealed class VulkanResidentGpuBuffer : IDisposable {
   private var growthBuf VkBuffer
   private var growthAlloc VulkanMemoryAllocation?
   private var growthBytes VkDeviceSize
+  private var mirror *uint8
+  private var mirrorCap VkDeviceSize
+  private var mirrorValidBytes VkDeviceSize
+  private var umaStageBuf *uint8
+  private var umaStageCap VkDeviceSize
+  private var lastCommittedSlot int32 = -1
   private var lastSubmit uint64
   private var lastComplete uint64
   private var preparedSlot int32 = -1
@@ -189,18 +206,26 @@ internal unsafe sealed class VulkanResidentGpuBuffer : IDisposable {
     maxRange = nativeMaxBufferRange
     this.initialBytes = initialBytes == 0uL ? 4096uL : initialBytes
     ownerId = memoryOwnerId
+    umaDirect = nativeAllocator.HasDeviceLocalHostVisible && nativeSlotCount == 2
     slots = [nativeSlotCount]VulkanDeltaStagingSlot
     for i in 0 ... nativeSlotCount {
       slots[i].Copies = [8]VkBufferCopy
+      slots[i].CommittedCopies = [8]VkBufferCopy
       slots[i].MinDst = uint64.MaxValue
     }
   }
 
-  internal prop Buffer VkBuffer { get -> devBuf }
+  internal prop Buffer VkBuffer {
+    get -> umaDirect ? (preparedSlot >= 0 ? slots[preparedSlot].UmaBuffer : slots[0].UmaBuffer) : devBuf
+  }
   internal prop Capacity VkDeviceSize { get -> deviceCap }
   internal prop Generation uint64 { get -> deviceGen }
   internal prop PreparedSlot int32 { get -> preparedSlot }
   internal prop SlotCount int32 { get -> slots.Length }
+  internal func BufferForSlot(slot int32) VkBuffer ->
+    umaDirect ? slots[CheckSlot(slot)].UmaBuffer : devBuf
+  internal func GenerationForSlot(slot int32) uint64 ->
+    umaDirect ? slots[CheckSlot(slot)].UmaGen : deviceGen
 
   internal func SlotLifecycle(slot int32) VulkanFrameSlotLifecycle -> slots[CheckSlot(slot)].Lifecycle
   internal func SlotCopyCount(slot int32) int32 -> slots[CheckSlot(slot)].CopyCount
@@ -221,7 +246,9 @@ internal unsafe sealed class VulkanResidentGpuBuffer : IDisposable {
 
   internal func EnsureSlotIdle(slot int32, completedSerial uint64, label string) {
     let lc = slots[CheckSlot(slot)].Lifecycle
-    vkCheck(lc.LastUseSerial <= completedSerial && !lc.Prepared && !lc.Recorded, "$label slot busy")
+    if lc.LastUseSerial > completedSerial || lc.Prepared || lc.Recorded {
+      throw InvalidOperationException("$label slot busy")
+    }
   }
 
   internal func BeginPrepare(
@@ -231,16 +258,74 @@ internal unsafe sealed class VulkanResidentGpuBuffer : IDisposable {
     Collect(completedSerial)
     EnsureSlotIdle(i, completedSerial, "resident buffer staging")
     let grew = EnsureCapacity(reqBytes, preserveBytes)
+    if umaDirect { EnsureUmaSlotBuffer(i) }
     ResetSlotRanges(i)
     slots[i].Lifecycle.Begin()
     preparedSlot = i
     return grew
   }
 
+  private func EnsureUmaSlotBuffer(i int32) {
+    if slots[i].UmaCapacity >= deviceCap && slots[i].UmaBuffer != VkBuffer.Null
+      && slots[i].UmaAllocation != nil { return }
+    let next = deviceCap == 0uL ? initialBytes : deviceCap
+    let c = VulkanBufferFactory.CreateMapped(
+      device, dispatch, allocator, accounting, next,
+      uint32(VkConstants.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT),
+      VulkanMemoryPolicy.DeviceLocalHostVisiblePreferred, VulkanMemoryOwnerKind.Buffer, ownerId)
+    let oldBuf = slots[i].UmaBuffer
+    let oldAlloc = slots[i].UmaAllocation
+    let oldSerial = slots[i].Lifecycle.LastUseSerial
+    slots[i].UmaBuffer = c.Buffer
+    slots[i].UmaAllocation = c.Allocation
+    slots[i].UmaCapacity = next
+    slots[i].UmaGen++
+    slots[i].UmaNeedsFullSync = true
+    if oldBuf != VkBuffer.Null {
+      if oldSerial > lastComplete { retired.Add((oldBuf, oldAlloc, oldSerial)) }
+      else { RetireAndDestroy(oldBuf, oldAlloc, oldSerial) }
+    }
+  }
+
+  private func EnsureMirror(next VkDeviceSize, preserveBytes VkDeviceSize) {
+    if next <= mirrorCap && mirror != nil { return }
+    let fresh = *uint8(NativeMemory.AllocZeroed(nuint(next)))
+    if mirror != nil {
+      let keep = Math.Min(Math.Min(preserveBytes, mirrorCap), next)
+      if keep > 0uL { Buffer.MemoryCopy(*void(mirror), *void(fresh), int64(next), int64(keep)) }
+      NativeMemory.Free(*void(mirror))
+    }
+    mirror = fresh
+    mirrorCap = next
+    if mirrorValidBytes > next { mirrorValidBytes = next }
+  }
+
+  private func EnsureUmaStage(req VkDeviceSize, used VkDeviceSize) {
+    if req <= umaStageCap && umaStageBuf != nil { return }
+    let baseCap = Math.Max(Math.Min(initialBytes, InitialStagingBytes), 256uL)
+    let next = GrowCap(umaStageCap == 0uL ? baseCap : umaStageCap, req, uint64.MaxValue)
+    let fresh = *uint8(NativeMemory.Alloc(nuint(next)))
+    if umaStageBuf != nil {
+      if used > 0uL { Buffer.MemoryCopy(*void(umaStageBuf), *void(fresh), int64(next), int64(used)) }
+      NativeMemory.Free(*void(umaStageBuf))
+    }
+    umaStageBuf = fresh
+    umaStageCap = next
+  }
+
   internal func EnsureCapacity(reqBytes VkDeviceSize, preserveBytes VkDeviceSize) bool {
     EnsureOpen()
     let target = reqBytes == 0uL ? initialBytes : reqBytes
     vkRange(target <= maxRange, "requiredDeviceBytes")
+    if umaDirect {
+      if target <= deviceCap && deviceGen != 0uL && mirror != nil { return false }
+      if deviceGen == uint64.MaxValue { throw OverflowException("Resident buffer generation overflow") }
+      let next = GrowCap(deviceCap == 0uL ? initialBytes : deviceCap, target, maxRange)
+      EnsureMirror(next, preserveBytes)
+      deviceCap = next
+      deviceGen++
+      return true
+    }
     if target <= deviceCap && devBuf != VkBuffer.Null && devAlloc != nil { return false }
     if deviceGen == uint64.MaxValue { throw OverflowException("Resident buffer generation overflow") }
     let next = GrowCap(deviceCap == 0uL ? initialBytes : deviceCap, target, maxRange)
@@ -275,17 +360,23 @@ internal unsafe sealed class VulkanResidentGpuBuffer : IDisposable {
     let srcOff = slots[i].UsedBytes
     if srcOff > uint64.MaxValue - byteCount { throw OverflowException("Staging offset overflow") }
     let req = srcOff + byteCount
-    if req > slots[i].Capacity || slots[i].Buffer == VkBuffer.Null || slots[i].Allocation == nil {
-      let wasEmpty = slots[i].Buffer == VkBuffer.Null
-      AllocStaging(i, req)
-      if wasEmpty {
-        let sib = Math.Min(initialBytes, InitialStagingBytes)
-        for o in 0 ... slots.Length {
-          if o != i && slots[o].Buffer == VkBuffer.Null { AllocStaging(o, sib) }
+    var dstPtr *void
+    if umaDirect {
+      EnsureUmaStage(req, srcOff)
+      dstPtr = *void(umaStageBuf + nint(srcOff))
+    } else {
+      if req > slots[i].Capacity || slots[i].Buffer == VkBuffer.Null || slots[i].Allocation == nil {
+        let wasEmpty = slots[i].Buffer == VkBuffer.Null
+        AllocStaging(i, req)
+        if wasEmpty {
+          let sib = Math.Min(initialBytes, InitialStagingBytes)
+          for o in 0 ... slots.Length {
+            if o != i && slots[o].Buffer == VkBuffer.Null { AllocStaging(o, sib) }
+          }
         }
       }
+      dstPtr = *void(nint(slots[i].Allocation!!.mapped) + nint(srcOff))
     }
-    let dstPtr = *void(nint(slots[i].Allocation!!.mapped) + nint(srcOff))
     slots[i].UsedBytes = req
     let n = slots[i].CopyCount
     if n > 0 && slots[i].Copies[n - 1].srcOffset + slots[i].Copies[n - 1].size == srcOff
@@ -351,10 +442,14 @@ internal unsafe sealed class VulkanResidentGpuBuffer : IDisposable {
   internal func RecordSlotIfNeeded(
     cmd VkCommandBuffer, slot int32, stages VkPipelineStageFlags2, label string) {
     vkArg(cmd != VkCommandBuffer.Null, "Command buffer is null")
-    vkCheck(slot >= 0 && SlotLifecycle(slot).Prepared, "Vulkan $label slot is not prepared")
+    if slot < 0 || !SlotLifecycle(slot).Prepared {
+      throw InvalidOperationException("Vulkan $label slot is not prepared")
+    }
     let lc = SlotLifecycle(slot)
     if lc.Recorded {
-      vkCheck(lc.RecordedCommandBuffer == cmd, "Vulkan $label belongs to another command buffer")
+      if lc.RecordedCommandBuffer != cmd {
+        throw InvalidOperationException("Vulkan $label belongs to another command buffer")
+      }
       return
     }
     let _ = RecordUpload(cmd, slot, stages)
@@ -366,6 +461,10 @@ internal unsafe sealed class VulkanResidentGpuBuffer : IDisposable {
     vkArg(cmd != VkCommandBuffer.Null, "Command buffer is null")
     let i = CheckSlot(slot)
     vkCheck(slots[i].Lifecycle.Prepared, "Resident buffer slot is not prepared")
+    if umaDirect {
+      slots[i].Lifecycle.Record(cmd)
+      return 0uL
+    }
     var transferred = 0uL
     var bStart = uint64.MaxValue
     var bEnd = 0uL
@@ -384,7 +483,7 @@ internal unsafe sealed class VulkanResidentGpuBuffer : IDisposable {
     if count > 0 {
       let minD = slots[i].MinDst
       let maxE = slots[i].MaxEnd
-      if !hasGrowth && lastSubmit > 0uL {
+      if !hasGrowth && lastSubmit > lastComplete {
         Barrier(cmd, minD, maxE - minD, dstStages, VkConstants.VK_ACCESS_2_NONE, copyStage, copyWrite)
       }
       fixed cp *VkBufferCopy = slots[i].Copies {
@@ -412,12 +511,51 @@ internal unsafe sealed class VulkanResidentGpuBuffer : IDisposable {
     EnsureOpen()
     let i = CheckSlot(slot)
     vkCheck(slots[i].Lifecycle.Prepared, "Resident buffer slot is not prepared")
+    if umaDirect {
+      EnsureUmaSlotBuffer(i)
+      let dstBase = *uint8(slots[i].UmaAllocation!!.mapped)
+      let copyCount = slots[i].CopyCount
+      for c in 0 ... copyCount {
+        let cp = slots[i].Copies[c]
+        Buffer.MemoryCopy(*void(umaStageBuf + nint(cp.srcOffset)),
+          *void(mirror + nint(cp.dstOffset)), int64(cp.size), int64(cp.size))
+      }
+      if copyCount > 0 && slots[i].MaxEnd > mirrorValidBytes { mirrorValidBytes = slots[i].MaxEnd }
+      if slots[i].UmaNeedsFullSync {
+        let syncLen = Math.Min(mirrorValidBytes, slots[i].UmaCapacity)
+        if syncLen > 0uL { Buffer.MemoryCopy(*void(mirror), *void(dstBase), int64(syncLen), int64(syncLen)) }
+        slots[i].UmaNeedsFullSync = false
+      } else {
+        if lastCommittedSlot >= 0 && lastCommittedSlot != i {
+          let prev = slots[lastCommittedSlot]
+          for c in 0 ... prev.CommittedCopyCount {
+            let cp = prev.CommittedCopies[c]
+            let end = cp.dstOffset + cp.size
+            if end <= slots[i].UmaCapacity {
+              Buffer.MemoryCopy(*void(mirror + nint(cp.dstOffset)),
+                *void(dstBase + nint(cp.dstOffset)), int64(cp.size), int64(cp.size))
+            }
+          }
+        }
+        for c in 0 ... copyCount {
+          let cp = slots[i].Copies[c]
+          Buffer.MemoryCopy(*void(umaStageBuf + nint(cp.srcOffset)),
+            *void(dstBase + nint(cp.dstOffset)), int64(cp.size), int64(cp.size))
+        }
+      }
+      if allocator.FlushBeforeSubmit(slots[i].UmaAllocation!!, 0uL, slots[i].UmaCapacity, out _) != VkConstants.VK_SUCCESS {
+        throw InvalidOperationException("vkFlushMappedMemoryRanges failed for $label")
+      }
+      slots[i].Lifecycle.MarkFlushed()
+      return
+    }
     if slots[i].UsedBytes > 0uL {
       guard let staging = slots[i].Allocation else {
         throw InvalidOperationException("Delta staging allocation unavailable")
       }
-      vkCheck(allocator.FlushBeforeSubmit(staging, 0uL, slots[i].UsedBytes, out _) == VkConstants.VK_SUCCESS,
-        "vkFlushMappedMemoryRanges failed for $label")
+      if allocator.FlushBeforeSubmit(staging, 0uL, slots[i].UsedBytes, out _) != VkConstants.VK_SUCCESS {
+        throw InvalidOperationException("vkFlushMappedMemoryRanges failed for $label")
+      }
     }
     slots[i].Lifecycle.MarkFlushed()
   }
@@ -470,6 +608,10 @@ internal unsafe sealed class VulkanResidentGpuBuffer : IDisposable {
 
   internal func Abort(slot int32) {
     if slot < 0 || slot >= slots.Length { return }
+    if umaDirect && slots[slot].Lifecycle.FlushPrepared {
+      for j in 0 ... slots.Length { slots[j].UmaNeedsFullSync = true }
+      lastCommittedSlot = -1
+    }
     ResetSlotRanges(slot)
     slots[slot].Lifecycle.Abort()
     if preparedSlot == slot { preparedSlot = -1 }
@@ -480,11 +622,30 @@ internal unsafe sealed class VulkanResidentGpuBuffer : IDisposable {
       let s = retireOnMac ? Math.Max(slots[i].Lifecycle.LastUseSerial, lastSubmit) : 0uL
       slots[i].Lifecycle.Reset()
       DestroyStagingSlot(i, s)
+      RetireAndDestroy(slots[i].UmaBuffer, slots[i].UmaAllocation, s)
+      slots[i].UmaBuffer = VkBuffer.Null
+      slots[i].UmaAllocation = nil
+      slots[i].UmaCapacity = 0uL
+      slots[i].UmaGen = 0uL
+      slots[i].UmaNeedsFullSync = false
+      slots[i].CommittedCopyCount = 0
       if clearSerials {
         ResetSlotRanges(i)
         slots[i].IdleBurstFrames = 0
       }
     }
+    if mirror != nil {
+      NativeMemory.Free(*void(mirror))
+      mirror = nil
+      mirrorCap = 0uL
+      mirrorValidBytes = 0uL
+    }
+    if umaStageBuf != nil {
+      NativeMemory.Free(*void(umaStageBuf))
+      umaStageBuf = nil
+      umaStageCap = 0uL
+    }
+    lastCommittedSlot = -1
     let devSerial = retireOnMac ? lastSubmit : 0uL
     RetireAndDestroy(growthBuf, growthAlloc, devSerial)
     growthBuf = VkBuffer.Null
@@ -512,6 +673,20 @@ internal unsafe sealed class VulkanResidentGpuBuffer : IDisposable {
   }
 
   private func CommitSubmission(i int32, serial uint64) {
+    if umaDirect {
+      if lastCommittedSlot == i {
+        for o in 0 ... slots.Length {
+          if o != i { slots[o].UmaNeedsFullSync = true }
+        }
+      }
+      let cnt = slots[i].CopyCount
+      if cnt > slots[i].CommittedCopies.Length {
+        slots[i].CommittedCopies = GrowArray(slots[i].CommittedCopies, 0, cnt, 8)
+      }
+      if cnt > 0 { Array.Copy(slots[i].Copies, 0, slots[i].CommittedCopies, 0, cnt) }
+      slots[i].CommittedCopyCount = cnt
+      lastCommittedSlot = i
+    }
     if growthBuf != VkBuffer.Null {
       if serial <= lastComplete { RetireAndDestroy(growthBuf, growthAlloc, serial) }
       else { retired.Add((growthBuf, growthAlloc, serial)) }
@@ -607,9 +782,10 @@ internal abstract unsafe class VulkanResidentFrameBase : IDisposable {
   }
 
   protected func SyncSingleDescriptor(slot int32) {
-    if boundSingleGens[slot] != buffer.Generation {
-      descriptors.WriteStorage(slot, 0u, buffer.Buffer)
-      boundSingleGens[slot] = buffer.Generation
+    let gen = buffer.GenerationForSlot(slot)
+    if boundSingleGens[slot] != gen {
+      descriptors.WriteStorage(slot, 0u, buffer.BufferForSlot(slot))
+      boundSingleGens[slot] = gen
     }
   }
 
@@ -624,13 +800,15 @@ internal abstract unsafe class VulkanResidentFrameBase : IDisposable {
 
   protected func BindCore(cmd VkCommandBuffer, layout VkPipelineLayout, set uint32) {
     EnsureOpen()
-    vkCheck(activeSlot >= 0 && buffer.SlotLifecycle(activeSlot).Prepared, "$label is not prepared")
+    if activeSlot < 0 || !buffer.SlotLifecycle(activeSlot).Prepared {
+      throw InvalidOperationException("$label is not prepared")
+    }
     descriptors.CheckedBind(activeSlot, cmd, layout, set, label)
   }
 
   internal func ValidateSubmission(slotIndex int32, submissionSerial uint64) {
     CheckSubmitArgs(slotIndex, submissionSerial)
-    vkCheck(activeSlot == slotIndex, "$label slot has no prepared work")
+    if activeSlot != slotIndex { throw InvalidOperationException("$label slot has no prepared work") }
     buffer.ValidateSubmission(slotIndex, submissionSerial)
   }
 

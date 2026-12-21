@@ -153,6 +153,12 @@ internal unsafe sealed class VulkanSharedRuntime : IDisposable {
     }
     internal prop HasPublishedRuntime bool { get -> current != nil }
 
+    internal func PersistPipelineCache() {
+      if let owner = Volatile.Read(in current) && !owner.disposed && !owner.deviceLost {
+        owner.PipelineCache.Persist()
+      }
+    }
+
     internal func TryAcquire() VulkanSharedLease? {
       if current?.DeviceLost == true {
         if let f = VulkanDeviceRecoveryCoordinator.Recover(VkConstants.VK_ERROR_DEVICE_LOST) { throw f.Error }

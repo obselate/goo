@@ -15,6 +15,9 @@ static float4 outColor;
 #define pc gooPrimitiveBuffer[gooPrimitiveRecordOrdinal]
 
 static const uint GooUiKindSolid = 0u;
+#if !defined(GOO_METAL) && !defined(GOO_WEBGPU)
+static const uint GooUiKindShadow = 1u;
+#endif
 static const uint GooUiKindBorder = 2u;
 static const uint GooUiKindLinearGradient = 3u;
 static const uint GooUiKindRadialGradient = 4u;
@@ -28,6 +31,9 @@ float4 unpackColor(uint packedRgb, uint packedAlpha, uint alphaIndex)
         float((packedAlpha >> (alphaIndex * 10u)) & 0x3ffu) / 1023.0);
 }
 
+#if !defined(GOO_METAL) && !defined(GOO_WEBGPU)
+#include "box_shadow.slang"
+#else
 float4 borderEdgeColor(uint edge)
 {
     if (edge == 0u) return unpackColor(pc.packedColors.x, pc.packedColors.w, 0u);
@@ -54,6 +60,7 @@ uint borderRoundedEdge(float2 point, float2 size)
     if (left > 0.0 && distance < best) { edge = 3u; }
     return edge;
 }
+#endif
 
 float4 gradientStopColor(uint index)
 {
@@ -153,11 +160,21 @@ BatchedUiFragmentOutput main(BatchedUiFragmentInput input)
 
     float2 uvDx = ddx(input.uv);
     float2 uvDy = ddy(input.uv);
+#if defined(GOO_METAL) || defined(GOO_WEBGPU)
     float clipCoverage = gooClipCoverage();
     if (clipCoverage <= 0.0)
     {
         discard;
     }
+#else
+    float clipCoverage = gooClipDrawOrdinal == 0u ? 1.0 : gooClipCoverage();
+    if (clipCoverage <= 0.0)
+    {
+        BatchedUiFragmentOutput emptyOut;
+        emptyOut.color = float4(0.0);
+        return emptyOut;
+    }
+#endif
 
     uint header = asuint(pc.transform1.w);
     uint kind = (header >> 1u) & 7u;
@@ -165,13 +182,20 @@ BatchedUiFragmentOutput main(BatchedUiFragmentInput input)
     {
         shadeSampledImage(uvDx, uvDy);
     }
+#if !defined(GOO_METAL) && !defined(GOO_WEBGPU)
+    else if (kind == GooUiKindShadow)
+    {
+        float2 size = pc.rect.zw;
+        shadeBoxShadow(input.uv * size, uvDx * size, uvDy * size);
+    }
+#endif
     else
     {
         float2 size = pc.rect.zw;
         float2 point = input.uv * size;
         float2 pointDx = uvDx * size;
         float2 pointDy = uvDy * size;
-
+#if defined(GOO_METAL) || defined(GOO_WEBGPU)
         float4 outerRadii = kind == GooUiKindBorder
             ? gooNormalizeRadii(size, pc.stopPositions)
             : (kind == GooUiKindSolid ? gooNormalizeRadii(size, pc.radii) : pc.radii);
@@ -273,12 +297,29 @@ BatchedUiFragmentOutput main(BatchedUiFragmentInput input)
             }
             outColor = ditherBatchedGradient(gradientInterpolateStops(clamp(amount, 0.0, 1.0))) * outerCoverage;
         }
+#else
+        float outerCoverage = gooRoundedRectCoverage(point, size, pc.radii, pointDx, pointDy);
+        float amount;
+        if (kind == GooUiKindLinearGradient)
+        {
+            float2 direction = pc.params.zw - pc.params.xy;
+            amount = dot(uv - pc.params.xy, direction) / max(dot(direction, direction), 0.0001);
+        }
+        else
+        {
+            float2 radius = max(pc.params.zw, float2(0.0001));
+            amount = length((uv - pc.params.xy) / radius);
+        }
+        outColor = ditherBatchedGradient(gradientInterpolateStops(clamp(amount, 0.0, 1.0))) * outerCoverage;
+#endif
     }
 
+#if defined(GOO_METAL) || defined(GOO_WEBGPU)
     if (outColor.a <= 0.0 && all(outColor.rgb <= 0.0))
     {
         discard;
     }
+#endif
     BatchedUiFragmentOutput output;
     output.color = outColor * clipCoverage;
     return output;

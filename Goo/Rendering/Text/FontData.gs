@@ -66,7 +66,8 @@ internal unsafe sealed class FontData : SafeHandle, IProfiledManagedResource {
       }
       lock fontGate {
         if let known = tryCachedFont(readFontPathId(path)) { return known }
-        using let file = FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete)
+        // FileShare.ReadWrite avoids advisory flock() on Unix/Android, which SELinux denies on /system/fonts.
+        using let file = FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)
         checkFontSize(file.Length)
         let id = readFontHandleId(file.SafeFileHandle.DangerousGetHandle(), file.Length)
         if let cur = tryCachedFont(id) { return cur }

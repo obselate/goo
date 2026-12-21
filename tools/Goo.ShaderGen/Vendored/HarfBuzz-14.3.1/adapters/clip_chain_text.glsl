@@ -401,7 +401,8 @@ float gooScissorChain(uint chainId)
     uint chainTableBase = gooScissorBuffer.words[1u];
     if (chainId >= chainCount) return 0.0;
     uint chainBase = chainTableBase + chainId * GooScissorChainWords;
-    if (gooScissorBuffer.words[chainBase + 11u] == 2u) return 0.0;
+    uint flags = gooScissorBuffer.words[chainBase + 11u];
+    if ((flags & 2u) != 0u) return 0.0;
     uint depth = min(gooScissorBuffer.words[chainBase], GooScissorMaxDepth);
     if (depth == 0u) return 1.0;
     vec2 layerScale = vec2(
@@ -410,7 +411,11 @@ float gooScissorChain(uint chainId)
     vec2 layerOrigin = vec2(
         uintBitsToFloat(gooScissorBuffer.words[chainBase + 14u]),
         uintBitsToFloat(gooScissorBuffer.words[chainBase + 15u]));
-    vec2 screen = gl_FragCoord.xy * layerScale + layerOrigin;
+    uint pt = (flags >> 2u) & 3u;
+    vec2 screen = pt == 0u ? (gl_FragCoord.xy * layerScale + layerOrigin)
+        : (pt == 1u ? vec2(layerOrigin.x - gl_FragCoord.y * layerScale.x, gl_FragCoord.x * layerScale.y + layerOrigin.y)
+        : (pt == 2u ? vec2(layerOrigin.x - gl_FragCoord.x * layerScale.x, layerOrigin.y - gl_FragCoord.y * layerScale.y)
+        : vec2(gl_FragCoord.y * layerScale.x + layerOrigin.x, layerOrigin.y - gl_FragCoord.x * layerScale.y)));
     float coverage = 1.0;
     for (uint index = 0u; index < depth; index++)
     {

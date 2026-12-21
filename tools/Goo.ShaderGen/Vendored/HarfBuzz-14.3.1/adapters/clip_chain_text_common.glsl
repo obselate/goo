@@ -166,39 +166,39 @@ float gooEvaluateSlugGlyph(
     ivec4 vbandData = ivec4(0);
 
     float ppem = min(float(header1.b), float(header1.a)) / max(max(emsPerPixel.x, emsPerPixel.y), 0.000001);
-    if (ppem >= GooTextMsaaCutoffPpem)
-    {
-        return gooSlugSampleHoisted(
-            texcoord, pixelsPerEm, glyphLoc, bandBase, numHBands, numVBands,
-            bandScale, bandOffset, cachedHBand, hbandData, cachedVBand, vbandData);
-    }
-
+    int sampleCount = ppem >= GooTextMsaaCutoffPpem ? 1 : (ppem <= GooTextMsaaFullPpem ? 4 : 5);
     vec2 subpixelScale = pixelsPerEm * 2.0;
     const vec2 offsets[4] = vec2[4](
         vec2(-1.0, -1.0),
         vec2( 1.0, -1.0),
         vec2( 1.0,  1.0),
         vec2(-1.0,  1.0));
+    float single = 0.0;
     float msaa = 0.0;
-    for (int sampleIndex = 0; sampleIndex < 4; sampleIndex++)
+    for (int sampleIndex = 0; sampleIndex < sampleCount; sampleIndex++)
     {
-        msaa += gooSlugSampleHoisted(
-            texcoord + offsets[sampleIndex].x * dx + offsets[sampleIndex].y * dy,
-            subpixelScale, glyphLoc, bandBase, numHBands, numVBands,
+        bool isCenter = (sampleIndex == 0 && sampleCount != 4);
+        int oi = sampleCount == 5 ? sampleIndex - 1 : sampleIndex;
+        vec2 sc = isCenter ? texcoord : (texcoord + offsets[oi].x * dx + offsets[oi].y * dy);
+        vec2 sp = isCenter ? pixelsPerEm : subpixelScale;
+        float v = gooSlugSampleHoisted(
+            sc, sp, glyphLoc, bandBase, numHBands, numVBands,
             bandScale, bandOffset, cachedHBand, hbandData, cachedVBand, vbandData);
+        if (isCenter) single = v; else msaa += v;
+    }
+    if (sampleCount == 1)
+    {
+        return single;
     }
     msaa *= 0.25;
-    if (ppem <= GooTextMsaaFullPpem)
+    if (sampleCount == 4)
     {
         return msaa;
     }
-
-    float single = gooSlugSampleHoisted(
-        texcoord, pixelsPerEm, glyphLoc, bandBase, numHBands, numVBands,
-        bandScale, bandOffset, cachedHBand, hbandData, cachedVBand, vbandData);
     return mix(single, msaa, smoothstep(GooTextMsaaCutoffPpem, GooTextMsaaFullPpem, ppem));
 }
 
+#ifndef GOO_TEXT_NO_CLIP
 vec4 gooTextNormalizeRadii(vec2 size, vec4 source)
 {
     if (all(lessThanEqual(source, vec4(0.0)))) return vec4(0.0);
@@ -269,22 +269,26 @@ float gooTextRoundedRectCoverage(vec2 point, vec2 size, vec4 cornerRadii, vec2 p
     }
     vec2 centered = point - size * 0.5;
     vec2 overlap = min(clamp(0.5 + (size * 0.5 - abs(centered)) / (2.0 * extent), 0.0, 1.0), size / (2.0 * extent));
-    if (maxRadius <= 0.0)
+    vec2 halfSize = size * 0.5;
+    vec2 cornerLimit = halfSize - vec2(maxRadius) - extent;
+    float baseCov = clamp(overlap.x * overlap.y, 0.0, 1.0);
+    if (maxRadius <= 0.0 || baseCov <= 0.0 || abs(centered.x) <= cornerLimit.x || abs(centered.y) <= cornerLimit.y)
     {
-        return clamp(overlap.x * overlap.y, 0.0, 1.0);
+        return baseCov;
     }
     float cut = 0.0;
-    vec2 halfSize = size * 0.5;
-    vec2 offsets[4] = vec2[4](
-        -centered - halfSize,
-        vec2(centered.x, -centered.y) - halfSize,
-        centered - halfSize,
-        vec2(-centered.x, centered.y) - halfSize);
-    float cornerList[4] = float[4](cornerRadii.x, cornerRadii.y, cornerRadii.z, cornerRadii.w);
-    for (int corner = 0; corner < 4; corner++)
+    bool singleCorner = cornerLimit.x >= 0.0 && cornerLimit.y >= 0.0;
+    int startCorner = singleCorner ? (centered.y < 0.0 ? (centered.x < 0.0 ? 0 : 1) : (centered.x < 0.0 ? 3 : 2)) : 0;
+    int endCorner = singleCorner ? startCorner + 1 : 4;
+    for (int corner = startCorner; corner < endCorner; corner++)
     {
-        float r = cornerList[corner];
-        if (r > 0.0) cut += gooTextCornerCut(offsets[corner], r, extent);
+        float r = corner == 0 ? cornerRadii.x : (corner == 1 ? cornerRadii.y : (corner == 2 ? cornerRadii.z : cornerRadii.w));
+        if (r > 0.0)
+        {
+            vec2 s = vec2((corner == 1 || corner == 2) ? 1.0 : -1.0, corner >= 2 ? 1.0 : -1.0);
+            cut += gooTextCornerCut(centered * s - halfSize, r, extent);
+        }
     }
-    return clamp(overlap.x * overlap.y - cut / (4.0 * extent.x * extent.y), 0.0, 1.0);
+    return clamp(baseCov - cut / (4.0 * extent.x * extent.y), 0.0, 1.0);
 }
+#endif

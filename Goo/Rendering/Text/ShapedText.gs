@@ -15,6 +15,7 @@ internal sealed class TypefaceResource {
 
   internal let Id uint64 = Interlocked.Increment(ref nextId)
   internal let Path string?
+  internal let FaceIndex uint32
   internal let Font VulkanTextFont
   internal let Family string
   internal let IsRegistered bool
@@ -28,6 +29,7 @@ internal sealed class TypefaceResource {
     Family = family
     IsRegistered = sourceId != 0uL
     Path = bytes.Path
+    FaceIndex = faceIndex
     Font = VulkanTextFont(bytes, 1024u, faceIndex, variations, family, systemWeight)
   }
 

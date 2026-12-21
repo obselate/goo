@@ -552,43 +552,50 @@ internal unsafe partial class VulkanImageResources : IDisposable {
       bytes, frame.Texture.Native.Image, view, false, frame)
   }
 
-  private func ForEachExternal(body Action[int32, GpuSurfaceFrameLease]) {
+  internal func RecordExternalAcquires(command VkCommandBuffer) {
     guard let slots = extSlots else { return }
-    for slot in slots { if let f = entries[slot].External { body(slot, f) } }
+    for slot in slots {
+      guard let f = entries[slot].External else { continue }
+      if entries[slot].RecordingUseCount != 0 && !f.Acquired && f.AcquireCommand != command {
+        GpuSurfaceSession.RecordOwnership(command, dispatch, f,
+          f.Texture.Native.Runtime.Runtime.GraphicsFamilyIndex, true)
+        f.AcquireCommand = command
+      }
+    }
   }
 
-  internal func RecordExternalAcquires(command VkCommandBuffer) -> ForEachExternal((slot, f) -> {
-    if entries[slot].RecordingUseCount != 0 && !f.Acquired && f.AcquireCommand != command {
-      GpuSurfaceSession.RecordOwnership(command, dispatch, f,
-        f.Texture.Native.Runtime.Runtime.GraphicsFamilyIndex, true)
-      f.AcquireCommand = command
-    }
-  })
-
-  internal func AppendExternalWaits(mailbox VulkanQueueMailbox, command VkCommandBuffer) ->
-    ForEachExternal((_, f) -> {
+  internal func AppendExternalWaits(mailbox VulkanQueueMailbox, command VkCommandBuffer) {
+    guard let slots = extSlots else { return }
+    for slot in slots {
+      guard let f = entries[slot].External else { continue }
       if f.AcquireCommand == command && !f.Acquired && f.ReadySemaphore != VkSemaphore.Null {
         mailbox.AddExternalWait(f.ReadySemaphore, unchecked(uint64(f.Sync.Value)), f)
       }
-    })
+    }
+  }
 
-  internal func AcceptExternalAcquires(command VkCommandBuffer, serial uint64) ->
-    ForEachExternal((_, f) -> {
+  internal func AcceptExternalAcquires(command VkCommandBuffer, serial uint64) {
+    guard let slots = extSlots else { return }
+    for slot in slots {
+      guard let f = entries[slot].External else { continue }
       if f.AcquireCommand == command && !f.Acquired {
         f.Acquired = true
         f.LastUse = serial
       }
-    })
+    }
+  }
 
   internal func CollectCompletedExternal() {
+    guard let slots = extSlots else { return }
     var rt VulkanSharedLease? = nil
-    ForEachExternal((slot, f) -> {
+    for slot in slots {
+      guard let f = entries[slot].External else { continue }
       rt = f.Texture.Native.Runtime
       let e = entries[slot]
       if f.Retiring && !e.PendingRetire && e.State != ImgState.Retiring {
         Retire(e.Id, generation, highestCompletedFence)
       }
-    })
+    }
     if let cur = rt && cur.Runtime.GetCompletedGraphicsSubmissionSerial(out var done) == VkConstants.VK_SUCCESS {
       Collect(done)
     }

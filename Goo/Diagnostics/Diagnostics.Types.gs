@@ -7,6 +7,7 @@ import System.Diagnostics
 import System.Globalization
 import System.IO
 import System.IO.Pipes
+import System.Net
 import System.Net.Sockets
 import System.Reflection.Metadata
 import System.Text
@@ -198,6 +199,41 @@ internal shared class DiagnosticClientTransport {
         using let cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
         cts.CancelAfter(timeout)
         let tok = cts.Token
+        if eq(transport, "tcp") || pipe.StartsWith("tcp://", StringComparison.OrdinalIgnoreCase) {
+            let raw = pipe.StartsWith("tcp://", StringComparison.OrdinalIgnoreCase) ? pipe[6..] : pipe
+            let colon = raw.LastIndexOf(':')
+            if colon <= 0 || colon >= raw.Length - 1
+                || !Int32.TryParse(raw[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var port)
+                || port <= 0 || port > 65535 {
+                throw ArgumentException("Invalid loopback TCP DevTools endpoint '$pipe'.")
+            }
+            let host = raw[..colon].Trim('[', ']')
+            let addr = if host.Equals("127.0.0.1", StringComparison.Ordinal)
+                || host.Equals("localhost", StringComparison.OrdinalIgnoreCase) { IPAddress.Loopback }
+                else if host.Equals("::1", StringComparison.Ordinal) { IPAddress.IPv6Loopback }
+                else { throw NotSupportedException("TCP DevTools transport only permits loopback addresses.") }
+            let s = Socket(addr.AddressFamily, SocketType.Stream, ProtocolType.Tcp)
+            try {
+                await s.ConnectAsync(IPEndPoint(addr, port), tok)
+                return NetworkStream(s, ownsSocket: true)
+            } catch {
+                s.Dispose()
+                rethrow
+            }
+        }
+        if eq(transport, "unix-abstract") {
+            if OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() {
+                throw NotSupportedException("Abstract Unix socket '$pipe' not supported on this OS.")
+            }
+            let s = Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified)
+            try {
+                await s.ConnectAsync(UnixDomainSocketEndPoint("\0" + pipe), tok)
+                return NetworkStream(s, ownsSocket: true)
+            } catch {
+                s.Dispose()
+                rethrow
+            }
+        }
         if eq(transport, "unix") || eq(transport, "unix-domain") || pipe.StartsWith("/", StringComparison.Ordinal) {
             if OperatingSystem.IsWindows() {
                 throw NotSupportedException("Unix socket '$pipe' not supported on Windows.")
@@ -241,10 +277,14 @@ internal shared class DiagnosticEndpointDiscovery {
         let root = Path.GetFullPath(runtimeRoot())
         let inv = CultureInfo.InvariantCulture
         let created = DateTime.UtcNow.ToString("O", inv)
-        let name = "goo-" + pid.ToString(inv) + "-" + processToken + "-"
-            + Interlocked.Increment(&nextWindowId).ToString(inv)
-        let pipe = OperatingSystem.IsWindows() ? name : Path.Combine(root, name)
-        let ep = DiagnosticEndpoint(pid, proc.ProcessName, "goo.devtools/1", 1, "named-pipe",
+        let seq = Interlocked.Increment(&nextWindowId).ToString(inv)
+        let name = "goo-" + pid.ToString(inv) + "-" + processToken + "-" + seq
+        let (transport, pipe) = if OperatingSystem.IsAndroid() {
+            ("unix-abstract", "goo-devtools-" + pid.ToString(inv) + "-" + seq)
+        } else {
+            ("named-pipe", OperatingSystem.IsWindows() ? name : Path.Combine(root, name))
+        }
+        let ep = DiagnosticEndpoint(pid, proc.ProcessName, "goo.devtools/1", 1, transport,
             pipe, Path.Combine(root, name + ".json"), created, window.ProfileWindowId,
             Guid.NewGuid().ToString("N"))
         lock gate {

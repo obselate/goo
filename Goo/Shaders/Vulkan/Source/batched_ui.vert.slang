@@ -30,8 +30,30 @@ BatchedUiVertexOutput main(
     float2 expandedUv;
     if (kind == 2u && primitive.packedColorsExtra.w == 0u && primitive.params.z > primitive.params.x)
     {
+#if defined(GOO_METAL) || defined(GOO_WEBGPU)
         expandedUv = lerp(primitive.params.xy, primitive.params.zw, positions[quadVertex]);
+#else
+        expandedUv = float2(
+            positions[quadVertex].x == 0.0 ? primitive.params.x : primitive.params.z,
+            positions[quadVertex].y == 0.0 ? primitive.params.y : primitive.params.w);
+#endif
     }
+#if !defined(GOO_METAL) && !defined(GOO_WEBGPU)
+    else if ((kind == 0u || (kind == 1u && primitive.packedColorsExtra.y == 0u)) && primitive.stopPositions.z > primitive.stopPositions.x)
+    {
+        expandedUv = float2(
+            positions[quadVertex].x == 0.0 ? primitive.stopPositions.x : primitive.stopPositions.z,
+            positions[quadVertex].y == 0.0 ? primitive.stopPositions.y : primitive.stopPositions.w);
+    }
+    else if (kind == 3u && primitive.packedColorsExtra.z == 2u && primitive.packedColorsExtra.w == 1u)
+    {
+        float2 uvMin = primitive.stopPositions.zw;
+        float2 uvMax = float2(asfloat(primitive.packedColorsExtra.x), asfloat(primitive.packedColorsExtra.y));
+        expandedUv = float2(
+            positions[quadVertex].x == 0.0 ? uvMin.x : uvMax.x,
+            positions[quadVertex].y == 0.0 ? uvMin.y : uvMax.y);
+    }
+#endif
     else
     {
         float expandQuad = float(header & 1u);
@@ -50,6 +72,8 @@ BatchedUiVertexOutput main(
     float2 position = (worldPixel - gooPassConstants.targetTransform.xy) * gooPassConstants.targetTransform.zw - 1.0;
 #if defined(GOO_WEBGPU) || defined(GOO_METAL)
     position.y = -position.y;
+#else
+    position = gooApplyPreTransform(position, gooPassConstants.ditherOffset.z);
 #endif
     BatchedUiVertexOutput output;
     output.position = float4(position, 0.0, 1.0);

@@ -15,6 +15,11 @@ internal data struct VulkanMemoryPolicy(
       uint32(VkConstants.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT),
       uint32(VkConstants.VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)
       | uint32(VkConstants.VK_MEMORY_PROPERTY_HOST_CACHED_BIT))
+    internal let DeviceLocalHostVisiblePreferred VulkanMemoryPolicy = VulkanMemoryPolicy(
+      uint32(VkConstants.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT),
+      uint32(VkConstants.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)
+      | uint32(VkConstants.VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)
+      | uint32(VkConstants.VK_MEMORY_PROPERTY_HOST_CACHED_BIT))
   }
 }
 
@@ -224,6 +229,7 @@ internal unsafe partial class VulkanMemoryAllocator : IDisposable {
   private let heapRelGens []uint64 = [MaxHeaps]uint64
   private let heapRefused []bool = [MaxHeaps]bool
   private let devLocalHeap uint32
+  private let hasDeviceLocalHostVisible bool
   private let active List[VulkanMemoryAllocation] = List[VulkanMemoryAllocation](32)
   private let blocks List[VulkanMemoryBlock] = List[VulkanMemoryBlock](4)
   private var counts VulkanMemoryCounters
@@ -249,6 +255,7 @@ internal unsafe partial class VulkanMemoryAllocator : IDisposable {
   internal prop BudgetSampleCurrent bool { get -> !disposed && budget.Available }
   internal prop LastResult VkResult { get -> lastResult }
   internal prop DeviceLocalHeap uint32 { get -> devLocalHeap }
+  internal prop HasDeviceLocalHostVisible bool { get -> hasDeviceLocalHostVisible }
   internal func ReleaseGeneration(heap uint32) uint64 -> heapRelGens[int32(heap)]
   internal func BeginCacheGrowth() { cacheGrowth++ }
   internal func EndCacheGrowth() { cacheGrowth-- }
@@ -286,6 +293,17 @@ internal unsafe partial class VulkanMemoryAllocator : IDisposable {
     acc = nativeObjectAccounting
     maxAllocs = Math.Min(uint64(allocationLimit), MaxTracked)
     devLocalHeap = SelectMemoryType(uint32.MaxValue, VulkanMemoryPolicy.DeviceLocalRequired).heapIndex
+    let umaBits = uint32(VkConstants.VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)
+      | uint32(VkConstants.VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)
+    var foundUma = false
+    for i in 0 ... int32(memProps.memoryTypeCount) {
+      let mt = memTypeAt(memProps, uint32(i))
+      if (mt.propertyFlags & umaBits) == umaBits {
+        foundUma = true
+        break
+      }
+    }
+    hasDeviceLocalHostVisible = foundUma
   }
 
   internal func SelectMemoryType(

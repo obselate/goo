@@ -1124,6 +1124,7 @@ internal partial class PointerInput {
     current.ClearDragSel()
     clearScrollDrag()
     clearScrollbarPartPress()
+    clearTouchPanOverscroll()
     current.TouchPan = nil
     current.ClearClickTargets()
   }
@@ -1521,6 +1522,7 @@ internal partial class PointerInput {
   }
 
   private func beginTouchPan(x float32, y float32) {
+    clearTouchPanOverscroll()
     current.TouchPan = nil
     if current.Device != PointerDevice.Touch || !isSemanticPrimary() || current.Cap.Target.Current != nil
       || current.EntryM.Current != nil || current.EdM.Current != nil { return }
@@ -1562,7 +1564,8 @@ internal partial class PointerInput {
     guard let st = current.TouchPan, let tree = root else { return false }
     if prevented || current.Cap.Target.Current != nil || activeDragMatches() || current.EntryM.Current != nil
       || current.EdM.Current != nil || !nodeInteractive(tree, st.TargetM.Current) {
-      current.TouchPan = nil
+      clearTouchPanOverscroll()
+    current.TouchPan = nil
       return false
     }
     if !st.Active {
@@ -1571,12 +1574,14 @@ internal partial class PointerInput {
       current.TouchSel = nil
       try { dispatchCancel() }
       catch (_ Exception) {
-        current.TouchPan = nil
+        clearTouchPanOverscroll()
+    current.TouchPan = nil
         rethrow
       } finally { abortPointerPress(resolver) }
     }
     if st.TargetM.Current == nil {
-      current.TouchPan = nil
+      clearTouchPanOverscroll()
+    current.TouchPan = nil
       return false
     }
     var rem = st.Last - Vector2(x, y)
@@ -1584,9 +1589,13 @@ internal partial class PointerInput {
     if rem == Vector2.Zero { return true }
     st.Last = Vector2(x, y)
     st.LastTime = gestureTime
-    if elapsed > 0.0 {
-      st.SampleDuration = elapsed <= 0.1 ? elapsed : 0.0
-      for s in st.Samples { s.Vel = Vector2.Zero }
+    if elapsed > 0.1 {
+      st.SampleDuration = 0.0
+      for s in st.Samples { s.Clear() }
+    } else if elapsed > 0.0 {
+      st.SampleDuration = elapsed
+    } else {
+      st.SampleDuration = 0.0
     }
     var target = st.TargetM.Current
     while let n = target {
@@ -1601,6 +1610,11 @@ internal partial class PointerInput {
           scrollRectsDirty = true
           st.RecordVelocity(n, moved)
         }
+        let unconsX = dx - float32(moved.X)
+        let unconsY = dy - float32(moved.Y)
+        if MathF.Abs(unconsX) > 0.1F || MathF.Abs(unconsY) > 0.1F {
+          ScrollState.PullOverscroll(n, unconsX, unconsY)
+        }
         let (orig, cons) = (TransformGeometry.NodeToWindow(n, pt.X, pt.Y),
           TransformGeometry.NodeToWindow(n, pt.X + float32(moved.X), pt.Y + float32(moved.Y)))
         if !orig.Valid || !cons.Valid { break }
@@ -1611,11 +1625,23 @@ internal partial class PointerInput {
     return true
   }
 
+  private func clearTouchPanOverscroll() {
+    var target = current.TouchPan?.TargetM.Current
+    while let n = target {
+      ScrollState.ReleaseOverscroll(n)
+      target = inputSubStopBoundary(n) ? nil : n.Parent
+    }
+  }
+
   private func finishTouchPan(root Node?, resolver Resolver, x float32, y float32) bool {
     let changed = updateTouchPan(root, resolver, x, y, false)
+    clearTouchPanOverscroll()
     if let st = current.TouchPan && st.Active && gestureTime - st.LastTime <= 0.1 {
       for s in st.Samples {
-        if let t = s.TargetMount.Current { ScrollState.StartMomentum(t, s.Vel.X, s.Vel.Y) }
+        if let t = s.TargetMount.Current {
+          let v = s.Velocity()
+          ScrollState.StartMomentum(t, v.X, v.Y)
+        }
       }
     }
     return changed
@@ -1811,8 +1837,50 @@ internal data struct InputSubScrollDrag(TargetMount NodeMount, Vertical bool, Gr
 internal data struct InputSubScrollPress(TargetMount NodeMount, Vertical bool, Thumb bool)
 
 internal class InputSubPanSample(target Node) {
+  private const WindowSlots int32 = 6
+  private const MaxWindowSec float64 = 0.08
   internal let TargetMount NodeMount = NodeMount(target)
-  internal var Vel Vector2
+  private let dx []float64 = [WindowSlots]float64
+  private let dy []float64 = [WindowSlots]float64
+  private let dt []float64 = [WindowSlots]float64
+  private var head int32
+  private var count int32
+
+  internal func Record(moveX float64, moveY float64, elapsed float64) {
+    if elapsed <= 0.0 {
+      if count > 0 {
+        let last = (head - 1 + WindowSlots) % WindowSlots
+        dx[last] += moveX
+        dy[last] += moveY
+      }
+      return
+    }
+    dx[head] = moveX
+    dy[head] = moveY
+    dt[head] = elapsed
+    head = (head + 1) % WindowSlots
+    if count < WindowSlots { count++ }
+  }
+
+  internal func Clear() {
+    head = 0
+    count = 0
+  }
+
+  internal func Velocity() Vector2 {
+    var (sx, sy, st) = (0.0, 0.0, 0.0)
+    for i in 0 ... count {
+      let idx = (head - 1 - i + WindowSlots) % WindowSlots
+      if i > 0 && st + dt[idx] > MaxWindowSec { break }
+      sx += dx[idx]
+      sy += dy[idx]
+      st += dt[idx]
+    }
+    if st <= 0.0001 { return Vector2.Zero }
+    return Vector2(
+      float32(Math.Clamp(sx / st, -6000.0, 6000.0)),
+      float32(Math.Clamp(sy / st, -6000.0, 6000.0)))
+  }
 }
 
 internal class InputSubPan {
@@ -1825,13 +1893,11 @@ internal class InputSubPan {
   internal let Samples List[InputSubPanSample] = List[InputSubPanSample]()
 
   internal func RecordVelocity(n Node, moved Point) {
-    if SampleDuration <= 0.0 || SampleDuration > 0.1 { return }
+    if SampleDuration < 0.0 || SampleDuration > 0.1 { return }
     var sample InputSubPanSample?
     for c in Samples { if c.TargetMount.Current == n { sample = c } }
     let dst = sample ?? InputSubPanSample(n)
     if sample == nil { Samples.Add(dst) }
-    dst.Vel = Vector2(
-      float32(Math.Clamp(float64(dst.Vel.X) + moved.X / SampleDuration, -4000.0, 4000.0)),
-      float32(Math.Clamp(float64(dst.Vel.Y) + moved.Y / SampleDuration, -4000.0, 4000.0)))
+    dst.Record(moved.X, moved.Y, SampleDuration)
   }
 }

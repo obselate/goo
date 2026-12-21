@@ -9,7 +9,7 @@ dotnet build HelloGoo/HelloGoo.gsproj -c Release
 ```
 
 - Requires the .NET Android workload, its supported Android SDK and JDK.
-- Includes an Activity, a shared G# library, Vulkan manifest rules and ARM64/x64 RIDs.
+- Defaults to `net11.0-android` (`--framework net10.0` selects `.NET 10`). Includes an Activity, a shared G# library, Vulkan manifest rules and ARM64/x64 RIDs.
 - Use `--goo-version` to select the matching Goo and Goo.Android release.
 - Set `AndroidSdkDirectory` and `JavaSdkDirectory` if tool discovery fails.
 
@@ -29,7 +29,9 @@ using Goo.Android;
 [Activity(MainLauncher = true, Exported = true,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize
         | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize
-        | ConfigChanges.Density | ConfigChanges.KeyboardHidden)]
+        | ConfigChanges.Density | ConfigChanges.UiMode | ConfigChanges.FontScale
+        | ConfigChanges.Locale | ConfigChanges.LayoutDirection
+        | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden | ConfigChanges.Navigation)]
 public sealed class MainActivity : GooActivity
 {
     protected override Goo.Window CreateWindow() => MyApplication.CreateWindow();
@@ -96,8 +98,10 @@ Native payloads support [16 KB page alignment](https://developer.android.com/gui
 ## View and lifecycle ownership
 
 `GooActivity` owns a `GooView` and forwards pause, resume, and destruction.
-Native layout applies system bar, display cutout, and keyboard insets before
-sizing the SurfaceView. Framebuffer and input coordinates share that content rectangle.
+`GooActivity` hosts the `SurfaceView` edge-to-edge and forwards system bar, display cutout,
+and keyboard insets into `Window.SafeAreaInsets` and `Window.KeyboardInsets`. Apply those
+insets inside your Goo layout so interactive content stays clear of system bars, cutouts,
+and the software keyboard.
 
 In a native activity, construct `new GooView(context, window)` on the Android
 main thread. Add it to the native layout and call `Pause()`, `Resume()`, and
@@ -266,10 +270,9 @@ font bytes with `EmbeddedResource` and register them on either platform.
 Android `sans-serif` uses Roboto with generic Noto Sans fallback.
 Goo.dll embeds Vulkan shaders, including in APKs. No extraction directory is needed.
 
-Goo contains HarfBuzz and hb-gpu for both Android RIDs. `Goo.Android` source builds
-create a native archive for project references. NuGet omits it and uses Goo's
-payloads to avoid duplicate libraries. The renderer adds no SDL, Skia, OpenGL,
-FreeType, or C++ runtime payload.
+`Goo.Android` ships 16 KB page-aligned HarfBuzz and hb-gpu native libraries for
+`arm64-v8a` and `x86_64` (`Goo` omits Android native payloads to avoid duplicates).
+The renderer adds no SDL, Skia, OpenGL, FreeType, or C++ runtime payload.
 
 ## Notifications
 

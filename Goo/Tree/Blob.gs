@@ -33,7 +33,6 @@ internal sealed class BlobRareData {
   internal var Gestures GestureBinding?
   internal var PassiveTextRanges PassiveTextRangeBlob?
   internal var TextLinks []?TextLinkSpan
-  internal var Class string?
   internal var DefaultStyle Style?
   internal var ContainerDragsWindow bool
   internal var ContainerFocusScope FocusScopeOptions?

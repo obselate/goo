@@ -350,7 +350,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.android == 'true' || needs.changes.outputs.wasm == 'true' || needs.changes.outputs.release == 'true' || github.event_name == 'push'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -359,6 +359,33 @@ jobs:
           key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/*.gsproj', '**/*.csproj', '**/*.props', 'global.json', 'NuGet.Config') }}
           restore-keys: nuget-${{ runner.os }}-${{ runner.arch }}-
       - uses: ./.github/actions/setup-goo-dotnet
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        if: needs.changes.outputs.android == 'true' || needs.changes.outputs.release == 'true' || github.event_name == 'push'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK platforms and workload
+        if: needs.changes.outputs.android == 'true' || needs.changes.outputs.release == 'true' || github.event_name == 'push'
+        run: |
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'platforms;android-37.0' 'build-tools;36.0.0' 'build-tools;37.0.0'
+          dotnet workload install android --skip-manifest-update
+      - name: Build Goo.Android and verify starter APK
+        if: needs.changes.outputs.android == 'true' || needs.changes.outputs.release == 'true' || github.event_name == 'push'
+        run: |
+          dotnet build Goo.Android/Goo.Android.gsproj -c Release -p:TreatWarningsAsErrors=true \
+            -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME"
+          smoke_dir="$(mktemp -d)"
+          trap 'rm -rf "$smoke_dir"' EXIT
+          cp global.json NuGet.Config "$smoke_dir/"
+          cp -r templates/Goo.Templates/content/Android/. "$smoke_dir/"
+          rm -rf "$smoke_dir/.template.config"
+          sed -i "s|<PackageReference Include=\"Goo.Android\"[^>]*/>|<ProjectReference Include=\"$PWD/Goo.Android/Goo.Android.gsproj\" />|" "$smoke_dir/GooStarter.gsproj"
+          sed -i "s|<PackageReference Include=\"Goo\"[^>]*/>|<ProjectReference Include=\"$PWD/Goo/Goo.gsproj\" />|" "$smoke_dir/Shared/GooStarter.Shared.gsproj"
+          dotnet build "$smoke_dir/GooStarter.gsproj" -c Release -f net11.0-android -p:TreatWarningsAsErrors=true \
+            -p:AndroidPackageFormat=apk -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME"
+          apk="$(find "$smoke_dir/bin/Release/net11.0-android" -name '*-Signed.apk' | head -n 1)"
+          test -f "$apk"
+          dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- android "$apk"
       - name: Build Goo.Wasm and verify API contract
         run: |
           dotnet build Goo.Wasm/Goo.Wasm.gsproj -c Release -p:TreatWarningsAsErrors=true

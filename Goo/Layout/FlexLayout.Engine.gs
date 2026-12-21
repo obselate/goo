@@ -69,6 +69,7 @@ internal partial class FlexLayoutEngine {
     var key = Normalize(req)
     let ts = FlexThreadState.Current()
     let top = ts.Arena.Top
+    if top == 0 { ts.Measures.BeginPass() }
     let f = uint64(Interlocked.Increment(ref frames))
     try {
       return arrange ? ArrangeSubtreeWithState(n, ref key, f, ts, x, y) : Solve(n, ref key, false, f, ts)

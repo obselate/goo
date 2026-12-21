@@ -177,6 +177,20 @@ internal class Portals {
       return ReconcileEffects.Structure | ReconcileEffects.Layout | ReconcileEffects.Paint | ReconcileEffects.Input | ReconcileEffects.Accessibility
     }
 
+    internal func HasDismissible(root Node?) bool {
+      guard let tree = root, let overlay = Overlay(tree) else { return false }
+      let children = Stacking.Children(overlay)
+      var i = children.Count - 1
+      while i >= 0 {
+        let portal = children[i--]
+        guard let state = State(portal) else { continue }
+        if !Presented(portal, true) || !FocusScopes.Allows(tree, portal) { continue }
+        if state.Dismiss != nil { return true }
+        if state.Options?.Modal == true { return false }
+      }
+      return false
+    }
+
     internal func Dismiss(root Node?, reason PopupDismissReason, x float32 = 0.0F, y float32 = 0.0F) bool {
       guard let tree = root, let overlay = Overlay(tree) else { return false }
       let target = reason == PopupDismissReason.OutsideInteraction ? hitTopmost(tree, x, y) : nil
