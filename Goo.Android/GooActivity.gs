@@ -47,6 +47,8 @@ abstract class GooActivity : Activity {
 
     internal func OwnsNativeContextMenu(candidate GooView) bool -> object.ReferenceEquals(view, candidate)
 
+    internal func SyncBackdropColor(color Android.Graphics.Color) -> content?.SetBackgroundColor(color)
+
     /// Completes the active native context menu after Android closes it.
     open override func OnContextMenuClosed(menu IMenu) {
         view?.NativeContextMenu?.Closed()
@@ -77,6 +79,7 @@ abstract class GooActivity : Activity {
         if !OperatingSystem.IsAndroidVersionAtLeast(35) {
             Window!!.SetDecorFitsSystemWindows(false)
         }
+        Window!!.NavigationBarContrastEnforced = false
         Window!!.SetSoftInputMode(SoftInput.AdjustResize)
         content = FrameLayout(this)
         view = GooView(this, CreateWindow())

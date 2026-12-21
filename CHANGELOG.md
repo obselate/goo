@@ -3,6 +3,15 @@
 
 ## 0.34.1 - 2026-12-20
 
+### Added
+
+- Add Android 120 Hz ARR frame pacing, ADPF v2 performance hint sessions, NDK system font resolution, trim-memory hooks, single-stream AAudio mixing with audio focus, IME auto-reveal, predictive back, touch fling physics, selection handles and toolbar, haptics, overscroll edge glow, Android DevTools abstract-socket transport, and a PR CI Android APK gate (`net11.0-android` default starter).
+
+### Changed
+
+- Add cross-platform Vulkan UMA direct-mapped SSBOs, multi-rect damage regions, dynamic per-slot text and primitive order buffers, chained submit-present, lazy scroll-cache arming, overlap-aware deferred text/path/flat batching, tight mid-frame `BackdropBlur` resume `renderArea`, and dedicated fast/unclipped/HSR shaders (`BatchedUiOpaque`, `BatchedUiOpaqueGrad`, `BatchedUiFlat`, `BatchedUiFlatUnclipped`, `BatchedUiShadow`, `TextUnclipped`, `PathFast`, `BackdropBlurFast`) with Android surface pre-rotation.
+- Eliminate per-frame managed heap allocations, hoisted closure boxes, Vulkan handle boxing, and `FlexMeasureCache` LOH array thrash across layout, reconciliation, styling, and Vulkan recording hot paths.
+
 ### Fixed
 
 - Detect public virtual `Cell` lifecycle overrides (such as F# `override` methods) and update F# and PowerShell interop docs (#1122, #1123).

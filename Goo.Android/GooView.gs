@@ -23,9 +23,11 @@ import Android.Text
 import Android.Util
 import Android.Views.Accessibility
 import Android.Views.Autofill
+import Android.Window
 import Goo
 import Java.Lang
 import System
+import System.Diagnostics
 import System.Threading
 
 /// Presents a Goo window on an Android surface and forwards input and accessibility events.
@@ -33,9 +35,38 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
     private let host AndroidVulkanHost
     internal prop HostActivity GooActivity? { get -> Context as GooActivity? }
     internal prop Clipboard AndroidClipboard { get; }
-    private let handler Handler = Handler(Looper.MainLooper!!)
+    private let handler Handler = Handler.CreateAsync(Looper.MainLooper!!)
     private let frameCallback FrameCallback
     private let preferenceObserver PreferenceObserver
+    private let memoryCallbacks MemoryTrimCallbacks
+    private let callbackContext Context
+    private let backCallback BackInvokedCallback
+    private let audioFocus AndroidAudioFocus
+    private let perfHint AndroidPerformanceHint
+    private let selectionActionCallback SelectionActionCallback
+    private let selectionHandles AndroidSelectionHandles
+    private let longPressRunnable Runnable
+    private let wakeRunnable Runnable
+    private let idleFrameRateRunnable Runnable
+    private var selectionActionMode ActionMode?
+    private var selectionModeExplicit bool
+    private var lastCaretRect AndroidRect = AndroidRect(0, 0, 1, 1)
+    private var lastSelStartRect AndroidRect = AndroidRect(0, 0, 1, 1)
+    private var lastSelEndRect AndroidRect = AndroidRect(0, 0, 1, 1)
+    private var longPressPending bool
+    private var longPressDownX float32
+    private var longPressDownY float32
+    private var longPressPointerId int64
+    private var longPressDevice PointerDevice = PointerDevice.Touch
+    private var suppressTouchUntilUp bool
+    private var touchSlopPx float32
+    private var cachedDensity float32 = 1f
+    private var cachedMaxRefreshRate float32
+    private var idleFrameRatePosted bool
+    private var backRegistered bool
+    private var lastLightBars bool?
+    private var lastBackdropColor Goo.Color?
+    private var imePanPx float32
     private let scheduleFrame Runnable
     private let choreographer Choreographer
     private let inputMethod InputMethodManager
@@ -72,11 +103,15 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         if window.AccessibilityAdapter != nil {
             throw InvalidOperationException("GooView owns the window accessibility adapter.")
         }
+        AndroidSystemFontResolver.Install()
         Window = window
         Clipboard = AndroidClipboard(this)
         host = AndroidVulkanHost(this)
         frameCallback = FrameCallback(this)
         scheduleFrame = Runnable(ScheduleFrame)
+        wakeRunnable = Runnable(OnWakeFrame)
+        idleFrameRateRunnable = Runnable(OnIdleFrameRate)
+        cachedDensity = ReadDensity()
         choreographer = Choreographer.Instance!!
         inputMethod = cast[InputMethodManager](context.GetSystemService(Context.InputMethodService)!!)
         Focusable = true
@@ -110,6 +145,16 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             false,
             preferenceObserver
         )
+        callbackContext = context.ApplicationContext ?? context
+        memoryCallbacks = MemoryTrimCallbacks(this)
+        backCallback = BackInvokedCallback(this)
+        audioFocus = AndroidAudioFocus(context, handler)
+        perfHint = AndroidPerformanceHint()
+        selectionActionCallback = SelectionActionCallback(this)
+        selectionHandles = AndroidSelectionHandles(this, context)
+        longPressRunnable = Runnable(OnEditorLongPress)
+        touchSlopPx = float32(ViewConfiguration.Get(context)?.ScaledTouchSlop ?? 24)
+        callbackContext.RegisterComponentCallbacks(memoryCallbacks)
         Input.EditorChanged += OnEditorChanged
     }
 
@@ -139,9 +184,11 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         }
     }
 
-    internal prop Density float32 -> SystemMath.Max(Resources?.DisplayMetrics?.Density ?? 1f, 0.1f)
+    internal prop Density float32 -> cachedDensity
     internal prop Input PlatformInput -> host.Input
     internal prop NativeContextMenu NativeContextMenu?
+
+    private func ReadDensity() float32 -> SystemMath.Max(Resources?.DisplayMetrics?.Density ?? 1f, 0.1f)
 
     internal func ApplyWindowInsets(safe Android.Graphics.Insets, ime Android.Graphics.Insets) {
         safeInsetTop = SystemMath.Max(0, safe.Top)
@@ -154,6 +201,10 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         imeInsetLeft = SystemMath.Max(0, ime.Left)
         hasWindowInsets = true
         PushWindowInsets()
+        if imeInsetBottom == 0 && imePanPx != 0f {
+            ResetImePan()
+        }
+        RequestFrame()
     }
 
     private func PushWindowInsets() {
@@ -185,11 +236,15 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         RefreshPreferences()
         lastFrameTime = 0
         host.Resume()
+        audioFocus.OnResume()
         host.SetFocused(HasWindowFocus)
     }
 
     protected override func OnConfigurationChanged(newConfig Configuration?) {
         base.OnConfigurationChanged(newConfig)
+        cachedDensity = ReadDensity()
+        cachedMaxRefreshRate = 0f
+        touchSlopPx = float32(ViewConfiguration.Get(Context)?.ScaledTouchSlop ?? 24)
         RefreshPreferences()
         PushWindowInsets()
         accessibility.ConfigurationChanged()
@@ -264,11 +319,37 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             return
         }
         resumed = false
+        CancelLongPress()
+        suppressTouchUntilUp = false
+        selectionHandles.Hide()
+        DismissSelectionActionMode()
+        audioFocus.OnPause()
         NativeContextMenu?.OwnerClosed()
         accessibility.SetPresentationReady(false)
         Window.DismissChildPopups(PopupDismissReason.OwnerHidden)
         CancelFrames()
+        CancelIdleFrameRate()
+        perfHint.CloseSession()
+        host.SetFrameRate(0f)
         host.Suspend()
+        PersistPipelineCacheAsync()
+    }
+
+    private func PersistPipelineCacheAsync() {
+        ThreadPool.QueueUserWorkItem(_ -> {
+            VulkanSharedRuntime.PersistPipelineCache()
+        })
+    }
+
+    private func HandleTrimMemory(level int32) {
+        if disposed || level < int32(TrimMemory.UiHidden) { return }
+        TextLayouts.TrimSharedCache(0L)
+        let background = level >= int32(TrimMemory.Background)
+        TextShaping.TrimCaches(clearFaces: background)
+        if background {
+            AndroidSystemFontResolver.Instance.ClearCache()
+        }
+        PersistPipelineCacheAsync()
     }
 
     func (ISurfaceHolderCallback) SurfaceCreated(holder ISurfaceHolder) {
@@ -288,12 +369,8 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         if !host.IsPresentationAttached || width <= 0 || height <= 0 {
             accessibility.SetPresentationReady(false)
         }
-        host.Resize(
-            SystemMath.Max(1, int32(SystemMath.Round(float32(width) / Density))),
-            SystemMath.Max(1, int32(SystemMath.Round(float32(height) / Density))),
-            width,
-            height
-        )
+        let (logicalW, logicalH) = ResolveLogicalSize(width, height, Density)
+        host.Resize(logicalW, logicalH, width, height)
         if !host.IsPresentationAttached && width > 0 && height > 0 {
             host.AttachPresentation()
         }
@@ -309,6 +386,8 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         surfaceReady = false
         Window.DismissChildPopups(PopupDismissReason.OwnerHidden)
         CancelFrames()
+        CancelIdleFrameRate()
+        perfHint.CloseSession()
         Input.FocusLost()
         host.DetachPresentation()
         host.ReleaseSurface()
@@ -327,7 +406,11 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             nativeOwners.Add(Window, this)
         }
         if !disposed {
+            cachedDensity = ReadDensity()
+            cachedMaxRefreshRate = 0f
             accessibility.Attach()
+            SyncBackCallback()
+            SyncSystemBarAppearance()
         }
     }
 
@@ -346,7 +429,12 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         NativeContextMenu?.OwnerClosed()
         surfaceReady = false
         Window.DismissChildPopups(PopupDismissReason.OwnerHidden)
+        UnregisterBackCallback()
+        ResetImePan()
         CancelFrames()
+        CancelIdleFrameRate()
+        perfHint.CloseSession()
+        cachedMaxRefreshRate = 0f
         accessibility.Detach()
         base.OnDetachedFromWindow()
     }
@@ -368,20 +456,20 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             if disposed || Interlocked.Exchange(&wakePosted, 1) != 0 {
                 return
             }
-            handler.Post(
-                () -> {
-                    Interlocked.Exchange(&wakePosted, 0)
-                    if disposed {
-                        return
-                    }
-                    if resumed && host.IsPresentationAttached {
-                        host.ServicePendingSubmission()
-                    }
-                    handler.RemoveCallbacks(scheduleFrame)
-                    ScheduleFrame()
-                }
-            )
+            handler.Post(wakeRunnable)
         }
+    }
+
+    private func OnWakeFrame() {
+        Interlocked.Exchange(&wakePosted, 0)
+        if disposed {
+            return
+        }
+        if resumed && host.IsPresentationAttached {
+            host.PollPendingQueueCompletion()
+        }
+        handler.RemoveCallbacks(scheduleFrame)
+        ScheduleFrame()
     }
 
     private func ScheduleFrame() {
@@ -393,11 +481,37 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         choreographer.PostFrameCallback(frameCallback)
     }
 
+    private func CancelIdleFrameRate() {
+        if !idleFrameRatePosted { return }
+        idleFrameRatePosted = false
+        handler.RemoveCallbacks(idleFrameRateRunnable)
+    }
+
+    private func ScheduleIdleFrameRate() {
+        if idleFrameRatePosted {
+            handler.RemoveCallbacks(idleFrameRateRunnable)
+        }
+        idleFrameRatePosted = true
+        handler.PostDelayed(idleFrameRateRunnable, 1000L)
+    }
+
+    private func OnIdleFrameRate() {
+        idleFrameRatePosted = false
+        if disposed || framePosted { return }
+        host.SetFrameRate(0f)
+    }
+
     private func DrawFrame(frameTime int64) {
         framePosted = false
         if disposed || !resumed || !host.IsPresentationAttached {
             return
         }
+        let workStart = Stopwatch.GetTimestamp()
+        let rate = PreferredRefreshRate()
+        let targetNanos = int64(1_000_000_000.0 / float64(rate))
+        let workerTid = host.QueueWorkerTid
+        perfHint.EnsureSession(targetNanos, workerTid)
+        host.PollPendingQueueCompletion()
         let dt = if lastFrameTime == int64(0) {
             TimeSpan.Zero
         } else {
@@ -407,16 +521,127 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         host.RenderFrame(dt)
         accessibility.SetPresentationReady(true)
         accessibility.RefreshNativeGeometry()
+        SyncBackCallback()
+        SyncSystemBarAppearance()
+        SyncImeReveal()
+        if ScrollState.ConsumeOverscrollEdgeHit() {
+            let _ = PerformHapticFeedback(FeedbackConstants.ClockTick)
+        }
+        if let ed = Input.Editor && ed.SelectionStart != ed.SelectionEnd {
+            SyncSelectionHandles(ed)
+        }
+        let workEnd = Stopwatch.GetTimestamp()
+        let workNanos = int64(float64(workEnd - workStart) * (1_000_000_000.0 / float64(Stopwatch.Frequency)))
+        let gpuNanos = host.LastGpuFrameNanos
         guard let delay = host.NextFrameDelay else {
+            if workNanos >= 250_000L || gpuNanos > 0L {
+                perfHint.ReportWorkDuration(workStart, workNanos, targetNanos, workerTid, gpuNanos)
+            }
             SetFrameDemand(false)
+            ScheduleIdleFrameRate()
             return
         }
+        perfHint.ReportWorkDuration(workStart, workNanos, targetNanos, workerTid, gpuNanos)
         SetFrameDemand(delay <= TimeSpan.Zero)
-        if delay <= TimeSpan.Zero {
+        if delay <= TimeSpan.FromMilliseconds(16.0) {
+            CancelIdleFrameRate()
+            host.SetFrameRate(rate)
             ScheduleFrame()
         } else {
+            if delay <= TimeSpan.FromMilliseconds(100.0) {
+                CancelIdleFrameRate()
+                host.SetFrameRate(rate)
+            } else {
+                ScheduleIdleFrameRate()
+            }
             handler.PostDelayed(scheduleFrame, SystemMath.Max(1, int64(SystemMath.Ceiling(delay.TotalMilliseconds))))
         }
+    }
+
+    private func PreferredRefreshRate() float32 {
+        if cachedMaxRefreshRate > 0f {
+            return cachedMaxRefreshRate
+        }
+        var maxRate = Display?.RefreshRate ?? 120f
+        if let display = Display {
+            let cur = display.GetMode()
+            if let modes = display.GetSupportedModes() {
+                for mode in modes {
+                    if cur == nil || (mode.PhysicalWidth == cur.PhysicalWidth && mode.PhysicalHeight == cur.PhysicalHeight) {
+                        if mode.RefreshRate > maxRate {
+                            maxRate = mode.RefreshRate
+                        }
+                    }
+                }
+            }
+        }
+        let resolved = SystemMath.Clamp(maxRate > 1f ? maxRate : 120f, 60f, 240f)
+        if Display != nil {
+            cachedMaxRefreshRate = resolved
+        }
+        return resolved
+    }
+
+    private func SyncImeReveal() {
+        if disposed || !resumed || imeInsetBottom <= 0 || Input.Editor == nil {
+            if imePanPx != 0f { ResetImePan() }
+            return
+        }
+        let occludedLogical = Window.RevealFocusedEditorAboveKeyboard(float32(imeInsetBottom) / Density)
+        if occludedLogical > 0.5f {
+            let targetPan = -SystemMath.Min(float32(imeInsetBottom), occludedLogical * Density)
+            if SystemMath.Abs(targetPan - imePanPx) > 1f {
+                imePanPx = targetPan
+                TranslationY = targetPan
+            }
+        } else if imePanPx != 0f {
+            ResetImePan()
+        }
+    }
+
+    private func ResetImePan() {
+        imePanPx = 0f
+        TranslationY = 0f
+    }
+
+    private func SyncSystemBarAppearance() {
+        let bg = Window.EffectiveBackgroundColor()
+        if lastBackdropColor == nil || lastBackdropColor!! != bg {
+            lastBackdropColor = bg
+            HostActivity?.SyncBackdropColor(Android.Graphics.Color.Argb(int32(bg.A), int32(bg.R), int32(bg.G), int32(bg.B)))
+        }
+        let luminance = (0.2126 * float64(bg.R) + 0.7152 * float64(bg.G) + 0.0722 * float64(bg.B)) / 255.0
+        let isLight = luminance > 0.5
+        if lastLightBars != nil && lastLightBars!! == isLight { return }
+        guard let controller = WindowInsetsController ?? HostActivity?.Window?.InsetsController else { return }
+        let mask = int32(WindowInsetsControllerAppearance.LightStatusBars | WindowInsetsControllerAppearance.LightNavigationBars)
+        controller.SetSystemBarsAppearance(isLight ? mask : 0, mask)
+        lastLightBars = isLight
+    }
+
+    private func SyncBackCallback() {
+        let wantsBack = !disposed && Window.IsOpen && Window.HasDismissibleOverlay
+        if wantsBack == backRegistered { return }
+        guard let dispatcher = HostActivity?.OnBackInvokedDispatcher else { return }
+        if wantsBack {
+            dispatcher.RegisterOnBackInvokedCallback(IOnBackInvokedDispatcher.PriorityDefault, backCallback)
+            backRegistered = true
+        } else {
+            dispatcher.UnregisterOnBackInvokedCallback(backCallback)
+            backRegistered = false
+        }
+    }
+
+    private func UnregisterBackCallback() {
+        if !backRegistered { return }
+        backRegistered = false
+        HostActivity?.OnBackInvokedDispatcher?.UnregisterOnBackInvokedCallback(backCallback)
+    }
+
+    private func HandleBackInvoked() {
+        if disposed || !Window.IsOpen { return }
+        let _ = Window.TryDismissTopOverlay()
+        SyncBackCallback()
     }
 
     private func CancelFrames() {
@@ -440,13 +665,58 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             return false
         }
         if e.ActionMasked == MotionEventActions.Down {
+            suppressTouchUntilUp = false
             RequestFocus()
-            Parent?.RequestDisallowInterceptTouchEvent(true)
+            let disallow = HostActivity != nil
+                || Window.HasDismissibleOverlay
+                || Window.HasScrollableAt(e.GetX(0) / Density, e.GetY(0) / Density)
+            if disallow {
+                Parent?.RequestDisallowInterceptTouchEvent(true)
+            }
+            if e.PointerCount == 1 {
+                ScheduleLongPress(e.GetX(0), e.GetY(0), e.GetPointerId(0), Device(e.GetToolType(0)))
+            } else {
+                CancelLongPress()
+            }
+        } else if suppressTouchUntilUp {
+            if e.ActionMasked == MotionEventActions.Up || e.ActionMasked == MotionEventActions.Cancel {
+                suppressTouchUntilUp = false
+            }
+            return true
+        } else if e.ActionMasked == MotionEventActions.PointerDown
+            || e.ActionMasked == MotionEventActions.Up
+            || e.ActionMasked == MotionEventActions.Cancel {
+            CancelLongPress()
+        } else if e.ActionMasked == MotionEventActions.Move && longPressPending {
+            let dx = e.GetX(0) - longPressDownX
+            let dy = e.GetY(0) - longPressDownY
+            if dx * dx + dy * dy > touchSlopPx * touchSlopPx {
+                CancelLongPress()
+                if selectionModeExplicit {
+                    DismissSelectionActionMode()
+                }
+            }
         }
         let modifiers = Modifiers(e.MetaState)
         if e.ActionMasked == MotionEventActions.Move {
-            var samples = stackalloc[e.PointerCount]QueuedPointerEvent
-            for var i = 0; i < samples.Length; i++ {
+            let count = e.PointerCount
+            var samples = stackalloc[count]QueuedPointerEvent
+            let history = e.HistorySize
+            for var h = 0; h < history; h++ {
+                for var i = 0; i < count; i++ {
+                    samples[i] = QueuedPointerEvent{
+                        PointerId: e.GetPointerId(i),
+                        Device: Device(e.GetToolType(i)),
+                        X: e.GetHistoricalX(i, h) / Density,
+                        Y: e.GetHistoricalY(i, h) / Density,
+                        Modifiers: modifiers,
+                        Pressure: e.GetHistoricalPressure(i, h),
+                        HasPressure: true
+                    }
+                }
+                Input.PointerMotionFrame(samples)
+            }
+            for var i = 0; i < count; i++ {
                 samples[i] = QueuedPointerEvent{
                     PointerId: e.GetPointerId(i),
                     Device: Device(e.GetToolType(i)),
@@ -469,6 +739,7 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             } else {
                 first + 1
             }
+            let button = PointerButtonFrom(e)
             for var i = first; i < count; i++ {
                 let id = e.GetPointerId(i)
                 let device = Device(e.GetToolType(i))
@@ -476,10 +747,10 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
                 let y = float64(e.GetY(i)) / Density
                 switch e.ActionMasked {
                     case MotionEventActions.Down, MotionEventActions.PointerDown {
-                        Input.PointerPress(id, device, x, y, PointerButton.Primary, modifiers, e.GetPressure(i))
+                        Input.PointerPress(id, device, x, y, button, modifiers, e.GetPressure(i))
                     }
                     case MotionEventActions.Up, MotionEventActions.PointerUp {
-                        Input.PointerRelease(id, device, x, y, PointerButton.Primary, modifiers, e.GetPressure(i))
+                        Input.PointerRelease(id, device, x, y, button, modifiers, e.GetPressure(i))
                     }
                     case MotionEventActions.Cancel {
                         Input.PointerCancel(id, device)
@@ -522,6 +793,26 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
                 Device(e.GetToolType(0)),
                 float64(e.GetX()) / Density,
                 float64(e.GetY()) / Density,
+                Modifiers(e.MetaState),
+                e.GetPressure(0)
+            )
+        } else if e.ActionMasked == MotionEventActions.ButtonPress {
+            Input.PointerPress(
+                e.GetPointerId(0),
+                Device(e.GetToolType(0)),
+                float64(e.GetX()) / Density,
+                float64(e.GetY()) / Density,
+                PointerButtonFrom(e),
+                Modifiers(e.MetaState),
+                e.GetPressure(0)
+            )
+        } else if e.ActionMasked == MotionEventActions.ButtonRelease {
+            Input.PointerRelease(
+                e.GetPointerId(0),
+                Device(e.GetToolType(0)),
+                float64(e.GetX()) / Density,
+                float64(e.GetY()) / Density,
+                PointerButtonFrom(e),
                 Modifiers(e.MetaState),
                 e.GetPressure(0)
             )
@@ -662,6 +953,8 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             int32(float32(x + width) * scaleX),
             int32(float32(y + height) * scaleY)
         )
+        lastCaretRect.Set(area)
+        selectionActionMode?.InvalidateContentRect()
         RequestRectangleOnScreen(area)
         let editor FocusedEditorSnapshot? = Input.Editor
         if editor == nil {
@@ -725,11 +1018,14 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             inputMethod.RestartInput(this)
             if editor != nil && editor.IsReadOnly == false {
                 inputMethod.ShowSoftInput(this, ShowFlags.Implicit)
+                RequestFrame()
             } else {
+                ResetImePan()
                 EndTextInput()
             }
         }
         if let value = editor {
+            UpdateCaretRectFromSnapshot(value)
             inputMethod.UpdateSelection(
                 this,
                 value.SelectionStart,
@@ -738,7 +1034,230 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
                 value.CompositionEnd
             )
         }
+        SyncSelectionActionMode(editor)
         RequestFrame()
+    }
+
+    internal func ViewPixelsToLogical(x float32, y float32) (float32, float32) {
+        let metrics = Window.CurrentWindowMetrics()
+        let uiScale = float32(Window.UiScale > 0.0 ? Window.UiScale : 1.0)
+        let scaleX = float32(metrics.DisplayScaleX > 0.0 ? metrics.DisplayScaleX : float64(Density))
+        let scaleY = float32(metrics.DisplayScaleY > 0.0 ? metrics.DisplayScaleY : float64(Density))
+        return (x / (scaleX * uiScale), y / (scaleY * uiScale))
+    }
+
+    internal func OnSelectionHandleDragStarted() {
+        CancelLongPress()
+        if let mode = selectionActionMode {
+            selectionActionMode = nil
+            mode.Finish()
+        }
+    }
+
+    internal func OnSelectionHandleDragEnded() {
+        guard let editor = Input.Editor else {
+            selectionHandles.Hide()
+            DismissSelectionActionMode()
+            return
+        }
+        SyncSelectionHandles(editor)
+        if editor.SelectionStart != editor.SelectionEnd {
+            ShowOrUpdateSelectionActionMode()
+        }
+    }
+
+    private func FillPixelRect(area ElementRect, target AndroidRect) {
+        let metrics = Window.CurrentWindowMetrics()
+        let uiScale = Window.UiScale
+        let scaleX = float32(metrics.DisplayScaleX > 0.0 ? metrics.DisplayScaleX : float64(Density))
+        let scaleY = float32(metrics.DisplayScaleY > 0.0 ? metrics.DisplayScaleY : float64(Density))
+        let left = int32(float32(area.X * uiScale) * scaleX)
+        let top = int32(float32(area.Y * uiScale) * scaleY)
+        let width = SystemMath.Max(1, int32(float32(SystemMath.Max(1.0, area.Width * uiScale)) * scaleX))
+        let height = SystemMath.Max(1, int32(float32(SystemMath.Max(1.0, area.Height * uiScale)) * scaleY))
+        target.Set(left, top, left + width, top + height)
+    }
+
+    private func UpdateCaretRectFromSnapshot(editor FocusedEditorSnapshot) {
+        FillPixelRect(editor.CaretArea, lastCaretRect)
+    }
+
+    private func SyncSelectionHandles(editor FocusedEditorSnapshot?) {
+        if disposed || !resumed || editor == nil || editor.SelectionStart == editor.SelectionEnd {
+            selectionHandles.Hide()
+            return
+        }
+        if !Window.TrySelectionHandleAreas(out var sArea, out var eArea) {
+            selectionHandles.Hide()
+            return
+        }
+        let tint Android.Graphics.Color? = if Window.TryFocusedCaretColor(out var cc) {
+            Android.Graphics.Color.Argb(int32(cc.A), int32(cc.R), int32(cc.G), int32(cc.B))
+        } else {
+            default(Android.Graphics.Color?)
+        }
+        selectionHandles.SetTint(tint)
+        FillPixelRect(sArea, lastSelStartRect)
+        FillPixelRect(eArea, lastSelEndRect)
+        lastCaretRect.Set(
+            SystemMath.Min(lastSelStartRect.Left, lastSelEndRect.Left),
+            SystemMath.Min(lastSelStartRect.Top, lastSelEndRect.Top),
+            SystemMath.Max(lastSelStartRect.Right, lastSelEndRect.Right),
+            SystemMath.Max(lastSelStartRect.Bottom, lastSelEndRect.Bottom)
+        )
+        selectionHandles.Update(lastSelStartRect, lastSelEndRect, true)
+    }
+
+    private func ScheduleLongPress(x float32, y float32, pointerId int64, device PointerDevice) {
+        CancelLongPress()
+        longPressDownX = x
+        longPressDownY = y
+        longPressPointerId = pointerId
+        longPressDevice = device
+        longPressPending = true
+        handler.PostDelayed(longPressRunnable, int64(ViewConfiguration.LongPressTimeout))
+    }
+
+    private func CancelLongPress() {
+        if !longPressPending { return }
+        longPressPending = false
+        handler.RemoveCallbacks(longPressRunnable)
+    }
+
+    private func OnEditorLongPress() {
+        longPressPending = false
+        if disposed || !resumed { return }
+        guard let initial = Input.Editor else { return }
+        var editor = initial
+        var hasSel = editor.SelectionStart != editor.SelectionEnd
+        if !hasSel && editor.Text.Length > 0 && !editor.IsPassword {
+            Input.PointerCancel(longPressPointerId, longPressDevice)
+            suppressTouchUntilUp = true
+            let (lx, ly) = ViewPixelsToLogical(longPressDownX, longPressDownY)
+            if Window.SelectFocusedWordAt(lx, ly) {
+                if let updated = Input.Editor {
+                    editor = updated
+                    hasSel = editor.SelectionStart != editor.SelectionEnd
+                }
+            }
+        }
+        let canPaste = !editor.IsReadOnly && HasClipboardText()
+        let canSelectAll = editor.Text.Length > 0 && !IsAllSelected(editor)
+        if !hasSel && !canPaste && !canSelectAll { return }
+        if !suppressTouchUntilUp {
+            Input.PointerCancel(longPressPointerId, longPressDevice)
+            suppressTouchUntilUp = true
+        }
+        let _ = PerformHapticFeedback(FeedbackConstants.LongPress)
+        selectionModeExplicit = !hasSel
+        SyncSelectionHandles(editor)
+        ShowOrUpdateSelectionActionMode()
+    }
+
+    private func SyncSelectionActionMode(editor FocusedEditorSnapshot?) {
+        if disposed || !resumed || editor == nil {
+            selectionHandles.Hide()
+            DismissSelectionActionMode()
+            return
+        }
+        let hasSel = editor.SelectionStart != editor.SelectionEnd
+        SyncSelectionHandles(editor)
+        if selectionHandles.IsDragging { return }
+        if hasSel {
+            selectionModeExplicit = false
+            ShowOrUpdateSelectionActionMode()
+        } else if !selectionModeExplicit {
+            DismissSelectionActionMode()
+        } else {
+            selectionActionMode?.Invalidate()
+            selectionActionMode?.InvalidateContentRect()
+        }
+    }
+
+    private func ShowOrUpdateSelectionActionMode() {
+        if disposed || !resumed || !IsAttachedToWindow { return }
+        if let mode = selectionActionMode {
+            mode.Invalidate()
+            mode.InvalidateContentRect()
+            return
+        }
+        selectionActionMode = StartActionMode(selectionActionCallback, ActionModeType.Floating)
+    }
+
+    private func DismissSelectionActionMode() {
+        selectionModeExplicit = false
+        if let mode = selectionActionMode {
+            selectionActionMode = nil
+            mode.Finish()
+        }
+    }
+
+    private func HasClipboardText() bool {
+        let clipboard = Context?.GetSystemService(Context.ClipboardService) as Android.Content.ClipboardManager
+        return clipboard?.HasPrimaryClip == true && GetClipboardText().Length > 0
+    }
+
+    private func PopulateSelectionMenu(menu IMenu) bool {
+        menu.Clear()
+        guard let editor = Input.Editor else { return false }
+        let hasSel = editor.SelectionStart != editor.SelectionEnd
+        if hasSel && !editor.IsReadOnly && !editor.IsPassword {
+            menu.Add(0, Android.Resource.Id.Cut, 0, Android.Resource.String.Cut)
+        }
+        if hasSel && !editor.IsPassword {
+            menu.Add(0, Android.Resource.Id.Copy, 1, Android.Resource.String.Copy)
+        }
+        if !editor.IsReadOnly && HasClipboardText() {
+            menu.Add(0, Android.Resource.Id.Paste, 2, Android.Resource.String.Paste)
+        }
+        if editor.Text.Length > 0 && !IsAllSelected(editor) {
+            menu.Add(0, Android.Resource.Id.SelectAll, 3, Android.Resource.String.SelectAll)
+        }
+        return menu.Size() > 0
+    }
+
+    private func HandleSelectionActionItem(mode ActionMode, itemId int32) bool {
+        guard let editor = Input.Editor else {
+            DismissSelectionActionMode()
+            return false
+        }
+        let kind = switch itemId {
+            case Android.Resource.Id.Cut: TextCommandKind.Cut
+            case Android.Resource.Id.Copy: TextCommandKind.Copy
+            case Android.Resource.Id.Paste: TextCommandKind.Paste
+            case Android.Resource.Id.SelectAll: TextCommandKind.SelectAll
+            default: default(TextCommandKind?)
+        }
+        if kind == nil || (editor.IsPassword && (kind is TextCommandKind.Copy or TextCommandKind.Cut)) {
+            return false
+        }
+        let executed = Window.Input.Execute(
+            TextCommand(kind, if kind == TextCommandKind.Paste { nil } else { "" }, false)
+        )
+        if kind == TextCommandKind.SelectAll {
+            selectionModeExplicit = false
+            mode.Invalidate()
+            mode.InvalidateContentRect()
+        } else {
+            DismissSelectionActionMode()
+        }
+        return executed
+    }
+
+    private func FillSelectionContentRect(outRect AndroidRect) {
+        let pad = int32(4f * Density)
+        let left = SystemMath.Clamp(lastCaretRect.Left, 0, SystemMath.Max(0, Width))
+        let top = SystemMath.Clamp(lastCaretRect.Top - pad, 0, SystemMath.Max(0, Height))
+        let right = SystemMath.Clamp(SystemMath.Max(lastCaretRect.Right, left + 1), 0, SystemMath.Max(1, Width))
+        let bottom = SystemMath.Clamp(SystemMath.Max(lastCaretRect.Bottom + pad, top + 1), 0, SystemMath.Max(1, Height))
+        outRect.Set(left, top, right, bottom)
+    }
+
+    private func OnSelectionActionModeDestroyed(mode ActionMode?) {
+        if object.ReferenceEquals(selectionActionMode, mode) {
+            selectionActionMode = nil
+            selectionModeExplicit = false
+        }
     }
 
     internal func BeginInputBatch(connection GooInputConnection) bool {
@@ -837,6 +1356,9 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
                 nativeOwners.Remove(Window)
                 handler.RemoveCallbacksAndMessages(nil)
             }
+            CancelLongPress()
+            selectionHandles.Dispose()
+            DismissSelectionActionMode()
             NativeContextMenu?.OwnerClosed()
             this.Window.EmbeddedPopupFactory = nil
             this.Window.PopupAvailableSize = nil
@@ -846,6 +1368,19 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             CancelFrames()
             Clipboard.Dispose()
             Input.EditorChanged -= OnEditorChanged
+            audioFocus.Dispose()
+            perfHint.Dispose()
+            wakeRunnable.Dispose()
+            idleFrameRateRunnable.Dispose()
+            longPressRunnable.Dispose()
+            selectionActionCallback.Dispose()
+            lastCaretRect.Dispose()
+            lastSelStartRect.Dispose()
+            lastSelEndRect.Dispose()
+            UnregisterBackCallback()
+            backCallback.Dispose()
+            callbackContext.UnregisterComponentCallbacks(memoryCallbacks)
+            memoryCallbacks.Dispose()
             Context!!.ContentResolver!!.UnregisterContentObserver(preferenceObserver)
             preferenceObserver.Dispose()
             IDisposable(accessibility).Dispose()
@@ -872,6 +1407,30 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         func DoFrame(frameTimeNanos int64) -> view.DrawFrame(frameTimeNanos)
     }
 
+    private class MemoryTrimCallbacks(view GooView) : Java.Lang.Object, IComponentCallbacks2 {
+        func OnConfigurationChanged(newConfig Configuration) { }
+        func OnLowMemory() -> view.HandleTrimMemory(int32(TrimMemory.Background))
+        func OnTrimMemory(level TrimMemory) -> view.HandleTrimMemory(int32(level))
+    }
+
+    private class BackInvokedCallback(view GooView) : Java.Lang.Object, IOnBackInvokedCallback {
+        func OnBackInvoked() -> view.HandleBackInvoked()
+    }
+
+    private class SelectionActionCallback(view GooView) : ActionMode.Callback2 {
+        override func OnCreateActionMode(mode ActionMode?, menu IMenu?) bool ->
+            menu != nil && view.PopulateSelectionMenu(menu)
+        override func OnPrepareActionMode(mode ActionMode?, menu IMenu?) bool ->
+            menu != nil && view.PopulateSelectionMenu(menu)
+        override func OnActionItemClicked(mode ActionMode?, item IMenuItem?) bool ->
+            mode != nil && item != nil && view.HandleSelectionActionItem(mode, item.ItemId)
+        override func OnDestroyActionMode(mode ActionMode?) ->
+            view.OnSelectionActionModeDestroyed(mode)
+        override func OnGetContentRect(mode ActionMode?, anchor Android.Views.View?, outRect AndroidRect?) {
+            if let rect = outRect { view.FillSelectionContentRect(rect) }
+        }
+    }
+
     shared {
         private let nativeOwners ConditionalWeakTable[Goo.Window, GooView] = ConditionalWeakTable[Goo.Window, GooView]()
         internal func TryGetNativeOwner(window Goo.Window) GooView? -> if nativeOwners.TryGetValue(
@@ -889,6 +1448,30 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         } else {
             default(GooView?)
         }
+
+        private func ResolveLogicalSize(pixelWidth int32, pixelHeight int32, density float32) (int32, int32) {
+            if pixelWidth <= 0 || pixelHeight <= 0 {
+                return (1, 1)
+            }
+            let d = float64(density)
+            let baseW = SystemMath.Max(1, int32(SystemMath.Round(float64(pixelWidth) / d)))
+            let baseH = SystemMath.Max(1, int32(SystemMath.Round(float64(pixelHeight) / d)))
+            let covers = (w int32, h int32) -> {
+                let scaled = float64(h) * float64(pixelWidth) / float64(w)
+                return SystemMath.Round(scaled) >= scaled - 0.0005
+            }
+            if covers(baseW, baseH) { return (baseW, baseH) }
+            if covers(baseW + 1, baseH) { return (baseW + 1, baseH) }
+            if covers(baseW, baseH + 1) { return (baseW, baseH + 1) }
+            if covers(baseW + 1, baseH + 1) { return (baseW + 1, baseH + 1) }
+            if baseW > 1 && covers(baseW - 1, baseH) { return (baseW - 1, baseH) }
+            return (baseW, baseH)
+        }
+
+        private func IsAllSelected(editor FocusedEditorSnapshot) bool ->
+            editor.Text.Length > 0
+                && SystemMath.Min(editor.SelectionStart, editor.SelectionEnd) == 0
+                && SystemMath.Max(editor.SelectionStart, editor.SelectionEnd) == editor.Text.Length
 
         private func EditorConfiguration(editor FocusedEditorSnapshot?) int32 {
             return if let value = editor {
@@ -928,6 +1511,27 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             .AutofillHintValues
             .AsSpan()
             .SequenceEqual(right.AutofillHintValues)
+
+        private func PointerButtonFrom(e MotionEvent) PointerButton {
+            let action = e.ActionButton
+            if action == MotionEventButtonState.Secondary || action == MotionEventButtonState.StylusPrimary {
+                return PointerButton.Secondary
+            }
+            if action == MotionEventButtonState.Tertiary {
+                return PointerButton.Middle
+            }
+            if action == MotionEventButtonState.Primary {
+                return PointerButton.Primary
+            }
+            let state = e.ButtonState
+            if (state & (MotionEventButtonState.Secondary | MotionEventButtonState.StylusPrimary)) != 0 {
+                return PointerButton.Secondary
+            }
+            if (state & MotionEventButtonState.Tertiary) != 0 {
+                return PointerButton.Middle
+            }
+            return PointerButton.Primary
+        }
 
         private func Device(tool MotionEventToolType) PointerDevice -> switch tool {
             case MotionEventToolType.Finger: PointerDevice.Touch

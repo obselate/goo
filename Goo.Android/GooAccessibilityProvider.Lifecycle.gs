@@ -31,6 +31,7 @@ ViewTreeObserver
     private let matrixValues[]float32 = [9]float32
     private let previousMatrix[]float32 = [9]float32
     private var observing bool
+    private var accessibilityEnabled bool
     private var presentationReady bool
     private var geometryKnown bool
     private var hovered int32 = AccessibilityNodeProvider.HostViewId
@@ -59,11 +60,12 @@ ViewTreeObserver
             return
         }
         observing = true
+        accessibilityEnabled = manager.IsEnabled
         manager.AddAccessibilityStateChangeListener(this)
         manager.AddTouchExplorationStateChangeListener(this)
         view.ViewTreeObserver!!.AddOnGlobalLayoutListener(this)
         view.ViewTreeObserver!!.AddOnPreDrawListener(this)
-        if manager.IsEnabled {
+        if accessibilityEnabled {
             BindAdapter()
         }
         geometryKnown = false
@@ -76,6 +78,7 @@ ViewTreeObserver
             return
         }
         observing = false
+        accessibilityEnabled = false
         manager.RemoveAccessibilityStateChangeListener(this)
         manager.RemoveTouchExplorationStateChangeListener(this)
         if view.ViewTreeObserver is {IsAlive: true} observer {
@@ -115,6 +118,7 @@ ViewTreeObserver
         if disposed {
             return
         }
+        accessibilityEnabled = enabled
         if enabled {
             BindAdapter()
         } else {
@@ -144,7 +148,7 @@ ViewTreeObserver
     }
 
     internal func RefreshNativeGeometry() {
-        if disposed || !observing || !manager.IsEnabled {
+        if disposed || !observing || !accessibilityEnabled {
             return
         }
         screenMatrix.Reset()
