@@ -27,6 +27,7 @@ import Android.Window
 import Goo
 import Java.Lang
 import System
+import System.Collections.Generic
 import System.Diagnostics
 import System.Threading
 
@@ -40,7 +41,13 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
     private let preferenceObserver PreferenceObserver
     private let memoryCallbacks MemoryTrimCallbacks
     private let callbackContext Context
-    private let backCallback BackInvokedCallback
+    private let backCallback IOnBackInvokedCallback
+    private var backDispatcher IOnBackInvokedDispatcher?
+    private let consumedKeys HashSet[Keycode] = HashSet[Keycode]()
+    private var hatX int32
+    private var hatY int32
+    private var surfaceWidth int32
+    private var surfaceHeight int32
     private let audioFocus AndroidAudioFocus
     private let perfHint AndroidPerformanceHint
     private let selectionActionCallback SelectionActionCallback
@@ -147,7 +154,12 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         )
         callbackContext = context.ApplicationContext ?? context
         memoryCallbacks = MemoryTrimCallbacks(this)
-        backCallback = BackInvokedCallback(this)
+        backCallback = if OperatingSystem.IsAndroidVersionAtLeast(34) {
+            BackAnimationCallback(this)
+        } else {
+            BackInvokedCallback(this)
+        }
+        window.NavigationStateChanged = SyncBackCallback
         audioFocus = AndroidAudioFocus(context, handler)
         perfHint = AndroidPerformanceHint()
         selectionActionCallback = SelectionActionCallback(this)
@@ -242,9 +254,14 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
 
     protected override func OnConfigurationChanged(newConfig Configuration?) {
         base.OnConfigurationChanged(newConfig)
+        let prevDensity = cachedDensity
         cachedDensity = ReadDensity()
         cachedMaxRefreshRate = 0f
         touchSlopPx = float32(ViewConfiguration.Get(Context)?.ScaledTouchSlop ?? 24)
+        if cachedDensity != prevDensity && surfaceWidth > 0 && surfaceHeight > 0 && Window.IsOpen {
+            let (logicalW, logicalH) = ResolveLogicalSize(surfaceWidth, surfaceHeight, cachedDensity)
+            host.Resize(logicalW, logicalH, surfaceWidth, surfaceHeight)
+        }
         RefreshPreferences()
         PushWindowInsets()
         accessibility.ConfigurationChanged()
@@ -319,6 +336,8 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             return
         }
         resumed = false
+        consumedKeys.Clear()
+        ResetGamepadHat()
         CancelLongPress()
         suppressTouchUntilUp = false
         selectionHandles.Hide()
@@ -366,6 +385,8 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         if holder.Surface is {} surface {
             host.RefreshSurface(surface)
         }
+        surfaceWidth = width
+        surfaceHeight = height
         if !host.IsPresentationAttached || width <= 0 || height <= 0 {
             accessibility.SetPresentationReady(false)
         }
@@ -384,6 +405,8 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         NativeContextMenu?.OwnerClosed()
         accessibility.SetPresentationReady(false)
         surfaceReady = false
+        surfaceWidth = 0
+        surfaceHeight = 0
         Window.DismissChildPopups(PopupDismissReason.OwnerHidden)
         CancelFrames()
         CancelIdleFrameRate()
@@ -395,6 +418,10 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
 
     override func OnWindowFocusChanged(hasWindowFocus bool) {
         base.OnWindowFocusChanged(hasWindowFocus)
+        if !hasWindowFocus {
+            consumedKeys.Clear()
+            ResetGamepadHat()
+        }
         if !disposed && Window.IsOpen {
             host.SetFocused(hasWindowFocus && resumed)
         }
@@ -411,6 +438,10 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             accessibility.Attach()
             SyncBackCallback()
             SyncSystemBarAppearance()
+            if HostActivity != nil {
+                FocusedByDefault = true
+                let _ = RequestFocus()
+            }
         }
     }
 
@@ -620,14 +651,22 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
     }
 
     private func SyncBackCallback() {
-        let wantsBack = !disposed && Window.IsOpen && Window.HasDismissibleOverlay
+        let wantsBack = !disposed && Window.IsOpen && Window.CanNavigateBack
+        let dispatcher = FindOnBackInvokedDispatcher() ?? HostActivity?.OnBackInvokedDispatcher
+        if backRegistered && !SystemObject.ReferenceEquals(backDispatcher, dispatcher) {
+            backDispatcher?.UnregisterOnBackInvokedCallback(backCallback)
+            backDispatcher = nil
+            backRegistered = false
+        }
         if wantsBack == backRegistered { return }
-        guard let dispatcher = HostActivity?.OnBackInvokedDispatcher else { return }
+        guard let target = dispatcher else { return }
         if wantsBack {
-            dispatcher.RegisterOnBackInvokedCallback(IOnBackInvokedDispatcher.PriorityDefault, backCallback)
+            target.RegisterOnBackInvokedCallback(IOnBackInvokedDispatcher.PriorityDefault, backCallback)
+            backDispatcher = target
             backRegistered = true
         } else {
-            dispatcher.UnregisterOnBackInvokedCallback(backCallback)
+            target.UnregisterOnBackInvokedCallback(backCallback)
+            backDispatcher = nil
             backRegistered = false
         }
     }
@@ -635,12 +674,36 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
     private func UnregisterBackCallback() {
         if !backRegistered { return }
         backRegistered = false
-        HostActivity?.OnBackInvokedDispatcher?.UnregisterOnBackInvokedCallback(backCallback)
+        let dispatcher = backDispatcher ?? FindOnBackInvokedDispatcher() ?? HostActivity?.OnBackInvokedDispatcher
+        backDispatcher = nil
+        dispatcher?.UnregisterOnBackInvokedCallback(backCallback)
+    }
+
+    private func HandleBackProgress(e BackEvent) {
+        if disposed || !Window.IsOpen { return }
+        let scale = float64(Density) * Window.UiScale
+        let invScale = scale > 0.0 ? 1.0 / scale : 1.0
+        let edge = switch int32(e.SwipeEdge) {
+            case 0: BackSwipeEdge.Left
+            case 1: BackSwipeEdge.Right
+            default: BackSwipeEdge.None
+        }
+        Window.NotifyBackProgress(BackGestureProgress(
+            float64(e.Progress),
+            edge,
+            float64(e.TouchX) * invScale,
+            float64(e.TouchY) * invScale
+        ))
+    }
+
+    private func HandleBackCancelled() {
+        if disposed || !Window.IsOpen { return }
+        Window.NotifyBackCancelled()
     }
 
     private func HandleBackInvoked() {
         if disposed || !Window.IsOpen { return }
-        let _ = Window.TryDismissTopOverlay()
+        let _ = Window.TryNavigateBack()
         SyncBackCallback()
     }
 
@@ -816,10 +879,60 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
                 Modifiers(e.MetaState),
                 e.GetPressure(0)
             )
+        } else if e.ActionMasked == MotionEventActions.Move
+            && ((e.Source & InputSourceType.Joystick) == InputSourceType.Joystick
+                || (e.Source & InputSourceType.Gamepad) == InputSourceType.Gamepad) {
+            return DispatchGamepadHat(e)
         } else {
             return base.OnGenericMotionEvent(e)
         }
         return true
+    }
+
+    private func DispatchGamepadHat(e MotionEvent) bool {
+        let rawX = e.GetAxisValue(Axis.HatX)
+        let rawY = e.GetAxisValue(Axis.HatY)
+        let nextX = rawX <= -0.5f ? -1 : rawX >= 0.5f ? 1 : 0
+        let nextY = rawY <= -0.5f ? -1 : rawY >= 0.5f ? 1 : 0
+        if nextX == hatX && nextY == hatY { return false }
+        let mods = Modifiers(e.MetaState)
+        var handled = false
+        if nextX != hatX {
+            if hatX != 0 {
+                let oldKey = hatX < 0 ? Key.Left : Key.Right
+                let _ = Input.DispatchKeyRelease(oldKey, mods)
+            }
+            hatX = nextX
+            if nextX != 0 {
+                let newKey = nextX < 0 ? Key.Left : Key.Right
+                handled = Input.DispatchKeyPress(newKey, mods, 0, false, false) || handled
+            }
+        }
+        if nextY != hatY {
+            if hatY != 0 {
+                let oldKey = hatY < 0 ? Key.Up : Key.Down
+                let _ = Input.DispatchKeyRelease(oldKey, mods)
+            }
+            hatY = nextY
+            if nextY != 0 {
+                let newKey = nextY < 0 ? Key.Up : Key.Down
+                handled = Input.DispatchKeyPress(newKey, mods, 0, false, false) || handled
+            }
+        }
+        return handled
+    }
+
+    private func ResetGamepadHat() {
+        if hatX != 0 {
+            let oldKey = hatX < 0 ? Key.Left : Key.Right
+            hatX = 0
+            if !disposed && Window.IsOpen { Input.KeyRelease(oldKey) }
+        }
+        if hatY != 0 {
+            let oldKey = hatY < 0 ? Key.Up : Key.Down
+            hatY = 0
+            if !disposed && Window.IsOpen { Input.KeyRelease(oldKey) }
+        }
     }
 
     override func OnKeyDown(keyCode Keycode, e AndroidKeyEvent?) bool {
@@ -827,10 +940,8 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             return false
         }
         let key = AndroidKeys.Map(keyCode)
-        var handled = false
-        if key != Key.Unknown {
-            handled = Input.DispatchKeyPress(key, Modifiers(e.MetaState))
-        }
+        let mods = Modifiers(e.MetaState)
+        var handled = Input.DispatchKeyPress(key, mods, int32(keyCode), e.RepeatCount > 0, false)
         let scalar = e.UnicodeChar
         if !e.IsCtrlPressed && !e.IsAltPressed && Rune.TryCreate(scalar, out var character) && !Rune.IsControl(
             character
@@ -838,10 +949,12 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             Input.QueueTextInput(character.ToString())
             handled = true
         }
-        if !handled {
-            return base.OnKeyDown(keyCode, e)
+        if handled {
+            let _ = consumedKeys.Add(keyCode)
+            SyncBackCallback()
+            return true
         }
-        return true
+        return base.OnKeyDown(keyCode, e)
     }
 
     override func OnKeyUp(keyCode Keycode, e AndroidKeyEvent?) bool {
@@ -849,11 +962,14 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             return false
         }
         let key = AndroidKeys.Map(keyCode)
-        if key == Key.Unknown {
-            return base.OnKeyUp(keyCode, e)
+        let mods = Modifiers(e.MetaState)
+        let wasConsumed = consumedKeys.Remove(keyCode)
+        let handled = Input.DispatchKeyRelease(key, mods, int32(keyCode))
+        if wasConsumed || handled {
+            SyncBackCallback()
+            return true
         }
-        Input.KeyRelease(key, Modifiers(e.MetaState))
-        return true
+        return base.OnKeyUp(keyCode, e)
     }
 
     override func OnCheckIsTextEditor() bool -> Input.HasTextInputTarget
@@ -1364,6 +1480,10 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             this.Window.PopupAvailableSize = nil
             this.Window.NativeMessageBox = nil
             this.Window.NativeContextMenu = nil
+            this.Window.NavigationStateChanged = nil
+            consumedKeys.Clear()
+            hatX = 0
+            hatY = 0
             Window.DismissChildPopups(PopupDismissReason.OwnerClosed)
             CancelFrames()
             Clipboard.Dispose()
@@ -1378,7 +1498,7 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             lastSelStartRect.Dispose()
             lastSelEndRect.Dispose()
             UnregisterBackCallback()
-            backCallback.Dispose()
+            (backCallback as IDisposable?)?.Dispose()
             callbackContext.UnregisterComponentCallbacks(memoryCallbacks)
             memoryCallbacks.Dispose()
             Context!!.ContentResolver!!.UnregisterContentObserver(preferenceObserver)
@@ -1414,6 +1534,13 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
     }
 
     private class BackInvokedCallback(view GooView) : Java.Lang.Object, IOnBackInvokedCallback {
+        func OnBackInvoked() -> view.HandleBackInvoked()
+    }
+
+    private class BackAnimationCallback(view GooView) : Java.Lang.Object, IOnBackAnimationCallback {
+        func OnBackStarted(backEvent BackEvent) -> view.HandleBackProgress(backEvent)
+        func OnBackProgressed(backEvent BackEvent) -> view.HandleBackProgress(backEvent)
+        func OnBackCancelled() -> view.HandleBackCancelled()
         func OnBackInvoked() -> view.HandleBackInvoked()
     }
 
@@ -1520,6 +1647,12 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             if action == MotionEventButtonState.Tertiary {
                 return PointerButton.Middle
             }
+            if action == MotionEventButtonState.Back {
+                return PointerButton.Back
+            }
+            if action == MotionEventButtonState.Forward {
+                return PointerButton.Forward
+            }
             if action == MotionEventButtonState.Primary {
                 return PointerButton.Primary
             }
@@ -1529,6 +1662,12 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             }
             if (state & MotionEventButtonState.Tertiary) != 0 {
                 return PointerButton.Middle
+            }
+            if (state & MotionEventButtonState.Back) != 0 {
+                return PointerButton.Back
+            }
+            if (state & MotionEventButtonState.Forward) != 0 {
+                return PointerButton.Forward
             }
             return PointerButton.Primary
         }

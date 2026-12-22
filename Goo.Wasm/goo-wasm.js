@@ -31,7 +31,11 @@ const CODE_TO_KEY = {
     NumpadSubtract: 108, NumpadAdd: 109, NumpadEnter: 110, NumpadEqual: 111,
     ShiftLeft: 112, ControlLeft: 113, AltLeft: 114, MetaLeft: 115, OSLeft: 115,
     ShiftRight: 116, ControlRight: 117, AltRight: 118, MetaRight: 119, OSRight: 119,
-    ContextMenu: 120
+    ContextMenu: 120,
+    BrowserBack: 121, BrowserForward: 122, BrowserRefresh: 123, BrowserSearch: 124,
+    MediaPlayPause: 125, MediaPlay: 126, MediaPause: 127, MediaStop: 128,
+    MediaTrackNext: 129, MediaTrackPrevious: 130, MediaRewind: 131, MediaFastForward: 132,
+    Select: 133
 };
 
 const FALLBACK_KEY_TO_GOO = {
@@ -41,7 +45,11 @@ const FALLBACK_KEY_TO_GOO = {
     ArrowRight: 57, ArrowLeft: 58, ArrowDown: 59, ArrowUp: 60,
     PageUp: 61, PageDown: 62, Home: 63, End: 64,
     CapsLock: 65, ScrollLock: 66, NumLock: 67, PrintScreen: 68, Pause: 69,
-    Shift: 112, Control: 113, Alt: 114, Meta: 115, ContextMenu: 120
+    Shift: 112, Control: 113, Alt: 114, Meta: 115, ContextMenu: 120,
+    BrowserBack: 121, BrowserForward: 122, BrowserRefresh: 123, BrowserSearch: 124,
+    MediaPlayPause: 125, MediaPlay: 126, MediaPause: 127, MediaStop: 128,
+    MediaTrackNext: 129, MediaTrackPrevious: 130, MediaRewind: 131, MediaFastForward: 132,
+    Select: 133
 };
 
 const PREVENT_DEFAULT_KEYS = new Set([

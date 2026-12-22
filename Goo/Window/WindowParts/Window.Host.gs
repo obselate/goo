@@ -365,7 +365,7 @@ public partial class Window {
     if let s = native as SdlHost? { s.CallbackContext = CallbackContext() }
     native.PreferencesChanged += applyPreferences
     native.PointerPressed += (_, _, _, _, _, _, _, _) -> DismissChildMenus(PopupDismissReason.OutsideInteraction)
-    native.KeyPressed += (key, _) -> { if key == Key.Escape { popup?.Dismiss(PopupDismissReason.Escape) } }
+    native.KeyPressed += (key, _, _) -> { if key == Key.Escape || key == Key.BrowserBack { popup?.Dismiss(PopupDismissReason.Escape) } }
     native.VisibilityChanged += observeVisibility
     observedOcclusion = WindowOcclusion.Unknown
     native.OcclusionChanged += v -> {
@@ -855,6 +855,9 @@ public partial class Window {
     if let session = DiagnosticsSession { runCleanup(ref err, session.WindowClosed) }
     cleanAll(ref err, teardownNative, unregisterOwnership)
     retiredVirtualStates.Clear()
+    navigationStack?.Clear()
+    navigationStack = nil
+    NavigationStateChanged = nil
     ClearContextValues()
     titlebarDoubleClicked = nil
     cleanAll(ref err, () -> MetricSubscriptions.Flush(this),

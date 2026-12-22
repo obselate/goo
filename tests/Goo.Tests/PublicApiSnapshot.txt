@@ -1,4 +1,5 @@
 android-event|Goo.Android.GooView|FrameDemandChanged
+android-field|Goo.Android.GooActivity|HandledConfigChanges
 android-field|Goo.Android.GooView|FrameDemandChanged
 android-method|Goo.Android.GooActivity|.ctor|0|Void()
 android-method|Goo.Android.GooActivity|CreateWindow|0|Goo.Window()
@@ -65,6 +66,7 @@ ctor|Goo.AnimatedStyle|public|()
 ctor|Goo.ApplicationActivation|public|()
 ctor|Goo.Audio.SoundSource|public|(sampleRate:System.Int32,channels:System.Int32,samples:System.Single[])
 ctor|Goo.Audio.SoundStreamSource|public|(sampleRate:System.Int32,channels:System.Int32,read:System.Func`3<System.Single[],System.Int32,System.Int32>)
+ctor|Goo.BackGestureProgress|public|(progress:System.Double,edge:Goo.BackSwipeEdge=None,touchX:System.Double=0,touchY:System.Double=0)
 ctor|Goo.BoxShadow|public|()
 ctor|Goo.BoxShadow|public|(offsetX:System.Double,offsetY:System.Double,blur:System.Double,color:Goo.Color,spread:System.Double=0,inset:System.Boolean=false)
 ctor|Goo.Button|public|()
@@ -161,6 +163,8 @@ ctor|Goo.MessageBoxOptions|public|()
 ctor|Goo.MessageBoxOptions|public|(title:System.String,message:System.String,icon:Goo.MessageBoxIcon=Information,buttons:System.Collections.Generic.IReadOnlyList`1<Goo.MessageBoxButton>?=null)
 ctor|Goo.MotionConverter`1|protected|(dimensions:System.Int32)
 ctor|Goo.MotionConverter`1|public|(dimensions:System.Int32,read:System.Action`2<!0?,System.Double[]>,write:System.Func`2<System.Double[],!0?>)
+ctor|Goo.NavigationHandler|public|()
+ctor|Goo.NavigationHandler|public|(canGoBack:System.Func`1<System.Boolean>?,onBack:System.Action?,canGoForward:System.Func`1<System.Boolean>?=null,onForward:System.Action?=null)
 ctor|Goo.NotificationOptions|public|()
 ctor|Goo.NotificationOptions|public|(activationScheme:System.String="",channelId:System.String="",channelName:System.String="",smallIconResource:System.String="")
 ctor|Goo.Notification|public|(id:System.String,title:System.String="",body:System.String="",payload:System.String="",silent:System.Boolean=false)
@@ -281,6 +285,7 @@ enum-underlying|Goo.AlignSelf|System.Int32
 enum-underlying|Goo.ApplicationActivationKind|System.Int32
 enum-underlying|Goo.Audio.SoundPlaybackStatus|System.Int32
 enum-underlying|Goo.Audio.SystemSound|System.Int32
+enum-underlying|Goo.BackSwipeEdge|System.Int32
 enum-underlying|Goo.BlendMode|System.Int32
 enum-underlying|Goo.BorderStyle|System.Int32
 enum-underlying|Goo.ClipboardIntent|System.Int32
@@ -448,6 +453,9 @@ enum|Goo.Audio.SoundPlaybackStatus|SourceFailure|4
 enum|Goo.Audio.SoundPlaybackStatus|Stopped|3
 enum|Goo.Audio.SystemSound|Alert|1
 enum|Goo.Audio.SystemSound|Click|0
+enum|Goo.BackSwipeEdge|Left|1
+enum|Goo.BackSwipeEdge|None|0
+enum|Goo.BackSwipeEdge|Right|2
 enum|Goo.BlendMode|ColorBurn|7
 enum|Goo.BlendMode|ColorDodge|6
 enum|Goo.BlendMode|Color|14
@@ -599,6 +607,10 @@ enum|Goo.Key|Apostrophe|2
 enum|Goo.Key|A|19
 enum|Goo.Key|BackSlash|46
 enum|Goo.Key|Backspace|54
+enum|Goo.Key|BrowserBack|121
+enum|Goo.Key|BrowserForward|122
+enum|Goo.Key|BrowserRefresh|123
+enum|Goo.Key|BrowserSearch|124
 enum|Goo.Key|B|20
 enum|Goo.Key|CapsLock|65
 enum|Goo.Key|Comma|3
@@ -639,6 +651,18 @@ enum|Goo.Key|F7|76
 enum|Goo.Key|F8|77
 enum|Goo.Key|F9|78
 enum|Goo.Key|F|24
+enum|Goo.Key|GamepadA|134
+enum|Goo.Key|GamepadB|135
+enum|Goo.Key|GamepadL1|138
+enum|Goo.Key|GamepadL2|140
+enum|Goo.Key|GamepadR1|139
+enum|Goo.Key|GamepadR2|141
+enum|Goo.Key|GamepadSelect|143
+enum|Goo.Key|GamepadStart|142
+enum|Goo.Key|GamepadThumbLeft|144
+enum|Goo.Key|GamepadThumbRight|145
+enum|Goo.Key|GamepadX|136
+enum|Goo.Key|GamepadY|137
 enum|Goo.Key|GraveAccent|48
 enum|Goo.Key|G|25
 enum|Goo.Key|Home|63
@@ -667,6 +691,14 @@ enum|Goo.Key|K|29
 enum|Goo.Key|LeftBracket|45
 enum|Goo.Key|Left|58
 enum|Goo.Key|L|30
+enum|Goo.Key|MediaFastForward|132
+enum|Goo.Key|MediaNext|129
+enum|Goo.Key|MediaPause|127
+enum|Goo.Key|MediaPlayPause|125
+enum|Goo.Key|MediaPlay|126
+enum|Goo.Key|MediaPrevious|130
+enum|Goo.Key|MediaRewind|131
+enum|Goo.Key|MediaStop|128
 enum|Goo.Key|Menu|120
 enum|Goo.Key|Minus|4
 enum|Goo.Key|M|31
@@ -694,6 +726,7 @@ enum|Goo.Key|RightBracket|47
 enum|Goo.Key|Right|57
 enum|Goo.Key|R|36
 enum|Goo.Key|ScrollLock|66
+enum|Goo.Key|Select|133
 enum|Goo.Key|Semicolon|17
 enum|Goo.Key|ShiftLeft|112
 enum|Goo.Key|ShiftRight|116
@@ -1092,6 +1125,11 @@ method|Goo.Audio.SoundSource|FromWav|static|public|generic:|(encoded:System.Byte
 method|Goo.Audio.SoundSource|FromWav|static|public|generic:|(encoded:System.ReadOnlySpan`1<System.Byte>)->Goo.Audio.SoundSource
 method|Goo.Audio.SoundSource|LoadWav|static|public|generic:|(stream:System.IO.Stream)->Goo.Audio.SoundSource
 method|Goo.Audio.SystemSounds|TryPlay|static|public|generic:|(sound:Goo.Audio.SystemSound)->System.Boolean
+method|Goo.BackGestureProgress|Equals|instance|public|generic:|(other:Goo.BackGestureProgress)->System.Boolean
+method|Goo.BackGestureProgress|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
+method|Goo.BackGestureProgress|GetHashCode|virtual|public|generic:|()->System.Int32
+method|Goo.BackGestureProgress|op_Equality|static|public|generic:|(left:Goo.BackGestureProgress,right:Goo.BackGestureProgress)->System.Boolean
+method|Goo.BackGestureProgress|op_Inequality|static|public|generic:|(left:Goo.BackGestureProgress,right:Goo.BackGestureProgress)->System.Boolean
 method|Goo.BoxShadow|Equals|instance|public|generic:|(other:Goo.BoxShadow)->System.Boolean
 method|Goo.BoxShadow|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.BoxShadow|GetHashCode|virtual|public|generic:|()->System.Int32
@@ -1344,8 +1382,10 @@ method|Goo.Embedding.PlatformInput|FinishComposition|instance|public|generic:|()
 method|Goo.Embedding.PlatformInput|FocusLost|instance|public|generic:|()->System.Void
 method|Goo.Embedding.PlatformInput|For|static|public|generic:|(window:Goo.Window)->Goo.Embedding.PlatformInput
 method|Goo.Embedding.PlatformInput|KeyPress|instance|public|generic:|(key:Goo.Key,modifiers:Goo.KeyModifiers)->System.Void
+method|Goo.Embedding.PlatformInput|KeyPress|instance|public|generic:|(key:Goo.Key,modifiers:Goo.KeyModifiers,platformCode:System.Int32)->System.Void
 method|Goo.Embedding.PlatformInput|KeyRelease|instance|public|generic:|(key:Goo.Key)->System.Void
 method|Goo.Embedding.PlatformInput|KeyRelease|instance|public|generic:|(key:Goo.Key,modifiers:Goo.KeyModifiers)->System.Void
+method|Goo.Embedding.PlatformInput|KeyRelease|instance|public|generic:|(key:Goo.Key,modifiers:Goo.KeyModifiers,platformCode:System.Int32)->System.Void
 method|Goo.Embedding.PlatformInput|PointerCancel|instance|public|generic:|(pointerId:System.Int64,device:Goo.PointerDevice)->System.Void
 method|Goo.Embedding.PlatformInput|PointerMove|instance|public|generic:|(pointerId:System.Int64,device:Goo.PointerDevice,x:System.Double,y:System.Double,modifiers:Goo.KeyModifiers,pressure:System.Single)->System.Void
 method|Goo.Embedding.PlatformInput|PointerPress|instance|public|generic:|(pointerId:System.Int64,device:Goo.PointerDevice,x:System.Double,y:System.Double,button:Goo.PointerButton,modifiers:Goo.KeyModifiers,pressure:System.Single)->System.Void
@@ -1972,6 +2012,7 @@ method|Goo.Window|GetCurrentDisplay|instance|public|generic:|()->System.Nullable
 method|Goo.Window|GetDisplays|instance|public|generic:|()->System.Collections.Generic.IReadOnlyList`1<Goo.WindowDisplay>
 method|Goo.Window|Hide|instance|public|generic:|()->System.Boolean
 method|Goo.Window|Open|instance|public|generic:|()->Goo.Window
+method|Goo.Window|RegisterNavigation|instance|public|generic:|(handler:Goo.NavigationHandler)->System.IDisposable
 method|Goo.Window|RequestActivation|instance|public|generic:|()->System.Boolean
 method|Goo.Window|RequestClose|instance|public|generic:|()->System.Void
 method|Goo.Window|RestorePlacement|instance|public|generic:|(saved:Goo.WindowPlacement)->System.Boolean
@@ -1984,6 +2025,8 @@ method|Goo.Window|ShowFileDialogAsync|instance|public|generic:|(kind:Goo.FileDia
 method|Goo.Window|ShowMessageBoxAsync|instance|public|generic:|(options:Goo.MessageBoxOptions,cancellationToken:System.Threading.CancellationToken=null)->System.Threading.Tasks.Task`1<System.Nullable`1<System.Int32>>
 method|Goo.Window|ShowSystemMenu|instance|public|generic:|(point:Goo.Point)->System.Boolean
 method|Goo.Window|Show|instance|public|generic:|(activate:System.Boolean=true)->System.Boolean
+method|Goo.Window|TryNavigateBack|instance|public|generic:|()->System.Boolean
+method|Goo.Window|TryNavigateForward|instance|public|generic:|()->System.Boolean
 property|Goo.AccessibilityActionRequest|Action|Goo.AccessibilityAction|instance|get:public|index:()
 property|Goo.AccessibilityActionRequest|ScrollX|System.Double|instance|get:public|index:()
 property|Goo.AccessibilityActionRequest|ScrollY|System.Double|instance|get:public|index:()
@@ -2097,6 +2140,10 @@ property|Goo.Audio.SoundSource|Duration|System.TimeSpan|instance|get:public|inde
 property|Goo.Audio.SoundSource|SampleRate|System.Int32|instance|get:public|index:()
 property|Goo.Audio.SoundStreamSource|Channels|System.Int32|instance|get:public,set:private|index:()
 property|Goo.Audio.SoundStreamSource|SampleRate|System.Int32|instance|get:public,set:private|index:()
+property|Goo.BackGestureProgress|Edge|Goo.BackSwipeEdge|instance|get:public,init:public|index:()
+property|Goo.BackGestureProgress|Progress|System.Double|instance|get:public,init:public|index:()
+property|Goo.BackGestureProgress|TouchX|System.Double|instance|get:public,init:public|index:()
+property|Goo.BackGestureProgress|TouchY|System.Double|instance|get:public,init:public|index:()
 property|Goo.Blob|Key|System.String?|instance|get:public,set:public|index:()
 property|Goo.BoxShadow|Blur|System.Double|instance|get:public,init:public|index:()
 property|Goo.BoxShadow|Color|Goo.Color|instance|get:public,init:public|index:()
@@ -2552,6 +2599,7 @@ property|Goo.Image|Source|Goo.ImageSource?|instance|get:public,set:public|index:
 property|Goo.KeyEvent|IsComposing|System.Boolean|instance|get:public,init:internal|index:()
 property|Goo.KeyEvent|Key|Goo.Key|instance|get:public,init:internal|index:()
 property|Goo.KeyEvent|Modifiers|Goo.KeyModifiers|instance|get:public,init:internal|index:()
+property|Goo.KeyEvent|PlatformCode|System.Int32|instance|get:public,init:internal|index:()
 property|Goo.KeyEvent|Repeat|System.Boolean|instance|get:public,init:internal|index:()
 property|Goo.KeyEvent|TargetEditsText|System.Boolean|instance|get:public|index:()
 property|Goo.KeyModifiers|Alt|Goo.KeyModifiers|static|get:public|index:()
@@ -2614,6 +2662,12 @@ property|Goo.MotionVelocity|Item|System.Double|instance|get:public|index:(index:
 property|Goo.MotionVelocity|Value|System.Double|instance|get:public|index:()
 property|Goo.Motion|Default|System.Func`4<System.Double,System.Double,System.Double,Goo.Simulation>|static|get:public,set:public|index:()
 property|Goo.Motion|TimeScale|System.Double|static|get:public,set:public|index:()
+property|Goo.NavigationHandler|CanGoBack|System.Func`1<System.Boolean>?|instance|get:public,init:public|index:()
+property|Goo.NavigationHandler|CanGoForward|System.Func`1<System.Boolean>?|instance|get:public,init:public|index:()
+property|Goo.NavigationHandler|OnBackCancelled|System.Action?|instance|get:public,init:public|index:()
+property|Goo.NavigationHandler|OnBackProgress|System.Action`1<Goo.BackGestureProgress>?|instance|get:public,init:public|index:()
+property|Goo.NavigationHandler|OnBack|System.Action?|instance|get:public,init:public|index:()
+property|Goo.NavigationHandler|OnForward|System.Action?|instance|get:public,init:public|index:()
 property|Goo.NotificationOptions|ActivationScheme|System.String|instance|get:public,init:public|index:()
 property|Goo.NotificationOptions|ChannelId|System.String|instance|get:public,init:public|index:()
 property|Goo.NotificationOptions|ChannelName|System.String|instance|get:public,init:public|index:()
@@ -3176,6 +3230,8 @@ property|Goo.Window|BackdropFallbackColor|Goo.Color|instance|get:public,set:publ
 property|Goo.Window|Backdrop|Goo.WindowBackdrop|instance|get:public,set:public|index:()
 property|Goo.Window|Background|Goo.Color|instance|get:public,set:public|index:()
 property|Goo.Window|CanMove|System.Boolean|instance|get:public|index:()
+property|Goo.Window|CanNavigateBack|System.Boolean|instance|get:public|index:()
+property|Goo.Window|CanNavigateForward|System.Boolean|instance|get:public|index:()
 property|Goo.Window|CanPickFiles|System.Boolean|instance|get:public|index:()
 property|Goo.Window|Capabilities|Goo.WindowCapabilities|instance|get:public|index:()
 property|Goo.Window|Clipboard|Goo.WindowClipboard|instance|get:public|index:()
@@ -3253,6 +3309,8 @@ type|Goo.Audio.SoundSource|sealed-class|public|base:System.Object|interfaces:|ge
 type|Goo.Audio.SoundStreamSource|sealed-class|public|base:System.Object|interfaces:|generic:
 type|Goo.Audio.SystemSounds|static-class|public|base:System.Object|interfaces:|generic:
 type|Goo.Audio.SystemSound|enum|public|base:System.Enum|interfaces:|generic:
+type|Goo.BackGestureProgress|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.BackGestureProgress>|generic:
+type|Goo.BackSwipeEdge|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.BlendMode|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.Blob|abstract-class|public|base:System.Object|interfaces:|generic:
 type|Goo.BorderStyle|enum|public|base:System.Enum|interfaces:|generic:
@@ -3370,6 +3428,7 @@ type|Goo.MotionCompletionReason|enum|public|base:System.Enum|interfaces:|generic
 type|Goo.MotionConverter`1|class|public|base:System.Object|interfaces:|generic:T[attrs:0,constraints:]
 type|Goo.MotionVelocity|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.MotionVelocity>|generic:
 type|Goo.Motion|static-class|public|base:System.Object|interfaces:|generic:
+type|Goo.NavigationHandler|sealed-class|public|base:System.Object|interfaces:|generic:
 type|Goo.NotificationOptions|sealed-class|public|base:System.Object|interfaces:|generic:
 type|Goo.Notification|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.Notification>|generic:
 type|Goo.OffscreenRenderOptions|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.OffscreenRenderOptions>|generic:

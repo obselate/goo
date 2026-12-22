@@ -213,8 +213,9 @@ internal unsafe partial class SdlHost {
       case SDLEventType.KeyDown or SDLEventType.KeyUp {
         let k = MapKey(ev.Key.Scancode)
         let m = MapModifiers(ev.Key.Mod)
-        if t == SDLEventType.KeyUp { KeyReleased?.Invoke(k, m) }
-        else if ev.Key.Repeat == 0 { KeyPressed?.Invoke(k, m) }
+        let code = int32(ev.Key.Scancode)
+        if t == SDLEventType.KeyUp { KeyReleased?.Invoke(k, m, code) }
+        else if ev.Key.Repeat == 0 { KeyPressed?.Invoke(k, m, code) }
       }
       case SDLEventType.TextInput {
         if ev.Edit.Text != nint(0) {
@@ -471,6 +472,18 @@ internal unsafe partial class SdlHost {
       case 103: Key.KeypadEqual
       case 135: Key.World1
       case 136: Key.World2
+      case 262: Key.MediaPlay
+      case 263: Key.MediaPause
+      case 265: Key.MediaFastForward
+      case 266: Key.MediaRewind
+      case 267: Key.MediaNext
+      case 268: Key.MediaPrevious
+      case 269: Key.MediaStop
+      case 271: Key.MediaPlayPause
+      case 280: Key.BrowserSearch
+      case 282: Key.BrowserBack
+      case 283: Key.BrowserForward
+      case 285: Key.BrowserRefresh
       default: Key.Unknown
     }
   }

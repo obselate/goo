@@ -211,9 +211,14 @@ public class PlatformInput {
   /// Dispatches a physical key press through the existing keyboard routing.
   public func KeyPress(key Key, modifiers KeyModifiers) -> run(true, () -> input.QueueKeyPress(key, modifiers))
 
-  internal func DispatchKeyPress(key Key, mods KeyModifiers) bool {
+  /// Dispatches a physical key press with its host platform key code through the existing keyboard routing.
+  public func KeyPress(key Key, modifiers KeyModifiers, platformCode int32) ->
+    run(true, () -> input.QueueKeyPress(key, modifiers, platformCode))
+
+  internal func DispatchKeyPress(key Key, mods KeyModifiers, platformCode int32 = 0,
+    repeat bool = false, autoRepeat bool = true) bool {
     requireInput()
-    input.QueueKeyPress(key, mods)
+    input.QueueKeyPress(key, mods, platformCode, repeat, !autoRepeat)
     return drainResult(false)
   }
 
@@ -222,6 +227,15 @@ public class PlatformInput {
   /// Releases a physical key with the modifiers still held after the release.
   public func KeyRelease(key Key, modifiers KeyModifiers) ->
     run(false, () -> input.QueueKeyRelease(key, modifiers))
+  /// Releases a physical key with the modifiers still held and its host platform key code.
+  public func KeyRelease(key Key, modifiers KeyModifiers, platformCode int32) ->
+    run(false, () -> input.QueueKeyRelease(key, modifiers, platformCode))
+
+  internal func DispatchKeyRelease(key Key, mods KeyModifiers, platformCode int32 = 0) bool {
+    requireThread()
+    input.QueueKeyRelease(key, mods, platformCode)
+    return drainResult(false)
+  }
 
   /// Clears editor focus, composition, pressed keys, and pointer capture.
   public func FocusLost() {

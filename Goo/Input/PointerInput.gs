@@ -228,8 +228,9 @@ internal partial class PointerInput {
           return handleWheel(root, e.X, e.Y, e.DX, e.DY, e.Modifiers, e.WheelPrecision)
         }
         case PointerEventKind.Press {
-          handlePointerPress(root, resolver, text, timeS, e)
-          return current.HasPressOrDrag || dragCandM.Current != nil || dragSession != nil
+          let handled = handlePointerPress(root, resolver, text, timeS, e)
+          let navHandled = (e.Button == PointerButton.Back || e.Button == PointerButton.Forward) && handled
+          return navHandled || current.HasPressOrDrag || dragCandM.Current != nil || dragSession != nil
         }
         case PointerEventKind.Cancel {
           let diag = diagHook?.Invoke(root, PointerEventKind.Cancel, e.X, e.Y, e.Button) == true
@@ -633,7 +634,10 @@ internal partial class PointerInput {
     let semantic = acquirePrimary(e.Button)
     let prevented = dispatchPointer(root, PointerEventKind.Press, e.X, e.Y, 0.0F, 0.0F, e.Button,
       e.Modifiers, timeS)
-    if e.Button != PointerButton.Primary || prevented { return false }
+    if prevented { return false }
+    if e.Button == PointerButton.Back { return resolver.Owner?.TryNavigateBack() == true }
+    if e.Button == PointerButton.Forward { return resolver.Owner?.TryNavigateForward() == true }
+    if e.Button != PointerButton.Primary { return false }
     if current.Device == PointerDevice.Touch && nativePinch?.Claimed == true {
       return cancelInteraction(root, resolver, GestureCancelReason.LostArbitration)
     }

@@ -9,6 +9,7 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
   private var heldFocusGen int64
   private var dispatchingKey Key = Key.Unknown
   private var heldKey Key = Key.Unknown
+  private var heldPlatformCode int32
   private var heldMods KeyModifiers
   private var heldT float64
   private var nextRepeatTicks int64
@@ -29,14 +30,17 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
   internal func SetDiagnosticsHook(value((Key, KeyModifiers) -> bool)?) -> diagHook = value
 
   internal func Bind(host WindowHost) {
-    host.KeyPressed += QueueKeyPress
-    host.KeyReleased += QueueKeyRelease
+    host.KeyPressed += (k, m, c) -> QueueKeyPress(k, m, c)
+    host.KeyReleased += (k, m, c) -> QueueKeyRelease(k, m, c)
   }
 
-  internal func QueueKeyPress(k Key, m KeyModifiers) ->
-    queue.Add(KeyboardEvent{ Kind: KeyboardEventKind.Press, Key: k, Modifiers: m })
-  internal func QueueKeyRelease(k Key, m KeyModifiers) ->
-    queue.Add(KeyboardEvent{ Kind: KeyboardEventKind.Release, Key: k, Modifiers: m })
+  internal func QueueKeyPress(k Key, m KeyModifiers, platformCode int32 = 0,
+    repeat bool = false, suppressAutoRepeat bool = false) ->
+    queue.Add(KeyboardEvent{
+      Kind: KeyboardEventKind.Press, Key: k, Modifiers: m, PlatformCode: platformCode,
+      Repeat: repeat, SuppressAutoRepeat: suppressAutoRepeat })
+  internal func QueueKeyRelease(k Key, m KeyModifiers, platformCode int32 = 0) ->
+    queue.Add(KeyboardEvent{ Kind: KeyboardEventKind.Release, Key: k, Modifiers: m, PlatformCode: platformCode })
   internal func QueueText(text string, gen int64) ->
     queue.Add(KeyboardEvent{ Kind: KeyboardEventKind.Text, Text: text, TextFocusGeneration: gen })
   internal func QueueComposition(text string, s int32, l int32, gen int64) ->
@@ -53,7 +57,8 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
     switch e.Kind {
       case KeyboardEventKind.Press {
         heldMods = e.Modifiers
-        if e.Key == Key.Tab || (e.Key >= Key.Right && e.Key <= Key.End) {
+        if e.Key == Key.Tab || (e.Key >= Key.Right && e.Key <= Key.End)
+          || (e.Key >= Key.Select && e.Key <= Key.GamepadThumbRight) {
           focus.SetKeyboardModality(resolver, true)
         }
         if compActive && (compFocusGen != focus.Generation || focus.FocusedNode()?.EditorReadOnly == true) {
@@ -68,12 +73,13 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
         if modalFree { onKeyPress?.Invoke(e.Key, e.Modifiers) }
         pointer.UpdateDragModifiers(root, e.Modifiers)
         let target = focus.FocusedNode() ?? root
-        let d = dispatchKey(target, e.Key, e.Modifiers, false, true, root, resolver, text, pointer)
+        let d = dispatchKey(target, e.Key, e.Modifiers, e.PlatformCode, e.Repeat, true, root, resolver, text, pointer)
         if !compActive && d.SuppressTextInput { suppressedTextKey = e.Key }
-        if d.Repeat && focus.FocusedNode() == target {
+        if !e.SuppressAutoRepeat && !e.Repeat && d.Repeat && focus.FocusedNode() == target {
           heldTargetM = NodeMount(focus.FocusedNode())
           heldFocusGen = focus.Generation
           heldKey = e.Key
+          heldPlatformCode = e.PlatformCode
           heldMods = e.Modifiers
           heldT = 0.0
           nextRepeatTicks = repeatStartTicks == 0 ? 0
@@ -91,7 +97,7 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
         heldMods = e.Modifiers
         try {
           pointer.UpdateDragModifiers(root, e.Modifiers)
-          return dispatchKey(focus.FocusedNode() ?? root, e.Key, e.Modifiers, false, false,
+          return dispatchKey(focus.FocusedNode() ?? root, e.Key, e.Modifiers, e.PlatformCode, false, false,
             root, resolver, text, pointer).Handled
         } finally {
           if e.Key == suppressedTextKey { suppressedTextKey = Key.Unknown }
@@ -153,7 +159,7 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
     }
     try {
       resolver.Owner?.SetInputModifiers(heldMods)
-      let d = dispatchKey(heldTargetM.Current, heldKey, heldMods, true, true, root, resolver, text, pointer)
+      let d = dispatchKey(heldTargetM.Current, heldKey, heldMods, heldPlatformCode, true, true, root, resolver, text, pointer)
       if !d.Repeat { resetRepeat() }
       return d.Handled
     } catch (_ Exception) {
@@ -207,6 +213,7 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
   private func resetRepeat() {
     heldTargetM = NodeMount{}
     heldKey = Key.Unknown
+    heldPlatformCode = 0
     heldMods = KeyModifiers{}
     heldT = 0.0
     nextRepeatTicks = 0
@@ -216,14 +223,14 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
   private func kdr(h bool, r bool = false, s bool = true) KeyboardDispatchResult -> KeyboardDispatchResult(h, r, s)
 
   private func invokeKeyHandler(n Node, down bool, key Key, mods KeyModifiers,
-    repeat bool, editsText bool, gen int64) bool {
+    platformCode int32, repeat bool, editsText bool, gen int64) bool {
     guard let h = down ? InputCallbacks.KeyDown(n) : InputCallbacks.KeyUp(n) else { return false }
     let owner = CallbackDispatch.ResolveOwner(h, CellOwnership.ForCallback(n))
     let prev = owner?.BeginCallbackScope()
     var handled = false
     try {
-      handled = h(KeyEvent{ Key: key, Modifiers: mods, Repeat: repeat, IsComposing: compActive,
-        targetEditsText: editsText, Control: control, Generation: gen })
+      handled = h(KeyEvent{ Key: key, PlatformCode: platformCode, Modifiers: mods, Repeat: repeat,
+        IsComposing: compActive, targetEditsText: editsText, Control: control, Generation: gen })
     } finally { owner?.EndCallbackScope(prev, handled) }
     return handled
   }
@@ -231,7 +238,7 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
   private func canRepeat(down bool, focusGen int64, startM NodeMount, start Node) bool ->
     down && !compActive && focusGen == focus.Generation && startM.Current != nil && canReceiveInput(start)
 
-  private func dispatchKey(target Node?, key Key, mods KeyModifiers, repeat bool, down bool,
+  private func dispatchKey(target Node?, key Key, mods KeyModifiers, platformCode int32, repeat bool, down bool,
     root Node?, resolver Resolver, text TextInput, pointer PointerInput) KeyboardDispatchResult {
     guard let start = target && canReceiveInput(start) else { return KeyboardDispatchResult{} }
     let (editsText, startM) = (WindowInput.TargetEditsText(focus.FocusedNode()), NodeMount(start))
@@ -242,7 +249,7 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
     dispatchingKey = down ? key : Key.Unknown
     try {
       let focusGen = focus.Generation
-      if invokeKeyHandler(start, down, key, mods, repeat, editsText, gen) {
+      if invokeKeyHandler(start, down, key, mods, platformCode, repeat, editsText, gen) {
         return kdr(true, canRepeat(down, focusGen, startM, start), down)
       }
       if startM.Current == nil { return KeyboardDispatchResult{} }
@@ -255,7 +262,7 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
         var cur = start.Parent
         while let n = cur {
           let m = NodeMount(n)
-          if invokeKeyHandler(n, down, key, mods, repeat, editsText, gen) {
+          if invokeKeyHandler(n, down, key, mods, platformCode, repeat, editsText, gen) {
             return kdr(true, canRepeat(down, focusGen, startM, start), down)
           }
           if m.Current == nil { return KeyboardDispatchResult{} }
@@ -270,6 +277,16 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
         if !repeat { focus.MoveFocus(root, resolver, !mods.HasShift) }
         return kdr(true)
       }
+      if !repeat && down && !compActive && focusGen == focus.Generation {
+        let isBack = (mods == KeyModifiers.None && (key == Key.BrowserBack || key == Key.GamepadB))
+          || (!InputPolicy.Mac && key == Key.Left && mods == KeyModifiers.Alt)
+          || (InputPolicy.Mac && key == Key.LeftBracket && mods == KeyModifiers.Super)
+        if isBack && resolver.Owner?.TryNavigateBack() == true { return kdr(true) }
+        let isForward = (mods == KeyModifiers.None && key == Key.BrowserForward)
+          || (!InputPolicy.Mac && key == Key.Right && mods == KeyModifiers.Alt)
+          || (InputPolicy.Mac && key == Key.RightBracket && mods == KeyModifiers.Super)
+        if isForward && resolver.Owner?.TryNavigateForward() == true { return kdr(true) }
+      }
       return KeyboardDispatchResult{}
     } finally {
       control.Finish(gen)
@@ -279,11 +296,11 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
 
   private func dispatchFocusedDefault(start Node, key Key, mods KeyModifiers, repeat bool, down bool,
     root Node?, resolver Resolver, text TextInput, pointer PointerInput) KeyboardDispatchResult {
-    let isEnter = key == Key.Enter || key == Key.KeypadEnter
+    let isActivate = key == Key.Enter || key == Key.KeypadEnter || key == Key.Select || key == Key.GamepadA
     if start.Kind == NodeKind.Button {
       if down && !compActive {
-        if mods == KeyModifiers.None && (isEnter || key == Key.Space) {
-          if !repeat { if isEnter { hitActivate(root, start) } else { BeginPress(resolver, start) } }
+        if mods == KeyModifiers.None && (isActivate || key == Key.Space) {
+          if !repeat { if isActivate { hitActivate(root, start) } else { BeginPress(resolver, start) } }
           return kdr(true)
         }
         if key == Key.Escape && pressedBtnM.Current == start {
@@ -297,7 +314,7 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
       return KeyboardDispatchResult{}
     }
     if start.Kind == NodeKind.Text && start.FocusedTextLink >= 0 && down && !compActive
-      && isEnter && mods == KeyModifiers.None {
+      && isActivate && mods == KeyModifiers.None {
       if !repeat { TextLinks.Activate(start, start.FocusedTextLink) }
       return kdr(true)
     }
@@ -406,6 +423,9 @@ internal data struct KeyboardEvent {
   internal var Kind KeyboardEventKind
   internal var Key Key
   internal var Modifiers KeyModifiers
+  internal var PlatformCode int32
+  internal var Repeat bool
+  internal var SuppressAutoRepeat bool
   internal var Text string?
   internal var SelectionStart int32
   internal var SelectionLength int32

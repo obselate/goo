@@ -226,6 +226,8 @@ public partial class Window {
   private const CapLost = WindowReadbackPollStatus.DeviceLost
 
   internal var metricState WindowMetricSubscription?
+  internal var NavigationStateChanged Action?
+  private var navigationStack WindowNavigationStack?
   private var clipboard WindowClipboard?
   private var isFocused bool
   private var node Node?

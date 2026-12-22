@@ -27,11 +27,8 @@ using Android.Content.PM;
 using Goo.Android;
 
 [Activity(MainLauncher = true, Exported = true,
-    ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize
-        | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize
-        | ConfigChanges.Density | ConfigChanges.UiMode | ConfigChanges.FontScale
-        | ConfigChanges.Locale | ConfigChanges.LayoutDirection
-        | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden | ConfigChanges.Navigation)]
+    LaunchMode = LaunchMode.SingleTop,
+    ConfigurationChanges = GooActivity.HandledConfigChanges)]
 public sealed class MainActivity : GooActivity
 {
     protected override Goo.Window CreateWindow() => MyApplication.CreateWindow();
@@ -69,7 +66,7 @@ protected override Goo.Window CreateWindow()
 - Register once before `CreateWindow()` returns.
 - Cold launch and `OnNewIntent` use the same UI-thread event.
 - `IsInitial` marks the first process launch. Activity recreation does not replay the old Intent.
-- Override `OnNewIntent` only if needed. Call base, then read `LastActivationStatus` for queue or size failures.
+- Override `OnNewIntent` only if needed and call `base.OnNewIntent(intent)`.
 - The starter uses SingleTop. Add your app's URI filters and MIME types to its manifest.
 - Open document URIs with `ContentResolver`, not file paths.
 - Android owns URI grants. Use `TakePersistableUriPermission` only when the sender offers it.
@@ -91,6 +88,8 @@ protected override Goo.Window CreateWindow()
 <uses-feature android:name="android.hardware.vulkan.level"
               android:version="1" android:required="true" />
 ```
+
+Set `android:enableOnBackInvokedCallback="true"` on `<application>` so predictive back works on Android 13 and 14 as well as Android 15+.
 
 The API requirement follows the [Android Vulkan support table](https://developer.android.com/games/develop/vulkan/native-engine-support).
 Native payloads support [16 KB page alignment](https://developer.android.com/guide/practices/page-sizes).
@@ -116,12 +115,28 @@ closes the Window. Store process-recreation data in app state.
 ```csharp
 private string draft = "";
 
+private sealed class DraftCell(string initial, Action<string> onChanged) : Goo.Cell
+{
+    private string text = initial;
+
+    protected override Goo.Blob Build() => new Goo.TextEntry
+    {
+        Value = text,
+        OnChange = value =>
+        {
+            text = value;
+            onChanged(value);
+            Rebuild();
+        },
+    };
+}
+
 protected override Goo.Window CreateWindow()
 {
     draft = SavedInstanceState?.GetString("draft") ?? "";
     return new Goo.Window
     {
-        Root = new Goo.TextEntry { Value = draft, OnChange = value => draft = value }
+        Root = new DraftCell(draft, value => draft = value),
     };
 }
 
@@ -196,11 +211,25 @@ hides the keyboard. Set it to `false` to keep the keyboard open after Submit.
 Focus changes and lifecycle handling still control text input. Next and Previous
 move focus.
 
-Android owns physical key repeat timing. GooView dispatches each native key-down,
-including repeats, and releases its mapped Goo key before returning.
-A missing key-up cannot leave Goo repeat active. Mapped key-up events are consumed
-without another edit. Each key-down commits printable characters unless Ctrl or
-Alt is pressed.
+Android owns physical key repeat timing. GooView dispatches each native key-down
+with `KeyEvent.Repeat` set from `RepeatCount > 0` and disables Goo's software repeat
+timer so a missing key-up cannot leave repeat stuck. Unhandled keys (including system
+and volume keys) pass through to Android on both key-down and key-up. Unmapped keys
+still deliver `Key.Unknown` with `KeyEvent.PlatformCode` set to the native Android
+`Keycode`. TV remote OK (`DpadCenter`) maps to `Key.Select`, gamepad buttons map to
+`Key.Gamepad*`, gamepad D-pad hats (`Axis.HatX`/`Axis.HatY`) map to arrow keys, and
+mouse side buttons map to `PointerButton.Back` and `PointerButton.Forward`. Each
+key-down commits printable characters unless Ctrl or Alt is pressed.
+
+### Back and Forward navigation
+
+Register app navigation handlers with `Window.RegisterNavigation(new NavigationHandler { ... })`.
+Open popups and dismissible portals take precedence over registered Back handlers.
+`GooView` registers its Android `OnBackInvokedCallback` (and API 34+ `OnBackAnimationCallback`
+progress/cancel callbacks) only while `Window.CanNavigateBack` is true, preserving the
+system predictive back-to-home animation at root pages. Legacy `Keycode.Back`, gamepad
+`ButtonB`, and unhandled desktop `PointerButton.Back` / `Alt+Left` (macOS `Cmd+[`) use
+the same navigation stack.
 
 ## Accessibility
 

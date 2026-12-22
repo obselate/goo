@@ -8,11 +8,7 @@ import Goo.Android
     MainLauncher: true,
     Exported: true,
     LaunchMode: LaunchMode.SingleTop,
-    ConfigurationChanges: ConfigChanges.Orientation | ConfigChanges.ScreenSize
-    | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize
-    | ConfigChanges.Density | ConfigChanges.UiMode | ConfigChanges.FontScale
-    | ConfigChanges.Locale | ConfigChanges.LayoutDirection
-    | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden | ConfigChanges.Navigation
+    ConfigurationChanges: GooActivity.HandledConfigChanges
 )
 public sealed class MainActivity : GooActivity {
     protected override func CreateWindow() Goo.Window -> StarterApplication.CreateWindow()

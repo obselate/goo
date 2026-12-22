@@ -36,8 +36,8 @@ internal interface WindowHost {
   event PointerCanceled Action[int64, PointerDevice]
   event PointerHoverInvalidated Action
   event Wheel Action[float32, float32, float32, float32, KeyModifiers, WheelPrecision]
-  event KeyPressed Action[Key, KeyModifiers]
-  event KeyReleased Action[Key, KeyModifiers]
+  event KeyPressed Action[Key, KeyModifiers, int32]
+  event KeyReleased Action[Key, KeyModifiers, int32]
   event TextEntered Action[string]
   event TextEditing Action[string, int32, int32]
   event TextEditingCandidates Action[IReadOnlyList[string], int32, bool]

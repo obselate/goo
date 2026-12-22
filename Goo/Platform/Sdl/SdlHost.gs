@@ -137,8 +137,8 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
   public event PointerCanceled Action[int64, PointerDevice]
   public event PointerHoverInvalidated Action
   public event Wheel Action[float32, float32, float32, float32, KeyModifiers, WheelPrecision]
-  public event KeyPressed Action[Key, KeyModifiers]
-  public event KeyReleased Action[Key, KeyModifiers]
+  public event KeyPressed Action[Key, KeyModifiers, int32]
+  public event KeyReleased Action[Key, KeyModifiers, int32]
   public event TextEntered Action[string]
   public event TextEditing Action[string, int32, int32]
   public event TextEditingCandidates Action[IReadOnlyList[string], int32, bool]

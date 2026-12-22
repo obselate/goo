@@ -17,6 +17,15 @@ import GooApp = Goo.Application
 
 /// Hosts a Goo window and forwards Android activity lifecycle and activation events.
 abstract class GooActivity : Activity {
+    /// Configuration changes handled live by GooActivity and GooView without recreating the activity.
+    public const HandledConfigChanges ConfigChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize
+    | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize
+    | ConfigChanges.Density | ConfigChanges.UiMode | ConfigChanges.FontScale
+    | ConfigChanges.FontWeightAdjustment | ConfigChanges.ColorMode
+    | ConfigChanges.Locale | ConfigChanges.LayoutDirection
+    | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden
+    | ConfigChanges.Navigation | ConfigChanges.Touchscreen
+
     internal var PermissionsResultReceived Action[int32, []string, []Permission]?
     internal var Destroyed Action?
     internal var FilePicker AndroidFilePicker?
