@@ -100,6 +100,8 @@ internal unsafe sealed class VulkanSwapchainGeneration : IDisposable {
   internal let OpaqueClear bool
   internal let IsTransparent bool
   internal let Composition VulkanCompositionPresentation?
+  // The native swapchain a live-resize composition covers. The next native swapchain replaces it.
+  internal var Covered VulkanSwapchainGeneration?
   internal let UsesPersistentTarget bool
   private var persistentTarget VulkanPersistentColorTarget? = nil
   private var scrollCache VulkanScrollCache? = nil
@@ -425,9 +427,13 @@ internal unsafe sealed class VulkanSwapchainGeneration : IDisposable {
     disposed = true
     DestroyImageResources(afterDeviceLoss)
     var failure string?
+    if let below = Covered {
+      Covered = nil
+      failure = below.DisposeCore(afterDeviceLoss)
+    }
     if let comp = Composition {
       if afterDeviceLoss {
-        try { failure = comp.DisposeAfterDeviceLoss() } catch (e Exception) { failure = e.Message }
+        try { failure = comp.DisposeAfterDeviceLoss() ?? failure } catch (e Exception) { failure = e.Message }
       } else { comp.Dispose() }
     }
     if afterDeviceLoss { persistentTarget?.DisposeAfterDeviceLoss() } else { persistentTarget?.Dispose() }
@@ -816,7 +822,7 @@ internal sealed class VulkanPresentationRetirement {
     }
   }
 
-  private func DropGen(gen uint64) {
+  internal func DropGen(gen uint64) {
     var i = presentations.Count - 1
     while i >= 0 {
       if presentations[i].Gen == gen { presentations.RemoveAt(i) }

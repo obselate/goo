@@ -40,6 +40,9 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
     internal var EraseSub bool
     internal var Tooltip bool
     internal var Popup bool
+    internal var EdgeGrabbed bool
+    internal var Sizing bool
+    internal var ResizeComposition bool
     internal var PendingW int32
     internal var PendingH int32
     internal var Host SdlHost?
@@ -437,6 +440,20 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
       }
     }
 
+    // Opaque Vulkan windows present through DirectComposition while the user drags an edge.
+    internal func SetResizeComposition(w nint, on bool) {
+      if let st = StateOf(w, on) { lock (gate) { st.ResizeComposition = on } }
+    }
+
+    internal func UsesResizeComposition(w nint) bool {
+      guard let st = StateOf(w) else { return false }
+      return st.Sizing && st.ResizeComposition
+    }
+
+    // The first composition frame is slow, so it is made when an edge is grabbed, before it moves.
+    internal func PreparesResizeComposition(w nint) bool ->
+      UsesResizeComposition(w) && StateOf(w)?.EdgeGrabbed == true
+
     private func SetPendingSize(w nint, cw int32, ch int32) {
       if let st = StateOf(w, cw > 0) {
         lock (gate) {
@@ -447,9 +464,8 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
     }
 
     private func PreRenderResize(w nint, lp nint) {
-      if !SdlRuntime.InEventPump || inLiveResize || StateOf(w)?.Transparent != true || IsIconic(w) != 0 {
-        return
-      }
+      if !SdlRuntime.InEventPump || inLiveResize || IsIconic(w) != 0
+        || (StateOf(w)?.Transparent != true && !UsesResizeComposition(w)) { return }
       let p = *int32(lp)
       let nw = p[2] - p[0]
       let nh = p[3] - p[1]
@@ -562,6 +578,16 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
           ServiceLiveResizeGuarded()
           return res
         }
+        if let active = st {
+          if msg == 0x0112u { active.EdgeGrabbed = (wp & nuint(0xFFF0u)) == nuint(0xF000u) }
+          else if msg == 0x0231u {
+            active.Sizing = true
+            if PreparesResizeComposition(w) { ServiceLiveResizeGuarded() }
+          } else if msg == 0x0232u {
+            active.Sizing = false
+            active.EdgeGrabbed = false
+          }
+        }
         if msg == 0x0232u { SetPendingSize(w, 0, 0) }
         if st?.Fullscreen == true { return WinApi.DefSub(w, msg, wp, lp) }
         let p = *int32(lp)
@@ -618,7 +644,7 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
             && IsZoomed(w) == 0 && IsIconic(w) == 0 {
             Marshal.WriteInt32(lp, off - 4, Marshal.ReadInt32(lp, off - 4) - CaptionInset(w))
           }
-          if st?.Transparent == true { return WinApi.DefSub(w, msg, wp, lp) }
+          if st?.Transparent == true || UsesResizeComposition(w) { return WinApi.DefSub(w, msg, wp, lp) }
           let f = uint32(Marshal.ReadInt32(lp, off))
           let nf = ApplyResizeNoCopyBitsFlags(f)
           if nf != f { Marshal.WriteInt32(lp, off, int32(nf)) }

@@ -576,12 +576,19 @@ internal shared class BehaviorCoreSuite {
 
     @DllImport("user32.dll", EntryPoint: "SendMessageW")
     private func SendMessage(window nint, message uint32, wparam nuint, lparam nint) nint;
+    @DllImport("user32.dll")
+    private func GetClientRect(window nint, @Out rect []int32) int32;
+    @DllImport("user32.dll")
+    private func GetWindowRect(window nint, @Out rect []int32) int32;
+    @DllImport("user32.dll")
+    private func SetWindowPos(window nint, after nint, x int32, y int32, w int32, h int32, flags uint32) int32;
 
     internal func RegisterNativeWindows(runner TestRunner) {
         if OperatingSystem.IsWindows() {
             runner.Add("NativeWindows", "FramelessWindowKeepsSizeAcrossLimits", () -> TestFramelessSizeLimits(), false)
             runner.Add("NativeWindows", "OwnerChangesKeepFramelessDialogSize", () -> TestOwnedFramelessSize(), false)
             runner.Add("NativeWindows", "OwnedWindowOpensAtRequestedSize", () -> TestOwnedWindowSize(), false)
+            runner.Add("NativeWindows", "EdgeDragRendersBeforeWindowMoves", () -> TestEdgeDragRendersFirst(), false)
             runner.Add("NativeWindows", "DisplayChangedReportsWorkArea", () -> TestDisplayChangedForWorkArea(), false)
         }
     }
@@ -691,6 +698,81 @@ internal shared class BehaviorCoreSuite {
         } finally {
             owner.Close()
         }
+    }
+
+    // Counts builds for a new size that run while the native window still has its old size.
+    private func CountEarlyDragBuilds(backdrop WindowBackdrop) int32 {
+        const EnterSizeMove = 0x0231u
+        const ExitSizeMove = 0x0232u
+        const NoMoveNoZOrderNoActivate = 0x0016u
+        const Steps = 12
+        var target Window? = nil
+        var dragging = false
+        var early = 0
+        let client = [4]int32
+        let pixelWidth = (w Window) ->
+            Math.Round(w.Size.Width * Check.NotNullStruct(w.GetCurrentDisplay()).ContentScale)
+        let window = Window{
+            Title: "EdgeDrag",
+            Size: LayoutSize(200, 140),
+            Backdrop: backdrop,
+            Root: LambdaCell(() -> {
+                if let w = target && w.Size.Width > 0.0 && dragging {
+                    let _ = GetClientRect(w.NativeHandle.Handle, client)
+                    if float64(client[2]) != pixelWidth(w) { early++ }
+                }
+                return Container{ Width: Length.Percent(100), Height: Length.Percent(100) }
+            }),
+        }
+        target = window
+        var drag System.Threading.Tasks.Task? = nil
+        var capture System.Threading.Tasks.Task[WindowCapture?]? = nil
+        window.FramePresented += () -> {
+            if drag != nil { return }
+            let handle = window.NativeHandle.Handle
+            let outer = [4]int32
+            let _ = GetWindowRect(handle, outer)
+            drag = System.Threading.Tasks.Task.Run(() -> {
+                // Many short drags follow, because each one swaps the presentation twice.
+                for round in 0 ... 42 {
+                    let _ = SendMessage(handle, EnterSizeMove, nuint(0), nint(0))
+                    dragging = true
+                    for step in (round < 2 ? 1 : Steps - 1) ... Steps + 1 {
+                        let _ = SetWindowPos(handle, nint(0), 0, 0, outer[2] - outer[0] + step * 10,
+                            outer[3] - outer[1] + step * 5, NoMoveNoZOrderNoActivate)
+                        System.Threading.Thread.Sleep(5)
+                    }
+                    dragging = false
+                    let _ = SendMessage(handle, ExitSizeMove, nuint(0), nint(0))
+                    System.Threading.Thread.Sleep(round < 2 ? 100 : 20)
+                }
+            })
+        }
+        let _ = window.Open()
+        let expected = pixelWidth(window) + float64(Steps * 10)
+        let poll = window.Every(TimeSpan.FromMilliseconds(50.0), () -> {
+            if capture == nil && drag?.IsCompleted == true { capture = window.CaptureAsync() }
+            if capture?.IsCompleted == true { window.Close() }
+        })
+        let stop = window.After(TimeSpan.FromSeconds(30.0), () -> window.Close())
+        try {
+            Application.Run(window)
+        } finally {
+            poll.Dispose()
+            stop.Dispose()
+            if window.IsOpen { window.Close() }
+        }
+        Check.NotNull(drag, "No first frame, $backdrop").GetAwaiter().GetResult()
+        let done = Check.NotNull(capture, "The drag did not finish, $backdrop").GetAwaiter().GetResult()
+        Check.Equal(expected, float64(Check.NotNull(done, "No capture, $backdrop").Width), "Width after the drag, $backdrop")
+        return early
+    }
+
+    // Vulkan drivers without DirectComposition sharing render both windows after they resize.
+    private func TestEdgeDragRendersFirst() {
+        if CountEarlyDragBuilds(WindowBackdrop.Transparent) == 0 { return }
+        Check.True(CountEarlyDragBuilds(WindowBackdrop.Opaque) > 0,
+            "An opaque window rendered only after its edge moved")
     }
 
     private func TestDisplayChangedForWorkArea() {

@@ -270,6 +270,9 @@ internal unsafe partial class VulkanWindowTarget {
     startupRendStart = DiagnosticTimestamp()
     memoryAllocator = rt.MemoryAllocator
     imageResources = rt.ImageResources
+    if !host.Transparent && CanUseWindowsComposition(physicalDevice) {
+      WindowsBackdrop.SetResizeComposition(host.WindowsPresentationHandle, true)
+    }
     if let d = diagnostics {
       let ts = VulkanDiagnosticTimestampState(d, windowObjectAccounting)
       timestampState = ts
@@ -607,6 +610,7 @@ internal unsafe partial class VulkanWindowTarget {
 
   private func TeardownResources(afterLoss bool) bool {
     var tsDestroyed = false
+    vkIgnore(ReleaseResizeCover)
     VulkanSharedRuntime.TryDispose(imageScene)
     if !afterLoss {
       VulkanSharedRuntime.TryDispose(offscreenRenderer)
@@ -698,8 +702,28 @@ internal unsafe partial class VulkanWindowTarget {
     if MarkOnce(1u) && t0 != 0uL { RecordDiagnosticTiming(VulkanDiagnosticEventIds.SwapchainCreate, VulkanDiagnosticCategories.Window, t0) }
   }
 
+  private prop liveResizing bool {
+    get -> OperatingSystem.IsWindows() && !host.Transparent && !host.IsPopup
+      && WindowsBackdrop.UsesResizeComposition(host.WindowsPresentationHandle)
+  }
+
+  private prop liveResizeEnded bool {
+    get -> generation?.Composition != nil && !host.Transparent && !liveResizing
+  }
+
+  private prop liveResizeSwitching bool {
+    get -> liveResizeEnded || (liveResizing && generation != nil && generation?.Composition == nil
+      && WindowsBackdrop.PreparesResizeComposition(host.WindowsPresentationHandle))
+  }
+
+  // Detaching the visual before the native frame below it is on screen would flash an old frame.
+  private func ReleaseResizeCover() {
+    resizeCover?.ReleaseReference()
+    resizeCover = nil
+  }
+
   private func TryFastResizeComposition(w int32, h int32) bool {
-    if surfaceLost || primitiveRenderer == nil || layerPool == nil
+    if liveResizeEnded || surfaceLost || primitiveRenderer == nil || layerPool == nil
       || generation?.TryResizeComposition(w, h, vsync) != true { return false }
     framebufferWidth = w
     framebufferHeight = h
@@ -753,6 +777,7 @@ internal unsafe partial class VulkanWindowTarget {
       surfRec = true
       if !RecoverLostSurface() { return false }
     }
+    ReleaseResizeCover()
     var next VulkanSwapchainGeneration?
     try {
       if !TryCreateGeneration(w, h, out next) {
@@ -787,7 +812,17 @@ internal unsafe partial class VulkanWindowTarget {
     RebuildFrameResources()
     generation = created
     IsTransparent = created.IsTransparent
-    if let prev = old {
+    if let prev = old && created.Composition != nil && !host.Transparent && prev.Composition == nil {
+      // WaitForGpu saw every present of the covered swapchain finish, and it presents no more.
+      created.Covered = prev
+      presentationRetirement.DropGen(prev.Generation)
+    } else if let prev = old {
+      if !host.Transparent && prev.Composition != nil {
+        if created.Composition != nil {
+          created.Covered = prev.Covered
+          prev.Covered = nil
+        } else { resizeCover = prev.Composition.Root.Retain() }
+      }
       retiredSwapchains.Enqueue(prev, presentationRetirement)
       CaptureDiagnosticSwapchains()
       if !prev.PresentFenceEnabled {
@@ -944,9 +979,10 @@ internal unsafe partial class VulkanWindowTarget {
       SwapchainMutableFormat: deviceFacts.SwapchainMutableFormat,
       SwapchainMaintenanceVariant: boot.SwapMaint, WindowObjectAccounting: windowObjectAccounting,
       Diagnostics: diagnostics, Runtime: runtime?.Runtime,
-      OldSwapchain: generation?.Handle ?? VkSwapchainKHR.Null,
+      OldSwapchain: generation?.Covered?.Handle ?? generation?.Handle ?? VkSwapchainKHR.Null,
       PreviousComposition: generation?.Composition, GenerationId: nextGenId,
       Width: w, Height: h, Vsync: vsync, Transparent: host.Transparent,
+      LiveResize: liveResizing,
       AllowInherited: host.AllowInheritedCompositeAlpha,
       PreferExtent: host.PreferRequestedFramebufferExtent,
       PreferMinimumImageCount: host.PreferMinimumSwapchainImageCount,
@@ -956,6 +992,9 @@ internal unsafe partial class VulkanWindowTarget {
     let ok = swapchainPresenter.TryCreateGeneration(
       spec, host, ref startupState, out next, out let lost, out let retry)
     if lost { surfaceLost = true }
+    if spec.LiveResize && ok && next?.Composition == nil {
+      WindowsBackdrop.SetResizeComposition(spec.Hwnd, false)
+    }
     if retry { frameFailureRetryable = true }
     return ok
   }
