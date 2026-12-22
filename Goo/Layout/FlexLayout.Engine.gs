@@ -201,7 +201,8 @@ internal partial class FlexLayoutEngine {
       else { MeasureLeaf(node, in request, box, w, h, frame, state) }
     } else if !arrange && !request.Baseline && Known(w) && Known(h) {
       FlexSize{Width: w, Height: h, Baseline: h}
-    } else if node.Children.Count == 0 || node.SolverMode == LayoutSolverMode.Virtual {
+    } else if node.Children.Count == 0 || node.SolverMode == LayoutSolverMode.Virtual
+      || node.SolverMode == LayoutSolverMode.Sized {
       let rh = Known(h) ? h : box.Clamp(0.0F, false)
       FlexSize{Width: Known(w) ? w : box.Clamp(0.0F, true), Height: rh, Baseline: rh}
     } else { SolveFlex(node, ref request, box, dir, w, h, arrange, frame, state) }

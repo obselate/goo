@@ -486,6 +486,9 @@ internal class Node {
   internal prop RetainedCustomLayout CustomLayoutState? {
     get -> SolverMode == LayoutSolverMode.Custom ? RetainedLayoutState as CustomLayoutState : nil
     set -> setSolverState(value, LayoutSolverMode.Custom) }
+  internal prop RetainedSizedState SizedNodeState? {
+    get -> SolverMode == LayoutSolverMode.Sized ? RetainedLayoutState as SizedNodeState : nil
+    set -> setSolverState(value, LayoutSolverMode.Sized) }
 
   internal prop Parent Node? {
     get -> d.parent

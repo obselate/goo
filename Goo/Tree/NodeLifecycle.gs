@@ -41,7 +41,14 @@ internal class NodeLifecycle {
       if n.po != nil { Portals.Remove(n) }
       n.IsPortal = false
       if n.ContainerFocusScopeState != nil { ContainerFocusScopes.Remove(n) }
-      if resetReuse { n.RareStyle = nil }
+      if resetReuse {
+        if n.SolverMode == LayoutSolverMode.Sized {
+          let st = n.RetainedSizedState
+          n.RetainedSizedState = nil
+          st?.Dispose()
+        }
+        n.RareStyle = nil
+      }
     }
 
     private func disposeTree(n Node) Exception? {
@@ -68,6 +75,10 @@ internal class NodeLifecycle {
       if n.HasAccessibilityNodeState { AccessibilityNodeStates.Remove(n) }
       if n.SolverMode == LayoutSolverMode.Virtual {
         try { Virtualization.Dispose(n) } catch (error Exception) { firstError ??= error }
+      } else if n.SolverMode == LayoutSolverMode.Sized {
+        let st = n.RetainedSizedState
+        n.RetainedSizedState = nil
+        st?.Dispose()
       }
       if n.TextLayout != nil || n.PriorTextLayout != nil || n.TextLayoutCache != nil
         || n.TextAnalysis != nil || n.PassiveTextPresentation != nil || n.EntryShape != nil {

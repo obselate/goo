@@ -136,12 +136,23 @@ internal sealed class DiagonalLayoutAlgorithm : LayoutAlgorithm {
     }
 }
 
+internal sealed class SizedHostCell(build Func[Blob]) : Cell {
+    protected override func Build() Blob -> build()
+    internal func Refresh() -> Rebuild()
+}
+
+internal enum SizedBreakpoint {
+    Compact;
+    Wide;
+}
+
 internal shared class BehaviorLayoutTextSuite {
     internal func Register(runner TestRunner) {
         runner.Add("Layout", "FlexGrowAbsoluteMinMaxAspectAndDpiSnapping", () -> TestFlexAbsoluteAndDpi(), false)
         runner.Add("Layout", "GridTracksSpanAndDockLayout", () -> TestGridAndDock(), false)
         runner.Add("Layout", "VirtualListTenThousandItemsWindowedMaterialization", () -> TestVirtual10k(), false)
         runner.Add("Layout", "CustomLayoutAlgorithmAndOverlay", () -> TestCustomLayout(), false)
+        runner.Add("Layout", "SizedContentBoxBreakpointsStateContextAndComposition", () -> TestSized(), false)
         runner.Add("Text", "HarfBuzzShapingVendSansBidiWrapAndTrimming", () -> TestTextShapingAndBidi(), false)
         runner.Add("Text", "TextDocumentUndoRedoTransactionsAndLines", () -> TestTextDocument())
         runner.Add("Text", "TextEditorControllerSelectionCaretAndCommands", () -> TestTextEditorController())
@@ -199,6 +210,250 @@ internal shared class BehaviorLayoutTextSuite {
         Check.Approx(0.0, cell.Child0.BorderBox.X, 0.5)
         Check.Approx(30.0, cell.Child1.BorderBox.X, 0.5)
         Check.Approx(30.0, cell.Child1.BorderBox.Y, 0.5)
+    }
+
+    private func TestSized() {
+        // Argument validation.
+        let _ = Check.Throws[ArgumentNullException](() -> { let _ = Sized(default(Func[LayoutSize, Blob])) })
+        let _ = Check.Throws[ArgumentNullException](() -> {
+            let _ = Sized(default(Func[LayoutSize, int32]), (_ int32) -> Text("x"))
+        })
+        let _ = Check.Throws[ArgumentNullException](() -> {
+            let _ = Sized((_ LayoutSize) -> 0, default(Func[int32, Blob]))
+        })
+        let _ = Check.Throws[ArgumentNullException](() -> {
+            let build Func[SizedBreakpoint, Blob] = (_ SizedBreakpoint) -> Text("x")
+            let _ = Sized.Create(default(Func[LayoutSize, SizedBreakpoint]), build)
+        })
+
+        // 1. Raw Sized receives content-box size, has zero intrinsic size, supports Element styles, and rebuilds on resize.
+        var lastRawSize = LayoutSize(0, 0)
+        var rawBuilds = 0
+        let rawSizedHandle = ElementHandle()
+        let rawChildHandle = ElementHandle()
+        let rawCell = SizedHostCell(() -> {
+            let sized = Sized((sz LayoutSize) -> {
+                rawBuilds++
+                lastRawSize = sz
+                return Container{
+                    Handle: rawChildHandle,
+                    Width: Length.Px(900),
+                    Height: Length.Px(500),
+                    Children: []Blob{ Text("raw") }
+                }
+            })
+            sized.Handle = rawSizedHandle
+            sized.Flex = 1.0
+            sized.Padding = Edges(10)
+            sized.BorderWidth = Edges(2)
+            return Row{
+                Width: Length.Percent(100),
+                Height: Length.Percent(100),
+                Children: []Blob{ sized }
+            }
+        })
+        {
+            using let host = TestHost()
+            let _ = host.Mount(rawCell, 324, 224)
+            Check.Equal(1, rawBuilds)
+            Check.Approx(300.0, lastRawSize.Width, 0.5, "Raw Sized must pass content-box width")
+            Check.Approx(200.0, lastRawSize.Height, 0.5, "Raw Sized must pass content-box height")
+            Check.Approx(324.0, rawSizedHandle.BorderBox.Width, 0.5, "Oversized child must not expand Sized")
+            Check.Approx(224.0, rawSizedHandle.BorderBox.Height, 0.5)
+            Check.Approx(12.0, rawChildHandle.BorderBox.X, 0.5, "Child must sit at padding + border inset")
+            Check.Approx(12.0, rawChildHandle.BorderBox.Y, 0.5)
+
+            host.Resize(424, 224, 424, 224)
+            host.Pump(1)
+            Check.Equal(2, rawBuilds, "Raw Sized must rebuild on resize")
+            Check.Approx(400.0, lastRawSize.Width, 0.5)
+        }
+
+        // 2. Zero-boxing int keyed Sized + Sized.Create<TKey> skip rebuilds within a bucket while arranging child geometry,
+        // and preserve State + Context subscriptions across skipped resizes.
+        let threshold = State[float64](600.0)
+        let labelState = State[string]("v1")
+        let ctx = Context[string]("ctx1")
+        var intSelects = 0
+        var intBuilds = 0
+        var lastIntBucket = -1
+        var lastObservedLabel = ""
+        var lastObservedCtx = ""
+        var parentVersion = 1
+        var enumSelects = 0
+        var enumBuilds = 0
+        var lastEnumMode = SizedBreakpoint.Compact
+        let keyedChildHandle = ElementHandle()
+        let nestedInnerHandle = ElementHandle()
+        let portalSizedHandle = ElementHandle()
+        let virtualSeen = HashSet[int32]()
+        var showHiddenSized = false
+        var hiddenBuilds = 0
+        var zeroBuilds = 0
+        var zeroSize = LayoutSize(-1, -1)
+        var swapToContainer = false
+
+        let keyedCell = SizedHostCell(() -> {
+            let v = parentVersion
+            if swapToContainer {
+                return Container{ Width: Length.Percent(100), Height: Length.Percent(100) }
+            }
+            let intSized = Sized(
+                (sz LayoutSize) -> {
+                    intSelects++
+                    return sz.Width < threshold.Value ? 0 : 1
+                },
+                (bucket int32) -> {
+                    intBuilds++
+                    lastIntBucket = bucket
+                    lastObservedLabel = labelState.Value
+                    lastObservedCtx = ctx.Read()
+                    let inner = Sized((innerSz LayoutSize) -> Container{
+                        Handle: nestedInnerHandle,
+                        Width: Length.Px(innerSz.Width),
+                        Height: Length.Px(20),
+                        Children: []Blob{ Text("$v-$bucket-$lastObservedLabel-$lastObservedCtx") }
+                    })
+                    inner.Width = Length.Percent(100)
+                    inner.Height = Length.Px(20)
+                    let list = Virtual.List(50, 20.0, (idx int32) -> {
+                        virtualSeen.Add(idx)
+                        return Container{ Width: Length.Percent(100), Height: Length.Px(20), Children: []Blob{ Text("r$idx") } }
+                    })
+                    list.Width = Length.Percent(100)
+                    list.Height = Length.Px(60)
+                    return Column{
+                        Handle: keyedChildHandle,
+                        Width: Length.Percent(100),
+                        Height: Length.Percent(100),
+                        Children: []Blob{ inner, list }
+                    }
+                }
+            )
+            intSized.Width = Length.Percent(100)
+            intSized.Height = Length.Px(100)
+
+            let enumSized = Sized.Create(
+                (sz LayoutSize) -> {
+                    enumSelects++
+                    return sz.Width < 600.0 ? SizedBreakpoint.Compact : SizedBreakpoint.Wide
+                },
+                (mode SizedBreakpoint) -> {
+                    enumBuilds++
+                    lastEnumMode = mode
+                    return Text(mode.ToString())
+                }
+            )
+            enumSized.Width = Length.Percent(100)
+            enumSized.Height = Length.Px(24)
+
+            let zeroSized = Sized((sz LayoutSize) -> {
+                zeroBuilds++
+                zeroSize = sz
+                return Text("zero")
+            })
+            zeroSized.Width = Length.Px(0)
+            zeroSized.Height = Length.Px(0)
+
+            let hiddenSized = Sized((_ LayoutSize) -> {
+                hiddenBuilds++
+                return Text("hidden")
+            })
+            hiddenSized.Width = Length.Px(80)
+            hiddenSized.Height = Length.Px(20)
+            hiddenSized.Display = showHiddenSized ? Display.Flex : Display.None
+
+            let portalSized = Sized((sz LayoutSize) -> Container{
+                Handle: portalSizedHandle,
+                Width: Length.Px(sz.Width),
+                Height: Length.Px(sz.Height),
+                Children: []Blob{ Text("portal") }
+            })
+            portalSized.Width = Length.Percent(100)
+            portalSized.Height = Length.Percent(100)
+
+            return Column{
+                Width: Length.Percent(100),
+                Height: Length.Percent(100),
+                Children: []Blob{
+                    intSized,
+                    enumSized,
+                    zeroSized,
+                    hiddenSized,
+                    Portal{
+                        Width: Length.Px(140),
+                        Height: Length.Px(60),
+                        Children: []Blob{ portalSized }
+                    }
+                }
+            }
+        })
+
+        {
+            using let host = TestHost()
+            let win = host.Mount(keyedCell, 500, 300)
+            Check.Equal(1, intSelects)
+            Check.Equal(1, intBuilds)
+            Check.Equal(0, lastIntBucket)
+            Check.Equal(1, enumSelects)
+            Check.Equal(1, enumBuilds)
+            Check.Equal(SizedBreakpoint.Compact, lastEnumMode)
+            Check.Approx(500.0, keyedChildHandle.BorderBox.Width, 0.5)
+            Check.Approx(500.0, nestedInnerHandle.BorderBox.Width, 0.5, "Nested Sized must converge on frame 1")
+            Check.True(virtualSeen.Count >= 3, "Virtual list inside Sized must materialize on frame 1")
+            Check.Approx(140.0, portalSizedHandle.BorderBox.Width, 0.5, "Sized inside Portal must receive Portal size")
+            Check.Equal(1, zeroBuilds, "Zero-sized visible Sized must still build")
+            Check.Approx(0.0, zeroSize.Width, 0.5)
+            Check.Equal(0, hiddenBuilds, "Display.None Sized must defer building until shown")
+
+            // Same-bucket resize: selectKey runs once, build is skipped, child still re-arranges to 550.
+            host.Resize(550, 300, 550, 300)
+            host.Pump(1)
+            Check.Equal(2, intSelects, "selectKey must run once per resize")
+            Check.Equal(1, intBuilds, "Same-bucket resize must skip int keyed rebuild")
+            Check.Equal(2, enumSelects)
+            Check.Equal(1, enumBuilds, "Same-bucket resize must skip generic Create<TKey> rebuild")
+            Check.Approx(550.0, keyedChildHandle.BorderBox.Width, 0.5, "Skipped keyed resize must still arrange child")
+            Check.Approx(550.0, nestedInnerHandle.BorderBox.Width, 0.5, "Nested Sized inside skipped keyed parent must still update")
+
+            // State read inside build stays subscribed across skipped resize.
+            labelState.Value = "v2"
+            host.Pump(1)
+            Check.Equal(2, intBuilds, "State read in build must trigger rebuild after skipped resize")
+            Check.Equal("v2", lastObservedLabel)
+
+            // Context read inside build stays subscribed across skipped resize.
+            ctx.Set(win, "ctx2")
+            host.Pump(1)
+            Check.Equal(3, intBuilds, "Context read in build must trigger rebuild")
+            Check.Equal("ctx2", lastObservedCtx)
+
+            // State read inside selectKey stays subscribed and flips bucket without a resize.
+            threshold.Value = 520.0
+            host.Pump(1)
+            Check.Equal(4, intBuilds, "State read in selectKey must trigger rebuild")
+            Check.Equal(1, lastIntBucket)
+
+            // Cross enum breakpoint via resize.
+            host.Resize(640, 300, 640, 300)
+            host.Pump(1)
+            Check.Equal(2, enumBuilds, "Crossing breakpoint must rebuild generic Sized.Create<TKey>")
+            Check.Equal(SizedBreakpoint.Wide, lastEnumMode)
+            Check.Equal(4, intBuilds, "Already in bucket 1, so int keyed build stays skipped at 640")
+
+            // Parent rebuild propagates new captured values and reveals Display.None Sized.
+            parentVersion = 2
+            showHiddenSized = true
+            keyedCell.Refresh()
+            host.Pump(1)
+            Check.Equal(5, intBuilds, "Parent rebuild must re-run Sized builder for updated captures")
+            Check.Equal(1, hiddenBuilds, "Toggling Display.None off must build Sized")
+
+            // Replacing Sized with Container disposes cleanly.
+            swapToContainer = true
+            keyedCell.Refresh()
+            host.Pump(1)
+        }
     }
 
     private func TestTextShapingAndBidi() {
