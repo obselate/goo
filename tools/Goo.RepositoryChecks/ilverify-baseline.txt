@@ -170,7 +170,7 @@
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WaylandBackdrop::BindRegistry(native int, [S.P.CoreLib]System.Collections.Generic.List`1<native int>, [Goo]Goo.WlGlobal, [Goo]Goo.WlRemove, native int&, native int&)][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WaylandBackdrop::Configure([Goo]Goo.WaylandBackdropOptions, int32, int32)][offset][found address of IntPtr][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WaylandTransferPipe::RetryOrThrow(int32, int16, string, [S.P.CoreLib]System.Threading.CancellationToken)][offset][found address of '[Goo]Goo.PollFd'][expected Native Int] Unexpected type on the stack.
-[IL]: Error [StackUnexpected]: [Goo.dll : Goo.WindowsCompositionDevice::.ctor(native int, uint64)][offset][found address of '[S.P.CoreLib]System.Guid'][expected Native Int] Unexpected type on the stack.
+[IL]: Error [StackUnexpected]: [Goo.dll : Goo.WindowsCompositionDevice::.ctor(native int, uint64, bool)][offset][found address of '[S.P.CoreLib]System.Guid'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WindowsCompositionDevice::Present(native int, uint32, uint32, uint32, uint32, [Goo]Goo.VulkanDamageRegion, bool, bool, native int, uint64, uint64&)][offset][found address of '[Goo]Goo.WindowsRect'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WindowsCompositionDevice::TryGetPreferredAdapterLuid(native int)][offset][found address of '[S.P.CoreLib]System.Guid'][expected Native Int] Unexpected type on the stack.
 [IL]: Error [StackUnexpected]: [Goo.dll : Goo.WindowsMenuBridge::Build([S.P.CoreLib]System.Collections.Generic.IReadOnlyList`1<Goo.MenuItem>, [Goo]Goo.NativeMenuSnapshot, bool, int32)][offset][found address of '[Goo]Goo.MenuWinItem'][expected Native Int] Unexpected type on the stack.
@@ -408,6 +408,7 @@
 [IL]: Error []: [Goo.dll : Goo.ComApi::GetI32(native int, int32, int32&)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.ComApi::GetPtr(native int, int32, native int&)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.ComApi::GetPtr(native int, int32, native int, native int&)] ImportCalli not implemented
+[IL]: Error []: [Goo.dll : Goo.ComApi::GetPtr(native int, int32, native int, native int, native int&)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.ComApi::GetPtrU32(native int, int32, uint32, native int&)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.ComApi::GetU32(native int, int32, uint32&)] ImportCalli not implemented
 [IL]: Error []: [Goo.dll : Goo.ComApi::Rel(native int)] ImportCalli not implemented
