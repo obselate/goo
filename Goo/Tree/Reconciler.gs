@@ -250,7 +250,7 @@ internal partial class Reconciler {
   }
 
   private func nodeKindFor(kind BlobKind) NodeKind? -> switch kind {
-    case BlobKind.Container, BlobKind.Portal, BlobKind.Virtual, BlobKind.Svg: NodeKind.Container
+    case BlobKind.Container, BlobKind.Portal, BlobKind.Virtual, BlobKind.Svg, BlobKind.Sized: NodeKind.Container
     case BlobKind.Button: NodeKind.Button
     case BlobKind.Text: NodeKind.Text
     case BlobKind.TextEntry: NodeKind.Entry
@@ -302,6 +302,7 @@ internal partial class Reconciler {
         syncChildren(n, p.Children, initial)
       }
       case BlobKind.Virtual { reconcileVirtual(n, cast[Virtual](el), initial) }
+      case BlobKind.Sized { reconcileSized(n, cast[Sized](el), initial) }
       case BlobKind.Text { applyText(n, cast[Text](el), initial) }
       case BlobKind.TextEntry { applyEntry(n, cast[TextEntry](el), initial) }
       case BlobKind.TextEditor { reconcileEditor(n, cast[TextEditor](el), initial) }
@@ -646,6 +647,7 @@ internal partial class Reconciler {
       n.ContextVersion = Context?.LineageVersion ?? 0uL
       if binding == nil && n.Fiber == nil && !n.HasContextDependentSubtree { return n }
       Virtualization.State(n)?.BindContext(Context, Owner, n.CallbackOwner)
+      n.RetainedSizedState?.BindContext(Context, Owner, n.CallbackOwner)
       for i in 0 ... n.Children.Count {
         let old = n.Children[i]
         let child = rebindRetainedContext(old)
@@ -1193,10 +1195,12 @@ internal partial class Reconciler {
     if n.Fiber != nil || n.Key != b.Key { return false }
     return switch b.Kind {
       case BlobKind.Virtual: n.Kind == NodeKind.Container && !n.IsPortal && (recyclingRow || Virtualization.State(n) != nil)
+      case BlobKind.Sized: n.Kind == NodeKind.Container && !n.IsPortal && (recyclingRow || n.SolverMode == LayoutSolverMode.Sized)
       case BlobKind.Button: n.Kind == NodeKind.Button
       case BlobKind.Portal: n.Kind == NodeKind.Container && n.IsPortal
       case BlobKind.Container:
-        n.Kind == NodeKind.Container && !n.IsPortal && !n.HasVectorState && Virtualization.State(n) == nil
+        n.Kind == NodeKind.Container && !n.IsPortal && !n.HasVectorState
+          && Virtualization.State(n) == nil && n.SolverMode != LayoutSolverMode.Sized
       case BlobKind.Svg: n.Kind == NodeKind.Container && n.HasVectorState
       case BlobKind.Text: n.Kind == NodeKind.Text
       case BlobKind.TextEntry: n.Kind == NodeKind.Entry

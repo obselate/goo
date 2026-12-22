@@ -143,7 +143,8 @@ internal struct LayoutPlacement {
   shared {
     internal func NeedsProjection(n Node, ref ideal bool) bool {
       let count = n.Children.Count
-      if n.RetainedVirtualState != nil || count == 0 || !n.LogicalLayout.Valid { return false }
+      if n.RetainedVirtualState != nil || n.SolverMode == LayoutSolverMode.Sized
+        || count == 0 || !n.LogicalLayout.Valid { return false }
       var active = n.RetainedLayoutTransition?.HasSizeOffset == true
       var retained = false
       var diff = plTarget(n, false) != plTarget(n, true)
