@@ -952,7 +952,8 @@ public partial class Window {
 
   private prop EffectiveUiScale float64 { get -> uiScaleSet ? uiScale : (Owner?.EffectiveUiScale ?? 1.0) }
   internal prop EffectiveContentScale float64 {
-    get -> host != nil ? contentScale : (Owner?.EffectiveContentScale ?? contentScale)
+    // SdlHost applies the display scale when it creates a window, but not when it creates a popup.
+    get -> host != nil || popup == nil ? contentScale : (Owner?.EffectiveContentScale ?? contentScale)
   }
   internal prop NativeScale float64 { get -> EffectiveUiScale * EffectiveContentScale }
 

@@ -581,6 +581,7 @@ internal shared class BehaviorCoreSuite {
         if OperatingSystem.IsWindows() {
             runner.Add("NativeWindows", "FramelessWindowKeepsSizeAcrossLimits", () -> TestFramelessSizeLimits(), false)
             runner.Add("NativeWindows", "OwnerChangesKeepFramelessDialogSize", () -> TestOwnedFramelessSize(), false)
+            runner.Add("NativeWindows", "OwnedWindowOpensAtRequestedSize", () -> TestOwnedWindowSize(), false)
             runner.Add("NativeWindows", "DisplayChangedReportsWorkArea", () -> TestDisplayChangedForWorkArea(), false)
         }
     }
@@ -649,6 +650,45 @@ internal shared class BehaviorCoreSuite {
             Check.Equal(opened, height(), "Owner Size changed the dialog height")
         } finally {
             dialog.Close()
+            owner.Close()
+        }
+    }
+
+    private func TestOwnedWindowSize() {
+        let owner = HiddenWindow(true)
+        owner.UiScale = 1.5
+        let _ = owner.Open()
+
+        try {
+            let display = Check.NotNullStruct(owner.GetCurrentDisplay()).ContentScale
+            for decorated in []bool{ false, true } {
+                for uiScale in []float64{ 1.5, 1.0 } {
+                    let dialog = HiddenWindow(decorated)
+                    dialog.Owner = owner
+                    dialog.Size = LayoutSize(300, 200)
+                    dialog.MaxSize = LayoutSize(320, 220)
+                    if uiScale != owner.UiScale { dialog.UiScale = uiScale }
+                    let _ = dialog.Open()
+
+                    try {
+                        let verify = (width float64, height float64, step string) -> {
+                            let label = "$step, decorated $decorated, UiScale $uiScale"
+                            let bounds = Check.NotNullStruct(dialog.CapturePlacement()).NormalBounds
+                            Check.Equal(Math.Round(width * display * uiScale), bounds.Width, "Native width: $label")
+                            Check.Equal(Math.Round(height * display * uiScale), bounds.Height, "Native height: $label")
+                        }
+                        verify(300, 200, "Open")
+                        Check.Equal(LayoutSize(300, 200), dialog.Size, "Size after Open, decorated $decorated")
+                        dialog.Size = LayoutSize(400, 400)
+                        verify(320, 220, "MaxSize")
+                        dialog.Size = LayoutSize(100, 100)
+                        verify(200, 150, "MinSize")
+                    } finally {
+                        dialog.Close()
+                    }
+                }
+            }
+        } finally {
             owner.Close()
         }
     }
