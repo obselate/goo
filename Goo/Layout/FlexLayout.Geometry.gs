@@ -250,7 +250,7 @@ internal partial class FlexLayoutEngine {
     n.LogicalLayout.Snapped = snapped
     if !same { n.LogicalLayout.RectSynced = false }
     let leaf = IsMeasured(n)
-    if leaf || n.Children.Count == 0 {
+    if leaf || n.Children.Count == 0 || n.SolverMode == LayoutSolverMode.Sized {
       if leaf && (n.HasCustomLayout || n.Children.Count > 0) { FinalizeMeasuredChildren(n, density, frame, state) }
       markFinalized(n, false)
       return

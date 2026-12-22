@@ -206,6 +206,8 @@ ctor|Goo.Shape|public|()
 ctor|Goo.Shape|public|(draw:System.Action`2<Goo.Painter,Goo.LayoutSize>)
 ctor|Goo.Shape|public|(path:Goo.VectorPath,fill:System.Nullable`1<Goo.Paint>=null,stroke:System.Nullable`1<Goo.Stroke>=null)
 ctor|Goo.Simulation|protected|()
+ctor|Goo.Sized|public|(build:System.Func`2<Goo.LayoutSize,Goo.Blob>)
+ctor|Goo.Sized|public|(selectKey:System.Func`2<Goo.LayoutSize,System.Int32>,build:System.Func`2<System.Int32,Goo.Blob>)
 ctor|Goo.State`1|public|(initial:!0?,comparer:System.Collections.Generic.IEqualityComparer`1<!0?>?=null)
 ctor|Goo.Stroke|public|(paint:Goo.Paint,width:System.Double=1,cap:Goo.StrokeCap=Butt,join:Goo.StrokeJoin=Miter,miterLimit:System.Double=4,vectorEffect:Goo.VectorEffect=None,dashes:System.Collections.Generic.IReadOnlyList`1<System.Double>?=null,dashOffset:System.Double=0)
 ctor|Goo.Style|public|()
@@ -1743,6 +1745,7 @@ method|Goo.Simulation|Done|abstract|public|generic:|(elapsed:System.TimeSpan)->S
 method|Goo.Simulation|Position|abstract|public|generic:|(elapsed:System.TimeSpan)->System.Double
 method|Goo.Simulation|Velocity|abstract|public|generic:|(elapsed:System.TimeSpan)->System.Double
 method|Goo.SingleInstanceGuard|Dispose|instance|public|generic:|()->System.Void
+method|Goo.Sized|Create|static|public|generic:TKey[attrs:0,constraints:]|(selectKey:System.Func`2<Goo.LayoutSize,!!0?>,build:System.Func`2<!!0?,Goo.Blob>)->Goo.Sized
 method|Goo.State`1|Notify|instance|public|generic:|()->System.Void
 method|Goo.State`1|Post|instance|public|generic:|(mutation:System.Action)->System.Void
 method|Goo.State`1|Set|instance|public|generic:|(value:!0?)->System.Boolean
@@ -3473,6 +3476,7 @@ type|Goo.Shape|sealed-class|public|base:Goo.Element|interfaces:|generic:
 type|Goo.Simulation|abstract-class|public|base:System.Object|interfaces:|generic:
 type|Goo.SingleInstanceGuard|sealed-class|public|base:System.Object|interfaces:System.IDisposable|generic:
 type|Goo.SizeToContent|enum|public|base:System.Enum|interfaces:|generic:
+type|Goo.Sized|sealed-class|public|base:Goo.Element|interfaces:|generic:
 type|Goo.State`1|sealed-class|public|base:System.Object|interfaces:|generic:T[attrs:0,constraints:]
 type|Goo.StrokeCap|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.StrokeJoin|enum|public|base:System.Enum|interfaces:|generic:

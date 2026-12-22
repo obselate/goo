@@ -25,7 +25,8 @@ import System
 internal enum LayoutSolverMode {
   Flex;
   Virtual;
-  Custom
+  Custom;
+  Sized;
 }
 
 internal enum FlexMeasureMode {

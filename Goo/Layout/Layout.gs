@@ -128,6 +128,7 @@ internal partial class Layout {
   internal func MarkStructureDirty() {
     portalStructureDirty = true
     scrollListDirty = true
+    sizedListDirty = true
     if LengthDeclarations.Active { lengthRoot = nil }
   }
 
@@ -448,6 +449,12 @@ internal partial class Layout {
     } else if let state = CustomLayouts.State(n) {
       syncable = false
       readCustomChildren(n, state, visual, hiddenSub)
+    } else if n.SolverMode == LayoutSolverMode.Sized {
+      let (ix, iy) = (BoxGeometry.Inset(n, PhysicalEdge.Left), BoxGeometry.Inset(n, PhysicalEdge.Top))
+      for i in 0 ... n.Children.Count {
+        let c = n.Children[i]
+        if !c.IsPortal && !readRect(c, visual.X + ix, visual.Y + iy, hidden: hiddenSub) { syncable = false }
+      }
     } else {
       var ideal = false
       let proj = !hiddenSub && TransitionPhase != LayoutTransitionPhase.StandaloneSizes
@@ -463,6 +470,12 @@ internal partial class Layout {
           projectedX: off.X, projectedY: off.Y, idealX: iOff.X, idealY: iOff.Y) { syncable = false }
       }
     }
+    refreshContainment(n, media)
+    n.LogicalLayout.RectSynced = syncable
+    return syncable
+  }
+
+  private func refreshContainment(n Node, media bool) {
     n.HitContained = !media && !(n.Kind == NodeKind.Shape && n.ShapeVectorEffect == VectorEffect.NonScalingStroke)
     if n.HitContained {
       for i in 0 ... n.Children.Count {
@@ -475,8 +488,6 @@ internal partial class Layout {
     }
     n.PaintContained = computePaintContained(n)
     if !trySubtreeBounds(n) { clearCull(n) }
-    n.LogicalLayout.RectSynced = syncable
-    return syncable
   }
 
   private func clearCull(n Node) {
@@ -637,7 +648,9 @@ internal partial class Layout {
       return
     }
     var (cw, ch) = (0.0F, 0.0F)
-    let (ix, iy) = (BoxGeometry.Inset(n, PhysicalEdge.Left), BoxGeometry.Inset(n, PhysicalEdge.Top))
+    let sized = n.SolverMode == LayoutSolverMode.Sized
+    let (ix, iy) = sized ? (0.0F, 0.0F)
+      : (BoxGeometry.Inset(n, PhysicalEdge.Left), BoxGeometry.Inset(n, PhysicalEdge.Top))
     for i in 0 ... n.Children.Count {
       let c = n.Children[i]
       if c.IsPortal || !c.LogicalLayout.Valid { continue }

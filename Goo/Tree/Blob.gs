@@ -19,6 +19,7 @@ internal enum BlobKind {
   Cell;
   GpuSurface;
   Svg;
+  Sized;
 }
 
 internal data struct TextLinkSpan(Range TextRange, OnClick Action?, OnClickAsync Func[Task]?) { }

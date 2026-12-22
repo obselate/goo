@@ -225,10 +225,12 @@ public partial class Window {
       let deferV = mayDeferV && !layoutChanged && !hasEffect(effects, EfStruct | EfLayout | EfContent)
         && input.NextTickDeadlineSeconds() > wallDt
       if hasEffect(effects, EfRect) { layout.RefreshRects(n, portalRoot) }
+      if runSized(n, vw, vh, ref effects) { layoutChanged = true }
       let ve = deferV ? EfNone : runVirtual(n, vw, vh, 3, false)
       if ve != EfNone {
         effects |= ve
         layoutChanged = true
+        if runSized(n, vw, vh, ref effects) { layoutChanged = true }
       }
       if layoutApplicationPending {
         layout.RefreshRects(n, portalRoot)
@@ -262,6 +264,7 @@ public partial class Window {
             if ve2 != EfNone {
               effects |= ve2
               layoutChanged = true
+              if runSized(n, vw, vh, ref effects) { layoutChanged = true }
               let _ = syncInputAfterTree(n, ref effects, ve2, vw, vh)
             }
           }
@@ -273,6 +276,7 @@ public partial class Window {
         effects |= resolver.FlushEffects()
         if layout.NeedsLayout(n, portalRoot, vw, vh) {
           calculateLayout(n, vw, vh)
+          let _ = runSized(n, vw, vh, ref effects)
           layoutChanged = true
         }
         input.RefreshTextPlacement()
@@ -401,6 +405,35 @@ public partial class Window {
     return extra | rec.Effects
   }
 
+  private func runSized(n Node, vw float32, vh float32, ref allEffects ReconcileEffects) bool {
+    var changed = false
+    for _ in 0 ... 3 {
+      if !layout.NeedsSizedRefresh(n) { break }
+      let rPt = profiler.Start()
+      let rec = makeReconciler(true, profiler.Active ? profiler : nil)
+      rec.CauseFilter = layoutCauseFilter
+      var flushed = false
+      var arranged = false
+      try {
+        arranged = layout.RefreshSized(n, rec)
+        rec.FlushStyles()
+        flushed = true
+      } finally { finishReconcile(rec, rPt, flushed) }
+      let se = rec.Effects
+      if se != EfNone {
+        allEffects |= se
+        changed = true
+      }
+      if arranged { changed = true }
+      if hasEffect(se, EfStruct) {
+        syncPortals(n)
+        if layout.NeedsLayout(n, portalRoot, vw, vh) { calculateLayout(n, vw, vh) }
+      }
+      if se == EfNone && !arranged { break }
+    }
+    return changed
+  }
+
   private func runVirtual(n Node, vw float32, vh float32, passes int32, force bool) ReconcileEffects {
     var total = EfNone
     for _ in 0 ... passes {
@@ -444,6 +477,7 @@ public partial class Window {
     allEffects |= resolver.FlushEffects()
     if !layout.NeedsLayout(n, portalRoot, vw, vh) { return false }
     calculateLayout(n, vw, vh)
+    let _ = runSized(n, vw, vh, ref allEffects)
     return true
   }
 
@@ -537,6 +571,7 @@ public partial class Window {
 
   private func hasApplicationLayoutWork() bool {
     if layoutApplicationRetry || hasAppLayoutFlag() { return true }
+    if let root = node && layout.HasApplicationSized(root) { return true }
     for i in 0 ... cellBatch.Count {
       let sub = cellBatch[i]
       if LayoutOrigin.IsApplication(sub.Cause) || sub.Cell.HasDirtyFor(LayoutCause.Application) { return true }
@@ -553,7 +588,10 @@ public partial class Window {
       if layout.NeedsLayout(root, portalRoot, vw, vh) || hasEffect(cont, EfLayout | EfStruct) {
         calculateLayout(root, vw, vh)
       } else if hasEffect(cont, EfRect) { layout.RefreshRects(root, portalRoot) }
+      var baseSized = EfNone
+      let _ = runSized(root, vw, vh, ref baseSized)
       let _ = runVirtual(root, vw, vh, 3, true)
+      let _ = runSized(root, vw, vh, ref baseSized)
     } finally { LayoutOrigin.Baseline = prev }
   }
 

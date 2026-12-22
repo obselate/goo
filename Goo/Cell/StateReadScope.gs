@@ -29,6 +29,8 @@ internal sealed class StateReadScope(onInvalidated Action) : IDisposable {
     return prev
   }
 
+  internal func PreserveOnExit() { preserving = true }
+
   internal func Exit(previous StateReadFrame, succeeded bool) {
     if !reading || Current != this {
       throw InvalidOperationException("State read scopes must exit in reverse entry order.")
