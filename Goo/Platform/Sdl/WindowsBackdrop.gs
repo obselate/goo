@@ -40,6 +40,10 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
     internal var EraseSub bool
     internal var Tooltip bool
     internal var Popup bool
+    internal var EdgeGrabbed bool
+    internal var Sizing bool
+    internal var Growing bool
+    internal var ResizeComposition bool
     internal var PendingW int32
     internal var PendingH int32
     internal var Host SdlHost?
@@ -108,6 +112,8 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
   shared {
     private let gate Object = Object()
     private let states Dictionary[nint, WinState] = Dictionary[nint, WinState]()
+    @ThreadStatic
+    internal var SdlAppliesBounds bool
     private var inLiveResize bool
 
     internal func DwmAttr(w nint, a uint32, val int32) bool {
@@ -285,6 +291,7 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
       if suppressErase { SuppressTransparentErase(w) }
       else { let _ = SyncFrameMargins(w) }
       if tooltip { ConfigureTooltip(w) }
+      StackPopupWithOwner(w)
     }
 
     internal func ConfigureTooltip(w nint) {
@@ -294,6 +301,18 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
       if next != ex { WinApi.SetLong(w, -20, next) }
       SetFlag(w, 4, true)
       WinApi.Sub(w, nint(&CaptionMessage), nuint(1), nuint(0))
+    }
+
+    private func IsTopmost(w nint) bool -> (WinApi.GetLong(w, -20) & nint(8)) != nint(0)
+
+    // SDL makes every popup topmost. A popup of a normal window belongs directly above that window,
+    // not above other applications.
+    internal func StackPopupWithOwner(w nint) {
+      let owner = GetWindow(w, 4u)
+      if owner == nint(0) || !IsTopmost(w) || IsTopmost(owner) { return }
+      SetWindowPos(w, nint(-2), 0, 0, 0, 0, 0x213u)
+      let above = GetWindow(owner, 3u)
+      if above != nint(0) && above != w { SetWindowPos(w, above, 0, 0, 0, 0, 0x213u) }
     }
 
     private func SyncStaleModifiers() {
@@ -435,6 +454,21 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
       }
     }
 
+    // Opaque Vulkan windows present through DirectComposition while the user drags an edge, and
+    // while a visible window grows at once, for example when it is maximized.
+    internal func SetResizeComposition(w nint, on bool) {
+      if let st = StateOf(w, on) { lock (gate) { st.ResizeComposition = on } }
+    }
+
+    internal func UsesResizeComposition(w nint) bool {
+      guard let st = StateOf(w) else { return false }
+      return (st.Sizing || st.Growing) && st.ResizeComposition
+    }
+
+    // The first composition frame is slow, so it is made when an edge is grabbed, before it moves.
+    internal func PreparesResizeComposition(w nint) bool ->
+      UsesResizeComposition(w) && (StateOf(w)?.EdgeGrabbed == true || StateOf(w)?.Growing == true)
+
     private func SetPendingSize(w nint, cw int32, ch int32) {
       if let st = StateOf(w, cw > 0) {
         lock (gate) {
@@ -445,15 +479,19 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
     }
 
     private func PreRenderResize(w nint, lp nint) {
-      if !SdlRuntime.InEventPump || inLiveResize || StateOf(w)?.Transparent != true || IsIconic(w) != 0 {
-        return
-      }
+      guard let st = StateOf(w) else { return }
+      if !SdlRuntime.InEventPump || inLiveResize || IsIconic(w) != 0
+        || (!st.Transparent && !st.ResizeComposition) { return }
       let p = *int32(lp)
       let nw = p[2] - p[0]
       let nh = p[3] - p[1]
       if nw <= 0 || nh <= 0 { return }
       if GetClientRect(w, out var cur) != 0
         && !ShouldPreRenderClientResize(cur.Right - cur.Left, cur.Bottom - cur.Top, nw, nh) { return }
+      if !st.Transparent && !st.Sizing {
+        if IsWindowVisible(w) == 0 { return }
+        st.Growing = true
+      }
       SetPendingSize(w, nw, nh)
       try { ServiceLiveResizeGuarded() }
       catch {
@@ -464,6 +502,12 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
 
     private func SizingFrame(w nint) bool ->
       (StateOf(w)?.Decorated ?? true) == false && (WinApi.GetLong(w, -16) & nint(0x00040000)) != nint(0)
+
+    // The caption SDL adds to a borderless sizing frame. WM_NCCALCSIZE returns it to the client.
+    private func CaptionInset(w nint) int32 {
+      let d = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393) ? GetDpiForWindow(w) : 0u
+      return Metric(4, d) + Metric(33, d) + Metric(92, d)
+    }
 
     private func Metric(i int32, dpi uint32) int32 ->
       dpi != 0u ? GetSystemMetricsForDpi(i, dpi) : GetSystemMetrics(i)
@@ -543,6 +587,16 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
           return st?.Transparent == true ? WinApi.DefSub(w, msg, wp, lp) : nint(1)
         }
         if msg == 0x000Fu && suppress { ClearRedirection(w) }
+        if let growing = st && msg == 0x0047u && growing.Growing {
+          let res = WinApi.DefSub(w, msg, wp, lp)
+          growing.Growing = false
+          return res
+        }
+        if msg == 0x0047u && st?.Popup == true {
+          let res = WinApi.DefSub(w, msg, wp, lp)
+          StackPopupWithOwner(w)
+          return res
+        }
         if msg == 0x0005u {
           if wp == nuint(1) || wp == nuint(4) {
             SetPendingSize(w, 0, 0)
@@ -553,6 +607,16 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
           SetPendingSize(w, 0, 0)
           ServiceLiveResizeGuarded()
           return res
+        }
+        if let active = st {
+          if msg == 0x0112u { active.EdgeGrabbed = (wp & nuint(0xFFF0u)) == nuint(0xF000u) }
+          else if msg == 0x0231u {
+            active.Sizing = true
+            if PreparesResizeComposition(w) { ServiceLiveResizeGuarded() }
+          } else if msg == 0x0232u {
+            active.Sizing = false
+            active.EdgeGrabbed = false
+          }
         }
         if msg == 0x0232u { SetPendingSize(w, 0, 0) }
         if st?.Fullscreen == true { return WinApi.DefSub(w, msg, wp, lp) }
@@ -574,7 +638,12 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
           }
           if let host = st?.Host { return host.DispatchMaximizeButton(w, msg, wp, lp) }
         } else if msg == 0x24u && lp != nint(0) && SizingFrame(w) {
+          let (defMaxW, defMaxH) = (p[8], p[9])
           let res = WinApi.DefSub(w, msg, wp, lp)
+          let (limitW, limitH) = (p[8] != defMaxW, p[9] != defMaxH)
+          let caption = CaptionInset(w)
+          p[7] = Math.Max(0, p[7] - caption)
+          if limitH { p[9] -= caption }
           if !TryMaxWorkRect(w, out var mon, out var adj) { return res }
           let mw = adj.Right - adj.Left
           let mh = adj.Bottom - adj.Top
@@ -582,8 +651,8 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
           p[3] = mh
           p[4] = adj.Left - mon.Left
           p[5] = adj.Top - mon.Top
-          if p[8] < mw { p[8] = mw }
-          if p[9] < mh { p[9] = mh }
+          if (!limitW || IsZoomed(w) != 0) && p[8] < mw { p[8] = mw }
+          if (!limitH || IsZoomed(w) != 0) && p[9] < mh { p[9] = mh }
           return nint(0)
         } else if msg == 0x83u && lp != nint(0) {
           if SizingFrame(w) && IsZoomed(w) != 0 && TryMaxWorkRect(w, out var _, out var adj) {
@@ -599,8 +668,13 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
           if SizingFrame(w) { p[1] = origTop }
           if wp != nuint(0) { PreRenderResize(w, lp) }
           return res
-        } else if msg == 0x46u && lp != nint(0) && st?.Transparent != true {
+        } else if msg == 0x46u && lp != nint(0) {
           let off = nint.Size * 2 + 16
+          if SdlAppliesBounds && (Marshal.ReadInt32(lp, off) & 1) == 0 && SizingFrame(w)
+            && IsZoomed(w) == 0 && IsIconic(w) == 0 {
+            Marshal.WriteInt32(lp, off - 4, Marshal.ReadInt32(lp, off - 4) - CaptionInset(w))
+          }
+          if st?.Transparent == true || UsesResizeComposition(w) { return WinApi.DefSub(w, msg, wp, lp) }
           let f = uint32(Marshal.ReadInt32(lp, off))
           let nf = ApplyResizeNoCopyBitsFlags(f)
           if nf != f { Marshal.WriteInt32(lp, off, int32(nf)) }
@@ -630,7 +704,9 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
     @DllImport("user32.dll") internal func GetClientRect(w nint, out r WindowsRect) int32;
     @DllImport("user32.dll") internal func GetWindowRect(w nint, out r WindowsRect) int32;
     @DllImport("user32.dll") private func IsZoomed(w nint) int32;
+    @DllImport("user32.dll") private func IsWindowVisible(w nint) int32;
     @DllImport("user32.dll") private func IsIconic(w nint) int32;
+    @DllImport("user32.dll") private func GetWindow(w nint, relation uint32) nint;
     @DllImport("user32.dll")
     private func SetWindowPos(w nint, a nint, x int32, y int32, cx int32, cy int32, f uint32) int32;
     @DllImport("user32.dll", EntryPoint: "DefWindowProcW")

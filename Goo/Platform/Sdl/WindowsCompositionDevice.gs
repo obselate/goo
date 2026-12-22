@@ -35,6 +35,7 @@ private data struct DxgiPresParams(DirtyRectsCount uint32, DirtyRects nint,
 internal unsafe sealed class WindowsCompositionDevice {
   internal let Hwnd nint
   internal let Luid uint64
+  internal let Opaque bool
   internal var Device nint
   internal var Context nint
   internal var Factory nint
@@ -57,9 +58,10 @@ internal unsafe sealed class WindowsCompositionDevice {
   private var verifyDetach bool
   private var detachFailure string?
 
-  internal init(hwnd nint, luid uint64) {
+  internal init(hwnd nint, luid uint64, opaque bool = false) {
     Hwnd = hwnd
     Luid = luid
+    Opaque = opaque
     var adapter nint
     var imm nint
     var dev nint
@@ -79,8 +81,11 @@ internal unsafe sealed class WindowsCompositionDevice {
       catch (_ EntryPointNotFoundException) {
         Check(DCompositionCreateDevice(dxgi, nint(&id), out comp), "DCompositionCreateDevice")
       }
+      // Native code writes to locals here because the garbage collector can move this object.
+      var made nint
       Check(cast[unmanaged[Stdcall](nint, nint, int32, *nint) -> int32](
-        Method(comp, 6))(comp, hwnd, 0, &target), "CreateTargetForHwnd")
+        Method(comp, 6))(comp, hwnd, 0, &made), "CreateTargetForHwnd")
+      target = made
       Check(ComApi.GetPtr(comp, 7, out visual), "CreateVisual")
       Check(ComApi.CallI32(visual, 11, 0), "SetBitmapInterpolationMode")
       Check(ComApi.CallI32(visual, 12, 1), "SetBorderMode")
@@ -115,9 +120,11 @@ internal unsafe sealed class WindowsCompositionDevice {
     let create = swapchain == nint(0)
     if !create && scW == w && scH == h { return backbuffer != nint(0) && backbufferRtv != nint(0) }
     if create {
-      var desc = DxgiSwapDesc(w, h, 87, 0, 1u, 0u, 0x20u, 3u, 0, 3, 1, 0u)
+      var desc = DxgiSwapDesc(w, h, 87, 0, 1u, 0u, 0x20u, 3u, 0, 3, Opaque ? 3 : 1, 0u)
+      var made nint
       if cast[unmanaged[Stdcall](nint, nint, *DxgiSwapDesc, nint, *nint) -> int32](
-        Method(Factory, 24))(Factory, Device, &desc, nint(0), &swapchain) < 0 { return false }
+        Method(Factory, 24))(Factory, Device, &desc, nint(0), &made) < 0 { return false }
+      swapchain = made
     } else {
       ComApi.Zero(ref backbufferRtv)
       ComApi.Zero(ref backbuffer)
@@ -126,10 +133,11 @@ internal unsafe sealed class WindowsCompositionDevice {
       resized = true
     }
     var texId = Guid("6f15aaf2-d208-4e89-9ab4-489535d34f9c")
+    var buffer nint
     if cast[unmanaged[Stdcall](nint, uint32, *Guid, *nint) -> int32](
-        Method(swapchain, 9))(swapchain, 0u, &texId, &backbuffer) < 0
-      || cast[unmanaged[Stdcall](nint, nint, nint, *nint) -> int32](
-        Method(Device, 9))(Device, backbuffer, nint(0), &backbufferRtv) < 0 { return false }
+      Method(swapchain, 9))(swapchain, 0u, &texId, &buffer) < 0 { return false }
+    backbuffer = buffer
+    if ComApi.GetPtr(Device, 9, buffer, nint(0), out backbufferRtv) < 0 { return false }
     scW = w
     scH = h
     cleanBufs = 0u

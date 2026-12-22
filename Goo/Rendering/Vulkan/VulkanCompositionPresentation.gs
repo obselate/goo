@@ -102,7 +102,7 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
         && TryGetDeviceLuid(inst, pd) != 0uL && SupportsExternalPresentation(inst, pd, out _)
 
     internal func TryCreate(
-      runtime VulkanSharedRuntime, hwnd nint, extent VkExtent2D, vsync bool,
+      runtime VulkanSharedRuntime, hwnd nint, extent VkExtent2D, vsync bool, opaque bool,
       previous VulkanCompositionPresentation?,
       accounting VulkanObjectAccounting?) VulkanCompositionPresentation? {
       if !OperatingSystem.IsWindows() || hwnd == nint(0) { return nil }
@@ -119,9 +119,10 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
         let resizable = (GetWindowLongPtr(hwnd, -16) & nint(0x00040000)) != nint(0)
         let cap = ComputeBucketedCapacity(extent, QueryMonitorExtent(hwnd), maxExt, prevCap, resizable)
         let reusable = previous != nil && previous.Root.Luid == luid
-          && previous.Root.Hwnd == hwnd && previous.Root.IsHealthy() ? previous.Root.Retain() : nil
+          && previous.Root.Hwnd == hwnd && previous.Root.Opaque == opaque
+          && previous.Root.IsHealthy() ? previous.Root.Retain() : nil
         return VulkanCompositionPresentation(
-          runtime, reusable ?? WindowsCompositionDevice(hwnd, luid),
+          runtime, reusable ?? WindowsCompositionDevice(hwnd, luid, opaque),
           extent.width, extent.height, cap.width, cap.height, vsync, accounting)
       } catch (e ExternalException) {
         if e.ErrorCode == int32(VkConstants.VK_ERROR_DEVICE_LOST) {
@@ -177,6 +178,7 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
     }
   }
 
+  // Native code writes to locals here because the garbage collector can move this object.
   private func Create(width uint32, height uint32) {
     var desc = WindowsCompositionTextureDescription{
       Width: width, Height: height, MipLevels: 1u, ArraySize: 1u, Format: 87,
@@ -184,7 +186,9 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
     }
     let createTex = cast[unmanaged[Stdcall](nint, *WindowsCompositionTextureDescription, nint, *nint) -> int32](
       WindowsCompositionDevice.Method(Root.Device, 5))
-    WindowsCompositionDevice.Check(createTex(Root.Device, &desc, nint(0), &texture), "CreateTexture2D")
+    var madeTexture nint
+    WindowsCompositionDevice.Check(createTex(Root.Device, &desc, nint(0), &madeTexture), "CreateTexture2D")
+    texture = madeTexture
     let res = WindowsCompositionDevice.Query(texture, "30961379-4609-4a41-998e-54fe567ee0c1")
     var sharedTex nint
     try {
@@ -200,7 +204,9 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
     var iid = Guid("affde9d1-1df7-4bb7-8a34-0f46251dab80")
     let createFence = cast[unmanaged[Stdcall](nint, uint64, uint32, *Guid, *nint) -> int32](
       WindowsCompositionDevice.Method(Root.Device, 68))
-    WindowsCompositionDevice.Check(createFence(Root.Device, 0uL, 2u, &iid, &fence), "CreateFence")
+    var madeFence nint
+    WindowsCompositionDevice.Check(createFence(Root.Device, 0uL, 2u, &iid, &madeFence), "CreateFence")
+    fence = madeFence
     var sharedFence nint
     try {
       let share = cast[unmanaged[Stdcall](nint, nint, uint32, nint, *nint) -> int32](
@@ -214,8 +220,10 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
       var info = VkSemaphoreCreateInfo{
         sType: VkConstants.VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, pNext: *void(&typeInfo),
       }
-      Check(runtime.Dispatch.vkCreateSemaphore(runtime.Device, &info, nil, &Semaphore),
+      var madeSemaphore VkSemaphore
+      Check(runtime.Dispatch.vkCreateSemaphore(runtime.Device, &info, nil, &madeSemaphore),
         "Composition semaphore creation failed")
+      Semaphore = madeSemaphore
       var importInfo = VkImportSemaphoreWin32HandleInfoKHR{
         sType: VkExternalConstants.ImportSemaphoreWin32HandleInfo, semaphore: Semaphore,
         handleType: VkExternalConstants.SemaphoreD3D12Fence, handle: sharedFence,
@@ -239,7 +247,9 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
         | uint32(VkConstants.VK_IMAGE_USAGE_TRANSFER_SRC_BIT),
       sharingMode: VkConstants.VK_SHARING_MODE_EXCLUSIVE,
     }
-    Check(d.vkCreateImage(runtime.Device, &imgInfo, nil, &Image), "Composition image creation failed")
+    var madeImage VkImage
+    Check(d.vkCreateImage(runtime.Device, &imgInfo, nil, &madeImage), "Composition image creation failed")
+    Image = madeImage
     var reqs = VkMemoryRequirements2{ sType: VkConstants.VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2 }
     var reqsInfo = VkImageMemoryRequirementsInfo2{
       sType: VkConstants.VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2, image: Image,
@@ -263,7 +273,9 @@ internal unsafe sealed class VulkanCompositionPresentation : IDisposable {
       sType: VkConstants.VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, pNext: *void(&importInfo),
       allocationSize: reqs.memoryRequirements.size, memoryTypeIndex: memType,
     }
-    Check(d.vkAllocateMemory(runtime.Device, &alloc, nil, &memory), "Composition memory import failed")
+    var madeMemory VkDeviceMemory
+    Check(d.vkAllocateMemory(runtime.Device, &alloc, nil, &madeMemory), "Composition memory import failed")
+    memory = madeMemory
     var bindInfo = VkBindImageMemoryInfo{
       sType: VkConstants.VK_STRUCTURE_TYPE_BIND_IMAGE_MEMORY_INFO, image: Image, memory: memory,
     }

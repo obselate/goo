@@ -59,7 +59,7 @@ internal unsafe partial class VulkanWindowTarget {
     frameFailureRetryable = false
     frameRenderDeferred = false
     try {
-      if recreatePending {
+      if recreatePending || liveResizeSwitching {
         if !RecreateSwapchain(requestedWidth, requestedHeight) || recreatePending {
           lastDamageResult = DamageResult.Rendered
           return
@@ -1146,6 +1146,12 @@ internal unsafe partial class VulkanWindowTarget {
       ClearActiveFrame()
     }
     if completed {
+      AdvanceResizeCover()
+      if restoreFrames > 0 {
+        restoreFrames--
+        forceFullRedraw = true
+        host.Wake()
+      }
       firstPresentPending = false
       initImgWaitStart = 0L
       PresentationAccepted?.Invoke(acceptedTicks)

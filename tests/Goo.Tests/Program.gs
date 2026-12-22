@@ -43,6 +43,7 @@ func Main(args[]string) int32 {
 
     if isGpuMode {
         GoldenSuite.RegisterGpuGoldens(runner)
+        BehaviorCoreSuite.RegisterNativeWindows(runner)
     } else {
         if mode == "all" || mode == "api" {
             ApiContractSuite.Register(runner)

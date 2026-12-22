@@ -11,6 +11,7 @@ import System.Linq
 import System.Numerics
 import System.Reflection
 import System.Reflection.Emit
+import System.Runtime.InteropServices
 import System.Text
 import System.Threading
 import System.Threading.Tasks
@@ -571,6 +572,359 @@ internal shared class BehaviorCoreSuite {
         Check.True(px[at(14, 44) + 2] > uint8(200), "FillCircles array circle 0 must render blue")
         Check.True(px[at(40, 44) + 2] > uint8(200), "FillCircles array circle 1 must render blue")
         Check.True(px[at(66, 44)] > uint8(200) && px[at(66, 44) + 1] > uint8(170), "FillCircles span circle must render yellow")
+    }
+
+    @DllImport("user32.dll", EntryPoint: "GetWindowLongPtrW")
+    private func GetWindowLong(window nint, index int32) nint;
+    @DllImport("dwmapi.dll")
+    private func DwmGetWindowAttribute(window nint, attribute uint32, out value int32, size uint32) int32;
+    @DllImport("user32.dll", EntryPoint: "SendMessageW")
+    private func SendMessage(window nint, message uint32, wparam nuint, lparam nint) nint;
+    @DllImport("user32.dll")
+    private func GetClientRect(window nint, @Out rect []int32) int32;
+    @DllImport("user32.dll")
+    private func GetWindowRect(window nint, @Out rect []int32) int32;
+    @DllImport("user32.dll")
+    private func SetWindowPos(window nint, after nint, x int32, y int32, w int32, h int32, flags uint32) int32;
+
+    internal func RegisterNativeWindows(runner TestRunner) {
+        if OperatingSystem.IsWindows() {
+            runner.Add("NativeWindows", "FramelessWindowKeepsSizeAcrossLimits", () -> TestFramelessSizeLimits(), false)
+            runner.Add("NativeWindows", "OwnerChangesKeepFramelessDialogSize", () -> TestOwnedFramelessSize(), false)
+            runner.Add("NativeWindows", "OwnedWindowOpensAtRequestedSize", () -> TestOwnedWindowSize(), false)
+            runner.Add("NativeWindows", "EdgeDragRendersBeforeWindowMoves", () -> TestEdgeDragRendersFirst(), false)
+            runner.Add("NativeWindows", "ShownWindowWaitsForFrame", () -> TestShownWindowWaitsForFrame(), false)
+            runner.Add("NativeWindows", "OwnedWindowsFollowTopmost", () -> TestOwnedWindowsFollowTopmost(), false)
+            runner.Add("NativeWindows", "RestoreRepeatsFrame", () -> TestRestoreRepeatsFrame(), false)
+            runner.Add("NativeWindows", "DisplayChangedReportsWorkArea", () -> TestDisplayChangedForWorkArea(), false)
+        }
+    }
+
+    private func HiddenWindow(decorated bool) Window -> Window{
+        Title: "WindowLimits",
+        Size: LayoutSize(400, 300),
+        MinSize: LayoutSize(200, 150),
+        Decorated: decorated,
+        InitiallyVisible: false,
+        Root: CounterCell(),
+    }
+
+    private func TestFramelessSizeLimits() {
+        const EnterSizeMove = 0x0231u
+        const ExitSizeMove = 0x0232u
+
+        for decorated in []bool{ false, true } {
+            let window = HiddenWindow(decorated)
+            let _ = window.Open()
+
+            try {
+                let scale = Check.NotNullStruct(window.GetCurrentDisplay()).ContentScale
+                let verify = (width float64, height float64, step string) -> {
+                    let bounds = Check.NotNullStruct(window.CapturePlacement()).NormalBounds
+                    Check.Equal(Math.Round(width * scale), bounds.Width, "$step width, decorated $decorated")
+                    Check.Equal(Math.Round(height * scale), bounds.Height, "$step height, decorated $decorated")
+                }
+                verify(400, 300, "Open")
+                window.MinSize = LayoutSize(210, 150)
+                verify(400, 300, "First MinSize")
+                window.MinSize = LayoutSize(220, 150)
+                verify(400, 300, "Second MinSize")
+                window.MaxSize = LayoutSize(500, 400)
+                verify(400, 300, "MaxSize")
+                window.Size = LayoutSize(220, 150)
+                verify(220, 150, "Size at MinSize")
+                window.Size = LayoutSize(500, 400)
+                verify(500, 400, "Size at MaxSize")
+                let _ = SendMessage(window.NativeHandle.Handle, EnterSizeMove, nuint(0), nint(0))
+                window.MinSize = LayoutSize(230, 150)
+                let _ = SendMessage(window.NativeHandle.Handle, ExitSizeMove, nuint(0), nint(0))
+                verify(500, 400, "MinSize during a drag")
+                window.UiScale = 3.0
+                window.UiScale = 1.0
+                verify(500, 400, "UiScale with both limits")
+            } finally {
+                window.Close()
+            }
+        }
+    }
+
+    private func TestOwnedFramelessSize() {
+        let owner = HiddenWindow(false)
+        let dialog = HiddenWindow(false)
+        dialog.Owner = owner
+        let _ = owner.Open()
+        let _ = dialog.Open()
+
+        try {
+            let height = () -> Check.NotNullStruct(dialog.CapturePlacement()).NormalBounds.Height
+            let opened = height()
+            owner.MinSize = LayoutSize(210, 150)
+            Check.Equal(opened, height(), "Owner MinSize changed the dialog height")
+            owner.Size = LayoutSize(410, 300)
+            Check.Equal(opened, height(), "Owner Size changed the dialog height")
+        } finally {
+            dialog.Close()
+            owner.Close()
+        }
+    }
+
+    private func TestOwnedWindowSize() {
+        let owner = HiddenWindow(true)
+        owner.UiScale = 1.5
+        let _ = owner.Open()
+
+        try {
+            let display = Check.NotNullStruct(owner.GetCurrentDisplay()).ContentScale
+            for decorated in []bool{ false, true } {
+                for uiScale in []float64{ 1.5, 1.0 } {
+                    let dialog = HiddenWindow(decorated)
+                    dialog.Owner = owner
+                    dialog.Size = LayoutSize(300, 200)
+                    dialog.MaxSize = LayoutSize(320, 220)
+                    if uiScale != owner.UiScale { dialog.UiScale = uiScale }
+                    let _ = dialog.Open()
+
+                    try {
+                        let verify = (width float64, height float64, step string) -> {
+                            let label = "$step, decorated $decorated, UiScale $uiScale"
+                            let bounds = Check.NotNullStruct(dialog.CapturePlacement()).NormalBounds
+                            Check.Equal(Math.Round(width * display * uiScale), bounds.Width, "Native width: $label")
+                            Check.Equal(Math.Round(height * display * uiScale), bounds.Height, "Native height: $label")
+                        }
+                        verify(300, 200, "Open")
+                        Check.Equal(LayoutSize(300, 200), dialog.Size, "Size after Open, decorated $decorated")
+                        dialog.Size = LayoutSize(400, 400)
+                        verify(320, 220, "MaxSize")
+                        dialog.Size = LayoutSize(100, 100)
+                        verify(200, 150, "MinSize")
+                    } finally {
+                        dialog.Close()
+                    }
+                }
+            }
+        } finally {
+            owner.Close()
+        }
+    }
+
+    // Counts builds for a new size that run while the native window still has its old size.
+    // Without a drag, the window grows in one step, as it does when it is maximized.
+    private func CountEarlyDragBuilds(backdrop WindowBackdrop, drags bool = true) int32 {
+        const EnterSizeMove = 0x0231u
+        const ExitSizeMove = 0x0232u
+        const NoMoveNoZOrderNoActivate = 0x0016u
+        const Steps = 12
+        var target Window? = nil
+        var dragging = false
+        var early = 0
+        let client = [4]int32
+        let pixelWidth = (w Window) ->
+            Math.Round(w.Size.Width * Check.NotNullStruct(w.GetCurrentDisplay()).ContentScale)
+        let window = Window{
+            Title: "EdgeDrag",
+            Size: LayoutSize(200, 140),
+            Backdrop: backdrop,
+            Root: LambdaCell(() -> {
+                if let w = target && w.Size.Width > 0.0 && dragging {
+                    let _ = GetClientRect(w.NativeHandle.Handle, client)
+                    if float64(client[2]) != pixelWidth(w) { early++ }
+                }
+                return Container{ Width: Length.Percent(100), Height: Length.Percent(100) }
+            }),
+        }
+        target = window
+        var drag System.Threading.Tasks.Task? = nil
+        var capture System.Threading.Tasks.Task[WindowCapture?]? = nil
+        window.FramePresented += () -> {
+            if drag != nil { return }
+            let handle = window.NativeHandle.Handle
+            let outer = [4]int32
+            let _ = GetWindowRect(handle, outer)
+            drag = System.Threading.Tasks.Task.Run(() -> {
+                // Many short drags follow, because each one swaps the presentation twice.
+                for round in 0 ... (drags ? 42 : 4) {
+                    if drags { let _ = SendMessage(handle, EnterSizeMove, nuint(0), nint(0)) }
+                    dragging = true
+                    for step in (drags && round < 2 ? 1 : Steps - 1) ... Steps + 1 {
+                        let _ = SetWindowPos(handle, nint(0), 0, 0, outer[2] - outer[0] + step * 10,
+                            outer[3] - outer[1] + step * 5, NoMoveNoZOrderNoActivate)
+                        System.Threading.Thread.Sleep(5)
+                    }
+                    dragging = false
+                    if drags { let _ = SendMessage(handle, ExitSizeMove, nuint(0), nint(0)) }
+                    System.Threading.Thread.Sleep(round < 2 ? 100 : 20)
+                }
+            })
+        }
+        let _ = window.Open()
+        let expected = pixelWidth(window) + float64(Steps * 10)
+        let poll = window.Every(TimeSpan.FromMilliseconds(50.0), () -> {
+            if capture == nil && drag?.IsCompleted == true { capture = window.CaptureAsync() }
+            if capture?.IsCompleted == true { window.Close() }
+        })
+        let stop = window.After(TimeSpan.FromSeconds(30.0), () -> window.Close())
+        try {
+            Application.Run(window)
+        } finally {
+            poll.Dispose()
+            stop.Dispose()
+            if window.IsOpen { window.Close() }
+        }
+        Check.NotNull(drag, "No first frame, $backdrop").GetAwaiter().GetResult()
+        let done = Check.NotNull(capture, "The drag did not finish, $backdrop").GetAwaiter().GetResult()
+        Check.Equal(expected, float64(Check.NotNull(done, "No capture, $backdrop").Width), "Width after the drag, $backdrop")
+        return early
+    }
+
+    // Vulkan drivers without DirectComposition sharing render both windows after they resize.
+    private func TestEdgeDragRendersFirst() {
+        if CountEarlyDragBuilds(WindowBackdrop.Transparent) == 0 { return }
+        Check.True(CountEarlyDragBuilds(WindowBackdrop.Opaque) > 0,
+            "An opaque window rendered only after its edge moved")
+        Check.True(CountEarlyDragBuilds(WindowBackdrop.Opaque, false) > 0,
+            "An opaque window rendered only after it grew")
+    }
+
+    // A cloaked window is open and visible to Windows but not drawn on screen.
+    private func IsCloaked(window Window) bool {
+        const Cloaked = 14u
+        var value int32
+        Check.Equal(0, DwmGetWindowAttribute(window.NativeHandle.Handle, Cloaked, out value, 4u), "DwmGetWindowAttribute")
+        return value != 0
+    }
+
+    private func TestShownWindowWaitsForFrame() {
+        let window = HiddenWindow(true)
+        let cloaked = System.Collections.Generic.List[bool]()
+        let _ = window.Open()
+        let timers = System.Collections.Generic.List[IDisposable]()
+        let at = (ms float64, step Action) -> { timers.Add(window.After(TimeSpan.FromMilliseconds(ms), step)) }
+        at(100.0, () -> { let _ = window.Show(false) })
+        at(700.0, () -> { let _ = window.Hide() })
+        at(1000.0, () -> {
+            let _ = window.Show(false)
+            cloaked.Add(IsCloaked(window))
+        })
+        at(1600.0, () -> {
+            cloaked.Add(IsCloaked(window))
+            let _ = window.Show(false)
+            cloaked.Add(IsCloaked(window))
+        })
+        at(1700.0, () -> window.Close())
+        try {
+            Application.Run(window)
+        } finally {
+            for timer in timers { timer.Dispose() }
+            if window.IsOpen { window.Close() }
+        }
+        Check.Equal(3, cloaked.Count, "Steps after the window was hidden")
+        Check.True(cloaked[0], "A window shown again was on screen before its frame")
+        Check.True(!cloaked[1], "A window shown again stayed off screen")
+        Check.True(!cloaked[2], "Showing a visible window took it off screen")
+    }
+
+    private func TestRestoreRepeatsFrame() {
+        let window = HiddenWindow(true)
+        var frames = 0
+        window.FramePresented += () -> { frames++ }
+        let _ = window.Open()
+        let timers = System.Collections.Generic.List[IDisposable]()
+        let at = (ms float64, step Action) -> { timers.Add(window.After(TimeSpan.FromMilliseconds(ms), step)) }
+        at(100.0, () -> { let _ = window.Show(false) })
+        at(600.0, () -> { window.State = WindowState.Minimized })
+        at(1100.0, () -> {
+            frames = 0
+            window.State = WindowState.Normal
+        })
+        at(1700.0, () -> window.Close())
+        try {
+            Application.Run(window)
+        } finally {
+            for timer in timers { timer.Dispose() }
+            if window.IsOpen { window.Close() }
+        }
+        Check.True(frames >= 2, "Only $frames frame followed the restore, and Windows can drop the first one")
+    }
+
+    private func IsTopmost(window Window) bool ->
+        (GetWindowLong(window.NativeHandle.Handle, -20) & nint(8)) != nint(0)
+
+    // SDL restacks owned windows whenever their owner moves. Without the topmost style they hide behind
+    // a topmost owner, and Windows removes the style from the owner too.
+    private func TestOwnedWindowsFollowTopmost() {
+        let popupWindow = Check.NotNull(typeof(PopupWindow).GetField("window",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic), "PopupWindow.window field not found")
+        for topmost in []bool{ true, false } {
+            let owner = HiddenWindow(true)
+            owner.Topmost = topmost
+            let dialog = Window{ Title: "Owned", Size: LayoutSize(200, 100), Owner: owner, InitiallyVisible: false, Root: CounterCell() }
+            var popup PopupWindow? = nil
+            var checks = 0
+            var failure Exception? = nil
+            let timers = System.Collections.Generic.List[IDisposable]()
+            let at = (ms float64, step Action) -> {
+                timers.Add(owner.After(TimeSpan.FromMilliseconds(ms), () -> {
+                    try { step() } catch (e Exception) { failure ??= e }
+                }))
+            }
+            let verify = (expected bool, step string) -> {
+                let surface = Check.NotNull(popupWindow.GetValue(popup) as Window?, "Popup window")
+                Check.Equal(expected, IsTopmost(owner), "Owner topmost $step, set $topmost")
+                Check.Equal(expected, IsTopmost(surface), "Popup topmost $step, set $topmost")
+                Check.Equal(expected, IsTopmost(dialog), "Owned window topmost $step, set $topmost")
+                checks++
+            }
+            let _ = owner.Open()
+            at(100.0, () -> { let _ = owner.Show(false) })
+            at(300.0, () -> {
+                let _ = dialog.Open()
+                let _ = dialog.Show(false)
+                let p = PopupWindow(owner, CounterCell(), PopupKind.Tooltip)
+                popup = p
+                Check.True(p.Open(ElementRect{ X: 10.0, Y: 10.0, Width: 20.0, Height: 20.0 }, LayoutSize(80, 40)), "Popup open")
+            })
+            at(500.0, () -> verify(topmost, "after opening"))
+            at(520.0, () -> { owner.X = owner.X + 20 })
+            at(700.0, () -> verify(topmost, "after a move"))
+            at(720.0, () -> { owner.Topmost = !topmost })
+            at(900.0, () -> verify(!topmost, "after a change"))
+            at(920.0, () -> { owner.Topmost = topmost })
+            at(1100.0, () -> verify(topmost, "after changing back"))
+            at(1200.0, () -> owner.Close())
+            try {
+                Application.Run(owner)
+            } finally {
+                for timer in timers { timer.Dispose() }
+                if owner.IsOpen { owner.Close() }
+            }
+            if let error = failure { throw error }
+            Check.Equal(4, checks, "Checked steps")
+        }
+    }
+
+    private func TestDisplayChangedForWorkArea() {
+        const SettingChange = 0x001Au
+        const SetWorkArea = 0x002Fu
+        let window = HiddenWindow(false)
+        var changes = 0
+        var before = 0
+        window.DisplayChanged += () -> { changes++ }
+        let _ = window.Open()
+        let send = window.After(TimeSpan.FromMilliseconds(300.0), () -> {
+            before = changes
+            let _ = SendMessage(window.NativeHandle.Handle, SettingChange, nuint(SetWorkArea), nint(0))
+        })
+        let stop = window.After(TimeSpan.FromMilliseconds(900.0), () -> window.Close())
+
+        try {
+            Application.Run(window)
+        } finally {
+            send.Dispose()
+            stop.Dispose()
+            if window.IsOpen { window.Close() }
+        }
+
+        Check.True(changes > before, "DisplayChanged was not raised for a new work area")
     }
 
     private func TestMetalShadersAndV2Gsp() {

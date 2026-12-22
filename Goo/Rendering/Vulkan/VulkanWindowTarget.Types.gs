@@ -223,6 +223,9 @@ internal unsafe partial class VulkanWindowTarget
   private let memoryOwnerId uint64
   private let sceneCompiler VulkanSceneCompiler = VulkanSceneCompiler()
   private let presentationRetirement VulkanPresentationRetirement = VulkanPresentationRetirement(64u, 8u)
+  private var resizeCover WindowsCompositionDevice?
+  private var resizeCoverFrames int32
+  private var restoreFrames int32
   private let retiredSwapchains VulkanRetiredSwapchainSet = VulkanRetiredSwapchainSet(8)
   private let swapchainPresenter VulkanSwapchainPresenter = VulkanSwapchainPresenter()
   private let validateGraphicsSubmission Action[uint64]
@@ -392,7 +395,7 @@ internal unsafe partial class VulkanWindowTarget
     get -> runtime?.Runtime.DeviceLost == true || frameRenderDeferred
       || offscreenRenderer?.HasActiveWork == true || textRedrawPending || imageRedrawPending
       || forceFullRedraw || unpresentedCompile || sceneCompiler.Frame.ShaderPlaybackActive
-      || (recreatePending && framebufferWidth > 0 && framebufferHeight > 0)
+      || ((recreatePending || liveResizeSwitching) && framebufferWidth > 0 && framebufferHeight > 0)
   }
   public prop LastFrameSubmitted bool { get -> lastFrameSubmitted }
   public prop LastFrameDamageResult DamageResult { get -> lastDamageResult }
@@ -441,6 +444,12 @@ internal unsafe partial class VulkanWindowTarget
     forceFullRedraw = true
     PollQueueCompletion()
     host.Wake()
+  }
+
+  // Windows can drop the frame presented while it restores a minimized window. The window would then
+  // stay black until its content changes, so two more frames follow.
+  internal func RepeatFrameAfterShow() {
+    if OperatingSystem.IsWindows() { restoreFrames = 2 }
   }
 
   internal func HoldNextQueueSubmitForTest() {

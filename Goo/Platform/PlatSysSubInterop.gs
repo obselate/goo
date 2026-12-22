@@ -99,6 +99,12 @@ internal unsafe struct ComApi(ptr nint) : IDisposable {
       r = v
       return hr
     }
+    internal func GetPtr(o nint, slot int32, a nint, b nint, out r nint) int32 {
+      var v nint
+      let hr = cast[unmanaged[Stdcall](nint, nint, nint, *nint) -> int32](Method(o, slot))(o, a, b, &v)
+      r = v
+      return hr
+    }
     internal func GetPtrU32(o nint, slot int32, a uint32, out r nint) int32 {
       var v nint
       let hr = cast[unmanaged[Stdcall](nint, uint32, *nint) -> int32](Method(o, slot))(o, a, &v)

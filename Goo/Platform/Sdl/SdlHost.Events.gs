@@ -108,6 +108,9 @@ internal unsafe partial class SdlHost {
     if t >= SDLEventType.DisplayFirst && t <= SDLEventType.DisplayLast {
       pendingEvents = true
       RefreshDisplayPacingForDisplay(ev.Window.WindowID)
+      if (t == SDLEventType.DisplayMoved || t == SDLEventType.DisplayDesktopModeChanged
+        || t == SDLEventType.DisplayUsableBoundsChanged)
+        && ev.Window.WindowID == SDL.GetDisplayForWindow(window) { DisplayChanged?.Invoke() }
       return
     }
     if t >= SDLEventType.WindowFirst && t <= SDLEventType.WindowLast {

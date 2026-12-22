@@ -40,6 +40,7 @@ internal unsafe struct VulkanSwapchainCreateSpec {
   internal var Height int32
   internal var Vsync bool
   internal var Transparent bool
+  internal var LiveResize bool
   internal var AllowInherited bool
   internal var PreferExtent bool
   internal var PreferMinimumImageCount bool
@@ -166,11 +167,12 @@ internal unsafe class VulkanSwapchainPresenter {
       let swapStart = spec.Diagnostics != nil || FrameRecorder.Current != nil
         ? uint64(System.Diagnostics.Stopwatch.GetTimestamp()) : 0uL
       var comp VulkanCompositionPresentation?
-      if spec.Transparent && !spec.IsPopup && spec.Hwnd != nint(0)
+      if (spec.Transparent || spec.LiveResize) && !spec.IsPopup && spec.Hwnd != nint(0)
         && reqExt.width > 0u && reqExt.height > 0u {
         if let active = spec.Runtime {
           comp = VulkanCompositionPresentation.TryCreate(
-            active, spec.Hwnd, reqExt, spec.Vsync, spec.PreviousComposition, spec.WindowObjectAccounting)
+            active, spec.Hwnd, reqExt, spec.Vsync, !spec.Transparent, spec.PreviousComposition,
+            spec.WindowObjectAccounting)
         }
       }
       let ptCode = comp != nil ? 0u : VulkanPreTransform.Code(VulkanPreTransform.Select(sel.Capabilities))
@@ -186,8 +188,8 @@ internal unsafe class VulkanSwapchainPresenter {
             colorSpace: VkConstants.VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
           }
         : sel.Format
-      let isTransparent = comp != nil || (spec.Transparent && !alphaUnavail)
-      let opaqueClear = comp == nil && (opaquePopup || (spec.Transparent && alphaUnavail))
+      let isTransparent = spec.Transparent && (comp != nil || !alphaUnavail)
+      let opaqueClear = comp != nil ? !spec.Transparent : opaquePopup || (spec.Transparent && alphaUnavail)
       var next VulkanSwapchainGeneration
       try {
         next = VulkanSwapchainGeneration(

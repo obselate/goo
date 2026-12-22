@@ -9,7 +9,7 @@ internal enum SDLInitFlags { Audio = 0x10; Video = 0x20; Events = 0x4000 }
 @Flags
 internal enum SDLWindowFlags {
   None = 0; Fullscreen = 0x1; Occluded = 0x4; Hidden = 0x8; Borderless = 0x10; Resizable = 0x20;
-  Minimized = 0x40; Maximized = 0x80; HighPixelDensity = 0x2000; Tooltip = 0x40000;
+  Minimized = 0x40; Maximized = 0x80; HighPixelDensity = 0x2000; AlwaysOnTop = 0x10000; Tooltip = 0x40000;
   PopupMenu = 0x80000; Vulkan = 0x10000000; Metal = 0x20000000; Transparent = 0x40000000;
 }
 
@@ -24,7 +24,8 @@ internal enum SDLEventAction { Addevent = 0; Peekevent = 1; Getevent = 2 }
 
 internal enum SDLEventType {
   Quit = 256; Terminating = 257; LocaleChanged = 263; SystemThemeChanged = 264;
-  DisplayFirst = 337; DisplayLast = 344; WindowFirst = 514; WindowShown = 514;
+  DisplayFirst = 337; DisplayMoved = 340; DisplayDesktopModeChanged = 341;
+  DisplayUsableBoundsChanged = 344; DisplayLast = 344; WindowFirst = 514; WindowShown = 514;
   WindowHidden = 515; WindowExposed = 516; WindowMoved = 517; WindowResized = 518;
   WindowPixelSizeChanged = 519; WindowMinimized = 521; WindowMaximized = 522;
   WindowRestored = 523; WindowMouseEnter = 524; WindowMouseLeave = 525;

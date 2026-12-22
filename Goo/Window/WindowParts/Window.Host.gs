@@ -104,7 +104,7 @@ public partial class Window {
     let cb Action[int64] = ticks -> {
       if !IsOpen { return }
       acceptedFrameIndex++
-      if acceptedFrameIndex == 1 { sdl?.NotifyFirstPresent() }
+      sdl?.UncloakPresentedWindow()
       let receipt = WindowPresentationAccepted{ FrameIndex: acceptedFrameIndex, AcceptedTicks: ticks }
       completePresentationWaiters(receipt)
       if notifications.PresentationAccepted != nil || notifications.FramePresented != nil {
@@ -330,7 +330,7 @@ public partial class Window {
     }
     if let windowIcon = icon { native.SetIcon(windowIcon) }
     if !focusable && hasCap(native, WindowCapabilities.Focusability) { native.SetFocusable(false) }
-    if topmost && hasCap(native, WindowCapabilities.Topmost) { native.SetTopmost(true) }
+    if popup == nil && EffectiveTopmost && hasCap(native, WindowCapabilities.Topmost) { native.SetTopmost(true) }
     SyncTitlebarHook()
     if let p = Owner && popup == nil {
       native.SetOwner(p.sdl ?? throw NotSupportedException("The owner does not have a native desktop host"),

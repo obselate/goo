@@ -418,10 +418,28 @@ public partial class Window {
     get -> topmost
     set(v) {
       if !setUi("Window.Topmost", ref topmost, v) { return }
-      if let n = openHost && hasCap(n, WindowCapabilities.Topmost) {
-        try { n.SetTopmost(v) } catch (_ Exception) { }
-      }
+      applyTopmost()
     }
+  }
+
+  // Windows removes the topmost style from an owner when a window it owns loses the style.
+  private prop EffectiveTopmost bool {
+    get -> topmost || (OperatingSystem.IsWindows() && Owner?.EffectiveTopmost == true)
+  }
+
+  private func applyTopmost() {
+    guard let n = openHost && hasCap(n, WindowCapabilities.Topmost) else { return }
+    let value = EffectiveTopmost
+    let apply = () -> {
+      if popup != nil { sdl?.StackPopupWithOwner() }
+      else { try { n.SetTopmost(value) } catch (_ Exception) { } }
+    }
+    // Owned windows gain the style before this window and lose it after.
+    if !value { apply() }
+    if let children = family?.Children && OperatingSystem.IsWindows() {
+      for child in children { child.applyTopmost() }
+    }
+    if value { apply() }
   }
 
   /// Reports changes to IsVisible on the owner thread.
@@ -490,6 +508,7 @@ public partial class Window {
       host?.RefreshMetricsIfChanged()
       consumeNativeMetrics()
       windowTarget?.SetHidden(false)
+      vkTarget?.RepeatFrameAfterShow()
       if nativeFocused { handleFocusChanged(true) }
       requestRender()
     } else { handleFocusChanged(false) }
@@ -840,7 +859,8 @@ public partial class Window {
     return applied
   }
 
-  /// Occurs on the UI thread when this window changes display or native display scale.
+  /// Occurs on the UI thread when this window changes display, or when its display changes scale, position, mode or
+  /// usable bounds. One change can raise it more than once.
   public event DisplayChanged Action {
     add { wire("Window.DisplayChanged", ref notifications.DisplayChanged, value, true) }
     remove { wire("Window.DisplayChanged", ref notifications.DisplayChanged, value, false) }
@@ -951,7 +971,8 @@ public partial class Window {
 
   private prop EffectiveUiScale float64 { get -> uiScaleSet ? uiScale : (Owner?.EffectiveUiScale ?? 1.0) }
   internal prop EffectiveContentScale float64 {
-    get -> host != nil ? contentScale : (Owner?.EffectiveContentScale ?? contentScale)
+    // SdlHost applies the display scale when it creates a window, but not when it creates a popup.
+    get -> host != nil || popup == nil ? contentScale : (Owner?.EffectiveContentScale ?? contentScale)
   }
   internal prop NativeScale float64 { get -> EffectiveUiScale * EffectiveContentScale }
 
@@ -987,6 +1008,8 @@ public partial class Window {
     MetricSubscriptions.MarkWindowDirty(this)
     MetricSubscriptions.MarkElementsDirty(this)
     if embeddedHost == nil {
+      // The new minimum can exceed the old maximum.
+      host?.SetMaximumSize(0, 0)
       applyMinimumSize(minSize)
       host?.SetMaximumSize(scaledSize(maxSize.Width), scaledSize(maxSize.Height))
       if push { pushSize() }
