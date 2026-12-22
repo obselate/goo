@@ -281,10 +281,21 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     pacing.WaitMilliseconds(nowTicks, fallbackMs)
   public func Wake() { if !disposed { SdlRuntime.Wake() } }
   public func SetTitle(value string) -> Require(SDL.SDL_SetWindowTitle(Live(), value), "SDL_SetWindowTitle")
-  public func SetMinimumSize(w int32, h int32) ->
-    Require(SDL.SDL_SetWindowMinimumSize(Live(), w, h), "SDL_SetWindowMinimumSize")
-  public func SetMaximumSize(w int32, h int32) ->
-    Require(SDL.SDL_SetWindowMaximumSize(Live(), w, h), "SDL_SetWindowMaximumSize")
+  public func SetMinimumSize(w int32, h int32) {
+    let live = Live()
+    ApplySdlBounds(() -> Require(SDL.SDL_SetWindowMinimumSize(live, w, h), "SDL_SetWindowMinimumSize"))
+  }
+  public func SetMaximumSize(w int32, h int32) {
+    let live = Live()
+    ApplySdlBounds(() -> Require(SDL.SDL_SetWindowMaximumSize(live, w, h), "SDL_SetWindowMaximumSize"))
+  }
+
+  // SDL re-applies the size of this window and its owned windows after a limit, size or position change.
+  private func ApplySdlBounds(apply Action) {
+    let previous = WindowsBackdrop.SdlAppliesBounds
+    WindowsBackdrop.SdlAppliesBounds = true
+    try { apply() } finally { WindowsBackdrop.SdlAppliesBounds = previous }
+  }
   public func SetVSync(value bool) {
     ThrowIfDisposed()
     vsync = value
@@ -333,13 +344,13 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
   public func SetSize(width int32, height int32) {
     ThrowIfDisposed()
     PreferRequestedExtentForTest = false
-    Require(SDL.SDL_SetWindowSize(window, width, height), "SDL_SetWindowSize")
+    ApplySdlBounds(() -> Require(SDL.SDL_SetWindowSize(window, width, height), "SDL_SetWindowSize"))
     if CanSyncWinClient() { WindowsBackdrop.SyncClient(WindowsHandle(), 0, 0, width, height, false, true) }
   }
 
   public func SetPosition(x int32, y int32) {
     if !CanMove { return }
-    Require(SDL.SDL_SetWindowPosition(window, x, y), "SDL_SetWindowPosition")
+    ApplySdlBounds(() -> Require(SDL.SDL_SetWindowPosition(window, x, y), "SDL_SetWindowPosition"))
     if CanSyncWinClient() { WindowsBackdrop.SyncClient(WindowsHandle(), x, y, 0, 0, true, false) }
   }
 

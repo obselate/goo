@@ -108,6 +108,8 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
   shared {
     private let gate Object = Object()
     private let states Dictionary[nint, WinState] = Dictionary[nint, WinState]()
+    @ThreadStatic
+    internal var SdlAppliesBounds bool
     private var inLiveResize bool
 
     internal func DwmAttr(w nint, a uint32, val int32) bool {
@@ -465,6 +467,12 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
     private func SizingFrame(w nint) bool ->
       (StateOf(w)?.Decorated ?? true) == false && (WinApi.GetLong(w, -16) & nint(0x00040000)) != nint(0)
 
+    // The caption SDL adds to a borderless sizing frame. WM_NCCALCSIZE returns it to the client.
+    private func CaptionInset(w nint) int32 {
+      let d = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393) ? GetDpiForWindow(w) : 0u
+      return Metric(4, d) + Metric(33, d) + Metric(92, d)
+    }
+
     private func Metric(i int32, dpi uint32) int32 ->
       dpi != 0u ? GetSystemMetricsForDpi(i, dpi) : GetSystemMetrics(i)
 
@@ -574,7 +582,12 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
           }
           if let host = st?.Host { return host.DispatchMaximizeButton(w, msg, wp, lp) }
         } else if msg == 0x24u && lp != nint(0) && SizingFrame(w) {
+          let (defMaxW, defMaxH) = (p[8], p[9])
           let res = WinApi.DefSub(w, msg, wp, lp)
+          let (limitW, limitH) = (p[8] != defMaxW, p[9] != defMaxH)
+          let caption = CaptionInset(w)
+          p[7] = Math.Max(0, p[7] - caption)
+          if limitH { p[9] -= caption }
           if !TryMaxWorkRect(w, out var mon, out var adj) { return res }
           let mw = adj.Right - adj.Left
           let mh = adj.Bottom - adj.Top
@@ -582,8 +595,8 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
           p[3] = mh
           p[4] = adj.Left - mon.Left
           p[5] = adj.Top - mon.Top
-          if p[8] < mw { p[8] = mw }
-          if p[9] < mh { p[9] = mh }
+          if (!limitW || IsZoomed(w) != 0) && p[8] < mw { p[8] = mw }
+          if (!limitH || IsZoomed(w) != 0) && p[9] < mh { p[9] = mh }
           return nint(0)
         } else if msg == 0x83u && lp != nint(0) {
           if SizingFrame(w) && IsZoomed(w) != 0 && TryMaxWorkRect(w, out var _, out var adj) {
@@ -599,8 +612,13 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
           if SizingFrame(w) { p[1] = origTop }
           if wp != nuint(0) { PreRenderResize(w, lp) }
           return res
-        } else if msg == 0x46u && lp != nint(0) && st?.Transparent != true {
+        } else if msg == 0x46u && lp != nint(0) {
           let off = nint.Size * 2 + 16
+          if SdlAppliesBounds && (Marshal.ReadInt32(lp, off) & 1) == 0 && SizingFrame(w)
+            && IsZoomed(w) == 0 && IsIconic(w) == 0 {
+            Marshal.WriteInt32(lp, off - 4, Marshal.ReadInt32(lp, off - 4) - CaptionInset(w))
+          }
+          if st?.Transparent == true { return WinApi.DefSub(w, msg, wp, lp) }
           let f = uint32(Marshal.ReadInt32(lp, off))
           let nf = ApplyResizeNoCopyBitsFlags(f)
           if nf != f { Marshal.WriteInt32(lp, off, int32(nf)) }

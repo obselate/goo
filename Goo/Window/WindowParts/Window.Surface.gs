@@ -840,7 +840,8 @@ public partial class Window {
     return applied
   }
 
-  /// Occurs on the UI thread when this window changes display or native display scale.
+  /// Occurs on the UI thread when this window changes display, or when its display changes scale, position, mode or
+  /// usable bounds. One change can raise it more than once.
   public event DisplayChanged Action {
     add { wire("Window.DisplayChanged", ref notifications.DisplayChanged, value, true) }
     remove { wire("Window.DisplayChanged", ref notifications.DisplayChanged, value, false) }
@@ -987,6 +988,8 @@ public partial class Window {
     MetricSubscriptions.MarkWindowDirty(this)
     MetricSubscriptions.MarkElementsDirty(this)
     if embeddedHost == nil {
+      // The new minimum can exceed the old maximum.
+      host?.SetMaximumSize(0, 0)
       applyMinimumSize(minSize)
       host?.SetMaximumSize(scaledSize(maxSize.Width), scaledSize(maxSize.Height))
       if push { pushSize() }

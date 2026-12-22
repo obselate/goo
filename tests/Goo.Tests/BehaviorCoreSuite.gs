@@ -11,6 +11,7 @@ import System.Linq
 import System.Numerics
 import System.Reflection
 import System.Reflection.Emit
+import System.Runtime.InteropServices
 import System.Text
 import System.Threading
 import System.Threading.Tasks
@@ -571,6 +572,110 @@ internal shared class BehaviorCoreSuite {
         Check.True(px[at(14, 44) + 2] > uint8(200), "FillCircles array circle 0 must render blue")
         Check.True(px[at(40, 44) + 2] > uint8(200), "FillCircles array circle 1 must render blue")
         Check.True(px[at(66, 44)] > uint8(200) && px[at(66, 44) + 1] > uint8(170), "FillCircles span circle must render yellow")
+    }
+
+    @DllImport("user32.dll", EntryPoint: "SendMessageW")
+    private func SendMessage(window nint, message uint32, wparam nuint, lparam nint) nint;
+
+    internal func RegisterNativeWindows(runner TestRunner) {
+        if OperatingSystem.IsWindows() {
+            runner.Add("NativeWindows", "FramelessWindowKeepsSizeAcrossLimits", () -> TestFramelessSizeLimits(), false)
+            runner.Add("NativeWindows", "OwnerChangesKeepFramelessDialogSize", () -> TestOwnedFramelessSize(), false)
+            runner.Add("NativeWindows", "DisplayChangedReportsWorkArea", () -> TestDisplayChangedForWorkArea(), false)
+        }
+    }
+
+    private func HiddenWindow(decorated bool) Window -> Window{
+        Title: "WindowLimits",
+        Size: LayoutSize(400, 300),
+        MinSize: LayoutSize(200, 150),
+        Decorated: decorated,
+        InitiallyVisible: false,
+        Root: CounterCell(),
+    }
+
+    private func TestFramelessSizeLimits() {
+        const EnterSizeMove = 0x0231u
+        const ExitSizeMove = 0x0232u
+
+        for decorated in []bool{ false, true } {
+            let window = HiddenWindow(decorated)
+            let _ = window.Open()
+
+            try {
+                let scale = Check.NotNullStruct(window.GetCurrentDisplay()).ContentScale
+                let verify = (width float64, height float64, step string) -> {
+                    let bounds = Check.NotNullStruct(window.CapturePlacement()).NormalBounds
+                    Check.Equal(Math.Round(width * scale), bounds.Width, "$step width, decorated $decorated")
+                    Check.Equal(Math.Round(height * scale), bounds.Height, "$step height, decorated $decorated")
+                }
+                verify(400, 300, "Open")
+                window.MinSize = LayoutSize(210, 150)
+                verify(400, 300, "First MinSize")
+                window.MinSize = LayoutSize(220, 150)
+                verify(400, 300, "Second MinSize")
+                window.MaxSize = LayoutSize(500, 400)
+                verify(400, 300, "MaxSize")
+                window.Size = LayoutSize(220, 150)
+                verify(220, 150, "Size at MinSize")
+                window.Size = LayoutSize(500, 400)
+                verify(500, 400, "Size at MaxSize")
+                let _ = SendMessage(window.NativeHandle.Handle, EnterSizeMove, nuint(0), nint(0))
+                window.MinSize = LayoutSize(230, 150)
+                let _ = SendMessage(window.NativeHandle.Handle, ExitSizeMove, nuint(0), nint(0))
+                verify(500, 400, "MinSize during a drag")
+                window.UiScale = 3.0
+                window.UiScale = 1.0
+                verify(500, 400, "UiScale with both limits")
+            } finally {
+                window.Close()
+            }
+        }
+    }
+
+    private func TestOwnedFramelessSize() {
+        let owner = HiddenWindow(false)
+        let dialog = HiddenWindow(false)
+        dialog.Owner = owner
+        let _ = owner.Open()
+        let _ = dialog.Open()
+
+        try {
+            let height = () -> Check.NotNullStruct(dialog.CapturePlacement()).NormalBounds.Height
+            let opened = height()
+            owner.MinSize = LayoutSize(210, 150)
+            Check.Equal(opened, height(), "Owner MinSize changed the dialog height")
+            owner.Size = LayoutSize(410, 300)
+            Check.Equal(opened, height(), "Owner Size changed the dialog height")
+        } finally {
+            dialog.Close()
+            owner.Close()
+        }
+    }
+
+    private func TestDisplayChangedForWorkArea() {
+        const SettingChange = 0x001Au
+        const SetWorkArea = 0x002Fu
+        let window = HiddenWindow(false)
+        var changes = 0
+        var before = 0
+        window.DisplayChanged += () -> { changes++ }
+        let _ = window.Open()
+        let send = window.After(TimeSpan.FromMilliseconds(300.0), () -> {
+            before = changes
+            let _ = SendMessage(window.NativeHandle.Handle, SettingChange, nuint(SetWorkArea), nint(0))
+        })
+        let stop = window.After(TimeSpan.FromMilliseconds(900.0), () -> window.Close())
+
+        try {
+            Application.Run(window)
+        } finally {
+            send.Dispose()
+            stop.Dispose()
+            if window.IsOpen { window.Close() }
+        }
+
+        Check.True(changes > before, "DisplayChanged was not raised for a new work area")
     }
 
     private func TestMetalShadersAndV2Gsp() {
