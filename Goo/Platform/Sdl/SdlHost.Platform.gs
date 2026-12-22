@@ -403,6 +403,10 @@ internal unsafe partial class SdlHost {
     Require(SDL.SDL_SetWindowAlwaysOnTop(Live(), WinApi.U8(value)), "SDL_SetWindowAlwaysOnTop")
   }
 
+  internal func StackPopupWithOwner() {
+    if PlatOs.Win { WindowsBackdrop.StackPopupWithOwner(WindowsHandle()) }
+  }
+
   public func ShowWithoutActivation() WindowOperationResult {
     if disposed || IsClosing { return WindowOperationResult.Closed }
     if (Capabilities & WindowCapabilities.ShowWithoutActivation) == WindowCapabilities.None {

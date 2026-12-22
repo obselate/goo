@@ -574,6 +574,8 @@ internal shared class BehaviorCoreSuite {
         Check.True(px[at(66, 44)] > uint8(200) && px[at(66, 44) + 1] > uint8(170), "FillCircles span circle must render yellow")
     }
 
+    @DllImport("user32.dll", EntryPoint: "GetWindowLongPtrW")
+    private func GetWindowLong(window nint, index int32) nint;
     @DllImport("dwmapi.dll")
     private func DwmGetWindowAttribute(window nint, attribute uint32, out value int32, size uint32) int32;
     @DllImport("user32.dll", EntryPoint: "SendMessageW")
@@ -592,6 +594,7 @@ internal shared class BehaviorCoreSuite {
             runner.Add("NativeWindows", "OwnedWindowOpensAtRequestedSize", () -> TestOwnedWindowSize(), false)
             runner.Add("NativeWindows", "EdgeDragRendersBeforeWindowMoves", () -> TestEdgeDragRendersFirst(), false)
             runner.Add("NativeWindows", "ShownWindowWaitsForFrame", () -> TestShownWindowWaitsForFrame(), false)
+            runner.Add("NativeWindows", "OwnedWindowsFollowTopmost", () -> TestOwnedWindowsFollowTopmost(), false)
             runner.Add("NativeWindows", "RestoreRepeatsFrame", () -> TestRestoreRepeatsFrame(), false)
             runner.Add("NativeWindows", "DisplayChangedReportsWorkArea", () -> TestDisplayChangedForWorkArea(), false)
         }
@@ -841,6 +844,62 @@ internal shared class BehaviorCoreSuite {
             if window.IsOpen { window.Close() }
         }
         Check.True(frames >= 2, "Only $frames frame followed the restore, and Windows can drop the first one")
+    }
+
+    private func IsTopmost(window Window) bool ->
+        (GetWindowLong(window.NativeHandle.Handle, -20) & nint(8)) != nint(0)
+
+    // SDL restacks owned windows whenever their owner moves. Without the topmost style they hide behind
+    // a topmost owner, and Windows removes the style from the owner too.
+    private func TestOwnedWindowsFollowTopmost() {
+        let popupWindow = Check.NotNull(typeof(PopupWindow).GetField("window",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic), "PopupWindow.window field not found")
+        for topmost in []bool{ true, false } {
+            let owner = HiddenWindow(true)
+            owner.Topmost = topmost
+            let dialog = Window{ Title: "Owned", Size: LayoutSize(200, 100), Owner: owner, InitiallyVisible: false, Root: CounterCell() }
+            var popup PopupWindow? = nil
+            var checks = 0
+            var failure Exception? = nil
+            let timers = System.Collections.Generic.List[IDisposable]()
+            let at = (ms float64, step Action) -> {
+                timers.Add(owner.After(TimeSpan.FromMilliseconds(ms), () -> {
+                    try { step() } catch (e Exception) { failure ??= e }
+                }))
+            }
+            let verify = (expected bool, step string) -> {
+                let surface = Check.NotNull(popupWindow.GetValue(popup) as Window?, "Popup window")
+                Check.Equal(expected, IsTopmost(owner), "Owner topmost $step, set $topmost")
+                Check.Equal(expected, IsTopmost(surface), "Popup topmost $step, set $topmost")
+                Check.Equal(expected, IsTopmost(dialog), "Owned window topmost $step, set $topmost")
+                checks++
+            }
+            let _ = owner.Open()
+            at(100.0, () -> { let _ = owner.Show(false) })
+            at(300.0, () -> {
+                let _ = dialog.Open()
+                let _ = dialog.Show(false)
+                let p = PopupWindow(owner, CounterCell(), PopupKind.Tooltip)
+                popup = p
+                Check.True(p.Open(ElementRect{ X: 10.0, Y: 10.0, Width: 20.0, Height: 20.0 }, LayoutSize(80, 40)), "Popup open")
+            })
+            at(500.0, () -> verify(topmost, "after opening"))
+            at(520.0, () -> { owner.X = owner.X + 20 })
+            at(700.0, () -> verify(topmost, "after a move"))
+            at(720.0, () -> { owner.Topmost = !topmost })
+            at(900.0, () -> verify(!topmost, "after a change"))
+            at(920.0, () -> { owner.Topmost = topmost })
+            at(1100.0, () -> verify(topmost, "after changing back"))
+            at(1200.0, () -> owner.Close())
+            try {
+                Application.Run(owner)
+            } finally {
+                for timer in timers { timer.Dispose() }
+                if owner.IsOpen { owner.Close() }
+            }
+            if let error = failure { throw error }
+            Check.Equal(4, checks, "Checked steps")
+        }
     }
 
     private func TestDisplayChangedForWorkArea() {

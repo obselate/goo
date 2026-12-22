@@ -291,6 +291,7 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
       if suppressErase { SuppressTransparentErase(w) }
       else { let _ = SyncFrameMargins(w) }
       if tooltip { ConfigureTooltip(w) }
+      StackPopupWithOwner(w)
     }
 
     internal func ConfigureTooltip(w nint) {
@@ -300,6 +301,18 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
       if next != ex { WinApi.SetLong(w, -20, next) }
       SetFlag(w, 4, true)
       WinApi.Sub(w, nint(&CaptionMessage), nuint(1), nuint(0))
+    }
+
+    private func IsTopmost(w nint) bool -> (WinApi.GetLong(w, -20) & nint(8)) != nint(0)
+
+    // SDL makes every popup topmost. A popup of a normal window belongs directly above that window,
+    // not above other applications.
+    internal func StackPopupWithOwner(w nint) {
+      let owner = GetWindow(w, 4u)
+      if owner == nint(0) || !IsTopmost(w) || IsTopmost(owner) { return }
+      SetWindowPos(w, nint(-2), 0, 0, 0, 0, 0x213u)
+      let above = GetWindow(owner, 3u)
+      if above != nint(0) && above != w { SetWindowPos(w, above, 0, 0, 0, 0, 0x213u) }
     }
 
     private func SyncStaleModifiers() {
@@ -579,6 +592,11 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
           growing.Growing = false
           return res
         }
+        if msg == 0x0047u && st?.Popup == true {
+          let res = WinApi.DefSub(w, msg, wp, lp)
+          StackPopupWithOwner(w)
+          return res
+        }
         if msg == 0x0005u {
           if wp == nuint(1) || wp == nuint(4) {
             SetPendingSize(w, 0, 0)
@@ -688,6 +706,7 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
     @DllImport("user32.dll") private func IsZoomed(w nint) int32;
     @DllImport("user32.dll") private func IsWindowVisible(w nint) int32;
     @DllImport("user32.dll") private func IsIconic(w nint) int32;
+    @DllImport("user32.dll") private func GetWindow(w nint, relation uint32) nint;
     @DllImport("user32.dll")
     private func SetWindowPos(w nint, a nint, x int32, y int32, cx int32, cy int32, f uint32) int32;
     @DllImport("user32.dll", EntryPoint: "DefWindowProcW")

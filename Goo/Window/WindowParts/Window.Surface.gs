@@ -418,10 +418,28 @@ public partial class Window {
     get -> topmost
     set(v) {
       if !setUi("Window.Topmost", ref topmost, v) { return }
-      if let n = openHost && hasCap(n, WindowCapabilities.Topmost) {
-        try { n.SetTopmost(v) } catch (_ Exception) { }
-      }
+      applyTopmost()
     }
+  }
+
+  // Windows removes the topmost style from an owner when a window it owns loses the style.
+  private prop EffectiveTopmost bool {
+    get -> topmost || (OperatingSystem.IsWindows() && Owner?.EffectiveTopmost == true)
+  }
+
+  private func applyTopmost() {
+    guard let n = openHost && hasCap(n, WindowCapabilities.Topmost) else { return }
+    let value = EffectiveTopmost
+    let apply = () -> {
+      if popup != nil { sdl?.StackPopupWithOwner() }
+      else { try { n.SetTopmost(value) } catch (_ Exception) { } }
+    }
+    // Owned windows gain the style before this window and lose it after.
+    if !value { apply() }
+    if let children = family?.Children && OperatingSystem.IsWindows() {
+      for child in children { child.applyTopmost() }
+    }
+    if value { apply() }
   }
 
   /// Reports changes to IsVisible on the owner thread.

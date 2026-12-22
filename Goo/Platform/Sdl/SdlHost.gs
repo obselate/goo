@@ -471,6 +471,8 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
     let pos = PopupWindow.PopupPosition(anchor, w, h, placement, scale)
     let f = (BuildWindowFlags(true) & ~SDLWindowFlags.Resizable)
       | (kind == PopupKind.Menu ? SDLWindowFlags.PopupMenu : SDLWindowFlags.Tooltip)
+      // Only popup creation accepts this flag. WindowsBackdrop removes it while the owner is not topmost.
+      | (PlatOs.Win ? SDLWindowFlags.AlwaysOnTop : SDLWindowFlags.None)
     window = SDL.SDL_CreatePopupWindow(parent.window, int32(pos.X), int32(pos.Y), w, h, uint64(f))
     if window.IsNull { ThrowSdl("SDL_CreatePopupWindow") }
     hasWaylandSurface = WinProp("SDL.window.wayland.surface") != nint(0)
