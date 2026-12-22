@@ -14,4 +14,9 @@ public enum Key {
   Keypad0; Keypad1; Keypad2; Keypad3; Keypad4; Keypad5; Keypad6; Keypad7; Keypad8; Keypad9;
   KeypadDecimal; KeypadDivide; KeypadMultiply; KeypadSubtract; KeypadAdd; KeypadEnter; KeypadEqual;
   ShiftLeft; ControlLeft; AltLeft; SuperLeft; ShiftRight; ControlRight; AltRight; SuperRight; Menu;
+  BrowserBack; BrowserForward; BrowserRefresh; BrowserSearch;
+  MediaPlayPause; MediaPlay; MediaPause; MediaStop; MediaNext; MediaPrevious; MediaRewind; MediaFastForward;
+  Select;
+  GamepadA; GamepadB; GamepadX; GamepadY; GamepadL1; GamepadR1; GamepadL2; GamepadR2;
+  GamepadStart; GamepadSelect; GamepadThumbLeft; GamepadThumbRight;
 }

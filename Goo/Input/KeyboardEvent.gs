@@ -68,6 +68,8 @@ public func (left KeyModifiers) operator & (right KeyModifiers) KeyModifiers ->
 public struct KeyEvent {
   /// Gets the physical key.
   public prop Key Key { get; internal init; }
+  /// Gets the host platform key code (Android Keycode, desktop SDL scancode, or 0 when unavailable).
+  public prop PlatformCode int32 { get; internal init; }
   /// Gets the modifier keys held for this event.
   public prop Modifiers KeyModifiers { get; internal init; }
   /// Reports whether this key down came from Goo key repeat.

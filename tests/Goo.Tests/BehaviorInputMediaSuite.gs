@@ -90,10 +90,16 @@ internal sealed class InputFocusCell : Cell {
     }
 }
 
+internal sealed class NavTestCell(build Func[Blob]) : Cell {
+    protected override func Build() Blob -> build()
+    internal func Refresh() -> Rebuild()
+}
+
 internal shared class BehaviorInputMediaSuite {
     internal func Register(runner TestRunner) {
         runner.Add("InputFocus", "PointerHitTestButtonFocusTraversalDragDropAndClipboard", () -> TestInputFocusDragClipboard(), false)
         runner.Add("InputFocus", "TextEntryTypingAndImeComposition", () -> TestTextEntryAndIme(), false)
+        runner.Add("InputFocus", "RemoteGamepadKeysPlatformCodeAndBackForwardNavigation", () -> TestRemoteKeysAndNavigation(), false)
         runner.Add("Accessibility", "SemanticTreePublicationHitTestAndActions", () -> TestAccessibility(), false)
         runner.Add("Media", "ImageDecodePngJpegWebpGifLimitsAndDynamicUpdate", () -> TestImages())
         runner.Add("Media", "SvgParseErrorHandlingAndShaderData", () -> TestSvgAndShaders())
@@ -172,6 +178,172 @@ internal shared class BehaviorInputMediaSuite {
         let _ = host.Input.CommitText(" Fast")
         host.Pump(1)
         Check.Equal("Goo Fast", cell.EntryText)
+    }
+
+    private func TestRemoteKeysAndNavigation() {
+        var btnClicks = 0
+        var lastDownKey = Key.Unknown
+        var lastDownCode = 0
+        var lastUpCode = 0
+        var consumeBackKey = false
+        var consumeBackPointer = false
+        var overlayOpen = true
+        var modalOpen = false
+        let btnHandle = ElementHandle()
+
+        let cell = NavTestCell(() -> {
+            let children = List[Blob]{
+                Button{
+                    OnClick: () -> { btnClicks++ },
+                    Handle: btnHandle,
+                    AutoFocus: true,
+                    Width: Length.Px(120),
+                    Height: Length.Px(40),
+                    Children: []Blob{ Text("Activate") }
+                }
+            }
+            if overlayOpen {
+                children.Add(Portal{
+                    OnDismiss: (_ PopupDismissReason) -> { overlayOpen = false },
+                    FocusScope: if modalOpen { FocusScopeOptions(modal: true) } else { default(FocusScopeOptions?) },
+                    Focusable: true,
+                    Width: Length.Px(200),
+                    Height: Length.Px(100),
+                    Children: []Blob{ Text("Overlay") }
+                })
+            }
+            return Column{
+                Width: Length.Px(320),
+                Height: Length.Px(240),
+                Focusable: true,
+                OnKeyDown: (e KeyEvent) -> {
+                    lastDownKey = e.Key
+                    lastDownCode = e.PlatformCode
+                    if e.Key == Key.Unknown && e.PlatformCode == 166 { return true }
+                    if consumeBackKey && e.Key == Key.BrowserBack { return true }
+                    return false
+                },
+                OnKeyUp: (e KeyEvent) -> {
+                    lastUpCode = e.PlatformCode
+                    return false
+                },
+                OnPointerDown: (e PointerEvent) -> {
+                    if consumeBackPointer && e.Button == PointerButton.Back { e.PreventDefault() }
+                },
+                Children: children
+            }
+        })
+
+        using let host = TestHost()
+        let win = host.Mount(cell, 320, 240)
+        Check.True(win.CanNavigateBack, "Dismissible Portal must enable CanNavigateBack")
+
+        var outerBack = 0
+        var outerForward = 0
+        var innerBack = 0
+        var innerCanBack = true
+        var outerCanBack = true
+        var outerCanForward = true
+
+        using let outerReg = win.RegisterNavigation(NavigationHandler(
+            () -> outerCanBack,
+            () -> { outerBack++ },
+            () -> outerCanForward,
+            () -> { outerForward++ }
+        ))
+        let innerReg = win.RegisterNavigation(NavigationHandler{
+            CanGoBack: () -> innerCanBack,
+            OnBack: () -> { innerBack++ }
+        })
+
+        // Overlay must dismiss before registered app Back handlers.
+        Check.True(win.TryNavigateBack(), "TryNavigateBack must dismiss open Portal first")
+        host.Pump(1)
+        Check.False(overlayOpen, "Portal must be dismissed by TryNavigateBack")
+        Check.Equal(0, innerBack, "Overlay dismissal must not invoke inner app Back handler")
+        Check.Equal(0, outerBack, "Overlay dismissal must not invoke outer app Back handler")
+
+        // Remote Select and GamepadA must activate focused Button.
+        let _ = btnHandle.Focus()
+        host.Pump(1)
+        host.Input.KeyPress(Key.Select, KeyModifiers.None, 23)
+        host.Input.KeyRelease(Key.Select, KeyModifiers.None, 23)
+        host.Input.KeyPress(Key.GamepadA, KeyModifiers.None, 96)
+        host.Input.KeyRelease(Key.GamepadA, KeyModifiers.None, 96)
+        host.Pump(1)
+        Check.Equal(2, btnClicks, "Key.Select and Key.GamepadA must activate focused Button")
+
+        // PlatformCode escape hatch delivers unmapped keys with native code intact.
+        host.Input.KeyPress(Key.Unknown, KeyModifiers.None, 166)
+        host.Input.KeyRelease(Key.Unknown, KeyModifiers.None, 166)
+        host.Pump(1)
+        Check.Equal(Key.Unknown, lastDownKey)
+        Check.Equal(166, lastDownCode)
+        Check.Equal(166, lastUpCode)
+
+        // LIFO Back stack: inner runs while enabled, then outer runs when inner disables or disposes.
+        host.Input.KeyPress(Key.BrowserBack, KeyModifiers.None, 4)
+        host.Input.KeyRelease(Key.BrowserBack, KeyModifiers.None, 4)
+        host.Pump(1)
+        Check.Equal(1, innerBack)
+        Check.Equal(0, outerBack)
+
+        innerCanBack = false
+        host.Input.KeyPress(Key.GamepadB, KeyModifiers.None, 97)
+        host.Input.KeyRelease(Key.GamepadB, KeyModifiers.None, 97)
+        host.Pump(1)
+        Check.Equal(1, innerBack)
+        Check.Equal(1, outerBack)
+        innerReg.Dispose()
+
+        // Mouse Back/Forward and BrowserForward route to navigation unless prevented.
+        host.Input.PointerPress(1L, PointerDevice.Mouse, 20.0, 20.0, PointerButton.Back, KeyModifiers.None, 1.0F)
+        host.Input.PointerRelease(1L, PointerDevice.Mouse, 20.0, 20.0, PointerButton.Back, KeyModifiers.None, 0.0F)
+        host.Input.PointerPress(1L, PointerDevice.Mouse, 20.0, 20.0, PointerButton.Forward, KeyModifiers.None, 1.0F)
+        host.Input.PointerRelease(1L, PointerDevice.Mouse, 20.0, 20.0, PointerButton.Forward, KeyModifiers.None, 0.0F)
+        host.Input.KeyPress(Key.BrowserForward, KeyModifiers.None, 125)
+        host.Input.KeyRelease(Key.BrowserForward, KeyModifiers.None, 125)
+        host.Pump(1)
+        Check.Equal(2, outerBack)
+        Check.Equal(2, outerForward)
+
+        // Element handlers that consume Back key or prevent PointerButton.Back suppress window navigation.
+        consumeBackKey = true
+        consumeBackPointer = true
+        host.Input.KeyPress(Key.BrowserBack, KeyModifiers.None, 4)
+        host.Input.KeyRelease(Key.BrowserBack, KeyModifiers.None, 4)
+        host.Input.PointerPress(1L, PointerDevice.Mouse, 20.0, 20.0, PointerButton.Back, KeyModifiers.None, 1.0F)
+        host.Input.PointerRelease(1L, PointerDevice.Mouse, 20.0, 20.0, PointerButton.Back, KeyModifiers.None, 0.0F)
+        host.Pump(1)
+        Check.Equal(2, outerBack, "Consumed Back key and prevented Back pointer must not trigger Window Back")
+        consumeBackKey = false
+        consumeBackPointer = false
+
+        // Modal FocusScope blocks Forward navigation.
+        overlayOpen = true
+        modalOpen = true
+        cell.Refresh()
+        host.Pump(2)
+        Check.False(win.CanNavigateForward, "Modal FocusScope must block CanNavigateForward")
+        Check.False(win.TryNavigateForward(), "Modal FocusScope must block TryNavigateForward")
+        Check.True(win.TryNavigateBack(), "TryNavigateBack must dismiss modal Portal")
+        host.Pump(1)
+        Check.True(win.CanNavigateForward, "Forward resumes after modal Portal closes")
+
+        // When no handlers are eligible, CanNavigateBack/Forward and TryNavigate* return false.
+        outerCanBack = false
+        outerCanForward = false
+        Check.False(win.CanNavigateBack)
+        Check.False(win.CanNavigateForward)
+        Check.False(win.TryNavigateBack())
+        Check.False(win.TryNavigateForward())
+
+        // BackGestureProgress clamps progress and implements value equality.
+        let p1 = BackGestureProgress(1.5, BackSwipeEdge.Left, 12.0, 34.0)
+        let p2 = BackGestureProgress(1.0, BackSwipeEdge.Left, 12.0, 34.0)
+        Check.Equal(p2, p1)
+        Check.True(p1 == p2)
+        Check.False(p1 != p2)
     }
 
     private func TestAccessibility() {

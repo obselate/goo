@@ -251,6 +251,77 @@ public partial class Window {
     get -> HasChildPopup || Portals.HasDismissible(node)
   }
 
+  internal prop HasModalFocusScope bool {
+    get -> if let root = node { FocusScopes.ModalRoot(root) != nil } else { false }
+  }
+
+  /// Registers a Back and Forward navigation handler on this window's LIFO navigation stack.
+  /// Dispose the returned handle to unregister. Overlays always take precedence over registered Back handlers.
+  /// @param handler The navigation callbacks and availability predicates to register.
+  /// @returns A handle that removes this registration when disposed.
+  public func RegisterNavigation(handler NavigationHandler) IDisposable {
+    ArgumentNullException.ThrowIfNull(handler, "handler")
+    requireUiThread("Window.RegisterNavigation")
+    let stack = navigationStack ??= WindowNavigationStack(this)
+    return stack.Add(handler)
+  }
+
+  /// Reports whether Back navigation can currently dismiss an overlay or invoke a registered handler.
+  public prop CanNavigateBack bool {
+    get -> ui("Window.CanNavigateBack", HasDismissibleOverlay || navigationStack?.HasBackHandler == true)
+  }
+
+  /// Reports whether Forward navigation can currently invoke a registered handler without a blocking modal scope.
+  public prop CanNavigateForward bool {
+    get -> ui("Window.CanNavigateForward", !HasModalFocusScope && navigationStack?.HasForwardHandler == true)
+  }
+
+  /// Attempts Back navigation by dismissing the topmost overlay first, then invoking the top eligible Back handler.
+  /// @returns True when an overlay was dismissed or a Back handler ran.
+  public func TryNavigateBack() bool {
+    requireUiThread("Window.TryNavigateBack")
+    if TryDismissTopOverlay() {
+      navigationStack?.NotifyBackCancelled()
+      NotifyNavigationStateChanged()
+      return true
+    }
+    if navigationStack?.TryInvokeBack() == true {
+      markDirtyAndRender()
+      return true
+    }
+    return false
+  }
+
+  /// Attempts Forward navigation by invoking the top eligible Forward handler when no modal focus scope is active.
+  /// @returns True when a Forward handler ran.
+  public func TryNavigateForward() bool {
+    requireUiThread("Window.TryNavigateForward")
+    if HasModalFocusScope { return false }
+    if navigationStack?.TryInvokeForward() == true {
+      markDirtyAndRender()
+      return true
+    }
+    return false
+  }
+
+  internal func NotifyNavigationStateChanged() -> NavigationStateChanged?.Invoke()
+
+  internal func NotifyBackProgress(progress BackGestureProgress) {
+    requireUiThread("Window.NotifyBackProgress")
+    if HasDismissibleOverlay {
+      navigationStack?.NotifyBackCancelled()
+      return
+    }
+    navigationStack?.NotifyBackProgress(progress)
+    markDirtyAndRender()
+  }
+
+  internal func NotifyBackCancelled() {
+    requireUiThread("Window.NotifyBackCancelled")
+    navigationStack?.NotifyBackCancelled()
+    markDirtyAndRender()
+  }
+
   internal func TryDismissTopOverlay() bool {
     if HasChildPopup {
       DismissChildPopups(PopupDismissReason.Escape)

@@ -205,8 +205,11 @@ internal class InputCoordinator {
     return ok
   }
 
-  internal func QueueKeyPress(k Key, m KeyModifiers) -> keyboard.QueueKeyPress(k, m)
-  internal func QueueKeyRelease(k Key, m KeyModifiers = default(KeyModifiers)) -> keyboard.QueueKeyRelease(k, m)
+  internal func QueueKeyPress(k Key, m KeyModifiers, platformCode int32 = 0,
+    repeat bool = false, suppressAutoRepeat bool = false) ->
+    keyboard.QueueKeyPress(k, m, platformCode, repeat, suppressAutoRepeat)
+  internal func QueueKeyRelease(k Key, m KeyModifiers = default(KeyModifiers), platformCode int32 = 0) ->
+    keyboard.QueueKeyRelease(k, m, platformCode)
   internal func QueueText(v string) -> keyboard.QueueText(v, Focus.Generation)
   internal func QueueComposition(v string, s int32, l int32) ->
     keyboard.QueueComposition(v, s, l, Focus.Generation)
