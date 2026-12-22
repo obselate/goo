@@ -1,5 +1,6 @@
 package Goo.DevTools.Cli
 
+import Goo
 import Goo.DevTools.Cli.CommandLine
 import System
 import System.Collections.Generic
@@ -8,7 +9,10 @@ import System.IO
 import System.IO.Pipes
 import System.Linq
 import System.Net.Sockets
+import System.Text
 import System.Text.Json
+import System.Text.Json.Nodes
+import System.Threading
 
 internal data class DiscoveryDescriptor(
     DescriptorPath string, Protocol string, ProcessId int32, ProcessName string, Pipe string,
@@ -29,6 +33,26 @@ internal data class DiscoveryDescriptor(
 
     prop IsProcessAlive bool {
         get {
+            if DiagnosticClientTransport.IsTcpEndpoint(Pipe, Transport) {
+                try {
+                    using let s = DiagnosticClientTransport
+                        .ConnectStreamAsync(Pipe, "tcp", TimeSpan.FromMilliseconds(250), CancellationToken.None)
+                        .GetAwaiter().GetResult()
+                    return true
+                } catch (ex Exception) when ex is SocketException or IOException or
+                    OperationCanceledException or TimeoutException or NotSupportedException or ArgumentException {
+                    return false
+                }
+            }
+            if EqI(Transport, "unix-abstract") {
+                if OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() { return false }
+                try {
+                    using let s = Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified)
+                    s.Connect(UnixDomainSocketEndPoint("\0" + Pipe))
+                    return true
+                } catch (ex Exception) when ex is SocketException or IOException or
+                    TimeoutException or UnauthorizedAccessException or ArgumentException { return false }
+            }
             if Metadata.TryGetProperty("sessionId", out var sid) && sid.ValueKind == Discovery.KStr {
                 let unix = !OperatingSystem.IsWindows() &&
                     (EqI(Transport, "unix") || EqI(Transport, "unix-domain") || Pipe.StartsWith("/", Ord))
@@ -91,7 +115,9 @@ internal shared class Discovery {
         return dirs
     }
 
-    func Scan(projectDir string? = nil, includeStale bool = false) IReadOnlyList[DiscoveryDescriptor] {
+    func Scan(
+        projectDir string? = nil, includeStale bool = false, includeAndroid bool = true
+    ) IReadOnlyList[DiscoveryDescriptor] {
         let list = List[DiscoveryDescriptor]()
         for dir in RuntimeDirectories(projectDir).Where(Directory.Exists) {
             var paths IEnumerable[string]
@@ -100,6 +126,11 @@ internal shared class Discovery {
             for p in paths.OrderBy(x -> x, Cmp) {
                 if TryRead(p, out var d) && (includeStale || d!!.IsProcessAlive) &&
                     !list.Any(x -> Eq(x.DescriptorPath, d!!.DescriptorPath)) { list.Add(d!!) }
+            }
+        }
+        if includeAndroid {
+            for d in AndroidDiscovery.Scan() {
+                if !list.Any(x -> Eq(x.Pipe, d.Pipe)) { list.Add(d) }
             }
         }
         return list.OrderByDescending(x -> x.StartedAt ?? DateTimeOffset.MinValue)
@@ -125,15 +156,71 @@ internal shared class Discovery {
         ds IReadOnlyList[DiscoveryDescriptor], pid int32?, pipe string?, app string?, win string?
     ) IReadOnlyList[DiscoveryDescriptor] {
         var f = ds.AsEnumerable()
-        if !Blank(pipe) && Path.IsPathFullyQualified(pipe!!) && !ds.Any(x -> Eq(x.Pipe, pipe)) &&
-            TryRead("$pipe.json", out var d) && d!!.IsProcessAlive { f = f.Append(d!!) }
+        var targetPipe = pipe
+        if !Blank(pipe) && DiagnosticClientTransport.IsTcpEndpoint(pipe!!) {
+            if !DiagnosticClientTransport.TryParseLoopbackTcp(
+                pipe!!, out var normalized, out var _addr, out var _port, out var _nonLoopback, out var err
+            ) {
+                throw CliException(err)
+            }
+            targetPipe = normalized
+            if !ds.Any(x -> EqI(x.Pipe, normalized)) && TryProbeTcp(normalized, out var tcpDesc) {
+                f = f.Append(tcpDesc!!)
+            }
+        } else if !Blank(pipe) && Path.IsPathFullyQualified(pipe!!) && !ds.Any(x -> Eq(x.Pipe, pipe)) &&
+            TryRead("$pipe.json", out var d) && d!!.IsProcessAlive {
+            f = f.Append(d!!)
+        }
         if pid != nil { f = f.Where(x -> x.ProcessId == pid) }
-        if !Blank(pipe) { f = f.Where(x -> Eq(x.Pipe, pipe)) }
+        if !Blank(targetPipe) { f = f.Where(x -> EqI(x.Pipe, targetPipe)) }
         if !Blank(app) { f = f.Where(x -> x.DisplayName.Contains(app!!, OrdI)) }
         if !Blank(win) {
             f = f.Where(x -> Eq(x.WindowId, win) || (x.WindowTitle ?? "").Contains(win!!, OrdI))
         }
         return f.ToArray()
+    }
+
+    func TryProbeTcp(
+        pipe string, out d DiscoveryDescriptor?, timeoutMs int32 = 1000, descriptorPath string = ""
+    ) bool {
+        d = nil
+        if !DiagnosticClientTransport.TryParseLoopbackTcp(
+            pipe, out var normalized, out var _addr, out var _port, out var _nonLoopback, out var _err
+        ) { return false }
+        try {
+            using let cts = CancellationTokenSource(TimeSpan.FromMilliseconds(timeoutMs))
+            using let stream = DiagnosticClientTransport
+                .ConnectStreamAsync(normalized, "tcp", TimeSpan.FromMilliseconds(timeoutMs), cts.Token)
+                .GetAwaiter().GetResult()
+            using let reader = StreamReader(stream, UTF8Encoding(false), false, 16384, true)
+            let line = reader.ReadLineAsync(cts.Token).AsTask().GetAwaiter().GetResult()
+            if Blank(line) { return false }
+            using let doc = JsonDocument.Parse(line!!)
+            let r = doc.RootElement
+            if r.ValueKind != KObj { return false }
+            let proto = GetStr(r, "protocol")
+            if !EqI(proto, Protocol) { return false }
+            let pid = GetInt(r, "pid", "processId")
+            let proc = GetStr(r, "process", "processName", "app") ?? ""
+            let winId = GetStr(r, "windowId", "window")
+            let title = GetStr(r, "title", "windowTitle")
+            let sid = GetStr(r, "sessionId")
+            let metaObj = JsonObject()
+            if !Blank(sid) { metaObj["sessionId"] = sid }
+            if !Blank(winId) {
+                let wObj = JsonObject(){["id"] = winId}
+                if !Blank(title) { wObj["title"] = title }
+                metaObj["windows"] = JsonArray(wObj)
+            }
+            using let metaDoc = JsonDocument.Parse(metaObj.ToJsonString())
+            d = DiscoveryDescriptor(
+                descriptorPath, Protocol, pid, proc, normalized, "tcp",
+                Blank(proc) ? nil : proc, title, DateTimeOffset.UtcNow, metaDoc.RootElement.Clone())
+            return true
+        } catch (ex Exception) when ex is SocketException or IOException or JsonException or
+            OperationCanceledException or TimeoutException or NotSupportedException or ArgumentException {
+            return false
+        }
     }
 
     func DescribeNoMatch(
@@ -150,7 +237,7 @@ internal shared class Discovery {
             ? "Live endpoints:$nl" + string.Concat(all.Select(d ->
                 "  ${d.DisplayName} (pid ${d.ProcessId}, pipe ${d.Pipe})$nl"))
             : "Checked:$nl" + string.Concat(RuntimeDirectories(dir).Select(d -> "  $d$nl")) +
-                "Start the app with `goo dev --project path/to/App.gsproj` " +
+                "Start the app with `goo dev --project path/to/App.gsproj`, pass `--pipe tcp://127.0.0.1:PORT`, " +
                 "or set GOO_DEVTOOLS_DIR to the runtime descriptor directory.$nl"
         return "No live Goo DevTools endpoint matched $desc.$nl$body".TrimEnd()
     }
@@ -173,7 +260,9 @@ internal shared class Discovery {
                 win = ws.EnumerateArray().Where(c -> c.ValueKind == KObj)
                     .Select(c -> GetStr(c, "title", "windowTitle", "name")).FirstOrDefault(x -> !Blank(x))
             }
-            let tx = GetStr(r, "transport", "pipeTransport") ?? (pipe!!.StartsWith("/", Ord) ? "unix" : "named-pipe")
+            let tx = GetStr(r, "transport", "pipeTransport") ?? (
+                pipe!!.StartsWith("tcp://", OrdI) ? "tcp"
+                : (pipe!!.StartsWith("/", Ord) ? "unix" : "named-pipe"))
             let st DateTimeOffset? = DateTimeOffset.TryParse(
                 GetStr(r, "startedAt", "startTime", "createdUtc"), out var dt) ? dt : nil
             d = DiscoveryDescriptor(

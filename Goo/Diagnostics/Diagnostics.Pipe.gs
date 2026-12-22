@@ -362,7 +362,8 @@ internal class DiagnosticPipeHost : IDisposable {
         }
         return DiagnosticJson.Obj([]object?{
             "type", "hello", "protocol", endpoint.Protocol, "version", endpoint.Version,
-            "pid", endpoint.ProcessId, "windowId", endpoint.WindowId, "sessionId", endpoint.SessionId,
+            "pid", endpoint.ProcessId, "process", endpoint.ProcessName,
+            "windowId", endpoint.WindowId, "title", session.WindowTitle, "sessionId", endpoint.SessionId,
             "capabilities", caps.ToArray(),
             "runtimeOverrideProperties", CoreSubDiagRaw(DiagnosticOverrideStore.PropertiesPayload()),
         })

@@ -311,3 +311,30 @@ Configure notifications on the UI thread with `Application.ConfigureNotification
 - Android controls channel importance and notification settings.
 - Default clicks target the concrete `GooActivity` and use `Application.Activated`.
 - See [notifications](https://github.com/obselate/goo/blob/main/docs/desktop-integration.md#notifications).
+
+## DevTools and MCP
+
+Attach diagnostics in Debug builds inside `CreateWindow()` before returning the window:
+
+```csharp
+protected override Goo.Window CreateWindow()
+{
+    var window = MyApplication.CreateWindow();
+#if DEBUG
+    Goo.DevTools.Attach(window, allowInput: true);
+#endif
+    return window;
+}
+```
+
+- On Android, `DevTools.Attach` listens on an abstract Unix socket (`@goo-devtools-<pid>-<seq>`) and cleans up automatically when the window closes. Do not enable `allowInput: true` in release builds.
+- With a device or emulator connected over `adb`, `goo list`, `goo snapshot`, `goo capture`, `goo input`, `goo inspector`, and the Goo MCP tools (`goo_list`, `goo_snapshot`, `goo_capture`, `goo_input`, `goo_inspect`, `goo_style_override`, `goo_style_reset`) discover listening Android Goo apps automatically and forward them to loopback TCP (`tcp://127.0.0.1:PORT`).
+- Set `GOO_NO_ADB=1` to disable automatic `adb` discovery or `GOO_ADB` to point to a specific `adb` executable.
+- To connect manually without automatic discovery, forward the device socket and pass `--pipe` (or the MCP `pipe` argument):
+
+```sh
+adb forward tcp:9229 localabstract:goo-devtools-<pid>-1
+goo snapshot --pipe tcp://127.0.0.1:9229
+```
+
+TCP endpoints are restricted to loopback hosts (`127.0.0.1`, `localhost`, `::1`).

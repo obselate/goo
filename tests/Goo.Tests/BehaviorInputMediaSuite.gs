@@ -7,7 +7,10 @@ import System
 import System.Collections.Generic
 import System.IO
 import System.Linq
+import System.Net
+import System.Net.Sockets
 import System.Text
+import System.Text.Json
 import System.Threading
 import System.Threading.Tasks
 
@@ -507,8 +510,106 @@ internal shared class BehaviorInputMediaSuite {
         host.Resume()
         Check.False(host.IsSuspended)
 
-        using let dev = DevTools.Attach(win, false)
-        Check.NotNull(dev)
+        win.Title = "Diagnostics Probe"
+        let diagDir = Path.Combine(Path.GetTempPath(), "goo-diag-test-" + Guid.NewGuid().ToString("N"))
+        let prevDiagDir = Environment.GetEnvironmentVariable("GOO_DEVTOOLS_DIR")
+        Environment.SetEnvironmentVariable("GOO_DEVTOOLS_DIR", diagDir)
+        try {
+            using let dev = DevTools.Attach(win, false)
+            Check.NotNull(dev)
+            let descPath = Directory.GetFiles(diagDir, "*.json").Single()
+            using let descDoc = JsonDocument.Parse(File.ReadAllText(descPath))
+            let pipe = descDoc.RootElement.GetProperty("pipe").GetString()!!
+            let transport = descDoc.RootElement.GetProperty("transport").GetString()!!
+            var helloLine string? = nil
+            for attempt in 0 ... 20 {
+                try {
+                    using let stream = DiagnosticClientTransport
+                        .ConnectStreamAsync(pipe, transport, TimeSpan.FromSeconds(2), CancellationToken.None)
+                        .GetAwaiter().GetResult()
+                    using let reader = StreamReader(stream, UTF8Encoding(false), false, 4096, true)
+                    helloLine = reader.ReadLine()
+                    if helloLine != nil { break }
+                } catch (_ Exception) {
+                    if attempt == 19 { rethrow }
+                    Thread.Sleep(50)
+                }
+            }
+            Check.NotNull(helloLine)
+            using let helloDoc = JsonDocument.Parse(helloLine!!)
+            let hello = helloDoc.RootElement
+            Check.Equal("goo.devtools/1", hello.GetProperty("protocol").GetString())
+            Check.Equal(Environment.ProcessId, hello.GetProperty("pid").GetInt32())
+            Check.False(string.IsNullOrWhiteSpace(hello.GetProperty("process").GetString()))
+            Check.Equal("Diagnostics Probe", hello.GetProperty("title").GetString())
+        } finally {
+            Environment.SetEnvironmentVariable("GOO_DEVTOOLS_DIR", prevDiagDir)
+            if Directory.Exists(diagDir) { Directory.Delete(diagDir, true) }
+        }
+
+        Check.True(DiagnosticClientTransport.TryParseLoopbackTcp(
+            "tcp://127.0.0.1:9229", out var n1, out var a1, out var p1, out var nl1, out var e1))
+        Check.Equal("tcp://127.0.0.1:9229", n1)
+        Check.Equal(IPAddress.Loopback, a1)
+        Check.Equal(9229, p1)
+        Check.False(nl1)
+        Check.Equal("", e1)
+
+        Check.True(DiagnosticClientTransport.TryParseLoopbackTcp(
+            "tcp://localhost:9229", out var n2, out var a2, out var p2, out var nl2, out var e2))
+        Check.Equal("tcp://127.0.0.1:9229", n2)
+        Check.Equal(IPAddress.Loopback, a2)
+        Check.Equal(9229, p2)
+        Check.False(nl2)
+        Check.Equal("", e2)
+
+        Check.True(DiagnosticClientTransport.TryParseLoopbackTcp(
+            "tcp://[::1]:9229", out var n3, out var a3, out var p3, out var nl3, out var e3))
+        Check.Equal("tcp://[::1]:9229", n3)
+        Check.Equal(IPAddress.IPv6Loopback, a3)
+        Check.Equal(9229, p3)
+        Check.False(nl3)
+        Check.Equal("", e3)
+
+        for badHost in []string{"tcp://192.168.1.5:9229", "tcp://0.0.0.0:9229", "tcp://example.com:9229"} {
+            Check.False(DiagnosticClientTransport.TryParseLoopbackTcp(
+                badHost, out var bn, out var ba, out var bp, out var nonLoopback, out var be))
+            Check.True(nonLoopback)
+            Check.Equal("", bn)
+            Check.True(ba == nil && bp == 0 && be.Length > 0)
+        }
+        for badPort in []string{"tcp://127.0.0.1:0", "tcp://127.0.0.1:70000", "tcp://127.0.0.1"} {
+            Check.False(DiagnosticClientTransport.TryParseLoopbackTcp(
+                badPort, out var bn, out var ba, out var bp, out var nonLoopback, out var be))
+            Check.False(nonLoopback)
+            Check.Equal("", bn)
+            Check.True(ba == nil && bp == 0 && be.Length > 0)
+        }
+
+        let _ = Check.Throws[NotSupportedException](() -> {
+            let _ = DiagnosticClientTransport
+                .ConnectStreamAsync("tcp://192.168.1.5:9229", "tcp", TimeSpan.FromSeconds(1), CancellationToken.None)
+                .GetAwaiter().GetResult()
+        })
+
+        let listener = TcpListener(IPAddress.Loopback, 0)
+        listener.Start()
+        try {
+            let port = IPEndPoint(listener.LocalEndpoint).Port
+            let acceptTask = Task.Run(() -> {
+                using let server = listener.AcceptTcpClient()
+                using let writer = StreamWriter(server.GetStream(), UTF8Encoding(false), 1024, true){AutoFlush = true}
+                writer.WriteLine("loopback-ok")
+            })
+            using let stream = DiagnosticClientTransport
+                .ConnectStreamAsync("tcp://localhost:$port", "tcp", TimeSpan.FromSeconds(2), CancellationToken.None)
+                .GetAwaiter().GetResult()
+            using let reader = StreamReader(stream, UTF8Encoding(false), false, 1024, true)
+            Check.Equal("loopback-ok", reader.ReadLine())
+            acceptTask.Wait(2000)
+        } finally {
+            listener.Stop()
+        }
     }
 
     internal func BuildWav(bits int32, floating bool, extensible bool)[]uint8 {

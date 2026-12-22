@@ -29,6 +29,7 @@
     <InternalsVisibleTo Include="Goo.DevTools.Cli" />
     <InternalsVisibleTo Include="Goo.PluginMcp" />
     <InternalsVisibleTo Include="Goo.InputFuzz" />
+    <InternalsVisibleTo Include="Goo.Tests" />
     <VulkanShaderAsset Include="Shaders/Vulkan/*.spv" />
     <MetalShaderAsset Include="Shaders/Metal/*.metal" />
     <EmbeddedResource Include="Shaders/Effects/*.gsp"

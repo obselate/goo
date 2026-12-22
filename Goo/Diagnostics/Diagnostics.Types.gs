@@ -194,25 +194,60 @@ internal shared class DiagnosticClientTransport {
 
     private func eq(t string, a string) bool -> t.Equals(a, StringComparison.OrdinalIgnoreCase)
 
+    internal func IsTcpEndpoint(pipe string, transport string = "") bool ->
+        eq(transport, "tcp") || pipe.StartsWith("tcp://", StringComparison.OrdinalIgnoreCase)
+
+    internal func TryParseLoopbackTcp(
+        pipe string,
+        out normalized string,
+        out address IPAddress?,
+        out port int32,
+        out nonLoopback bool,
+        out error string
+    ) bool {
+        normalized = ""
+        address = nil
+        port = 0
+        nonLoopback = false
+        error = ""
+        let raw = pipe.StartsWith("tcp://", StringComparison.OrdinalIgnoreCase) ? pipe[6..] : pipe
+        let colon = raw.LastIndexOf(':')
+        if colon <= 0 || colon >= raw.Length - 1
+            || !Int32.TryParse(raw[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)
+            || parsed <= 0 || parsed > 65535 {
+            error = "Invalid loopback TCP DevTools endpoint '$pipe'."
+            return false
+        }
+        let host = raw[..colon].Trim('[', ']')
+        if host.Equals("127.0.0.1", StringComparison.Ordinal)
+            || host.Equals("localhost", StringComparison.OrdinalIgnoreCase) {
+            address = IPAddress.Loopback
+            port = parsed
+            normalized = "tcp://127.0.0.1:" + parsed.ToString(CultureInfo.InvariantCulture)
+            return true
+        }
+        if host.Equals("::1", StringComparison.Ordinal) {
+            address = IPAddress.IPv6Loopback
+            port = parsed
+            normalized = "tcp://[::1]:" + parsed.ToString(CultureInfo.InvariantCulture)
+            return true
+        }
+        nonLoopback = true
+        error = "TCP DevTools transport only permits loopback addresses."
+        return false
+    }
+
     internal async func ConnectStreamAsync(pipe string, transport string, timeout TimeSpan,
         cancellationToken CancellationToken) Task[Stream] {
         using let cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
         cts.CancelAfter(timeout)
         let tok = cts.Token
-        if eq(transport, "tcp") || pipe.StartsWith("tcp://", StringComparison.OrdinalIgnoreCase) {
-            let raw = pipe.StartsWith("tcp://", StringComparison.OrdinalIgnoreCase) ? pipe[6..] : pipe
-            let colon = raw.LastIndexOf(':')
-            if colon <= 0 || colon >= raw.Length - 1
-                || !Int32.TryParse(raw[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var port)
-                || port <= 0 || port > 65535 {
-                throw ArgumentException("Invalid loopback TCP DevTools endpoint '$pipe'.")
+        if IsTcpEndpoint(pipe, transport) {
+            if !TryParseLoopbackTcp(pipe, out var _, out var addr, out var port, out var nonLoopback, out var err) {
+                if nonLoopback { throw NotSupportedException(err) }
+                throw ArgumentException(err)
             }
-            let host = raw[..colon].Trim('[', ']')
-            let addr = if host.Equals("127.0.0.1", StringComparison.Ordinal)
-                || host.Equals("localhost", StringComparison.OrdinalIgnoreCase) { IPAddress.Loopback }
-                else if host.Equals("::1", StringComparison.Ordinal) { IPAddress.IPv6Loopback }
-                else { throw NotSupportedException("TCP DevTools transport only permits loopback addresses.") }
-            let s = Socket(addr.AddressFamily, SocketType.Stream, ProtocolType.Tcp)
+            let s = Socket(addr!!.AddressFamily, SocketType.Stream, ProtocolType.Tcp)
             try {
                 await s.ConnectAsync(IPEndPoint(addr, port), tok)
                 return NetworkStream(s, ownsSocket: true)
@@ -274,17 +309,19 @@ internal shared class DiagnosticEndpointDiscovery {
     internal func Create(window Window) DiagnosticEndpoint {
         let pid = Environment.ProcessId
         using let proc = Process.GetCurrentProcess()
-        let root = Path.GetFullPath(runtimeRoot())
+        let procName = resolveProcessName(proc)
         let inv = CultureInfo.InvariantCulture
         let created = DateTime.UtcNow.ToString("O", inv)
         let seq = Interlocked.Increment(&nextWindowId).ToString(inv)
-        let name = "goo-" + pid.ToString(inv) + "-" + processToken + "-" + seq
-        let (transport, pipe) = if OperatingSystem.IsAndroid() {
-            ("unix-abstract", "goo-devtools-" + pid.ToString(inv) + "-" + seq)
-        } else {
-            ("named-pipe", OperatingSystem.IsWindows() ? name : Path.Combine(root, name))
+        if OperatingSystem.IsAndroid() {
+            return DiagnosticEndpoint(pid, procName, "goo.devtools/1", 1, "unix-abstract",
+                "goo-devtools-" + pid.ToString(inv) + "-" + seq, "", created, window.ProfileWindowId,
+                Guid.NewGuid().ToString("N"))
         }
-        let ep = DiagnosticEndpoint(pid, proc.ProcessName, "goo.devtools/1", 1, transport,
+        let root = Path.GetFullPath(runtimeRoot())
+        let name = "goo-" + pid.ToString(inv) + "-" + processToken + "-" + seq
+        let pipe = OperatingSystem.IsWindows() ? name : Path.Combine(root, name)
+        let ep = DiagnosticEndpoint(pid, procName, "goo.devtools/1", 1, "named-pipe",
             pipe, Path.Combine(root, name + ".json"), created, window.ProfileWindowId,
             Guid.NewGuid().ToString("N"))
         lock gate {
@@ -304,10 +341,23 @@ internal shared class DiagnosticEndpointDiscovery {
     }
 
     internal func Release(endpoint DiagnosticEndpoint) {
+        if String.IsNullOrEmpty(endpoint.DescriptorPath) { return }
         lock gate {
             try { if File.Exists(endpoint.DescriptorPath) { File.Delete(endpoint.DescriptorPath) } }
             catch (_ Exception) { }
         }
+    }
+
+    private func resolveProcessName(proc Process) string {
+        if OperatingSystem.IsAndroid() {
+            try {
+                let raw = File.ReadAllText("/proc/self/cmdline")
+                let sep = raw.IndexOf('\0')
+                let cmd = (sep >= 0 ? raw.Substring(0, sep) : raw).Trim()
+                if !String.IsNullOrEmpty(cmd) { return cmd }
+            } catch (_ Exception) { }
+        }
+        return proc.ProcessName
     }
 
     private func runtimeRoot() string {

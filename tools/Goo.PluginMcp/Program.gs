@@ -9,7 +9,6 @@ import System.Collections.Immutable
 import System.Diagnostics
 import System.Globalization
 import System.IO
-import System.IO.Pipes
 import System.Linq
 import System.Net.Sockets
 import System.Reflection
@@ -532,26 +531,13 @@ internal class GooServer {
     }
 
     func ConnectEndpoint(pipe string, tx string, tok CancellationToken) Stream {
-        var disp IDisposable? = nil
         try {
-            if EqI(tx, "unix") || EqI(tx, "unix-domain") || pipe.StartsWith("/", Ord) {
-                let s = Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified)
-                disp = s
-                s.ConnectAsync(UnixDomainSocketEndPoint(pipe), tok).AsTask().GetAwaiter().GetResult()
-                return NetworkStream(s, ownsSocket: true)
-            }
-            const pfx = "\\\\.\\pipe\\"
-            let np = NamedPipeClientStream(".",
-                pipe.StartsWith(pfx, OrdI) ? pipe[pfx.Length ..] : pipe,
-                PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly)
-            disp = np
-            np.ConnectAsync(tok).GetAwaiter().GetResult()
-            return np
+            return Goo.DiagnosticClientTransport
+                .ConnectStreamAsync(pipe, tx, TimeSpan.FromSeconds(5), tok)
+                .GetAwaiter().GetResult()
         } catch (OperationCanceledException) {
-            disp?.Dispose()
             throw GooTimeout(Failure("cli-timeout", "Timed out connecting to Goo endpoint.", Hs))
-        } catch (err Exception) when err is IOException or SocketException {
-            disp?.Dispose()
+        } catch (err Exception) when err is IOException or SocketException or NotSupportedException or ArgumentException {
             throw Fail("io-error", "Could not connect to Goo endpoint '$pipe': ${err.Message}", Hs)
         }
     }

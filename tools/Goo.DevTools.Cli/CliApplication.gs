@@ -121,7 +121,9 @@ internal shared class CliApplication {
     async func ResolveTargetAsync(cli CommandLine) (string, DiscoveryDescriptor) {
         let (dir, pid) = (ResolveProjectDir(cli.Get("project"), ResolveProject(cli.Get("project"))),
             ParseOptInt(cli.Get("pid"), "pid"))
-        let d = Discovery.Select(Discovery.Scan(dir), pid, cli.Get("pipe"), cli.Get("app"),
+        let pipe = cli.Get("pipe")
+        let scanAndroid = Blank(pipe) || !DiagnosticClientTransport.IsTcpEndpoint(pipe!!)
+        let d = Discovery.Select(Discovery.Scan(dir, includeAndroid: scanAndroid), pid, pipe, cli.Get("app"),
             cli.Get("window"), cli.Has("latest")) ??
             await WaitForDescriptorAsync(dir, pid, cli, ParseWait(cli.Get("wait")))
         return (dir, d)
@@ -145,7 +147,8 @@ internal shared class CliApplication {
             }
             Req(ProtocolConnection.TryParse(hs, out var msg) && EqI(Str(msg!!["protocol"]), Discovery.Protocol),
                 "$pfx did not confirm protocol ${Discovery.Protocol}.")
-            Req(Int(msg!!["pid"]) == d.ProcessId && Eq(Str(msg!!["windowId"]), d.WindowId),
+            Req((d.ProcessId <= 0 || Int(msg!!["pid"]) == d.ProcessId)
+                && (Blank(d.WindowId) || Eq(Str(msg!!["windowId"]), d.WindowId)),
                 "$pfx did not confirm descriptor PID/window identity.")
             return (d, conn, hs)
         } catch {
@@ -158,8 +161,10 @@ internal shared class CliApplication {
         let dir = ResolveProjectDir(cli.Get("project"), ResolveProject(cli.Get("project")))
         let (timeout, t0, pid) = (ParseWait(cli.Get("wait")), Stopwatch.GetTimestamp(),
             ParseOptInt(cli.Get("pid"), "pid"))
+        let pipe = cli.Get("pipe")
+        let scanAndroid = Blank(pipe) || !DiagnosticClientTransport.IsTcpEndpoint(pipe!!)
         let scan = () -> Discovery.Matching(
-            Discovery.Scan(dir), pid, cli.Get("pipe"), cli.Get("app"), cli.Get("window"))
+            Discovery.Scan(dir, includeAndroid: scanAndroid), pid, pipe, cli.Get("app"), cli.Get("window"))
         var ms = scan()
         while ms.Count == 0 && cli.Has("wait") && Stopwatch.GetElapsedTime(t0) < timeout {
             await Task.Delay(100)
@@ -180,7 +185,8 @@ internal shared class CliApplication {
             Out("No running Goo apps found.\nStart an app with `goo dev --project path/to/App.gsproj`.")
         } else {
             for x in items {
-                Out("${x.DisplayName} pid=${x.ProcessId} window=${x.WindowId} title=${x.WindowTitle}")
+                let ep = EqI(x.Transport, "tcp") ? " pipe=${x.Pipe}" : ""
+                Out("${x.DisplayName} pid=${x.ProcessId} window=${x.WindowId} title=${x.WindowTitle}$ep")
             }
         }
         return 0
@@ -280,7 +286,7 @@ internal shared class CliApplication {
             while true {
                 let at = DateTimeOffset.UtcNow
                 let existing = watch
-                    ? Discovery.Scan(dir, includeStale: true)
+                    ? Discovery.Scan(dir, includeStale: true, includeAndroid: false)
                         .Where(x -> EqI(DirOf(x.DescriptorPath), rtDir))
                         .Select(x -> x.DescriptorPath).ToHashSet(CmpI)
                     : HashSet[string](CmpI)
@@ -562,18 +568,24 @@ internal shared class CliApplication {
         existing IReadOnlySet[string]? = nil, at DateTimeOffset? = nil
     ) DiscoveryDescriptor {
         let t0 = Stopwatch.GetTimestamp()
+        let pipe = cli?.Get("pipe")
+        let allowAndroid = rtDir == nil && (Blank(pipe) || !DiagnosticClientTransport.IsTcpEndpoint(pipe!!))
+        var nextAndroidMs = 0L
         while Stopwatch.GetElapsedTime(t0) < timeout {
-            let list = Discovery.Scan(dir).Where(x -> rtDir == nil ||
+            let elapsedMs = int64(Stopwatch.GetElapsedTime(t0).TotalMilliseconds)
+            let scanAndroid = allowAndroid && elapsedMs >= nextAndroidMs
+            if scanAndroid { nextAndroidMs = elapsedMs + 500L }
+            let list = Discovery.Scan(dir, includeAndroid: scanAndroid).Where(x -> rtDir == nil ||
                 EqI(DirOf(x.DescriptorPath), Full(rtDir))).ToArray()
             let lat = latest || cli?.Has("latest") == true
             let d = cli == nil && rtDir != nil
                 ? SelectInspectorDescriptor(list, pid ?? 0, lat, rtDir, existing, at)
-                : Discovery.Select(list, pid, cli?.Get("pipe"), cli?.Get("app"), cli?.Get("window"), lat)
+                : Discovery.Select(list, pid, pipe, cli?.Get("app"), cli?.Get("window"), lat)
             if d != nil { return d }
             await Task.Delay(100, ct)
         }
         throw Ex(Discovery.DescribeNoMatch(
-            Discovery.Scan(dir), dir, pid, cli?.Get("pipe"), cli?.Get("app"), cli?.Get("window")))
+            Discovery.Scan(dir, includeAndroid: allowAndroid), dir, pid, pipe, cli?.Get("app"), cli?.Get("window")))
     }
 
     async func ConnectAsync(d DiscoveryDescriptor, ct CancellationToken) ProtocolConnection {
@@ -876,7 +888,12 @@ internal shared class InspectorLauncher {
             WorkingDirectory = CliApplication.DirOf(exe) ?? Environment.CurrentDirectory
         }
         if dll { psi.ArgumentList.Add(exe) }
-        for a in []string{"--pipe", d.Pipe, "--pid", d.ProcessId.ToString()} { psi.ArgumentList.Add(a) }
+        psi.ArgumentList.Add("--pipe")
+        psi.ArgumentList.Add(d.Pipe)
+        if d.ProcessId > 0 {
+            psi.ArgumentList.Add("--pid")
+            psi.ArgumentList.Add(d.ProcessId.ToString())
+        }
         return psi
     }
 

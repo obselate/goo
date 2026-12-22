@@ -15,6 +15,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../tools/Goo.DevTools.Cli/CommandLine.gs" Link="Cli/CommandLine.gs" />
+    <Compile Include="../../tools/Goo.DevTools.Cli/AndroidDiscovery.gs" Link="Cli/AndroidDiscovery.gs" />
     <Compile Include="../../tools/Goo.DevTools.Cli/Discovery.gs" Link="Cli/Discovery.gs" />
     <Content Include="Assets/Fonts/*" Link="Fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
     <Content Include="../../tests/Goo.Tests/Assets/VendSans-VariableFont_wght.ttf" Link="Fonts/VendSans-VariableFont_wght.ttf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
