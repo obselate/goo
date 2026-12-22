@@ -722,6 +722,16 @@ internal unsafe partial class VulkanWindowTarget {
     resizeCover = nil
   }
 
+  // Windows can drop the first native frame presented under the composition, which would leave the
+  // new area black. The cover goes after the second frame, and one more frame follows it.
+  private func AdvanceResizeCover() {
+    if resizeCover == nil { return }
+    resizeCoverFrames++
+    if resizeCoverFrames >= 2 { ReleaseResizeCover() }
+    forceFullRedraw = true
+    host.Wake()
+  }
+
   private func TryFastResizeComposition(w int32, h int32) bool {
     if liveResizeEnded || surfaceLost || primitiveRenderer == nil || layerPool == nil
       || generation?.TryResizeComposition(w, h, vsync) != true { return false }
@@ -821,7 +831,10 @@ internal unsafe partial class VulkanWindowTarget {
         if created.Composition != nil {
           created.Covered = prev.Covered
           prev.Covered = nil
-        } else { resizeCover = prev.Composition.Root.Retain() }
+        } else {
+          resizeCover = prev.Composition.Root.Retain()
+          resizeCoverFrames = 0
+        }
       }
       retiredSwapchains.Enqueue(prev, presentationRetirement)
       CaptureDiagnosticSwapchains()

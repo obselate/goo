@@ -1146,7 +1146,7 @@ internal unsafe partial class VulkanWindowTarget {
       ClearActiveFrame()
     }
     if completed {
-      ReleaseResizeCover()
+      AdvanceResizeCover()
       firstPresentPending = false
       initImgWaitStart = 0L
       PresentationAccepted?.Invoke(acceptedTicks)

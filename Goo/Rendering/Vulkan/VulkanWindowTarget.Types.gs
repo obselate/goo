@@ -224,6 +224,7 @@ internal unsafe partial class VulkanWindowTarget
   private let sceneCompiler VulkanSceneCompiler = VulkanSceneCompiler()
   private let presentationRetirement VulkanPresentationRetirement = VulkanPresentationRetirement(64u, 8u)
   private var resizeCover WindowsCompositionDevice?
+  private var resizeCoverFrames int32
   private let retiredSwapchains VulkanRetiredSwapchainSet = VulkanRetiredSwapchainSet(8)
   private let swapchainPresenter VulkanSwapchainPresenter = VulkanSwapchainPresenter()
   private let validateGraphicsSubmission Action[uint64]

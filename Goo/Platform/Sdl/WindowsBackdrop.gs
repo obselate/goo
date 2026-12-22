@@ -42,6 +42,7 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
     internal var Popup bool
     internal var EdgeGrabbed bool
     internal var Sizing bool
+    internal var Growing bool
     internal var ResizeComposition bool
     internal var PendingW int32
     internal var PendingH int32
@@ -440,19 +441,20 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
       }
     }
 
-    // Opaque Vulkan windows present through DirectComposition while the user drags an edge.
+    // Opaque Vulkan windows present through DirectComposition while the user drags an edge, and
+    // while a visible window grows at once, for example when it is maximized.
     internal func SetResizeComposition(w nint, on bool) {
       if let st = StateOf(w, on) { lock (gate) { st.ResizeComposition = on } }
     }
 
     internal func UsesResizeComposition(w nint) bool {
       guard let st = StateOf(w) else { return false }
-      return st.Sizing && st.ResizeComposition
+      return (st.Sizing || st.Growing) && st.ResizeComposition
     }
 
     // The first composition frame is slow, so it is made when an edge is grabbed, before it moves.
     internal func PreparesResizeComposition(w nint) bool ->
-      UsesResizeComposition(w) && StateOf(w)?.EdgeGrabbed == true
+      UsesResizeComposition(w) && (StateOf(w)?.EdgeGrabbed == true || StateOf(w)?.Growing == true)
 
     private func SetPendingSize(w nint, cw int32, ch int32) {
       if let st = StateOf(w, cw > 0) {
@@ -464,14 +466,19 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
     }
 
     private func PreRenderResize(w nint, lp nint) {
+      guard let st = StateOf(w) else { return }
       if !SdlRuntime.InEventPump || inLiveResize || IsIconic(w) != 0
-        || (StateOf(w)?.Transparent != true && !UsesResizeComposition(w)) { return }
+        || (!st.Transparent && !st.ResizeComposition) { return }
       let p = *int32(lp)
       let nw = p[2] - p[0]
       let nh = p[3] - p[1]
       if nw <= 0 || nh <= 0 { return }
       if GetClientRect(w, out var cur) != 0
         && !ShouldPreRenderClientResize(cur.Right - cur.Left, cur.Bottom - cur.Top, nw, nh) { return }
+      if !st.Transparent && !st.Sizing {
+        if IsWindowVisible(w) == 0 { return }
+        st.Growing = true
+      }
       SetPendingSize(w, nw, nh)
       try { ServiceLiveResizeGuarded() }
       catch {
@@ -567,6 +574,11 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
           return st?.Transparent == true ? WinApi.DefSub(w, msg, wp, lp) : nint(1)
         }
         if msg == 0x000Fu && suppress { ClearRedirection(w) }
+        if let growing = st && msg == 0x0047u && growing.Growing {
+          let res = WinApi.DefSub(w, msg, wp, lp)
+          growing.Growing = false
+          return res
+        }
         if msg == 0x0005u {
           if wp == nuint(1) || wp == nuint(4) {
             SetPendingSize(w, 0, 0)
@@ -674,6 +686,7 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
     @DllImport("user32.dll") internal func GetClientRect(w nint, out r WindowsRect) int32;
     @DllImport("user32.dll") internal func GetWindowRect(w nint, out r WindowsRect) int32;
     @DllImport("user32.dll") private func IsZoomed(w nint) int32;
+    @DllImport("user32.dll") private func IsWindowVisible(w nint) int32;
     @DllImport("user32.dll") private func IsIconic(w nint) int32;
     @DllImport("user32.dll")
     private func SetWindowPos(w nint, a nint, x int32, y int32, cx int32, cy int32, f uint32) int32;

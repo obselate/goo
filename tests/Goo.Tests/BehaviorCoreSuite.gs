@@ -701,7 +701,8 @@ internal shared class BehaviorCoreSuite {
     }
 
     // Counts builds for a new size that run while the native window still has its old size.
-    private func CountEarlyDragBuilds(backdrop WindowBackdrop) int32 {
+    // Without a drag, the window grows in one step, as it does when it is maximized.
+    private func CountEarlyDragBuilds(backdrop WindowBackdrop, drags bool = true) int32 {
         const EnterSizeMove = 0x0231u
         const ExitSizeMove = 0x0232u
         const NoMoveNoZOrderNoActivate = 0x0016u
@@ -734,16 +735,16 @@ internal shared class BehaviorCoreSuite {
             let _ = GetWindowRect(handle, outer)
             drag = System.Threading.Tasks.Task.Run(() -> {
                 // Many short drags follow, because each one swaps the presentation twice.
-                for round in 0 ... 42 {
-                    let _ = SendMessage(handle, EnterSizeMove, nuint(0), nint(0))
+                for round in 0 ... (drags ? 42 : 4) {
+                    if drags { let _ = SendMessage(handle, EnterSizeMove, nuint(0), nint(0)) }
                     dragging = true
-                    for step in (round < 2 ? 1 : Steps - 1) ... Steps + 1 {
+                    for step in (drags && round < 2 ? 1 : Steps - 1) ... Steps + 1 {
                         let _ = SetWindowPos(handle, nint(0), 0, 0, outer[2] - outer[0] + step * 10,
                             outer[3] - outer[1] + step * 5, NoMoveNoZOrderNoActivate)
                         System.Threading.Thread.Sleep(5)
                     }
                     dragging = false
-                    let _ = SendMessage(handle, ExitSizeMove, nuint(0), nint(0))
+                    if drags { let _ = SendMessage(handle, ExitSizeMove, nuint(0), nint(0)) }
                     System.Threading.Thread.Sleep(round < 2 ? 100 : 20)
                 }
             })
@@ -773,6 +774,8 @@ internal shared class BehaviorCoreSuite {
         if CountEarlyDragBuilds(WindowBackdrop.Transparent) == 0 { return }
         Check.True(CountEarlyDragBuilds(WindowBackdrop.Opaque) > 0,
             "An opaque window rendered only after its edge moved")
+        Check.True(CountEarlyDragBuilds(WindowBackdrop.Opaque, false) > 0,
+            "An opaque window rendered only after it grew")
     }
 
     private func TestDisplayChangedForWorkArea() {
