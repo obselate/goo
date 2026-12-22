@@ -574,6 +574,8 @@ internal shared class BehaviorCoreSuite {
         Check.True(px[at(66, 44)] > uint8(200) && px[at(66, 44) + 1] > uint8(170), "FillCircles span circle must render yellow")
     }
 
+    @DllImport("dwmapi.dll")
+    private func DwmGetWindowAttribute(window nint, attribute uint32, out value int32, size uint32) int32;
     @DllImport("user32.dll", EntryPoint: "SendMessageW")
     private func SendMessage(window nint, message uint32, wparam nuint, lparam nint) nint;
     @DllImport("user32.dll")
@@ -589,6 +591,8 @@ internal shared class BehaviorCoreSuite {
             runner.Add("NativeWindows", "OwnerChangesKeepFramelessDialogSize", () -> TestOwnedFramelessSize(), false)
             runner.Add("NativeWindows", "OwnedWindowOpensAtRequestedSize", () -> TestOwnedWindowSize(), false)
             runner.Add("NativeWindows", "EdgeDragRendersBeforeWindowMoves", () -> TestEdgeDragRendersFirst(), false)
+            runner.Add("NativeWindows", "ShownWindowWaitsForFrame", () -> TestShownWindowWaitsForFrame(), false)
+            runner.Add("NativeWindows", "RestoreRepeatsFrame", () -> TestRestoreRepeatsFrame(), false)
             runner.Add("NativeWindows", "DisplayChangedReportsWorkArea", () -> TestDisplayChangedForWorkArea(), false)
         }
     }
@@ -776,6 +780,67 @@ internal shared class BehaviorCoreSuite {
             "An opaque window rendered only after its edge moved")
         Check.True(CountEarlyDragBuilds(WindowBackdrop.Opaque, false) > 0,
             "An opaque window rendered only after it grew")
+    }
+
+    // A cloaked window is open and visible to Windows but not drawn on screen.
+    private func IsCloaked(window Window) bool {
+        const Cloaked = 14u
+        var value int32
+        Check.Equal(0, DwmGetWindowAttribute(window.NativeHandle.Handle, Cloaked, out value, 4u), "DwmGetWindowAttribute")
+        return value != 0
+    }
+
+    private func TestShownWindowWaitsForFrame() {
+        let window = HiddenWindow(true)
+        let cloaked = System.Collections.Generic.List[bool]()
+        let _ = window.Open()
+        let timers = System.Collections.Generic.List[IDisposable]()
+        let at = (ms float64, step Action) -> { timers.Add(window.After(TimeSpan.FromMilliseconds(ms), step)) }
+        at(100.0, () -> { let _ = window.Show(false) })
+        at(700.0, () -> { let _ = window.Hide() })
+        at(1000.0, () -> {
+            let _ = window.Show(false)
+            cloaked.Add(IsCloaked(window))
+        })
+        at(1600.0, () -> {
+            cloaked.Add(IsCloaked(window))
+            let _ = window.Show(false)
+            cloaked.Add(IsCloaked(window))
+        })
+        at(1700.0, () -> window.Close())
+        try {
+            Application.Run(window)
+        } finally {
+            for timer in timers { timer.Dispose() }
+            if window.IsOpen { window.Close() }
+        }
+        Check.Equal(3, cloaked.Count, "Steps after the window was hidden")
+        Check.True(cloaked[0], "A window shown again was on screen before its frame")
+        Check.True(!cloaked[1], "A window shown again stayed off screen")
+        Check.True(!cloaked[2], "Showing a visible window took it off screen")
+    }
+
+    private func TestRestoreRepeatsFrame() {
+        let window = HiddenWindow(true)
+        var frames = 0
+        window.FramePresented += () -> { frames++ }
+        let _ = window.Open()
+        let timers = System.Collections.Generic.List[IDisposable]()
+        let at = (ms float64, step Action) -> { timers.Add(window.After(TimeSpan.FromMilliseconds(ms), step)) }
+        at(100.0, () -> { let _ = window.Show(false) })
+        at(600.0, () -> { window.State = WindowState.Minimized })
+        at(1100.0, () -> {
+            frames = 0
+            window.State = WindowState.Normal
+        })
+        at(1700.0, () -> window.Close())
+        try {
+            Application.Run(window)
+        } finally {
+            for timer in timers { timer.Dispose() }
+            if window.IsOpen { window.Close() }
+        }
+        Check.True(frames >= 2, "Only $frames frame followed the restore, and Windows can drop the first one")
     }
 
     private func TestDisplayChangedForWorkArea() {

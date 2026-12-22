@@ -104,7 +104,7 @@ public partial class Window {
     let cb Action[int64] = ticks -> {
       if !IsOpen { return }
       acceptedFrameIndex++
-      if acceptedFrameIndex == 1 { sdl?.NotifyFirstPresent() }
+      sdl?.UncloakPresentedWindow()
       let receipt = WindowPresentationAccepted{ FrameIndex: acceptedFrameIndex, AcceptedTicks: ticks }
       completePresentationWaiters(receipt)
       if notifications.PresentationAccepted != nil || notifications.FramePresented != nil {

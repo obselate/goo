@@ -115,7 +115,6 @@ internal unsafe partial class SdlHost {
   private var firstShowRequested bool
   private var firstShowMapping bool
   private var pendingActivationToken string?
-  private var presentedOnce bool
   private var windowsCloakedUntilPresent bool
   private var minimizePending bool
   private var waylandVulkanFrame bool
@@ -252,9 +251,7 @@ internal unsafe partial class SdlHost {
     WindowsBackdrop.SetCloaked(WindowsHandle(), false)
   }
 
-  internal func NotifyFirstPresent() {
-    if presentedOnce { return }
-    presentedOnce = true
+  internal func UncloakPresentedWindow() {
     if !windowsCloakedUntilPresent { return }
     windowsCloakedUntilPresent = false
     WindowsBackdrop.UncloakAfterPresent(WindowsHandle())
@@ -351,7 +348,7 @@ internal unsafe partial class SdlHost {
 
   private func ShowMappedWindow() bool {
     firstShowMapping = true
-    if PlatOs.Win && !presentedOnce && !windowsCloakedUntilPresent
+    if PlatOs.Win && HasFlag(SDLWindowFlags.Hidden) && !windowsCloakedUntilPresent
       && WindowsBackdrop.SetCloaked(WindowsHandle(), true) { windowsCloakedUntilPresent = true }
     if SDL.SDL_ShowWindow(window) != 0 { return true }
     UncloakWindowsIfNeeded()

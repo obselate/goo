@@ -1147,6 +1147,11 @@ internal unsafe partial class VulkanWindowTarget {
     }
     if completed {
       AdvanceResizeCover()
+      if restoreFrames > 0 {
+        restoreFrames--
+        forceFullRedraw = true
+        host.Wake()
+      }
       firstPresentPending = false
       initImgWaitStart = 0L
       PresentationAccepted?.Invoke(acceptedTicks)
