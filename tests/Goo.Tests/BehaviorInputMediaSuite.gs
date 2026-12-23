@@ -511,7 +511,9 @@ internal shared class BehaviorInputMediaSuite {
         Check.False(host.IsSuspended)
 
         win.Title = "Diagnostics Probe"
-        let diagDir = Path.Combine(Path.GetTempPath(), "goo-diag-test-" + Guid.NewGuid().ToString("N"))
+        let diagDir = Path.Combine(
+            OperatingSystem.IsMacOS() ? "/tmp" : Path.GetTempPath(),
+            "gd-" + Guid.NewGuid().ToString("N")[.. 8])
         let prevDiagDir = Environment.GetEnvironmentVariable("GOO_DEVTOOLS_DIR")
         Environment.SetEnvironmentVariable("GOO_DEVTOOLS_DIR", diagDir)
         try {
