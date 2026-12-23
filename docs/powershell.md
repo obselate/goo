@@ -12,10 +12,13 @@ Build a dependency project with a runtime identifier (`linux-x64`, `win-x64`, `w
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <OutDir>GooApp/lib/</OutDir>
   </PropertyGroup>
-  <ItemGroup>
-    <PackageReference Include="Goo" Version="0.34.2" />
-  </ItemGroup>
 </Project>
+```
+
+Add the current Goo release:
+
+```bash
+dotnet add package Goo
 ```
 
 Declare `RequiredAssemblies = @('lib/Goo.dll')` in `GooApp/GooApp.psd1`, then load it from `Start.ps1` with `using module './GooApp/GooApp.psd1'` and call `Show-GooApp`.

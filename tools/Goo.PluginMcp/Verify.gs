@@ -262,7 +262,7 @@ internal class Verify {
                 Split(".gitignore GooStarter.gsproj Program.gs global.json.in").Select(x -> TmplRoot + x)) &&
             Keys(prov, "generatedFiles").SequenceEqual(
                 Split(".gitignore Program.gs $SS.gsproj global.json")), s)
-        Cp(Join(Root, "../../global.json"), Join(co, "global.json"))
+        for f in Split("global.json Directory.Build.props") { Cp(Join(Root, "../../" + f), Join(co, f)) }
         for src in Obj(prov, "sourceFiles") {
             let p = Join(co, src.Key)
             MkP(p)

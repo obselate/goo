@@ -15,44 +15,9 @@
     <EmbeddedResource Include="../../docs/guides/*.md" LogicalName="Goo.PluginMcp.Bundle.docs/guides/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../docs/devtools/*.md" LogicalName="Goo.PluginMcp.Bundle.docs/devtools/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../docs/tutorials/*.md" LogicalName="Goo.PluginMcp.Bundle.docs/tutorials/%(Filename)%(Extension)" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/.gitignore" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/.gitignore" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/GooStarter.gsproj" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/GooStarter.gsproj" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/Program.gs" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Program.gs" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/global.json.in" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/global.json.in" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/CSharp/.gitignore" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/CSharp/.gitignore" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/CSharp/GooStarter.csproj" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/CSharp/GooStarter.csproj" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/CSharp/Program.cs" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/CSharp/Program.cs" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/FSharp/.gitignore" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/FSharp/.gitignore" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/FSharp/GooStarter.fsproj" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/FSharp/GooStarter.fsproj" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/FSharp/Program.fs" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/FSharp/Program.fs" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/VisualBasic/.gitignore" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/VisualBasic/.gitignore" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/VisualBasic/GooStarter.vbproj" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/VisualBasic/GooStarter.vbproj" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/VisualBasic/Program.vb" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/VisualBasic/Program.vb" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/PowerShell/.gitignore" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/PowerShell/.gitignore" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/PowerShell/GooStarter.csproj" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/PowerShell/GooStarter.csproj" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/PowerShell/Start.ps1" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/PowerShell/Start.ps1" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/PowerShell/GooStarter/GooStarter.psd1" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/PowerShell/GooStarter/GooStarter.psd1" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/PowerShell/GooStarter/GooStarter.psm1" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/PowerShell/GooStarter/GooStarter.psm1" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/Wasm/CSharp/.gitignore" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Wasm/CSharp/.gitignore" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/Wasm/CSharp/GooStarter.csproj" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Wasm/CSharp/GooStarter.csproj" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/Wasm/CSharp/Program.cs" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Wasm/CSharp/Program.cs" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/Wasm/CSharp/wwwroot/index.html" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Wasm/CSharp/wwwroot/index.html" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/Wasm/CSharp/wwwroot/main.js" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Wasm/CSharp/wwwroot/main.js" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/Wasm/FSharp/.gitignore" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Wasm/FSharp/.gitignore" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/Wasm/FSharp/GooStarter.fsproj" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Wasm/FSharp/GooStarter.fsproj" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/Wasm/FSharp/Program.fs" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Wasm/FSharp/Program.fs" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/Wasm/FSharp/wwwroot/index.html" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Wasm/FSharp/wwwroot/index.html" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/Wasm/FSharp/wwwroot/main.js" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Wasm/FSharp/wwwroot/main.js" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/Wasm/GSharp/.gitignore" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Wasm/GSharp/.gitignore" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/Wasm/GSharp/GooStarter.gsproj" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Wasm/GSharp/GooStarter.gsproj" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/Wasm/GSharp/Program.gs" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Wasm/GSharp/Program.gs" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/Wasm/GSharp/wwwroot/index.html" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Wasm/GSharp/wwwroot/index.html" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/Wasm/GSharp/wwwroot/main.js" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Wasm/GSharp/wwwroot/main.js" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/Wasm/VisualBasic/.gitignore" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Wasm/VisualBasic/.gitignore" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/Wasm/VisualBasic/GooStarter.vbproj" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Wasm/VisualBasic/GooStarter.vbproj" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/Wasm/VisualBasic/Program.vb" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Wasm/VisualBasic/Program.vb" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/Wasm/VisualBasic/wwwroot/index.html" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Wasm/VisualBasic/wwwroot/index.html" />
-    <EmbeddedResource Include="../../templates/Goo.Templates/content/Wasm/VisualBasic/wwwroot/main.js" LogicalName="Goo.PluginMcp.Bundle.templates/Goo.Templates/content/Wasm/VisualBasic/wwwroot/main.js" />
+    <EmbeddedResource Include="../../templates/Goo.Templates/content/**/*"
+                      Exclude="../../templates/Goo.Templates/content/Android/**;../../templates/Goo.Templates/content/**/.template.config/**;../../templates/Goo.Templates/content/**/bin/**;../../templates/Goo.Templates/content/**/obj/**;../../templates/Goo.Templates/content/PowerShell/*/lib/**"
+                      LogicalName="$([System.String]::Copy('Goo.PluginMcp.Bundle.templates/Goo.Templates/content/%(RecursiveDir)%(Filename)%(Extension)').Replace('\', '/'))" />
   </ItemGroup>
   <Target Name="EmbedGooApiXml" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveProjectReferences">
     <ItemGroup>

@@ -356,8 +356,8 @@ internal shared class TestPaths {
     }
 
     internal func SnapshotPath() string {
-        let direct = Path.Combine(AppContext.BaseDirectory, "PublicApiSnapshot.txt")
-        if File.Exists(direct) { return direct }
-        return Path.Combine(RepoRoot(), "tests", "Goo.Tests", "PublicApiSnapshot.txt")
+        let source = Path.Combine(RepoRoot(), "tests", "Goo.Tests", "PublicApiSnapshot.txt")
+        if File.Exists(source) { return source }
+        return Path.Combine(AppContext.BaseDirectory, "PublicApiSnapshot.txt")
     }
 }

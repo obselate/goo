@@ -122,8 +122,6 @@ Verify the plugin in private headless Wayland:
 .github/scripts/with-headless-wayland.sh dotnet run --project tools/Goo.DevTools.Cli -c Release -- mcp --plugin-root plugins/goo --verify
 ```
 
-Ship the plugin with its matching Goo.DevTools version.
-
 | Source | Responsibility |
 | --- | --- |
 | `tools/Goo.DevTools.Cli/CommandLine.gs` | Options, parser, help and CLI reference |

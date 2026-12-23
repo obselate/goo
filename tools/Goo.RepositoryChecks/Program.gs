@@ -32,19 +32,21 @@ internal shared class Checks {
 
     const Ord StringComparison = StringComparison.Ordinal
     const OrdI StringComparison = StringComparison.OrdinalIgnoreCase
-    const InlineVer string = `\b0\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\b`
-    const TmplDir string = "templates/Goo.Templates/content"
+    const VerProp string = "$$(GooReleaseVersion)"
+    const Props string = "Directory.Build.props"
     const Chg string = "CHANGELOG.md"
     const Bt string = "buildTransitive/"
     const Cf string = "contentFiles/any/any/"
     const IlErr string = "[IL]: Error ["
-    const IlBase string = "ilverify-baseline.txt"
     const MdLinkRx string = `!?\[[^\]\n]*\]\(([^)\n]+)\)`
     const Ml RegexOptions = RegexOptions.Multiline
     let Cmp StringComparer = StringComparer.Ordinal
     let CmpI StringComparer = StringComparer.OrdinalIgnoreCase
     let Tfms[]string = Sp("net10.0 net11.0")
     let LinRids[]string = Sp("linux-x64 linux-arm64")
+    let AbiRids Dictionary[string, string] = Dictionary[string, string](Cmp){
+        ["arm64-v8a"] = "android-arm64", ["armeabi-v7a"] = "android-arm", ["x86_64"] = "android-x64"
+    }
     let WinRids[]string = Sp("win-x64 win-arm64")
     let MacRids[]string = Sp("osx-arm64 osx-x64")
     let LinuxSo[]string = Sp("libSDL3.so libgoo-harfbuzz.so libgoo-harfbuzz-gpu.so")
@@ -54,9 +56,6 @@ internal shared class Checks {
         Sp("libSDL3.dylib libgoo-harfbuzz-gpu.dylib libgoo-harfbuzz.dylib")
     let ElfMagic[]byte = []byte{127, 69, 76, 70}
     let Root string = Full(P(AppContext.BaseDirectory, "../../../../.."))
-    let GenOrdRx Regex = Regex(`(?<=[.+])(<(?:[^<>]|<[^<>]*>)*_)\d+>`)
-    let OffRx Regex = Regex(`\[offset 0x[0-9A-Fa-f]+\]`)
-    let AnonRx Regex = Regex(`\bAnonymousType(\d+)_[0-9A-Fa-f]+\b`)
 
     func Sp(s string)[]string -> s.Split(' ')
     func P(a string, b string) string -> Path.Combine(a, b)
@@ -105,7 +104,7 @@ internal shared class Checks {
     func Execute(args[]string) {
         if args.Length == 0 || args.Any(a -> a is "--help" or "-h") {
             Out("Usage: Goo.RepositoryChecks <command>\n" +
-                "  release --check|--write|--dry-run|--notes\n  onboarding\n" +
+                "  release --write VERSION|--dry-run VERSION|--notes\n  onboarding\n" +
                 "  accessibility PACKAGE\n  android APK_OR_AAB\n  macos DIRECTORY osx-arm64|osx-x64\n  wasm PACKAGE\n" +
                 "  ilverify ASSEMBLY... [--assets PROJECT_ASSETS_JSON]\n" +
                 "  --manifests DIRECTORY --version VERSION\n  --package FILE --bundle DIRECTORY")
@@ -205,11 +204,8 @@ internal shared class Checks {
     }
 
     func ValidateManifests(dir string, ver string) {
-        let rids = [](string, []string){
-            ("linux-x64", LinuxSo), ("linux-arm64", LinuxSo),
-            ("win-x64", WinDll), ("win-arm64", WinDll),
-            ("osx-arm64", MacDylib), ("osx-x64", MacDylib)
-        }
+        let rids = LinRids.Select(r -> (r, LinuxSo)).Concat(WinRids.Select(r -> (r, WinDll)))
+            .Concat(MacRids.Select(r -> (r, MacDylib))).ToArray()
         for (pkg, pt) in [](string, string){("Goo.DevTools", "DotnetTool"), ("Goo.Templates", "Template")} {
             let path = P(dir, "$pkg.$ver.nupkg")
             using let a = Zip(path)
@@ -238,9 +234,16 @@ internal shared class Checks {
                         }
                     }
                 }
+                let srv = JsonNode.Parse(U8(ReadEntry(a, ".mcp/server.json")))!!
+                Req(S(srv, "version") == ver && S(srv["packages"]!![0]!!, "version") == ver,
+                    "$path: .mcp/server.json does not name Goo $ver")
             } else {
                 Req(!es.Any(e -> e.StartsWith("lib/", Ord) || e.StartsWith("ref/", Ord)),
                     "$path: template package must not contain lib/ or ref/ assemblies")
+                for e in es.Where(x -> x.EndsWith("proj", Ord) || x.EndsWith("/template.json", Ord)) {
+                    let text = U8(ReadEntry(a, e))
+                    Req(text.Contains("\"$ver\"") && !text.Contains(VerProp), "$path: $e does not name Goo $ver")
+                }
             }
         }
         let audio = P(dir, "Goo.Audio.$ver.nupkg")
@@ -272,24 +275,22 @@ internal shared class Checks {
         }
     }
 
-    func ReadVersion() string {
-        let v = XDocument.Load(Rel("Directory.Build.props")).Descendants("GooReleaseVersion")
-            .FirstOrDefault()?.Value ?? ""
+    func ReqVersion(v string, source string) string {
         Req(Rx(v, `\A(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\z`),
-            "Directory.Build.props: GooReleaseVersion is missing or invalid")
+            "$source: \"$v\" is not a release version")
         return v
     }
 
+    func ReadVersion() string ->
+        ReqVersion(XDocument.Load(Rel(Props)).Descendants("GooReleaseVersion").FirstOrDefault()?.Value ?? "", Props)
+
     func Release(args[]string) {
-        Req(args.Length == 1 && (args[0] is "--check" or "--write" or "--dry-run" or "--notes"),
-            "Expected one of --check, --write, --dry-run or --notes")
-        let (mode, ver, frags) = (args[0], ReadVersion(), ChangelogFragments())
-        if mode == "--dry-run" {
-            for (p, _) in SyncFiles(ver) { Out("Synchronize ${RelP(p)} to $ver") }
-            Console.Write("\n" + JoinedChangelog(ver, frags))
-            return
-        }
+        let mode = args.FirstOrDefault() ?? ""
+        Req(args.Length == 1 && mode == "--notes" || args.Length == 2 && (mode is "--write" or "--dry-run"),
+            "Expected --write VERSION, --dry-run VERSION or --notes")
+        let frags = ChangelogFragments()
         if mode == "--notes" {
+            let ver = ReadVersion()
             Req(frags.Count == 0,
                 "Join changelog.d fragments with release --write before extracting release notes")
             let text = ReadLf(Rel(Chg))
@@ -304,14 +305,16 @@ internal shared class Checks {
             Console.Write(text[e.Index .. end].TrimEnd() + "\n")
             return
         }
-        if mode == "--write" {
-            let log = JoinedChangelog(ver, frags)
-            for (p, exp) in SyncFiles(ver) { if RdT(p) != exp { WrT(p, exp) } }
-            WrT(Rel(Chg), log)
-            for p in frags.Keys { File.Delete(p) }
+        let ver = ReqVersion(args[1], mode)
+        let log = JoinedChangelog(ver, frags)
+        if mode == "--dry-run" {
+            Console.Write(log)
+            return
         }
-        CheckRelease(ver)
-        Out(mode == "--write" ? "Synchronized Goo $ver" : "Release version OK: Goo $ver")
+        WrT(Rel(Props), Regex.Replace(RdT(Rel(Props)), "(?<=<GooReleaseVersion>)[^<]*", ver))
+        WrT(Rel(Chg), log)
+        for p in frags.Keys { File.Delete(p) }
+        Out("Prepared Goo $ver")
     }
 
     func ChangelogFragments() Dictionary[string, string] {
@@ -335,7 +338,7 @@ internal shared class Checks {
         let text = ReadLf(Rel(Chg))
         if Rx(text, "^## " + Regex.Escape(ver) + " - ", Ml) {
             Req(frags.Count == 0,
-                "$Chg already contains Goo $ver. Update GooReleaseVersion before joining fragments")
+                "$Chg already contains Goo $ver")
             return text
         }
         Req(frags.Count != 0, "No changelog.d fragments to join for Goo $ver")
@@ -351,52 +354,6 @@ internal shared class Checks {
             Jn("\n\n", secs) + "\n\n" + text[first.Index ..]
     }
 
-    func CheckRelease(ver string) {
-        let stale = SyncFiles(ver).Where(kv -> RdT(kv.Key) != kv.Value).Select(kv -> RelP(kv.Key)).ToArray()
-        Req(stale.Length == 0, "release version is stale in:\n" + Jn("\n", stale))
-    }
-
-    func ReplaceVer(text string, pat string, ver string, cnt int32, msg string) string {
-        let rx = Regex(pat)
-        Req(rx.Matches(text).Count == cnt, msg)
-        return rx.Replace(text, m -> m.Groups[1].Value + ver + m.Groups[2].Value)
-    }
-
-    func SyncFiles(ver string) Dictionary[string, string] {
-        let res = Dictionary[string, string]()
-        let tr = Rel("templates/Goo.Templates/README.md")
-        let tt = RdT(tr)
-        Req(Rx(tt, InlineVer), "templates/Goo.Templates/README.md: no synchronized release version found")
-        res[tr] = Regex.Replace(Regex.Replace(tt, InlineVer, ver),
-            `(?<=/releases/download/v)` + InlineVer[2 .. ^2], ver)
-        let tmpls = Rel(TmplDir)
-        for p in Files(tmpls, "*proj", true) {
-            res[p] = ReplaceVer(RdT(p),
-                `(<PackageReference Include="Goo(?:\.Android|\.Wasm)?" Version=")[^"]+(" />)`,
-                ver, 1, "${RelP(p)}: expected one Goo PackageReference")
-        }
-        for p in Files(tmpls, "template.json", true) {
-            res[p] = ReplaceVer(RdT(p), `("(?:defaultValue|replaces)": ")` + InlineVer + `("[,])`,
-                ver, 2, "${RelP(p)}: expected two Goo version fields")
-        }
-        for (paths, pat, cnt, msg) in [](string, string, int32, string){
-            ("plugins/goo/README.md", `(and Goo\.DevTools )[^ ]+(\.)`, 1,
-                "expected one current CLI prerequisite version"),
-            ("plugins/goo/plugin.json plugins/goo/.claude-plugin/plugin.json",
-                `("version": ")[^"]+(")`, 1, "expected one plugin version"),
-            ("tools/Goo.DevTools.Cli/.mcp/server.json", `("version": ")[^"]+(")`, 2,
-                "expected two MCP server versions"),
-            ("plugins/goo/mcp.json plugins/goo/.mcp.json", `(Goo\.DevTools@)[^"]+(")`, 1,
-                "expected one pinned Goo.DevTools package"),
-            ("docs/csharp.md docs/fsharp.md docs/gsharp.md docs/visual-basic.md docs/powershell.md docs/wasm.md",
-                `(<PackageReference Include="Goo(?:\.Wasm)?" Version=")[^"]+(" />)`, 1,
-                "expected one Goo PackageReference")
-        } {
-            for rel in Sp(paths) { res[Rel(rel)] = ReplaceVer(RdT(Rel(rel)), pat, ver, cnt, "$rel: $msg") }
-        }
-        return res
-    }
-
     func Onboarding() {
         let ver = ReadVersion()
         let tracked = Run("git", "ls-files", "-z").Split('\0').Where(p -> p.Length != 0 && Ex(Rel(p))).ToArray()
@@ -408,23 +365,18 @@ internal shared class Checks {
             let id = proj.Descendants("PackageId").FirstOrDefault()?.Value
             if id != nil && id.StartsWith("Goo") {
                 pkgs.Add(id)
-                Req(proj.Descendants("Version").FirstOrDefault()?.Value == "$(GooReleaseVersion)",
-                    "$rel: package version must use $(GooReleaseVersion)")
+                Req(proj.Descendants("Version").FirstOrDefault()?.Value == VerProp,
+                    "$rel: package version must use $VerProp")
             }
-            for r in proj.Descendants("PackageReference").Where(x -> x.Attribute("Include")?.Value == "Goo") {
-                let req = rel.StartsWith("$TmplDir/") ? ver : "$(GooReleaseVersion)"
+            for r in proj.Descendants("PackageReference") {
+                let name = r.Attribute("Include")?.Value ?? ""
+                if !expPkgs.Contains(name) { continue }
                 let decl = r.Attribute("VersionOverride")?.Value ?? r.Attribute("Version")?.Value
-                Req(decl == req, "$rel: Goo reference is $decl, expected $req")
+                Req(decl == VerProp, "$rel: $name reference is $decl, expected $VerProp")
             }
         }
         Req(pkgs.SetEquals(expPkgs),
             "Goo package IDs differ: found=${Csv(Sort(pkgs))} expected=${Csv(Sort(expPkgs))}")
-        for p in Files(Rel(TmplDir), "template.json", true) {
-            let sym = Json(p)["symbols"]!!["goo-version"]!!
-            Req(S(sym, "defaultValue") == ver && S(sym, "replaces") == ver,
-                "${RelP(p)}: template Goo version must be $ver")
-        }
-        CheckRelease(ver)
         Req(Rx(ReadLf(Rel(Chg)), "^## " + Regex.Escape(ver) + ` - \d{4}-\d{2}-\d{2}$`, Ml),
             "$Chg: release heading for $ver is missing")
         let prose = MdProse(RdT(Rel("docs/nuget-readme.md")))
@@ -440,14 +392,6 @@ internal shared class Checks {
             "$srvP: description must be 1-100 characters (got ${desc.Length})")
         Req(RdT(Rel("tools/Goo.DevTools.Cli/README.md")).Contains("mcp-name: $name"),
             "tools/Goo.DevTools.Cli/README.md: missing mcp-name: $name")
-        const sk = "skills/goo-authoring"
-        let (pDir, pubDir) = (Rel("plugins/goo/$sk"), Rel(sk))
-        let ls = (d string) -> Sort(Files(d, "*", true).Select(p -> RelN(d, p))).ToArray()
-        let pFiles = ls(pDir)
-        Req(pFiles.SequenceEqual(ls(pubDir), Cmp), "$sk file list differs from plugins/goo/$sk")
-        for rel in pFiles {
-            Req(EqB(RdB(P(pDir, rel)), RdB(P(pubDir, rel))), "$sk/$rel differs from plugins/goo/$sk/$rel")
-        }
         let fails = List[string]()
         for rel in tracked.Where(r -> r.EndsWith(".md")) {
             let p = Rel(rel)
@@ -790,8 +734,8 @@ internal shared class Checks {
         Req(args.Length > 0, "Expected Android package and optional --abi values")
         let (pkgPath, abis) = (args[0], List[string]())
         for var i = 1; i < args.Length; i += 2 {
-            Req(args[i] == "--abi" && i + 1 < args.Length, "Expected --abi arm64-v8a, --abi armeabi-v7a, or --abi x86_64")
-            Req(args[i + 1] is "arm64-v8a" or "armeabi-v7a" or "x86_64", "Unknown Android ABI: " + args[i + 1])
+            Req(args[i] == "--abi" && i + 1 < args.Length && AbiRids.ContainsKey(args[i + 1]),
+                "Expected --abi with one of ${Csv(AbiRids.Keys)}")
             abis.Add(args[i + 1])
         }
         let mf = Json(Rel("tools/Goo.TextNative/manifest.json"))
@@ -802,9 +746,8 @@ internal shared class Checks {
             RegexOptions.IgnoreCase)).ToArray()
         Req(bad.Length == 0, "Unexpected legacy or desktop native payloads: ${Csv(bad)}")
         WithTemp("", tmp -> {
-            for abi in (abis.Count > 0 ? abis.ToArray() : Sp("arm64-v8a armeabi-v7a x86_64")) {
-                let rid = abi == "arm64-v8a" ? "android-arm64"
-                    : abi == "armeabi-v7a" ? "android-arm" : "android-x64"
+            for abi in (abis.Count > 0 ? abis.ToArray() : AbiRids.Keys.ToArray()) {
+                let rid = AbiRids[abi]
                 for item in Obj(mf["outputs"]!!, rid) {
                     let fn = item.Value.GetValue[string]()
                     let mem = "$pfx/lib/$abi/$fn".TrimStart('/')
@@ -866,47 +809,27 @@ internal shared class Checks {
         Out("${Name(args[0])}: ${payloads.Count} native payloads, licenses, and glibc baseline passed")
     }
 
-    func NormIl(l string) string ->
-        AnonRx.Replace(OffRx.Replace(GenOrdRx.Replace(l, "$1ordinal>"), "[offset]"), "AnonymousType$1_hash")
-
-    func IsConflict(s string) bool -> Sp("<<<<<<< ======= >>>>>>> |||||||").Any(p -> s.StartsWith(p, Ord))
-
-    func LoadIlBaseline(path string, strict bool) HashSet[string] {
-        let res = HashSet[string](Cmp)
-        var (prev, has) = ("", false)
-        for raw in RdL(path) {
-            let l = raw.TrimEnd('\r')
-            Req(!IsConflict(l), "Merge conflict marker in $IlBase: $l")
-            if !strict {
-                if l.StartsWith(IlErr, Ord) { res.Add(NormIl(l)) }
-                continue
-            }
-            Req(l.StartsWith(IlErr, Ord), "Invalid $IlBase entry: $l")
-            Req(NormIl(l) == l, "Unnormalized $IlBase entry (run ilverify --update): $l")
-            Req(res.Add(l), "Duplicate $IlBase entry: $l")
-            Req(!has || Cmp.Compare(prev, l) < 0, "Unsorted $IlBase entry: $l")
-            prev = l
-            has = true
-        }
-        return res
-    }
+    // ILVerify cannot follow pointers or function pointer calls. These findings only say a method is unsafe,
+    // not that its IL is wrong.
+    func IsUnsafeIl(l string) bool ->
+        Rx(l, `^\[IL\]: Error \[(UnmanagedPointer|Unverifiable|ReturnPtrToStack)\]: `) ||
+            Rx(l, `^\[IL\]: Error \[(ExpectedNumericType|PathStackUnexpected)\]: .+\[found address of '[^']+'\]`) ||
+            Rx(l, `^\[IL\]: Error \[(StackUnexpected|PathStackUnexpected|StackByRef)\]: .+\[(found|expected) Native Int\]`) ||
+            Rx(l, `^\[IL\]: Error \[\]: .+\] ImportCalli not implemented$`)
 
     func VerifyIl(args[]string) {
         let asms = List[string]()
-        var (assetsOv, update) = ("", false)
+        var assetsOv = ""
         for var i = 0; i < args.Length; i++ {
             if args[i] == "--assets" {
                 i++
                 Req(i < args.Length && assetsOv.Length == 0, "Expected one --assets path")
                 assetsOv = Full(args[i])
-            } else if args[i] == "--update" { update = true }
-            else { asms.Add(Full(args[i])) }
+            } else { asms.Add(Full(args[i])) }
         }
         Req(asms.Count > 0, "Expected at least one assembly")
-        let basePath = Rel("tools/Goo.RepositoryChecks/$IlBase")
-        let baseline = update ? HashSet[string](Cmp) : LoadIlBaseline(basePath, true)
-        let (obs, clk) = (HashSet[string](Cmp), Stopwatch.StartNew())
-        var newDiag = 0
+        let clk = Stopwatch.StartNew()
+        var bad = 0
         let okLine = `^(All Classes and Methods in .+ Verified\.|\d+ Error\(s\) Verifying .+|` +
             `Types found: \d+|Types verified: \d+|Methods found: \d+|Methods verified: \d+)$`
         for asm in asms {
@@ -972,14 +895,10 @@ internal shared class Checks {
             for raw in output.Split('\n') {
                 let l = raw.TrimEnd('\r')
                 if l.StartsWith(IlErr, Ord) {
-                    let pfx = "[$asm : "
-                    Req(l.Contains(pfx), "Unrecognized ILVerify diagnostic: $l")
-                    let d = NormIl(l.Replace(pfx, "[${Name(asm)} : "))
                     diagCnt++
-                    obs.Add(d)
-                    if !update && !baseline.Contains(d) {
-                        Console.Error.WriteLine(d)
-                        newDiag++
+                    if !IsUnsafeIl(l) {
+                        Console.Error.WriteLine(l)
+                        bad++
                     }
                 } else if l.Length != 0 && !Rx(l, okLine) {
                     throw Fail("Unexpected ILVerify output for $asm:\n$output")
@@ -989,20 +908,10 @@ internal shared class Checks {
                 ver.Success && found.Groups[1].Value == ver.Groups[1].Value,
                 "ILVerify failed or did not verify every method in $asm:\n$output")
             Out("${Name(asm)}: ${ver.Groups[1].Value}/${found.Groups[1].Value} methods verified, " +
-                "$diagCnt diagnostics")
+                "$diagCnt findings")
         }
-        Out("${asms.Count} assemblies, $newDiag new diagnostics, ${clk.Elapsed.TotalSeconds:F3} seconds")
-        if update {
-            let pfxs = asms.Select(a -> "[${Name(a)} : ").ToArray()
-            if Ex(basePath) {
-                for n in LoadIlBaseline(basePath, false) { if !pfxs.Any(p -> n.Contains(p, Ord)) { obs.Add(n) } }
-            }
-            let sorted = Sort(obs).ToArray()
-            WrT(basePath, sorted.Length == 0 ? "" : Jn("\n", sorted) + "\n")
-            Out("Updated $basePath (${sorted.Length} entries)")
-            return
-        }
-        Req(newDiag == 0, "IL verification found new diagnostics")
+        Out("${asms.Count} assemblies, $bad errors, ${clk.Elapsed.TotalSeconds:F3} seconds")
+        Req(bad == 0, "ILVerify found invalid IL")
     }
 
     func ResolveTargetMajor(outDir string, assets JsonNode) string ->

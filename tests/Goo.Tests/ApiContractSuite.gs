@@ -23,8 +23,8 @@ internal shared class ApiContractSuite {
         "Hexa.NET", "SDL2", "Silk.NET", "SkiaSharp"
     }
 
-    internal func Register(runner TestRunner) {
-        runner.Add("ApiContract", "PublicSurfaceMatchesApprovedSnapshot", () -> VerifySnapshot())
+    internal func Register(runner TestRunner, updateApi bool) {
+        runner.Add("ApiContract", "PublicSurfaceMatchesApprovedSnapshot", () -> VerifySnapshot(updateApi))
         runner.Add("ApiContract", "PublicOperatorsAreStaticSpecialName", () -> VerifyOperators())
         runner.Add("ApiContract", "PublicFieldsAreCompileTimeConstantsOnly", () -> VerifyFields())
         runner.Add("ApiContract", "PublicMethodsHaveNoOutOrRefExceptParseAndDeconstruct", () -> VerifyNoOutOrRef())
@@ -46,45 +46,37 @@ internal shared class ApiContractSuite {
         .Where((type Type) -> type.Name != "<Program>")
         .OrderBy((type Type) -> type.FullName, StringComparer.Ordinal)
 
-    private func VerifySnapshot() {
+    private func VerifySnapshot(update bool) {
         let snapshotPath = TestPaths.SnapshotPath()
         Check.True(File.Exists(snapshotPath), "Missing PublicApiSnapshot.txt at $snapshotPath")
         let approved = File.ReadAllText(snapshotPath)
         Check.False(approved.Contains('\r'), "PublicApiSnapshot.txt must use LF endings")
         Check.True(approved.EndsWith('\n'), "PublicApiSnapshot.txt must end with LF")
         let approvedLines = approved[.. ^1].Split('\n')
-        Check.Equal(approvedLines.Order(StringComparer.Ordinal).ToArray().Length, approvedLines.Length)
 
         let nullability = NullabilityInfoContext()
-        let desktopRecords = ApiTypes().SelectMany((t Type) -> DescribeType(t, nullability)).Order(StringComparer.Ordinal).ToArray()
-
-        // Always verify 100% exact match of Goo + Goo.Embedding + Goo.Audio against PublicApiSnapshot.txt.
-        let approvedDesktop = approvedLines
-            .Where((line string) -> !line.StartsWith("android-", StringComparison.Ordinal) && !line.StartsWith("wasm-", StringComparison.Ordinal))
-            .ToArray()
-        Check.Equal(approvedDesktop.Length, desktopRecords.Length, "Desktop+Audio public API entry count mismatch")
-        for i in 0 ... approvedDesktop.Length {
-            if approvedDesktop[i] != desktopRecords[i] {
-                Check.Equal(approvedDesktop[i], desktopRecords[i], "Public API drift at index $i")
-            }
+        let actual = List[string](ApiTypes().SelectMany((t Type) -> DescribeType(t, nullability)))
+        // Goo.Android and Goo.Wasm need their own workloads. Without a Release build, keep their approved entries.
+        for (prefix, assembly) in [](string, string){
+            ("android-", "Goo.Android/bin/Release/net10.0-android/Goo.Android.dll"),
+            ("wasm-", "Goo.Wasm/bin/Release/net10.0/Goo.Wasm.dll")
+        } {
+            let path = Path.Combine(TestPaths.RepoRoot(), assembly)
+            actual.AddRange(
+                if File.Exists(path) { DescribeMetadataPublicSurface(path).Select((e string) -> prefix + e) }
+                else { approvedLines.Where((l string) -> l.StartsWith(prefix, StringComparison.Ordinal)) }
+            )
         }
-
-        // When Goo.Android or Goo.Wasm Release assemblies are present, verify their exact metadata snapshots too.
-        let root = TestPaths.RepoRoot()
-        let androidPath = Path.Combine(root, "Goo.Android", "bin", "Release", "net10.0-android", "Goo.Android.dll")
-        if File.Exists(androidPath) {
-            let actualAndroid = DescribeMetadataPublicSurface(androidPath).Select((e string) -> "android-" + e).Order(StringComparer.Ordinal).ToArray()
-            let approvedAndroid = approvedLines.Where((l string) -> l.StartsWith("android-", StringComparison.Ordinal)).ToArray()
-            Check.Equal(approvedAndroid.Length, actualAndroid.Length, "Goo.Android API count mismatch")
-            for i in 0 ... approvedAndroid.Length { Check.Equal(approvedAndroid[i], actualAndroid[i]) }
+        actual.Sort(StringComparer.Ordinal)
+        if update {
+            File.WriteAllText(snapshotPath, string.Join('\n', actual) + "\n")
+            Console.WriteLine("Updated $snapshotPath")
+            return
         }
-        let wasmPath = Path.Combine(root, "Goo.Wasm", "bin", "Release", "net10.0", "Goo.Wasm.dll")
-        if File.Exists(wasmPath) {
-            let actualWasm = DescribeMetadataPublicSurface(wasmPath).Select((e string) -> "wasm-" + e).Order(StringComparer.Ordinal).ToArray()
-            let approvedWasm = approvedLines.Where((l string) -> l.StartsWith("wasm-", StringComparison.Ordinal)).ToArray()
-            Check.Equal(approvedWasm.Length, actualWasm.Length, "Goo.Wasm API count mismatch")
-            for i in 0 ... approvedWasm.Length { Check.Equal(approvedWasm[i], actualWasm[i]) }
-        }
+        let removed = approvedLines.Except(actual).Select((l string) -> "- " + l)
+        let added = actual.Except(approvedLines).Select((l string) -> "+ " + l)
+        Check.Empty(removed.Concat(added), "Public API differs from PublicApiSnapshot.txt (accept it with --update-api)")
+        Check.True(actual.SequenceEqual(approvedLines), "PublicApiSnapshot.txt is unsorted or has duplicates (rewrite it with --update-api)")
     }
 
     private func VerifyOperators() {

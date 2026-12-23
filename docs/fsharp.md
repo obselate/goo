@@ -8,9 +8,14 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.fs" />
-    <PackageReference Include="Goo" Version="0.34.2" />
   </ItemGroup>
 </Project>
+```
+
+Add the current Goo release:
+
+```bash
+dotnet add package Goo
 ```
 
 ```fsharp
