@@ -3,7 +3,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <PackageId>Goo.Accessibility</PackageId>
     <Version>$(GooReleaseVersion)</Version>
-    <Description>Optional AccessKit native runtimes for Goo.NativeAccessibilityAdapter.</Description>
+    <Description>Screen reader support for Goo desktop apps on Linux, Windows, and macOS, through AccessKit.</Description>
     <Authors>Xaz</Authors>
     <PackageLicenseExpression>MIT OR Apache-2.0</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
