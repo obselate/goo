@@ -22,6 +22,7 @@
     <AccessibilityPayload Include="Runtime/win-x64/goo-accesskit-0.23.dll" RuntimeIdentifier="win-x64" />
     <AccessibilityPayload Include="Runtime/win-arm64/goo-accesskit-0.23.dll" RuntimeIdentifier="win-arm64" />
     <AccessibilityPayload Include="Runtime/osx-arm64/libgoo-accesskit-0.23.dylib" RuntimeIdentifier="osx-arm64" />
+    <AccessibilityPayload Include="Runtime/osx-x64/libgoo-accesskit-0.23.dylib" RuntimeIdentifier="osx-x64" />
     <None Remove="@(AccessibilityPayload)" />
     <None Include="@(AccessibilityPayload)" Pack="true" PackagePath="runtimes/%(RuntimeIdentifier)/native/%(Filename)%(Extension)">
       <Link Condition="'%(RuntimeIdentifier)' == '$(GooAccessibilityRid)'">%(Filename)%(Extension)</Link>

@@ -41,7 +41,7 @@ Hosts own reading focus separately from Goo keyboard focus.
 
 Add the optional `Goo.Accessibility` package alongside `Goo`. Native accessibility attaches automatically when available; check `Application.IsAccessibilityAvailable` to test whether the pinned native runtime can load. For custom or test adapters, use `Goo.Embedding.AccessibilityHost.Attach(window, adapter)` and `Detach(window)`.
 
-The companion package ships AccessKit C 0.23.0 for Linux x64 (glibc 2.27), Windows x64/arm64, and macOS arm64. The host platform must also be supported by Goo's desktop renderer. Linux uses AT-SPI; Windows uses UI Automation; macOS uses native Accessibility.
+The companion package ships AccessKit C 0.23.0 for Linux x64/arm64 (glibc 2.27), Windows x64/arm64, and macOS arm64/x64. The host platform must also be supported by Goo's desktop renderer. Linux uses AT-SPI; Windows uses UI Automation; macOS uses native Accessibility.
 
 The adapter registers before the native window is shown. Close releases native
 objects; reopening the same window creates a new native binding. Replacing the

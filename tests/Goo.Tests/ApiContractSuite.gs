@@ -242,6 +242,7 @@ internal shared class ApiContractSuite {
         Check.True(File.Exists(Path.Combine(a11yDir, "linux-x64", "libgoo-accesskit-0.23.so")))
         Check.True(File.Exists(Path.Combine(a11yDir, "win-x64", "goo-accesskit-0.23.dll")))
         Check.True(File.Exists(Path.Combine(a11yDir, "osx-arm64", "libgoo-accesskit-0.23.dylib")))
+        Check.True(File.Exists(Path.Combine(a11yDir, "osx-x64", "libgoo-accesskit-0.23.dylib")))
     }
 
     private func DescribeMetadataPublicSurface(assemblyPath string)[]string {
