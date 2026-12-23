@@ -30,7 +30,7 @@ goo dev
 
 ## Built with Goo
 
-[Awesome Goo](docs/awesome-goo.md) lists control, theme and animation libraries, and apps that use Goo. Start with [Goo.Widgets](https://github.com/obselate/goo-widgets), which includes a free data grid that handles 100,000 rows.
+[Awesome Goo](docs/awesome-goo.md) lists control, theme, and animation libraries, and apps that use Goo. Start with [Goo.Widgets](https://github.com/obselate/goo-widgets), which includes a free virtualized data grid.
 
 ## Core terms
 
@@ -50,7 +50,7 @@ goo dev
 | No breaking API changes for two months | Counting from 0.34.0 (December 18, 2026) |
 | No trim or NativeAOT warnings from Goo | In progress |
 | Accessibility added in one step | `Goo.Accessibility` attaches without code. Language guides to do |
-| Every tutorial in C#, F#, G#, Visual Basic and PowerShell | G# only today |
+| Every tutorial in C#, F#, G#, Visual Basic, and PowerShell | G# only today |
 | Guide to testing apps without a display | Not started |
 | Minimum version stated for every platform | Windows to do |
 | Right-click menu in text fields | Not started |

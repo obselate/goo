@@ -6,10 +6,10 @@ Libraries and apps built on Goo that live in their own repositories.
 
 | Library | What it adds |
 | --- | --- |
-| [Goo.Widgets](https://github.com/obselate/goo-widgets) | Ready-made controls, including a free data grid that stays virtualized at 100,000 rows, tree view, date picker and command palette. |
+| [Goo.Widgets](https://github.com/obselate/goo-widgets) | Ready-made controls, including a free virtualized data grid, tree view, date picker, and command palette. |
 | [Goo.Themes](https://github.com/obselate/goo-themes) | Drop-in color themes with bundled fonts. |
-| [Goo.Animations](https://github.com/obselate/goo-animations) | Springs, keyframes, loops, stagger and timelines. |
-| [FunGoo](https://github.com/AngelMunoz/FunGoo) | F# helpers, Elmish-style MVU programs and a Metro design system. |
+| [Goo.Animations](https://github.com/obselate/goo-animations) | Springs, keyframes, loops, stagger, and timelines. |
+| [FunGoo](https://github.com/AngelMunoz/FunGoo) | F# helpers, Elmish-style MVU programs, and a Metro design system. |
 
 ## Apps
 

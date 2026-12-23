@@ -37,7 +37,7 @@ Create the starter with the [template command](../README.md#use). All tutorials 
 | `Goo.DevTools` | CLI and inspector. |
 | `Goo.Templates` | Starter projects. |
 
-For controls, themes, animations and apps in other repositories, see [Awesome Goo](awesome-goo.md).
+For controls, themes, animations, and apps in other repositories, see [Awesome Goo](awesome-goo.md).
 
 Add libraries with `dotnet add package PACKAGE`. `<PackageReference>` version pins in these guides match the latest published NuGet release and advance automatically when a new release publishes.
 
