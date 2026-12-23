@@ -244,7 +244,8 @@ internal unsafe sealed partial class VulkanTextScene {
     return false
   }
 
-  private func EmitEntry(frame SceneFrame, node Node, opacity float32, xform int32) bool {
+  private func EmitEntry(
+    frame SceneFrame, node Node, opacity float32, xform int32, ref complete bool) bool {
     if opacity <= 0.0F { return true }
     let bufShape = entryMetrics.BufferShape(node)
     let empty = node.Buffer == ""
@@ -262,9 +263,8 @@ internal unsafe sealed partial class VulkanTextScene {
       AddSelectionBoxes(frame, entryMetrics.SelectionRects(node), ox, top, lh,
         node.SelectionColor, opacity, xform)
     }
-    var dummy = true
     let ok = EmitNodePlain(frame, node, paint, TextLayouts.fontSize(node), ox,
-      top - bufShape.Ascent, opacity, xform, empty, ref dummy)
+      top - bufShape.Ascent, opacity, xform, empty, ref complete)
     if ok && node.Focused && BlinkVisible(node.BlinkT) {
       AddSolid(frame, ConservativeBounds{
         X: caretOx + entryMetrics.CaretX(node, node.Caret), Y: top, Width: 1.5F, Height: lh,

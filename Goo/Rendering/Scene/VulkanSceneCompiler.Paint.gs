@@ -169,7 +169,7 @@ internal partial class VulkanSceneCompiler {
     }
     if n.Kind == NodeKind.Shape {
       if n.ShapePainterDraw != nil {
-        PaintPainterShape(n, b, op, tr, shapeParentChain)
+        textComplete = PaintPainterShape(n, b, op, tr, shapeParentChain)
         return
       }
       let outline = ShapeGeometry.Stroke(n, shapeGeom)
@@ -197,7 +197,9 @@ internal partial class VulkanSceneCompiler {
       }
     } else if n.Kind == NodeKind.Entry && TextClipSupported(n, clipDepth) {
       if let ts = textScene {
-        FinishTextEmit(ts, n, ts.Emit(frame, n, op, tr), SceneSubUPrim.TextEntry)
+        let em = ts.Emit(frame, n, op, tr, out var comp)
+        textComplete = em && comp
+        FinishTextEmit(ts, n, em, SceneSubUPrim.TextEntry)
       }
     }
     SetClip(shapeParentChain)
@@ -723,12 +725,13 @@ internal partial class VulkanSceneCompiler {
   }
 
   private func PaintPainterShape(
-    n Node, b ConservativeBounds, op float32, tr int32, parentChain int32) {
-    if b.IsEmpty || op <= 0.0F { return }
+    n Node, b ConservativeBounds, op float32, tr int32, parentChain int32) bool {
+    if b.IsEmpty || op <= 0.0F { return true }
     guard let painter = ShapeGeometry.EnsurePainter(
-      n, Rect{ X: b.X, Y: b.Y, W: b.Width, H: b.Height }) else { return }
+      n, Rect{ X: b.X, Y: b.Y, W: b.Width, H: b.Height }) else { return true }
     let cmds = painter.Commands
-    if cmds.Count == 0 { return }
+    if cmds.Count == 0 { return true }
+    var textComplete = true
     let cx = b.X + resolveEdgePadding(n, PhysicalEdge.Left, b.Width)
     let cy = b.Y + resolveEdgePadding(n, PhysicalEdge.Top, b.Width)
     var (activeTr, activeClip) = (tr, parentChain)
@@ -780,7 +783,8 @@ internal partial class VulkanSceneCompiler {
         case PainterCommandKind.Text {
           if cmdOp > 0.0F && cmd.ResourceIndex >= 0 {
             if let ts = textScene {
-              let em = ts.Emit(frame, painter.TextNodeAt(cmd.ResourceIndex), cmdOp, activeTr, out _)
+              let em = ts.Emit(frame, painter.TextNodeAt(cmd.ResourceIndex), cmdOp, activeTr, out var comp)
+              if !em || !comp { textComplete = false }
               FinishTextEmit(ts, n, em, SceneSubUPrim.Text)
             }
           }
@@ -884,6 +888,7 @@ internal partial class VulkanSceneCompiler {
       }
     }
     SetClip(parentChain)
+    return textComplete
   }
 
   private func PaintVectorAsset(

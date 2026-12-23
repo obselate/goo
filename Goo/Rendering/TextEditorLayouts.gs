@@ -4,7 +4,7 @@ import System
 import System.Collections.Generic
 import System.Globalization
 
-internal data struct EdKey(Width float32, Fp int32, LineHeight float32, Ascent float32, Descent float32)
+internal data struct EdKey(Width float32, Fp int32, Paint int32, LineHeight float32, Ascent float32, Descent float32)
 internal data struct EdSlot(Active bool, Block bool, Key string, W float32, H float32, Baseline float32?)
 private data struct EdCaret(X float32, Pos TextPosition)
 private data struct EdLineExtra(Line int32, Extra float32)
@@ -71,7 +71,8 @@ internal sealed class EdHeights {
   internal prop Total float32 { get; private set; }
 
   internal func Matches(cur TextSnapshot, k EdKey) bool ->
-    snapshot != nil && snapshot!!.Version == cur.Version && lines == cur.LineCount && key == k
+    snapshot != nil && snapshot!!.Version == cur.Version && lines == cur.LineCount
+      && key == (k with { Paint = key.Paint })
 
   internal func Reset(cur TextSnapshot, k EdKey) {
     extras.Clear()
@@ -167,7 +168,7 @@ internal sealed class TextEditorRenderState : IDisposable {
   private var placeholderText string = ""
   private var placeholderFp int32
   private var baseStyle TextResolvedStyle?
-  private var baseStyleFp int32
+  private var baseStyleFp (int32, int32)
   private var gutterDigits int32
   private var gutterFp int32
   private var gutterWidth float32
@@ -234,7 +235,8 @@ internal sealed class TextEditorRenderState : IDisposable {
     PresentationCause = LayoutCause.None
   }
 
-  internal func BaseStyle(n Node, fp int32) TextResolvedStyle {
+  internal func BaseStyle(n Node, key EdKey) TextResolvedStyle {
+    let fp = (key.Fp, key.Paint)
     if let cur = baseStyle && baseStyleFp == fp { return cur }
     let next = TextResolvedStyles.Base(n)
     baseStyle = next
@@ -496,7 +498,7 @@ private func buildEdLayout(n Node, state TextEditorRenderState, snap TextSnapsho
   res.TextWidth = width < 0.0F ? width : MathF.Max(0.0F, res.ViewportWidth - res.GutterWidth)
   let pw = width < 0.0F || n.TextWrap == TextWrap.NoWrap
     ? res.TextWidth : MathF.Max(0.0F, res.TextWidth - 1.5F)
-  let key = EdKey(pw, fp, lh, m.Ascent, m.Descent)
+  let key = EdKey(pw, fp, paintFingerprint(n), lh, m.Ascent, m.Descent)
   res.Key = key
   res.LayerRevision = rev
   res.ConstraintWidth = width
@@ -554,7 +556,7 @@ private func buildEdLayout(n Node, state TextEditorRenderState, snap TextSnapsho
     widest = MathF.Max(widest, pc.Width)
   }
   if res.Lines.Count == 0 {
-    let _ = appendVisualLine(res.Lines, key, EdPara{ BaseStyle: state.BaseStyle(n, fp) }, 0, 0, 0.0F)
+    let _ = appendVisualLine(res.Lines, key, EdPara{ BaseStyle: state.BaseStyle(n, key) }, 0, 0, 0.0F)
     top = lh
   }
   res.Width = widest + res.GutterWidth
@@ -577,7 +579,7 @@ private func cachedParagraph(n Node, state TextEditorRenderState, snap TextSnaps
   state.paraStyleScratch.Clear()
   filterProjections(projs, source, state.paraProjScratch)
   filterStyles(styles, source, state.paraStyleScratch)
-  let p = resolveParagraph(snap, lineIdx, state.paraProjScratch, state.paraStyleScratch, n, state, key.Fp)
+  let p = resolveParagraph(snap, lineIdx, state.paraProjScratch, state.paraStyleScratch, n, state, key)
   let val = EdParaLayout(p.Source, key)
   val.Height = appendParagraph(val.Lines, key, n, p, 0.0F)
   for line in val.Lines { val.Width = MathF.Max(val.Width, line.Width) }
@@ -754,8 +756,8 @@ private func addRun(line TextEditorVisualLine, p EdPara, start int32, end int32,
 }
 
 private func resolveParagraph(snap TextSnapshot, line int32, projs List[EdProj],
-  styles List[EdStyle], n Node, state TextEditorRenderState, fp int32) EdPara {
-  let (source, baseStyle) = (snap.GetLineRange(line), state.BaseStyle(n, fp))
+  styles List[EdStyle], n Node, state TextEditorRenderState, key EdKey) EdPara {
+  let (source, baseStyle) = (snap.GetLineRange(line), state.BaseStyle(n, key))
   let res = EdPara{ Source: source, BaseStyle: baseStyle }
   var (display, cursor) = ("", source.Start)
   let srcEnd = source.Start + source.Length
@@ -786,7 +788,7 @@ private func resolveParagraph(snap TextSnapshot, line int32, projs List[EdProj],
     cursor = Math.Min(Math.Max(cursor, end), srcEnd)
   }
   res.Text = display
-  res.Resolution = state.paragraphRes(n, display, fp)
+  res.Resolution = state.paragraphRes(n, display, key.Fp)
   return res
 }
 
@@ -966,10 +968,11 @@ private func layerRevision(state TextEditorRenderState) int64 {
 private func fontFingerprint(n Node) int32 -> HashCode.Combine(
   HashCode.Combine(n.FontFamily, n.Language, TextLayouts.fontSize(n), n.FontWeight,
     int32(n.FontStyle), TextLayouts.letterSpacing(n), n.LineHeight, int32(n.Direction)),
-  HashCode.Combine(int32(n.TextWrap), int32(n.TextTransform), n.Color, int32(n.TextDecoration),
-    n.TextStrokeWidth.Value, int32(n.TextStrokeWidth.Unit), n.TextStrokeColor,
-    n.TextShadows?.GetHashCode() ?? 0),
-  FontRegistry.Generation)
+  int32(n.TextWrap), int32(n.TextTransform), FontRegistry.Generation)
+
+private func paintFingerprint(n Node) int32 -> HashCode.Combine(
+  n.Color, int32(n.TextDecoration), n.TextStrokeWidth.Value, int32(n.TextStrokeWidth.Unit),
+  n.TextStrokeColor, n.TextShadows?.GetHashCode() ?? 0)
 
 private func caretBox(n Node, l TextEditorVisualLine, idx int32, aff TextAffinity, scrolled bool) Rect {
   let sc = scrolled ? TextEditorLayouts.ScrollPoint(n) : TransformPoint{ Valid: true }
@@ -1142,7 +1145,7 @@ internal class TextEditorLayouts {
       let rev = layerRevision(state)
       if let c = state.Layout && !state.Dirty && c.Version == state.PresentationVersion
         && c.LayerRevision == rev && c.ConstraintWidth == w && c.HeightConstraint == h
-        && c.ViewportWidth == edViewWidth(n, w) { return c }
+        && c.ViewportWidth == edViewWidth(n, w) && c.Key.Paint == paintFingerprint(n) { return c }
       let layout = buildEdLayout(n, state, state.Snapshot(), w, h, rev, fontFingerprint(n))
       state.Layout = layout
       state.Dirty = false
