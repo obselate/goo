@@ -88,6 +88,30 @@ Container{ BorderWidth: 2, BorderColor: red }
 Container{ BorderWidth: Edges{ Top: 2, Left: 4 }, BorderColor: Edges[Color]{ Top: red, Left: blue } }
 ```
 
+## Size-dependent layout
+
+Use `Sized` to build responsive content from the element's allotted content-box size in layout units without waiting for a second frame:
+
+```gsharp
+// Zero-boxing integer breakpoint key (rebuilds only when the bucket changes)
+Sized(
+    size -> size.Width < 600 ? 0 : size.Width < 1024 ? 1 : 2,
+    bucket -> bucket == 0 ? CompactPane() : WidePane(bucket == 2)
+){ Flex: 1 }
+
+// Zero-boxing custom key type (enum, tuple, record, or string)
+Sized.Create(size -> size.Width < 720 ? LayoutMode.Compact : LayoutMode.Split, mode -> BuildPane(mode))
+
+// Raw size builder (rebuilds on every rounded device-pixel content-box change)
+Sized(size -> Text("Width: ${size.Width:0}")){ Width: Length.Percent(100), Height: 32 }
+```
+
+- `Sized` is a sealed `Element` and accepts standard box style properties (`Flex`, `Width`, `Height`, `Padding`, `Margin`).
+- `Sized` has zero intrinsic size so its content cannot expand it. Size it through parent constraints (`Flex`, `Width`, `Height`, or `Grid`).
+- Builders receive the container's content-box `LayoutSize` in layout units (after padding and border).
+- Keyed builders evaluate `selectKey` on resize, compare keys with `EqualityComparer[TKey].Default`, skip child rebuilds when the key is unchanged while still rearranging child geometry, and preserve `State` and `Context` subscriptions from both `selectKey` and `build`.
+- Nested `Sized`, `Virtual` inside `Sized`, `Sized` inside `Virtual`, and `Sized` inside `Portal` converge in one frame.
+
 ## Retained custom layout
 
 Set `Container.Layout` to an immutable `LayoutAlgorithm` to replace the container's
