@@ -74,6 +74,7 @@ Python 3 and archive tools:
 
 ```sh
 bash .github/scripts/build-text-native-android.sh android-arm64 Goo/Runtime/Vulkan/android-arm64 "$ANDROID_NDK_HOME"
+bash .github/scripts/build-text-native-android.sh android-arm Goo/Runtime/Vulkan/android-arm "$ANDROID_NDK_HOME"
 bash .github/scripts/build-text-native-android.sh android-x64 Goo/Runtime/Vulkan/android-x64 "$ANDROID_NDK_HOME"
 dotnet build tests/Goo.AndroidTests/Goo.AndroidTests.gsproj -c Release -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME"
 dotnet run --project tools/Goo.RepositoryChecks -c Release -- android tests/Goo.AndroidTests/bin/Release/net10.0-android/org.goo.androidtests-Signed.apk
@@ -83,7 +84,7 @@ adb install -r tests/Goo.AndroidTests/bin/Release/net10.0-android/org.goo.androi
 ```
 
 The package checker verifies payload provenance, ABI, dependencies and page alignment.
-For one ABI, pass `--abi arm64-v8a` or `--abi x86_64`. APK alignment is separate from AAB checks.
+For one ABI, pass `--abi arm64-v8a`, `--abi armeabi-v7a`, or `--abi x86_64`. APK alignment is separate from AAB checks.
 
 | Device check | Command and result |
 | --- | --- |

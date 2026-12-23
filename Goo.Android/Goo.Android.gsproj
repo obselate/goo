@@ -22,6 +22,7 @@
     <None Include="Goo.Android.targets" Pack="true" PackagePath="buildTransitive/Goo.Android.targets" />
     <ProjectReference Include="../Goo/Goo.gsproj" />
     <AndroidNativeLibrary Include="../Goo/Runtime/Vulkan/android-arm64/*.so" Abi="arm64-v8a" />
+    <AndroidNativeLibrary Include="../Goo/Runtime/Vulkan/android-arm/*.so" Abi="armeabi-v7a" />
     <AndroidNativeLibrary Include="../Goo/Runtime/Vulkan/android-x64/*.so" Abi="x86_64" />
   </ItemGroup>
   <Target Name="PrepareAndroidArchiveResources" BeforeTargets="_CreateAarCache" DependsOnTargets="_ComputeAndroidResourcePaths;_GenerateAndroidResourceDir" />

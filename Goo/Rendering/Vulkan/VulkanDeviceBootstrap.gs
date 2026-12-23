@@ -87,6 +87,12 @@ private unsafe func tryLoadProc(
   return true
 }
 
+// G# steps *nint by 8 bytes even on 32-bit, which overruns the table. Index the slots directly
+// again once https://github.com/DavidObando/gsharp/issues/6766 is fixed.
+private unsafe func setProcSlot(slots *nint, i int32, addr nint) {
+  (*nint(nint(slots) + nint(i * nint.Size)))[0] = addr
+}
+
 private unsafe func hasExt(exts []VkExtensionProperties, expected string) bool {
   fixed ptr *VkExtensionProperties = exts {
     for i in 0 ... exts.Length {
@@ -360,10 +366,10 @@ internal unsafe func vkLoadInstanceDispatch(
       continue
     }
     vkCheck(addr != nint(0), "$name is unavailable")
-    slots[i] = addr
+    setProcSlot(slots, i, addr)
     if i == 0 { hasDestroy = true }
   }
-  if optAll && optN > 0 { for i in 0 ... optN { slots[optIdx[i]] = optAddr[i] } }
+  if optAll && optN > 0 { for i in 0 ... optN { setProcSlot(slots, optIdx[i], optAddr[i]) } }
   hasSurfDisp = hasSurface || (optAll && optN > 0)
   disp = d
 }
@@ -695,7 +701,7 @@ private unsafe func loadDevSlice(
     let name = (tag == '?' || tag == '#') ? e.Substring(1) : e
     let addr = VulkanDeviceBootstrap.ResolveDeviceProc(inst, dev, name)
     vkCheck(addr != nint(0), "$name is unavailable")
-    slots[i] = addr
+    setProcSlot(slots, i, addr)
   }
 }
 

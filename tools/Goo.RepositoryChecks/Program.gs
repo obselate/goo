@@ -790,8 +790,8 @@ internal shared class Checks {
         Req(args.Length > 0, "Expected Android package and optional --abi values")
         let (pkgPath, abis) = (args[0], List[string]())
         for var i = 1; i < args.Length; i += 2 {
-            Req(args[i] == "--abi" && i + 1 < args.Length, "Expected --abi arm64-v8a or --abi x86_64")
-            Req(args[i + 1] is "arm64-v8a" or "x86_64", "Unknown Android ABI: " + args[i + 1])
+            Req(args[i] == "--abi" && i + 1 < args.Length, "Expected --abi arm64-v8a, --abi armeabi-v7a, or --abi x86_64")
+            Req(args[i + 1] is "arm64-v8a" or "armeabi-v7a" or "x86_64", "Unknown Android ABI: " + args[i + 1])
             abis.Add(args[i + 1])
         }
         let mf = Json(Rel("tools/Goo.TextNative/manifest.json"))
@@ -802,8 +802,9 @@ internal shared class Checks {
             RegexOptions.IgnoreCase)).ToArray()
         Req(bad.Length == 0, "Unexpected legacy or desktop native payloads: ${Csv(bad)}")
         WithTemp("", tmp -> {
-            for abi in (abis.Count > 0 ? abis.ToArray() : Sp("arm64-v8a x86_64")) {
-                let rid = abi == "arm64-v8a" ? "android-arm64" : "android-x64"
+            for abi in (abis.Count > 0 ? abis.ToArray() : Sp("arm64-v8a armeabi-v7a x86_64")) {
+                let rid = abi == "arm64-v8a" ? "android-arm64"
+                    : abi == "armeabi-v7a" ? "android-arm" : "android-x64"
                 for item in Obj(mf["outputs"]!!, rid) {
                     let fn = item.Value.GetValue[string]()
                     let mem = "$pfx/lib/$abi/$fn".TrimStart('/')

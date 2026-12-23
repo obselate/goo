@@ -187,7 +187,7 @@ def macos_install_name(path):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--manifest", required=True, type=Path)
-    parser.add_argument("--target", required=True, choices=("linux-x64", "linux-arm64", "osx-arm64", "osx-x64", "win-x64", "win-arm64", "android-arm64", "android-x64"))
+    parser.add_argument("--target", required=True, choices=("linux-x64", "linux-arm64", "osx-arm64", "osx-x64", "win-x64", "win-arm64", "android-arm64", "android-arm", "android-x64"))
     parser.add_argument("--artifact", required=True, action="append", metavar="NAME=PATH")
     parser.add_argument("--tool-prefix", default="")
     args = parser.parse_args()

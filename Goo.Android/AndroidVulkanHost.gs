@@ -247,7 +247,7 @@ internal class AndroidVulkanHost(view GooView) : EmbeddedWindowHost {
         @DllImport("libandroid.so")
         private func ANativeWindow_release(window nint);
 
-        @DllImport("libandroid.so")
+        @DllImport("libnativewindow.so")
         private func ANativeWindow_setFrameRateWithChangeStrategy(
             window nint,
             frameRate float32,

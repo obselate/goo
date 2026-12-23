@@ -78,6 +78,7 @@ protected override Goo.Window CreateWindow()
   required Vulkan features and identity presentation transform. Android API level alone does not establish GPU
   support.
 - ARM64 phones and tablets use `android-arm64`. x64 emulators use `android-x64`.
+- Many Android TV devices run a 32-bit system. Add `android-arm` to `RuntimeIdentifiers` to support them. The starter leaves it out because each ABI adds a full copy of the runtime to an APK. App bundles deliver only the matching ABI.
 - A Vulkan-capable emulator is required. Query its actual device support with
   `adb shell cmd gpu vkjson` before testing.
 - Declare the required Vulkan version in the app manifest:
@@ -302,7 +303,7 @@ Android `sans-serif` uses Roboto with generic Noto Sans fallback.
 Goo.dll embeds Vulkan shaders, including in APKs. No extraction directory is needed.
 
 `Goo.Android` ships 16 KB page-aligned HarfBuzz and hb-gpu native libraries for
-`arm64-v8a` and `x86_64` (`Goo` omits Android native payloads to avoid duplicates).
+`arm64-v8a`, `armeabi-v7a`, and `x86_64` (`Goo` omits Android native payloads to avoid duplicates).
 The renderer adds no SDL, Skia, OpenGL, FreeType, or C++ runtime payload.
 
 ## Notifications

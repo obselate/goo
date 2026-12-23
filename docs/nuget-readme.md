@@ -32,7 +32,7 @@ Custom `.slang` shader files need the
 
 ## Platforms
 
-Runtime assets: `win-x64`, `win-arm64`, `linux-x64`, `osx-arm64`, `android-arm64` and `android-x64`.
+Runtime assets: `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-arm64`, `osx-x64`, `android-arm64`, `android-arm` and `android-x64`.
 See [platform preflight](https://github.com/obselate/goo/blob/main/docs/platform-preflight.md) for host requirements.
 
 ## Further reading

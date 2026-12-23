@@ -381,6 +381,7 @@ jobs:
           rm -rf "$smoke_dir/.template.config"
           sed -i "s|<PackageReference Include=\"Goo.Android\"[^>]*/>|<ProjectReference Include=\"$PWD/Goo.Android/Goo.Android.gsproj\" />|" "$smoke_dir/GooStarter.gsproj"
           sed -i "s|<PackageReference Include=\"Goo\"[^>]*/>|<ProjectReference Include=\"$PWD/Goo/Goo.gsproj\" />|" "$smoke_dir/Shared/GooStarter.Shared.gsproj"
+          sed -i 's|android-arm64;android-x64|android-arm64;android-arm;android-x64|' "$smoke_dir/GooStarter.gsproj"
           dotnet build "$smoke_dir/GooStarter.gsproj" -c Release -f net11.0-android -p:TreatWarningsAsErrors=true \
             -p:AndroidPackageFormat=apk -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME"
           apk="$(find "$smoke_dir/bin/Release/net11.0-android" -name '*-Signed.apk' | head -n 1)"

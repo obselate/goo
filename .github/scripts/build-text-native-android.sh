@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-target="${1:?usage: build-text-native-android.sh android-arm64|android-x64 OUTPUT_DIRECTORY [NDK_DIRECTORY [HARFBUZZ_ARCHIVE]]}"
+target="${1:?usage: build-text-native-android.sh android-arm64|android-arm|android-x64 OUTPUT_DIRECTORY [NDK_DIRECTORY [HARFBUZZ_ARCHIVE]]}"
 output="${2:?output directory is required}"
 ndk="${3:-${ANDROID_NDK_HOME:-}}"
 [[ -n "$ndk" ]] || { printf 'Set ANDROID_NDK_HOME or provide the NDK directory\n' >&2; exit 1; }
@@ -12,8 +12,10 @@ for command_name in curl sha256sum tar meson ninja readelf file patch python3; d
   command -v "$command_name" >/dev/null || { printf 'required command missing: %s\n' "$command_name" >&2; exit 1; }
 done
 case "$target" in
-  android-arm64) cpu=aarch64; triple=aarch64-linux-android ;;
-  android-x64) cpu=x86_64; triple=x86_64-linux-android ;;
+  android-arm64) family=aarch64; cpu=aarch64; triple=aarch64-linux-android; hardening=' -mbranch-protection=standard' ;;
+  # ARMv7-A has no branch protection. The NDK default (Thumb-2, NEON, softfp) matches the .NET android-arm ABI.
+  android-arm) family=arm; cpu=armv7a; triple=armv7a-linux-androideabi; hardening='' ;;
+  android-x64) family=x86_64; cpu=x86_64; triple=x86_64-linux-android; hardening=' -fcf-protection=full' ;;
   *) printf 'unsupported Android RID: %s\n' "$target" >&2; exit 1 ;;
 esac
 python3 - "$manifest" "$ndk/source.properties" <<'PY'
@@ -75,7 +77,7 @@ strip = '$STRIP'
 pkg-config = 'false'
 [host_machine]
 system = 'android'
-cpu_family = '$cpu'
+cpu_family = '$family'
 cpu = '$cpu'
 endian = 'little'
 [properties]
@@ -83,9 +85,7 @@ needs_exe_wrapper = true
 EOF
 python3 "$repo_root/tools/Goo.TextNative/add-image-sources.py" --manifest "$manifest" --source-root "$source_root"
 export SOURCE_DATE_EPOCH=0
-branch_protection=-fcf-protection=full
-if [[ "$target" == android-arm64 ]]; then branch_protection=-mbranch-protection=standard; fi
-export CFLAGS="-O3 -g0 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -fstack-protector-strong $branch_protection -ffile-prefix-map=$work=."
+export CFLAGS="-O3 -g0 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -fstack-protector-strong$hardening -ffile-prefix-map=$work=."
 export CXXFLAGS="$CFLAGS"
 export LDFLAGS='-Wl,--build-id=none -Wl,-z,max-page-size=16384'
 readarray -t options < <(python3 - "$manifest" <<'PY'
