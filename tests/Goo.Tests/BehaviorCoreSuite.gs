@@ -4,6 +4,7 @@ import Goo
 import Goo.Embedding
 import System
 import System.Buffers.Binary
+import System.Collections.Concurrent
 import System.Collections.Generic
 import System.IO
 import System.IO.Compression
@@ -130,6 +131,9 @@ internal shared class BehaviorCoreSuite {
         runner.Add("Reactivity", "StateCellLifecycleBuildGuardAndView", () -> TestReactivity(), false)
         runner.Add("Reactivity", "DeterministicAnimationAndTimersZeroSleep", () -> TestDeterministicAnimAndTimers(), false)
         runner.Add("Reactivity", "ContextPropagationAndMultiWindowReaders", () -> TestContextAndMultiWindow(), false)
+        runner.Add("Reactivity", "AwaitWaitsForFrameWhenHostContextPostsOffThread", () -> TestAwaitOffThreadContext(), false)
+        runner.Add("Reactivity", "AwaitResumesWhenHostContextPostsOnWindowThread", () -> TestAwaitWindowThreadContext(), false)
+        runner.Add("Reactivity", "ClosedWindowPostLeavesApplicationWorkToNewOwnerThread", () -> TestClosedWindowContextPost(), false)
         runner.Add("Regressions", "StyleHoverStyleCycleHashAndEquals", () -> TestHoverStyleCycles())
         runner.Add("Regressions", "ShapeDrawDelegateChangeRebuilds", () -> TestShapeDrawDelegateRebuild(), false)
         runner.Add("Regressions", "PainterFillRectsAndFillCirclesRender", () -> TestPainterBatchFillPrimitives(), false)
@@ -486,6 +490,75 @@ internal shared class BehaviorCoreSuite {
         hostB.Pump(1)
         Check.Equal(25, sharedState.Value)
     }
+
+    private func TestAwaitOffThreadContext() {
+        let window = Environment.CurrentManagedThreadId
+        finishClickAwait((host, context, resumed) -> {
+            runOnNewThread(() -> context.RunPosts())
+            Check.Empty(resumed, "The handler must not resume off the window thread")
+
+            host.Pump(1)
+            Check.Equal(window, resumed.Single())
+        })
+    }
+
+    private func TestAwaitWindowThreadContext() {
+        let window = Environment.CurrentManagedThreadId
+        finishClickAwait((_, context, resumed) -> {
+            context.RunPosts()
+            Check.Equal(window, resumed.Single(), "The handler must resume without a frame")
+        })
+    }
+
+    private func TestClosedWindowContextPost() {
+        let closedOwner = Environment.CurrentManagedThreadId
+        finishClickAwait((host, context, _) -> {
+            host.Dispose()
+            var (owner, ranOn) = (0, 0)
+            using let posted = ManualResetEventSlim()
+            using let drained = ManualResetEventSlim()
+            let next = Task.Factory.StartNew(() -> {
+                owner = Environment.CurrentManagedThreadId
+                using let nextHost = TestHost()
+                try {
+                    let _ = nextHost.Mount(CounterCell{})
+                    Check.True(Application.Post(() -> { ranOn = Environment.CurrentManagedThreadId }))
+                } finally { posted.Set() }
+                drained.Wait()
+                nextHost.Pump(1)
+            }, TaskCreationOptions.LongRunning)
+
+            posted.Wait()
+            context.RunPosts()
+            drained.Set()
+            next.GetAwaiter().GetResult()
+            Check.NotEqual(closedOwner, owner)
+            Check.Equal(owner, ranOn, "Application work must run on the live window's thread")
+        })
+    }
+
+    private func finishClickAwait(check Action[TestHost, QueuedContext, List[int32]]) {
+        let previous = SynchronizationContext.Current
+        let context = QueuedContext()
+        let gate = TaskCompletionSource()
+        let resumed = List[int32]()
+        SynchronizationContext.SetSynchronizationContext(context)
+        try {
+            using let host = TestHost()
+            let _ = host.Mount(LambdaCell(() -> Button(async () -> {
+                await gate.Task
+                resumed.Add(Environment.CurrentManagedThreadId)
+            }, Text("Load"))))
+            host.Input.PointerPress(1L, PointerDevice.Mouse, 20.0, 8.0, PointerButton.Primary, KeyModifiers.None, 1.0F)
+            host.Input.PointerRelease(1L, PointerDevice.Mouse, 20.0, 8.0, PointerButton.Primary, KeyModifiers.None, 0.0F)
+            host.Pump(1)
+            gate.SetResult()
+            check(host, context, resumed)
+        } finally { SynchronizationContext.SetSynchronizationContext(previous) }
+    }
+
+    private func runOnNewThread(action Action) ->
+        Task.Factory.StartNew(action, TaskCreationOptions.LongRunning).GetAwaiter().GetResult()
 
     private func TestHoverStyleCycles() {
         let selfStyle = Style{ BackgroundColor: Color.Rgb(10, 20, 30) }
@@ -1062,6 +1135,16 @@ internal sealed class ThemeProbeCell : Cell {
         report(active?.GetColor("accent", Color.Rgb(0, 0, 0)) ?? Color.Rgb(0, 0, 0))
         return Container{ Handle: handle, Class: "card" }
     })
+}
+
+internal sealed class QueuedContext : SynchronizationContext {
+    private let posts ConcurrentQueue[Action] = ConcurrentQueue[Action]()
+
+    public override func Post(callback SendOrPostCallback, state object?) -> posts.Enqueue(() -> callback(state))
+
+    internal func RunPosts() {
+        while posts.TryDequeue(out var post) { post() }
+    }
 }
 
 internal sealed class ContextProviderCell : Cell {

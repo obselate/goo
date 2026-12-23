@@ -201,6 +201,8 @@ public partial class Window {
         dispatch = cb.Drain ??= () -> DrainContinuations(1)
         if work.Context.HostContext != nil {
           hostDispatch = cb.HostDrain ??= state -> {
+            // A host context can post to any thread. The queued work stays for the owner thread's next frame.
+            if Environment.CurrentManagedThreadId != ownerThreadId || !ownerThreadRegistered { return }
             using let _ = CallbackScope(CallbackContext().ForHost(cast[WindowCallbackContext](state)))
             drainPostedActions()
           }
