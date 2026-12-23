@@ -1,6 +1,42 @@
 # Changelog
 
 
+## 0.34.2 - 2026-12-23
+
+### Added
+
+- Support 32-bit ARM Android (`android-arm`, `armeabi-v7a`) in `Goo.Android`, for Android TV devices that run a 32-bit system (#1132).
+- Support direct portless Android DevTools discovery and tunneling (`adb://<serial>/goo-devtools-<pid>-<seq>`) over the local ADB server, loopback-only TCP endpoints (`--pipe tcp://127.0.0.1:PORT`), and `SO_PEERCRED` peer-UID verification on Android abstract sockets across `goo` CLI, `Goo.DevTools`, and the Goo MCP server (#1133).
+- Add cross-platform navigation, media, remote Select, and gamepad `Key` values, `KeyEvent.PlatformCode`, and Android gamepad hat-axis and mouse side-button input support (#1130).
+- Add `Window.RegisterNavigation`, `CanNavigateBack`, `CanNavigateForward`, `TryNavigateBack`, `TryNavigateForward`, `NavigationHandler`, `BackGestureProgress`, and Android API 34+ predictive back animation forwarding (#1131).
+- Add `GooActivity.HandledConfigChanges` and enable predictive back in the Android starter template.
+- Add opt-in directional focus navigation (`FocusDirection`, `FocusNavigation`, `Element.FocusNavigation`, `WindowInput.DirectionalFocus`, `WindowInput.MoveFocus(FocusDirection)`) with subtree opt-in/opt-out, explicit neighbor overrides, focus-scope containment, and scroll-into-view (#1129).
+- Add sealed `Sized` element (`Sized(build)`, `Sized(selectKey, build)`, and `Sized.Create<TKey>(selectKey, build)`) to build size-dependent and breakpoint-keyed content from content-box layout size (#1128).
+
+### Changed
+
+- Keep a continuous wheel turn with the scroller that takes its first notch. The page no longer moves when an inner scroller reaches its edge during the turn, and a scroller that slides under the pointer no longer takes over. A pause of 400 ms or a pointer move of six logical window units starts a new turn, which scrolls the ancestors of a scroller at its edge.
+
+### Fixed
+
+- Fix Android `GooView` key-repeat double-firing, unhandled `OnKeyUp` swallowing, initial hardware-key focus on `GooActivity`, embedded `OnBackInvokedDispatcher` lookup, and stale logical resize on live density configuration changes.
+- Fix Android integration guide snippets for `MainActivity`, state restoration, and key-repeat behavior.
+- Android: Stop an app launched with a hardware keyboard from looking washed out. Android drew its own focus highlight over the whole `GooView`.
+- `TextEntry` and painter text whose glyphs were not ready on the first frame no longer stay blank until something else changes them.
+- `TextEditor` repaints when only its text color, decoration, stroke or shadows change, for example after a theme switch.
+- Keep a resizable window with `Decorated = false` at its size when its `MinSize`, `MaxSize` or display scale changes on Windows. It grew by one caption height each time. Its owned windows no longer grow when the owner changes.
+- Apply `MinSize`, and `MaxSize` when both axes are set, to the client area of these windows when the user resizes them.
+- Allow a scale change that raises `MinSize` above the previous `MaxSize`. It threw `SDL_SetWindowMinimumSize failed`.
+- Raise `Window.DisplayChanged` when SDL reports a new position, mode or usable bounds for the window's display, not only a new scale.
+- Open a `Window` with `Owner` at its requested `Size` on a scaled display. It opened at twice the size at 200% scale.
+- Windows: Keep text and controls from stretching while a window edge is dragged, and repaint faster. Opaque Vulkan windows now use DirectComposition during the drag, when the driver supports it.
+- Windows: Stop the new area of an opaque Vulkan window from flashing black when the window is maximized or grows at once. The new frame is rendered before the window grows, when the driver supports DirectComposition.
+- Windows: Fix a rare crash when a transparent window opened during a garbage collection.
+- Windows: Keep a window that is shown again after `Hide` off screen until its frame is ready. It showed blank before, and could stay blank until its content changed.
+- Windows: Fix opaque Vulkan windows staying black after they are restored from minimized, until their content changed.
+- Windows: Show popups and owned windows of a `Topmost` window above it instead of behind it.
+- Windows: Keep a `Topmost` window topmost when it moves while it has an open popup or owned window.
+
 ## 0.34.1 - 2026-12-20
 
 ### Added

@@ -7,7 +7,7 @@
       "args": [
         "tool",
         "exec",
-        "Goo.DevTools@0.34.1",
+        "Goo.DevTools@0.34.2",
         "--",
         "mcp",
         "--plugin-root",
