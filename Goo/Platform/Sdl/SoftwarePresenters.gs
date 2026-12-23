@@ -401,7 +401,7 @@ internal unsafe sealed class WaylandSoftwarePresenter : SoftwarePresenter {
       if display == nint(0) || surface == nint(0) || WaylandBackdrop.wl_proxy_get_version(surface) < 4u {
         throw GraphicsUnavailableException("Wayland software presentation requires damage_buffer v4")
       }
-      relListener = WaylandBackdrop.AllocPtrs(allocs, WinApi.FnPtr(onRelease))
+      relListener = WaylandBackdrop.AllocPtrs(allocs, Marshal.GetFunctionPointerForDelegate(onRelease))
       if !WaylandBackdrop.BindRegistry(display, allocs, onGlobal, nil, out queue, out registry)
         || shm == nint(0) { throw GraphicsUnavailableException("Cannot bind Wayland wl_shm") }
       ok = true

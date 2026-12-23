@@ -317,7 +317,7 @@ internal unsafe class WaylandBackdrop : NativeBackdrop {
       manager = BindGlobal(reg, name, iface, mgrIface)
       if manager == nint(0) { return }
       mgrName = name
-      wl_proxy_add_listener(manager, AllocPtrs(allocs, WinApi.FnPtr(onCaps)), nint(0))
+      wl_proxy_add_listener(manager, AllocPtrs(allocs, Marshal.GetFunctionPointerForDelegate(onCaps)), nint(0))
     }
   }
 
@@ -348,7 +348,7 @@ internal unsafe class WaylandBackdrop : NativeBackdrop {
         }
       }
       if reg == nint(0) { return false }
-      let l = AllocPtrs(allocs, WinApi.FnPtr(onG), WinApi.FnPtr(onR ?? noopRemove))
+      let l = AllocPtrs(allocs, Marshal.GetFunctionPointerForDelegate(onG), Marshal.GetFunctionPointerForDelegate(onR ?? noopRemove))
       return wl_proxy_add_listener(reg, l, nint(0)) == 0 && wl_display_roundtrip_queue(display, q) >= 0
     }
 
