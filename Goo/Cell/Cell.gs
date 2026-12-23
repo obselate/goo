@@ -15,6 +15,34 @@ private sealed class CellMountFactory[TCell Cell init()] {
   shared { internal let Instance Func[Cell] = () -> TCell() }
 }
 
+// Kept outside Cell: Cell preserves all of its own methods for reflection, so a reflecting method there warns when trimmed.
+private class CellHooks {
+  shared {
+    private let cache ConcurrentDictionary[Type, uint8] = ConcurrentDictionary[Type, uint8]()
+
+    internal func Resolve(
+      @DynamicallyAccessedMembers(
+        DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)
+      t Type) uint8 {
+      if cache.TryGetValue(t, out var cached) { return cached }
+      let bits = uint8(8)
+        | (overrides(t, "Mounted", Type.EmptyTypes) ? uint8(1) : uint8(0))
+        | (overrides(t, "Unmounting", Type.EmptyTypes) ? uint8(2) : uint8(0))
+        | (overrides(t, "OnError", []Type{ typeof(Exception), typeof(Cell) }) ? uint8(4) : uint8(0))
+      cache.TryAdd(t, bits)
+      return bits
+    }
+
+    private func overrides(
+      @DynamicallyAccessedMembers(
+        DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)
+      t Type, name string, args []Type) bool {
+      let m = t.GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public, nil, args, nil)
+      return m != nil && m.IsVirtual && m.DeclaringType != typeof(Cell)
+    }
+  }
+}
+
 /// Defines a stateful Goo component.
 /// Rebuilds happen on mount, State or Context changes, unequal View or Cell<T> props, tracked Anim ticks, UI callback completion, or Rebuild calls.
 @DynamicallyAccessedMembers(
@@ -66,7 +94,7 @@ public open class Cell {
   internal func RebuildFromState() -> Rebuild()
 
   private func hasFlag(bit uint8) bool {
-    if typeFlags == uint8(0) { typeFlags = resolveTypeFlags(GetType()) }
+    if typeFlags == uint8(0) { typeFlags = CellHooks.Resolve(GetType()) }
     return (typeFlags & bit) != uint8(0)
   }
 
@@ -562,26 +590,6 @@ public open class Cell {
   internal func SetRetainedMotionInvalidation(h Action[ReconcileEffects]?) { }
 
   shared {
-    private let typeFlagsCache ConcurrentDictionary[Type, uint8] = ConcurrentDictionary[Type, uint8]()
-
-    private func resolveTypeFlags(
-      @DynamicallyAccessedMembers(
-        DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)
-      t Type) uint8 {
-      if typeFlagsCache.TryGetValue(t, out var cached) { return cached }
-      let f = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public
-      let ov = (name string, args []Type) -> {
-        let m = t.GetMethod(name, f, nil, args, nil)
-        return m != nil && m.IsVirtual && m.DeclaringType != typeof(Cell)
-      }
-      let bits = uint8(8)
-        | (ov("Mounted", Type.EmptyTypes) ? uint8(1) : uint8(0))
-        | (ov("Unmounting", Type.EmptyTypes) ? uint8(2) : uint8(0))
-        | (ov("OnError", []Type{ typeof(Exception), typeof(Cell) }) ? uint8(4) : uint8(0))
-      typeFlagsCache.TryAdd(t, bits)
-      return bits
-    }
-
     @ThreadStatic internal var StateReader Cell?
     internal prop IsBuilding bool {
       get -> StateReader != nil || StateReadScope.Current != nil || ContextEnvironment.StateReader != nil

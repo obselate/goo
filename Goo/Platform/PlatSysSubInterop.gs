@@ -301,7 +301,6 @@ internal unsafe shared class WinApi {
   internal func DefSub(w nint, m uint32, wp nuint, lp nint) nint;
 
   internal func U8(v bool) uint8 -> v ? uint8(1) : uint8(0)
-  internal func FnPtr(d Delegate) nint -> Marshal.GetFunctionPointerForDelegate(d)
   internal func FreeGC(ref h GCHandle) { if h.IsAllocated { h.Free() } }
   internal func FreeHG(ref p nint) {
     if p != nint(0) {
