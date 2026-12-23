@@ -131,6 +131,29 @@ A focus transfer updates the old and new `Focused` states first, then routes `On
 
 Set `Focusable: true` on a generic Element. `Button`, `TextEntry`, and `TextEditor` are focusable by default; explicitly setting `Focusable: false` removes them from keyboard focus. During a rebuilt tree update, `AutoFocus` selects the first eligible element only when nothing else holds focus. Calls to `window.Input.MoveFocus` visit enabled, visible focusables in depth-first tree order and wrap at the ends. An unprevented primary pointer press focuses the deepest focusable element in its hit route. `ElementHandle.Focus()` and `ElementHandle.Blur()` use the same mounted, visible, enabled eligibility rules.
 
+## Directional focus navigation
+
+Opt into spatial arrow-key focus navigation for a whole window with `Window.Input.DirectionalFocus` or for one subtree with `Element.FocusNavigation`:
+
+```gsharp
+// Enable across the window
+window.Input.DirectionalFocus = true
+
+// Or opt in or out per subtree and override neighbors where geometry is ambiguous
+Column{
+    FocusNavigation: FocusNavigation{ Directional: true },
+    Button{ Handle: top, FocusNavigation: FocusNavigation{ Down: target }, Children: []Blob{ Text("Top") } },
+    Button{ Handle: target, Children: []Blob{ Text("Target") } },
+}
+```
+
+- Call `window.Input.MoveFocus(FocusDirection)` (`Up`, `Down`, `Left`, `Right`) to move focus spatially at any time, even when arrow-key auto-routing is off.
+- When directional focus is enabled, unhandled unmodified `Up`, `Down`, `Left`, and `Right` key-downs (including repeats from TV remotes and gamepads) move focus to the nearest eligible element in that direction.
+- Focused control `OnKeyDown` handlers, `PreventDefault()`, and built-in `TextEntry`/`TextEditor` arrow navigation run first and keep their own arrow behavior.
+- Nearest ancestor `FocusNavigation.Directional` (`true` or `false`) overrides `Window.Input.DirectionalFocus` for its subtree without creating a Tab trap.
+- `FocusNavigation.Up`, `Down`, `Left`, and `Right` override geometry when the target handle is mounted, focusable, visible, enabled, and inside the active `FocusScope`, falling back to geometry otherwise.
+- Directional focus respects active `FocusScope` boundaries, reveals off-screen targets through `ScrollState.IntoView`, and focuses the scope's first eligible focusable when nothing is focused yet.
+
 ## Back and Forward navigation
 
 Register cross-platform Back and Forward handlers on a window with `Window.RegisterNavigation`:

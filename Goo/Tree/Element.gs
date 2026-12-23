@@ -175,6 +175,11 @@ public abstract class Element : Blob {
     get -> InputCallbacks.BlobFocusTarget(this)
     set -> mutateStyle(() -> InputCallbacks.SetBlobFocusTarget(this, value)) }
 
+  /// Gets or sets directional focus opt-in and explicit neighbor overrides for this element or subtree.
+  public prop FocusNavigation FocusNavigation? {
+    get -> InputCallbacks.BlobFocusNavigation(this)
+    set -> mutateStyle(() -> InputCallbacks.SetBlobFocusNavigation(this, value)) }
+
   /// Gets or sets the platform-neutral accessibility declaration for this element.
   public prop Accessibility Accessibility? {
     get -> AccessibilityMetadata.BlobValue(this)

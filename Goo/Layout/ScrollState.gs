@@ -50,7 +50,7 @@ internal partial class ScrollState {
     private func revealDelta(pos float32, len float32, lo float32, hi float32, ok bool) float32 ->
       !ok ? 0.0F : (pos < lo ? pos - lo : (pos + len > hi ? pos + len - hi : 0.0F))
 
-    internal func IntoView(n Node, maxVisibleWindowY float32 = Single.PositiveInfinity) bool {
+    internal func IntoView(n Node, maxVisibleWindowY float32 = Single.PositiveInfinity, immediate bool = false) bool {
       var moved = false
       var (sx, sy) = (0.0F, 0.0F)
       var parent = n.IsPortal ? nil : n.Parent
@@ -70,7 +70,8 @@ internal partial class ScrollState {
           let (oldTx, oldTy) = (anc.ScrollTargetX, anc.ScrollTargetY)
           To(anc,
             anc.ScrollX + revealDelta(sub.X, sub.W, l, l + scrollViewportWidth(anc), ex),
-            anc.ScrollY + revealDelta(sub.Y, sub.H, t, t + viewH, ey))
+            anc.ScrollY + revealDelta(sub.Y, sub.H, t, t + viewH, ey),
+            immediate)
           if anc.ScrollTargetX != oldTx || anc.ScrollTargetY != oldTy { moved = true }
           let next = TransformGeometry.ScrollOffset(anc, win, anc.ScrollTargetX, anc.ScrollTargetY)
           sx += prev.X - next.X
