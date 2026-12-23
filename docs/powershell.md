@@ -13,7 +13,7 @@ Build a dependency project with a runtime identifier (`linux-x64`, `win-x64`, `w
     <OutDir>GooApp/lib/</OutDir>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Goo" Version="0.34.1" />
+    <PackageReference Include="Goo" Version="0.34.2" />
   </ItemGroup>
 </Project>
 ```
