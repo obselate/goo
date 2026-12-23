@@ -18,24 +18,24 @@ let content = Container{
 - After a constructor or factory call, unmarked `key: value` calls `Add(key, value)`.
 - `Children: existingList` assigns the list. A spread copies its contents.
 
-`Blob` is the closed base type for all view nodes. `abstract class Element : Blob` carries layout, style, input, and accessibility properties, and concrete elements (`Container`, `Row`, `Column`, `Button`, `Text`, `TextEntry`, `TextEditor`, `Image`, `GpuSurface`, `Shape`, `Svg`, `Portal`, `Virtual`) are sealed. Use `Cell.Scope(() -> ...)` for inline reactive subtrees without defining a new `Cell` subclass.
+`Blob` is the closed base type for all view nodes. `abstract class Element : Blob` carries layout, style, input, and accessibility properties, and concrete elements (`Container`, `Row`, `Column`, `Button`, `Text`, `TextEntry`, `TextEditor`, `Image`, `GpuSurface`, `Shape`, `Svg`, `Portal`, `Virtual`, `Sized`) are sealed. Use `Cell.Scope(() -> ...)` for inline reactive subtrees without defining a new `Cell` subclass.
 
 Goo may keep the mounted result of a Blob it has already received and not read that Blob again. Returning the same Blob again does not refresh it.
 Declarations can be changed while you build them and throw once Goo has received them.
 
 ## Respond to layout size
 
-Prefer responsive flex layout (`Flex`, `MinWidth`, `MaxWidth`, `FlexWrap`) and responsive grid tracks (`Grid.AutoFit`, `Grid.AutoFill`) so layout adapts without rebuilding `Cell` trees. When custom vector drawing depends on bounds, use `Shape((Painter p, LayoutSize size) -> ...)`. When app state must react to measured size, subscribe to `ElementHandle.MetricsChanged`.
+Prefer responsive flex layout (`Flex`, `MinWidth`, `MaxWidth`, `FlexWrap`) and responsive grid tracks (`Grid.AutoFit`, `Grid.AutoFill`) so layout adapts without rebuilding `Cell` trees. When custom vector drawing depends on bounds, use `Shape((p Painter, size LayoutSize) -> ...)`. When content depends on the available size, use [`Sized`](layout.md#size-dependent-layout). When app state must react to measured size, subscribe to `ElementHandle.MetricsChanged`.
 
 ## Compose and select text
 
 ```gsharp
 Text("Plain ", TextSpan("styled", Style{FontWeight: 700, BackgroundColor: Color.Hex(0x283655)}), " text")
 Text{Content: "Copy this text", Selectable: true}
-TextEditor(controller){Layers: layers}
+TextEditor(controller){.Layers: layers}
 ```
 
-- `Text` concatenates spans. Plain strings use inherited style. Each `TextSpan` adds one UTF-16 `TextStyleRange` (including optional inline `BackgroundColor`).
+- `Text` concatenates spans. Plain strings use inherited style. Each `TextSpan` with a `Style` adds one UTF-16 `TextStyleRange` (including optional inline `BackgroundColor`).
 - `Content` and `StyleRanges` remain available for indexed styles.
 - `Selectable` supports single-element and cross-element pointer drag selection (`window.Input.SelectedText`), word and line selection, Shift plus movement, Select All, and Copy. Off-viewport selected virtual rows are retained automatically during selection. It adds focus and accessibility selection, with no caret, editing, or IME.
 - Set `TextEditor.Controller` and `Virtual.Source` before mounting. Missing values compile but throw `InvalidOperationException` at mount. Editor layers must use the controller's document.
@@ -146,6 +146,8 @@ accessibility modal flag. Use `AccessibilityRole` and `AccessibilityName` on the
 
 ## Virtualize large collections
 
+Use `Virtual.List(count, itemExtent, renderItem, axis)` for a one-dimensional list. `itemExtent` is one fixed size or a function of the item index. For other layouts, write a `VirtualSource`.
+
 `Virtual(source)` (`Virtual{Source: source}`) is a scrolling element that mounts only the items its `VirtualSource` places. Style scrollbars directly with `ScrollbarX` and `ScrollbarY` (`Scrollbar.Default`, `Scrollbar.Always`, `Scrollbar.Gutter`, `Scrollbar.Hidden`, or `Scrollbar{ Thickness: ..., ThumbColor: ..., ReserveSpace: ... }`).
 
 A policy has two parts:
@@ -171,7 +173,7 @@ Items use content coordinates. The origin is the start of the content box at scr
 | `Key` | Stable, nonempty, and unique in one result. |
 | `Index` | Non-negative position in the whole collection. Goo reports it as `PositionInSet`. |
 | `X`, `Y` | Content coordinates. |
-| `Width`, `Height` | `NaN` (omitted) takes the size from the content. |
+| `Width`, `Height` | Nil (omitted) takes the size from the content. A set value must be finite and nonnegative. |
 | `Content` | Nil keeps the content already mounted for this key. When supplied, `Content.Key` must be `nil` or strictly equal to `VirtualItem.Key` (a mismatched non-null `Content.Key` throws `InvalidOperationException`). |
 
 Goo wraps each item in a keyed, absolutely positioned element. The wrapper has the list item role while the `Virtual` element has the list role. An item that leaves the result unmounts through the ordinary lifecycle, including focus, pointer capture, handles, and accessibility state.
@@ -212,7 +214,7 @@ Changing to a pending source clears the previous image.
 
 ## Observe mounted element metrics
 
-Subscribe to `ElementHandle.MetricsChanged` on the UI thread. The immutable snapshot contains `IsMounted`, `BorderBox`, `ContentBox`, `ScrollOffset`, `ScrollRange`, `RawBorderBox`, `IsAtEndX` and `IsAtEndY`, in that positional deconstruction order. `RawBorderBox` is the transformed layout box before device-pixel snapping. Other boxes describe painted geometry in window logical coordinates.
+Subscribe to `ElementHandle.MetricsChanged` on the UI thread. The immutable snapshot contains `IsMounted`, `BorderBox`, `ContentBox`, `ScrollOffset`, `ScrollRange`, `RawBorderBox`, `IsAtEndX`, and `IsAtEndY`. `RawBorderBox` is the transformed layout box before device-pixel snapping. Other boxes describe painted geometry in window logical coordinates.
 
 Goo calls listeners after reconciliation, layout, rect refresh, and scroll stepping settle. Detach produces one final `IsMounted = false` snapshot after tree disposal. A detach followed by reattach in the same update reports only the final mounted state.
 
@@ -237,7 +239,7 @@ if let anchor = saved { viewport.RestoreAnchor(anchor) }
 
 `handle.SelectText(start, end)` focuses a text control and selects UTF-16 offsets `[start, end)`. Before mount, it retains one request until the next mount and layout. A later request replaces it. Unmount clears it. A mounted non-text control returns false.
 
-`ScrollbarVisibility.Auto` shows the built-in Vulkan thumb during wheel, programmatic or drag interaction and then fades it. `Always` keeps it visible and draggable without idle frames. `Hidden` hides only the built-in thumb.
+`ScrollbarVisibility.Auto` shows the built-in thumb during hover and wheel, programmatic, or drag scrolling, and then fades it. `Always` keeps it visible and draggable without idle frames. `Hidden` hides only the built-in thumb.
 
 A custom thumb can derive content size as viewport size plus scroll range. Its length is `track * viewport / content`, and its position is `(track - thumb) * offset / range`. Use `JumpTo` while dragging so content stays under the pointer.
 

@@ -1,6 +1,9 @@
 ## Bind animated paint values
 
 ```gsharp
+import Goo
+import System
+
 class AnimatedPanel : Cell {
     private let opacity Anim[float64]
     private let translation Anim[Point]
@@ -20,7 +23,7 @@ class AnimatedPanel : Cell {
             Container{
                 Padding: 24,
                 BorderRadius: 8,
-                BackgroundColor: theme.GetColor("surface", Color.Hex(0x1E2533)),
+                BackgroundColor: theme?.GetColor("surface", Color.Hex(0x1E2533)) ?? Color.Hex(0x1E2533),
                 Animated: AnimatedStyle{
                     Opacity: opacity,
                     Translate: translation,
@@ -29,7 +32,7 @@ class AnimatedPanel : Cell {
             },
             Button(() -> {
                 dimmed = !dimmed
-                let motion = Motion.Tween(220.0)
+                let motion = Motion.Tween(TimeSpan.FromMilliseconds(220))
                 translation.To(Point{X: if dimmed { 16.0 } else { 0.0 }}, motion)
                 opacity.To(if dimmed { 0.25 } else { 1.0 }, motion)
             }){ Text("Animate panel") },
@@ -43,14 +46,14 @@ Use core `Goo` (`Application.Run(AnimatedPanel(), "Motion")`).
 | Contract | Behavior |
 | --- | --- |
 | Value binding | `Animate(initial)` creates an owned `Anim[T]`. Binding it in `Animated: AnimatedStyle{ ... }` updates paint and transforms on the GPU with zero `Build` or layout work. Reading `anim.Value` inside `Build` subscribes and rebuilds only the reading `Cell`. |
-| Channels | `AnimatedStyle` supports 28 channels: `Opacity`, `BackdropBlur`, `Translate`, `Rotate`, `Scale`, `ScaleX`, `ScaleY`, `BackgroundColor`, `Color`, `BorderColor`, `BorderTopColor`, `BorderRightColor`, `BorderBottomColor`, `BorderLeftColor`, `BorderRadius`, `OutlineColor`, `OutlineWidth`, `OutlineOffset`, `TextStrokeColor`, `TextStrokeWidth`, `Fill`, `Stroke`, `StrokeStart`, `StrokeEnd`, `DashOffset`. Inline text spans cannot bind `AnimatedStyle`. |
+| Channels | `AnimatedStyle` supports 27 channels: `Opacity`, `BackdropBlur`, `Translate`, `Rotate`, `Scale`, `ScaleX`, `ScaleY`, `BackgroundColor`, `Color`, `BorderColor`, `BorderTopColor`, `BorderRightColor`, `BorderBottomColor`, `BorderLeftColor`, `BorderStartColor`, `BorderEndColor`, `BorderRadius`, `OutlineColor`, `OutlineWidth`, `OutlineOffset`, `TextStrokeColor`, `TextStrokeWidth`, `Fill`, `Stroke`, `StrokeStart`, `StrokeEnd`, `DashOffset`. Inline text spans cannot bind `AnimatedStyle`. |
 | Transforms | `Translate` takes `Anim[Point]` in pixels. `Scale` takes a uniform factor (`ScaleX` and `ScaleY` take axis factors). `Rotate` takes degrees. Other `Transform` components stay declared. |
 | Precedence | An `AnimatedStyle` binding wins over the declared style value and `TransitionDuration`. Ticks do not run `Build` or layout. Inherited text colors reach descendants without their own declaration. |
-| Rebinding | Keeping the same `Anim` preserves its binding. Removing a binding or disposing the `Anim` restores the latest declaration under normal transition rules. Pause and completion keep the value bound. Check `anim.IsRunning` and seek with `anim.Seek(duration)`. |
+| Rebinding | Keeping the same `Anim` preserves its binding. Removing a binding or disposing the `Anim` restores the latest declaration under normal transition rules. Pause and completion keep the value bound. Check `anim.IsRunning`. `anim.Seek(duration)` needs an active `Motion.Tween` and throws without one. |
 | Lifetime | `Anim` and target belong to the same window. Removing the target releases the binding, not the `Anim`. `Set` and `Snap` request a frame while bound. |
 | Reduced motion | Uses normal `Anim` settlement. Custom simulations use the same bindings. |
 | Infinite simulations | Override `Simulation.IsInfinite`. Fully clipped, offscreen, hidden or minimized targets skip ticks and resume at the current phase. |
-| Unbound animations | An infinite `Anim` without `AnimatedStyle` bindings or `Build` reads requests no frames. |
+| Unbound animations | An infinite `Anim` without `AnimatedStyle` bindings, `Build` reads, or an `onChange` callback requests no frames. |
 | Finite simulations | `IsInfinite` defaults to false. Finite and unmarked custom simulations keep ticking and deliver completion. |
 
 ## Layout bounds simulations

@@ -15,8 +15,9 @@ Copy assets with `<GooAsset Include="Assets/**" />` and load via `Assets.Open(na
 | --- | --- |
 | PNG | Grayscale, RGB, indexed, grayscale-alpha and RGBA, standard bit depths and Adam7. First image only. |
 | JPEG | 8-bit grayscale, RGB/YCbCr and CMYK/YCCK, baseline or progressive, at most 64 scans. Opaque alpha. |
+| WebP | Lossy and lossless, with alpha. First frame of animated files. |
 | GIF87a/GIF89a | First frame on the logical screen, transparency and interlacing. At most 1024 frames. No animation playback. |
-| Orientation | PNG eXIf and JPEG EXIF, including mirrors. Bounds use displayed orientation. Invalid or duplicate metadata is ignored. |
+| Orientation | PNG eXIf, JPEG EXIF, and WebP EXIF, including mirrors. Bounds use displayed orientation. Invalid or duplicate metadata is ignored. |
 | Pixels | Premultiplied RGBA8. `ImageDecodeOptions` defaults `ColorManaged = true`, converting supported embedded ICC profiles to sRGB before premultiplication. |
 | Other formats | `NotSupportedException`. A consumer decoder can create an `ImageSource` or `DynamicImageSource`. |
 
@@ -61,16 +62,16 @@ An image can stay missing until GPU memory frees or headroom grows. A frame that
 
 ```gsharp
 let options = ImageDecodeOptions{ ColorManaged: true, StrictColorProfile: true }
-if ImageSource.TryDecode(bytes, out var source, options, token) {
-    using let owned = source!!
+if let source = ImageSource.TryDecode(bytes, options, token) {
+    using let owned = source
     Image{Source: owned, Width: 240, Height: 160}
 }
 ```
 
 | Profile | Behavior |
 | --- | --- |
-| PNG iCCP or JPEG APP2 RGB matrix/TRC and gray ICC v2/v4 | Converts to SDR sRGB before premultiplication, with relative colorimetric intent. Parametric and sampled curves are supported. |
+| PNG iCCP, JPEG APP2, or WebP ICCP RGB matrix/TRC and gray ICC v2/v4 | Converts to SDR sRGB before premultiplication, with relative colorimetric intent. Parametric and sampled curves are supported. |
 | LUT, CMYK or unsupported class | Rejected when `StrictColorProfile` is true. |
 | No ICC profile | Assumes sRGB. PNG gamma/chromaticity tags do not create a profile. |
 
-The uncompressed profile limit is 4 MiB. JPEG ICC fragments can arrive in any order. Core includes no WebP or AVIF codec or global decoder registry; external decoders can construct `ImageSource` or `DynamicImageSource` directly.
+The uncompressed profile limit is 4 MiB. JPEG ICC fragments can arrive in any order. Core includes no AVIF codec or global decoder registry; external decoders can construct `ImageSource` or `DynamicImageSource` directly.

@@ -22,13 +22,16 @@ class Example : Cell {
             Container{
                 Padding: 16,
                 BorderRadius: 8,
-                BackgroundColor: theme.GetColor("surface", Color.Hex(0x181C25)),
+                BackgroundColor: theme?.GetColor("surface", Color.Hex(0x181C25)),
                 Text{Content: "Theme tokens", FontSize: 20},
             },
-            Button(() -> {
-                dark = !dark
-                Host.ThemeMode = if dark { ThemeMode.Dark } else { ThemeMode.Light }
-            }){ Text("Switch theme") },
+            Button{
+                OnClick: () -> {
+                    dark = !dark
+                    this.Host.ThemeMode = if dark { ThemeMode.Dark } else { ThemeMode.Light }
+                },
+                Text("Switch theme"),
+            },
         }
     }
 }

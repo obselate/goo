@@ -3,6 +3,7 @@
 ```gsharp
 import Goo
 
+let controller = TextEditorController("Hello")
 using let formatting = TextPresentationLayer(controller.Document)
 let editor = TextEditor{
     Controller: controller,

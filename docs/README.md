@@ -1,6 +1,6 @@
 # App-author documentation
 
-Install Goo in any .NET 10 or .NET 11 project or scaffold a starter with the [quickstart commands](../README.md#use). Check [platform requirements](platform-preflight.md) first.
+Install Goo in any .NET 10 or .NET 11 project or scaffold a starter with the [quickstart commands](../README.md#use). Check the [requirements](requirements.md) first.
 
 ## Languages
 
@@ -23,7 +23,14 @@ Learn G# with the [language tour](https://davidobando.github.io/gsharp/docs/tour
 
 ### Tutorial setup
 
-Create the starter with the [template command](../README.md#use). All tutorials below use core `Goo` primitives with no extra package dependencies. Each recipe replaces `Program.gs`. Restart `goo dev` after structural edits.
+Install the [templates and `goo` CLI](../README.md#use), then create a G# starter:
+
+```sh
+dotnet new goo -lang "G#" -n HelloGoo
+cd HelloGoo
+```
+
+All tutorials above use core `Goo` primitives with no extra package dependencies. Each recipe replaces `Program.gs`. Restart `goo dev` after structural edits.
 
 ## Packages
 

@@ -24,7 +24,7 @@ Execute these steps in order:
 8. **Delete obsolete `0.32.13` workarounds** listed in the next section.
 9. **Build and verify**:
    - Build with `-c Release -p:TreatWarningsAsErrors=true` (zero warnings, zero errors).
-   - Exercise real UI interactions, scrolling, focus, and resize under `goo dev --project App.gsproj` or verify scenes with `goo render App.gsproj --scene NAME --settle --out frame.png`.
+   - Exercise real UI interactions, scrolling, focus, and resize under `goo dev --project App.gsproj` or verify scenes with `goo render App.gsproj --scene NAME --size 1280x720 --settle --out frame.png`.
 
 ## Workarounds to Delete Immediately
 
@@ -108,11 +108,11 @@ output.Add(VirtualItem{
 | `public override func Build() Blob` | `protected override func Build() Blob` (`Cell` and `Cell[T]` are `abstract`; `Build`, `Rebuild`, `Post`, `After`, `Every`, `Animate`, `Run`, `RunBackground` are `protected`) |
 | `override func Build(input MyProps) Blob` and `InputChanged(input)` | `protected override func Build() Blob` reading `Props`, `protected override func PropsChanged(previous MyProps)`, and optional `protected override func ShouldRebuild(previous MyProps, next MyProps) bool` |
 | `Cell.Mount[MyCell](key, factory)` / `Cell.Mount[TProps, MyCell](key, props)` / `Cell.Mount[TProps, MyCell](key, props, factory)` | Trailing optional `key`: `Cell.Mount[MyCell](key = nil)`, `Cell.Mount[MyCell](factory, key = nil)`, `Cell.Mount[TProps, MyCell](props, key = nil)`, `Cell.Mount[TProps, MyCell](props, factory, key = nil)` |
-| `private let count = State[int32](0)` + `count.Value = count.Value + 1` | `private var count int32` + `OnClick: () -> count += 1` (`State[T]` and `Application.VerifyState` removed) |
+| `private let count State[int32] = State[int32](0)` + `count.Value = count.Value + 1` | `private var count int32` + `OnClick: () -> count += 1` (`State[T]` and `Application.VerifyState` removed) |
 | `InvokeInputCallback(Props.OnSave)` | Call `Props.OnSave.Invoke()` or pass `Props.OnSave` directly (`Callback` rebuilds its declaring parent `Cell`; call `SkipRebuild()` in a local wrapper if you do not mutate local fields) |
 | Manual `Action` / `Action[T]` event props | `Callback` / `Callback[T]` structs with implicit `Action`, `Func[Task]`, and `Callback.Bind(target, [arg,] handler)` for zero-closure handlers |
 | Dedicated `Cell` class for tiny reactive subtrees | `Cell.Scope(() -> ...)` or `Cell.Scope(value, v -> ...)` |
-| Manual `Latest("op")` + `try/catch` around background work | `Run(async token -> { ... }, latest: "op")` and `RunBackground(token -> { ... }, latest: "op")` |
+| Manual `Latest("op")` + `try/catch` around background work | `Run(async (token CancellationToken) -> { ... }, latest: "op")` and `RunBackground((token CancellationToken) -> { ... }, latest: "op")` |
 | Uncaught UI exceptions terminating the app | `protected override func OnError(error Exception, source Cell) Blob?` + `Retry()` |
 | `Context[T]()` / `Context[T].Window` | `Context[T](defaultValue)` + `TryRead(out value)` + `Clear(window)` + `Scope(value, build, key = nil)`. Use `Window.Current` instead of `Context[T].Window`. |
 
@@ -121,9 +121,9 @@ Before and after `Cell[TProps]` + `Observable`:
 ```gsharp
 // 0.32.13
 class CounterCell : Cell[CounterProps] {
-    private let clicks = State[int32](0)
+    private let clicks State[int32] = State[int32](0)
 
-    override func Build(input CounterProps) Blob -> Column{
+    protected override func Build(input CounterProps) Blob -> Column{
         Height: Percent(100),
         Text("${input.Title}: ${clicks.Value}"),
         Button{

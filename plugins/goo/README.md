@@ -1,6 +1,6 @@
 # Goo agent plugin
 
-Declarative .NET GUI authoring guidance and MCP tools for desktop, Android, and WebAssembly apps. Requires .NET 10 or 11, the [platform requirements](../../docs/platform-preflight.md#platforms), and Goo.DevTools.
+Declarative .NET GUI authoring guidance and MCP tools for desktop, Android, and WebAssembly apps. Requires .NET 10 or 11, a [supported platform](../../docs/requirements.md), and Goo.DevTools.
 
 ## Install
 

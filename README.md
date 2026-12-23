@@ -2,13 +2,13 @@
   <img src="https://raw.githubusercontent.com/obselate/goo/main/docs/assets/goo-readme-banner.gif" alt="Goo" width="1200">
 </p>
 
-A declarative .NET GUI framework rendered with Vulkan. Build apps in any .NET language without XAML.
+A declarative .NET GUI framework rendered with Vulkan, Metal, and WebGPU. Build apps in any .NET language without XAML.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/obselate/goo/ci.yml?branch=main)](https://github.com/obselate/goo/actions/workflows/ci.yml) [![NuGet](https://img.shields.io/nuget/v/Goo)](https://www.nuget.org/packages/Goo/) [![MIT](https://img.shields.io/github/license/obselate/goo)](LICENSE)
 
 ## Use
 
-Requires [.NET 10 or .NET 11](https://dotnet.microsoft.com/download). [Platform requirements](docs/platform-preflight.md).
+Requires [.NET 10 or .NET 11](https://dotnet.microsoft.com/download). [Requirements](docs/requirements.md).
 
 ```sh
 dotnet add package Goo

@@ -36,7 +36,8 @@ class Example : Cell {
             OnChange: (value string) -> { name = value },
             OnSubmit: (value string) -> { greeting = "Hello, $value" },
         },
-        Button(() -> { greeting = "Hello, $name" }){
+        Button{
+            OnClick: () -> { greeting = "Hello, $name" },
             Height: 34,
             Padding: Edges.Horizontal(14),
             BorderRadius: 6,

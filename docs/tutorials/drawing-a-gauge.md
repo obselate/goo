@@ -30,7 +30,8 @@ class Example : Cell {
             GaugeArc(Color.Hex(0x478AD1), value),
         },
         Text{Content: "${int32(value * 100)}%", FontSize: 22},
-        Button(() -> { value = if value > 0.5 { 0.35 } else { 0.72 } }){
+        Button{
+            OnClick: () -> { value = if value > 0.5 { 0.35 } else { 0.72 } },
             Height: 34,
             Padding: Edges.Horizontal(14),
             BorderRadius: 6,

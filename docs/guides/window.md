@@ -6,6 +6,11 @@ Application.Run(AppCell{}, "My app")
 
 For frameless custom titlebars (`Window{ Decorated: false }`), set `DragsWindow: true` on the drag strip (`Container`, `Row`, or `Column`), set `MaximizesWindow: true` on the maximize `Button`, and handle double-clicks with `Window.TitlebarDoubleClicked` (`Func[Point, bool]?`).
 
+- `BeginMove()` and `BeginResize(edge)` start a system move or resize from a pointer, touch, or key press handler. They work on Windows and Wayland while the window is in the normal state, and return `false` otherwise.
+- `ResizeBand` (8 by default) sets the resize area at the edges of an undecorated window. `Resizable: false` turns resizing off.
+- `ShowSystemMenu(point)` shows the platform window menu. It returns `false` for undecorated Windows windows, which have none.
+- On macOS, `ContentUnderTitlebar: true` draws content under a transparent titlebar that keeps its native controls. `TitlebarControlsRect` reports their bounds.
+
 ## Native library loading
 
 Goo loads its bundled patched SDL and shares that handle with its SDL bindings.
@@ -17,7 +22,7 @@ They do not need an application dependency manifest or a custom SDL search path.
 
 ## Native desktop backdrops
 
-Set `Backdrop` to `WindowBackdrop.Opaque`, `WindowBackdrop.Transparent`, or `WindowBackdrop.Blurred` with a translucent `Background` and `BackdropFallbackColor`:
+Set `Backdrop` to `WindowBackdrop.Opaque`, `WindowBackdrop.Transparent`, `WindowBackdrop.Blurred`, or `WindowBackdrop.Mica` with a translucent `Background` and `BackdropFallbackColor`:
 
 ```gs
 let window = Window{
@@ -27,7 +32,7 @@ let window = Window{
 }
 ```
 
-`BackdropAvailable` reports native acceptance, not a guarantee of visible blur. Unsupported hosts use `BackdropFallbackColor`. Native appearance remains subject to system policy. For blur of Goo content within the window, use `Style.Shader` or `Style.BackdropBlur`.
+`Mica` uses the wallpaper-tinted Mica material on Windows and the window background material on macOS. Wayland treats it as `Blurred`. `BackdropAvailable` reports native acceptance, not a guarantee of visible blur. Unsupported hosts use `BackdropFallbackColor`. Native appearance remains subject to system policy. For blur of Goo content within the window, use `Style.Shader` or `Style.BackdropBlur`.
 
 ## Process application activation
 
@@ -55,7 +60,7 @@ Call `Application.Configure` before startup. Use `Application.AcquireSingleInsta
 - Hosts and optional packages own native associations, IPC and notifications.
 - macOS cold and warm file or URL opens use this event.
 - Native document batches stay separate from drag/drop into a window.
-- Declare [URL schemes and document types](https://github.com/obselate/goo/blob/main/docs/shipping.md#macos-app-and-dmg) in the app project.
+- Declare URL schemes and document types as shown in [desktop integration](../desktop-integration.md).
 
 Activation queues hold up to 1024 pending requests, with limits of 4096 arguments or documents, 64 KiB per UTF-8 string, and 1 MiB total text. Null data, relative URIs, and native requests outside these limits are rejected or dropped.
 
@@ -78,9 +83,9 @@ windows, restoring minimized windows and requesting focus without changing the
 focused Goo element synchronously. Activation redirects to an active modal child
 and returns `false` while a native chooser blocks the owner.
 
-`Focusable` defaults to true and `Topmost` to false. Set `Topmost` before `Open` or on the owner UI thread afterward; desktop policy controls observed stacking. Set `Focusable` before `Open` or on the owner thread afterward. Nonfocusable windows never request activation when shown. Unsupported `Focusable` assignments throw before changing the configured value.
+`Focusable` defaults to true and `Topmost` to false. Set `Topmost` before `Open` or on the owner UI thread afterward; desktop policy controls observed stacking. Set `Focusable` before `Open` or on the owner thread afterward. Nonfocusable windows never request activation when shown. Hosts that do not support them keep the value and ignore it. Clearing `Focusable` on a modal window or its blocked owner throws `InvalidOperationException`. On Windows, windows owned by a `Topmost` window are topmost too.
 `Capabilities` reports operations supported by the current host, or `None` before
-opening. Windows, macOS and X11 expose visibility, passive show, focusability and
+opening. Windows and macOS expose visibility, passive show, focusability and
 topmost requests. Wayland exposes visibility but reports the other three as
 unsupported for top-level windows. Embedded hosts own their viewport lifecycle and return `false` for `Show` and `Hide`.
 
@@ -106,14 +111,15 @@ rebuild or rebind can resume vector playback when the preference permits it.
 Embedded adapters publish snapshots with `Goo.Embedding.EmbeddedWindowHost.UpdatePreferences`,
 before or after attaching the window.
 
-Desktop theme follows SDL notifications. Other desktop preferences refresh at
-most once per second. Portal setting changes also trigger a refresh.
+Desktop theme follows SDL notifications. On Linux, the portal `color-scheme` takes
+precedence. Other Windows and macOS preferences refresh at most once per second.
+Linux refreshes when a portal setting changes.
 
 | Platform | Available preference sources |
 | --- | --- |
 | Windows | Client-area animation, high contrast, the shell accent palette (`AccentColor` is the base; `AccentLight1`-`AccentLight3` and `AccentDark1`-`AccentDark3` are the shades) and the selected sound scheme. |
 | macOS | Reduced motion, increased contrast, `NSColor.controlAccentColor` in sRGB and `com.apple.sound.uiaudio.enabled`. |
-| Linux | Portal appearance `accent-color` and `contrast`, plus GNOME `event-sounds` when exposed. |
+| Linux | Portal appearance `color-scheme`, `accent-color`, and `contrast`, plus GNOME `event-sounds` when exposed. |
 | Android | Theme, font scale, disabled animations, theme `colorAccent`, high text contrast and `SOUND_EFFECTS_ENABLED`. |
 
 Android refreshes on attach, resume and configuration changes. It also observes
@@ -147,9 +153,11 @@ how to apply locale tags to language and direction styles.
 ## Native popup surfaces
 
 ```gsharp
-using let popup = PopupWindow(window, TooltipCell{}, PopupKind.Tooltip)
+let popup = PopupWindow(window, TooltipCell{}, PopupKind.Tooltip)
 let opened = popup.Open(anchor.BorderBox, maximum: LayoutSize(240, 120))
 ```
+
+Keep the `PopupWindow` in a field while it is open. Disposing it dismisses the popup.
 
 A popup hosts a new Cell root outside its owner's bounds. Portal and widgets
 Menu keep their current in-window behavior.
@@ -216,7 +224,7 @@ queued metrics settle. Limits constrain normal resizing. Fullscreen and
 window-manager-controlled states remain subject to platform policy. Native
 failures throw and leave the corresponding configured limit unchanged.
 
-Embedded hosts own viewport geometry: `Attach` rejects preconfigured limits and
+Embedded hosts own viewport geometry: `Attach` ignores preconfigured limits, and
 changing a limit on an attached window throws `NotSupportedException`.
 
 ## Size to content
@@ -252,17 +260,15 @@ later metrics notifications, including display and fractional-scale changes.
 
 Equal snapshots do not notify. A listener added after another listener has already received the current snapshot waits for a real change. Removing the final listener resets that listener stream, so a later first listener receives a new initial snapshot.
 
-## Frame pacing and manual capture
+## Frame pacing and capture
 
-`VSync` selects the preferred native presentation mode.
-
-`Pump(dt)` advances simulation by the supplied seconds even when native work is
-pending. Keep pumping to deliver input, close requests and posted callbacks. A
-running animation does not rebuild its owner when its sampled value is unchanged.
+`VSync` selects the preferred native presentation mode. `FramePresented` runs on the
+UI thread after a rendered frame is accepted for presentation. A running animation
+does not rebuild its owner when its sampled value is unchanged.
 
 To capture a live window frame, await `window.CaptureAsync(cancellation, reusable)` on the UI thread. The returned `WindowCapture` owns top-left-origin RGBA8 pixels (`Width`, `Height`, and `RowBytes` are `int32`), sRGB encoding, and premultiplied alpha, and provides `SavePng(path | stream)`, `EncodePng()`, `ToImageSource()`, and `IsDegraded`. DevTools and public capture cannot steal each other's request.
 
-Capture replays the current scene offscreen and works on both Vulkan and the built-in CPU software renderer. Embedded hosts reject live capture with `NotSupportedException`. The application owns its manual clock, sampling of arbitrary scene state, frame ordering and video encoding.
+Capture works on Vulkan, Metal, and the built-in CPU software renderer. `CaptureAsync` returns `nil` when the window is closed or embedded, the request is cancelled, or another capture is active.
 
 ## Measure text
 
@@ -289,7 +295,7 @@ if let created = OffscreenRenderSession.Create() {
 }
 ```
 
-Use `OffscreenRenderOptions.FromPixels(size, pixelWidth, pixelHeight, background, maxBytes, settle)` when specifying exact pixel dimensions.
+Use `OffscreenRenderOptions.FromPixels(pixelWidth, pixelHeight, scale, background, maxBytes, settle)` when specifying exact pixel dimensions.
 
 An app with an open window uses a mounted Cell to own the session:
 
@@ -335,7 +341,8 @@ Run `goo --help` or see [DevTools](../devtools/README.md) for render options.
 
 `goo render` builds a project or runs an existing executable. `Application.Run` uses
 `OffscreenRenderSession` without opening a window. No display or compositor is needed.
-Size defaults to the declared window size. Scale sets pixels per layout unit and
+Size defaults to the declared window size, or 1280x720. Goo 0.34.2 and earlier crash without `--size`, so pass
+`--size WIDTHxHEIGHT` there. Those versions also leave every `Portal` out of offscreen images. Scale sets pixels per layout unit and
 the device-pixel grid used to round layout. Theme sets `Window.Preferences.Theme`.
 It does not replace the app's colors. Apps that ignore theme render unchanged.
 The renderer waits for GPU image, path and text uploads. Pass `--settle` (`OffscreenRenderOptions.Settle = true`) when a scene requires multi-pass layout, virtualization, or immediate posted work to converge. It does not wait for external app services or advance app animations.
@@ -370,14 +377,15 @@ snapshot of connected desktop displays. Each `WindowDisplay` contains an opaque
 `WindowDisplayId`, name, SDL screen-coordinate bounds, optional usable bounds and
 expected content scale. Content scale is separate from the current window's
 framebuffer scale. IDs can become stale after hotplug or SDL teardown. Embedded
-hosts return an empty inventory.
+hosts return an empty inventory. `window.GetCurrentDisplay()` returns the window's
+display, or `nil` for embedded hosts.
 
 `SetFullscreenDisplay(id)` requests borderless fullscreen on that display,
-including output changes for an existing fullscreen window. It returns `Accepted`, `Closed`,
-`Unsupported` or `Failed`. `Accepted` means SDL accepted the request, not that
-the compositor moved the window. A compositor may keep the current output when
-an already-fullscreen window is retargeted. A default or disconnected display ID
-fails. Use a hidden initial window to inspect the inventory and select an output
+including output changes for an existing fullscreen window. It returns `true` when
+SDL accepted the request, not when the compositor moved the window. A compositor may
+keep the current output when an already-fullscreen window is retargeted. It returns
+`false` for a closed window, an embedded host, a failed request, or a default or
+disconnected display ID. Use a hidden initial window to inspect the inventory and select an output
 before showing it.
 
 KWin 6.7.5 can ignore an output change while fullscreen. To request another
@@ -424,7 +432,9 @@ Wayland has no direct unminimize request. Restore into a new window or request a
 
 ## Observe window notifications
 
-Subscribe to `StateChanged`, `FocusChanged`, `MetricsChanged`, `VisibilityChanged`, `PreferencesChanged`, and `window.Input.KeyPressed` with `+=` on the window UI thread. Each event supports independent listeners. Remove listeners with `-=` when their ownership ends.
+Subscribe to `StateChanged`, `FocusChanged`, `MetricsChanged`, `VisibilityChanged`, `OcclusionChanged`, `DisplayChanged`, `PreferencesChanged`, and `window.Input.KeyPressed` with `+=` on the window UI thread. Each event supports independent listeners. Remove listeners with `-=` when their ownership ends.
+
+`DisplayChanged` runs when the window changes display, or when its display changes scale, position, mode, or usable bounds. `OcclusionChanged` reports `WindowOcclusion` on Wayland and macOS. `Occlusion` stays `Unknown` on other hosts.
 
 `OnClosing` is the single close-policy callback; returning `false` vetoes `RequestClose()`. Call unconditional `window.Close()` on the UI thread to bypass `OnClosing` after an async save or confirmation dialog completes.
 
@@ -433,7 +443,7 @@ Raster selection uses `max(DisplayScaleX, DisplayScaleY) * UiScale`.
 
 ## Post and await UI work
 
-Call `Application.Post(action)` (or `Cell.Post(action)` inside a `Cell`, or `State[T].Post(mutation)`) from any thread to marshal work onto the UI thread in FIFO order. `Post` returns `false` when the dispatcher or `Cell` is no longer accepting work.
+Call `Application.Post(action)` (or `Cell.Post(action)` inside a `Cell`, or `State[T].Post(mutation)`) from any thread to marshal work onto the UI thread in FIFO order. `Application.Post` and `Cell.Post` return `false` when the dispatcher or `Cell` is no longer accepting work.
 
 Use `Application.InvokeAsync(action, token)` from any thread to await UI-thread dispatch and capture return values or exceptions. When the last window closes or `Application.Quit()` runs, pending `InvokeAsync` waiters are cancelled.
 
@@ -461,11 +471,14 @@ Use async `window.Clipboard` methods on the open window UI thread (`ReadTextAsyn
 ## Borrow the native desktop window
 
 ```gsharp
+import Goo
 import Goo.Embedding
 
-let native = window.NativeHandle
-if native.Kind == NativeWindowKind.Win32 {
-  AttachChild(native.Handle)
+func AttachToWindow(window Window) {
+  let native = window.NativeHandle
+  if native.Kind == NativeWindowKind.Win32 {
+    AttachChild(native.Handle)
+  }
 }
 ```
 
@@ -478,7 +491,7 @@ Goo does not include a browser component.
 | `Win32` | HWND | Zero |
 | `Cocoa` | NSWindow | Zero |
 | `Wayland` | wl_surface | wl_display |
-| `X11` | Window | Display |
+| `X11` | Not returned. Goo does not support X11. | Not returned |
 | `Unsupported` | Zero | Zero |
 
 Before `Open`, during close, or when native identifiers are unavailable, the kind
@@ -517,7 +530,7 @@ Native children are not Goo elements:
 
 Each `PickedFile` exposes `Name`, `Uri`, `LocalPath` (on desktop, `nil` on Android SAF and browser hosts), `CanRead`, `CanWrite`, `OpenReadAsync(ct) -> Task[Stream]`, and `OpenWriteAsync(ct) -> Task[Stream]`.
 
-Call `ShowFileDialogAsync` on the open owner's UI thread and continue pumping its windows. Completion releases modal ownership and restores the owner's previous focus on the UI thread.
+Call `ShowFileDialogAsync` on the open owner's UI thread. Completion releases modal ownership and restores the owner's previous focus on the UI thread.
 
 ## Ownerless platform services
 
