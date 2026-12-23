@@ -19,7 +19,7 @@ internal sealed class SoftwareOffscreenContext : IDisposable {
         compiler.SetTextScene(text)
     }
 
-    internal func Render(root Node?, options OffscreenRenderOptions, out skippedDraws int32) []uint8 {
+    internal func Render(root Node?, portalRoot Node?, options OffscreenRenderOptions, out skippedDraws int32) []uint8 {
         if disposed { throw ObjectDisposedException("SoftwareOffscreenContext") }
         validateOffscreenOptions(options)
         let width = checked(int32(options.PixelWidth))
@@ -31,7 +31,8 @@ internal sealed class SoftwareOffscreenContext : IDisposable {
         let scale = Vector2(float32(width / options.Size.Width), float32(height / options.Size.Height))
         text.BeginCompile(uint64.MaxValue, scale.Y)
         try {
-            compiler.Compile(root, options.Background, float32(options.Size.Width), float32(options.Size.Height))
+            compiler.Compile(root, portalRoot, options.Background,
+                float32(options.Size.Width), float32(options.Size.Height))
             images.CollectDisposed()
             VulkanWindowTarget.ScaleSceneFrame(compiler.Frame, scale.X, scale.Y)
 
@@ -58,11 +59,9 @@ internal sealed class SoftwareOffscreenContext : IDisposable {
 
 internal class SoftwareOffscreenRenderer {
     shared {
-        internal func Render(root Node?, options OffscreenRenderOptions) []uint8 -> Render(root, options, out _)
-
-        internal func Render(root Node?, options OffscreenRenderOptions, out skippedDraws int32) []uint8 {
+        internal func Render(root Node?, portalRoot Node?, options OffscreenRenderOptions, out skippedDraws int32) []uint8 {
             using let context = SoftwareOffscreenContext()
-            return context.Render(root, options, out skippedDraws)
+            return context.Render(root, portalRoot, options, out skippedDraws)
         }
     }
 }

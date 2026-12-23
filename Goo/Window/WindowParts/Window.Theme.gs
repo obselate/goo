@@ -131,7 +131,7 @@ public partial class Window {
   /// Gets the window's resolved active theme, or nil when unthemed.
   public prop EffectiveTheme Theme? { get -> ui("Window.EffectiveTheme", effectiveTheme) }
   internal prop EffectiveThemeInternal Theme? { get -> effectiveTheme }
-  internal prop PortalRootForTest Node { get -> portalRoot }
+  internal prop PortalRoot Node { get -> portalRoot }
 
   internal func ConfigureNodeLayoutTransition(n Node, value LayoutTransition?) {
     if !sameLayoutTransition(LayoutTransitions.Value(n), value) {

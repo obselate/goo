@@ -56,7 +56,7 @@ public partial class Window {
     Portals.Sync(n, portalRoot, themeOverlayPortal)
   }
 
-  private func prepare() {
+  private func applyRequestedSize() {
     if let size = requestedSize {
       width = scaledSize(size.Width)
       height = scaledSize(size.Height)
@@ -64,6 +64,10 @@ public partial class Window {
     }
     if width == 0 { width = scaledSize(1280.0) }
     if height == 0 { height = scaledSize(720.0) }
+  }
+
+  private func prepare() {
+    applyRequestedSize()
     if Title == "" {
       if defaultTitle == nil {
         using let p = Process.GetCurrentProcess()

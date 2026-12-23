@@ -65,7 +65,7 @@ public class Virtual : Element {
 
     /// Creates a variable-extent virtualized list element.
     /// @param count Total item count (must be non-negative).
-    /// @param itemExtent Callback returning the positive finite extent of each zero-based item.
+    /// @param itemExtent Callback returning the finite extent of each zero-based item. Zero is allowed, negative values are not.
     /// @param renderItem Callback building one item Blob for a zero-based index.
     /// @param axis Scroll axis (default Vertical).
     /// @returns A configured Virtual element.

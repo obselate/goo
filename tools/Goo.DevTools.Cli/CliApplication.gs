@@ -107,7 +107,7 @@ internal shared class CliApplication {
             }
         } catch (ex CliException) {
             WriteError(args, ex.Message, ex.Code, ex.Phase, ex.MayHaveApplied, ex.RuntimeHello)
-            return 2
+            return ex.Code == "invalid-argument" ? 2 : 1
         } catch (OperationCanceledException) {
             WriteError(args, "Operation cancelled.", "cancelled", "operation", false)
             return 130
@@ -150,11 +150,13 @@ internal shared class CliApplication {
             if hs == nil {
                 throw Ex("$pfx closed before completing its protocol handshake.", "handshake-closed", "handshake")
             }
-            Req(ProtocolConnection.TryParse(hs, out var msg) && EqI(Str(msg!!["protocol"]), Discovery.Protocol),
-                "$pfx did not confirm protocol ${Discovery.Protocol}.")
-            Req((d.ProcessId <= 0 || Int(msg!!["pid"]) == d.ProcessId)
-                && (Blank(d.WindowId) || Eq(Str(msg!!["windowId"]), d.WindowId)),
-                "$pfx did not confirm descriptor PID/window identity.")
+            if !(ProtocolConnection.TryParse(hs, out var msg) && EqI(Str(msg!!["protocol"]), Discovery.Protocol)) {
+                throw Ex("$pfx did not confirm protocol ${Discovery.Protocol}.", "handshake-failed", "handshake")
+            }
+            if (d.ProcessId > 0 && Int(msg!!["pid"]) != d.ProcessId)
+                || (!Blank(d.WindowId) && !Eq(Str(msg!!["windowId"]), d.WindowId)) {
+                throw Ex("$pfx did not confirm descriptor PID/window identity.", "handshake-failed", "handshake")
+            }
             await conn.SendClientHelloAsync(ct)
             return (d, conn, hs)
         } catch {
@@ -234,12 +236,14 @@ internal shared class CliApplication {
             ("SIZE", get("size")), ("SCENE", get("scene")), ("SETTLE", has("settle") ? "1" : nil)
         } { if v != nil { env["GOO_RENDER_$k"] = v } }
         try {
-            using let p = Process.Start(psi) ?? throw Ex("Could not start the app.")
+            using let p = Process.Start(psi) ?? throw Ex("Could not start the app.", "launch-failed", "launch")
             await p.WaitForExitAsync()
             if p.ExitCode != 0 || listing { return p.ExitCode }
             guard let t = tmp, let dest = outP else { return 1 }
-            Req(File.Exists(t), "The app did not render a frame. " +
-                "Use a Goo version that supports goo render and call Application.Run.")
+            if !File.Exists(t) {
+                throw Ex("The app did not render a frame. " +
+                    "Use a Goo version that supports goo render and call Application.Run.", "render-failed", "render")
+            }
             File.Move(t, dest, true)
             Log("rendered $dest")
             return 0
@@ -591,19 +595,24 @@ internal shared class CliApplication {
             await Task.Delay(100, ct)
         }
         throw Ex(Discovery.DescribeNoMatch(
-            Discovery.Scan(dir, includeAndroid: allowAndroid), dir, pid, pipe, cli?.Get("app"), cli?.Get("window")))
+            Discovery.Scan(dir, includeAndroid: allowAndroid), dir, pid, pipe, cli?.Get("app"), cli?.Get("window")),
+            "target-not-found", "discovery")
     }
 
     async func ConnectAsync(d DiscoveryDescriptor, ct CancellationToken) ProtocolConnection {
         try {
             return ProtocolConnection(
                 await DiagnosticClientTransport.ConnectStreamAsync(d.Pipe, d.Transport, TimeSpan.FromSeconds(5), ct))
-        } catch (err NotSupportedException) { throw CliException(err.Message) }
-        catch (OperationCanceledException) { throw Ex("Timed out connecting to ${d.DisplayName} at ${d.Pipe}.") }
+        } catch (err NotSupportedException) { throw Ex(err.Message, "connect-failed", "connect") }
+        catch (OperationCanceledException) {
+            throw Ex("Timed out connecting to ${d.DisplayName} at ${d.Pipe}.", "timeout", "connect")
+        }
         catch (ex Exception) when ex is SocketException or IOException {
-            throw Ex("Could not connect to ${d.DisplayName} at ${d.Pipe}: ${ex.Message}")
+            throw Ex("Could not connect to ${d.DisplayName} at ${d.Pipe}: ${ex.Message}", "connect-failed", "connect")
         }
     }
+
+    func badCapture(message string) CliException -> Ex(message, "invalid-capture", "capture")
 
     func WriteCapture(res JsonObject, outPath string?, json bool) int32 {
         let p = CapturePayload(res)
@@ -619,18 +628,19 @@ internal shared class CliApplication {
         if rgbaData != nil || (fmt != nil && fmt.StartsWith("rgba8", OrdI)) {
             const rp = "The endpoint returned an RGBA capture "
             let enc = rgbaData ?? Str(p["data"]) ?? Str(p["contentBase64"]) ??
-                throw Ex("${rp}without pixel data.")
+                throw badCapture("${rp}without pixel data.")
             let rgba = DecodeBase64(enc)
-            let w = Int(p["width"]) ?? throw Ex("${rp}without a width.")
-            let h = Int(p["height"]) ?? throw Ex("${rp}without a height.")
+            let w = Int(p["width"]) ?? throw badCapture("${rp}without a width.")
+            let h = Int(p["height"]) ?? throw badCapture("${rp}without a height.")
             let (stride, shift) = (Int(p["stride"]) ?? checked(w * 4), Int(p["layerResolutionShift"]) ?? 0)
             if shift > 0 {
                 Err("capture: offscreen layers rendered at 1/${1 << shift} " +
                     "resolution under GPU memory pressure (layerResolutionShift=$shift)")
             }
-            Req(w > 0 && h > 0, "${rp}with invalid dimensions.")
-            Req(stride >= checked(w * 4) && rgba.LongLength >= int64(stride) * int64(h),
-                "${rp}with an invalid stride or payload length.")
+            if w <= 0 || h <= 0 { throw badCapture("${rp}with invalid dimensions.") }
+            if stride < checked(w * 4) || rgba.LongLength < int64(stride) * int64(h) {
+                throw badCapture("${rp}with an invalid stride or payload length.")
+            }
             return WriteCaptureBytes(
                 ImageSource.EncodePng(w, h, rgba, true, Int32.MaxValue, stride), outPath, json, shift)
         }
@@ -644,7 +654,7 @@ internal shared class CliApplication {
 
     func DecodeBase64(data string)[]uint8 {
         try { return Convert.FromBase64String(data) }
-        catch (ex FormatException) { throw Ex("The endpoint returned invalid capture data: ${ex.Message}") }
+        catch (ex FormatException) { throw badCapture("The endpoint returned invalid capture data: ${ex.Message}") }
     }
 
     func WriteCaptureBytes(bytes[]uint8, outPath string?, json bool, shift int32 = 0) int32 {
@@ -699,13 +709,13 @@ internal shared class CliApplication {
 
     func LaunchInspector(d DiscoveryDescriptor, dir string) {
         let exe = InspectorLauncher.Find(dir) ?? throw Ex("The bundled inspector is missing. " +
-            "Run `dotnet tool update --global Goo.DevTools --version $Version`.")
+            "Run `dotnet tool update --global Goo.DevTools --version $Version`.", "inspector-missing", "launch")
         try {
             using let _ = InspectorLauncher.Launch(exe, d) ??
                 throw InvalidOperationException("Process.Start returned no process.")
             LogE("launched inspector $exe")
         } catch (ex Exception) when ex is Win32Exception or InvalidOperationException or IOException {
-            throw Ex("Could not launch inspector '$exe': ${ex.Message}")
+            throw Ex("Could not launch inspector '$exe': ${ex.Message}", "launch-failed", "launch")
         }
     }
 

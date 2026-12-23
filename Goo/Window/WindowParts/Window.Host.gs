@@ -984,6 +984,7 @@ public partial class Window {
       throw ArgumentException("Unknown scene '$scene'. Available scenes: default")
     }
     let ic = CultureInfo.InvariantCulture
+    applyRequestedSize()
     var (rw, rh) = (NativeLogicalWidth, NativeLogicalHeight)
     if let size = env("GOO_RENDER_SIZE") {
       let p = size.Split('x')
