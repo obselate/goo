@@ -6,24 +6,36 @@
 import Goo
 import Goo.Embedding
 
-guard let session = window.CreateGpuSurfaceSession() else { return }
+func ShowFrames(window Window, producer Producer) GpuSurfaceSession? {
+    guard let session = GpuSurfaceSession.Open(window) else { return nil }
 
-guard let texture = session.ImportVulkan(GpuVulkanTextureDescription{
-    HandleKind: GpuTextureHandleKind.DmaBuf,
-    Memory: dmaBuf,
-    Width: 1280,
-    Height: 720,
-    Format: 37,
-    DrmModifier: modifier,
-    Planes: planes,
-}) else { return }
+    guard let texture = session.ImportVulkan(GpuVulkanTextureDescription{
+        HandleKind: GpuTextureHandleKind.DmaBuf,
+        Memory: producer.DmaBuf,
+        Width: 1280,
+        Height: 720,
+        Format: 37,
+        DrmModifier: producer.Modifier,
+        Planes: producer.Planes,
+    }) else {
+        session.Dispose()
+        return nil
+    }
 
-session.Publish(texture, GpuSurfaceSync.AlreadyComplete(1), (release GpuSurfaceFrameRelease) -> {
-    producer.Reuse(texture)
-})
+    session.Publish(texture, GpuSurfaceSync.AlreadyComplete(1), (release GpuSurfaceFrameRelease) -> {
+        producer.Reuse(texture)
+    })
+    return session
+}
+```
 
+Return the element from `Build`:
+
+```gsharp
 GpuSurface{Session: session, Fit: ContentFit.Contain}
 ```
+
+`GpuSurfaceSession.Open` returns `nil` when the window is closed or does not render with Vulkan.
 
 Create the session and import textures on the window UI thread. Keep the session and textures in app state, not in `Build`. `Publish` can run on any thread. Goo calls `released`, `FrameSampled` and `Invalidated` on the UI thread.
 
@@ -53,13 +65,14 @@ Goo samples the stored bytes as sRGB-encoded values for all four formats. An SRG
 
 - For an SRGB image that is not a DMA-BUF, create the image with `VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT` and a `VkImageFormatListCreateInfo` that lists the SRGB format, then its UNORM format. Set `ImageCreateFlags` to 8.
 - Blending into an SRGB target stores linear premultiplied color. Translucent pixels then show lighter than the same content from a UNORM target. Use `GpuSurfaceAlphaMode.Opaque` or a UNORM target when translucent edges must be exact.
-- Other formats return `UnsupportedFormat`.
+- Other formats are not supported. `ImportVulkan` returns `nil` for them.
 - Metal and Android imports accept 8-bit RGBA and BGRA UNORM textures.
 
 Ask the session before the producer allocates:
 
 ```gsharp
-if let support = session.QueryFormat(GpuTextureHandleKind.DmaBuf, 43) {
+let support = session.QueryFormat(GpuTextureHandleKind.DmaBuf, 43)
+if support.IsSupported {
     producer.Allocate(support.DrmModifiers)
 }
 ```
@@ -93,14 +106,12 @@ if let support = session.QueryFormat(GpuTextureHandleKind.DmaBuf, 43) {
 
 Goo shows a frame after its completion handle signals. A newer publication replaces a frame that Goo has not shown yet.
 
-| `released` status | Meaning |
+| `GpuSurfaceFrameRelease` property | Meaning |
 | --- | --- |
-| `Released` | Goo sampled the frame and finished its GPU reads. |
-| `Dropped` | A newer frame replaced this frame before Goo sampled it. |
-| `Closed` | The session or window closed first. |
-| `DeviceLost` | The graphics device was lost. |
+| `WasSampled` | True when Goo sampled the frame and finished its GPU reads. False when a newer frame replaced it first, the session or window closed, or the graphics device was lost. |
+| `ReleaseSync`, `Value` | The completion handle and value, when the frame ended before the handle signaled. Wait for it before you reuse the texture, then dispose it. Otherwise `nil` and 0. |
 
-Each successful `Publish` calls `released` exactly once. A failed `Publish` does not. `Busy` means the texture still holds a frame, or 64 published frames are not released yet.
+`Publish` returns `true` when Goo accepts the frame, and then calls `released` exactly once. It returns `false` without calling `released` when the texture still holds a frame, 64 published frames are not released yet, the session or texture is closed, or the completion handle is not supported.
 
 ## Display
 
@@ -131,7 +142,7 @@ A handler runs on the UI thread. Signal the producer thread and return.
 
 - Dispose the session to release all imports. Dispose a texture to stop new publications of it. Goo keeps the storage alive until the last frame that uses it is released.
 - `Clear` removes the displayed and pending frames and keeps the session open.
-- `Invalidated` is raised once when the session closes or the device is lost. After `DeviceLost`, create a new session and import the textures again. Imports do not survive a device change.
+- `Invalidated` is raised once when the session closes or the device is lost. When `session.IsDeviceLost` is true, create a new session and import the textures again. Imports do not survive a device change.
 - A session holds at most 64 imported textures.
 
 ## Convert in the producer

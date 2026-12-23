@@ -1,6 +1,6 @@
 ## Coordinate systems and offsets
 
-`PointerEvent.WindowPosition` is in logical window coordinates (top-left `(0, 0)` of the window client area). `PointerEvent.LocalPosition` is in the current handler element's border-box coordinates, inverse-transformed for rotated or scaled elements. For scroll offsets and painted bounds, see `ElementHandle.BorderBox`, `ElementHandle.ContentBox`, and `ElementHandle.ScrollOffset` in the [layout guide](layout.md#coordinate-systems-and-offsets).
+`PointerEvent.WindowPosition` is in logical window coordinates (top-left `(0, 0)` of the window client area). `PointerEvent.Position` is in the current handler element's border-box coordinates, inverse-transformed for rotated or scaled elements. For scroll offsets and painted bounds, see `ElementHandle.BorderBox`, `ElementHandle.ContentBox`, and `ElementHandle.ScrollOffset` in the [layout guide](layout.md#coordinate-systems-and-offsets).
 
 ## Software keyboard hints
 
@@ -61,7 +61,7 @@ controller.UseTabs = false
 controller.IndentWidth = 2
 controller.TabWidth = 8
 
-TextEditor(controller){ AcceptsTab: true }
+TextEditor{ Controller: controller, AcceptsTab: true }
 ```
 
 Handle keyboard shortcuts in `OnKeyDown` or `OnKeyUp` (`Func[KeyEvent, bool]?`) with `event.Is(key, modifiers, repeat)`:
@@ -78,9 +78,9 @@ OnKeyDown: e -> {
 
 `KeyModifiers` is a 1-byte flags struct combined with `|` (`KeyModifiers.None`, `KeyModifiers.Alt`, `KeyModifiers.Shift`, `KeyModifiers.Ctrl`, `KeyModifiers.Super`, `KeyModifiers.Primary`). Read held flags through `HasAlt`, `HasShift`, `HasCtrl`, `HasSuper`, and `HasPrimary`. `event.Is(...)` checks physical `Key`, exact `Modifiers`, skips active IME composition, and skips repeats unless `repeat: true` is passed.
 
-Cross-platform `Key` covers standard keyboard, navigation (`BrowserBack`, `BrowserForward`, `BrowserRefresh`, `BrowserHome`, `BrowserSearch`), media (`MediaPlayPause`, `MediaStop`, `MediaNext`, `MediaPrevious`, `VolumeUp`, `VolumeDown`, `VolumeMute`), remote (`Select`), and gamepad (`GamepadA` through `GamepadSelect`) keys. Unmapped host keys deliver `Key.Unknown` with `KeyEvent.PlatformCode` set to the native host code (Android `Keycode`, desktop SDL scancode, or `0` when unavailable). Custom hosts pass platform codes through `PlatformInput.KeyPress(key, modifiers, platformCode)` and `KeyRelease(key, modifiers, platformCode)`.
+Cross-platform `Key` covers standard keyboard, navigation (`BrowserBack`, `BrowserForward`, `BrowserRefresh`, `BrowserSearch`), media (`MediaPlayPause`, `MediaPlay`, `MediaPause`, `MediaStop`, `MediaNext`, `MediaPrevious`, `MediaRewind`, `MediaFastForward`), remote (`Select`), and gamepad (`GamepadA` through `GamepadThumbRight`) keys. Unmapped host keys deliver `Key.Unknown` with `KeyEvent.PlatformCode` set to the native host code (Android `Keycode`, desktop SDL scancode, or `0` when unavailable). Custom hosts pass platform codes through `PlatformInput.KeyPress(key, modifiers, platformCode)` and `KeyRelease(key, modifiers, platformCode)`.
 
-`window.Input.Modifiers` reports the event being dispatched, including pointer and keyboard clicks. Outside dispatch, including accessibility activation, it reports the last known state.
+`window.Input.Modifiers` reports the event being dispatched, including pointer and keyboard clicks. Outside dispatch, including accessibility activation, it reports the last known state. `window.Input.PointerPosition` and `PointerButtons` read the live pointer without subscribing `Build` to it.
 
 `window.Input.EditsText` reports a focused editable TextEntry, editable TextEditor, or generic `TextIme` client. `KeyEvent.TargetEditsText` captures that state at dispatch. Root navigation handlers must skip text-editing targets. Use `window.Input.SelectedText` for cross-element selectable `Text`, `window.Input.Selection` and `SetSelection` for selection, `window.Input.Execute` for text commands, `window.Input.MoveFocus` for traversal, and `window.Input.ClearFocus` to blur. Host injection and composition live on `Goo.Embedding.PlatformInput.For(window)`.
 
@@ -90,7 +90,7 @@ Movement and deletion repeat. Clipboard, history, submit, Tab and Escape do not.
 For a focused TextEntry or TextEditor, unmodified Escape cancels a drag, then
 composition, then a single-line edit. Other focusable controls can handle Escape in `OnKeyDown`.
 
-Key press dispatch order: unmodified Escape dismisses the topmost `Portal` (when not composing), then `window.Input.KeyPressed` runs (when no modal scope exists). Next, focused-leaf `OnKeyDown` runs (returning `true` marks handled, suppresses direct text input, stops bubbling, enables key repeat, and rebuilds the owning `Cell`). Next, built-in `Button` activation and text editing run unless `PreventDefault()` was called. Next, ancestor `OnKeyDown` bubbles up to the `FocusScope` boundary unless `StopPropagation()` was called. Finally, `Tab` / `Shift+Tab` focus traversal runs unless `PreventDefault()` was called. Preedit and IME commits remain text input. `KeyEvent.IsComposing` reports active preedit so callbacks can leave its keys to the IME. Repeated callbacks report `Repeat: true`.
+Key press dispatch order: Escape dismisses the topmost `Portal` (when not composing), then `window.Input.PreviewKeyPressed` runs (returning `true` consumes the key, also in modal scopes), then `window.Input.KeyPressed` runs (when no modal scope exists). Next, focused-leaf `OnKeyDown` runs (returning `true` marks handled, suppresses direct text input, stops bubbling, enables key repeat, and rebuilds the owning `Cell`). Next, built-in `Button` activation and text editing run unless `PreventDefault()` was called. Next, ancestor `OnKeyDown` bubbles up to the `FocusScope` boundary unless `StopPropagation()` was called. Then `Tab` / `Shift+Tab` traversal, directional focus, and the Back and Forward keys run unless `PreventDefault()` was called. Finally, a key that nothing handled can activate a `Window.MenuBar` shortcut (when no modal scope exists). Preedit and IME commits remain text input. `KeyEvent.IsComposing` reports active preedit so callbacks can leave its keys to the IME. Repeated callbacks report `Repeat: true`.
 
 Preventing a key's default does not stop its key down callbacks from repeating while held.
 
@@ -152,7 +152,7 @@ Column{
 - Focused control `OnKeyDown` handlers, `PreventDefault()`, and built-in `TextEntry`/`TextEditor` arrow navigation run first and keep their own arrow behavior.
 - Nearest ancestor `FocusNavigation.Directional` (`true` or `false`) overrides `Window.Input.DirectionalFocus` for its subtree without creating a Tab trap.
 - `FocusNavigation.Up`, `Down`, `Left`, and `Right` override geometry when the target handle is mounted, focusable, visible, enabled, and inside the active `FocusScope`, falling back to geometry otherwise.
-- Directional focus respects active `FocusScope` boundaries, reveals off-screen targets through `ScrollState.IntoView`, and focuses the scope's first eligible focusable when nothing is focused yet.
+- Directional focus respects active `FocusScope` boundaries, scrolls off-screen targets into view, and focuses the scope's `AutoFocus` element or first eligible focusable when nothing is focused yet.
 
 ## Back and Forward navigation
 
@@ -253,7 +253,7 @@ Callbacks run only for the currently focused, enabled, visible client. Queued te
 
 ## Transfer data within a Goo window
 
-Attach an optional `DragSource` or `DropTarget` descriptor to an `Element`. Goo records a source candidate after an unclaimed primary press. It calls `DragSource.Create` once when the Euclidean distance from the press point reaches `Application.DragStartDistance` logical pixels. Touch contacts start at four logical pixels. Returning null rejects the drag and preserves normal click behavior. Returning `DragData` captures the initiating pointer and suppresses its click.
+Attach an optional `DragSource` or `DropTarget` descriptor to an `Element`. Goo records a source candidate after an unclaimed primary press. It calls `DragSource.Create` once when the Euclidean distance from the press point reaches `window.Input.DragStartDistance` layout units (8 by default). Touch contacts start at four logical pixels. Returning null rejects the drag and preserves normal click behavior. Returning `DragData` captures the initiating pointer and suppresses its click.
 
 `DragData.AllowedEffects` must contain `Copy`, `Move`, or both. A target query accepts by returning exactly one allowed effect. Any other value is treated as `None`. Goo hit-tests independently of source capture, honors clipping and transforms, and walks from the deepest target to its ancestors. It queries again when pointer modifiers change, after input-affecting tree updates, and immediately before release. A target with no `Changed` callback can accept a no-op drop through `Query`.
 
@@ -292,22 +292,22 @@ let data = TransferData(
   Array.Empty[Uri]()
 )
 let source = DragSource((_ DragStartEvent) ->
-  DragData("selection", DragEffect.Copy | DragEffect.Move){ Transfer: data })
+  DragData("selection", DragEffect.Copy | DragEffect.Move){ Transfer = data })
 
 let target = DropTarget(
   e -> e.Data.OfferedFormats.Count > 0 ? DragEffect.Copy : DragEffect.None,
   e -> {
-    if e.Phase == DropPhase.Drop {
+    if e.Kind == DragEventKind.Drop {
       if let transfer = e.Data.Transfer {
-        // Read transfer.Files or transfer.Representations
+        // Read transfer.Uris or transfer.Representations
       }
     }
   }
-){ AcceptFiles: true, Formats: []string{"text/plain;charset=utf-8", "image/png"} }
+){ AcceptFiles = true, Formats = []string{"text/plain;charset=utf-8", "image/png"} }
 ```
 
-- During drag preview (`Enter` / `Move`), `e.Data.OfferedFormats` lists the offered formats while `e.Data.Transfer` is nil until the drop completes.
-- On `Drop`, `e.Data.Transfer` carries owned snapshots of `Representations` and `Files` (`Uri` entries). Captured data stays valid after the drag or window closes.
+- During drag preview (`Enter` / `Move`), `e.Data.OfferedFormats` lists the offered formats while `e.Data.Transfer` has no data until the drop completes. `e.IsPreview` is true for these callbacks.
+- On `Drop`, `e.Data.Transfer` carries owned snapshots of `Representations` and `Uris`. Captured data stays valid after the drag or window closes.
 - Only a held primary mouse drag can leave the window. Keyboard drags stay in Goo.
 - Limits are 128 formats, 64 MiB total, 16 MiB per text format, 1 MiB of URI text, and 4096 local file references.
 
@@ -327,9 +327,9 @@ as the tab stop and move focus explicitly for arrow-key navigation.
 
 ## Scroll nested and transformed content
 
-Wheel input preserves fractional deltas and platform scroll scaling. `Application.WheelScrollScale` adjusts that distance. The innermost scroller that can move takes the first notch and keeps the wheel turn, also at its edge or when another scroller slides under the pointer. A scroller already at its edge does not take a turn, so a new turn there scrolls its ancestors. A turn ends after 400 ms without wheel input or when the pointer moves six logical window units. Horizontal and vertical turns are separate. A disabled child receives no wheel callback, but enabled ancestors can handle and scroll under the pointer. Scrolling does not cross portal or active focus-scope boundaries. `PreventDefault()` suppresses the default scroll operation.
+Wheel input preserves fractional deltas and platform scroll scaling. `window.Input.WheelScrollScale` adjusts that distance (1 by default, at most 10). The innermost scroller that can move takes the first notch and keeps the wheel turn, also at its edge or when another scroller slides under the pointer. A scroller already at its edge does not take a turn, so a new turn there scrolls its ancestors. A turn ends after 400 ms without wheel input or when the pointer moves six logical window units. Horizontal and vertical turns are separate. A disabled child receives no wheel callback, but enabled ancestors can handle and scroll under the pointer. Scrolling does not cross portal or active focus-scope boundaries. `PreventDefault()` suppresses the default scroll operation.
 
-Primary touch begins a pan after eight logical window units when pointer callbacks, capture, text selection, or drag-and-drop have not claimed the interaction. Panning cancels the pending press and click, follows the pointer directly in each scroller's transformed local coordinates, and passes unused movement to ancestors. Recent movement can continue as bounded momentum after release. A new scroll action, input reset, or reduced-motion preference stops momentum. Reduced motion also makes ordinary scroll targets immediate on the next frame.
+Primary touch begins a pan after eight logical window units when pointer callbacks, capture, text selection, or drag-and-drop have not claimed the interaction. Panning cancels the pending press and click, follows the pointer directly in each scroller's transformed local coordinates, and passes unused movement to ancestors. Recent movement can continue as bounded momentum after release. A new scroll action, input reset, or reduced-motion preference stops momentum. `window.Input.SmoothScrolling = false` turns off animated scrolling and touch momentum. Reduced motion also makes ordinary scroll targets immediate on the next frame.
 
 `ElementHandle.ScrollIntoView()` uses the usable viewport, including reserved scrollbar gutters. Scroll interpolation and momentum run on the owning UI thread through the existing frame clock.
 

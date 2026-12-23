@@ -68,8 +68,15 @@ type AccountCell() =
             Text($"{this.Props.Name}: {edits}")
         )
 
-// In a parent Build():
-Cell.Mount<AccountProps, AccountCell>({ Name = "Ada"; OnEdit = Action<int>(fun n -> total <- n) }, "account")
+type AccountsView() =
+    inherit Cell()
+    let mutable total = 0
+
+    override _.Build() : Blob =
+        Column(
+            Cell.Mount<AccountProps, AccountCell>({ Name = "Ada"; OnEdit = Action<int>(fun n -> total <- n) }, "account"),
+            Text($"Total edits: {total}")
+        )
 ```
 
 | Idiom | F# form |

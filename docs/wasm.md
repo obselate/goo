@@ -28,6 +28,8 @@ Or configure a browser host manually. C#, F#, and Visual Basic hosts use `Micros
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
   </PropertyGroup>
 </Project>
 ```

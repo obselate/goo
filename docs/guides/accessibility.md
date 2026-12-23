@@ -1,26 +1,26 @@
 ## Use accessibility semantics
 
-Set `Element.Accessibility` to declare role, name, description, value, state, relationships, and composed-control actions. The model is backend-neutral. Attach a custom adapter via `Goo.Embedding.AccessibilityHost.Attach(window, adapter)`.
+Set `Element.Accessibility` to declare role, name, description, value, state, relationships, and composed-control actions. The model is backend-neutral. Attach a custom adapter via `Goo.Embedding.AccessibilityHost.SetAdapter(window, adapter)`.
 
-Native primitives publish defaults: text, button, text entry, editor, image and scroll container. `Role.None` removes only its own node and keeps semantic descendants. `Hidden` removes the complete subtree. Display and visibility exclusion also remove a subtree.
+Native primitives publish defaults: text, button, text entry, editor, image, and scroll container. `AccessibilityRole.None` removes only its own node and keeps semantic descendants. `Hidden` removes the complete subtree. Display and visibility exclusion also remove a subtree.
 
 Semantic IDs are stable for the mounted window lifetime. Adapters receive mutable retained node and tree views. Read each view again after an update. Call the adapter and route actions only on Goo's UI thread.
 
 `Goo.Embedding.AccessibilityTree` exposes `Root` and monotonic `Version`. Each `Goo.Embedding.AccessibilityNode` exposes ID, role, name, value, state, bounds, actions, children, relationships, and editor `TextSnapshot`, selection, and caret. `Goo.Embedding.AccessibilityRelationshipIds` exposes ordered ID lists plus an active descendant. To attach semantic relationships to an existing subtree, call `Accessibility.Attach(content, target, relationships, required, invalid)`.
 
-Replacing an adapter delivers the current retained tree to the replacement. A failed delivery retries once on a later UI update and exposes `Goo.Embedding.AccessibilityHost.LastError(window)`.
+Replacing an adapter delivers the current retained tree to the replacement. A failed delivery retries once on a later UI update.
 
 Use `ElementHandle` relationships only for mounted nodes in the same window. Hidden, flattened, detached, and foreign targets are omitted.
 
-Route neutral actions with `new AccessibilityActionRequest(action)`. Use `SetValue`, `SetSelection`, and `Scroll` factories for payload actions. `Goo.Embedding.AccessibilityHost.PerformAccessibilityAction` checks the advertised capability before routing built-in or declared actions.
+Route neutral actions with `AccessibilityActionRequest(action)`. Use `SetValue`, `SetSelection`, and `Scroll` factories for payload actions. `Goo.Embedding.AccessibilityHost.PerformAction` checks the advertised capability before routing built-in or declared actions.
 
 Protected `TextEntry` nodes expose one bullet per extended grapheme cluster. Their value, selection, and caret use this masked semantic coordinate space. Copy and cut do not expose or remove protected text, while paste and `SetValue` remain available.
 
 Text editors expose `TextSnapshot`, selection, and caret metadata. The snapshot is versioned and avoids a full document copy.
 
 ```gsharp
-if let id = Goo.Embedding.AccessibilityHost.AccessibilityHitTest(window, 12.0, 24.0) {
-  Goo.Embedding.AccessibilityHost.PerformAccessibilityAction(window, id, AccessibilityActionRequest(AccessibilityAction.ScrollIntoView))
+if let id = Goo.Embedding.AccessibilityHost.HitTest(window, 12.0, 24.0) {
+  Goo.Embedding.AccessibilityHost.PerformAction(window, id, AccessibilityActionRequest(AccessibilityAction.ScrollIntoView))
 }
 ```
 
@@ -39,15 +39,13 @@ Hosts own reading focus separately from Goo keyboard focus.
 
 ## Native desktop accessibility
 
-Add the optional `Goo.Accessibility` package alongside `Goo`. Native accessibility attaches automatically when available; check `Application.IsAccessibilityAvailable` to test whether the pinned native runtime can load. For custom or test adapters, use `Goo.Embedding.AccessibilityHost.Attach(window, adapter)` and `Detach(window)`.
+Add the optional `Goo.Accessibility` package alongside `Goo`. Native accessibility attaches automatically when available; check `Application.IsAccessibilityAvailable` to test whether the pinned native runtime can load. For custom or test adapters, use `Goo.Embedding.AccessibilityHost.SetAdapter(window, adapter)`. Pass `nil` to detach.
 
 The companion package ships AccessKit C 0.23.0 for Linux x64 (glibc 2.27), Windows x64/arm64, and macOS arm64. The host platform must also be supported by Goo's desktop renderer. Linux uses AT-SPI; Windows uses UI Automation; macOS uses native Accessibility.
 
-The adapter registers before the native window is shown. Close releases native
-objects; reopening the same window creates a new native binding. Replacing the
-adapter detaches it. A native replacement must be assigned while the window is
-closed. `Dispose` detaches and permanently disables the adapter. After the window
-has opened, these operations and `Update` require its owner UI thread. Embedded
+The native adapter registers before the window is shown, unless you set your own
+adapter before `Open`. Close releases native objects. Replacing the adapter detaches
+it. After the window has opened, `SetAdapter` requires its owner UI thread. Embedded
 hosts supply their own adapter.
 
 Native actions post to the owner UI thread. Removed nodes, stale text ranges,

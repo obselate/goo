@@ -7,7 +7,7 @@ This guide is written so you can hand it directly to an AI coding agent to port 
 Execute these steps in order:
 
 1. **Update package references**:
-   - Bump `Goo`, `Goo.Audio`, `Goo.Android`, `Goo.Wasm`, `Goo.Accessibility`, and `Goo.DevTools` to `0.34.0`.
+   - Bump `Goo`, `Goo.Audio`, `Goo.Android`, `Goo.Wasm`, `Goo.Accessibility`, and `Goo.DevTools` to the latest `0.34.x` release.
    - Desktop and Android packages multi-target `net10.0` and `net11.0` (`net10.0-android` and `net11.0-android`).
 2. **Run a repository-wide symbol audit**:
    ```sh
@@ -22,7 +22,7 @@ Execute these steps in order:
 8. **Delete obsolete `0.33.x` workarounds** listed in the next section.
 9. **Build and verify**:
    - Build with `-c Release -p:TreatWarningsAsErrors=true` (zero warnings, zero errors).
-   - Run unit tests and verify live interactions under `goo dev --project App.gsproj` or render scenes with `goo render App.gsproj --scene NAME --settle --out frame.png`.
+   - Run unit tests and verify live interactions under `goo dev --project App.gsproj` or render scenes with `goo render App.gsproj --scene NAME --size 1280x720 --settle --out frame.png`.
 
 ## Workarounds to Delete Immediately
 
@@ -37,7 +37,7 @@ Delete these `0.33.x` workarounds instead of porting them:
 | `if (!handle.IsMounted) window.Post(() => handle.Focus())` branches when focusing a newly revealed tab or modal input | Call `handle.Focus()` directly. An unmounted `ElementHandle` queues one pending focus request until its next mount and layout. |
 | `ImageSourceCache`, `ImageSourceLease`, `ImageSourceProvider`, or `AsyncImageSource` plumbing | Use `ImageSource.FromFile`, `FromBytes`, `FromStream`, `FromAsync`, and `DynamicImageSource : ImageSource`. |
 | `switch (result.Status)` boilerplate for file dialogs, message boxes, clipboard, notifications, tray icons, popups, offscreen renders, single instance, or audio | Handle direct `T?`, `bool`, `IReadOnlyList<PickedFile>`, or `IDisposable` scope returns. |
-| Per-OS `WindowsBackdropOptions`, `MacOSBackdropOptions`, and `WaylandBackdropOptions` branching | Set `Window.Backdrop = WindowBackdrop.Opaque \| Transparent \| Blurred` and `Window.BackdropFallbackColor`. |
+| Per-OS `WindowsBackdropOptions`, `MacOSBackdropOptions`, and `WaylandBackdropOptions` branching | Set `Window.Backdrop = WindowBackdrop.Opaque \| Transparent \| Blurred \| Mica` and `Window.BackdropFallbackColor`. |
 | Manual `NativeMenuItem` / `NativeMenuBar` disposal and `NativeDialogs` static helpers | Set `Window.MenuBar` (`IReadOnlyList<MenuItem>`) and call `Window.ShowContextMenuAsync`, `Window.ShowFileDialogAsync`, and `Window.ShowMessageBoxAsync`. |
 
 ## 1. Namespaces, Sealing, and Removed Subsystems
@@ -45,7 +45,7 @@ Delete these `0.33.x` workarounds instead of porting them:
 | 0.33.x (Before) | 0.34.0 (After) |
 | --- | --- |
 | `GpuSurfaceSession`, `GpuSurfaceTexture`, `GpuSurfaceFrame`, `GpuSurfaceSync`, `GpuSurfaceFormatSupport`, `GpuSurfaceFrameRelease`, `GpuSurfaceAlphaMode`, `GpuSurfaceSyncKind`, `GpuTextureHandleKind`, `GpuTexturePlane`, `GpuVulkanTextureDescription`, `FocusedEditorSnapshot` in `Goo` | Moved to `Goo.Embedding` (keep `GpuSurface` element in `Goo`). |
-| `Window.AccessibilityAdapter`, `Window.LastAccessibilityError`, `NativeAccessibilityAdapter` | Moved host integration to `Goo.Embedding.AccessibilityHost` (`Attach`, `Detach`, `LastError`, `AccessibilityHitTest`, `PerformAccessibilityAction`). |
+| `Window.AccessibilityAdapter`, `Window.LastAccessibilityError`, `NativeAccessibilityAdapter` | Moved host integration to `Goo.Embedding.AccessibilityHost` (`SetAdapter`, `GetAdapter`, `HitTest`, `PerformAction`). `LastAccessibilityError` has no replacement. `Goo.Accessibility` attaches the native adapter automatically. |
 | `Window.PlatformInput` | `Goo.Embedding.PlatformInput.For(window)`. |
 | `LayerWindowOptions`, `LayerWindowImage`, `LayerWindowAnchor`, `LayerWindowKeyboardInteractivity`, `WindowLayer`, `SessionLock`, `Window.LayerShell`, `Window.LayerImage`, `Window.ForeignParentHandle`, `VulkanDrivers` | Removed. |
 | `Goo.Android.AndroidDocuments`, `DocumentPickerOptions`, `DocumentPickerResult`, `DocumentStreamResult`, `DocumentOperationResult`, `DocumentAccess`, `DocumentStatus`, `GooActivity.Documents` | Removed. Use `window.ShowFileDialogAsync(...)` returning `IReadOnlyList<PickedFile>` (`Name`, `Uri`, `LocalPath`, `CanRead`, `CanWrite`, `OpenReadAsync(ct) -> Task<Stream>`, `OpenWriteAsync(ct) -> Task<Stream>`). |
@@ -150,7 +150,7 @@ public class CounterCell : Cell[CounterProps] {
     protected override func Build() Blob -> Column{
         Gap: 12,
         Text("Step: ", Props.Step.ToString()),
-        Button(saveAsync){ Padding: 10, Text(saving ? "Saving..." : "Save") },
+        Button{ OnClickAsync: saveAsync, Padding: 10, Text(saving ? "Saving..." : "Save") },
     }
 }
 
@@ -163,7 +163,7 @@ public class SummaryView(total State[int32], vm ProfileVm, tags ObservableCollec
         return Column{
             Gap: 12,
             Padding: pad,
-            Text("${profile.Name}: ${total.Value} (${list.Count})"){ Color: accent },
+            Text{ Content: "${profile.Name}: ${total.Value} (${list.Count})", Color: accent },
             Cell.Mount[CounterProps, CounterCell](CounterProps(2, () -> { total.Value += 2 }), "counter"),
         }
     }
@@ -212,7 +212,7 @@ public class SummaryView(total State[int32], vm ProfileVm, tags ObservableCollec
 | `DragData.NativeData` (`TransferData?`), `NativeDataDrop`, `NativeFileDrop`, `NativeFileDrag`, `Window.NativeFileDropEnabled`, `Window.NativeTransferCapabilities`, `Window.LastNative*` | Unified OS drag/drop on `DropTarget` and `DragData.Transfer` (`TransferData?`) + `DragData.OfferedFormats`. |
 | `Window.Icon` and `Window.Icons` | Keep only `Window.Icon` (`ImageSource?`). `Window.Icons` removed. |
 | `Window.NativeWidth` and `Window.NativeHeight` | Replaced with reactive `Window.Metrics` (`WindowMetrics`: `NativeWidth`, `NativeHeight`, `FramebufferWidth`, `FramebufferHeight`, `DisplayScaleX`, `DisplayScaleY`, `UiScale`), matching `PopupWindow.Metrics` and `Window.MetricsChanged`. |
-| `WindowBackdrop.None`, `WindowBackdrop.Blur`, `WindowsBackdropOptions`, `MacOSBackdropOptions`, `WaylandBackdropOptions`, `WindowBackdropMask`, `Window.Transparent`, `Window.IsTransparent` | 3-state `Window.Backdrop` (`WindowBackdrop.Opaque`, `WindowBackdrop.Transparent`, `WindowBackdrop.Blurred`), `Window.BackdropAvailable`, and `Window.BackdropFallbackColor`. |
+| `WindowBackdrop.None`, `WindowBackdrop.Blur`, `WindowsBackdropOptions`, `MacOSBackdropOptions`, `WaylandBackdropOptions`, `WindowBackdropMask`, `Window.Transparent`, `Window.IsTransparent` | 4-state `Window.Backdrop` (`WindowBackdrop.Opaque`, `WindowBackdrop.Transparent`, `WindowBackdrop.Blurred`, `WindowBackdrop.Mica`), `Window.BackdropAvailable`, and `Window.BackdropFallbackColor`. |
 | `Window.FrameTheme`, `Window.FramePacing`, `Window.CloseDrainMs`, `Window.QueueWorkPending`, `Window.IsInputBlocked`, `Window.InputActivity`, `Window.PresentationAccepted` | Removed. `Window.Topmost` is now `{ get; set; }`. Reactive `Window.SafeAreaInsets` and `Window.KeyboardInsets` (`Edges`) added. |
 
 Async `OnClosing` migration (C# 14 and G#):

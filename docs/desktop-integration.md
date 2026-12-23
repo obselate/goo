@@ -22,7 +22,7 @@ func Main() {
 }
 ```
 
-Reference `Goo`. Configure identity and acquire on the UI thread before opening a window. `Application.AcquireSingleInstance(arguments, timeout: TimeSpan?)` parses the startup arguments, starts activation delivery, and returns a `SingleInstanceGuard?`. Keep the guard until shutdown; a `nil` return means another instance already owns the session and received the forwarded arguments.
+Reference `Goo`. Configure identity and acquire on the UI thread before opening a window. `Application.AcquireSingleInstance(arguments, timeout: TimeSpan?)` parses the startup arguments, starts activation delivery, and returns a `SingleInstanceGuard?`. Keep the guard until shutdown; a `nil` return means another instance received the forwarded arguments, or acquisition was unavailable. The default timeout is 3 seconds.
 
 - Acquisition is scoped to the current user and session. Linux uses the private `XDG_RUNTIME_DIR`.
 - Forwarding preserves argument boundaries, empty strings, Unicode and the sender's working directory. It does not change the receiver's current directory.
@@ -112,8 +112,8 @@ Call `window.ShowMessageBoxAsync` and `window.ShowFileDialogAsync` from the open
 | Platform | Behavior |
 | --- | --- |
 | Windows and macOS | Owned native dialog. |
-| Wayland | File dialogs use the XDG FileChooser portal. Native message boxes return `nil` when unsupported. |
-| Android | Owned `AlertDialog` and SAF document picker through `Goo.Android`. |
+| Wayland | File dialogs use the XDG FileChooser portal. Message boxes are unsupported and return `nil`. |
+| Android | Owned `AlertDialog` and SAF document picker through `Goo.Android`. Message boxes return `nil` for more than three buttons or any `isDefault` or `isCancel` button. |
 
 ## Native menus
 
@@ -164,7 +164,7 @@ private func SaveDocument(document DocumentSnapshot, token CancellationToken) {
 | --- | --- | --- |
 | macOS | Global bar selected by the key Goo window | NSMenu |
 | Windows | Per-window HMENU | TrackPopupMenuEx |
-| Wayland | Unsupported | Unsupported |
+| Wayland | Not shown. Shortcuts still work. | Unsupported |
 | Android | Unsupported | ContextMenu through GooActivity |
 
 macOS preserves the application and system menus. `MenuShortcut.Primary(...)` maps to Command on macOS and Ctrl on Windows/Linux.
@@ -185,7 +185,7 @@ if let icon = Application.TryOpenTrayIcon(
 }
 ```
 
-Keep the icon alive and dispose it to unregister. `Application.CanOpenTrayIcon` reports tray host availability and `icon.Status` (`TrayStatus`: `Registered`, `NoHost`, `Unsupported`, `Closed`, `Failed`) reports live registration state.
+Keep the icon alive and dispose it to unregister. `Application.CanOpenTrayIcon` reports whether the platform supports tray icons and `icon.Status` (`TrayStatus`: `Registered`, `NoHost`, `Unsupported`, `Closed`, `Failed`) reports live registration state.
 
 | Platform or status | Meaning |
 | --- | --- |
@@ -194,7 +194,7 @@ Keep the icon alive and dispose it to unregister. `Application.CanOpenTrayIcon` 
 | Linux | StatusNotifierItem and DBusMenu on session D-Bus. GNOME needs an SNI extension. |
 | `Registered` | The host accepted registration. Visibility is not guaranteed. |
 | `NoHost` | A live icon may register when a host appears. |
-| Android or embedded owner | `TryOpenTrayIcon` returns `nil`. |
+| Android and browser | `TryOpenTrayIcon` returns `nil`. |
 
 Keep an Open command in the menu. Some hosts consume primary activation. See `TrayIcon` XML docs for updates and events.
 
@@ -220,12 +220,12 @@ async func SendAsync() Task[bool] {
 }
 ```
 
-Reusing an ID replaces that app notification. `Application.RemoveNotificationAsync(id)` removes it where the OS permits. `Application.CanShowNotifications` reports whether notification delivery is configured and supported.
+Reusing an ID replaces that app notification. `Application.RemoveNotificationAsync(id)` removes it where the OS permits. `Application.CanShowNotifications` reports whether the platform supports notifications, not whether they are configured or permitted.
 
 Clicks use `Application.Activated` with `Kind == ApplicationActivationKind.Notification`. Read `NotificationId`, `ActionId` and `Payload`. Default clicks have an empty `ActionId`. Validate payloads before use.
 
 - Windows needs a Start-menu shortcut with the configured AUMID, a stub toast-activator CLSID and a private protocol registered with `--goo-notification`. No COM activator server is required.
-- The private URI is `example-notification://activate?notificationId=...&actionId=...&payload=...`. Escape each field as URI data. All fields are required and may be empty. Use the [association route](#file-associations), not `--goo-open-uri`.
+- The private URI is `example-notification://goo-notification/activate?id=...&action=...&data=...`. Escape each field as URI data. All fields are required and may be empty. Use the [association route](#file-associations), not `--goo-open-uri`.
 - macOS needs a signed app bundle with a matching `CFBundleIdentifier`. Goo owns `UNUserNotificationCenter.delegate` and does not replace an existing delegate.
 - Linux needs a session D-Bus notification daemon. On Wayland, call `RequestActivation` in the activation handler to use its token.
 - See [Android notifications](android.md#notifications) for Android setup.

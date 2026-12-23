@@ -8,10 +8,10 @@ cd HelloGoo
 goo dev
 ```
 
-`dotnet new goo` creates a C# app by default. Pass `-lang "F#"`, `-lang "G#"`, `-lang VB`, or `-lang PowerShell` for other .NET languages. For PowerShell, build with `-r <rid>` (`linux-x64`, `win-x64`, `win-arm64`, or `osx-arm64`) and launch `pwsh -NoProfile -File Start.ps1`.
+`dotnet new goo` creates a C# app by default. Pass `-lang "F#"`, `-lang "G#"`, `-lang VB`, or `-lang PowerShell` for other .NET languages. For PowerShell, build with `-r <rid>` (`linux-x64`, `linux-arm64`, `win-x64`, `win-arm64`, `osx-arm64`, or `osx-x64`) and launch `pwsh -NoProfile -File Start.ps1`.
 
 Templates reference the Goo version they were released with. Use `--goo-version` to select another compatible version.
-See [platform requirements](https://github.com/obselate/goo/blob/main/docs/platform-preflight.md).
+See the [requirements](https://github.com/obselate/goo/blob/main/docs/requirements.md).
 
 ## Android
 

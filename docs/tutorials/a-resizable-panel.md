@@ -105,7 +105,8 @@ class Example : Cell {
                     Padding: 12,
                     Gap: 12,
                     Text("Workspace"),
-                    Button(() -> { firstWidth = 200.0 }){
+                    Button{
+                        OnClick: () -> { firstWidth = 200.0 },
                         Padding: Edges.Horizontal(12),
                         Height: 32,
                         BorderRadius: 6,

@@ -104,7 +104,7 @@ Use only forms supported by the `Gsharp.NET.Sdk` pinned in `global.json`. Author
 ## Verification and public API
 
 - Use the [focused checks](CONTRIBUTING.md#checks). Formatting alone does not verify behavior.
-- For public API changes, update `tests/Goo.ApiContractTests/PublicApi.approved.txt` and source XML documentation. Generate current API pages and plugin references and include their changes in the source PR. Do not edit generated pages directly.
+- For public API changes, update `tests/Goo.Tests/PublicApiSnapshot.txt` and source XML documentation. Update the affected guides and the `goo-authoring` skill in the same PR.
 - Put breaking changes and exact adaptation steps in the release changelog fragment, not a migration page.
 - Internal file moves must leave the approved public surface unchanged. Do not add compatibility aliases for internal moves.
 

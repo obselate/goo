@@ -67,8 +67,15 @@ sealed class AccountCell : Cell<AccountProps>
     );
 }
 
-// In a parent Build():
-Cell.Mount<AccountProps, AccountCell>(new("Ada", n => totalEdits = n), "account");
+sealed class AccountsView : Cell
+{
+    private int totalEdits;
+
+    protected override Blob Build() => new Column(
+        Cell.Mount<AccountProps, AccountCell>(new("Ada", n => totalEdits = n), "account"),
+        new Text($"Total edits: {totalEdits}")
+    );
+}
 ```
 
 ## Windows `[STAThread]` for file drops and native dialogs
