@@ -30,6 +30,7 @@ env:
 
 jobs:
   changes:
+    if: "!startsWith(github.ref, 'refs/tags/v')"
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     outputs:
@@ -44,15 +45,14 @@ jobs:
         with:
           script: |
             const isPr = context.eventName === 'pull_request';
-            const isTag = context.ref.startsWith('refs/tags/v');
             const isMain = context.ref === 'refs/heads/main';
             const labels = context.payload.pull_request?.labels ?? [];
-            const full = !isPr || isTag || labels.some(l => l.name === 'ci:full');
+            const full = !isPr || labels.some(l => l.name === 'ci:full');
             let code = full;
             let native = full;
             let android = full;
             let wasm = full;
-            let release = isTag || isMain || labels.some(l => l.name === 'ci:release');
+            let release = isMain || labels.some(l => l.name === 'ci:release');
             if (isPr && (!full || !release)) {
               const files = await github.paginate(github.rest.pulls.listFiles, {
                 ...context.repo, pull_number: context.issue.number, per_page: 100
@@ -324,7 +324,7 @@ jobs:
             --symbols artifacts/macos-symbols \
             --executable Goo.Tests \
             --plist artifacts/Goo.Tests.Info.plist
-      - name: Upload macOS native payloads for tag releases
+      - name: Upload macOS native payloads for packaging
         if: needs.changes.outputs.release == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -476,13 +476,51 @@ jobs:
           if-no-files-found: error
           path: artifacts/packages/
 
+  # A tag publishes the packages that the green main run built from the same commit.
+  release-source:
+    if: github.repository == 'obselate/goo' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      actions: read
+    outputs:
+      run-id: ${{ steps.find.outputs.run-id }}
+      artifact-id: ${{ steps.find.outputs.artifact-id }}
+    steps:
+      - name: Find the green main run for the tagged commit
+        id: find
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        with:
+          script: |
+            const runs = await github.paginate(github.rest.actions.listWorkflowRuns, {
+              ...context.repo, workflow_id: 'ci.yml', event: 'push', branch: 'main', head_sha: context.sha, per_page: 100
+            });
+            const run = runs.find(r => r.status === 'completed' && r.conclusion === 'success');
+            if (!run) {
+              const seen = runs.map(r => `${r.html_url} is ${r.conclusion ?? r.status}`).join(', ') || 'there is none';
+              core.setFailed(`${context.sha} has no green CI run on main: ${seen}. Get that run green, then re-run this job.`);
+              return;
+            }
+            const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+              ...context.repo, run_id: run.id, name: 'release-packages', per_page: 100
+            });
+            const packages = artifacts.filter(a => !a.expired).sort((a, b) => b.id - a.id)[0];
+            if (!packages) {
+              core.setFailed(`${run.html_url} has no release-packages artifact, or it has expired.`);
+              return;
+            }
+            core.notice(`Publishing the packages from ${run.html_url}`);
+            core.setOutput('run-id', run.id);
+            core.setOutput('artifact-id', packages.id);
+
   release-goo:
     if: github.repository == 'obselate/goo' && startsWith(github.ref, 'refs/tags/v')
-    needs: [release-packages]
+    needs: [release-source]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: release
     permissions:
+      actions: read
       contents: write
       id-token: write
       packages: write
@@ -501,8 +539,15 @@ jobs:
           dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- release --notes > "$RUNNER_TEMP/goo-release-notes.md"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: release-packages
+          artifact-ids: ${{ needs.release-source.outputs.artifact-id }}
+          run-id: ${{ needs.release-source.outputs.run-id }}
+          github-token: ${{ github.token }}
           path: artifacts/packages
+      - name: Check that every package was built from the tagged commit
+        run: |
+          for pkg in Goo Goo.Android Goo.Wasm Goo.Accessibility Goo.Audio Goo.DevTools Goo.Templates; do
+            unzip -p "artifacts/packages/$pkg.$GOO_VERSION.nupkg" "$pkg.nuspec" | grep -F "commit=\"$GITHUB_SHA\""
+          done
       - name: Get temporary NuGet API key
         id: nuget
         uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841
@@ -571,7 +616,7 @@ jobs:
 
   verify:
     needs: [changes, linux-verify, windows-verify, macos-metal-verify, targets-wasm-android, release-packages]
-    if: always()
+    if: always() && !startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:

@@ -37,8 +37,8 @@ NuGet version.
    section as the GitHub Release notes. Nothing else in the repository names the version.
 3. Run the command sequence above.
 4. Merge the release PR. Require green CI on the exact merge commit.
-5. Check the release-candidates and android-package artifacts. Confirm all package,
-   clean consumer, template, DevTools, native rebuild and Android payload gates passed.
+5. Check the `release-packages` artifact on that `main` run. It holds the seven
+   packages that will be published. GitHub keeps it for 90 days.
 6. Tag the checked merge commit and push it:
 
    ```sh
@@ -46,5 +46,12 @@ NuGet version.
    git push origin vX.Y.Z
    ```
 
-The tag run rebuilds and checks packages, publishes to NuGet.org, and creates
-the GitHub Release. Require a green tag run before reporting the release complete.
+7. Approve the `release` environment on the tag run.
+
+The tag run does not rebuild the packages. It takes them from the green `main`
+run of the tagged commit, publishes them to NuGet.org and GitHub Packages, and
+creates the GitHub Release and MCP Registry entry. If that commit has no green
+`main` run, the tag run fails before asking for approval. Get the `main` run
+green, then re-run the failed job on the tag run.
+
+Require a green tag run before reporting the release complete.
