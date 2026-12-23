@@ -139,7 +139,8 @@ case "$rid" in
   *) printf 'unsupported rid: %s\n' "$rid" >&2; exit 2 ;;
 esac
 
-for bin in "$macos/$executable" "$macos"/*.dylib; do
+# Signing the executable also checks the libraries beside it, so sign those first.
+for bin in "$macos"/*.dylib "$macos/$executable"; do
   name="$(basename -- "$bin")"
   bin_expected="$expected_archs"
   if [[ "$rid" == "universal" && "$name" != "$executable" ]]; then
