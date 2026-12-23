@@ -87,6 +87,12 @@ private unsafe func tryLoadProc(
   return true
 }
 
+// G# steps *nint by 8 bytes even on 32-bit, which overruns the table. Index the slots directly
+// again once https://github.com/DavidObando/gsharp/issues/6766 is fixed.
+private func setProcSlot(slots nint, i int32, addr nint) {
+  Marshal.WriteIntPtr(slots, i * nint.Size, addr)
+}
+
 private unsafe func hasExt(exts []VkExtensionProperties, expected string) bool {
   fixed ptr *VkExtensionProperties = exts {
     for i in 0 ... exts.Length {
@@ -338,7 +344,7 @@ internal unsafe func vkLoadInstanceDispatch(
   var d = VkInstanceDispatch{}
   vkCheck(nint(&d.vkGetPhysicalDeviceExternalSemaphoreProperties) - nint(&d.vkDestroyInstance)
     == nint(21 * nint.Size), "VkInstanceDispatch layout mismatch")
-  let slots = *nint(&d)
+  let slots = nint(&d)
   let optSurf = !hasSurface && hasSurfExt
   var (optAll, optN) = (optSurf, 0)
   var optIdx = [4]int32
@@ -360,10 +366,10 @@ internal unsafe func vkLoadInstanceDispatch(
       continue
     }
     vkCheck(addr != nint(0), "$name is unavailable")
-    slots[i] = addr
+    setProcSlot(slots, i, addr)
     if i == 0 { hasDestroy = true }
   }
-  if optAll && optN > 0 { for i in 0 ... optN { slots[optIdx[i]] = optAddr[i] } }
+  if optAll && optN > 0 { for i in 0 ... optN { setProcSlot(slots, optIdx[i], optAddr[i]) } }
   hasSurfDisp = hasSurface || (optAll && optN > 0)
   disp = d
 }
@@ -685,7 +691,7 @@ private unsafe func createVkDevice(
 }
 
 private unsafe func loadDevSlice(
-  inst VkInstanceDispatch, dev VkDevice, slots *nint,
+  inst VkInstanceDispatch, dev VkDevice, slots nint,
   start int32, count int32, loadSwap bool, loadTs bool) {
   let procs = VulkanDeviceBootstrap.DevProcs
   for i in 0 ... count {
@@ -695,7 +701,7 @@ private unsafe func loadDevSlice(
     let name = (tag == '?' || tag == '#') ? e.Substring(1) : e
     let addr = VulkanDeviceBootstrap.ResolveDeviceProc(inst, dev, name)
     vkCheck(addr != nint(0), "$name is unavailable")
-    slots[i] = addr
+    setProcSlot(slots, i, addr)
   }
 }
 
@@ -706,7 +712,7 @@ private unsafe func loadDeviceDispatch(
   var d = VkDeviceDispatch{}
   vkCheck(nint(&d.vkCmdBindDescriptorSets) - nint(&d.vkDestroyDevice) == nint(80 * nint.Size),
     "VkDeviceDispatch layout mismatch")
-  loadDevSlice(inst, dev, *nint(&d), 0, VulkanDeviceBootstrap.DevProcs.Length, loadSwap, loadTs)
+  loadDevSlice(inst, dev, nint(&d), 0, VulkanDeviceBootstrap.DevProcs.Length, loadSwap, loadTs)
   hasDestroy = (*nint(&d))[0] != nint(0)
   resolveExtDispatch(inst, dev, ext, ref d)
   disp = d
@@ -719,7 +725,7 @@ internal unsafe func vkLoadTimestampDispatch(
   var d = disp
   vkCheck(nint(&d.vkCmdWriteTimestamp2) - nint(&d.vkCreateQueryPool) == nint(4 * nint.Size),
     "VkDeviceDispatch timestamp layout mismatch")
-  loadDevSlice(inst, dev, *nint(&d.vkCreateQueryPool), 26, 5, false, true)
+  loadDevSlice(inst, dev, nint(&d.vkCreateQueryPool), 26, 5, false, true)
   disp = d
 }
 

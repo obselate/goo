@@ -25,6 +25,8 @@ env:
   MSBUILDDISABLENODEREUSE: 1
   DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER: 1
   SDL_AUDIODRIVER: dummy
+  # The 11.0.100 SDK bundles a preview Android workload, so install this stable set instead.
+  DOTNET_WORKLOAD_SET: 11.0.100.1
 
 jobs:
   changes:
@@ -368,7 +370,7 @@ jobs:
         if: needs.changes.outputs.android == 'true' || needs.changes.outputs.release == 'true' || github.event_name == 'push'
         run: |
           (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'platforms;android-37.0' 'build-tools;36.0.0' 'build-tools;37.0.0'
-          dotnet workload install android --skip-manifest-update
+          dotnet workload install android --version "$DOTNET_WORKLOAD_SET"
       - name: Build Goo.Android and verify starter APK
         if: needs.changes.outputs.android == 'true' || needs.changes.outputs.release == 'true' || github.event_name == 'push'
         run: |
@@ -381,6 +383,7 @@ jobs:
           rm -rf "$smoke_dir/.template.config"
           sed -i "s|<PackageReference Include=\"Goo.Android\"[^>]*/>|<ProjectReference Include=\"$PWD/Goo.Android/Goo.Android.gsproj\" />|" "$smoke_dir/GooStarter.gsproj"
           sed -i "s|<PackageReference Include=\"Goo\"[^>]*/>|<ProjectReference Include=\"$PWD/Goo/Goo.gsproj\" />|" "$smoke_dir/Shared/GooStarter.Shared.gsproj"
+          sed -i 's|android-arm64;android-x64|android-arm64;android-arm;android-x64|' "$smoke_dir/GooStarter.gsproj"
           dotnet build "$smoke_dir/GooStarter.gsproj" -c Release -f net11.0-android -p:TreatWarningsAsErrors=true \
             -p:AndroidPackageFormat=apk -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME"
           apk="$(find "$smoke_dir/bin/Release/net11.0-android" -name '*-Signed.apk' | head -n 1)"
@@ -442,7 +445,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends meson ninja-build
           (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'platforms;android-37.0' 'build-tools;36.0.0' 'build-tools;37.0.0'
-          dotnet workload install android wasm-tools wasm-tools-net10 --skip-manifest-update
+          dotnet workload install android wasm-tools wasm-tools-net10 --version "$DOTNET_WORKLOAD_SET"
       - id: wasm-native-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:

@@ -270,11 +270,11 @@ internal unsafe sealed class ExternalNativeHandle : SafeHandle {
         private const FcntlDupFdCloexecLinux int32 = 1030
 
         @DllImport("libc", EntryPoint: "poll", SetLastError: true)
-        private func Poll(descriptors *ExternalPollFd, count uint64, timeout int32) int32;
+        private func Poll(descriptors *ExternalPollFd, count nuint, timeout int32) int32;
 
         internal func PollReady(source SafeHandle) VkResult {
             var descriptor = ExternalPollFd{ fd: int32(source.DangerousGetHandle()), events: PollIn }
-            let result = Poll(&descriptor, 1uL, 0)
+            let result = Poll(&descriptor, nuint(1), 0)
             if result < 0 && Marshal.GetLastPInvokeError() == ErrnoEintr { return VkConstants.VK_NOT_READY }
             if result < 0 || (descriptor.revents & PollErrorMask) != 0 { return VkConstants.VK_ERROR_UNKNOWN }
             return if result != 0 && (descriptor.revents & PollIn) != 0 {
@@ -285,7 +285,7 @@ internal unsafe sealed class ExternalNativeHandle : SafeHandle {
         @DllImport("libc", EntryPoint: "fcntl", SetLastError: true)
         private func Fcntl(fd int32, command int32, value int32) int32;
         @DllImport("libc", EntryPoint: "lseek")
-        private func Seek(fd int32, offset int64, whence int32) int64;
+        private func Seek(fd int32, offset nint, whence int32) nint;
         @DllImport("libc", EntryPoint: "close")
         private func CloseFd(fd int32) int32;
         @DllImport("kernel32.dll")
@@ -298,7 +298,7 @@ internal unsafe sealed class ExternalNativeHandle : SafeHandle {
 
         internal func ByteSize(source SafeHandle) int64 -> if OperatingSystem.IsWindows() || source.IsInvalid || source.IsClosed {
             0L
-        } else { Seek(int32(source.DangerousGetHandle()), 0L, SeekEnd) }
+        } else { int64(Seek(int32(source.DangerousGetHandle()), nint(0), SeekEnd)) }
 
         internal func Duplicate(source SafeHandle, windows bool) ExternalNativeHandle? {
             var retained bool = false

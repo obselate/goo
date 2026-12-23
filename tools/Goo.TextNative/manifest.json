@@ -80,6 +80,12 @@
         "CXXFLAGS": "-O3 -g0 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -fstack-protector-strong -mbranch-protection=standard -ffile-prefix-map=<temporary-source-root>=.",
         "LDFLAGS": "-Wl,--build-id=none -Wl,-z,max-page-size=16384"
       },
+      "android-arm": {
+        "SOURCE_DATE_EPOCH": "0",
+        "CFLAGS": "-O3 -g0 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -fstack-protector-strong -ffile-prefix-map=<temporary-source-root>=.",
+        "CXXFLAGS": "-O3 -g0 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -fstack-protector-strong -ffile-prefix-map=<temporary-source-root>=.",
+        "LDFLAGS": "-Wl,--build-id=none -Wl,-z,max-page-size=16384"
+      },
       "android-x64": {
         "SOURCE_DATE_EPOCH": "0",
         "CFLAGS": "-O3 -g0 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2 -fstack-protector-strong -fcf-protection=full -ffile-prefix-map=<temporary-source-root>=.",
@@ -347,6 +353,7 @@
       "minimumPageAlignment": 16384,
       "requiredFormat": {
         "android-arm64": "ELF 64-bit LSB shared object, ARM aarch64",
+        "android-arm": "ELF 32-bit LSB shared object, ARM, EABI5",
         "android-x64": "ELF 64-bit LSB shared object, x86-64"
       },
       "requiredNeeded": {
@@ -398,6 +405,10 @@
       "gpu": "goo-harfbuzz-gpu.dll"
     },
     "android-arm64": {
+      "harfbuzz": "libgoo-harfbuzz.so",
+      "gpu": "libgoo-harfbuzz-gpu.so"
+    },
+    "android-arm": {
       "harfbuzz": "libgoo-harfbuzz.so",
       "gpu": "libgoo-harfbuzz-gpu.so"
     },

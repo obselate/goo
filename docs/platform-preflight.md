@@ -12,7 +12,7 @@ Development requires .NET SDK 10.0.403+ (Goo multi-targets .NET 10 and .NET 11) 
 
 ## Platforms
 
-Goo ships Windows x64, Windows ARM64, Linux x64, Linux ARM64, macOS arm64, macOS x64, Android ARM64 and Android x64 assets.
+Goo ships Windows x64, Windows ARM64, Linux x64, Linux ARM64, macOS arm64, macOS x64, Android ARM64, Android ARM (32-bit) and Android x64 assets.
 
 - Windows x64 and Windows ARM64 are tested on Windows 11 with vendor Vulkan drivers or the built-in CPU software renderer. The minimum supported Windows version is not yet established.
 - Linux x64 and Linux ARM64 require Linux 6.6+, glibc 2.27+, native Wayland 1.18+ and a TrueType or OpenType sans-serif font. X11 and XWayland are unsupported.
