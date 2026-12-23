@@ -285,9 +285,6 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     if result.HasUnsupported {
       throw NotSupportedException("Unsupported scene node or primitive in browser renderer")
     }
-    if frame.BackdropBlurCount != 0 {
-      throw NotSupportedException("BackdropBlur is not supported in browser WebGPU")
-    }
     VulkanWindowTarget.ScaleSceneFrame(frame, scaleX, scaleY)
 
     frameSerial++
@@ -409,7 +406,7 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
           EmitShaderEffectLayer(frame.Layer(reference.Index), -1, -1, frame, true)
         }
         case SceneDrawKind.BackdropBlur {
-          throw NotSupportedException("BackdropBlur is not supported in browser WebGPU")
+          EmitBackdropBlur(frame.BackdropBlurs[reference.Index])
         }
         default {
           throw NotSupportedException("Browser WebGPU draw kind is not supported yet: ${reference.Kind}")
@@ -1094,7 +1091,10 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
         EmitBackdropCopy(record, backdropSlot)
       }
       if samplesBackdrop {
-        let blurredSlot = BlurBackdrop(record, frame, backdropSlot, borrowedBackdrop)
+        let radius = if record.EffectIndex < frame.ShaderEffectCount {
+          frame.ShaderEffects[record.EffectIndex].BackdropBlur
+        } else { 0.0F }
+        let blurredSlot = BlurBackdrop(record, radius, backdropSlot, borrowedBackdrop)
         if blurredSlot != backdropSlot {
           backdropSlot = blurredSlot
           borrowedBackdrop = false
@@ -1380,12 +1380,33 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
     }
   }
 
+  private func EmitBackdropBlur(value BackdropBlurRecord) {
+    if value.Bounds.IsEmpty || value.ExtentWidth == 0u || value.ExtentHeight == 0u { return }
+    let layer = LayerRecord{
+      Bounds: value.Bounds,
+      ReferenceIndex: -1,
+      EffectIndex: -1,
+      OriginX: value.OriginX, OriginY: value.OriginY,
+      ExtentWidth: value.ExtentWidth, ExtentHeight: value.ExtentHeight,
+      Opacity: value.Opacity,
+    }
+    let capturedSlot = AcquireLayerPoolSlot(int32(value.ExtentWidth), int32(value.ExtentHeight), true)
+    var blurredSlot = capturedSlot
+    try {
+      EmitBackdropCopy(layer, capturedSlot)
+      blurredSlot = BlurBackdrop(layer, value.Sigma, capturedSlot, true)
+      let targetMeta = AppendPassMeta(int32(activeExtent.Width), int32(activeExtent.Height), 0, 0, 0, 0, 0, 0)
+      AppendCommand(CmdBeginTarget, currentTargetSlot, 1u, targetMeta)
+      EmitBlendLayer(layer, blurredSlot, capturedSlot, true)
+    } finally {
+      if blurredSlot != capturedSlot { ReleaseLayerPoolSlot(blurredSlot) }
+      ReleaseLayerPoolSlot(capturedSlot)
+    }
+  }
+
   private func BlurBackdrop(
-    record LayerRecord, frame SceneFrame, capturedSlot int32, borrowedBackdrop bool
+    record LayerRecord, radius float32, capturedSlot int32, borrowedBackdrop bool
   ) int32 {
-    let radius = if record.EffectIndex >= 0 && record.EffectIndex < frame.ShaderEffectCount {
-      frame.ShaderEffects[record.EffectIndex].BackdropBlur
-    } else { 0.0F }
     if radius <= 0.0F || capturedSlot < 0 {
       return capturedSlot
     }
