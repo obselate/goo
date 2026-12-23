@@ -657,7 +657,7 @@ public partial class Window {
     reusable WindowCapture? = nil) Task[WindowCapture?] {
     requireUiThread("Window.CaptureAsync")
     if cancellation.IsCancellationRequested || Closed.IsCancellationRequested || !IsOpen
-      || embeddedHost != nil || capture.Owner != CapNone || capture.Completion != nil
+      || capture.Owner != CapNone || capture.Completion != nil
       || requestCaptureInternal(reusable) != CapReqOk { return Task.FromResult[WindowCapture?](nil) }
     let tcs = TaskCompletionSource[WindowCapture?](TaskCreationOptions.RunContinuationsAsynchronously)
     capture.Completion = tcs
@@ -688,7 +688,6 @@ public partial class Window {
   internal func requestCaptureInternal(reusable WindowCapture?) WindowReadbackRequestStatus {
     requireUiThread("Window.CaptureAsync")
     if !IsOpen { return CapReqNotReady }
-    if embeddedHost != nil { return CapReqFailed }
     if GraphicsFailure?.SharedRuntime == true { return CapReqLost }
     guard let target = windowTarget else { return CapReqNotReady }
     if capture.Owner != CapNone { return CapReqBusy }

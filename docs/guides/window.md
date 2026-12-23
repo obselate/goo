@@ -262,7 +262,7 @@ running animation does not rebuild its owner when its sampled value is unchanged
 
 To capture a live window frame, await `window.CaptureAsync(cancellation, reusable)` on the UI thread. The returned `WindowCapture` owns top-left-origin RGBA8 pixels (`Width`, `Height`, and `RowBytes` are `int32`), sRGB encoding, and premultiplied alpha, and provides `SavePng(path | stream)`, `EncodePng()`, `ToImageSource()`, and `IsDegraded`. DevTools and public capture cannot steal each other's request.
 
-Capture replays the current scene offscreen and works on both Vulkan and the built-in CPU software renderer. Embedded hosts reject live capture with `NotSupportedException`. The application owns its manual clock, sampling of arbitrary scene state, frame ordering and video encoding.
+Capture replays the current scene offscreen and works on both Vulkan and the built-in CPU software renderer. On an embedded host, keep calling `RenderFrame` until the capture completes. `CaptureAsync` returns nil when the host has no presentation surface, or when a browser draws with WebGPU. The application owns its manual clock, sampling of arbitrary scene state, frame ordering and video encoding.
 
 ## Measure text
 
