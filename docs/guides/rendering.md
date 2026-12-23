@@ -4,7 +4,7 @@
 
 Compositing, gradients, and image samples use premultiplied display-encoded sRGB channels in UNORM attachments. Alpha is linear coverage.
 
-Vulkan startup requires a compatible UNORM surface. Goo does not use linear-light blending. When Vulkan is unavailable on desktop under `Application.Renderer = RendererPreference.Automatic`, Goo falls back automatically to its built-in SIMD CPU software renderer. Check `window.SupportsShaders` for custom shader availability. Custom `Shader` passes degrade cleanly without throwing on the CPU renderer.
+Vulkan startup requires a compatible UNORM surface. Goo does not use linear-light blending. When Vulkan is unavailable under `Application.Renderer = RendererPreference.Automatic`, Goo falls back automatically to its built-in SIMD CPU software renderer. Check `window.SupportsShaders` for custom shader availability. Custom `Shader` passes degrade cleanly without throwing on the CPU renderer.
 
 ## Apply Slang fragment shaders to retained elements
 

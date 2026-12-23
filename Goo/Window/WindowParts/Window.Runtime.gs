@@ -588,7 +588,7 @@ public partial class Window {
       throw InvalidOperationException("Window is not attached to an embedded host")
     }
     WinSubCheck(windowTarget == nil, "Presentation surface is already attached")
-    let target = ext.CreateRenderTarget(bridge)
+    let target = createEmbeddedTarget(ext, bridge)
     try {
       WinSubCheck(target.Resize(bridge.FramebufferWidth, bridge.FramebufferHeight),
         "Embedded presentation surface could not be sized")
@@ -599,6 +599,18 @@ public partial class Window {
       target.Dispose()
       rethrow
     }
+  }
+
+  private func createEmbeddedTarget(ext EmbeddedWindowHost, bridge EmbeddedWindowBridge) WindowRenderTarget {
+    guard let surface = SoftwareSurface else { return ext.CreateRenderTarget(bridge) }
+    if !RendererSelection.Software {
+      try { return ext.CreateRenderTarget(bridge) }
+      catch (e Exception) when (isGraphicsStartupFailure(e) && RendererSelection.AllowsFallback
+        && !VulkanSharedRuntime.HasPublishedRuntime) {
+        RendererSelection.SelectSoftware(e.Message)
+      }
+    }
+    return SoftwareWindowTarget(surface)
   }
 
   internal func DetachEmbeddedPresentation() {

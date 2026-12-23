@@ -8,7 +8,7 @@ dotnet --list-sdks
 For publish output and asset paths, see [shipping](shipping.md).
 
 Development requires .NET SDK 10.0.403+ (Goo multi-targets .NET 10 and .NET 11) matching the host:
-`linux-x64`, `linux-arm64`, `win-x64`, `win-arm64`, `osx-arm64`, or `osx-x64`. Hardware rendering uses Vulkan 1.3 (Windows, Linux, Android) or native Metal (macOS), with automatic fallback to Goo's built-in CPU software renderer on desktop.
+`linux-x64`, `linux-arm64`, `win-x64`, `win-arm64`, `osx-arm64`, or `osx-x64`. Hardware rendering uses Vulkan 1.3 (Windows, Linux, Android) or native Metal (macOS), with automatic fallback to Goo's built-in CPU software renderer.
 
 ## Platforms
 
@@ -17,7 +17,7 @@ Goo ships Windows x64, Windows ARM64, Linux x64, Linux ARM64, macOS arm64, macOS
 - Windows x64 and Windows ARM64 are tested on Windows 11 with vendor Vulkan drivers or the built-in CPU software renderer. The minimum supported Windows version is not yet established.
 - Linux x64 and Linux ARM64 require Linux 6.6+, glibc 2.27+, native Wayland 1.18+ and a TrueType or OpenType sans-serif font. X11 and XWayland are unsupported.
 - macOS arm64 and macOS x64 require macOS 13+ (Ventura or newer). Goo renders directly on Apple Metal and uses Apple system fonts. No MoltenVK or Vulkan SDK is needed.
-- Android requires API 33+ and Vulkan 1.3 with identity presentation support. See [Android integration](android.md).
+- Android requires API 33+. Devices without Vulkan 1.3 and identity presentation support use the CPU renderer. See [Android integration](android.md).
 
 Goo includes a built-in CPU software renderer with portable x64 and Arm64 SIMD rasterization.
 Under the default `Application.Renderer = RendererPreference.Automatic`, Goo falls back
