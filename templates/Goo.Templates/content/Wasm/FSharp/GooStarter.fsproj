@@ -5,6 +5,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.fs" />
-    <PackageReference Include="Goo.Wasm" Version="0.34.2" />
+    <PackageReference Include="Goo.Wasm" Version="$(GooReleaseVersion)" />
   </ItemGroup>
 </Project>

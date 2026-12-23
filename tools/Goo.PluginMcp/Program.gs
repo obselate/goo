@@ -136,7 +136,7 @@ internal class GooServer {
 
     init(root string) {
         Root = root == "" ? "" : Resolve(root)
-        Version = Root == "" ? EntryVersion() : S(ParseFile(Join(Root, "plugin.json")), "version")
+        Version = EntryVersion()
         LoadedFingerprint = Fingerprint()
     }
 
@@ -713,6 +713,10 @@ internal class GooServer {
     func DocBytes(fn string)[]byte ->
         fn.StartsWith(BundlePrefix, Ord) ? BundledFiles[fn[BundlePrefix.Length ..]] : RdB(fn)
 
+    func GooVersion(root string) string ->
+        root == Bundle ? EntryVersion()
+            : XDocument.Load(Join(root, "Directory.Build.props")).Descendants("GooReleaseVersion").Single().Value
+
     func AsmFor(path string, fn string) string ->
         !path.EndsWith(".xml", Ord) ? ""
             : fn.StartsWith(BundlePrefix, Ord) ? Join(AppContext.BaseDirectory, NoExt(path) + ".dll")
@@ -847,12 +851,12 @@ internal class GooServer {
                 issues.Add("${pfx}does not use the portable Agent Plugins schema.")
             }
             let exp = Strings([]string{
-                "tool", "exec", "Goo.DevTools@${EntryVersion()}", "--", "mcp",
+                "tool", "exec", "Goo.DevTools", "--", "mcp",
                 "--plugin-root", "$${PLUGIN_ROOT}"
             })
             if srv == nil || S(srv, "type") != "stdio" || S(srv, "command") != "dotnet" ||
                 !JsonNode.DeepEquals(srv["args"], exp) {
-                issues.Add("${pfx}does not declare the pinned Goo.DevTools MCP command.")
+                issues.Add("${pfx}does not declare the Goo.DevTools MCP command.")
             }
         } catch (err Exception) { issues.Add("${pfx}is unreadable: ${err.Message}") }
         if issues.Count == 0 { st["actions"] = JA() }
@@ -931,7 +935,7 @@ internal class GooServer {
         Req(!(wasm && lang == "powershell"), "PowerShell is not supported for wasm starters")
         let sp = Langs.FirstOrDefault(x -> x.Lang == lang) ?? throw Arg("Unknown language: $lang")
         let (root, files, srcFiles, dir) = (Source(S(a, "repository")), JO(), JO(), StarterDir(sp, wasm))
-        let docs = Documents(root)
+        let (docs, goo) = (Documents(root), GooVersion(root))
         for fn in StarterFiles(sp, wasm) {
             var rel = wasm && lang == "gsharp" && fn == "global.json"
                 ? TmplRoot + "global.json" : TmplRoot + dir + fn
@@ -940,17 +944,17 @@ internal class GooServer {
             srcFiles[rel] = Hash(b)
             files[fn.Replace("GooStarter", name)] =
                 Utf8(b).Replace("goostarter", name.ToLowerInvariant()).Replace("GooStarter", name)
+                    .Replace(VerTok, goo)
         }
         let (tfm, pf) = (S(a, "framework", "net10.0"), name + sp.Ext)
         var proj = S(files, pf)
-        let pkg = RxM(proj, "<PackageReference Include=\"Goo(?:\\.Wasm)?\" Version=\"([^\"]+)\"")
         let build = wasm ? "dotnet publish $pf$BldFlags"
             : lang == "powershell" ? "dotnet build $pf -c Release -r ${CurrentRid()} --nologo -warnaserror"
             : "dotnet build $pf$BldFlags"
         let run = wasm ? "Serve bin/Release/$tfm/browser-wasm/publish/wwwroot over HTTP"
             : lang == "powershell" ? "pwsh -NoProfile -File Start.ps1" : "goo dev"
         let prov = Provenance(root)
-        let vers = J2("goo", pkg.Success ? pkg.Groups[1].Value : Unavail,
+        let vers = J2("goo", goo,
             "compilerVersion", Dc(prov["compilerVersion"]))
         if lang == "gsharp" {
             let sdk = RxM(proj, "<Project Sdk=\"Gsharp.NET.Sdk/([^\";]+)")
@@ -1174,6 +1178,8 @@ internal class GooServer {
         const BldFlags string = " -c Release --nologo -warnaserror"
         const BundlePrefix string = "Goo.PluginMcp.Bundle."
         const TmplRoot string = "templates/Goo.Templates/content/"
+        // Template projects name the Goo version as an MSBuild property that only this repository defines.
+        const VerTok string = "$$(GooReleaseVersion)"
         const Unavail string = "unavailable"
         const Hs string = "handshake"
         const CapsK string = "capabilities"
@@ -1418,7 +1424,8 @@ internal class GooServer {
                 using let s = asm.GetManifestResourceStream(n)!!
                 using let ms = MemoryStream()
                 s.CopyTo(ms)
-                files[n[BundlePrefix.Length ..]] = ms.ToArray()
+                files[n[BundlePrefix.Length ..]] = n.EndsWith("proj", Ord)
+                    ? B8(Utf8(ms.ToArray()).Replace(VerTok, EntryVersion())) : ms.ToArray()
             }
             return files
         }

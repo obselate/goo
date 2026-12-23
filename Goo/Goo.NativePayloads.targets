@@ -1,0 +1,50 @@
+<Project>
+  <!-- The native files Goo ships for each desktop platform. Goo and Goo.DevTools both pack this list. -->
+  <PropertyGroup>
+    <GooNativeRuntimeRoot>$(MSBuildThisFileDirectory)Runtime/Vulkan</GooNativeRuntimeRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <GooNativePayload Include="$(GooNativeRuntimeRoot)/linux-x64/libgoo-harfbuzz.so;$(GooNativeRuntimeRoot)/linux-x64/libgoo-harfbuzz-gpu.so"
+                      RuntimeIdentifier="linux-x64" TargetFileName="%(Filename)%(Extension)" />
+    <GooNativePayload Include="$(GooLinuxSdlPath)" Condition="Exists('$(GooLinuxSdlPath)')"
+                      RuntimeIdentifier="linux-x64" TargetFileName="libSDL3.so" Sdl="true" />
+    <GooNativePayload Include="$(GooNativeRuntimeRoot)/linux-arm64/libgoo-harfbuzz.so;$(GooNativeRuntimeRoot)/linux-arm64/libgoo-harfbuzz-gpu.so"
+                      RuntimeIdentifier="linux-arm64" TargetFileName="%(Filename)%(Extension)" />
+    <GooNativePayload Include="$(GooLinuxArm64SdlPath)" Condition="Exists('$(GooLinuxArm64SdlPath)')"
+                      RuntimeIdentifier="linux-arm64" TargetFileName="libSDL3.so" Sdl="true" />
+    <GooNativePayload Include="$(GooNativeRuntimeRoot)/win-x64/goo-harfbuzz.dll;$(GooNativeRuntimeRoot)/win-x64/goo-harfbuzz-gpu.dll"
+                      RuntimeIdentifier="win-x64" TargetFileName="%(Filename)%(Extension)" />
+    <GooNativePayload Include="$(GooWindowsSdlPath)" Condition="Exists('$(GooWindowsSdlPath)')"
+                      RuntimeIdentifier="win-x64" TargetFileName="SDL3.dll" Sdl="true" />
+    <GooNativePayload Include="$(GooNativeRuntimeRoot)/win-arm64/goo-harfbuzz.dll;$(GooNativeRuntimeRoot)/win-arm64/goo-harfbuzz-gpu.dll"
+                      RuntimeIdentifier="win-arm64" TargetFileName="%(Filename)%(Extension)" />
+    <GooNativePayload Include="$(GooWindowsArm64SdlPath)" Condition="Exists('$(GooWindowsArm64SdlPath)')"
+                      RuntimeIdentifier="win-arm64" TargetFileName="SDL3.dll" Sdl="true" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GooMacOsArm64NativeRoot)' != ''">
+    <GooNativePayload Include="$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz.dylib;$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz-gpu.dylib"
+                      RuntimeIdentifier="osx-arm64" TargetFileName="%(Filename)%(Extension)" />
+    <GooNativePayload Include="$(GooMacOsArm64NativeRoot)/libSDL3.dylib"
+                      RuntimeIdentifier="osx-arm64" TargetFileName="libSDL3.dylib" Sdl="true" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GooMacOsX64NativeRoot)' != ''">
+    <GooNativePayload Include="$(GooMacOsX64NativeRoot)/libgoo-harfbuzz.dylib;$(GooMacOsX64NativeRoot)/libgoo-harfbuzz-gpu.dylib"
+                      RuntimeIdentifier="osx-x64" TargetFileName="%(Filename)%(Extension)" />
+    <GooNativePayload Include="$(GooMacOsX64NativeRoot)/libSDL3.dylib"
+                      RuntimeIdentifier="osx-x64" TargetFileName="libSDL3.dylib" Sdl="true" />
+  </ItemGroup>
+  <Target Name="ValidateGooNativePayloads" BeforeTargets="Build;Pack">
+    <Error Condition="!Exists('%(GooNativePayload.FullPath)')"
+           Text="Goo native payload is missing: %(GooNativePayload.FullPath)" />
+  </Target>
+  <!-- A build only needs SDL for its own platform. A package needs it for all of them. -->
+  <Target Name="ValidateGooNativePlatforms" BeforeTargets="Pack">
+    <ItemGroup>
+      <_GooPlatform Include="@(GooNativePayload->'%(RuntimeIdentifier)')" Condition="'%(GooNativePayload.Sdl)' == 'true'" />
+      <_GooPlatformWithoutSdl Include="linux-x64;linux-arm64;win-x64;win-arm64;osx-arm64;osx-x64" />
+      <_GooPlatformWithoutSdl Remove="@(_GooPlatform)" />
+    </ItemGroup>
+    <Error Condition="'@(_GooPlatformWithoutSdl)' != ''"
+           Text="Packing needs the pinned SDL build for @(_GooPlatformWithoutSdl, ', '). Directory.Build.props lists where it looks." />
+  </Target>
+</Project>

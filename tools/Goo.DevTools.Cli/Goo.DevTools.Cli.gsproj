@@ -35,60 +35,18 @@
     <ProjectReference Include="../../apps/Goo.DevTools/Goo.DevTools.gsproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(GooSkipInspectorBundle)' != 'true'" />
     <None Remove="README.md" />
     <None Include="README.md" Pack="true" PackagePath="/" />
-    <None Include=".mcp/server.json" Pack="true" PackagePath="/.mcp/" />
+    <_McpServerManifest Include=".mcp/server.json" />
     <None Include="$(MSBuildProjectDirectory)/../../LICENSE" Pack="true" PackagePath="/" />
-    <_DevToolsDesktopNative Include="../../Goo/Runtime/Vulkan/linux-x64/libgoo-harfbuzz.so;../../Goo/Runtime/Vulkan/linux-x64/libgoo-harfbuzz-gpu.so">
-      <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
-      <TargetFileName>%(Filename)%(Extension)</TargetFileName>
-    </_DevToolsDesktopNative>
-    <_DevToolsDesktopNative Include="$(GooLinuxSdlPath)" Condition="'$(GooLinuxSdlPath)' != '' and Exists('$(GooLinuxSdlPath)')">
-      <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
-      <TargetFileName>libSDL3.so</TargetFileName>
-    </_DevToolsDesktopNative>
-    <_DevToolsDesktopNative Include="../../Goo/Runtime/Vulkan/linux-arm64/libgoo-harfbuzz.so;../../Goo/Runtime/Vulkan/linux-arm64/libgoo-harfbuzz-gpu.so">
-      <RuntimeIdentifier>linux-arm64</RuntimeIdentifier>
-      <TargetFileName>%(Filename)%(Extension)</TargetFileName>
-    </_DevToolsDesktopNative>
-    <_DevToolsDesktopNative Include="$(GooLinuxArm64SdlPath)" Condition="'$(GooLinuxArm64SdlPath)' != '' and Exists('$(GooLinuxArm64SdlPath)')">
-      <RuntimeIdentifier>linux-arm64</RuntimeIdentifier>
-      <TargetFileName>libSDL3.so</TargetFileName>
-    </_DevToolsDesktopNative>
-    <_DevToolsDesktopNative Include="../../Goo/Runtime/Vulkan/win-x64/goo-harfbuzz.dll;../../Goo/Runtime/Vulkan/win-x64/goo-harfbuzz-gpu.dll">
-      <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-      <TargetFileName>%(Filename)%(Extension)</TargetFileName>
-    </_DevToolsDesktopNative>
-    <_DevToolsDesktopNative Include="$(GooWindowsSdlPath)" Condition="'$(GooWindowsSdlPath)' != '' and Exists('$(GooWindowsSdlPath)')">
-      <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-      <TargetFileName>SDL3.dll</TargetFileName>
-    </_DevToolsDesktopNative>
-    <_DevToolsDesktopNative Include="../../Goo/Runtime/Vulkan/win-arm64/goo-harfbuzz.dll;../../Goo/Runtime/Vulkan/win-arm64/goo-harfbuzz-gpu.dll">
-      <RuntimeIdentifier>win-arm64</RuntimeIdentifier>
-      <TargetFileName>%(Filename)%(Extension)</TargetFileName>
-    </_DevToolsDesktopNative>
-    <_DevToolsDesktopNative Include="$(GooWindowsArm64SdlPath)" Condition="'$(GooWindowsArm64SdlPath)' != '' and Exists('$(GooWindowsArm64SdlPath)')">
-      <RuntimeIdentifier>win-arm64</RuntimeIdentifier>
-      <TargetFileName>SDL3.dll</TargetFileName>
-    </_DevToolsDesktopNative>
-    <_DevToolsDesktopNative Include="$(GooMacOsArm64NativeRoot)/libSDL3.dylib;$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz.dylib;$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz-gpu.dylib"
-                            Condition="'$(GooMacOsArm64NativeRoot)' != ''">
-      <RuntimeIdentifier>osx-arm64</RuntimeIdentifier>
-      <TargetFileName>%(Filename)%(Extension)</TargetFileName>
-    </_DevToolsDesktopNative>
-    <_DevToolsDesktopNative Include="$(GooMacOsX64NativeRoot)/libSDL3.dylib;$(GooMacOsX64NativeRoot)/libgoo-harfbuzz.dylib;$(GooMacOsX64NativeRoot)/libgoo-harfbuzz-gpu.dylib"
-                            Condition="'$(GooMacOsX64NativeRoot)' != ''">
-      <RuntimeIdentifier>osx-x64</RuntimeIdentifier>
-      <TargetFileName>%(Filename)%(Extension)</TargetFileName>
-    </_DevToolsDesktopNative>
   </ItemGroup>
+  <Import Project="../../Goo/Goo.NativePayloads.targets" />
   <Target Name="BundleInspector" AfterTargets="Build" Condition="'$(TargetFramework)' != '' and '$(GooSkipInspectorBundle)' != 'true'">
     <RemoveDir Directories="$(OutputPath)inspector" />
     <ItemGroup>
       <InspectorFiles Include="../../apps/Goo.DevTools/bin/$(Configuration)/$(TargetFramework)/**/*"
                       Exclude="../../apps/Goo.DevTools/bin/$(Configuration)/$(TargetFramework)/**/*.pdb;../../apps/Goo.DevTools/bin/$(Configuration)/$(TargetFramework)/**/*.xml;../../apps/Goo.DevTools/bin/$(Configuration)/$(TargetFramework)/**/*.so;../../apps/Goo.DevTools/bin/$(Configuration)/$(TargetFramework)/**/*.dylib;../../apps/Goo.DevTools/bin/$(Configuration)/$(TargetFramework)/SDL3.dll;../../apps/Goo.DevTools/bin/$(Configuration)/$(TargetFramework)/goo-harfbuzz.dll;../../apps/Goo.DevTools/bin/$(Configuration)/$(TargetFramework)/goo-harfbuzz-gpu.dll;../../apps/Goo.DevTools/bin/$(Configuration)/$(TargetFramework)/runtimes/**/*" />
-      <_ExistingDevToolsDesktopNative Include="@(_DevToolsDesktopNative)" Condition="Exists('%(FullPath)')" />
     </ItemGroup>
     <Copy SourceFiles="@(InspectorFiles)" DestinationFiles="@(InspectorFiles->'$(OutputPath)inspector/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
-    <Copy SourceFiles="@(_ExistingDevToolsDesktopNative)" DestinationFiles="@(_ExistingDevToolsDesktopNative->'$(OutputPath)runtimes/%(RuntimeIdentifier)/native/%(TargetFileName)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(GooNativePayload)" DestinationFiles="@(GooNativePayload->'$(OutputPath)runtimes/%(RuntimeIdentifier)/native/%(TargetFileName)')" SkipUnchangedFiles="true" />
   </Target>
   <Target Name="StripFlatDevToolsPublishFiles" AfterTargets="ComputeFilesToPublish" Condition="'$(TargetFramework)' != ''">
     <ItemGroup>
@@ -96,19 +54,12 @@
                              Condition="'%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'libSDL3.so' or '%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'libgoo-harfbuzz.so' or '%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'libgoo-harfbuzz-gpu.so' or '%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'SDL3.dll' or '%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'goo-harfbuzz.dll' or '%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'goo-harfbuzz-gpu.dll' or '%(ResolvedFileToPublish.Extension)' == '.dylib' or '%(ResolvedFileToPublish.Extension)' == '.pdb' or ('%(ResolvedFileToPublish.Extension)' == '.xml' and '%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' != 'DotnetToolSettings.xml')" />
     </ItemGroup>
   </Target>
-  <Target Name="ValidateDevToolsNativePayloads" BeforeTargets="Pack" Condition="'$(GooPackLinuxRuntimeOnly)' != 'true'">
-    <Error Condition="'$(GooLinuxSdlPath)' == '' or !Exists('$(GooLinuxSdlPath)')"
-           Text="Packing Goo.DevTools requires -p:GooLinuxSdlPath=/absolute/path/to/libSDL3.so." />
-    <Error Condition="'$(GooLinuxArm64SdlPath)' == '' or !Exists('$(GooLinuxArm64SdlPath)')"
-           Text="Packing Goo.DevTools requires -p:GooLinuxArm64SdlPath=/absolute/path/to/linux-arm64/libSDL3.so." />
-    <Error Condition="'$(GooWindowsSdlPath)' == '' or !Exists('$(GooWindowsSdlPath)')"
-           Text="Packing Goo.DevTools requires -p:GooWindowsSdlPath=/absolute/path/to/win-x64/SDL3.dll." />
-    <Error Condition="'$(GooWindowsArm64SdlPath)' == '' or !Exists('$(GooWindowsArm64SdlPath)')"
-           Text="Packing Goo.DevTools requires -p:GooWindowsArm64SdlPath=/absolute/path/to/win-arm64/SDL3.dll." />
-    <Error Condition="'$(GooMacOsArm64NativeRoot)' == '' or !Exists('$(GooMacOsArm64NativeRoot)/libSDL3.dylib') or !Exists('$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz.dylib') or !Exists('$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz-gpu.dylib')"
-           Text="Packing Goo.DevTools requires -p:GooMacOsArm64NativeRoot=/absolute/path/to/the pinned osx-arm64 native payloads." />
-    <Error Condition="'$(GooMacOsX64NativeRoot)' == '' or !Exists('$(GooMacOsX64NativeRoot)/libSDL3.dylib') or !Exists('$(GooMacOsX64NativeRoot)/libgoo-harfbuzz.dylib') or !Exists('$(GooMacOsX64NativeRoot)/libgoo-harfbuzz-gpu.dylib')"
-           Text="Packing Goo.DevTools requires -p:GooMacOsX64NativeRoot=/absolute/path/to/the pinned osx-x64 native payloads." />
+  <Target Name="StampMcpServerManifest" BeforeTargets="_GetPackageFiles">
+    <WriteLinesToFile File="$(BaseIntermediateOutputPath)mcp/server.json" Overwrite="true"
+                      Lines="$([MSBuild]::Escape($([System.IO.File]::ReadAllText('%(_McpServerManifest.FullPath)').Replace('%24(GooReleaseVersion)', '$(GooReleaseVersion)').TrimEnd())))" />
+    <ItemGroup>
+      <None Include="$(BaseIntermediateOutputPath)mcp/server.json" Pack="true" PackagePath="/.mcp/" />
+    </ItemGroup>
   </Target>
   <Target Name="PackInspector" DependsOnTargets="PackTool" Condition="'$(TargetFramework)' != '' and '$(GooSkipInspectorBundle)' != 'true'">
     <ItemGroup>
@@ -117,8 +68,7 @@
       <InspectorPackageFile Include="$(OutputPath)inspector/**/*"
                             Exclude="$(OutputPath)inspector/**/*.pdb;$(OutputPath)inspector/**/*.xml" />
       <TfmSpecificPackageFile Include="@(InspectorPackageFile)" PackagePath="tools/$(TargetFramework)/any/inspector/%(InspectorPackageFile.RecursiveDir)%(InspectorPackageFile.Filename)%(InspectorPackageFile.Extension)" />
-      <_PackDevToolsDesktopNative Include="@(_DevToolsDesktopNative)" Condition="Exists('%(FullPath)')" />
-      <TfmSpecificPackageFile Include="@(_PackDevToolsDesktopNative)" PackagePath="tools/$(TargetFramework)/any/runtimes/%(_PackDevToolsDesktopNative.RuntimeIdentifier)/native/%(_PackDevToolsDesktopNative.TargetFileName)" />
+      <TfmSpecificPackageFile Include="@(GooNativePayload)" PackagePath="tools/$(TargetFramework)/any/runtimes/%(GooNativePayload.RuntimeIdentifier)/native/%(GooNativePayload.TargetFileName)" />
     </ItemGroup>
   </Target>
 </Project>

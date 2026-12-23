@@ -6,6 +6,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.fs" />
-    <PackageReference Include="Goo" Version="0.34.2" />
+    <PackageReference Include="Goo" Version="$(GooReleaseVersion)" />
   </ItemGroup>
 </Project>

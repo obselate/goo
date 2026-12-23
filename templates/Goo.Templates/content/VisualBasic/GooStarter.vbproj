@@ -9,6 +9,6 @@
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Goo" Version="0.34.2" />
+    <PackageReference Include="Goo" Version="$(GooReleaseVersion)" />
   </ItemGroup>
 </Project>
