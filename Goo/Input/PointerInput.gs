@@ -27,6 +27,8 @@ internal partial class PointerInput {
   private var scrollRectsDirty bool
   private var scrollHoverH NodeMount
   private var scrollHoverV NodeMount
+  private let wheelTurnH InputSubWheelTurn = InputSubWheelTurn()
+  private let wheelTurnV InputSubWheelTurn = InputSubWheelTurn()
   private var diagHook ((Node?, PointerEventKind, float32, float32, PointerButton) -> bool)?
   private var control InputDispatchControl = InputDispatchControl()
   private var dispatchGen int64
@@ -313,6 +315,8 @@ internal partial class PointerInput {
   internal func AfterTreeUpdated(root Node?, resolver Resolver) {
     if dragSession?.IsPointer == false && root == nil { CancelDrag(root) }
     refreshGestures(root)
+    if wheelTurnH.Holder.Current == nil { wheelTurnH.Holder = NodeMount{} }
+    if wheelTurnV.Holder.Current == nil { wheelTurnV.Holder = NodeMount{} }
     current = mouse
     afterTreeUpdatedCurrent(root, resolver)
     if let values = contacts {
@@ -1230,27 +1234,75 @@ internal partial class PointerInput {
         break
       }
       if scratchChain.Count == 0 || dispatchWheel(scratchChain, x, y, dx, dy, modifiers) { return false }
-      let (immediate, horiz) = (precision == WheelPrecision.Precise,
-        modifiers.HasShift && dx == 0.0F && dy != 0.0F)
-      var (rx, ry, consumed) = (horiz ? -dy : dx, horiz ? 0.0F : -dy, false)
+      let horiz = modifiers.HasShift && dx == 0.0F && dy != 0.0F
+      return turnWheel(wheelTurnH, false, horiz ? -dy : dx, x, y, precision)
+        | turnWheel(wheelTurnV, true, horiz ? 0.0F : -dy, x, y, precision)
+    } finally { scratchChain.Clear() }
+  }
+
+  // The area that takes the first notch keeps the turn on that axis, also at its end.
+  private func turnWheel(turn InputSubWheelTurn, vert bool, delta float32, x float32, y float32,
+    precision WheelPrecision) bool {
+    if delta == 0.0F || scratchChain.Count == 0 { return false }
+    let immediate = precision == WheelPrecision.Precise
+    var target = wheelTurnHolder(turn, vert, x, y)
+    if target == nil {
+      turn.Holder = NodeMount{}
       for i in scratchChain.Count ... 0 {
         guard let n = scratchChain[i - 1].Current else { break }
-        if rx != 0.0F || ry != 0.0F { Virtualization.State(n)?.CancelScroll() }
-        let (ux, uy) = (InputPolicy.WheelUnit(false, scrollViewportWidth(n), precision) * WheelScrollScale,
-          InputPolicy.WheelUnit(true, scrollViewportHeight(n), precision) * WheelScrollScale)
-        let (sx, sy) = (maxScrollX(n) > 0.0F ? rx * ux : 0.0F, maxScrollY(n) > 0.0F ? ry * uy : 0.0F)
-        if sx != 0.0F || sy != 0.0F {
-          let moved = ScrollState.By(n, sx, sy, immediate)
-          let did = moved.X != 0.0 || moved.Y != 0.0
-          consumed = consumed || did
-          if immediate && did { scrollRectsDirty = true }
-          if ux > 0.0F { rx -= float32(moved.X) / ux }
-          if uy > 0.0F { ry -= float32(moved.Y) / uy }
+        Virtualization.State(n)?.CancelScroll()
+        if wheelHasRoom(n, vert, delta, immediate) {
+          target = n
+          turn.Holder = NodeMount(n)
+          turn.X = x
+          turn.Y = y
+          break
         }
         if inputSubStopBoundary(n) { break }
       }
-      return consumed
-    } finally { scratchChain.Clear() }
+    }
+    guard let n = target else { return false }
+    turn.Time = wheelTime()
+    let viewport = vert ? scrollViewportHeight(n) : scrollViewportWidth(n)
+    let step = delta * InputPolicy.WheelUnit(vert, viewport, precision) * WheelScrollScale
+    let moved = ScrollState.By(n, vert ? 0.0F : step, vert ? step : 0.0F, immediate)
+    if moved.X == 0.0 && moved.Y == 0.0 { return false }
+    if immediate { scrollRectsDirty = true }
+    return true
+  }
+
+  // The platform's event time, so a stalled app does not read queued notches as a rest.
+  private func wheelTime() float64 {
+    let native = PopupInputContext.Timestamp
+    return native != 0uL ? float64(native) / 1e9 : recognizerTime
+  }
+
+  private func wheelHasRoom(n Node, vert bool, delta float32, immediate bool) bool {
+    if n.Kind == NodeKind.Editor { ScrollState.SyncEditor(n) }
+    let max = vert ? maxScrollY(n) : maxScrollX(n)
+    if max <= 0.0F { return false }
+    let pos = vert ? (immediate ? n.ScrollY : n.ScrollTargetY) : (immediate ? n.ScrollX : n.ScrollTargetX)
+    return (delta > 0.0F ? max - pos : pos) > 0.5F
+  }
+
+  private func wheelTurnHolder(turn InputSubWheelTurn, vert bool, x float32, y float32) Node? {
+    guard let n = turn.Holder.Current, let hit = scratchChain[scratchChain.Count - 1].Current else { return nil }
+    let rest = wheelTime() - turn.Time
+    if rest < 0.0 || rest >= 0.4
+      || inputSubDistSq(float64(x - turn.X), float64(y - turn.Y)) >= 36.0
+      || (vert ? maxScrollY(n) : maxScrollX(n)) <= 0.0F
+      || !canReceiveInput(n) || wheelRegion(n) != wheelRegion(hit) { return nil }
+    return n
+  }
+
+  // Wheel scrolling does not cross the nearest portal or focus scope.
+  private func wheelRegion(n Node) Node {
+    var cur = n
+    while !inputSubStopBoundary(cur) {
+      guard let p = cur.Parent else { break }
+      cur = p
+    }
+    return cur
   }
 
   private func dispatchWheel(route List[NodeMount], x float32, y float32, dx float32, dy float32,
@@ -1688,6 +1740,13 @@ internal class InputSubDevSeq {
     Active = false
     Primary = nil
   }
+}
+
+internal class InputSubWheelTurn {
+  internal var Holder NodeMount
+  internal var Time float64
+  internal var X float32
+  internal var Y float32
 }
 
 internal class InputSubRoute {
