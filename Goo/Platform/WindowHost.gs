@@ -168,6 +168,14 @@ internal interface SoftwareSurfaceHost {
   func CreateSoftwarePresenter() SoftwarePresenter;
 }
 
+/// Finds the part of a native host that can show CPU-rendered pixels, if it has one.
+internal func softwareSurfaceOf(host object?) SoftwareSurfaceHost? {
+  if let native = host as SdlHost? {
+    return SdlHost.SupportsBuiltinSoftwarePresentation() ? native : nil
+  }
+  return (host as EmbeddedWindowBridge?)?.SoftwareSurface
+}
+
 internal struct NativeTransferResult {
   internal let Status DataTransferStatus
   internal let Effect DragEffect

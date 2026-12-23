@@ -86,7 +86,7 @@ public partial class Window {
   }
 
   internal prop GraphicsFailure VulkanTerminalFailure? { get -> vkTarget?.TerminalFailure }
-  internal prop HasDesktopGraphicsHost bool { get -> host is SdlHost }
+  internal prop SoftwareSurface SoftwareSurfaceHost? { get -> softwareSurfaceOf(host) }
   internal func NativeResizable() bool -> host?.NativeResizable == true
 
   private func postPresentationAccepted(receipt WindowPresentationAccepted) {
@@ -125,32 +125,33 @@ public partial class Window {
   }
 
   internal func SwitchToSoftwareRenderer() string? {
-    guard let native = sdl && (vkTarget != nil || windowTarget is MetalWindowTarget) else {
-      return "The window has no supported desktop rendering host"
+    guard let native = host, let surface = SoftwareSurface
+      && (vkTarget != nil || windowTarget is MetalWindowTarget) else {
+      return "The window has no surface for the software renderer"
     }
-    if let reason = native.SoftwareHandoffUnavailableReason() { return reason }
+    if let reason = sdl?.SoftwareHandoffUnavailableReason() { return reason }
     native.RefreshMetricsIfChanged()
     let (w, h) = (native.FramebufferWidth, native.FramebufferHeight)
     var sw SoftwareWindowTarget
     try {
       if let old = vkTarget {
         if let reason = old.ReleasePresentationForSoftware() { return reason }
-        native.UnloadVulkanLibrary()
+        sdl?.UnloadVulkanLibrary()
       } else if let mtl = windowTarget as MetalWindowTarget? {
         mtl.WaitForClose()
         mtl.Dispose()
       }
-      sw = SoftwareWindowTarget(native)
+      sw = SoftwareWindowTarget(surface)
       if !sw.Resize(w, h) {
         sw.Dispose()
         return "Framebuffer dimensions are not supported by the software renderer"
       }
     } catch (e Exception) when (isGraphicsStartupFailure(e)) { return e.Message }
     let _ = unbindTarget()
-    native.CanMinimize = nil
+    if let desktop = sdl { desktop.CanMinimize = nil }
     bindTarget(sw)
     sw.SetVSync(VSync)
-    sw.SetHidden(native.IsPresentationUnavailable)
+    sw.SetHidden(sdl?.IsPresentationUnavailable == true)
     applyNativeResize(native.LogicalWidth, native.LogicalHeight, w, h)
     pendingMetrics = false
     hostState.PendingQueueCompleted = false

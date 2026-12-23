@@ -74,20 +74,23 @@ protected override Goo.Window CreateWindow()
 
 ## Device requirements
 
-- Android 13 / API 33 or newer, with a Vulkan 1.3 implementation and Goo's
-  required Vulkan features and identity presentation transform. Android API level alone does not establish GPU
-  support.
+- Android 13 / API 33 or newer.
+- Goo draws with Vulkan 1.3 when the device has Goo's required Vulkan features and an identity presentation
+  transform. Android API level alone does not establish GPU support.
+- Other devices use the built-in CPU renderer, which draws everything except custom shaders. Check
+  `window.SupportsShaders`. It is slowest on 32-bit ARM, where .NET has no SIMD.
+- `Application.Renderer` picks a renderer. With `RendererPreference.Gpu`, Goo fails on a device without usable Vulkan.
 - ARM64 phones and tablets use `android-arm64`. x64 emulators use `android-x64`.
 - Many Android TV devices run a 32-bit system. Add `android-arm` to `RuntimeIdentifiers` to support them. The starter leaves it out because each ABI adds a full copy of the runtime to an APK. App bundles deliver only the matching ABI.
-- A Vulkan-capable emulator is required. Query its actual device support with
-  `adb shell cmd gpu vkjson` before testing.
-- Declare the required Vulkan version in the app manifest:
+- An emulator without Vulkan 1.3 uses the CPU renderer. Query its actual device support with
+  `adb shell cmd gpu vkjson`.
+- Declare Vulkan as optional in the app manifest. With `android:required="true"`, Google Play hides the app from devices without Vulkan 1.3:
 
 ```xml
 <uses-feature android:name="android.hardware.vulkan.version"
-              android:version="0x00403000" android:required="true" />
+              android:version="0x00403000" android:required="false" />
 <uses-feature android:name="android.hardware.vulkan.level"
-              android:version="1" android:required="true" />
+              android:version="1" android:required="false" />
 ```
 
 Set `android:enableOnBackInvokedCallback="true"` on `<application>` so predictive back works on Android 13 and 14 as well as Android 15+.
@@ -274,7 +277,7 @@ using let popup = PopupWindow(window, TooltipCell{}, PopupKind.Tooltip)
 let opened = popup.Open(anchor.BorderBox, maximum: LayoutSize(240, 120))
 ```
 
-- Uses Android `PopupWindow` with a separate GooView and Vulkan surface.
+- Uses Android `PopupWindow` with a separate GooView and surface.
 - A menu receives focus and dismisses on Back or outside input. A tooltip receives no input.
 - Coordinates use owner-content layout units. Size follows the owner's UiScale and display density.
 - Omit `size` to measure the root once, within `maximum` and the visible display area. `UpdatePlacement` can measure it again.

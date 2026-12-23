@@ -129,7 +129,7 @@ internal sealed class WindowScheduler {
 
   private func shouldPropagate(w Window, f VulkanTerminalFailure) bool ->
     w.IsOpen && Object.ReferenceEquals(w.GraphicsFailure, f)
-      && (f.Propagate || !w.HasDesktopGraphicsHost) && !w.SchedulerClosingOrRequested()
+      && (f.Propagate || w.SoftwareSurface == nil) && !w.SchedulerClosingOrRequested()
 
   private func runSafe(ref err Exception?, action Action) {
     try { action() } catch (e Exception) { err ??= e }
@@ -144,19 +144,18 @@ internal sealed class WindowScheduler {
     }
     f.Reported = true
     let affected = List[Window]()
-    var hasDesktop = false
+    var hasSoftware = false
     lock gate {
       for w in windows {
         if w.IsOpen && Object.ReferenceEquals(w.GraphicsFailure, f) {
           affected.Add(w)
-          hasDesktop = hasDesktop || w.HasDesktopGraphicsHost
+          hasSoftware = hasSoftware || w.SoftwareSurface != nil
         }
       }
     }
-    let autoDesktop = hasDesktop && RendererSelection.Resolve() == RendererPreference.Automatic
-      && !VulkanDrivers.ExplicitlyConfigured && SdlHost.SupportsBuiltinSoftwarePresentation()
-    let fallback = f.SharedRuntime && autoDesktop
-    f.Propagate = !autoDesktop
+    let canFallBack = hasSoftware && RendererSelection.AllowsFallback
+    let fallback = f.SharedRuntime && canFallBack
+    f.Propagate = !canFallBack
     if fallback { RendererSelection.SelectSoftware(f.Error.Message) }
     var allSwitched = fallback && affected.Count != 0 && !VulkanSharedRuntime.HasPublishedRuntime
     var handoffErr string?
@@ -177,9 +176,9 @@ internal sealed class WindowScheduler {
         ? "${f.Error.Message}, in-place fallback unavailable: $handoffErr" : f.Error.Message
       runSafe(ref cbErr, () -> Application.NotifyGraphicsUnavailable(
         GraphicsUnavailableEventArgs(reason, affected.AsReadOnly(), RendererSelection.Software, allSwitched)))
-      if autoDesktop {
+      if canFallBack {
         for w in affected {
-          if w.HasDesktopGraphicsHost && w.IsOpen && Object.ReferenceEquals(w.GraphicsFailure, f) {
+          if w.SoftwareSurface != nil && w.IsOpen && Object.ReferenceEquals(w.GraphicsFailure, f) {
             runSafe(ref cbErr, w.CloseAfterGraphicsFailure)
           }
         }

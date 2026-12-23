@@ -378,7 +378,7 @@ internal unsafe partial class VulkanWindowTarget
   internal prop TerminalFailure VulkanTerminalFailure? {
     get -> recoveryFailure ?? swapchainPresenter.StartupFailure
   }
-  internal prop HasDesktopHost bool { get -> host is SdlHost }
+  internal prop HasSoftwareSurface bool { get -> softwareSurfaceOf(host) != nil }
   internal prop StartupPending bool {
     get -> startupState == VulkanWindowStartupState.Pending
       || startupState == VulkanWindowStartupState.Ready

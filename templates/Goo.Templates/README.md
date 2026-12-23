@@ -22,7 +22,7 @@ dotnet build HelloGoo/HelloGoo.gsproj -c Release
 
 - Install the .NET Android workload and its supported Android SDK and JDK.
 - Includes an Activity, a Vulkan manifest, and a shared G# library.
-- Requires API 33 and a compatible Vulkan 1.3 device.
+- Requires API 33. Draws with Vulkan 1.3, or on the CPU when the device lacks it.
 - Use `--goo-version` to select a release that contains `Goo.Android`.
 
 ## WebAssembly
