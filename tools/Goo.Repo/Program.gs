@@ -192,10 +192,7 @@ internal shared partial class Repo {
                 "-c",
                 "Release",
                 "-o",
-                "artifacts/packages",
-                "-p:GooLinuxSdlPath=" + Path.Combine(Root, "artifacts/native/libSDL3.so"),
-                "-p:GooWindowsSdlPath=" + Path.Combine(Root, "artifacts/native/win-x64/SDL3.dll"),
-                "-p:GooWindowsArm64SdlPath=" + Path.Combine(Root, "artifacts/native/win-arm64/SDL3.dll")
+                "artifacts/packages"
             }
         )
     }

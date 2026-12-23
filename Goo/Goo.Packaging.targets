@@ -1,110 +1,12 @@
 <Project>
+  <Import Project="Goo.NativePayloads.targets" />
   <PropertyGroup>
     <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);IncludeGooImplementationAssemblies</TargetsForTfmSpecificBuildOutput>
     <BeforePack>BuildGooShaderToolForPackage;$(BeforePack)</BeforePack>
     <GooVulkanShaderRoot>$(MSBuildProjectDirectory)/Shaders/Vulkan</GooVulkanShaderRoot>
-    <GooNativeRuntimeRoot>$(MSBuildProjectDirectory)/Runtime/Vulkan</GooNativeRuntimeRoot>
     <GooEffectiveRuntimeIdentifier Condition="'$(GooEffectiveRuntimeIdentifier)' == '' and '$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</GooEffectiveRuntimeIdentifier>
     <GooEffectiveRuntimeIdentifier Condition="'$(GooEffectiveRuntimeIdentifier)' == '' and '$(NETCoreSdkRuntimeIdentifier)' != ''">$(NETCoreSdkRuntimeIdentifier)</GooEffectiveRuntimeIdentifier>
   </PropertyGroup>
-  <ItemGroup>
-    <GooNativePayload Include="$(GooNativeRuntimeRoot)/linux-x64/libgoo-harfbuzz.so">
-      <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
-      <TargetFileName>libgoo-harfbuzz.so</TargetFileName>
-      <Required>true</Required>
-    </GooNativePayload>
-    <GooNativePayload Include="$(GooNativeRuntimeRoot)/linux-x64/libgoo-harfbuzz-gpu.so">
-      <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
-      <TargetFileName>libgoo-harfbuzz-gpu.so</TargetFileName>
-      <Required>true</Required>
-    </GooNativePayload>
-    <GooNativePayload Include="$(GooNativeRuntimeRoot)/linux-arm64/libgoo-harfbuzz.so">
-      <RuntimeIdentifier>linux-arm64</RuntimeIdentifier>
-      <TargetFileName>libgoo-harfbuzz.so</TargetFileName>
-      <Required>true</Required>
-    </GooNativePayload>
-    <GooNativePayload Include="$(GooNativeRuntimeRoot)/linux-arm64/libgoo-harfbuzz-gpu.so">
-      <RuntimeIdentifier>linux-arm64</RuntimeIdentifier>
-      <TargetFileName>libgoo-harfbuzz-gpu.so</TargetFileName>
-      <Required>true</Required>
-    </GooNativePayload>
-    <GooNativePayload Include="$(GooNativeRuntimeRoot)/win-x64/goo-harfbuzz.dll">
-      <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-      <TargetFileName>goo-harfbuzz.dll</TargetFileName>
-      <Required>true</Required>
-    </GooNativePayload>
-    <GooNativePayload Include="$(GooNativeRuntimeRoot)/win-x64/goo-harfbuzz-gpu.dll">
-      <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-      <TargetFileName>goo-harfbuzz-gpu.dll</TargetFileName>
-      <Required>true</Required>
-    </GooNativePayload>
-    <GooNativePayload Include="$(GooNativeRuntimeRoot)/win-arm64/goo-harfbuzz.dll">
-      <RuntimeIdentifier>win-arm64</RuntimeIdentifier>
-      <TargetFileName>goo-harfbuzz.dll</TargetFileName>
-      <Required>true</Required>
-    </GooNativePayload>
-    <GooNativePayload Include="$(GooNativeRuntimeRoot)/win-arm64/goo-harfbuzz-gpu.dll">
-      <RuntimeIdentifier>win-arm64</RuntimeIdentifier>
-      <TargetFileName>goo-harfbuzz-gpu.dll</TargetFileName>
-      <Required>true</Required>
-    </GooNativePayload>
-    <GooNativePayload Include="$(GooLinuxSdlPath)"
-                      Condition="'$(GooLinuxSdlPath)' != '' and Exists('$(GooLinuxSdlPath)')">
-      <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
-      <TargetFileName>libSDL3.so</TargetFileName>
-    </GooNativePayload>
-    <GooNativePayload Include="$(GooLinuxArm64SdlPath)"
-                      Condition="'$(GooLinuxArm64SdlPath)' != '' and Exists('$(GooLinuxArm64SdlPath)')">
-      <RuntimeIdentifier>linux-arm64</RuntimeIdentifier>
-      <TargetFileName>libSDL3.so</TargetFileName>
-    </GooNativePayload>
-    <GooNativePayload Include="$(GooWindowsSdlPath)"
-                      Condition="'$(GooWindowsSdlPath)' != '' and Exists('$(GooWindowsSdlPath)')">
-      <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-      <TargetFileName>SDL3.dll</TargetFileName>
-    </GooNativePayload>
-    <GooNativePayload Include="$(GooWindowsArm64SdlPath)"
-                      Condition="'$(GooWindowsArm64SdlPath)' != '' and Exists('$(GooWindowsArm64SdlPath)')">
-      <RuntimeIdentifier>win-arm64</RuntimeIdentifier>
-      <TargetFileName>SDL3.dll</TargetFileName>
-    </GooNativePayload>
-    <GooNativePayload Include="$(GooMacOsArm64NativeRoot)/libSDL3.dylib"
-                      Condition="'$(GooMacOsArm64NativeRoot)' != ''">
-      <RuntimeIdentifier>osx-arm64</RuntimeIdentifier>
-      <TargetFileName>libSDL3.dylib</TargetFileName>
-      <Required>true</Required>
-    </GooNativePayload>
-    <GooNativePayload Include="$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz.dylib"
-                      Condition="'$(GooMacOsArm64NativeRoot)' != ''">
-      <RuntimeIdentifier>osx-arm64</RuntimeIdentifier>
-      <TargetFileName>libgoo-harfbuzz.dylib</TargetFileName>
-      <Required>true</Required>
-    </GooNativePayload>
-    <GooNativePayload Include="$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz-gpu.dylib"
-                      Condition="'$(GooMacOsArm64NativeRoot)' != ''">
-      <RuntimeIdentifier>osx-arm64</RuntimeIdentifier>
-      <TargetFileName>libgoo-harfbuzz-gpu.dylib</TargetFileName>
-      <Required>true</Required>
-    </GooNativePayload>
-    <GooNativePayload Include="$(GooMacOsX64NativeRoot)/libSDL3.dylib"
-                      Condition="'$(GooMacOsX64NativeRoot)' != ''">
-      <RuntimeIdentifier>osx-x64</RuntimeIdentifier>
-      <TargetFileName>libSDL3.dylib</TargetFileName>
-      <Required>true</Required>
-    </GooNativePayload>
-    <GooNativePayload Include="$(GooMacOsX64NativeRoot)/libgoo-harfbuzz.dylib"
-                      Condition="'$(GooMacOsX64NativeRoot)' != ''">
-      <RuntimeIdentifier>osx-x64</RuntimeIdentifier>
-      <TargetFileName>libgoo-harfbuzz.dylib</TargetFileName>
-      <Required>true</Required>
-    </GooNativePayload>
-    <GooNativePayload Include="$(GooMacOsX64NativeRoot)/libgoo-harfbuzz-gpu.dylib"
-                      Condition="'$(GooMacOsX64NativeRoot)' != ''">
-      <RuntimeIdentifier>osx-x64</RuntimeIdentifier>
-      <TargetFileName>libgoo-harfbuzz-gpu.dylib</TargetFileName>
-      <Required>true</Required>
-    </GooNativePayload>
-  </ItemGroup>
   <ItemGroup>
     <!--
       nuget.org strips the raw HTML (the centered banner and badge markup) that
@@ -217,18 +119,7 @@
            Text="Goo Metal path-band vertex shader is missing: $(MSBuildProjectDirectory)/Shaders/Metal/path_band.vert.metal" />
   </Target>
 
-  <Target Name="ValidateGooNativePayloads" BeforeTargets="Build;Pack">
-    <Error Condition="'%(GooNativePayload.Required)' == 'true' and !Exists('%(GooNativePayload.FullPath)')"
-           Text="Required Goo native payload is missing: %(GooNativePayload.FullPath)" />
-  </Target>
-
-  <Target Name="ValidateGooLinuxSdlPackageAsset" BeforeTargets="Pack">
-    <Error Condition="('$(GooLinuxSdlPath)' == '' or !Exists('$(GooLinuxSdlPath)')) and ('$(GooPackLinuxRuntimeOnly)' != 'true' or '$(GooLinuxArm64SdlPath)' == '' or !Exists('$(GooLinuxArm64SdlPath)'))"
-           Text="Packing Goo requires -p:GooLinuxSdlPath=/absolute/path/to/a glibc-2.27-compatible libSDL3.so." />
-    <Error Condition="'$(GooPackLinuxRuntimeOnly)' != 'true' and ('$(GooLinuxArm64SdlPath)' == '' or !Exists('$(GooLinuxArm64SdlPath)'))"
-           Text="Packing Goo requires -p:GooLinuxArm64SdlPath=/absolute/path/to/a glibc-2.27-compatible linux-arm64 libSDL3.so." />
-  </Target>
-  <Target Name="ValidateGooLinuxStaticPackageAssets" BeforeTargets="Pack" Condition="'$(GooPackLinuxRuntimeOnly)' != 'true'">
+  <Target Name="ValidateGooLinuxStaticPackageAssets" BeforeTargets="Pack">
     <Error Condition="'$(GooLinuxSdlStaticPath)' == '' or !Exists('$(GooLinuxSdlStaticPath)')"
            Text="Packing Goo requires -p:GooLinuxSdlStaticPath=/absolute/path/to/libSDL3.a." />
     <Error Condition="'$(GooLinuxTextStaticRoot)' == '' or !Exists('$(GooLinuxTextStaticRoot)/libgoo-harfbuzz.a') or !Exists('$(GooLinuxTextStaticRoot)/libgoo-harfbuzz-gpu.a')"
@@ -237,32 +128,6 @@
            Text="Packing Goo requires -p:GooLinuxArm64SdlStaticPath=/absolute/path/to/linux-arm64/libSDL3.a." />
     <Error Condition="'$(GooLinuxArm64TextStaticRoot)' == '' or !Exists('$(GooLinuxArm64TextStaticRoot)/libgoo-harfbuzz.a') or !Exists('$(GooLinuxArm64TextStaticRoot)/libgoo-harfbuzz-gpu.a')"
            Text="Packing Goo requires the pinned Linux arm64 static HarfBuzz archives." />
-  </Target>
-  <Target Name="ValidateGooWindowsSdlPackageAsset" BeforeTargets="Pack" Condition="'$(GooPackLinuxRuntimeOnly)' != 'true'">
-    <Error Condition="'$(GooWindowsSdlPath)' == '' or !Exists('$(GooWindowsSdlPath)')"
-           Text="Packing Goo requires -p:GooWindowsSdlPath=/absolute/path/to/SDL3.dll from the pinned SDL release." />
-    <Error Condition="'$(GooWindowsArm64SdlPath)' == '' or !Exists('$(GooWindowsArm64SdlPath)')"
-           Text="Packing Goo requires -p:GooWindowsArm64SdlPath=/absolute/path/to/win-arm64/SDL3.dll from the pinned SDL release." />
-  </Target>
-  <Target Name="ValidateGooMacOsArm64PackageAssets" BeforeTargets="Pack" Condition="'$(GooPackLinuxRuntimeOnly)' != 'true'">
-    <Error Condition="'$(GooMacOsArm64NativeRoot)' == ''"
-           Text="Packing Goo requires -p:GooMacOsArm64NativeRoot=/absolute/path/to/the pinned osx-arm64 native payloads." />
-    <Error Condition="'$(GooMacOsArm64NativeRoot)' != '' and !Exists('$(GooMacOsArm64NativeRoot)/libSDL3.dylib')"
-           Text="The pinned osx-arm64 SDL payload is missing." />
-    <Error Condition="'$(GooMacOsArm64NativeRoot)' != '' and !Exists('$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz.dylib')"
-           Text="The pinned osx-arm64 HarfBuzz payload is missing." />
-    <Error Condition="'$(GooMacOsArm64NativeRoot)' != '' and !Exists('$(GooMacOsArm64NativeRoot)/libgoo-harfbuzz-gpu.dylib')"
-           Text="The pinned osx-arm64 hb-gpu payload is missing." />
-  </Target>
-  <Target Name="ValidateGooMacOsX64PackageAssets" BeforeTargets="Pack" Condition="'$(GooPackLinuxRuntimeOnly)' != 'true'">
-    <Error Condition="'$(GooMacOsX64NativeRoot)' == ''"
-           Text="Packing Goo requires -p:GooMacOsX64NativeRoot=/absolute/path/to/the pinned osx-x64 native payloads." />
-    <Error Condition="'$(GooMacOsX64NativeRoot)' != '' and !Exists('$(GooMacOsX64NativeRoot)/libSDL3.dylib')"
-           Text="The pinned osx-x64 SDL payload is missing." />
-    <Error Condition="'$(GooMacOsX64NativeRoot)' != '' and !Exists('$(GooMacOsX64NativeRoot)/libgoo-harfbuzz.dylib')"
-           Text="The pinned osx-x64 HarfBuzz payload is missing." />
-    <Error Condition="'$(GooMacOsX64NativeRoot)' != '' and !Exists('$(GooMacOsX64NativeRoot)/libgoo-harfbuzz-gpu.dylib')"
-           Text="The pinned osx-x64 hb-gpu payload is missing." />
   </Target>
   <Target Name="_PopulateGooDocFileItems"
           AfterTargets="CoreCompile"

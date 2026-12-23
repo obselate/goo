@@ -8,10 +8,13 @@ func Main(args[]string) int32 {
     var filter string? = nil
     var junitPath string? = nil
     var updateGoldens = false
+    var updateApi = false
 
     for arg in args {
         if arg == "--update-goldens" {
             updateGoldens = true
+        } else if arg == "--update-api" {
+            updateApi = true
         } else if arg.StartsWith("--mode=", StringComparison.Ordinal) {
             mode = arg[7 ..]
         } else if arg.StartsWith("--filter=", StringComparison.Ordinal) {
@@ -21,7 +24,7 @@ func Main(args[]string) int32 {
         } else if arg == "--gpu" || arg == "--vulkan" {
             mode = "gpu"
         } else if arg == "--help" || arg == "-h" {
-            Console.WriteLine("Usage: Goo.Tests [--mode=all|api|behavior|goldens|gpu] [--filter=<substr>] [--update-goldens] [--junit=<path>]")
+            Console.WriteLine("Usage: Goo.Tests [--mode=all|api|behavior|goldens|gpu] [--filter=<substr>] [--update-goldens] [--update-api] [--junit=<path>]")
             return 0
         } else {
             Console.Error.WriteLine("Unknown argument: $arg")
@@ -46,7 +49,7 @@ func Main(args[]string) int32 {
         BehaviorCoreSuite.RegisterNativeWindows(runner)
     } else {
         if mode == "all" || mode == "api" {
-            ApiContractSuite.Register(runner)
+            ApiContractSuite.Register(runner, updateApi)
             ApiExerciseRegistry.Register(runner)
         }
         if mode == "all" || mode == "behavior" {

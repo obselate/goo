@@ -29,6 +29,9 @@ internal class RendererSelection {
     internal prop Software bool { get -> resolveState().Sw }
     internal prop SoftwareReason string { get { lock gate { return st.Reason } } }
     internal func Resolve() RendererPreference -> resolveState().Pref
+    internal prop AllowsFallback bool {
+      get -> Resolve() == RendererPreference.Automatic && !VulkanDrivers.ExplicitlyConfigured
+    }
     internal func SelectSoftware(r string) { lock gate { st = st with { Sw = true, Reason = r } } }
     internal func ResetForTest() {
       lock gate { st = RenderSubSelState(RendererPreference.Automatic, false, false, "") }

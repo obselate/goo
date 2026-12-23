@@ -10,7 +10,7 @@ import System.Threading
 import System.Threading.Tasks
 import System.Runtime.InteropServices
 
-internal class AndroidVulkanHost(view GooView) : EmbeddedWindowHost {
+internal class AndroidVulkanHost(view GooView) : EmbeddedWindowHost, SoftwareSurfaceHost {
     private var library nint
     private var nativeWindow nint
     private var hintedFrameRate float32 = -1f
@@ -21,7 +21,7 @@ internal class AndroidVulkanHost(view GooView) : EmbeddedWindowHost {
         }
         nativeWindow = ANativeWindow_fromSurface(JNIEnv.Handle, surface.Handle)
         if nativeWindow == 0 {
-            throw InvalidOperationException("Android did not provide a native Vulkan window.")
+            throw InvalidOperationException("Android did not provide a native window.")
         }
     }
 
@@ -61,6 +61,11 @@ internal class AndroidVulkanHost(view GooView) : EmbeddedWindowHost {
         ReleaseSurface()
         nativeWindow = next
     }
+
+    public func CreateSoftwarePresenter() SoftwarePresenter -> AndroidSoftwarePresenter(
+        nativeWindow,
+        view.Window.Backdrop != WindowBackdrop.Opaque
+    )
 
     protected override func GetNativeHandle() nint -> nativeWindow
 

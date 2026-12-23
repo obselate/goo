@@ -23,18 +23,17 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="content/**/*" />
-    <Content Include="content/**/*" Exclude="content/global.json.in;content/**/*.gsproj;content/**/bin/**;content/**/obj/**;content/PowerShell/*/lib/**" Pack="true" PackagePath="content" />
+    <!-- These name the package version as $(GooReleaseVersion). Packing writes the real version. -->
+    <_VersionedTemplateFile Include="content/**/*.*proj;content/**/template.json" Exclude="content/**/bin/**;content/**/obj/**" />
+    <Content Include="content/**/*" Exclude="@(_VersionedTemplateFile);content/global.json.in;content/**/bin/**;content/**/obj/**;content/PowerShell/*/lib/**" Pack="true" PackagePath="content" />
     <None Update="README.md" Pack="true" PackagePath="/" />
     <None Include="$(MSBuildProjectDirectory)/../../LICENSE" Pack="true" PackagePath="/" />
   </ItemGroup>
   <Target Name="PrepareTemplateProjects" BeforeTargets="_GetPackageFiles">
     <Error Condition="'$(GsharpSdkVersion)' == ''" Text="The template package requires a versioned Gsharp.NET.Sdk." />
     <RemoveDir Directories="$(IntermediateOutputPath)template" />
-    <ItemGroup>
-      <_TemplateProject Include="content/**/*.gsproj" Exclude="content/**/bin/**;content/**/obj/**" />
-    </ItemGroup>
-    <Copy SourceFiles="@(_TemplateProject)"
-          DestinationFiles="@(_TemplateProject->'$(IntermediateOutputPath)template/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <WriteLinesToFile File="$(IntermediateOutputPath)template/%(_VersionedTemplateFile.RecursiveDir)%(_VersionedTemplateFile.Filename)%(_VersionedTemplateFile.Extension)" Overwrite="true"
+                      Lines="$([MSBuild]::Escape($([System.IO.File]::ReadAllText('%(_VersionedTemplateFile.FullPath)').Replace('%24(GooReleaseVersion)', '$(GooReleaseVersion)').TrimEnd())))" />
     <Copy SourceFiles="content/global.json.in" DestinationFiles="$(IntermediateOutputPath)template/global.json" />
     <Copy SourceFiles="content/global.json.in" DestinationFiles="$(IntermediateOutputPath)template/Wasm/GSharp/global.json" />
     <ItemGroup>

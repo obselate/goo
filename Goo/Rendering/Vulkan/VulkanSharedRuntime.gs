@@ -632,18 +632,17 @@ internal class VulkanDeviceRecoveryCoordinator {
         return FailShared(r, InvalidOperationException("Vulkan device recovery failed"))
       }
       let first = targets[0]
-      var desktop = false
+      var hasSoftware = false
       for t in targets {
         if !t.DrainStartupForRecovery() { return nil }
-        desktop = desktop || (t as VulkanWindowTarget?)?.HasDesktopHost == true
+        hasSoftware = hasSoftware || (t as VulkanWindowTarget?)?.HasSoftwareSurface == true
       }
       inProgress = true
       try {
         let old = vkReq(first.RecoveryRuntime(), "Vulkan shared runtime is unavailable during recovery")
         old.Runtime.MarkDeviceLost()
         old.Runtime.QuiesceQueueAfterDeviceLoss()
-        if desktop && RendererSelection.Resolve() == RendererPreference.Automatic
-          && !VulkanDrivers.ExplicitlyConfigured && SdlHost.SupportsBuiltinSoftwarePresentation() {
+        if hasSoftware && RendererSelection.AllowsFallback {
           let now = Stopwatch.GetTimestamp()
           vkCheck(prevLoss == 0L || now - prevLoss >= 30L * Stopwatch.Frequency,
             "Vulkan device lost three times within 30 seconds")

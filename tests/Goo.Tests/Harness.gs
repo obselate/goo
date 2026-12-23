@@ -331,6 +331,47 @@ internal sealed class TestHost : EmbeddedWindowHost {
     }
 }
 
+internal sealed class SoftwareTestHost : EmbeddedWindowHost, SoftwareSurfaceHost {
+    internal var LoaderCalls int32
+    internal var Presenters int32
+    internal var Frames int32
+    internal var LastSize(Width int32, Height int32)
+    internal var LastPixel uint32
+
+    protected override func RequestFrame() { }
+
+    protected override func LoadVulkanLibrary() bool {
+        LoaderCalls++
+        return false
+    }
+
+    public func CreateSoftwarePresenter() SoftwarePresenter {
+        Presenters++
+        return SoftwareTestPresenter(this)
+    }
+
+    internal func Mount() Window {
+        let window = Window{ Size: LayoutSize(80, 60), Background: Color.Parse("#3366CC") }.Attach(this)
+        Resize(80, 60, 80, 60)
+        AttachPresentation()
+        RenderFrame(TimeSpan.Zero)
+        return window
+    }
+}
+
+internal sealed class SoftwareTestPresenter(host SoftwareTestHost) : SoftwarePresenter {
+    public prop SupportsPerPixelAlpha bool { get -> false }
+
+    public func Present(pixels ReadOnlySpan[uint32], width int32, height int32, damage VulkanDamageRegion) bool {
+        host.Frames++
+        host.LastSize = (width, height)
+        host.LastPixel = pixels[0]
+        return true
+    }
+
+    public func Dispose() { }
+}
+
 internal shared class TestPaths {
     internal func RepoRoot() string {
         for start in []string{Directory.GetCurrentDirectory(), AppContext.BaseDirectory} {
@@ -356,8 +397,8 @@ internal shared class TestPaths {
     }
 
     internal func SnapshotPath() string {
-        let direct = Path.Combine(AppContext.BaseDirectory, "PublicApiSnapshot.txt")
-        if File.Exists(direct) { return direct }
-        return Path.Combine(RepoRoot(), "tests", "Goo.Tests", "PublicApiSnapshot.txt")
+        let source = Path.Combine(RepoRoot(), "tests", "Goo.Tests", "PublicApiSnapshot.txt")
+        if File.Exists(source) { return source }
+        return Path.Combine(AppContext.BaseDirectory, "PublicApiSnapshot.txt")
     }
 }

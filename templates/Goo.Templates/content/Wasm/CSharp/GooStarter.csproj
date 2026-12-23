@@ -6,6 +6,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Goo.Wasm" Version="0.34.2" />
+    <PackageReference Include="Goo.Wasm" Version="$(GooReleaseVersion)" />
   </ItemGroup>
 </Project>

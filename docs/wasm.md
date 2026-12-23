@@ -29,10 +29,13 @@ Or configure a browser host manually. C#, F#, and Visual Basic hosts use `Micros
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
-  <ItemGroup>
-    <PackageReference Include="Goo.Wasm" Version="0.34.2" />
-  </ItemGroup>
 </Project>
+```
+
+Add the current Goo.Wasm release:
+
+```bash
+dotnet add package Goo.Wasm
 ```
 
 `Goo.Wasm` links the prebuilt `browser-wasm` HarfBuzz and image archives, bundles a fallback sans-serif font, and deploys `goo-wasm.js` into `wwwroot` automatically.

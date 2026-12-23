@@ -8,10 +8,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
-  <ItemGroup>
-    <PackageReference Include="Goo" Version="0.34.2" />
-  </ItemGroup>
 </Project>
+```
+
+Add the current Goo release:
+
+```bash
+dotnet add package Goo
 ```
 
 ```csharp

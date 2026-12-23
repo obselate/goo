@@ -29,25 +29,24 @@ NuGet version.
 
 ## Release steps
 
-1. Update `GooReleaseVersion` in `Directory.Build.props`.
-2. Run `dotnet run --project tools/Goo.RepositoryChecks -c Release -- release --dry-run`
+1. Run `dotnet run --project tools/Goo.RepositoryChecks -c Release -- release --dry-run X.Y.Z`
    to preview the changelog section without changing files.
-3. Run `dotnet run --project tools/Goo.RepositoryChecks -c Release -- release --write`
-   to synchronize release versions, join `changelog.d/*.md` into the dated
-   `CHANGELOG.md` section and delete the joined fragments. The tag workflow uses
-   that section as the GitHub Release notes.
-4. Run the command sequence above.
-5. Merge the release PR. Require green CI on the exact merge commit.
-6. Check the `release-packages` artifact on that `main` run. It holds the seven
+2. Run `dotnet run --project tools/Goo.RepositoryChecks -c Release -- release --write X.Y.Z`
+   to set `GooReleaseVersion` in `Directory.Build.props`, join `changelog.d/*.md` into the
+   dated `CHANGELOG.md` section and delete the joined fragments. The tag workflow uses that
+   section as the GitHub Release notes. Nothing else in the repository names the version.
+3. Run the command sequence above.
+4. Merge the release PR. Require green CI on the exact merge commit.
+5. Check the `release-packages` artifact on that `main` run. It holds the seven
    packages that will be published. GitHub keeps it for 90 days.
-7. Tag the checked merge commit and push it:
+6. Tag the checked merge commit and push it:
 
    ```sh
    git tag -a vX.Y.Z <merge-sha> -m "Goo X.Y.Z"
    git push origin vX.Y.Z
    ```
 
-8. Approve the `release` environment on the tag run.
+7. Approve the `release` environment on the tag run.
 
 The tag run does not rebuild the packages. It takes them from the green `main`
 run of the tagged commit, publishes them to NuGet.org and GitHub Packages, and

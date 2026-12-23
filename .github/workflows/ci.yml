@@ -194,8 +194,7 @@ jobs:
       - name: Build Goo, tools, apps, and Goo.Tests
         run: |
           dotnet build Goo/Goo.gsproj -c Release -p:TreatWarningsAsErrors=true
-          dotnet build tests/Goo.Tests/Goo.Tests.gsproj -c Release -p:TreatWarningsAsErrors=true \
-            -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so"
+          dotnet build tests/Goo.Tests/Goo.Tests.gsproj -c Release -p:TreatWarningsAsErrors=true
           dotnet build Goo.Wasm/Goo.Wasm.gsproj -c Release -p:TreatWarningsAsErrors=true
           dotnet build tools/Goo.ShaderTool/Goo.ShaderTool.gsproj -c Release -p:TreatWarningsAsErrors=true
           dotnet build tools/Goo.DevTools.Cli/Goo.DevTools.Cli.gsproj -c Release -p:TreatWarningsAsErrors=true
@@ -226,11 +225,10 @@ jobs:
           wait "$PID_ALL"
           wait "$PID_GPU"
           wait "$PID_IL"
-      - name: Lint, onboarding, and release metadata checks
+      - name: Lint and onboarding checks
         run: |
           dotnet run --project tools/Goo.Repo/Goo.Repo.gsproj -c Release -- check lint
           dotnet run --no-build --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- onboarding
-          dotnet run --no-build --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- release --check
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
@@ -304,19 +302,16 @@ jobs:
       - name: Build and run Goo.Tests (Software + Live Apple Direct Native Metal GPU Parity)
         run: |
           mkdir -p artifacts/reports
-          dotnet build tests/Goo.Tests/Goo.Tests.gsproj -c Release -p:TreatWarningsAsErrors=true \
-            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/native/osx-arm64"
+          dotnet build tests/Goo.Tests/Goo.Tests.gsproj -c Release -p:TreatWarningsAsErrors=true
           TEST_DLL="tests/Goo.Tests/bin/Release/net10.0/Goo.Tests.dll"
           dotnet "$TEST_DLL" --junit=artifacts/reports/goo-tests-macos.xml
           dotnet "$TEST_DLL" --mode=gpu --junit=artifacts/reports/goo-metal-macos.xml
       - name: Verify dual-arch osx-arm64 + osx-x64 publish and universal .app staging
         run: |
           dotnet publish tests/Goo.Tests/Goo.Tests.gsproj -c Release -r osx-arm64 --self-contained true \
-            -p:GooEffectiveRuntimeIdentifier=osx-arm64 \
-            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/native/osx-arm64" -o artifacts/publish-osx-arm64
+            -p:GooEffectiveRuntimeIdentifier=osx-arm64 -o artifacts/publish-osx-arm64
           dotnet publish tests/Goo.Tests/Goo.Tests.gsproj -c Release -r osx-x64 --self-contained true \
-            -p:GooEffectiveRuntimeIdentifier=osx-x64 \
-            -p:GooMacOsX64NativeRoot="$PWD/artifacts/native/osx-x64" -o artifacts/publish-osx-x64
+            -p:GooEffectiveRuntimeIdentifier=osx-x64 -o artifacts/publish-osx-x64
           cp apps/Goo.Gallery/Info.plist artifacts/Goo.Tests.Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable Goo.Tests" artifacts/Goo.Tests.Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleName Goo.Tests" artifacts/Goo.Tests.Info.plist
@@ -459,17 +454,7 @@ jobs:
           mkdir -p artifacts/packages
           version="$(dotnet msbuild Directory.Build.props -getProperty:GooReleaseVersion -nologo)"
           dotnet pack Goo/Goo.gsproj -c Release -o artifacts/packages \
-            -p:TreatWarningsAsErrors=true -p:ContinuousIntegrationBuild=true -p:RepositoryCommit="$GITHUB_SHA" \
-            -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so" \
-            -p:GooLinuxSdlStaticPath="$PWD/artifacts/native/libSDL3.a" \
-            -p:GooLinuxTextStaticRoot="$PWD/artifacts/native/text" \
-            -p:GooLinuxArm64SdlPath="$PWD/artifacts/native/linux-arm64/libSDL3.so" \
-            -p:GooLinuxArm64SdlStaticPath="$PWD/artifacts/native/linux-arm64/libSDL3.a" \
-            -p:GooLinuxArm64TextStaticRoot="$PWD/artifacts/native/linux-arm64/text" \
-            -p:GooWindowsSdlPath="$PWD/artifacts/native/win-x64/SDL3.dll" \
-            -p:GooWindowsArm64SdlPath="$PWD/artifacts/native/win-arm64/SDL3.dll" \
-            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/native/osx-arm64" \
-            -p:GooMacOsX64NativeRoot="$PWD/artifacts/native/osx-x64"
+            -p:TreatWarningsAsErrors=true -p:ContinuousIntegrationBuild=true -p:RepositoryCommit="$GITHUB_SHA"
           dotnet pack Goo.Audio/Goo.Audio.gsproj -c Release -o artifacts/packages -p:TreatWarningsAsErrors=true -p:ContinuousIntegrationBuild=true -p:RepositoryCommit="$GITHUB_SHA"
           dotnet pack Goo.Accessibility/Goo.Accessibility.gsproj -c Release -o artifacts/packages -p:TreatWarningsAsErrors=true -p:ContinuousIntegrationBuild=true -p:RepositoryCommit="$GITHUB_SHA"
           dotnet pack Goo.Wasm/Goo.Wasm.gsproj -c Release -o artifacts/packages -p:TreatWarningsAsErrors=true -p:ContinuousIntegrationBuild=true -p:RepositoryCommit="$GITHUB_SHA" -p:GooWasmNativeRoot="$PWD/artifacts/wasm-native"
@@ -477,13 +462,7 @@ jobs:
             -p:TreatWarningsAsErrors=true -p:ContinuousIntegrationBuild=true -p:RepositoryCommit="$GITHUB_SHA" \
             -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME"
           dotnet pack tools/Goo.DevTools.Cli/Goo.DevTools.Cli.gsproj -c Release -o artifacts/packages \
-            -p:TreatWarningsAsErrors=true -p:ContinuousIntegrationBuild=true -p:RepositoryCommit="$GITHUB_SHA" \
-            -p:GooLinuxSdlPath="$PWD/artifacts/native/libSDL3.so" \
-            -p:GooLinuxArm64SdlPath="$PWD/artifacts/native/linux-arm64/libSDL3.so" \
-            -p:GooWindowsSdlPath="$PWD/artifacts/native/win-x64/SDL3.dll" \
-            -p:GooWindowsArm64SdlPath="$PWD/artifacts/native/win-arm64/SDL3.dll" \
-            -p:GooMacOsArm64NativeRoot="$PWD/artifacts/native/osx-arm64" \
-            -p:GooMacOsX64NativeRoot="$PWD/artifacts/native/osx-x64"
+            -p:TreatWarningsAsErrors=true -p:ContinuousIntegrationBuild=true -p:RepositoryCommit="$GITHUB_SHA"
           dotnet pack templates/Goo.Templates/Goo.Templates.gsproj -c Release -o artifacts/packages -p:TreatWarningsAsErrors=true -p:ContinuousIntegrationBuild=true -p:RepositoryCommit="$GITHUB_SHA"
           for pkg in Goo Goo.Audio Goo.Accessibility Goo.Wasm Goo.Android Goo.DevTools Goo.Templates; do
             test -f "artifacts/packages/$pkg.$version.nupkg"
@@ -555,7 +534,6 @@ jobs:
           GOO_VERSION="$(dotnet msbuild Directory.Build.props -getProperty:GooReleaseVersion -nologo)"
           echo "GOO_VERSION=$GOO_VERSION" >> "$GITHUB_ENV"
           test "$GITHUB_REF_NAME" = "v$GOO_VERSION"
-          dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- release --check
           git fetch origin main --no-tags
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
           dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- release --notes > "$RUNNER_TEMP/goo-release-notes.md"
@@ -633,7 +611,8 @@ jobs:
           tar -xzf "$archive" -C "$mcp_dir" mcp-publisher
 
           "$mcp_dir/mcp-publisher" login github-oidc
-          "$mcp_dir/mcp-publisher" publish tools/Goo.DevTools.Cli/.mcp/server.json
+          unzip -p "artifacts/packages/Goo.DevTools.$GOO_VERSION.nupkg" .mcp/server.json > "$mcp_dir/server.json"
+          "$mcp_dir/mcp-publisher" publish "$mcp_dir/server.json"
 
   verify:
     needs: [changes, linux-verify, windows-verify, macos-metal-verify, targets-wasm-android, release-packages]
