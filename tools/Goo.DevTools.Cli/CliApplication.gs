@@ -118,11 +118,14 @@ internal shared class CliApplication {
         }
     }
 
+    func ShouldScanAndroid(cli CommandLine?) bool ->
+        cli == nil ? AndroidDiscovery.ShouldScan() : Blank(cli.Get("pipe")) && AndroidDiscovery.ShouldScan(cli.Get("project"))
+
     async func ResolveTargetAsync(cli CommandLine) (string, DiscoveryDescriptor) {
         let (dir, pid) = (ResolveProjectDir(cli.Get("project"), ResolveProject(cli.Get("project"))),
             ParseOptInt(cli.Get("pid"), "pid"))
         let pipe = cli.Get("pipe")
-        let scanAndroid = Blank(pipe) || !DiagnosticClientTransport.IsTcpEndpoint(pipe!!)
+        let scanAndroid = ShouldScanAndroid(cli)
         let d = Discovery.Select(Discovery.Scan(dir, includeAndroid: scanAndroid), pid, pipe, cli.Get("app"),
             cli.Get("window"), cli.Has("latest")) ??
             await WaitForDescriptorAsync(dir, pid, cli, ParseWait(cli.Get("wait")))
@@ -140,6 +143,8 @@ internal shared class CliApplication {
             try { hs = await conn.HandshakeAsync(ct) }
             catch (OperationCanceledException) {
                 throw Ex("Timed out waiting for the Goo endpoint handshake.", "timeout", "handshake")
+            } catch (ex InvalidDataException) {
+                throw Ex(ex.Message, "handshake-failed", "handshake")
             }
             let pfx = "The Goo endpoint at ${d.Pipe}"
             if hs == nil {
@@ -150,6 +155,7 @@ internal shared class CliApplication {
             Req((d.ProcessId <= 0 || Int(msg!!["pid"]) == d.ProcessId)
                 && (Blank(d.WindowId) || Eq(Str(msg!!["windowId"]), d.WindowId)),
                 "$pfx did not confirm descriptor PID/window identity.")
+            await conn.SendClientHelloAsync(ct)
             return (d, conn, hs)
         } catch {
             await conn.DisposeAsync()
@@ -162,7 +168,7 @@ internal shared class CliApplication {
         let (timeout, t0, pid) = (ParseWait(cli.Get("wait")), Stopwatch.GetTimestamp(),
             ParseOptInt(cli.Get("pid"), "pid"))
         let pipe = cli.Get("pipe")
-        let scanAndroid = Blank(pipe) || !DiagnosticClientTransport.IsTcpEndpoint(pipe!!)
+        let scanAndroid = ShouldScanAndroid(cli)
         let scan = () -> Discovery.Matching(
             Discovery.Scan(dir, includeAndroid: scanAndroid), pid, pipe, cli.Get("app"), cli.Get("window"))
         var ms = scan()
@@ -185,7 +191,7 @@ internal shared class CliApplication {
             Out("No running Goo apps found.\nStart an app with `goo dev --project path/to/App.gsproj`.")
         } else {
             for x in items {
-                let ep = EqI(x.Transport, "tcp") ? " pipe=${x.Pipe}" : ""
+                let ep = EqI(x.Transport, "tcp") || EqI(x.Transport, "adb") ? " pipe=${x.Pipe}" : ""
                 Out("${x.DisplayName} pid=${x.ProcessId} window=${x.WindowId} title=${x.WindowTitle}$ep")
             }
         }
@@ -569,7 +575,7 @@ internal shared class CliApplication {
     ) DiscoveryDescriptor {
         let t0 = Stopwatch.GetTimestamp()
         let pipe = cli?.Get("pipe")
-        let allowAndroid = rtDir == nil && (Blank(pipe) || !DiagnosticClientTransport.IsTcpEndpoint(pipe!!))
+        let allowAndroid = rtDir == nil && ShouldScanAndroid(cli)
         var nextAndroidMs = 0L
         while Stopwatch.GetElapsedTime(t0) < timeout {
             let elapsedMs = int64(Stopwatch.GetElapsedTime(t0).TotalMilliseconds)
@@ -804,13 +810,18 @@ internal shared class CliApplication {
         }
 
         async func HandshakeAsync(ct CancellationToken) string? {
+            ObjectDisposedException.ThrowIf(dead, this)
+            return await DiagnosticClientTransport.ReadBoundedLineAsync(
+                st, DiagnosticClientTransport.MaxHandshakeBytes, ct)
+        }
+
+        async func SendClientHelloAsync(ct CancellationToken) {
             let caps = JArr(Sp(
                 "tree properties layout events logs accessibility capture source-navigation hot-reload"))
             await SendAsync(JsonObject(){
                 ["type"] = "hello", ["protocol"] = Discovery.Protocol, ["client"] = "goo-cli",
                 ["version"] = Version, ["capabilities"] = caps
             }, ct)
-            return await ReadLineAsync(ct)
         }
 
         async func SendAsync(msg JsonObject, ct CancellationToken) {

@@ -42,7 +42,7 @@ func Main() int32 {
         var selected DiscoveryDescriptor?
         if !sample {
             let pipe = cli.Get("pipe")
-            let scanAndroid = string.IsNullOrWhiteSpace(pipe) || !DiagnosticClientTransport.IsTcpEndpoint(pipe)
+            let scanAndroid = string.IsNullOrWhiteSpace(pipe) && AndroidDiscovery.ShouldScan(cli.Get("project"))
             let started = Stopwatch.GetTimestamp()
             var nextAndroidScan = 0L
             while selected == nil && Stopwatch.GetElapsedTime(started).TotalSeconds < seconds {

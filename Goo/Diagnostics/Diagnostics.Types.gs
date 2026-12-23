@@ -192,10 +192,96 @@ internal shared class DiagnosticClientTransport {
         return pipe.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? pipe[prefix.Length..] : pipe
     }
 
+    internal const AdbDefaultPort int32 = 5037
+    internal const MaxHandshakeBytes int32 = 65536
+    internal const GooAbstractSocketPrefix string = "goo-devtools-"
+
     private func eq(t string, a string) bool -> t.Equals(a, StringComparison.OrdinalIgnoreCase)
+
+    internal func AdbServerPort() int32 {
+        let env = Environment.GetEnvironmentVariable("ANDROID_ADB_SERVER_PORT")
+        if !String.IsNullOrWhiteSpace(env)
+            && Int32.TryParse(env.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var port)
+            && port > 0 && port <= 65535 {
+            return port
+        }
+        return AdbDefaultPort
+    }
 
     internal func IsTcpEndpoint(pipe string, transport string = "") bool ->
         eq(transport, "tcp") || pipe.StartsWith("tcp://", StringComparison.OrdinalIgnoreCase)
+
+    internal func IsAdbEndpoint(pipe string, transport string = "") bool ->
+        eq(transport, "adb") || pipe.StartsWith("adb://", StringComparison.OrdinalIgnoreCase)
+
+    internal func TryParseGooAbstractSocket(socket string, out pid int32, out seq int32) bool {
+        pid = 0
+        seq = 0
+        if !socket.StartsWith(GooAbstractSocketPrefix, StringComparison.Ordinal) { return false }
+        let rest = socket[GooAbstractSocketPrefix.Length..]
+        let dash = rest.IndexOf('-')
+        if dash <= 0 || dash >= rest.Length - 1 || rest.IndexOf('-', dash + 1) >= 0 { return false }
+        let pidPart = rest[..dash]
+        let seqPart = rest[(dash + 1)..]
+        for i in 0 ... pidPart.Length { if pidPart[i] < '0' || pidPart[i] > '9' { return false } }
+        for i in 0 ... seqPart.Length { if seqPart[i] < '0' || seqPart[i] > '9' { return false } }
+        if !Int32.TryParse(pidPart, NumberStyles.None, CultureInfo.InvariantCulture, out var p) || p <= 0 {
+            return false
+        }
+        if !Int32.TryParse(seqPart, NumberStyles.None, CultureInfo.InvariantCulture, out var s) || s <= 0 {
+            return false
+        }
+        pid = p
+        seq = s
+        return true
+    }
+
+    internal func TryParseAdbEndpoint(
+        pipe string,
+        out normalized string,
+        out serial string,
+        out socket string,
+        out pid int32,
+        out error string
+    ) bool {
+        normalized = ""
+        serial = ""
+        socket = ""
+        pid = 0
+        error = ""
+        if !pipe.StartsWith("adb://", StringComparison.OrdinalIgnoreCase) {
+            error = "Invalid ADB DevTools endpoint '$pipe'."
+            return false
+        }
+        let body = pipe[6..]
+        let sep = body.IndexOf('/')
+        if sep <= 0 || sep >= body.Length - 1 || body.IndexOf('/', sep + 1) >= 0 {
+            error = "Invalid ADB DevTools endpoint '$pipe'."
+            return false
+        }
+        let ser = body[..sep]
+        let sock = body[(sep + 1)..]
+        if ser.Length > 128 || ser[0] == '-' {
+            error = "Invalid ADB device serial in '$pipe'."
+            return false
+        }
+        for i in 0 ... ser.Length {
+            let ch = ser[i]
+            if ch <= ' ' || ch > '~' {
+                error = "Invalid ADB device serial in '$pipe'."
+                return false
+            }
+        }
+        if !TryParseGooAbstractSocket(sock, out var parsedPid, out var _seq) {
+            error = "ADB DevTools endpoint '$pipe' must target a goo-devtools-<pid>-<seq> socket."
+            return false
+        }
+        serial = ser
+        socket = sock
+        pid = parsedPid
+        normalized = "adb://" + ser + "/" + sock
+        return true
+    }
 
     internal func TryParseLoopbackTcp(
         pipe string,
@@ -237,11 +323,125 @@ internal shared class DiagnosticClientTransport {
         return false
     }
 
+    internal async func ReadBoundedLineAsync(
+        stream Stream, maxBytes int32, cancellationToken CancellationToken
+    ) Task[string?] {
+        let single = [1]uint8
+        let buf = List[uint8](256)
+        while true {
+            let n = await stream.ReadAsync(single, 0, 1, cancellationToken)
+            if n == 0 {
+                if buf.Count == 0 { return nil }
+                break
+            }
+            let b = single[0]
+            if b == 10 { break }
+            if b == 13 { continue }
+            if buf.Count >= maxBytes {
+                throw InvalidDataException("DevTools handshake exceeded $maxBytes bytes.")
+            }
+            buf.Add(b)
+        }
+        return Encoding.UTF8.GetString(buf.ToArray())
+    }
+
+    private async func readExactAsync(
+        stream Stream, buffer[]uint8, count int32, cancellationToken CancellationToken
+    ) Task[bool] {
+        var offset = 0
+        while offset < count {
+            let read = await stream.ReadAsync(buffer, offset, count - offset, cancellationToken)
+            if read <= 0 { return false }
+            offset += read
+        }
+        return true
+    }
+
+    private async func writeAdbRequestAsync(
+        stream Stream, payload string, cancellationToken CancellationToken
+    ) Task[bool] {
+        let body = Encoding.UTF8.GetBytes(payload)
+        if body.Length > 0xFFFF { return false }
+        let frame = [4 + body.Length]uint8
+        let hex = body.Length.ToString("x4", CultureInfo.InvariantCulture)
+        for i in 0 ... 4 { frame[i] = uint8(hex[i]) }
+        Array.Copy(body, 0, frame, 4, body.Length)
+        await stream.WriteAsync(frame, 0, frame.Length, cancellationToken)
+        await stream.FlushAsync(cancellationToken)
+        let status = [4]uint8
+        if !(await readExactAsync(stream, status, 4, cancellationToken)) { return false }
+        return status[0] == 79 && status[1] == 75 && status[2] == 65 && status[3] == 89
+    }
+
+    internal async func QueryAdbHostAsync(
+        service string, timeout TimeSpan, cancellationToken CancellationToken,
+        portOverride int32 = 0
+    ) Task[string?] {
+        using let cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
+        cts.CancelAfter(timeout)
+        let tok = cts.Token
+        let port = portOverride > 0 ? portOverride : AdbServerPort()
+        let s = Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp)
+        try {
+            await s.ConnectAsync(IPEndPoint(IPAddress.Loopback, port), tok)
+            using let stream = NetworkStream(s, ownsSocket: true)
+            if !(await writeAdbRequestAsync(stream, service, tok)) { return nil }
+            let lenBuf = [4]uint8
+            if !(await readExactAsync(stream, lenBuf, 4, tok)) { return nil }
+            let lenHex = Encoding.ASCII.GetString(lenBuf)
+            if !Int32.TryParse(lenHex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var len)
+                || len < 0 || len > 2 * 1024 * 1024 { return nil }
+            if len == 0 { return "" }
+            let data = [len]uint8
+            if !(await readExactAsync(stream, data, len, tok)) { return nil }
+            return Encoding.UTF8.GetString(data)
+        } catch {
+            s.Dispose()
+            rethrow
+        }
+    }
+
+    internal async func OpenAdbServiceAsync(
+        serial string, service string, timeout TimeSpan, cancellationToken CancellationToken,
+        portOverride int32 = 0
+    ) Task[Stream] {
+        using let cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
+        cts.CancelAfter(timeout)
+        let tok = cts.Token
+        let port = portOverride > 0 ? portOverride : AdbServerPort()
+        let s = Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp)
+        try {
+            await s.ConnectAsync(IPEndPoint(IPAddress.Loopback, port), tok)
+            let stream = NetworkStream(s, ownsSocket: true)
+            try {
+                if !(await writeAdbRequestAsync(stream, "host:transport:" + serial, tok)) {
+                    throw IOException("ADB device '$serial' is unavailable.")
+                }
+                if !(await writeAdbRequestAsync(stream, service, tok)) {
+                    throw IOException("ADB service '$service' failed on '$serial'.")
+                }
+                return stream
+            } catch {
+                stream.Dispose()
+                rethrow
+            }
+        } catch {
+            s.Dispose()
+            rethrow
+        }
+    }
+
     internal async func ConnectStreamAsync(pipe string, transport string, timeout TimeSpan,
         cancellationToken CancellationToken) Task[Stream] {
         using let cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
         cts.CancelAfter(timeout)
         let tok = cts.Token
+        if IsAdbEndpoint(pipe, transport) {
+            if !TryParseAdbEndpoint(pipe, out var _norm, out var serial, out var socket, out var _pid, out var err) {
+                throw ArgumentException(err)
+            }
+            return await OpenAdbServiceAsync(serial, "localabstract:" + socket, timeout, cancellationToken)
+        }
         if IsTcpEndpoint(pipe, transport) {
             if !TryParseLoopbackTcp(pipe, out var _, out var addr, out var port, out var nonLoopback, out var err) {
                 if nonLoopback { throw NotSupportedException(err) }

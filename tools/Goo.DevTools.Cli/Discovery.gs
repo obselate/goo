@@ -33,16 +33,9 @@ internal data class DiscoveryDescriptor(
 
     prop IsProcessAlive bool {
         get {
-            if DiagnosticClientTransport.IsTcpEndpoint(Pipe, Transport) {
-                try {
-                    using let s = DiagnosticClientTransport
-                        .ConnectStreamAsync(Pipe, "tcp", TimeSpan.FromMilliseconds(250), CancellationToken.None)
-                        .GetAwaiter().GetResult()
-                    return true
-                } catch (ex Exception) when ex is SocketException or IOException or
-                    OperationCanceledException or TimeoutException or NotSupportedException or ArgumentException {
-                    return false
-                }
+            if DiagnosticClientTransport.IsTcpEndpoint(Pipe, Transport)
+                || DiagnosticClientTransport.IsAdbEndpoint(Pipe, Transport) {
+                return Discovery.TryProbeEndpoint(Pipe, out var _d, 500)
             }
             if EqI(Transport, "unix-abstract") {
                 if OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() { return false }
@@ -157,14 +150,24 @@ internal shared class Discovery {
     ) IReadOnlyList[DiscoveryDescriptor] {
         var f = ds.AsEnumerable()
         var targetPipe = pipe
-        if !Blank(pipe) && DiagnosticClientTransport.IsTcpEndpoint(pipe!!) {
+        if !Blank(pipe) && DiagnosticClientTransport.IsAdbEndpoint(pipe!!) {
+            if !DiagnosticClientTransport.TryParseAdbEndpoint(
+                pipe!!, out var normalized, out var _ser, out var _sock, out var _pid, out var err
+            ) {
+                throw CliException(err)
+            }
+            targetPipe = normalized
+            if !ds.Any(x -> EqI(x.Pipe, normalized)) && TryProbeEndpoint(normalized, out var adbDesc) {
+                f = f.Append(adbDesc!!)
+            }
+        } else if !Blank(pipe) && DiagnosticClientTransport.IsTcpEndpoint(pipe!!) {
             if !DiagnosticClientTransport.TryParseLoopbackTcp(
                 pipe!!, out var normalized, out var _addr, out var _port, out var _nonLoopback, out var err
             ) {
                 throw CliException(err)
             }
             targetPipe = normalized
-            if !ds.Any(x -> EqI(x.Pipe, normalized)) && TryProbeTcp(normalized, out var tcpDesc) {
+            if !ds.Any(x -> EqI(x.Pipe, normalized)) && TryProbeEndpoint(normalized, out var tcpDesc) {
                 f = f.Append(tcpDesc!!)
             }
         } else if !Blank(pipe) && Path.IsPathFullyQualified(pipe!!) && !ds.Any(x -> Eq(x.Pipe, pipe)) &&
@@ -180,20 +183,34 @@ internal shared class Discovery {
         return f.ToArray()
     }
 
-    func TryProbeTcp(
-        pipe string, out d DiscoveryDescriptor?, timeoutMs int32 = 1000, descriptorPath string = ""
+    func TryProbeEndpoint(
+        pipe string, out d DiscoveryDescriptor?, timeoutMs int32 = 1000
     ) bool {
         d = nil
-        if !DiagnosticClientTransport.TryParseLoopbackTcp(
-            pipe, out var normalized, out var _addr, out var _port, out var _nonLoopback, out var _err
-        ) { return false }
+        var normalized = ""
+        var tx = ""
+        var expectedPid = 0
+        if DiagnosticClientTransport.IsAdbEndpoint(pipe) {
+            if !DiagnosticClientTransport.TryParseAdbEndpoint(
+                pipe, out normalized, out var _ser, out var _sock, out expectedPid, out var _err
+            ) { return false }
+            tx = "adb"
+        } else if DiagnosticClientTransport.IsTcpEndpoint(pipe) {
+            if !DiagnosticClientTransport.TryParseLoopbackTcp(
+                pipe, out normalized, out var _addr, out var _port, out var _nonLoopback, out var _err
+            ) { return false }
+            tx = "tcp"
+        } else {
+            return false
+        }
         try {
             using let cts = CancellationTokenSource(TimeSpan.FromMilliseconds(timeoutMs))
             using let stream = DiagnosticClientTransport
-                .ConnectStreamAsync(normalized, "tcp", TimeSpan.FromMilliseconds(timeoutMs), cts.Token)
+                .ConnectStreamAsync(normalized, tx, TimeSpan.FromMilliseconds(timeoutMs), cts.Token)
                 .GetAwaiter().GetResult()
-            using let reader = StreamReader(stream, UTF8Encoding(false), false, 16384, true)
-            let line = reader.ReadLineAsync(cts.Token).AsTask().GetAwaiter().GetResult()
+            let line = DiagnosticClientTransport
+                .ReadBoundedLineAsync(stream, DiagnosticClientTransport.MaxHandshakeBytes, cts.Token)
+                .GetAwaiter().GetResult()
             if Blank(line) { return false }
             using let doc = JsonDocument.Parse(line!!)
             let r = doc.RootElement
@@ -201,6 +218,7 @@ internal shared class Discovery {
             let proto = GetStr(r, "protocol")
             if !EqI(proto, Protocol) { return false }
             let pid = GetInt(r, "pid", "processId")
+            if expectedPid > 0 && pid != expectedPid { return false }
             let proc = GetStr(r, "process", "processName", "app") ?? ""
             let winId = GetStr(r, "windowId", "window")
             let title = GetStr(r, "title", "windowTitle")
@@ -214,11 +232,12 @@ internal shared class Discovery {
             }
             using let metaDoc = JsonDocument.Parse(metaObj.ToJsonString())
             d = DiscoveryDescriptor(
-                descriptorPath, Protocol, pid, proc, normalized, "tcp",
+                "", Protocol, pid, proc, normalized, tx,
                 Blank(proc) ? nil : proc, title, DateTimeOffset.UtcNow, metaDoc.RootElement.Clone())
             return true
-        } catch (ex Exception) when ex is SocketException or IOException or JsonException or
-            OperationCanceledException or TimeoutException or NotSupportedException or ArgumentException {
+        } catch (ex Exception) when ex is SocketException or IOException or InvalidDataException or
+            JsonException or OperationCanceledException or TimeoutException or
+            NotSupportedException or ArgumentException {
             return false
         }
     }
@@ -260,9 +279,10 @@ internal shared class Discovery {
                 win = ws.EnumerateArray().Where(c -> c.ValueKind == KObj)
                     .Select(c -> GetStr(c, "title", "windowTitle", "name")).FirstOrDefault(x -> !Blank(x))
             }
-            let tx = GetStr(r, "transport", "pipeTransport") ?? (
-                pipe!!.StartsWith("tcp://", OrdI) ? "tcp"
-                : (pipe!!.StartsWith("/", Ord) ? "unix" : "named-pipe"))
+            let tx = GetStr(r, "transport", "pipeTransport") ??
+                (pipe!!.StartsWith("/", Ord) ? "unix" : "named-pipe")
+            if DiagnosticClientTransport.IsTcpEndpoint(pipe!!, tx)
+                || DiagnosticClientTransport.IsAdbEndpoint(pipe!!, tx) { return false }
             let st DateTimeOffset? = DateTimeOffset.TryParse(
                 GetStr(r, "startedAt", "startTime", "createdUtc"), out var dt) ? dt : nil
             d = DiscoveryDescriptor(

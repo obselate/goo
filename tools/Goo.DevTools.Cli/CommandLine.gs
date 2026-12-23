@@ -37,7 +37,7 @@ internal data class CommandLine(
         const PDesc string = "Project file or directory."
         let Targets[]Opt = Opts(
             "project:PATH:$PDesc", "pid:PID:Select a process ID.",
-            "pipe:NAME:Select an exact pipe, socket, or loopback tcp://HOST:PORT endpoint.", "app:NAME:Match the application name.",
+            "pipe:NAME:Select an exact pipe, socket, adb://, or loopback tcp://HOST:PORT endpoint.", "app:NAME:Match the application name.",
             "window:ID_OR_TITLE:Match a stable window ID or window title.",
             "latest::Select the newest match instead of rejecting several matches.",
             "wait:SECONDS:Wait for an endpoint. Default: 15. Maximum: 300.")

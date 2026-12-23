@@ -604,11 +604,100 @@ internal shared class BehaviorInputMediaSuite {
             using let stream = DiagnosticClientTransport
                 .ConnectStreamAsync("tcp://localhost:$port", "tcp", TimeSpan.FromSeconds(2), CancellationToken.None)
                 .GetAwaiter().GetResult()
-            using let reader = StreamReader(stream, UTF8Encoding(false), false, 1024, true)
-            Check.Equal("loopback-ok", reader.ReadLine())
+            let line = DiagnosticClientTransport
+                .ReadBoundedLineAsync(stream, 64, CancellationToken.None)
+                .GetAwaiter().GetResult()
+            Check.Equal("loopback-ok", line)
             acceptTask.Wait(2000)
         } finally {
             listener.Stop()
+        }
+
+        using let bigLineStream = MemoryStream(Encoding.ASCII.GetBytes(String('a', 128) + "\n"))
+        let _ = Check.Throws[InvalidDataException](() -> {
+            let _ = DiagnosticClientTransport
+                .ReadBoundedLineAsync(bigLineStream, 64, CancellationToken.None)
+                .GetAwaiter().GetResult()
+        })
+
+        Check.True(DiagnosticClientTransport.TryParseGooAbstractSocket("goo-devtools-42-1", out var spid, out var sseq))
+        Check.Equal(42, spid)
+        Check.Equal(1, sseq)
+        for badSock in []string{"goo-devtools-", "goo-devtools-0-1", "goo-devtools-42-0", "goo-devtools-42-1-2", "jdwp-control", "goo-devtools-abc-1"} {
+            Check.False(DiagnosticClientTransport.TryParseGooAbstractSocket(badSock, out var bp, out var bs))
+            Check.True(bp == 0 && bs == 0)
+        }
+
+        Check.True(DiagnosticClientTransport.TryParseAdbEndpoint(
+            "adb://emulator-5554/goo-devtools-42-1", out var an, out var aser, out var asock, out var apid, out var aerr))
+        Check.Equal("adb://emulator-5554/goo-devtools-42-1", an)
+        Check.Equal("emulator-5554", aser)
+        Check.Equal("goo-devtools-42-1", asock)
+        Check.Equal(42, apid)
+        Check.Equal("", aerr)
+
+        for badAdb in []string{
+            "adb://emulator-5554/jdwp-control",
+            "adb://-bad/goo-devtools-42-1",
+            "adb://dev/goo-devtools-42-1/extra",
+            "adb://dev space/goo-devtools-42-1",
+            "adb:///goo-devtools-42-1"
+        } {
+            Check.False(DiagnosticClientTransport.TryParseAdbEndpoint(
+                badAdb, out var bn, out var bs, out var bso, out var bp, out var be))
+            Check.True(bn == "" && bs == "" && bso == "" && bp == 0 && be.Length > 0)
+        }
+
+        let adbServer = TcpListener(IPAddress.Loopback, 0)
+        adbServer.Start()
+        try {
+            let adbPort = IPEndPoint(adbServer.LocalEndpoint).Port
+            let readFrame = (ns NetworkStream) -> {
+                let lenBuf = [4]uint8
+                var off = 0
+                while off < 4 { off += ns.Read(lenBuf, off, 4 - off) }
+                let len = Int32.Parse(Encoding.ASCII.GetString(lenBuf), System.Globalization.NumberStyles.HexNumber)
+                let body = [len]uint8
+                off = 0
+                while off < len { off += ns.Read(body, off, len - off) }
+                return Encoding.UTF8.GetString(body)
+            }
+            let adbTask = Task.Run(() -> {
+                {
+                    using let c1 = adbServer.AcceptTcpClient()
+                    let ns = c1.GetStream()
+                    let cmd = readFrame(ns)
+                    Check.Equal("host:devices", cmd)
+                    let payload = "emulator-5554\tdevice\n"
+                    let resp = Encoding.ASCII.GetBytes("OKAY" + payload.Length.ToString("x4") + payload)
+                    ns.Write(resp, 0, resp.Length)
+                }
+                {
+                    using let c2 = adbServer.AcceptTcpClient()
+                    let ns = c2.GetStream()
+                    Check.Equal("host:transport:emulator-5554", readFrame(ns))
+                    ns.Write(Encoding.ASCII.GetBytes("OKAY"), 0, 4)
+                    Check.Equal("localabstract:goo-devtools-42-1", readFrame(ns))
+                    ns.Write(Encoding.ASCII.GetBytes("OKAY"), 0, 4)
+                    let hello = Encoding.UTF8.GetBytes("{\"protocol\":\"goo.devtools/1\",\"pid\":42}\n")
+                    ns.Write(hello, 0, hello.Length)
+                }
+            })
+            let devs = DiagnosticClientTransport
+                .QueryAdbHostAsync("host:devices", TimeSpan.FromSeconds(2), CancellationToken.None, adbPort)
+                .GetAwaiter().GetResult()
+            Check.Equal("emulator-5554\tdevice\n", devs)
+            using let tun = DiagnosticClientTransport
+                .OpenAdbServiceAsync("emulator-5554", "localabstract:goo-devtools-42-1",
+                    TimeSpan.FromSeconds(2), CancellationToken.None, adbPort)
+                .GetAwaiter().GetResult()
+            let tunLine = DiagnosticClientTransport
+                .ReadBoundedLineAsync(tun, 1024, CancellationToken.None)
+                .GetAwaiter().GetResult()
+            Check.Equal("{\"protocol\":\"goo.devtools/1\",\"pid\":42}", tunLine)
+            adbTask.Wait(2000)
+        } finally {
+            adbServer.Stop()
         }
     }
 

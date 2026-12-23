@@ -1,64 +1,54 @@
 package Goo.DevTools.Cli
 
+import Goo
 import Goo.DevTools.Cli.CommandLine
 import System
 import System.Collections.Generic
-import System.ComponentModel
-import System.Diagnostics
-import System.Globalization
 import System.IO
 import System.Linq
+import System.Net.Sockets
+import System.Text
+import System.Threading
 
 internal shared class AndroidDiscovery {
-    private const SocketPrefix string = "goo-devtools-"
-    private const AbstractPrefix string = "localabstract:"
+    private const MaxProcNetUnixBytes int32 = 2 * 1024 * 1024
 
-    func ShouldScan() bool {
+    func ShouldScan(explicitProject string? = nil) bool {
         if Eq(Environment.GetEnvironmentVariable("GOO_NO_ADB"), "1") { return false }
-        if !Blank(Environment.GetEnvironmentVariable("GOO_ADB")) { return true }
-        return Blank(Environment.GetEnvironmentVariable("GOO_DEVTOOLS_DIR"))
+        if !Blank(Environment.GetEnvironmentVariable("GOO_DEVTOOLS_DIR")) { return false }
+        if !Blank(explicitProject) { return IsAndroidProject(explicitProject!!) }
+        return true
     }
 
-    func FindAdb() string? {
-        let exe = OperatingSystem.IsWindows() ? "adb.exe" : "adb"
-        if let explicit = Environment.GetEnvironmentVariable("GOO_ADB") && !Blank(explicit) {
-            return File.Exists(explicit) ? explicit : nil
-        }
-        if let pathEnv = Environment.GetEnvironmentVariable("PATH") {
-            for entry in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries) {
-                let candidate = Path.Combine(entry.Trim(), exe)
-                if File.Exists(candidate) { return candidate }
+    func IsAndroidProject(path string) bool {
+        try {
+            let full = Path.GetFullPath(path)
+            if File.Exists(full) { return ProjectFileTargetsAndroid(full) }
+            if Directory.Exists(full) {
+                let exts = []string{".gsproj", ".csproj", ".fsproj", ".vbproj"}
+                for file in Directory.EnumerateFiles(full, "*.*proj") {
+                    if exts.Any(e -> file.EndsWith(e, OrdI)) && ProjectFileTargetsAndroid(file) { return true }
+                }
             }
+            return false
+        } catch (ex Exception) when ex is IOException or UnauthorizedAccessException or ArgumentException {
+            return false
         }
-        let sdkDirs = List[string]()
-        for envName in []string{"ANDROID_HOME", "ANDROID_SDK_ROOT"} {
-            if let v = Environment.GetEnvironmentVariable(envName) && !Blank(v) { sdkDirs.Add(v) }
-        }
-        if OperatingSystem.IsWindows() {
-            let local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
-            if !Blank(local) { sdkDirs.Add(Path.Combine(local, "Android", "Sdk")) }
-        } else {
-            let home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
-            if !Blank(home) {
-                if OperatingSystem.IsMacOS() { sdkDirs.Add(Path.Combine(home, "Library", "Android", "sdk")) }
-                else { sdkDirs.Add(Path.Combine(home, "Android", "Sdk")) }
-            }
-        }
-        for sdk in sdkDirs {
-            let candidate = Path.Combine(sdk, "platform-tools", exe)
-            if File.Exists(candidate) { return candidate }
-        }
-        return nil
+    }
+
+    private func ProjectFileTargetsAndroid(path string) bool {
+        let text = File.ReadAllText(path)
+        return text.Contains("-android", OrdI) || text.Contains("Goo.Android", OrdI)
     }
 
     func ParseDevices(output string) IReadOnlyList[string] {
         let devices = List[string]()
         for raw in output.Split('\n') {
             let line = raw.Trim()
-            if line.Length == 0 || line.StartsWith("List of devices", OrdI)
-                || line.StartsWith("*", Ord) { continue }
+            if line.Length == 0 { continue }
             let parts = line.Split([]char{' ', '\t'}, StringSplitOptions.RemoveEmptyEntries)
-            if parts.Length >= 2 && Eq(parts[1], "device") && !devices.Contains(parts[0], Cmp) {
+            if parts.Length >= 2 && Eq(parts[1], "device") && !parts[0].StartsWith('-')
+                && !devices.Contains(parts[0], Cmp) {
                 devices.Add(parts[0])
             }
         }
@@ -70,13 +60,13 @@ internal shared class AndroidDiscovery {
         let fallback = List[string]()
         for raw in procNetUnix.Split('\n') {
             let line = raw.Trim()
-            if !line.Contains("@$SocketPrefix", Ord) { continue }
+            if !line.Contains("@${DiagnosticClientTransport.GooAbstractSocketPrefix}", Ord) { continue }
             let parts = line.Split([]char{' ', '\t'}, StringSplitOptions.RemoveEmptyEntries)
             if parts.Length == 0 { continue }
             let path = parts[parts.Length - 1]
-            if !path.StartsWith("@$SocketPrefix", Ord) { continue }
+            if path.Length < 2 || path[0] != '@' { continue }
             let name = path[1 ..]
-            if name.Length <= SocketPrefix.Length { continue }
+            if !DiagnosticClientTransport.TryParseGooAbstractSocket(name, out var _pid, out var _seq) { continue }
             let isListen = parts.Length >= 7 && Eq(parts[3], "00010000") && Eq(parts[5], "01")
             let target = isListen ? listening : fallback
             if !target.Contains(name, Cmp) { target.Add(name) }
@@ -84,93 +74,51 @@ internal shared class AndroidDiscovery {
         return listening.Count > 0 ? listening : fallback
     }
 
-    func ParseForwards(output string, serial string) Dictionary[string, int32] {
-        let forwards = Dictionary[string, int32](Cmp)
-        for raw in output.Split('\n') {
-            let line = raw.Trim()
-            if line.Length == 0 { continue }
-            let parts = line.Split([]char{' ', '\t'}, StringSplitOptions.RemoveEmptyEntries)
-            if parts.Length < 3 || !Eq(parts[0], serial) { continue }
-            if !parts[1].StartsWith("tcp:", OrdI) || !parts[2].StartsWith("$AbstractPrefix$SocketPrefix", Ord) {
-                continue
-            }
-            if int32.TryParse(parts[1][4 ..], NumberStyles.None, CultureInfo.InvariantCulture, out var port)
-                && port > 0 && port <= 65535 {
-                let socket = parts[2][AbstractPrefix.Length ..]
-                if !forwards.ContainsKey(socket) { forwards[socket] = port }
-            }
-        }
-        return forwards
-    }
-
     func Scan() IReadOnlyList[DiscoveryDescriptor] {
         let list = List[DiscoveryDescriptor]()
         if !ShouldScan() { return list }
-        guard let adb = FindAdb() else { return list }
-        guard let devOut = RunAdb(adb, []string{"devices"}, 3000) else { return list }
-        let devices = ParseDevices(devOut)
-        if devices.Count == 0 { return list }
-        for serial in devices {
-            guard let unixOut = RunAdb(adb, []string{"-s", serial, "shell", "cat", "/proc/net/unix"}, 2000) else {
-                continue
-            }
-            let sockets = ParseGooAbstractSockets(unixOut)
-            let fwdOut = RunAdb(adb, []string{"-s", serial, "forward", "--list"}, 1500) ?? ""
-            let forwards = ParseForwards(fwdOut, serial)
-            let activeSet = HashSet[string](sockets, Cmp)
-            for kv in forwards {
-                if !activeSet.Contains(kv.Key) {
-                    let _ = RunAdb(adb, []string{"-s", serial, "forward", "--remove", "tcp:${kv.Value}"}, 1000)
-                }
-            }
-            for socket in sockets {
-                var port = 0
-                var allocatedNew = false
-                if forwards.TryGetValue(socket, out var existingPort) {
-                    port = existingPort
-                } else if let allocated = RunAdb(
-                    adb, []string{"-s", serial, "forward", "tcp:0", "$AbstractPrefix$socket"}, 2000
-                ) {
-                    let trimmed = allocated.Trim()
-                    if int32.TryParse(trimmed, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)
-                        && parsed > 0 && parsed <= 65535 {
-                        port = parsed
-                        allocatedNew = true
-                    }
-                }
-                if port <= 0 { continue }
-                let pipe = "tcp://127.0.0.1:$port"
-                if Discovery.TryProbeTcp(pipe, out var desc, 1000, "adb:$serial:$socket") {
+        let devOut = QueryDevices()
+        if Blank(devOut) { return list }
+        for serial in ParseDevices(devOut!!) {
+            let unixOut = ReadProcNetUnix(serial)
+            if Blank(unixOut) { continue }
+            for socket in ParseGooAbstractSockets(unixOut!!) {
+                if Discovery.TryProbeEndpoint("adb://$serial/$socket", out var desc, 1000) {
                     list.Add(desc!!)
-                } else if allocatedNew {
-                    let _ = RunAdb(adb, []string{"-s", serial, "forward", "--remove", "tcp:$port"}, 1000)
                 }
             }
         }
         return list
     }
 
-    private func RunAdb(adb string, args[]string, timeoutMs int32) string? {
+    private func QueryDevices() string? {
         try {
-            let psi = ProcessStartInfo(adb){
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
+            return DiagnosticClientTransport
+                .QueryAdbHostAsync("host:devices", TimeSpan.FromMilliseconds(500), CancellationToken.None)
+                .GetAwaiter().GetResult()
+        } catch (ex Exception) when ex is SocketException or IOException or
+            OperationCanceledException or TimeoutException {
+            return nil
+        }
+    }
+
+    private func ReadProcNetUnix(serial string) string? {
+        try {
+            using let cts = CancellationTokenSource(TimeSpan.FromMilliseconds(1500))
+            using let stream = DiagnosticClientTransport
+                .OpenAdbServiceAsync(serial, "exec:cat /proc/net/unix", TimeSpan.FromMilliseconds(1500), cts.Token)
+                .GetAwaiter().GetResult()
+            using let ms = MemoryStream()
+            let buf = [8192]uint8
+            while ms.Length < MaxProcNetUnixBytes {
+                let toRead = int32(Math.Min(int64(buf.Length), int64(MaxProcNetUnixBytes) - ms.Length))
+                let read = stream.ReadAsync(buf, 0, toRead, cts.Token).GetAwaiter().GetResult()
+                if read <= 0 { break }
+                ms.Write(buf, 0, read)
             }
-            for a in args { psi.ArgumentList.Add(a) }
-            using let proc = Process.Start(psi)
-            if proc == nil { return nil }
-            let readTask = proc.StandardOutput.ReadToEndAsync()
-            let errTask = proc.StandardError.ReadToEndAsync()
-            if !proc.WaitForExit(timeoutMs) {
-                try { proc.Kill(true) } catch (_ Exception) { }
-                return nil
-            }
-            if proc.ExitCode != 0 { return nil }
-            let _ = errTask.Wait(200)
-            return readTask.Wait(200) ? readTask.Result : nil
-        } catch (ex Exception) when ex is Win32Exception or IOException or InvalidOperationException {
+            return Encoding.UTF8.GetString(ms.GetBuffer(), 0, int32(ms.Length))
+        } catch (ex Exception) when ex is SocketException or IOException or
+            OperationCanceledException or TimeoutException {
             return nil
         }
     }
