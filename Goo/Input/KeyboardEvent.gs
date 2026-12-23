@@ -283,6 +283,7 @@ private func copyAutofillHints(values IReadOnlyList[string]?) []?string {
 
 internal class InputCallbackSet {
   internal var FocusTarget ElementHandle?
+  internal var FocusNavigation FocusNavigation?
   internal var OnKeyDown Func[KeyEvent, bool]?
   internal var OnKeyUp Func[KeyEvent, bool]?
   internal var OnFocus Action[FocusEvent]?
@@ -294,7 +295,7 @@ internal class InputCallbackSet {
   internal var Gestures GestureBinding?
 
   internal func Empty() bool -> OnKeyDown == nil && OnKeyUp == nil && OnFocus == nil && OnBlur == nil
-    && OnPointerEnter == nil && OnPointerLeave == nil && FocusTarget == nil
+    && OnPointerEnter == nil && OnPointerLeave == nil && FocusTarget == nil && FocusNavigation == nil
     && TextInput == nil && DragDrop == nil && Gestures == nil
 }
 
@@ -315,6 +316,7 @@ internal shared class InputCallbacks {
   }
 
   internal func BlobFocusTarget(b Blob) ElementHandle? -> (b as Element?)?.inputCallbacks?.FocusTarget
+  internal func BlobFocusNavigation(b Blob) FocusNavigation? -> (b as Element?)?.inputCallbacks?.FocusNavigation
   internal func BlobKeyDown(b Blob) Func[KeyEvent, bool]? -> (b as Element?)?.inputCallbacks?.OnKeyDown
   internal func BlobKeyUp(b Blob) Func[KeyEvent, bool]? -> (b as Element?)?.inputCallbacks?.OnKeyUp
   internal func BlobFocus(b Blob) Action[FocusEvent]? -> (b as Element?)?.inputCallbacks?.OnFocus
@@ -323,6 +325,7 @@ internal shared class InputCallbacks {
   internal func BlobPointerLeave(b Blob) Action[PointerEvent]? -> (b as Element?)?.inputCallbacks?.OnPointerLeave
 
   internal func FocusTarget(n Node) ElementHandle? -> n.InputCallbacksState?.FocusTarget
+  internal func FocusNavigation(n Node) FocusNavigation? -> n.InputCallbacksState?.FocusNavigation
   internal func KeyDown(n Node) Func[KeyEvent, bool]? -> n.InputCallbacksState?.OnKeyDown
   internal func KeyUp(n Node) Func[KeyEvent, bool]? -> n.InputCallbacksState?.OnKeyUp
   internal func Focus(n Node) Action[FocusEvent]? -> n.InputCallbacksState?.OnFocus
@@ -344,6 +347,10 @@ internal shared class InputCallbacks {
 
   internal func SetBlobFocusTarget(b Blob, v ElementHandle?) {
     let _ = editBlob(b, v != nil, cb -> { cb.FocusTarget = v })
+  }
+  internal func SetBlobFocusNavigation(b Blob, v FocusNavigation?) {
+    let normalized = v != nil && !v.IsEmpty ? v : nil
+    let _ = editBlob(b, normalized != nil, cb -> { cb.FocusNavigation = normalized })
   }
   internal func SetFocusTarget(n Node, target ElementHandle?) bool {
     if FocusTarget(n) == target { return false }
@@ -372,6 +379,7 @@ internal shared class InputCallbacks {
     dst ??= EnsureNodeCallbacks(n)
     dst.OnKeyDown = src?.OnKeyDown
     dst.FocusTarget = src?.FocusTarget
+    dst.FocusNavigation = src?.FocusNavigation
     dst.OnKeyUp = src?.OnKeyUp
     dst.OnFocus = src?.OnFocus
     dst.OnBlur = src?.OnBlur

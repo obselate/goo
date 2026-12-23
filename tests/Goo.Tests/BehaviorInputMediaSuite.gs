@@ -103,6 +103,7 @@ internal shared class BehaviorInputMediaSuite {
         runner.Add("InputFocus", "PointerHitTestButtonFocusTraversalDragDropAndClipboard", () -> TestInputFocusDragClipboard(), false)
         runner.Add("InputFocus", "TextEntryTypingAndImeComposition", () -> TestTextEntryAndIme(), false)
         runner.Add("InputFocus", "RemoteGamepadKeysPlatformCodeAndBackForwardNavigation", () -> TestRemoteKeysAndNavigation(), false)
+        runner.Add("InputFocus", "DirectionalFocusNavigationScopesOverridesAndScrollReveal", () -> TestDirectionalFocus(), false)
         runner.Add("Accessibility", "SemanticTreePublicationHitTestAndActions", () -> TestAccessibility(), false)
         runner.Add("Media", "ImageDecodePngJpegWebpGifLimitsAndDynamicUpdate", () -> TestImages())
         runner.Add("Media", "SvgParseErrorHandlingAndShaderData", () -> TestSvgAndShaders())
@@ -347,6 +348,384 @@ internal shared class BehaviorInputMediaSuite {
         Check.Equal(p2, p1)
         Check.True(p1 == p2)
         Check.False(p1 != p2)
+    }
+
+    private func TestDirectionalFocus() {
+        // Value equality and constructor checks for FocusNavigation.
+        let hA = ElementHandle()
+        let hB = ElementHandle()
+        let nav1 = FocusNavigation(true, up: hA, down: hB)
+        let nav2 = FocusNavigation{ Directional: true, Up: hA, Down: hB }
+        let nav3 = FocusNavigation{ Directional: false, Up: hA, Down: hB }
+        Check.True(nav1 == nav2 && nav1.Equals(nav2) && nav1.Equals(object(nav2)))
+        Check.Equal(nav1.GetHashCode(), nav2.GetHashCode())
+        Check.True(nav1 != nav3)
+
+        // 1. Grid + wide header/footer + TextEntry + custom OnKeyDown + subtree opt-in/opt-out + overrides + modal scope.
+        let rootCol = ElementHandle()
+        let hdr = ElementHandle()
+        let b00 = ElementHandle()
+        let b10 = ElementHandle()
+        let b01 = ElementHandle()
+        let b11 = ElementHandle()
+        let entryH = ElementHandle()
+        let sliderH = ElementHandle()
+        let optOutBtn = ElementHandle()
+        let optOutRight = ElementHandle()
+        let ftr = ElementHandle()
+        let modalBtn1 = ElementHandle()
+        let modalBtn2 = ElementHandle()
+
+        var useOverride = false
+        var overrideTargetDisabled = false
+        var showModal = false
+        var sliderRightCount = 0
+        var blockDownWithPreventDefault = false
+        var entryVal = "abc"
+        var subtreeOptInOnly = false
+        var optOutSubtree = false
+
+        let cell = NavTestCell(() -> {
+            let rootChildren = List[Blob]{
+                Button{
+                    Handle: hdr,
+                    Width: Length.Px(300),
+                    Height: Length.Px(30),
+                    Children: []Blob{ Text("Header") }
+                },
+                Column{
+                    FocusNavigation: if subtreeOptInOnly { FocusNavigation{ Directional: true } } else { default(FocusNavigation?) },
+                    Gap: Length.Px(10),
+                    Children: []Blob{
+                        Row{
+                            Gap: Length.Px(20),
+                            Children: []Blob{
+                                Button{
+                                    Handle: b00,
+                                    Width: Length.Px(100),
+                                    Height: Length.Px(30),
+                                    FocusNavigation: if useOverride { FocusNavigation{ Down: b11 } } else { default(FocusNavigation?) },
+                                    OnKeyDown: (e KeyEvent) -> {
+                                        if blockDownWithPreventDefault && e.Key == Key.Down {
+                                            e.PreventDefault()
+                                        }
+                                        return false
+                                    },
+                                    Children: []Blob{ Text("0,0") }
+                                },
+                                Button{
+                                    Handle: b10,
+                                    Width: Length.Px(100),
+                                    Height: Length.Px(30),
+                                    Children: []Blob{ Text("1,0") }
+                                }
+                            }
+                        },
+                        Row{
+                            Gap: Length.Px(20),
+                            Children: []Blob{
+                                Button{
+                                    Handle: b01,
+                                    Width: Length.Px(100),
+                                    Height: Length.Px(30),
+                                    Children: []Blob{ Text("0,1") }
+                                },
+                                Button{
+                                    Handle: b11,
+                                    Disabled: overrideTargetDisabled,
+                                    Width: Length.Px(100),
+                                    Height: Length.Px(30),
+                                    Children: []Blob{ Text("1,1") }
+                                }
+                            }
+                        }
+                    }
+                },
+                Row{
+                    Gap: Length.Px(12),
+                    Children: []Blob{
+                        TextEntry{
+                            Handle: entryH,
+                            Value: entryVal,
+                            Width: Length.Px(120),
+                            Height: Length.Px(30),
+                            OnChange: (v string) -> { entryVal = v }
+                        },
+                        Button{
+                            Handle: sliderH,
+                            Width: Length.Px(100),
+                            Height: Length.Px(30),
+                            OnKeyDown: (e KeyEvent) -> {
+                                if e.Key == Key.Right {
+                                    sliderRightCount++
+                                    return true
+                                }
+                                return false
+                            },
+                            Children: []Blob{ Text("Slider") }
+                        }
+                    }
+                },
+                Row{
+                    FocusNavigation: if optOutSubtree { FocusNavigation{ Directional: false } } else { default(FocusNavigation?) },
+                    Gap: Length.Px(12),
+                    Children: []Blob{
+                        Button{
+                            Handle: optOutBtn,
+                            Width: Length.Px(100),
+                            Height: Length.Px(30),
+                            Children: []Blob{ Text("OptOutL") }
+                        },
+                        Button{
+                            Handle: optOutRight,
+                            Width: Length.Px(100),
+                            Height: Length.Px(30),
+                            Children: []Blob{ Text("OptOutR") }
+                        }
+                    }
+                },
+                Button{
+                    Handle: ftr,
+                    Width: Length.Px(300),
+                    Height: Length.Px(30),
+                    Children: []Blob{ Text("Footer") }
+                }
+            }
+            if showModal {
+                rootChildren.Add(Portal{
+                    FocusScope: FocusScopeOptions(modal: true),
+                    Focusable: true,
+                    Width: Length.Px(260),
+                    Height: Length.Px(140),
+                    Children: []Blob{
+                        Column{
+                            Gap: Length.Px(8),
+                            Children: []Blob{
+                                Button{
+                                    Handle: modalBtn1,
+                                    Width: Length.Px(100),
+                                    Height: Length.Px(30),
+                                    FocusNavigation: FocusNavigation{ Down: ftr },
+                                    Children: []Blob{ Text("Modal1") }
+                                },
+                                Button{
+                                    Handle: modalBtn2,
+                                    Width: Length.Px(100),
+                                    Height: Length.Px(30),
+                                    Children: []Blob{ Text("Modal2") }
+                                }
+                            }
+                        }
+                    }
+                })
+            }
+            return Column{
+                Handle: rootCol,
+                Width: Length.Px(360),
+                Height: Length.Px(320),
+                Padding: Edges(10),
+                Gap: Length.Px(10),
+                Focusable: true,
+                Children: rootChildren
+            }
+        })
+
+        using let host = TestHost()
+        let win = host.Mount(cell, 360, 320)
+
+        // Default DirectionalFocus is false: arrow keys do not move focus, imperative MoveFocus still works.
+        Check.False(win.Input.DirectionalFocus, "WindowInput.DirectionalFocus must default to false")
+        let _ = Check.Throws[ArgumentOutOfRangeException](() -> { let _ = win.Input.MoveFocus(FocusDirection(99)) })
+
+        let _ = b00.Focus()
+        host.Pump(1)
+        Check.True(b00.IsFocused)
+        host.Input.KeyPress(Key.Right, KeyModifiers.None)
+        host.Pump(1)
+        Check.True(b00.IsFocused, "Arrows must not move focus while directional focus is off")
+        Check.True(win.Input.MoveFocus(FocusDirection.Right), "Imperative MoveFocus(FocusDirection) must work when off")
+        Check.True(b10.IsFocused, "MoveFocus(Right) must move from (0,0) to (1,0)")
+
+        // Subtree opt-in with WindowInput.DirectionalFocus == false.
+        subtreeOptInOnly = true
+        cell.Refresh()
+        host.Pump(1)
+        let _ = b00.Focus()
+        host.Pump(1)
+        host.Input.KeyPress(Key.Right, KeyModifiers.None)
+        host.Pump(1)
+        Check.True(b10.IsFocused, "Subtree FocusNavigation.Directional=true must enable arrows inside subtree")
+        let _ = optOutBtn.Focus()
+        host.Pump(1)
+        host.Input.KeyPress(Key.Right, KeyModifiers.None)
+        host.Pump(1)
+        Check.True(optOutBtn.IsFocused, "Sibling outside opted-in subtree must not move on arrows")
+
+        // Enable window-level directional focus and test grid, wide header/footer, boundaries, modifiers, and repeat.
+        subtreeOptInOnly = false
+        optOutSubtree = true
+        cell.Refresh()
+        host.Pump(1)
+        win.Input.DirectionalFocus = true
+        Check.True(win.Input.DirectionalFocus)
+
+        // Unfocused window: Down focuses first leaf focusable (Header), skipping enclosing focusable root Column.
+        win.Input.ClearFocus()
+        host.Pump(1)
+        host.Input.KeyPress(Key.Down, KeyModifiers.None)
+        host.Pump(1)
+        Check.True(hdr.IsFocused, "Arrow when unfocused must focus first eligible leaf control")
+
+        // Focusing the enclosing focusable root Column and pressing Down enters Header instead of getting trapped.
+        let _ = rootCol.Focus()
+        host.Pump(1)
+        Check.True(rootCol.IsFocused)
+        host.Input.KeyPress(Key.Down, KeyModifiers.None)
+        host.Pump(1)
+        Check.True(hdr.IsFocused, "Down from enclosing focusable container must enter its top-most focusable child")
+
+        // Boundary check: Up from Header stays on Header and returns false.
+        Check.False(win.Input.MoveFocus(FocusDirection.Up), "Up at top edge must return false")
+        Check.True(hdr.IsFocused)
+
+        // Exact 2x2 grid navigation (must not jump to enclosing Focusable root Column).
+        let _ = b00.Focus()
+        host.Pump(1)
+        host.Input.KeyPress(Key.Right, KeyModifiers.None)
+        host.Pump(1)
+        Check.True(b10.IsFocused, "Right from (0,0) must focus (1,0)")
+        host.Input.KeyPress(Key.Down, KeyModifiers.None)
+        host.Pump(1)
+        Check.True(b11.IsFocused, "Down from (1,0) must focus (1,1)")
+        host.Input.KeyPress(Key.Left, KeyModifiers.None)
+        host.Pump(1)
+        Check.True(b01.IsFocused, "Left from (1,1) must focus (0,1)")
+        host.Input.KeyPress(Key.Up, KeyModifiers.None)
+        host.Pump(1)
+        Check.True(b00.IsFocused, "Up from (0,1) must focus (0,0)")
+
+        // Modified arrow keys must not trigger directional focus.
+        host.Input.KeyPress(Key.Right, KeyModifiers.Shift)
+        host.Input.KeyPress(Key.Down, KeyModifiers.Ctrl)
+        host.Pump(1)
+        Check.True(b00.IsFocused, "Modified arrow keys must not move directional focus")
+
+        // PreventDefault suppresses directional focus.
+        blockDownWithPreventDefault = true
+        host.Input.KeyPress(Key.Down, KeyModifiers.None)
+        host.Pump(1)
+        Check.True(b00.IsFocused, "PreventDefault must suppress directional focus fallback")
+        blockDownWithPreventDefault = false
+
+        // Subtree opt-out (Directional=false) overrides WindowInput.DirectionalFocus=true.
+        let _ = optOutBtn.Focus()
+        host.Pump(1)
+        host.Input.KeyPress(Key.Right, KeyModifiers.None)
+        host.Pump(1)
+        Check.True(optOutBtn.IsFocused, "FocusNavigation.Directional=false must opt subtree out")
+        optOutSubtree = false
+        cell.Refresh()
+        host.Pump(1)
+        // Wide footer below narrow left button must win cleanly.
+        host.Input.KeyPress(Key.Down, KeyModifiers.None)
+        host.Pump(1)
+        Check.True(ftr.IsFocused, "Down from narrow button above wide footer must focus wide footer")
+
+        // TextEntry keeps its own arrow behavior.
+        let _ = entryH.Focus()
+        host.Pump(1)
+        host.Input.KeyPress(Key.Right, KeyModifiers.None)
+        host.Input.KeyPress(Key.Down, KeyModifiers.None)
+        host.Input.KeyPress(Key.Up, KeyModifiers.None)
+        host.Pump(1)
+        Check.True(entryH.IsFocused, "TextEntry must keep arrow keys instead of moving focus")
+
+        // Custom OnKeyDown consumes Right while unhandled Down still moves focus.
+        let _ = sliderH.Focus()
+        host.Pump(1)
+        host.Input.KeyPress(Key.Right, KeyModifiers.None)
+        host.Pump(1)
+        Check.Equal(1, sliderRightCount, "Control OnKeyDown must consume Right")
+        Check.True(sliderH.IsFocused)
+        host.Input.KeyPress(Key.Down, KeyModifiers.None)
+        host.Pump(1)
+        Check.True(optOutRight.IsFocused, "Unhandled Down on custom control must move focus spatially")
+
+        // Explicit neighbor override jumps (0,0) -> (1,1) on Down, and falls back to (0,1) when disabled.
+        useOverride = true
+        cell.Refresh()
+        host.Pump(1)
+        let _ = b00.Focus()
+        host.Pump(1)
+        host.Input.KeyPress(Key.Down, KeyModifiers.None)
+        host.Pump(1)
+        Check.True(b11.IsFocused, "Explicit FocusNavigation.Down override must bypass geometric neighbor")
+
+        overrideTargetDisabled = true
+        cell.Refresh()
+        host.Pump(1)
+        let _ = b00.Focus()
+        host.Pump(1)
+        host.Input.KeyPress(Key.Down, KeyModifiers.None)
+        host.Pump(1)
+        Check.True(b01.IsFocused, "Ineligible disabled override must fall back to geometric neighbor")
+        overrideTargetDisabled = false
+        useOverride = false
+
+        // Modal FocusScope contains both geometry and explicit overrides pointing outside the scope.
+        showModal = true
+        cell.Refresh()
+        host.Pump(1)
+        Check.True(modalBtn1.IsFocused, "Modal FocusScope must focus its first button")
+        host.Input.KeyPress(Key.Down, KeyModifiers.None)
+        host.Pump(1)
+        Check.True(modalBtn2.IsFocused, "Override pointing outside modal scope must be ignored in favor of in-scope neighbor")
+        Check.False(win.Input.MoveFocus(FocusDirection.Down), "Directional focus must not escape modal FocusScope")
+        Check.True(modalBtn2.IsFocused)
+
+        // 2. Scroll-into-view test with vertical scroll container + repeated remote/gamepad arrow hold.
+        let scrollH = ElementHandle()
+        let scrollItems = [8]ElementHandle
+        for i in 0 ... 8 { scrollItems[i] = ElementHandle() }
+        let scrollCell = NavTestCell(() -> {
+            let btns = List[Blob]()
+            for i in 0 ... 8 {
+                btns.Add(Button{
+                    Handle: scrollItems[i],
+                    Width: Length.Px(200),
+                    Height: Length.Px(44),
+                    FlexShrink: 0,
+                    Children: []Blob{ Text("Item $i") }
+                })
+            }
+            return Column{
+                Handle: scrollH,
+                Width: Length.Px(240),
+                Height: Length.Px(120),
+                OverflowY: Overflow.Scroll,
+                Gap: Length.Px(6),
+                Children: btns
+            }
+        })
+        using let scrollHost = TestHost()
+        let scrollWin = scrollHost.Mount(scrollCell, 240, 120)
+        scrollWin.Input.SmoothScrolling = false
+        scrollWin.Input.DirectionalFocus = true
+        Check.True(scrollH.ScrollRange.Y > 0.0, "Scrollable column must overflow vertically")
+        let _ = scrollItems[0].Focus()
+        scrollHost.Pump(1)
+        Check.Equal(0.0, scrollH.ScrollOffset.Y)
+        for step in 1 ... 8 {
+            Check.True(scrollWin.Input.MoveFocus(FocusDirection.Down), "Down step $step must move focus")
+            scrollHost.Pump(1)
+            Check.True(scrollItems[step].IsFocused, "Step $step must focus item $step")
+        }
+        Check.True(scrollH.ScrollOffset.Y > 0.0, "Directional focus to off-screen item must scroll it into view")
+
+        // Verify hardware key-repeat (like held Android TV remote / gamepad D-pad) steps back up cleanly.
+        scrollHost.Input.DispatchKeyPress(Key.Up, KeyModifiers.None, 19, true, false)
+        scrollHost.Pump(1)
+        Check.True(scrollItems[6].IsFocused, "Repeated Up key-down must move focus upward")
     }
 
     private func TestAccessibility() {

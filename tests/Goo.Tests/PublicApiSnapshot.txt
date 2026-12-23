@@ -118,6 +118,8 @@ ctor|Goo.Embedding.GpuVulkanTextureDescription|public|()
 ctor|Goo.FileDialogFilter|public|(name:System.String,pattern:System.String)
 ctor|Goo.FileDialogOptions|public|()
 ctor|Goo.FileDialogOptions|public|(title:System.String="",initialPath:System.String="",multiple:System.Boolean=false,filters:System.Collections.Generic.IReadOnlyList`1<Goo.FileDialogFilter>?=null,suggestedName:System.String="")
+ctor|Goo.FocusNavigation|public|()
+ctor|Goo.FocusNavigation|public|(directional:System.Nullable`1<System.Boolean>,up:Goo.ElementHandle?=null,down:Goo.ElementHandle?=null,left:Goo.ElementHandle?=null,right:Goo.ElementHandle?=null)
 ctor|Goo.FocusScopeOptions|public|()
 ctor|Goo.FocusScopeOptions|public|(modal:System.Boolean,restoreFocus:System.Boolean=true,initialFocus:Goo.ElementHandle?=null)
 ctor|Goo.FontVariation|public|(tag:System.String,value:System.Single)
@@ -309,6 +311,7 @@ enum-underlying|Goo.FileDialogKind|System.Int32
 enum-underlying|Goo.FillRule|System.Int32
 enum-underlying|Goo.FlexDirection|System.Int32
 enum-underlying|Goo.FlexWrap|System.Int32
+enum-underlying|Goo.FocusDirection|System.Int32
 enum-underlying|Goo.FontStyle|System.Int32
 enum-underlying|Goo.GestureCancelReason|System.Int32
 enum-underlying|Goo.GesturePhase|System.Int32
@@ -564,6 +567,10 @@ enum|Goo.FlexDirection|Row|2
 enum|Goo.FlexWrap|NoWrap|0
 enum|Goo.FlexWrap|WrapReverse|2
 enum|Goo.FlexWrap|Wrap|1
+enum|Goo.FocusDirection|Down|1
+enum|Goo.FocusDirection|Left|2
+enum|Goo.FocusDirection|Right|3
+enum|Goo.FocusDirection|Up|0
 enum|Goo.FontStyle|Italic|1
 enum|Goo.FontStyle|Normal|0
 enum|Goo.GestureCancelReason|CallbackFailed|7
@@ -1402,6 +1409,11 @@ method|Goo.FileDialogFilter|GetHashCode|virtual|public|generic:|()->System.Int32
 method|Goo.FileDialogFilter|op_Equality|static|public|generic:|(left:Goo.FileDialogFilter,right:Goo.FileDialogFilter)->System.Boolean
 method|Goo.FileDialogFilter|op_Inequality|static|public|generic:|(left:Goo.FileDialogFilter,right:Goo.FileDialogFilter)->System.Boolean
 method|Goo.FocusEvent|StopPropagation|instance|public|generic:|()->System.Void
+method|Goo.FocusNavigation|Equals|instance|public|generic:|(other:Goo.FocusNavigation)->System.Boolean
+method|Goo.FocusNavigation|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
+method|Goo.FocusNavigation|GetHashCode|virtual|public|generic:|()->System.Int32
+method|Goo.FocusNavigation|op_Equality|static|public|generic:|(left:Goo.FocusNavigation,right:Goo.FocusNavigation)->System.Boolean
+method|Goo.FocusNavigation|op_Inequality|static|public|generic:|(left:Goo.FocusNavigation,right:Goo.FocusNavigation)->System.Boolean
 method|Goo.FocusScopeOptions|Equals|instance|public|generic:|(other:Goo.FocusScopeOptions)->System.Boolean
 method|Goo.FocusScopeOptions|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.FocusScopeOptions|GetHashCode|virtual|public|generic:|()->System.Int32
@@ -1988,6 +2000,7 @@ method|Goo.WindowDisplay|op_Equality|static|public|generic:|(left:Goo.WindowDisp
 method|Goo.WindowDisplay|op_Inequality|static|public|generic:|(left:Goo.WindowDisplay,right:Goo.WindowDisplay)->System.Boolean
 method|Goo.WindowInput|ClearFocus|instance|public|generic:|()->System.Void
 method|Goo.WindowInput|Execute|instance|public|generic:|(command:Goo.TextCommand)->System.Boolean
+method|Goo.WindowInput|MoveFocus|instance|public|generic:|(direction:Goo.FocusDirection)->System.Boolean
 method|Goo.WindowInput|MoveFocus|instance|public|generic:|(forward:System.Boolean=true)->System.Boolean
 method|Goo.WindowInput|SetSelection|instance|public|generic:|(selection:Goo.TextSelection)->System.Boolean
 method|Goo.WindowInput|SetSelection|instance|public|generic:|(start:System.Int32,end:System.Int32)->System.Boolean
@@ -2328,6 +2341,7 @@ property|Goo.Element|FlexBasis|System.Nullable`1<Goo.Length>|instance|get:public
 property|Goo.Element|FlexGrow|System.Nullable`1<System.Double>|instance|get:public,set:public|index:()
 property|Goo.Element|FlexShrink|System.Nullable`1<System.Double>|instance|get:public,set:public|index:()
 property|Goo.Element|Flex|System.Nullable`1<System.Double>|instance|get:public,set:public|index:()
+property|Goo.Element|FocusNavigation|System.Nullable`1<Goo.FocusNavigation>|instance|get:public,set:public|index:()
 property|Goo.Element|FocusStyle|Goo.Style?|instance|get:public,set:public|index:()
 property|Goo.Element|FocusTarget|Goo.ElementHandle?|instance|get:public,set:public|index:()
 property|Goo.Element|Focusable|System.Boolean|instance|get:public,set:public|index:()
@@ -2535,6 +2549,11 @@ property|Goo.FileDialogOptions|InitialPath|System.String|instance|get:public,ini
 property|Goo.FileDialogOptions|Multiple|System.Boolean|instance|get:public,init:public|index:()
 property|Goo.FileDialogOptions|SuggestedName|System.String|instance|get:public,init:public|index:()
 property|Goo.FileDialogOptions|Title|System.String|instance|get:public,init:public|index:()
+property|Goo.FocusNavigation|Directional|System.Nullable`1<System.Boolean>|instance|get:public,init:public|index:()
+property|Goo.FocusNavigation|Down|Goo.ElementHandle?|instance|get:public,init:public|index:()
+property|Goo.FocusNavigation|Left|Goo.ElementHandle?|instance|get:public,init:public|index:()
+property|Goo.FocusNavigation|Right|Goo.ElementHandle?|instance|get:public,init:public|index:()
+property|Goo.FocusNavigation|Up|Goo.ElementHandle?|instance|get:public,init:public|index:()
 property|Goo.FocusScopeOptions|InitialFocus|Goo.ElementHandle?|instance|get:public,init:public|index:()
 property|Goo.FocusScopeOptions|Modal|System.Boolean|instance|get:public,init:public|index:()
 property|Goo.FocusScopeOptions|RestoreFocus|System.Boolean|instance|get:public,init:public|index:()
@@ -3205,6 +3224,7 @@ property|Goo.WindowDisplay|ContentScale|System.Double|instance|get:public|index:
 property|Goo.WindowDisplay|Id|Goo.WindowDisplayId|instance|get:public|index:()
 property|Goo.WindowDisplay|Name|System.String|instance|get:public|index:()
 property|Goo.WindowDisplay|UsableBounds|System.Nullable`1<Goo.ElementRect>|instance|get:public|index:()
+property|Goo.WindowInput|DirectionalFocus|System.Boolean|instance|get:public,set:public|index:()
 property|Goo.WindowInput|DragStartDistance|System.Double|instance|get:public,set:public|index:()
 property|Goo.WindowInput|EditsText|System.Boolean|instance|get:public|index:()
 property|Goo.WindowInput|Modifiers|Goo.KeyModifiers|instance|get:public|index:()
@@ -3379,7 +3399,9 @@ type|Goo.FileDialogOptions|sealed-class|public|base:System.Object|interfaces:|ge
 type|Goo.FillRule|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.FlexDirection|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.FlexWrap|enum|public|base:System.Enum|interfaces:|generic:
+type|Goo.FocusDirection|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.FocusEvent|struct|public|base:System.ValueType|interfaces:|generic:
+type|Goo.FocusNavigation|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.FocusNavigation>|generic:
 type|Goo.FocusScopeOptions|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.FocusScopeOptions>|generic:
 type|Goo.FocusScope|sealed-class|public|base:System.Object|interfaces:System.IDisposable|generic:
 type|Goo.FontSource|sealed-class|public|base:System.Object|interfaces:System.IDisposable|generic:

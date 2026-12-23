@@ -168,6 +168,7 @@ internal class InputCoordinator {
     Focus.SetFocus(r, nil)
   }
   internal func MoveEditorFocus(root Node?, r Resolver, fwd bool) bool -> Focus.MoveFocus(root, r, fwd)
+  internal func MoveEditorFocus(root Node?, r Resolver, dir FocusDirection) bool -> Focus.MoveFocus(root, r, dir)
   internal func SetEditorSelection(root Node?, s int32, e int32) bool -> Text.SetEditorSelection(root, s, e)
   internal func SetEditorSelection(root Node?, sel TextSelection) bool ->
     Text.SetEditorSelection(root, sel.Anchor.Offset, sel.Active.Offset, sel)
@@ -404,6 +405,14 @@ public class WindowInput {
   public prop DragStartDistance float64 {
     get -> owner.DragStartDistanceInternal set -> owner.DragStartDistanceInternal = value
   }
+  /// Enables unmodified arrow-key spatial focus navigation across this window when not overridden by a subtree. The default is false.
+  public prop DirectionalFocus bool {
+    get -> onUi("WindowInput.DirectionalFocus", input.Focus.DirectionalFocusEnabled)
+    set {
+      owner.RequireUiThreadForInput("WindowInput.DirectionalFocus")
+      input.Focus.DirectionalFocusEnabled = value
+    }
+  }
   /// Reports whether the focused element accepts text editing.
   /// Reading this property in Build subscribes the owning Cell to changes.
   public prop EditsText bool {
@@ -449,6 +458,12 @@ public class WindowInput {
   /// @param forward True to move to the next focusable element; false to move to the previous one.
   public func MoveFocus(forward bool = true) bool ->
     exec(() -> input.MoveEditorFocus(owner.Tree, resolver, forward))
+  /// Moves focus to the nearest eligible element in the given cardinal direction within the active focus scope.
+  /// Respects explicit FocusNavigation neighbor overrides and scrolls the target into view.
+  /// @param direction The cardinal direction to search.
+  /// @returns True when focus moved to a new element.
+  public func MoveFocus(direction FocusDirection) bool ->
+    exec(() -> input.MoveEditorFocus(owner.Tree, resolver, direction))
   /// Clears focus and cancels transient composition.
   public func ClearFocus() {
     owner.PlatformInputHost.requireThread()

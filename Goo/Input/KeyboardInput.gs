@@ -277,6 +277,12 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
         if !repeat { focus.MoveFocus(root, resolver, !mods.HasShift) }
         return kdr(true)
       }
+      if down && !compActive && mods == KeyModifiers.None && focusGen == focus.Generation {
+        if let dir = DirectionalFocus.DirectionForKey(key)
+          && DirectionalFocus.IsEnabled(start, focus.DirectionalFocusEnabled) {
+          if focus.MoveFocus(root, resolver, dir) { return kdr(true) }
+        }
+      }
       if !repeat && down && !compActive && focusGen == focus.Generation {
         let isBack = (mods == KeyModifiers.None && (key == Key.BrowserBack || key == Key.GamepadB))
           || (!InputPolicy.Mac && key == Key.Left && mods == KeyModifiers.Alt)

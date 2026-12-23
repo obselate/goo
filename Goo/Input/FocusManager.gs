@@ -353,6 +353,7 @@ internal class FocusManager {
   private var changeGen int64
   private var nativeFocusAllowed bool = true
   private var keyboardModality bool
+  internal var DirectionalFocusEnabled bool
 
   internal var BeforeBlur Action[Node]?
   internal var AfterFocus Action[Node]?
@@ -475,7 +476,9 @@ internal class FocusManager {
         n.FocusedTextLink = forward ? 0 : links.Length - 1
         n.BumpScenePaintVersion()
       }
-      ScrollState.IntoView(n)
+      let immediateScroll = resolver.Owner?.SmoothScrollingInternal == false
+        || resolver.Owner?.Preferences.ReducedMotion == true
+      let _ = ScrollState.IntoView(n, immediate: immediateScroll)
     }
     return changeGen != before
   }
@@ -507,6 +510,28 @@ internal class FocusManager {
     let next = curIdx < 0 ? (forward ? 0 : order.Count - 1)
       : ((curIdx + (forward ? 1 : -1)) % order.Count + order.Count) % order.Count
     return focusAndReveal(resolver, order[next], forward)
+  }
+
+  internal func MoveFocus(root Node?, resolver Resolver, direction FocusDirection) bool {
+    DirectionalFocus.ValidateDirection(direction)
+    guard let tree = root else { return false }
+    let scopeRoot = FocusScopes.TraversalRoot(tree)
+    let cur = focusedM.Current
+    let forward = direction == FocusDirection.Down || direction == FocusDirection.Right
+    let candidates = List[Node]()
+    collectFocusables(scopeRoot, candidates)
+    if cur == nil || !FocusScopes.Contains(scopeRoot, cur) || !CanFocus(cur) {
+      let auto = findAutoFocus(scopeRoot)
+      let first = auto ?? DirectionalFocus.FindInitial(candidates) ?? scopeRoot
+      return CanFocus(first) && focusAndReveal(resolver, first, forward)
+    }
+    if let overridden = DirectionalFocus.ResolveOverride(cur, scopeRoot, direction, CanFocus) {
+      return focusAndReveal(resolver, overridden, forward)
+    }
+    if let next = DirectionalFocus.FindNext(cur, candidates, direction) {
+      return focusAndReveal(resolver, next, forward)
+    }
+    return false
   }
 
   internal func Dispose() {
