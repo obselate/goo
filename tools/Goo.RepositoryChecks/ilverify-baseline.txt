@@ -32,7 +32,6 @@
 [IL]: Error [StackByRef]: [Goo.Wasm.dll : Goo.Wasm.WebGpuWindowTarget::Render([Goo]Goo.Node, [Goo]Goo.Node, [Goo]Goo.Color, [S.P.CoreLib]System.Numerics.Vector2, [Goo]Goo.DiagnosticOverlay)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.Wasm.dll : Goo.Wasm.WebGpuWindowTarget::ResolveTextParamIndex(float32, float32, uint32, float32, float32)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.<Program>::createVkDevice(native int, [Goo]Goo.VkInstance, [Goo]Goo.VkInstanceDispatch, [Goo]Goo.VkPhysicalDevice, [Goo]Goo.VulkanQueueSelection, [Goo]Goo.VulkanDeviceCapabilities, [Goo]Goo.VulkanObjectAccounting)][offset][found Native Int] Expected ByRef on the stack.
-[IL]: Error [StackByRef]: [Goo.dll : Goo.<Program>::loadDevSlice([Goo]Goo.VkInstanceDispatch, [Goo]Goo.VkDevice, native int*, int32, int32, bool, bool)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.<Program>::tryLoadProc([Goo]Goo.VkInstanceDispatch, [Goo]Goo.VkDevice, string, void*)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.<Program>::unixFontId(uint64*, int64)][offset][found Native Int] Expected ByRef on the stack.
 [IL]: Error [StackByRef]: [Goo.dll : Goo.<Program>::vkCreateInstance(native int, [Goo]Goo.VulkanSurfaceHost, [Goo]Goo.VulkanDiagnostics, [Goo]Goo.VulkanObjectAccounting, [Goo]Goo.VulkanSwapchainMaintenanceVariant&, bool&, [Goo]Goo.VulkanDiagnosticsValidation&, string[]&)][offset][found Native Int] Expected ByRef on the stack.
@@ -203,7 +202,6 @@
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.<Program>::allocUtf8(string[], [Goo]Goo.VulkanWindowTargetExtensionPointer[]&)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.<Program>::hasExt([Goo]Goo.VkExtensionProperties[], string)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.<Program>::initFeatureChain([Goo]Goo.vkFeatureChain*, [Goo]Goo.VulkanDeviceCapabilities, bool)][offset] Unmanaged pointers are not a verifiable type.
-[IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.<Program>::loadDevSlice([Goo]Goo.VkInstanceDispatch, [Goo]Goo.VkDevice, native int*, int32, int32, bool, bool)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.<Program>::readFontPathId(string)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.<Program>::resolveGlobalProc(native int, [Goo]Goo.VkInstance, string)][offset] Unmanaged pointers are not a verifiable type.
 [IL]: Error [UnmanagedPointer]: [Goo.dll : Goo.<Program>::tryLoadProc([Goo]Goo.VkInstanceDispatch, [Goo]Goo.VkDevice, string, void*)][offset] Unmanaged pointers are not a verifiable type.

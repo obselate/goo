@@ -25,6 +25,8 @@ env:
   MSBUILDDISABLENODEREUSE: 1
   DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER: 1
   SDL_AUDIODRIVER: dummy
+  # The 11.0.100 SDK bundles a preview Android workload, so install this stable set instead.
+  DOTNET_WORKLOAD_SET: 11.0.100.1
 
 jobs:
   changes:
@@ -368,7 +370,7 @@ jobs:
         if: needs.changes.outputs.android == 'true' || needs.changes.outputs.release == 'true' || github.event_name == 'push'
         run: |
           (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'platforms;android-37.0' 'build-tools;36.0.0' 'build-tools;37.0.0'
-          dotnet workload install android --skip-manifest-update
+          dotnet workload install android --version "$DOTNET_WORKLOAD_SET"
       - name: Build Goo.Android and verify starter APK
         if: needs.changes.outputs.android == 'true' || needs.changes.outputs.release == 'true' || github.event_name == 'push'
         run: |
@@ -443,7 +445,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends meson ninja-build
           (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'platforms;android-37.0' 'build-tools;36.0.0' 'build-tools;37.0.0'
-          dotnet workload install android wasm-tools wasm-tools-net10 --skip-manifest-update
+          dotnet workload install android wasm-tools wasm-tools-net10 --version "$DOTNET_WORKLOAD_SET"
       - id: wasm-native-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
