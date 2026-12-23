@@ -54,7 +54,7 @@ It excludes the current handler itself; unrouted hover notifications report fals
 
 ## Route keyboard and focus callbacks
 
-`Button` activates on Enter, KeypadEnter, and Space (with Escape cancel while held) out of the box. `TextEntry` (`Value == nil` uncontrolled with `DefaultValue`, `Value != nil` controlled) and `TextEditor` provide built-in editing keys and Tab behavior (`TextEditor.AcceptsTab` defaults to `true`; set it to `false` when Tab should move focus in forms).
+`Button` activates on Enter, KeypadEnter, Space, `Key.Select` (remote OK), and `Key.GamepadA` (with Escape cancel while held) out of the box. `TextEntry` (`Value == nil` uncontrolled with `DefaultValue`, `Value != nil` controlled) and `TextEditor` provide built-in editing keys and Tab behavior (`TextEditor.AcceptsTab` defaults to `true`; set it to `false` when Tab should move focus in forms).
 
 ```gsharp
 controller.UseTabs = false
@@ -77,6 +77,8 @@ OnKeyDown: e -> {
 ```
 
 `KeyModifiers` is a 1-byte flags struct combined with `|` (`KeyModifiers.None`, `KeyModifiers.Alt`, `KeyModifiers.Shift`, `KeyModifiers.Ctrl`, `KeyModifiers.Super`, `KeyModifiers.Primary`). Read held flags through `HasAlt`, `HasShift`, `HasCtrl`, `HasSuper`, and `HasPrimary`. `event.Is(...)` checks physical `Key`, exact `Modifiers`, skips active IME composition, and skips repeats unless `repeat: true` is passed.
+
+Cross-platform `Key` covers standard keyboard, navigation (`BrowserBack`, `BrowserForward`, `BrowserRefresh`, `BrowserHome`, `BrowserSearch`), media (`MediaPlayPause`, `MediaStop`, `MediaNext`, `MediaPrevious`, `VolumeUp`, `VolumeDown`, `VolumeMute`), remote (`Select`), and gamepad (`GamepadA` through `GamepadSelect`) keys. Unmapped host keys deliver `Key.Unknown` with `KeyEvent.PlatformCode` set to the native host code (Android `Keycode`, desktop SDL scancode, or `0` when unavailable). Custom hosts pass platform codes through `PlatformInput.KeyPress(key, modifiers, platformCode)` and `KeyRelease(key, modifiers, platformCode)`.
 
 `window.Input.Modifiers` reports the event being dispatched, including pointer and keyboard clicks. Outside dispatch, including accessibility activation, it reports the last known state.
 
@@ -128,6 +130,28 @@ Call `window.Input.MoveFocus(true)` or `MoveFocus(false)` for explicit forward o
 A focus transfer updates the old and new `Focused` states first, then routes `OnBlur` from the old element to its parents and `OnFocus` from the new element to its parents. These lifecycle callbacks cannot cancel the transfer. `FocusEvent.StopPropagation()` only skips the remaining ancestors. A reentrant focus request from `OnBlur` or `OnFocus` wins over the superseded transfer.
 
 Set `Focusable: true` on a generic Element. `Button`, `TextEntry`, and `TextEditor` are focusable by default; explicitly setting `Focusable: false` removes them from keyboard focus. During a rebuilt tree update, `AutoFocus` selects the first eligible element only when nothing else holds focus. Calls to `window.Input.MoveFocus` visit enabled, visible focusables in depth-first tree order and wrap at the ends. An unprevented primary pointer press focuses the deepest focusable element in its hit route. `ElementHandle.Focus()` and `ElementHandle.Blur()` use the same mounted, visible, enabled eligibility rules.
+
+## Back and Forward navigation
+
+Register cross-platform Back and Forward handlers on a window with `Window.RegisterNavigation`:
+
+```gsharp
+using let nav = window.RegisterNavigation(NavigationHandler{
+    CanGoBack: () -> history.CanGoBack,
+    OnBack: () -> history.Back(),
+    CanGoForward: () -> history.CanGoForward,
+    OnForward: () -> history.Forward(),
+    OnBackProgress: p -> SetPreview(p.Edge, p.Progress),
+    OnBackCancelled: () -> ClearPreview(),
+})
+```
+
+- Handlers dispatch in LIFO registration order. Disposing the returned registration unregisters it. Omitting `CanGoBack` or `CanGoForward` treats a supplied `OnBack` or `OnForward` callback as always available.
+- Open dismissible `Portal` overlays and popups take precedence over registered Back handlers. Active modal focus scopes block Forward navigation.
+- Query and invoke navigation imperatively with `window.CanNavigateBack`, `window.CanNavigateForward`, `window.TryNavigateBack()`, and `window.TryNavigateForward()`.
+- Built-in Back triggers: `Key.BrowserBack`, `Key.GamepadB`, unhandled `PointerButton.Back`, `Alt+Left` (Windows/Linux), `Cmd+[` (macOS), and Android system or predictive back.
+- Built-in Forward triggers: `Key.BrowserForward`, unhandled `PointerButton.Forward`, `Alt+Right` (Windows/Linux), and `Cmd+]` (macOS).
+- `OnBackProgress` receives `BackGestureProgress` (`Progress` in `0..1`, `Edge` as `BackSwipeEdge`, `TouchX`, `TouchY`) during Android API 34+ predictive back gestures, followed by `OnBack` on commit or `OnBackCancelled` on cancel.
 
 ## Project visible focus to a descendant
 
