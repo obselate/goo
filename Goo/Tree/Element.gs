@@ -416,16 +416,16 @@ public abstract class Element : Blob {
   public open prop BorderRadius Length? { get -> getLength(StyleField.BorderRadius) set -> setLength(StyleField.BorderRadius, value, 0) }
   /// Gets or sets the top-left border radius.
   public open prop BorderTopLeftRadius Length? {
-    get -> getLength(StyleField.BorderTopLeftRadius) set -> setLength(StyleField.BorderTopLeftRadius, value) }
+    get -> getLength(StyleField.BorderTopLeftRadius) set -> setLength(StyleField.BorderTopLeftRadius, value, 0) }
   /// Gets or sets the top-right border radius.
   public open prop BorderTopRightRadius Length? {
-    get -> getLength(StyleField.BorderTopRightRadius) set -> setLength(StyleField.BorderTopRightRadius, value) }
+    get -> getLength(StyleField.BorderTopRightRadius) set -> setLength(StyleField.BorderTopRightRadius, value, 0) }
   /// Gets or sets the bottom-left border radius.
   public open prop BorderBottomLeftRadius Length? {
-    get -> getLength(StyleField.BorderBottomLeftRadius) set -> setLength(StyleField.BorderBottomLeftRadius, value) }
+    get -> getLength(StyleField.BorderBottomLeftRadius) set -> setLength(StyleField.BorderBottomLeftRadius, value, 0) }
   /// Gets or sets the bottom-right border radius.
   public open prop BorderBottomRightRadius Length? {
-    get -> getLength(StyleField.BorderBottomRightRadius) set -> setLength(StyleField.BorderBottomRightRadius, value) }
+    get -> getLength(StyleField.BorderBottomRightRadius) set -> setLength(StyleField.BorderBottomRightRadius, value, 0) }
   /// Gets or sets box border widths in CSS top, right, bottom, left order.
   public open prop BorderWidth Edges? {
     get -> getEdges(StyleField.Width, StyleField.BorderLeftWidth)
@@ -494,7 +494,7 @@ public abstract class Element : Blob {
   public prop Language string? {
     get -> styleStorage.GetText(StyleField.Language) set -> styleStorage.SetLanguage(value) }
   /// Gets or sets the font size.
-  public prop FontSize Length? { get -> getLength(StyleField.FontSize) set -> setLength(StyleField.FontSize, value) }
+  public prop FontSize Length? { get -> getLength(StyleField.FontSize) set -> setLength(StyleField.FontSize, value, 0) }
   /// Gets or sets the text color.
   public prop Color Color? { get -> getColor(StyleField.Color) set -> setColor(StyleField.Color, value) }
   /// Gets or sets the inherited non-negative glyph stroke width.

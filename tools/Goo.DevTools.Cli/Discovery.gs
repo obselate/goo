@@ -140,7 +140,7 @@ internal shared class Discovery {
                 "title=${x.WindowTitle} pipe=${x.Pipe}")
             throw CliException("More than one running Goo app matches. " +
                 "Use --window, --pipe, or --latest." + Environment.NewLine +
-                string.Join(Environment.NewLine, ls))
+                string.Join(Environment.NewLine, ls), "ambiguous-target", "discovery")
         }
         return ms.Count == 0 ? nil : ms[0]
     }

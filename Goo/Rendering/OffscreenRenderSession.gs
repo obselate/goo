@@ -174,8 +174,8 @@ internal func renderSoftwareOffscreen(root Cell, options OffscreenRenderOptions,
   try {
     page.PrepareOffscreenPage(options)
     if cancel() { return offErr(OffscreenRenderStatus.Cancelled) }
-    let data = if let w = context { w.Render(page.Tree, options, out skipped) }
-      else { SoftwareOffscreenRenderer.Render(page.Tree, options, out skipped) }
+    let data = if let w = context { w.Render(page.Tree, page.PortalRoot, options, out skipped) }
+      else { SoftwareOffscreenRenderer.Render(page.Tree, page.PortalRoot, options, out skipped) }
     if cancel() { return offErr(OffscreenRenderStatus.Cancelled) }
     if let tgt = reusable?.Pixels && tgt.Length == data.Length { data.AsSpan().CopyTo(tgt.AsSpan()) }
     return OffscreenRenderResult(OffscreenRenderStatus.Success,

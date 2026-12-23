@@ -94,7 +94,7 @@ internal unsafe sealed class MetalOffscreenRenderer : IOffscreenBackend {
             return Task.FromResult(OffscreenRenderResult(OffscreenRenderStatus.Failed, nil, "MTLCommandQueue.commandBuffer returned null"))
           }
           rendered = sceneRenderer.CompileAndEncode(
-            cmdBuf, targetTexture, slot, page.Tree, nil, options.Background, w, h, scale)
+            cmdBuf, targetTexture, slot, page.Tree, page.PortalRoot, options.Background, w, h, scale)
           if rendered {
             let blit = MetalAbi.SendPtr(cmdBuf, MetalSelectors.BlitCommandEncoder)
             if blit != nint(0) {
