@@ -12,7 +12,7 @@
     <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
     <Version>$(GooReleaseVersion)</Version>
     <PackageId>Goo.Android</PackageId>
-    <Description>Android presentation and input adapter for Goo's shared Vulkan UI runtime.</Description>
+    <Description>Runs Goo windows in Android apps, drawn with Vulkan or on the CPU.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/obselate/goo</RepositoryUrl>

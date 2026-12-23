@@ -66,6 +66,7 @@ internal partial class EmbeddedWindowBridge(host EmbeddedWindowHost, window Wind
   public prop Transparent bool { get -> Owner.Backdrop != WindowBackdrop.Opaque }
   public prop VSync bool { get -> Owner.VSync }
   public prop WindowHandle nint { get -> host.NativeHandle() }
+  internal prop SoftwareSurface SoftwareSurfaceHost? { get -> host as SoftwareSurfaceHost? }
 
   internal func RaisePreferencesChanged(value PlatformPreferences) -> PreferencesChanged?.Invoke(value)
   internal func RaiseVisibilityChanged() -> VisibilityChanged?.Invoke()

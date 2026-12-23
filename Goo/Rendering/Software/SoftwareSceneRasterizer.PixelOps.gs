@@ -46,6 +46,28 @@ internal class SoftwarePixelOps {
         offset += 4
       }
     }
+
+    internal func CopyBgraToRgba(source ReadOnlySpan[uint32], target Span[uint32]) {
+      var x = 0
+      if Vector128.IsHardwareAccelerated {
+        let mask = Vector128.Create(
+          uint8(2), uint8(1), uint8(0), uint8(3),
+          uint8(6), uint8(5), uint8(4), uint8(7),
+          uint8(10), uint8(9), uint8(8), uint8(11),
+          uint8(14), uint8(13), uint8(12), uint8(15))
+        let end = source.Length & ~3
+        while x < end {
+          let chunk = Vector128.AsByte(Vector128.LoadUnsafe(in source[x]))
+          Vector128.StoreUnsafe(Vector128.AsUInt32(Vector128.Shuffle(chunk, mask)), ref target[x])
+          x += 4
+        }
+      }
+      while x < source.Length {
+        let word = source[x]
+        target[x] = (word & 0xFF00FF00u) | ((word >> 16) & 255u) | ((word & 255u) << 16)
+        x++
+      }
+    }
   }
 }
 

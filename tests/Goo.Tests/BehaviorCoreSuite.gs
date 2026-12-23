@@ -134,6 +134,10 @@ internal shared class BehaviorCoreSuite {
         runner.Add("Regressions", "ShapeDrawDelegateChangeRebuilds", () -> TestShapeDrawDelegateRebuild(), false)
         runner.Add("Regressions", "PainterFillRectsAndFillCirclesRender", () -> TestPainterBatchFillPrimitives(), false)
         runner.Add("Regressions", "MetalShadersAndV2GspEmbeddedResources", () -> TestMetalShadersAndV2Gsp())
+        runner.Add("Renderer", "BgraRowsCopyAsRgba", () -> TestBgraRowCopy())
+        runner.Add("Renderer", "EmbeddedHostFallsBackWithoutVulkan", () -> TestEmbeddedFallback(), false)
+        runner.Add("Renderer", "EmbeddedHostHonorsRendererPreference", () -> TestEmbeddedRendererPreference(), false)
+        runner.Add("Renderer", "EmbeddedHostWithoutSoftwareSurfaceFails", () -> TestEmbeddedWithoutSoftwareSurface(), false)
     }
 
     private func TestColor() {
@@ -586,6 +590,80 @@ internal shared class BehaviorCoreSuite {
     private func GetWindowRect(window nint, @Out rect []int32) int32;
     @DllImport("user32.dll")
     private func SetWindowPos(window nint, after nint, x int32, y int32, w int32, h int32, flags uint32) int32;
+
+    private func TestBgraRowCopy() {
+        for length in 0 ... 11 {
+            let source = [length]uint32
+            for i in 0 ... length { source[i] = 0x80112233u + uint32(i) }
+            let target = [length + 1]uint32
+            target[length] = 0x12345678u
+            SoftwarePixelOps.CopyBgraToRgba(source, target.AsSpan(0, length))
+            for i in 0 ... length {
+                Check.Equal(0x80332211u + (uint32(i) << 16), target[i], "Pixel $i of $length")
+            }
+            Check.Equal(0x12345678u, target[length], "Pixel after a row of $length")
+        }
+    }
+
+    private func WithRenderer(preference RendererPreference, action Action) {
+        RendererSelection.ResetForTest()
+        try {
+            Application.Renderer = preference
+            action()
+        } finally {
+            RendererSelection.ResetForTest()
+            Application.Renderer = RendererPreference.Software
+        }
+    }
+
+    private func TestEmbeddedFallback() {
+        WithRenderer(RendererPreference.Automatic, () -> {
+            using let host = SoftwareTestHost()
+            let window = host.Mount()
+            Check.Equal(1, host.LoaderCalls, "Vulkan is tried first")
+            Check.True(RendererSelection.Software, "The process keeps the CPU renderer")
+            Check.Equal(RenderingDeviceKind.Cpu, window.RenderingDevice.Kind)
+            Check.False(window.SupportsShaders, "The CPU renderer has no custom shaders")
+            Check.Equal(1, host.Frames, "First frame")
+            Check.Equal((80, 60), host.LastSize)
+            Check.Equal(0xFF3366CCu, host.LastPixel)
+
+            host.Resize(50, 30, 100, 60)
+            host.RenderFrame(TimeSpan.FromMilliseconds(16.0))
+            Check.Equal((100, 60), host.LastSize)
+
+            host.DetachPresentation()
+            host.AttachPresentation()
+            host.RenderFrame(TimeSpan.FromMilliseconds(16.0))
+            Check.Equal(2, host.Presenters, "A new surface gets a new presenter")
+            Check.Equal(3, host.Frames, "A new surface gets a full frame")
+            Check.Equal(1, host.LoaderCalls, "Vulkan is not tried again")
+        })
+    }
+
+    private func TestEmbeddedRendererPreference() {
+        WithRenderer(RendererPreference.Software, () -> {
+            using let host = SoftwareTestHost()
+            let window = host.Mount()
+            Check.Equal(0, host.LoaderCalls, "Software never loads Vulkan")
+            Check.Equal(RenderingDeviceKind.Cpu, window.RenderingDevice.Kind)
+        })
+        WithRenderer(RendererPreference.Gpu, () -> {
+            using let host = SoftwareTestHost()
+            Check.Throws[InvalidOperationException](() -> { let _ = host.Mount() })
+            Check.Equal(0, host.Presenters, "Gpu never uses the CPU renderer")
+            Check.False(RendererSelection.Software)
+        })
+    }
+
+    private func TestEmbeddedWithoutSoftwareSurface() {
+        WithRenderer(RendererPreference.Automatic, () -> {
+            using let host = TestHost()
+            let _ = host.Mount(CounterCell())
+            Check.Throws[InvalidOperationException](() -> host.AttachPresentation())
+            Check.False(RendererSelection.Software, "The host cannot show CPU pixels")
+        })
+    }
 
     internal func RegisterNativeWindows(runner TestRunner) {
         if OperatingSystem.IsWindows() {
