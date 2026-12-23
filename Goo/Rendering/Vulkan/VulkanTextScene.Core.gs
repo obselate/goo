@@ -321,7 +321,7 @@ internal unsafe sealed partial class VulkanTextScene : VulkanGpuCache {
           return EmitText(frame, node, opacity, parentTransformIndex, ref complete,
             baseClipChainId, fadeClipChainId)
         }
-        case NodeKind.Entry { return EmitEntry(frame, node, opacity, parentTransformIndex) }
+        case NodeKind.Entry { return EmitEntry(frame, node, opacity, parentTransformIndex, ref complete) }
         case NodeKind.Editor {
           let vIdx = verticalTransformIndex >= 0 ? verticalTransformIndex : parentTransformIndex
           return EmitEditorContent(frame, node, opacity, parentTransformIndex, vIdx)
