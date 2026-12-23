@@ -25,7 +25,7 @@ Container{Position: PositionType.Absolute, Inset: 0}
 Text{Content: "Flexible", Flex: 1, MinWidth: 0}
 ```
 
-- `Row` and `Column` fix the main axis. Setting `FlexDirection`, including through a state style, throws at mount.
+- `Row` and `Column` fix the main axis and have no `FlexDirection` property. A `Style` or state style that sets `FlexDirection` throws at mount.
 - Use `Container{Flex: 1}` (or parent `JustifyContent.SpaceBetween`) for flexible space between siblings.
 - `Flex: n` sets grow n, shrink 1, and basis 0. It does not change the automatic minimum. Later flex declarations override each part.
 - Alignment enums (`AlignItems`, `AlignSelf`, `AlignContent`, `JustifyContent`) use `Start` and `End`.
@@ -60,8 +60,8 @@ Container{Width: Length.FitContent(Length.Px(520))}
 `Padding` and `Margin` accept pixel numbers or `Edges`. Two arguments mean
 vertical and horizontal, not top and left. Three and four arguments follow CSS
 order. Use named edges to set only specific sides. Omitted sides keep their
-`Element.Style` values, or default to zero. There is no `nil` placeholder for omitted
-sides. Use a uniform base to explicitly clear the other sides.
+`Element.Style` values, or default to zero. Use a uniform base to
+explicitly clear the other sides.
 
 `PaddingStart`, `PaddingEnd`, `MarginStart`, and `MarginEnd` remain available for
 direction-aware edges.
@@ -95,19 +95,19 @@ Use `Sized` to build responsive content from the element's allotted content-box 
 ```gsharp
 // Zero-boxing integer breakpoint key (rebuilds only when the bucket changes)
 Sized(
-    size -> size.Width < 600 ? 0 : size.Width < 1024 ? 1 : 2,
-    bucket -> bucket == 0 ? CompactPane() : WidePane(bucket == 2)
-){ Flex: 1 }
+    (size LayoutSize) -> size.Width < 600 ? 0 : size.Width < 1024 ? 1 : 2,
+    (bucket int32) -> bucket == 0 ? CompactPane() : WidePane(bucket == 2)
+){ .Flex: 1 }
 
 // Zero-boxing custom key type (enum, tuple, record, or string)
-Sized.Create(size -> size.Width < 720 ? LayoutMode.Compact : LayoutMode.Split, mode -> BuildPane(mode))
+Sized.Create((size LayoutSize) -> size.Width < 720 ? LayoutMode.Compact : LayoutMode.Split, (mode LayoutMode) -> BuildPane(mode))
 
 // Raw size builder (rebuilds on every rounded device-pixel content-box change)
-Sized(size -> Text("Width: ${size.Width:0}")){ Width: Length.Percent(100), Height: 32 }
+Sized((size LayoutSize) -> Text("Width: ${size.Width:0}")){ .Width: Length.Percent(100), .Height: 32 }
 ```
 
 - `Sized` is a sealed `Element` and accepts standard box style properties (`Flex`, `Width`, `Height`, `Padding`, `Margin`).
-- `Sized` has zero intrinsic size so its content cannot expand it. Size it through parent constraints (`Flex`, `Width`, `Height`, or `Grid`).
+- `Sized` has zero intrinsic size so its content cannot expand it. Set `Flex`, `Width`, or `Height` on the `Sized` itself, or put it in a `Grid` track. A sized parent alone is not enough: inside `Container{ Flex: 1 }` it gets height 0.
 - Builders receive the container's content-box `LayoutSize` in layout units (after padding and border).
 - Keyed builders evaluate `selectKey` on resize, compare keys with `EqualityComparer[TKey].Default`, skip child rebuilds when the key is unchanged while still rearranging child geometry, and preserve `State` and `Context` subscriptions from both `selectKey` and `build`.
 - Nested `Sized`, `Virtual` inside `Sized`, `Sized` inside `Virtual`, and `Sized` inside `Portal` converge in one frame.
@@ -177,12 +177,12 @@ class VerticalLayout : LayoutAlgorithm {
 
 ## Layout position simulations
 
-See [motion](motion.md#layout-position-simulations) for position simulations.
+See [motion](motion.md#layout-bounds-simulations) for position simulations.
 
 ## Text language and user scaling
 
-See [Style.Language](style.md#language) and
-`PlatformPreferences.TextScaleFactor`.
+`Language` sets the inherited BCP 47 language used for text shaping. The user's text scale is
+`PlatformPreferences.TextScaleFactor`, read through `Window.Preferences`.
 
 ## Coordinate systems and offsets
 
@@ -192,7 +192,7 @@ See [Style.Language](style.md#language) and
 | `ElementHandle.RawBorderBox` | Transformed layout border box in window logical coordinates before device-pixel snapping. |
 | `ElementHandle.ScrollOffset` / `ScrollRange` | Scroll position and legal scroll range inside the element's content box (origin at top-left of scrollable content). |
 | `LayoutContext.ArrangeChild(index, bounds)` | Child margin box relative to the custom-layout container's content-box origin `(0, 0)`. |
-| `PointerEvent.WindowPosition` vs `LocalPosition` | Logical window coordinates vs element border-box local coordinates (inverse-transformed for rotated/scaled elements). |
+| `PointerEvent.WindowPosition` vs `Position` | Logical window coordinates vs element border-box local coordinates (inverse-transformed for rotated/scaled elements). |
 | `Portal.AnchorRect` vs `CollisionBounds` | `AnchorRect` is in the anchor's local border-box coordinates; `CollisionBounds` is in window logical coordinates. |
 
 ## Scroll large content

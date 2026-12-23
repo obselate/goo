@@ -47,6 +47,7 @@ func Main(args[]string) int32 {
     if isGpuMode {
         GoldenSuite.RegisterGpuGoldens(runner)
         BehaviorCoreSuite.RegisterNativeWindows(runner)
+        runner.Add("Regressions", "OffscreenRenderDrawsPortals", () -> BehaviorCoreSuite.TestOffscreenPortals(), false)
     } else {
         if mode == "all" || mode == "api" {
             ApiContractSuite.Register(runner, updateApi)

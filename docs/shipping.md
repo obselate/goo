@@ -10,9 +10,9 @@ dotnet publish -c Release -r linux-x64 --self-contained true -o publish
 
 Distribute the whole `publish` directory, including native libraries and licenses.
 Self-contained includes .NET, not GPU drivers, Wayland, fonts or OS libraries.
-Check [platform preflight](platform-preflight.md) on the target machine.
-Publish on the target OS. Use `-r win-x64` for Windows x64, `-r win-arm64` for Windows ARM64, or `-r osx-arm64`
-for Apple silicon.
+Check the [requirements](requirements.md) on the target machine.
+Publish on the target OS. Use `-r linux-arm64` for Linux ARM64, `-r win-x64` for Windows x64, `-r win-arm64` for Windows ARM64,
+`-r osx-arm64` for Apple silicon, or `-r osx-x64` for Intel Macs.
 
 ### Built-in software renderer
 
@@ -27,7 +27,7 @@ dotnet publish -c Release -r linux-x64 -p:PublishAot=true -o publish/aot
 ```
 
 NativeAOT is the default release format used by this project.
-Pass `-r linux-x64`, `-r win-x64`, `-r win-arm64`, or `-r osx-arm64` on that OS. Install the [NativeAOT build tools](https://learn.microsoft.com/dotnet/core/deploying/native-aot/).
+Pass `-r linux-x64`, `-r linux-arm64`, `-r win-x64`, `-r win-arm64`, or `-r osx-arm64` on that OS. Install the [NativeAOT build tools](https://learn.microsoft.com/dotnet/core/deploying/native-aot/).
 Review trim and AOT warnings, then test the output. App-owned assets are not embedded.
 
 Trimmed JIT is also supported. It keeps the runtime:
@@ -46,7 +46,7 @@ Copy assets to build and publish output in the project's `ItemGroup`:
 <Content Include="Assets/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 ```
 
-Import `Goo`, `System` and `System.IO`. Retain the asset in the starter's
+In a G# starter (`dotnet new goo -lang "G#"`), import `Goo`, `System`, and `System.IO`. Retain the asset in the
 `Counter` Cell, not inside `Build`:
 
 ```gsharp

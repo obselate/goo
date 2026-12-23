@@ -17,7 +17,7 @@ goo input click --project MyApp.gsproj --node-id 12
 goo inspector --project MyApp.gsproj
 ```
 
-Use a node ID from the selected window's snapshot. Input requires `goo dev --input` or both `GOO_DEVTOOLS=1` and `GOO_DEVTOOLS_INPUT=1` in the app environment. For display-free scene verification, run `goo render App.gsproj --scene NAME --settle --out frame.png`.
+Use a node ID from the selected window's snapshot. Input requires `goo dev --input` or both `GOO_DEVTOOLS=1` and `GOO_DEVTOOLS_INPUT=1` in the app environment. For display-free scene verification, run `goo render App.gsproj --scene NAME --size 1280x720 --settle --out frame.png`.
 
 All targeting commands accept `--project`, `--pid`, `--pipe`, `--app`, `--window`, `--latest` and `--wait SECONDS`. One match is selected automatically. Several matches fail with a list. Select a window or use `--latest`.
 
@@ -39,7 +39,7 @@ goo help input
 goo input --help
 ```
 
-Run `goo --help` for every option.
+`goo --help` lists the commands. `goo help COMMAND` lists the options of one command.
 
 ## Run with environment values
 
@@ -57,7 +57,7 @@ See the [protocol](protocol.md) and [contributor guide](../../CONTRIBUTING.md#de
 
 ## Edit a running app
 
-From the [starter counter](../../README.md#use) directory, run `goo dev`.
+Create the [starter counter](../../README.md#use) with `dotnet new goo -lang "G#" -n HelloGoo`, then run `goo dev` in its directory.
 
 1. Click three times. Change `Count: $count` to `Total: $count` in `Program.gs`.
 2. Wait for `G# hot reload: applied ... method update(s)`.

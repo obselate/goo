@@ -72,7 +72,7 @@ public struct KeyEvent {
   public prop PlatformCode int32 { get; internal init; }
   /// Gets the modifier keys held for this event.
   public prop Modifiers KeyModifiers { get; internal init; }
-  /// Reports whether this key down came from Goo key repeat.
+  /// Reports whether this key down repeats a key that is already held.
   public prop Repeat bool { get; internal init; }
   /// Reports whether platform text composition is active.
   public prop IsComposing bool { get; internal init; }

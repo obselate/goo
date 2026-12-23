@@ -763,7 +763,7 @@ internal unsafe partial class SdlHost : IDisposable, WindowHost, VulkanSurfaceHo
 
   private func SetHitTestEnabled(enabled bool) {
     if hitTestEnabled == enabled { return }
-    Require(SDL.SDL_SetWindowHitTest(windowHandle, enabled ? WinApi.FnPtr(hitTestDel) : nint(0), nint(0)),
+    Require(SDL.SDL_SetWindowHitTest(windowHandle, enabled ? Marshal.GetFunctionPointerForDelegate(hitTestDel) : nint(0), nint(0)),
       "SDL_SetWindowHitTest")
     hitTestEnabled = enabled
   }

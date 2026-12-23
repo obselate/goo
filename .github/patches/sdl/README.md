@@ -47,7 +47,7 @@ Popup checks require an input serial from the originating seat. Missing input or
 
 Use a private compositor and the patched `GooLinuxSdlPath`:
 
-1. Open an undecorated resizable window with `Window.DragRegion` and a `MetricsChanged` listener.
+1. Open an undecorated resizable window with a `Container` that sets `DragsWindow` and a `MetricsChanged` listener.
 2. Let it idle. Double-click the titlebar to maximize and restore.
 3. Hold a resize edge. Verify multiple metric changes and a capture with relaid-out content before releasing the button.
 4. Repeat with interactive titlebar children and fixed-size windows.

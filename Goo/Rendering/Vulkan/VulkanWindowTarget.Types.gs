@@ -126,7 +126,7 @@ internal unsafe partial class VulkanWindowTarget
       for name in []string{"VK_DRIVER_FILES", "VK_ICD_FILENAMES"} {
         if let v = Environment.GetEnvironmentVariable(name) { msg += " $name='$v'." }
       }
-      return msg + " See https://github.com/obselate/goo/blob/main/docs/platform-preflight.md."
+      return msg + " See https://github.com/obselate/goo/blob/main/docs/requirements.md."
     }
 
     internal func ScaleSceneFrame(frame SceneFrame, sx float32, sy float32) {

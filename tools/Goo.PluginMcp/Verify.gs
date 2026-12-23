@@ -76,6 +76,15 @@ internal class Verify {
 
         func Merge(t JsonObject, add JsonObject) JsonObject -> Put(t.DeepClone().AsObject(), add)
 
+        func ExitCodes() {
+            for (args, code) in [](string, int32){
+                ("snapshot --pid ${Int32.MaxValue} --wait 1", 1), ("snapshot --pid none", 2), ("unknown", 2)
+            } {
+                let res = Execute(List[string](){"dotnet", EntryDll()}.Concat(args.Split(' ')), 30)
+                Ok(res.Code == code, "goo $args exited ${res.Code}, expected $code: ${res.Output}${res.Error}")
+            }
+        }
+
         async func Run(root string) {
             Ok(!OperatingSystem.IsLinux() || Env("GOO_HEADLESS_WAYLAND") == "1",
                 "Run under .github/scripts/with-headless-wayland.sh with a private XDG_CACHE_HOME.")
@@ -84,6 +93,7 @@ internal class Verify {
                 Console.WriteLine("Evidence: $out")
                 let (app, rt) = (Join(out, "app"), Join(out, "app/.goo/devtools"))
                 Directory.CreateDirectory(rt)
+                ExitCodes()
                 await using let c = await Client(root, Join(out, "unused-runtime"))
                 let v = Verify(c, root, out)
                 let tools = await c.ListToolsAsync(ListToolsRequestParams())

@@ -489,9 +489,9 @@ public class Shader {
   public func SetParameter(slot int32, value Vector2, z float64 = 0.0, w float64 = 0.0) bool ->
     SetParameter(slot, Vector4(value.X, value.Y, float32(z), float32(w)))
 
-  /// Updates one retained shader parameter slot from a premultiplied RGBA color.
+  /// Updates one retained shader parameter slot from a color and premultiplies its RGB by alpha.
   /// @param slot The parameter slot from 0 through 7.
-  /// @param color The color converted into premultiplied normalized RGBA components.
+  /// @param color The straight-alpha color. Do not premultiply it first.
   /// @returns True when the retained value changed.
   public func SetParameter(slot int32, color Color) bool {
     let a = float32(color.A) / 255.0F

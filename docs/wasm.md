@@ -28,6 +28,8 @@ Or configure a browser host manually. C#, F#, and Visual Basic hosts use `Micros
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
   </PropertyGroup>
 </Project>
 ```
@@ -69,6 +71,4 @@ Publish with `dotnet publish -c Release` and serve the published `wwwroot` folde
 
 ## Rendering and parity
 
-`Goo.Wasm` renders with WebGPU when `navigator.gpu` and a WebGPU adapter are available, covering rectangles, borders, gradients, shadows, vector paths, HarfBuzz text, COLRv1 color glyphs, images, offscreen blend layers, and custom `Shader` passes (including automatic `.slang` compilation, `ShaderData`, backdrop sampling, and backdrop pre-blur). When WebGPU is unavailable, `Goo.Wasm` falls back automatically to Goo's software renderer on a 2D `<canvas>` context.
-
-WebGPU `BackdropBlur` is deferred.
+`Goo.Wasm` renders with WebGPU when `navigator.gpu` and a WebGPU adapter are available, covering rectangles, borders, gradients, shadows, vector paths, HarfBuzz text, COLRv1 color glyphs, images, offscreen blend layers, `BackdropBlur`, and custom `Shader` passes (including automatic `.slang` compilation, `ShaderData`, backdrop sampling, and backdrop pre-blur). When WebGPU is unavailable, `Goo.Wasm` falls back automatically to Goo's software renderer on a 2D `<canvas>` context.

@@ -269,7 +269,7 @@ internal unsafe sealed class VulkanStartupReport {
       "OS: ${RuntimeInformation.OSDescription}",
       "OS version/build: ${Environment.OSVersion.Version}",
       "Architecture: OS=${RuntimeInformation.OSArchitecture} process=${RuntimeInformation.ProcessArchitecture}",
-      "Preflight: https://github.com/obselate/goo/blob/main/docs/platform-preflight.md",
+      "Requirements: https://github.com/obselate/goo/blob/main/docs/requirements.md",
       "VulkanDiagnostics.Enabled=${VulkanDiagnostics.Enabled}",
       "VulkanDrivers.StartupReportPath=$srText",
       "Environment (before diagnostics overrides):",

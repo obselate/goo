@@ -4,7 +4,9 @@ import Goo
 import Goo.Embedding
 import System
 import System.Buffers.Binary
+import System.Collections.Concurrent
 import System.Collections.Generic
+import System.Diagnostics
 import System.IO
 import System.IO.Compression
 import System.Linq
@@ -130,6 +132,9 @@ internal shared class BehaviorCoreSuite {
         runner.Add("Reactivity", "StateCellLifecycleBuildGuardAndView", () -> TestReactivity(), false)
         runner.Add("Reactivity", "DeterministicAnimationAndTimersZeroSleep", () -> TestDeterministicAnimAndTimers(), false)
         runner.Add("Reactivity", "ContextPropagationAndMultiWindowReaders", () -> TestContextAndMultiWindow(), false)
+        runner.Add("Reactivity", "AwaitWaitsForFrameWhenHostContextPostsOffThread", () -> TestAwaitOffThreadContext(), false)
+        runner.Add("Reactivity", "AwaitResumesWhenHostContextPostsOnWindowThread", () -> TestAwaitWindowThreadContext(), false)
+        runner.Add("Reactivity", "ClosedWindowPostLeavesApplicationWorkToNewOwnerThread", () -> TestClosedWindowContextPost(), false)
         runner.Add("Regressions", "StyleHoverStyleCycleHashAndEquals", () -> TestHoverStyleCycles())
         runner.Add("Regressions", "ShapeDrawDelegateChangeRebuilds", () -> TestShapeDrawDelegateRebuild(), false)
         runner.Add("Regressions", "PainterFillRectsAndFillCirclesRender", () -> TestPainterBatchFillPrimitives(), false)
@@ -139,6 +144,9 @@ internal shared class BehaviorCoreSuite {
         runner.Add("Renderer", "EmbeddedHostHonorsRendererPreference", () -> TestEmbeddedRendererPreference(), false)
         runner.Add("Renderer", "EmbeddedHostWithoutSoftwareSurfaceFails", () -> TestEmbeddedWithoutSoftwareSurface(), false)
         runner.Add("Renderer", "EmbeddedHostCapturesItsWindow", () -> TestEmbeddedCapture(), false)
+        runner.Add("Regressions", "FontSizeAndCornerRadiiRejectUnsupportedUnits", () -> TestRejectedLengthUnits())
+        runner.Add("Regressions", "RenderCommandUsesWindowSize", () -> TestRenderCommandSize(), false)
+        runner.Add("Regressions", "OffscreenRenderDrawsPortals", () -> TestOffscreenPortals(), false)
     }
 
     private func TestColor() {
@@ -488,6 +496,75 @@ internal shared class BehaviorCoreSuite {
         Check.Equal(25, sharedState.Value)
     }
 
+    private func TestAwaitOffThreadContext() {
+        let window = Environment.CurrentManagedThreadId
+        finishClickAwait((host, context, resumed) -> {
+            runOnNewThread(() -> context.RunPosts())
+            Check.Empty(resumed, "The handler must not resume off the window thread")
+
+            host.Pump(1)
+            Check.Equal(window, resumed.Single())
+        })
+    }
+
+    private func TestAwaitWindowThreadContext() {
+        let window = Environment.CurrentManagedThreadId
+        finishClickAwait((_, context, resumed) -> {
+            context.RunPosts()
+            Check.Equal(window, resumed.Single(), "The handler must resume without a frame")
+        })
+    }
+
+    private func TestClosedWindowContextPost() {
+        let closedOwner = Environment.CurrentManagedThreadId
+        finishClickAwait((host, context, _) -> {
+            host.Dispose()
+            var (owner, ranOn) = (0, 0)
+            using let posted = ManualResetEventSlim()
+            using let drained = ManualResetEventSlim()
+            let next = Task.Factory.StartNew(() -> {
+                owner = Environment.CurrentManagedThreadId
+                using let nextHost = TestHost()
+                try {
+                    let _ = nextHost.Mount(CounterCell{})
+                    Check.True(Application.Post(() -> { ranOn = Environment.CurrentManagedThreadId }))
+                } finally { posted.Set() }
+                drained.Wait()
+                nextHost.Pump(1)
+            }, TaskCreationOptions.LongRunning)
+
+            posted.Wait()
+            context.RunPosts()
+            drained.Set()
+            next.GetAwaiter().GetResult()
+            Check.NotEqual(closedOwner, owner)
+            Check.Equal(owner, ranOn, "Application work must run on the live window's thread")
+        })
+    }
+
+    private func finishClickAwait(check Action[TestHost, QueuedContext, List[int32]]) {
+        let previous = SynchronizationContext.Current
+        let context = QueuedContext()
+        let gate = TaskCompletionSource()
+        let resumed = List[int32]()
+        SynchronizationContext.SetSynchronizationContext(context)
+        try {
+            using let host = TestHost()
+            let _ = host.Mount(LambdaCell(() -> Button(async () -> {
+                await gate.Task
+                resumed.Add(Environment.CurrentManagedThreadId)
+            }, Text("Load"))))
+            host.Input.PointerPress(1L, PointerDevice.Mouse, 20.0, 8.0, PointerButton.Primary, KeyModifiers.None, 1.0F)
+            host.Input.PointerRelease(1L, PointerDevice.Mouse, 20.0, 8.0, PointerButton.Primary, KeyModifiers.None, 0.0F)
+            host.Pump(1)
+            gate.SetResult()
+            check(host, context, resumed)
+        } finally { SynchronizationContext.SetSynchronizationContext(previous) }
+    }
+
+    private func runOnNewThread(action Action) ->
+        Task.Factory.StartNew(action, TaskCreationOptions.LongRunning).GetAwaiter().GetResult()
+
     private func TestHoverStyleCycles() {
         let selfStyle = Style{ BackgroundColor: Color.Rgb(10, 20, 30) }
         selfStyle.HoverStyle = selfStyle
@@ -543,6 +620,88 @@ internal shared class BehaviorCoreSuite {
         let px2 = cap2.Pixels.ToArray()
         Check.True(px2[centerIdx + 1] > uint8(180) && px2[centerIdx] < uint8(60), "Changed Shape.Draw delegate must render green")
         Check.True(drawCalls >= 2, "Shape.Draw must invoke both delegates")
+    }
+
+    private func TestRejectedLengthUnits() {
+        let viewport = []Length{ Length.Percent(50), Length.Vw(5), Length.Vh(5), Length.Vmin(5), Length.Vmax(5) }
+        for bad in viewport {
+            let _ = Check.Throws[ArgumentOutOfRangeException](() -> { let _ = Text{ FontSize: bad } }, "Text.FontSize $bad")
+            let _ = Check.Throws[ArgumentOutOfRangeException](() -> { let _ = Style{ FontSize: bad } }, "Style.FontSize $bad")
+        }
+        for ok in []Length{ Length.Px(20), Length.Em(2), Length.Rem(2) } {
+            Check.Equal(ok, Text{ FontSize: ok }.FontSize!!)
+            Check.Equal(ok, Style{ FontSize: ok }.FontSize!!)
+        }
+        for bad in viewport.Concat([]Length{ Length.Em(1), Length.Rem(1) }) {
+            let sets = []Action{
+                () -> { let _ = Container{ BorderRadius: bad } },
+                () -> { let _ = Container{ BorderTopLeftRadius: bad } },
+                () -> { let _ = Container{ BorderTopRightRadius: bad } },
+                () -> { let _ = Container{ BorderBottomLeftRadius: bad } },
+                () -> { let _ = Container{ BorderBottomRightRadius: bad } },
+                () -> { let _ = Style{ BorderTopLeftRadius: bad } },
+                () -> { let _ = Style{ BorderTopRightRadius: bad } },
+                () -> { let _ = Style{ BorderBottomLeftRadius: bad } },
+                () -> { let _ = Style{ BorderBottomRightRadius: bad } }
+            }
+            for i in 0 ... sets.Length {
+                let _ = Check.Throws[ArgumentOutOfRangeException](sets[i], "corner radius setter $i with $bad")
+            }
+        }
+        Check.Equal(Length.Px(6), Container{ BorderTopLeftRadius: Length.Px(6) }.BorderTopLeftRadius!!)
+    }
+
+    internal func TestOffscreenPortals() {
+        let page = (modal bool) -> LambdaCell(() -> Container{
+            Width: Length.Px(40),
+            Height: Length.Px(40),
+            BackgroundColor: Color.Rgb(0, 0, 255),
+            Portal{
+                Left: 10,
+                Top: 10,
+                Width: Length.Px(20),
+                Height: Length.Px(20),
+                BackgroundColor: Color.Rgb(255, 0, 0),
+                FocusScope: modal ? FocusScopeOptions(modal: true) : nil,
+                Scrim: modal ? Color.Rgb(0, 255, 0) : nil,
+                Text("")
+            }
+        })
+        using let session = Check.NotNull(OffscreenRenderSession.Create())
+        let opts = OffscreenRenderOptions(LayoutSize(40, 40), 1.0, Color.Rgb(0, 0, 0))
+        for modal in []bool{ false, true } {
+            let task = session.RenderAsync(page(modal), opts)
+            let clock = Stopwatch.StartNew()
+            while !task.IsCompleted && clock.Elapsed < TimeSpan.FromSeconds(20) {
+                session.Service()
+                Thread.Sleep(1)
+            }
+            Check.True(task.IsCompleted, "offscreen render timed out")
+            let px = Check.NotNull(task.Result).Pixels.ToArray()
+            Check.Equal("FF0000FF", PngCodec.HexRgba(px, (20 * 40 + 20) * 4).TrimStart('#').ToUpperInvariant(), "portal, modal $modal")
+            Check.Equal(modal ? "00FF00FF" : "0000FFFF", PngCodec.HexRgba(px, (3 * 40 + 3) * 4).TrimStart('#').ToUpperInvariant(),
+                "outside portal, modal $modal")
+        }
+    }
+
+    private func TestRenderCommandSize() {
+        let path = Path.Combine(Path.GetTempPath(), "goo-render-" + Guid.NewGuid().ToString("N") + ".png")
+        let prev = Environment.GetEnvironmentVariable("GOO_RENDER_OUT")
+        Environment.SetEnvironmentVariable("GOO_RENDER_OUT", path)
+        try {
+            let root = () -> LambdaCell(() -> Container{ Width: Length.Percent(100), Height: Length.Percent(100) })
+            Window{ Title: "sized", Size: LayoutSize(48, 32), Root: root() }.RunApplication()
+            let sized = PngCodec.DecodeRgba(File.ReadAllBytes(path))
+            Check.Equal(48, sized.Width, "render width")
+            Check.Equal(32, sized.Height, "render height")
+            Window{ Title: "default", Root: root() }.RunApplication()
+            let standard = PngCodec.DecodeRgba(File.ReadAllBytes(path))
+            Check.Equal(1280, standard.Width, "default render width")
+            Check.Equal(720, standard.Height, "default render height")
+        } finally {
+            Environment.SetEnvironmentVariable("GOO_RENDER_OUT", prev)
+            File.Delete(path)
+        }
     }
 
     private func TestPainterBatchFillPrimitives() {
@@ -1078,6 +1237,16 @@ internal sealed class ThemeProbeCell : Cell {
         report(active?.GetColor("accent", Color.Rgb(0, 0, 0)) ?? Color.Rgb(0, 0, 0))
         return Container{ Handle: handle, Class: "card" }
     })
+}
+
+internal sealed class QueuedContext : SynchronizationContext {
+    private let posts ConcurrentQueue[Action] = ConcurrentQueue[Action]()
+
+    public override func Post(callback SendOrPostCallback, state object?) -> posts.Enqueue(() -> callback(state))
+
+    internal func RunPosts() {
+        while posts.TryDequeue(out var post) { post() }
+    }
 }
 
 internal sealed class ContextProviderCell : Cell {

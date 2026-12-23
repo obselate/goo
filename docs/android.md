@@ -104,7 +104,9 @@ Native payloads support [16 KB page alignment](https://developer.android.com/gui
 `GooActivity` hosts the `SurfaceView` edge-to-edge and forwards system bar, display cutout,
 and keyboard insets into `Window.SafeAreaInsets` and `Window.KeyboardInsets`. Apply those
 insets inside your Goo layout so interactive content stays clear of system bars, cutouts,
-and the software keyboard.
+and the software keyboard. If the keyboard still covers the focused text field, `GooView`
+scrolls it into view, then pans itself by any remaining overlap. System bar icons turn
+dark or light to contrast with the window background.
 
 In a native activity, construct `new GooView(context, window)` on the Android
 main thread. Add it to the native layout and call `Pause()`, `Resume()`, and
@@ -164,6 +166,10 @@ Pause cancels frames and transient input. Resume resets the clock.
 Use `HasFrameDemand` and `FrameDemandChanged` on the Android UI thread for host
 frame-rate policy. The event reports demand changes, not each frame.
 
+GooView requests the display's highest refresh rate while it animates and releases the
+request after one idle second. It reports frame work to Android performance hints and
+releases font and text caches when Android trims memory.
+
 ## Documents and URI streams
 
 ```csharp
@@ -176,11 +182,11 @@ Call `window.ShowFileDialogAsync` on the UI thread to launch the Android Storage
 
 | Operation | Contract |
 | --- | --- |
-| Open | MIME filters and optional `Multiple` selection through `FileDialogOptions`. Returns an empty list when cancelled or unavailable. |
-| Save | Creates one new document using `SuggestedName` and a concrete MIME filter. It is not an overwrite dialog. |
-| Folder | Returns one tree URI in `PickedFile.Uri`. |
+| Open | `FileDialogFilter` extension patterns such as `png;jpg`, mapped to MIME types, and optional `Multiple` selection through `FileDialogOptions`. Returns an empty list when cancelled or unavailable. |
+| Save | Creates one new document using `SuggestedName` and the MIME type of its filter. It is not an overwrite dialog. |
+| Folder | Returns one tree URI in `PickedFile.Uri`. Filters throw. |
 | Streams | `PickedFile.OpenReadAsync` and `OpenWriteAsync` open off the UI thread and return a non-null `Stream`. The caller owns each stream. Writes replace and truncate contents, and I/O or permission failures propagate as .NET exceptions. |
-| Lifetime | Pause and surface loss keep the picker open. Cancellation or Activity destruction cancels the dialog task. A replacement Activity does not restore an old task. |
+| Lifetime | Pause and surface loss keep the picker open. Cancelling the token closes the picker and returns an empty list. Activity destruction ends the request. A replacement Activity does not restore an old task. |
 
 ## Input and keyboard policy
 
@@ -189,8 +195,9 @@ composition, and semantic editor commands use shared Goo input. Stale IME
 connections cannot edit a different focused field. Password fields suppress
 surrounding and extracted text returned to the IME.
 
-Each Android move event updates all contact positions before gesture recognition.
-An accepted gesture receives one coherent update per move event.
+Each motion sample updates all contact positions before gesture recognition.
+GooView replays the samples Android batches into one move event in order, so an
+accepted gesture receives one coherent update per sample.
 
 ```gsharp
 TextEntry{
@@ -215,17 +222,22 @@ hides the keyboard. Set it to `false` to keep the keyboard open after Submit.
 Focus changes and lifecycle handling still control text input. Next and Previous
 move focus.
 
+Long-pressing text in the focused editor selects a word and shows selection handles
+with the system Cut, Copy, Paste, and Select all toolbar. Passwords offer only Paste
+and Select all. Long presses, handle drags, and scroll edges give haptic feedback.
+
 Android owns physical key repeat timing. GooView dispatches each native key-down
 with `KeyEvent.Repeat` set from `RepeatCount > 0` and disables Goo's software repeat
 timer so a missing key-up cannot leave repeat stuck. Unhandled keys (including system
 and volume keys) pass through to Android on both key-down and key-up. Unmapped keys
 still deliver `Key.Unknown` with `KeyEvent.PlatformCode` set to the native Android
 `Keycode`. TV remote OK (`DpadCenter`) maps to `Key.Select`, gamepad buttons map to
-`Key.Gamepad*`, gamepad D-pad hats (`Axis.HatX`/`Axis.HatY`) map to arrow keys, and
-mouse side buttons map to `PointerButton.Back` and `PointerButton.Forward`. Set
+`Key.GamepadA` through `Key.GamepadThumbRight`, gamepad D-pad hats
+(`Axis.HatX`/`Axis.HatY`) map to arrow keys, and mouse side buttons map to
+`PointerButton.Back` and `PointerButton.Forward`. Set
 `window.Input.DirectionalFocus = true` (or `Element.FocusNavigation` on a subtree) to
-move focus spatially with remote and gamepad D-pad arrows. Each
-key-down commits printable characters unless Ctrl or Alt is pressed.
+move focus spatially with remote and gamepad D-pad arrows. Each key-down commits
+printable characters unless Ctrl or Alt is pressed.
 
 ### Back and Forward navigation
 
@@ -273,11 +285,12 @@ Before release, record the Android and TalkBack versions and check:
 ## Native popup surfaces
 
 ```gsharp
-using let popup = PopupWindow(window, TooltipCell{}, PopupKind.Tooltip)
+let popup = PopupWindow(window, TooltipCell{}, PopupKind.Tooltip)
 let opened = popup.Open(anchor.BorderBox, maximum: LayoutSize(240, 120))
 ```
 
 - Uses Android `PopupWindow` with a separate GooView and surface.
+- Keep the `PopupWindow` in a field while it is open. Disposing it dismisses the popup.
 - A menu receives focus and dismisses on Back or outside input. A tooltip receives no input.
 - Coordinates use owner-content layout units. Size follows the owner's UiScale and display density.
 - Omit `size` to measure the root once, within `maximum` and the visible display area. `UpdatePlacement` can measure it again.
@@ -302,7 +315,8 @@ fails without premultiplied or explicitly permitted inherited alpha.
 
 Use `FontSource` and premultiplied RGBA `ImageSource`. Shared libraries can embed
 font bytes with `EmbeddedResource` and register them on either platform.
-Android `sans-serif` uses Roboto with generic Noto Sans fallback.
+The Android system font matcher resolves `sans-serif`, `serif`, `monospace`, and
+fallback glyphs. Other family names match installed system font files.
 Goo.dll embeds Vulkan shaders, including in APKs. No extraction directory is needed.
 
 `Goo.Android` ships 16 KB page-aligned HarfBuzz and hb-gpu native libraries for
@@ -335,7 +349,7 @@ protected override Goo.Window CreateWindow()
 
 - On Android, `DevTools.Attach(window)` enables read-only inspection and capture on an abstract Unix socket (`@goo-devtools-<pid>-<seq>`) and cleans up when the window closes. Pass `allowInput: true` only in Debug builds.
 - The Android listener verifies peer credentials via `SO_PEERCRED` and accepts connections only from `adbd` (`shell` UID 2000), `root`, or the app's own UID.
-- When the local `adb` server is running (`127.0.0.1:5037` or `ANDROID_ADB_SERVER_PORT`), `goo list`, `goo snapshot`, `goo capture`, `goo input`, `goo inspector`, and the Goo MCP tools (`goo_list`, `goo_snapshot`, `goo_capture`, `goo_input`, `goo_inspect`, `goo_style_override`, `goo_style_reset`) discover listening Android Goo apps automatically and tunnel over `adb://<serial>/goo-devtools-<pid>-<seq>` without opening host TCP ports or spawning `adb`.
+- When the local `adb` server is running (`127.0.0.1:5037` or `ANDROID_ADB_SERVER_PORT`), `goo list`, `goo snapshot`, `goo capture`, `goo input`, `goo inspector`, and the Goo MCP tools (`goo_list`, `goo_snapshot`, `goo_capture`, `goo_input`, `goo_capabilities`, `goo_inspect`, `goo_style_override`, `goo_style_reset`) discover listening Android Goo apps automatically and tunnel over `adb://<serial>/goo-devtools-<pid>-<seq>` without opening host TCP ports or spawning `adb`.
 - Set `GOO_NO_ADB=1` to disable automatic `adb` discovery.
 - To connect through a manual `adb forward` instead, forward the socket and pass `--pipe` (or the MCP `pipe` argument):
 

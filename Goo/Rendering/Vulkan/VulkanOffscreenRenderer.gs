@@ -285,7 +285,7 @@ internal unsafe sealed class VulkanOffscreenRenderer : IOffscreenBackend, IVulka
     text.PublishCompletedUploads()
     text.BeginCompile(completed, scaleY)
     let res = compiler.Compile(
-      page.Tree, pageOptions.Background, float32(pageOptions.Size.Width), float32(pageOptions.Size.Height))
+      page.Tree, page.PortalRoot, pageOptions.Background, float32(pageOptions.Size.Width), float32(pageOptions.Size.Height))
     if res.UnsupportedNodeCount != 0 || res.UnsupportedPrimitiveCount != 0 {
       FinishPage(OffscreenRenderStatus.Unsupported)
       return

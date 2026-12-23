@@ -126,10 +126,9 @@ public class DropTarget {
   /// Gets or initializes exact external OS MIME formats registered while this target is mounted.
   public prop Formats IReadOnlyList[string] { get -> formats init -> formats = validateDropFormats(value) }
 
-  /// Creates a target descriptor that can block rejected drops from ancestor targets.
+  /// Creates a target descriptor that lets ancestor targets handle a drag it rejects.
   /// @param query callback that selects one allowed effect or None
   /// @param changed optional lifecycle callback
-  /// @param stopAncestorRouting prevents ancestor fallback after this target rejects a drag
   public init(query((DragEvent) -> DragEffect), changed Action[DragEvent]? = nil) {
     ArgumentNullException.ThrowIfNull(query)
     Query = query

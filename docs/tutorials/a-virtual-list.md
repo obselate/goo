@@ -112,7 +112,8 @@ class Example : Cell {
         BackgroundColor: Color.Hex(0x11141B),
         Color: Color.Hex(0xE6EAF2),
         Text{Content: "100,000 rows", FontSize: 18},
-        Virtual(FixedRowSource(items, 32.0)){
+        Virtual{
+            Source: FixedRowSource(items, 32.0),
             FlexGrow: 1,
             MinHeight: 0,
             OverflowY: Overflow.Scroll,

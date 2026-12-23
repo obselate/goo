@@ -73,31 +73,35 @@ Replace legacy types and properties across C#, G#, F#, Visual Basic, and PowerSh
 | `element.ShaderEffect` / `style.ShaderEffect` | `element.Shader` / `style.Shader` |
 | `window.SupportsCustomShaderEffects` | `window.SupportsShaders` |
 
-C# before and after:
+C# before:
 
 ```csharp
-// Before
 var path = Path.Combine(AppContext.BaseDirectory, "Shaders", "glass.goo-effect");
 var program = ShaderEffectProgram.Load(path);
 var effect = new ShaderEffect(program, samplesBackdrop: true, backdropOutset: 24.0);
 effect.SetData(0, new ShaderEffectData(BitConverter.GetBytes(1.0f)));
 var panel = new Container { Width = 200, Height = 80, ShaderEffect = effect };
+```
 
-// After
+C# after:
+
+```csharp
 var shader = new Shader("Shaders/glass.slang") { BackdropOutset = 24.0 };
 shader.SetData(0, BitConverter.GetBytes(1.0f));
 var panel = new Container { Width = 200, Height = 80, Shader = shader };
 ```
 
-G# before and after:
+G# before:
 
 ```gsharp
-// Before
 let program = ShaderEffectProgram.Load(Path.Combine(AppContext.BaseDirectory, "Shaders", "glass.goo-effect"))
 let effect = ShaderEffect(program, samplesBackdrop: true, backdropOutset: 24.0)
 let panel = Container{ Width: 200, Height: 80, ShaderEffect: effect }
+```
 
-// After
+G# after:
+
+```gsharp
 let shader = Shader("Shaders/glass.slang"){ .BackdropOutset: 24.0 }
 let panel = Container{ Width: 200, Height: 80, Shader: shader }
 ```
