@@ -1311,10 +1311,13 @@ internal class GooServer {
         func Execute(cmd IEnumerable[string], timeout double) ProcessResult {
             let ps = cmd.ToArray()
             let psi = ProcessStartInfo(ps[0]){
-                RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false
+                RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+                UseShellExecute = false
             }
             for p in ps[1 ..] { psi.ArgumentList.Add(p) }
             using let proc = Process.Start(psi)!!
+            // An inherited MCP input pipe blocks git on Windows while the server reads it.
+            proc.StandardInput.Close()
             let (o, e) = (proc.StandardOutput.ReadToEndAsync(), proc.StandardError.ReadToEndAsync())
             if !proc.WaitForExit(int32(Math.Max(1, timeout * 1000))) {
                 proc.Kill(entireProcessTree: true)
