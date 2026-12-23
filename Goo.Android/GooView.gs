@@ -123,6 +123,8 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
         inputMethod = cast[InputMethodManager](context.GetSystemService(Context.InputMethodService)!!)
         Focusable = true
         FocusableInTouchMode = true
+        // Goo draws focus on its own elements, so Android must not highlight the whole view.
+        DefaultFocusHighlightEnabled = false
         Clickable = true
         if window.Backdrop != WindowBackdrop.Opaque {
             SetZOrderOnTop(true)
