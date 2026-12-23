@@ -7,6 +7,7 @@ import System.Globalization
 import System.IO
 import System.IO.Pipes
 import System.Net.Sockets
+import System.Runtime.InteropServices
 import System.Text
 import System.Text.Json
 import System.Threading
@@ -46,6 +47,9 @@ internal class DiagnosticPipeClient {
     }
 }
 
+@StructLayout(LayoutKind.Sequential)
+internal data struct LinuxPeerCred(Pid int32 = 0, Uid uint32 = 0u, Gid uint32 = 0u) { }
+
 internal class DiagnosticPipeHost : IDisposable {
     private const MaxClients int32 = 8
     private let inv CultureInfo = CultureInfo.InvariantCulture
@@ -61,6 +65,50 @@ internal class DiagnosticPipeHost : IDisposable {
     private var queued int32
 
     shared {
+        private const SolSocket int32 = 1
+        private const SoPeerCred int32 = 17
+        private const AndroidShellUid uint32 = 2000u
+
+        @DllImport("libc.so", EntryPoint: "getsockopt", SetLastError: true)
+        private func androidGetsockopt(
+            fd int32, level int32, optname int32, out cred LinuxPeerCred, ref len int32
+        ) int32;
+
+        @DllImport("libc.so", EntryPoint: "geteuid")
+        private func androidGeteuid() uint32;
+
+        @DllImport("libc.so.6", EntryPoint: "getsockopt", SetLastError: true)
+        private func linuxGetsockopt(
+            fd int32, level int32, optname int32, out cred LinuxPeerCred, ref len int32
+        ) int32;
+
+        @DllImport("libc.so.6", EntryPoint: "geteuid")
+        private func linuxGeteuid() uint32;
+
+        internal func IsAllowedAbstractPeer(accepted Socket) bool {
+            if !OperatingSystem.IsAndroid() && !OperatingSystem.IsLinux() { return false }
+            let handle = accepted.SafeHandle
+            var added = false
+            try {
+                handle.DangerousAddRef(ref added)
+                if !added { return false }
+                let fd = int32(handle.DangerousGetHandle())
+                var cred LinuxPeerCred
+                var len = 12
+                let ok = OperatingSystem.IsAndroid()
+                    ? androidGetsockopt(fd, SolSocket, SoPeerCred, out cred, ref len) == 0
+                    : linuxGetsockopt(fd, SolSocket, SoPeerCred, out cred, ref len) == 0
+                if !ok || len < 12 { return false }
+                let selfUid = OperatingSystem.IsAndroid() ? androidGeteuid() : linuxGeteuid()
+                if cred.Uid == selfUid || cred.Uid == 0u { return true }
+                return OperatingSystem.IsAndroid() && cred.Uid == AndroidShellUid
+            } catch (_ Exception) {
+                return false
+            } finally {
+                if added { handle.DangerousRelease() }
+            }
+        }
+
         private let profilerStaticMeta string =
             "\"categories\":[\"frames\",\"cpu\",\"queue\",\"gpu\",\"memory\",\"resources\"],"
             + "\"samplingIntervals\":{\"managedMs\":100,\"processMs\":500,\"driverMs\":500},"
@@ -161,6 +209,10 @@ internal class DiagnosticPipeHost : IDisposable {
             sock = created
             while !stopped.IsSet {
                 let accepted = created.Accept()
+                if stopped.IsSet || !IsAllowedAbstractPeer(accepted) {
+                    accepted.Dispose()
+                    continue
+                }
                 let stream = NetworkStream(accepted, ownsSocket: true)
                 if stopped.IsSet || !admitClient(stream) { stream.Dispose() }
             }
@@ -362,7 +414,8 @@ internal class DiagnosticPipeHost : IDisposable {
         }
         return DiagnosticJson.Obj([]object?{
             "type", "hello", "protocol", endpoint.Protocol, "version", endpoint.Version,
-            "pid", endpoint.ProcessId, "windowId", endpoint.WindowId, "sessionId", endpoint.SessionId,
+            "pid", endpoint.ProcessId, "process", endpoint.ProcessName,
+            "windowId", endpoint.WindowId, "title", session.WindowTitle, "sessionId", endpoint.SessionId,
             "capabilities", caps.ToArray(),
             "runtimeOverrideProperties", CoreSubDiagRaw(DiagnosticOverrideStore.PropertiesPayload()),
         })

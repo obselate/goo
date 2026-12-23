@@ -7,7 +7,10 @@ import System
 import System.Collections.Generic
 import System.IO
 import System.Linq
+import System.Net
+import System.Net.Sockets
 import System.Text
+import System.Text.Json
 import System.Threading
 import System.Threading.Tasks
 
@@ -507,8 +510,197 @@ internal shared class BehaviorInputMediaSuite {
         host.Resume()
         Check.False(host.IsSuspended)
 
-        using let dev = DevTools.Attach(win, false)
-        Check.NotNull(dev)
+        win.Title = "Diagnostics Probe"
+        let diagDir = Path.Combine(
+            OperatingSystem.IsMacOS() ? "/tmp" : Path.GetTempPath(),
+            "gd-" + Guid.NewGuid().ToString("N")[.. 8])
+        let prevDiagDir = Environment.GetEnvironmentVariable("GOO_DEVTOOLS_DIR")
+        Environment.SetEnvironmentVariable("GOO_DEVTOOLS_DIR", diagDir)
+        try {
+            using let dev = DevTools.Attach(win, false)
+            Check.NotNull(dev)
+            let descPath = Directory.GetFiles(diagDir, "*.json").Single()
+            using let descDoc = JsonDocument.Parse(File.ReadAllText(descPath))
+            let pipe = descDoc.RootElement.GetProperty("pipe").GetString()!!
+            let transport = descDoc.RootElement.GetProperty("transport").GetString()!!
+            var helloLine string? = nil
+            for attempt in 0 ... 20 {
+                try {
+                    using let stream = DiagnosticClientTransport
+                        .ConnectStreamAsync(pipe, transport, TimeSpan.FromSeconds(2), CancellationToken.None)
+                        .GetAwaiter().GetResult()
+                    using let reader = StreamReader(stream, UTF8Encoding(false), false, 4096, true)
+                    helloLine = reader.ReadLine()
+                    if helloLine != nil { break }
+                } catch (_ Exception) {
+                    if attempt == 19 { rethrow }
+                    Thread.Sleep(50)
+                }
+            }
+            Check.NotNull(helloLine)
+            using let helloDoc = JsonDocument.Parse(helloLine!!)
+            let hello = helloDoc.RootElement
+            Check.Equal("goo.devtools/1", hello.GetProperty("protocol").GetString())
+            Check.Equal(Environment.ProcessId, hello.GetProperty("pid").GetInt32())
+            Check.False(string.IsNullOrWhiteSpace(hello.GetProperty("process").GetString()))
+            Check.Equal("Diagnostics Probe", hello.GetProperty("title").GetString())
+        } finally {
+            Environment.SetEnvironmentVariable("GOO_DEVTOOLS_DIR", prevDiagDir)
+            if Directory.Exists(diagDir) { Directory.Delete(diagDir, true) }
+        }
+
+        Check.True(DiagnosticClientTransport.TryParseLoopbackTcp(
+            "tcp://127.0.0.1:9229", out var n1, out var a1, out var p1, out var nl1, out var e1))
+        Check.Equal("tcp://127.0.0.1:9229", n1)
+        Check.Equal(IPAddress.Loopback, a1)
+        Check.Equal(9229, p1)
+        Check.False(nl1)
+        Check.Equal("", e1)
+
+        Check.True(DiagnosticClientTransport.TryParseLoopbackTcp(
+            "tcp://localhost:9229", out var n2, out var a2, out var p2, out var nl2, out var e2))
+        Check.Equal("tcp://127.0.0.1:9229", n2)
+        Check.Equal(IPAddress.Loopback, a2)
+        Check.Equal(9229, p2)
+        Check.False(nl2)
+        Check.Equal("", e2)
+
+        Check.True(DiagnosticClientTransport.TryParseLoopbackTcp(
+            "tcp://[::1]:9229", out var n3, out var a3, out var p3, out var nl3, out var e3))
+        Check.Equal("tcp://[::1]:9229", n3)
+        Check.Equal(IPAddress.IPv6Loopback, a3)
+        Check.Equal(9229, p3)
+        Check.False(nl3)
+        Check.Equal("", e3)
+
+        for badHost in []string{"tcp://192.168.1.5:9229", "tcp://0.0.0.0:9229", "tcp://example.com:9229"} {
+            Check.False(DiagnosticClientTransport.TryParseLoopbackTcp(
+                badHost, out var bn, out var ba, out var bp, out var nonLoopback, out var be))
+            Check.True(nonLoopback)
+            Check.Equal("", bn)
+            Check.True(ba == nil && bp == 0 && be.Length > 0)
+        }
+        for badPort in []string{"tcp://127.0.0.1:0", "tcp://127.0.0.1:70000", "tcp://127.0.0.1"} {
+            Check.False(DiagnosticClientTransport.TryParseLoopbackTcp(
+                badPort, out var bn, out var ba, out var bp, out var nonLoopback, out var be))
+            Check.False(nonLoopback)
+            Check.Equal("", bn)
+            Check.True(ba == nil && bp == 0 && be.Length > 0)
+        }
+
+        let _ = Check.Throws[NotSupportedException](() -> {
+            let _ = DiagnosticClientTransport
+                .ConnectStreamAsync("tcp://192.168.1.5:9229", "tcp", TimeSpan.FromSeconds(1), CancellationToken.None)
+                .GetAwaiter().GetResult()
+        })
+
+        let listener = TcpListener(IPAddress.Loopback, 0)
+        listener.Start()
+        try {
+            let port = IPEndPoint(listener.LocalEndpoint).Port
+            let acceptTask = Task.Run(() -> {
+                using let server = listener.AcceptTcpClient()
+                using let writer = StreamWriter(server.GetStream(), UTF8Encoding(false), 1024, true){AutoFlush = true}
+                writer.WriteLine("loopback-ok")
+            })
+            using let stream = DiagnosticClientTransport
+                .ConnectStreamAsync("tcp://localhost:$port", "tcp", TimeSpan.FromSeconds(2), CancellationToken.None)
+                .GetAwaiter().GetResult()
+            let line = DiagnosticClientTransport
+                .ReadBoundedLineAsync(stream, 64, CancellationToken.None)
+                .GetAwaiter().GetResult()
+            Check.Equal("loopback-ok", line)
+            acceptTask.Wait(2000)
+        } finally {
+            listener.Stop()
+        }
+
+        using let bigLineStream = MemoryStream(Encoding.ASCII.GetBytes(String('a', 128) + "\n"))
+        let _ = Check.Throws[InvalidDataException](() -> {
+            let _ = DiagnosticClientTransport
+                .ReadBoundedLineAsync(bigLineStream, 64, CancellationToken.None)
+                .GetAwaiter().GetResult()
+        })
+
+        Check.True(DiagnosticClientTransport.TryParseGooAbstractSocket("goo-devtools-42-1", out var spid, out var sseq))
+        Check.Equal(42, spid)
+        Check.Equal(1, sseq)
+        for badSock in []string{"goo-devtools-", "goo-devtools-0-1", "goo-devtools-42-0", "goo-devtools-42-1-2", "jdwp-control", "goo-devtools-abc-1"} {
+            Check.False(DiagnosticClientTransport.TryParseGooAbstractSocket(badSock, out var bp, out var bs))
+            Check.True(bp == 0 && bs == 0)
+        }
+
+        Check.True(DiagnosticClientTransport.TryParseAdbEndpoint(
+            "adb://emulator-5554/goo-devtools-42-1", out var an, out var aser, out var asock, out var apid, out var aerr))
+        Check.Equal("adb://emulator-5554/goo-devtools-42-1", an)
+        Check.Equal("emulator-5554", aser)
+        Check.Equal("goo-devtools-42-1", asock)
+        Check.Equal(42, apid)
+        Check.Equal("", aerr)
+
+        for badAdb in []string{
+            "adb://emulator-5554/jdwp-control",
+            "adb://-bad/goo-devtools-42-1",
+            "adb://dev/goo-devtools-42-1/extra",
+            "adb://dev space/goo-devtools-42-1",
+            "adb:///goo-devtools-42-1"
+        } {
+            Check.False(DiagnosticClientTransport.TryParseAdbEndpoint(
+                badAdb, out var bn, out var bs, out var bso, out var bp, out var be))
+            Check.True(bn == "" && bs == "" && bso == "" && bp == 0 && be.Length > 0)
+        }
+
+        let adbServer = TcpListener(IPAddress.Loopback, 0)
+        adbServer.Start()
+        try {
+            let adbPort = IPEndPoint(adbServer.LocalEndpoint).Port
+            let readFrame = (ns NetworkStream) -> {
+                let lenBuf = [4]uint8
+                var off = 0
+                while off < 4 { off += ns.Read(lenBuf, off, 4 - off) }
+                let len = Int32.Parse(Encoding.ASCII.GetString(lenBuf), System.Globalization.NumberStyles.HexNumber)
+                let body = [len]uint8
+                off = 0
+                while off < len { off += ns.Read(body, off, len - off) }
+                return Encoding.UTF8.GetString(body)
+            }
+            let adbTask = Task.Run(() -> {
+                {
+                    using let c1 = adbServer.AcceptTcpClient()
+                    let ns = c1.GetStream()
+                    let cmd = readFrame(ns)
+                    Check.Equal("host:devices", cmd)
+                    let payload = "emulator-5554\tdevice\n"
+                    let resp = Encoding.ASCII.GetBytes("OKAY" + payload.Length.ToString("x4") + payload)
+                    ns.Write(resp, 0, resp.Length)
+                }
+                {
+                    using let c2 = adbServer.AcceptTcpClient()
+                    let ns = c2.GetStream()
+                    Check.Equal("host:transport:emulator-5554", readFrame(ns))
+                    ns.Write(Encoding.ASCII.GetBytes("OKAY"), 0, 4)
+                    Check.Equal("localabstract:goo-devtools-42-1", readFrame(ns))
+                    ns.Write(Encoding.ASCII.GetBytes("OKAY"), 0, 4)
+                    let hello = Encoding.UTF8.GetBytes("{\"protocol\":\"goo.devtools/1\",\"pid\":42}\n")
+                    ns.Write(hello, 0, hello.Length)
+                }
+            })
+            let devs = DiagnosticClientTransport
+                .QueryAdbHostAsync("host:devices", TimeSpan.FromSeconds(2), CancellationToken.None, adbPort)
+                .GetAwaiter().GetResult()
+            Check.Equal("emulator-5554\tdevice\n", devs)
+            using let tun = DiagnosticClientTransport
+                .OpenAdbServiceAsync("emulator-5554", "localabstract:goo-devtools-42-1",
+                    TimeSpan.FromSeconds(2), CancellationToken.None, adbPort)
+                .GetAwaiter().GetResult()
+            let tunLine = DiagnosticClientTransport
+                .ReadBoundedLineAsync(tun, 1024, CancellationToken.None)
+                .GetAwaiter().GetResult()
+            Check.Equal("{\"protocol\":\"goo.devtools/1\",\"pid\":42}", tunLine)
+            adbTask.Wait(2000)
+        } finally {
+            adbServer.Stop()
+        }
     }
 
     internal func BuildWav(bits int32, floating bool, extensible bool)[]uint8 {

@@ -64,3 +64,15 @@ From the [starter counter](../../README.md#use) directory, run `goo dev`.
 3. Click once. The same process must show `Total: 4`.
 
 The G# hot reload line is authoritative. See the [watch reference](../../plugins/goo/skills/goo-authoring/references/watch.md) for restart and initializer limits.
+
+## Android and loopback TCP endpoints
+
+All targeting commands (`list`, `snapshot`, `capture`, `input`, `inspector`) and Goo MCP runtime tools accept `--pipe tcp://127.0.0.1:PORT` (or `localhost` / `[::1]`) for manual `adb forward`, SSH tunnels, or container port forwards, and `--pipe adb://<serial>/goo-devtools-<pid>-<seq>` for direct Android tunnels. Non-loopback TCP hosts and non-Goo Android sockets are rejected.
+
+```sh
+goo list
+goo snapshot --pipe tcp://127.0.0.1:9229
+goo capture --pipe tcp://127.0.0.1:9229 --output frame.png
+```
+
+When a local `adb` server is running (`127.0.0.1:5037` or `ANDROID_ADB_SERVER_PORT`) and a connected Android device runs a Debug Goo app with `DevTools.Attach`, `goo` and the MCP server discover it directly over the ADB server without creating listening host ports or spawning `adb`. Set `GOO_NO_ADB=1` to disable Android discovery. See [Android DevTools and MCP](../android.md#devtools-and-mcp).

@@ -311,3 +311,31 @@ Configure notifications on the UI thread with `Application.ConfigureNotification
 - Android controls channel importance and notification settings.
 - Default clicks target the concrete `GooActivity` and use `Application.Activated`.
 - See [notifications](https://github.com/obselate/goo/blob/main/docs/desktop-integration.md#notifications).
+
+## DevTools and MCP
+
+Attach diagnostics in Debug builds inside `CreateWindow()` before returning the window:
+
+```csharp
+protected override Goo.Window CreateWindow()
+{
+    var window = MyApplication.CreateWindow();
+#if DEBUG
+    Goo.DevTools.Attach(window, allowInput: true);
+#endif
+    return window;
+}
+```
+
+- On Android, `DevTools.Attach(window)` enables read-only inspection and capture on an abstract Unix socket (`@goo-devtools-<pid>-<seq>`) and cleans up when the window closes. Pass `allowInput: true` only in Debug builds.
+- The Android listener verifies peer credentials via `SO_PEERCRED` and accepts connections only from `adbd` (`shell` UID 2000), `root`, or the app's own UID.
+- When the local `adb` server is running (`127.0.0.1:5037` or `ANDROID_ADB_SERVER_PORT`), `goo list`, `goo snapshot`, `goo capture`, `goo input`, `goo inspector`, and the Goo MCP tools (`goo_list`, `goo_snapshot`, `goo_capture`, `goo_input`, `goo_inspect`, `goo_style_override`, `goo_style_reset`) discover listening Android Goo apps automatically and tunnel over `adb://<serial>/goo-devtools-<pid>-<seq>` without opening host TCP ports or spawning `adb`.
+- Set `GOO_NO_ADB=1` to disable automatic `adb` discovery.
+- To connect through a manual `adb forward` instead, forward the socket and pass `--pipe` (or the MCP `pipe` argument):
+
+```sh
+adb forward tcp:9229 localabstract:goo-devtools-<pid>-1
+goo snapshot --pipe tcp://127.0.0.1:9229
+```
+
+TCP endpoints are restricted to loopback hosts (`127.0.0.1`, `localhost`, `::1`).

@@ -9,7 +9,6 @@ import System.Collections.Immutable
 import System.Diagnostics
 import System.Globalization
 import System.IO
-import System.IO.Pipes
 import System.Linq
 import System.Net.Sockets
 import System.Reflection
@@ -430,20 +429,15 @@ internal class GooServer {
         using let cts = CancellationTokenSource(TimeSpan.FromSeconds(Math.Max(1.0, D(a, "wait") + 15)))
         let tok = cts.Token
         using let stream = ConnectEndpoint(S(tgt, "pipe"), S(tgt, "transport"), tok)
-        using let r = StreamReader(stream, UTF8Encoding(false), false, 16384, true)
-        using let w = StreamWriter(stream, UTF8Encoding(false), 16384, true){AutoFlush = true, NewLine = "\n"}
-        let send = (o JsonObject) -> w.WriteLineAsync(Js(o)).WaitAsync(tok).GetAwaiter().GetResult()
-        let recv = () -> r.ReadLineAsync(tok).AsTask().GetAwaiter().GetResult()
         var hLine string?
         try {
-            send(JsonObject(){
-                ["type"] = "hello", ["protocol"] = GDev, ["client"] = "goo-mcp", ["version"] = Version,
-                [CapsK] = Strings(Split("tree properties layout events logs accessibility capture " +
-                    "source-navigation hot-reload"))
-            })
-            hLine = recv()
+            hLine = Goo.DiagnosticClientTransport
+                .ReadBoundedLineAsync(stream, Goo.DiagnosticClientTransport.MaxHandshakeBytes, tok)
+                .GetAwaiter().GetResult()
         } catch (OperationCanceledException) {
             throw GooTimeout(Failure("timeout", "Timed out waiting for the Goo endpoint handshake.", Hs))
+        } catch (err InvalidDataException) {
+            throw Fail("handshake-failed", "${GEp}${err.Message}", Hs)
         } catch (err Exception) when err is IOException or SocketException {
             throw Fail("io-error", "${GEp}failed during handshake: ${err.Message}", Hs)
         }
@@ -474,12 +468,21 @@ internal class GooServer {
             cap(StrArr(props!!).Any(x -> EqI(x, prop)), true,
                 "does not advertise runtime override property '$prop'.")
         }
+        using let r = StreamReader(stream, UTF8Encoding(false), false, 16384, true)
+        using let w = StreamWriter(stream, UTF8Encoding(false), 16384, true){AutoFlush = true, NewLine = "\n"}
+        let send = (o JsonObject) -> w.WriteLineAsync(Js(o)).WaitAsync(tok).GetAwaiter().GetResult()
+        let recv = () -> r.ReadLineAsync(tok).AsTask().GetAwaiter().GetResult()
         let reqId = Uid()
         let unconf = (v string) -> FailRt("request-unconfirmed",
             "$Ep$v acknowledging the $cmd request. It may already have applied. " +
                 "Inspect state before another action.", cmd, hello, true)
         var resLine string? = nil
         try {
+            send(JsonObject(){
+                ["type"] = "hello", ["protocol"] = GDev, ["client"] = "goo-mcp", ["version"] = Version,
+                [CapsK] = Strings(Split("tree properties layout events logs accessibility capture " +
+                    "source-navigation hot-reload"))
+            })
             send(JsonObject(){
                 ["type"] = "request", ["id"] = reqId, ["command"] = cmd, ["payload"] = JsonNode.Parse(body)
             })
@@ -532,26 +535,13 @@ internal class GooServer {
     }
 
     func ConnectEndpoint(pipe string, tx string, tok CancellationToken) Stream {
-        var disp IDisposable? = nil
         try {
-            if EqI(tx, "unix") || EqI(tx, "unix-domain") || pipe.StartsWith("/", Ord) {
-                let s = Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified)
-                disp = s
-                s.ConnectAsync(UnixDomainSocketEndPoint(pipe), tok).AsTask().GetAwaiter().GetResult()
-                return NetworkStream(s, ownsSocket: true)
-            }
-            const pfx = "\\\\.\\pipe\\"
-            let np = NamedPipeClientStream(".",
-                pipe.StartsWith(pfx, OrdI) ? pipe[pfx.Length ..] : pipe,
-                PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly)
-            disp = np
-            np.ConnectAsync(tok).GetAwaiter().GetResult()
-            return np
+            return Goo.DiagnosticClientTransport
+                .ConnectStreamAsync(pipe, tx, TimeSpan.FromSeconds(5), tok)
+                .GetAwaiter().GetResult()
         } catch (OperationCanceledException) {
-            disp?.Dispose()
             throw GooTimeout(Failure("cli-timeout", "Timed out connecting to Goo endpoint.", Hs))
-        } catch (err Exception) when err is IOException or SocketException {
-            disp?.Dispose()
+        } catch (err Exception) when err is IOException or SocketException or NotSupportedException or ArgumentException {
             throw Fail("io-error", "Could not connect to Goo endpoint '$pipe': ${err.Message}", Hs)
         }
     }

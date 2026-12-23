@@ -41,12 +41,20 @@ func Main() int32 {
         let dir = Directory.Exists(project) ? project : Path.GetDirectoryName(Path.GetFullPath(project))!!
         var selected DiscoveryDescriptor?
         if !sample {
+            let pipe = cli.Get("pipe")
+            let scanAndroid = string.IsNullOrWhiteSpace(pipe) && AndroidDiscovery.ShouldScan(cli.Get("project"))
             let started = Stopwatch.GetTimestamp()
+            var nextAndroidScan = 0L
             while selected == nil && Stopwatch.GetElapsedTime(started).TotalSeconds < seconds {
+                let now = Stopwatch.GetTimestamp()
+                let pollAndroid = scanAndroid && (nextAndroidScan == 0L || now >= nextAndroidScan)
+                if pollAndroid {
+                    nextAndroidScan = now + Stopwatch.Frequency / 2
+                }
                 selected = Discovery.Select(
-                    Discovery.Scan(dir),
+                    Discovery.Scan(dir, includeAndroid: pollAndroid),
                     pid,
-                    cli.Get("pipe"),
+                    pipe,
                     cli.Get("app"),
                     cli.Get("window"),
                     cli.Has("latest")
