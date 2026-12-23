@@ -56,6 +56,7 @@ Add libraries with `dotnet add package PACKAGE`. `<PackageReference>` version pi
 | Show textures from another GPU renderer | [GPU surfaces](guides/gpu-surface.md) |
 | Use controls and themes | [Widgets usage](https://github.com/obselate/goo-widgets/blob/main/docs/usage.md), [themes](https://github.com/obselate/goo-themes) |
 | Animate content | [Core motion](guides/motion.md), [animation library](https://github.com/obselate/goo-animations) |
+| Test an app without a display | [Testing](guides/testing.md) |
 | Inspect an app | [DevTools](devtools/README.md) |
 | Use the authoring plugin | [Installation](../plugins/goo/README.md), [skill](../plugins/goo/skills/goo-authoring/SKILL.md) |
 | Host Android | [Android](android.md) |
