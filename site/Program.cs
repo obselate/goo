@@ -148,6 +148,7 @@ internal sealed partial class Home : Cell
                 AccessibilityName = "Next language",
                 BackgroundColor = Color.Transparent
             },
+            Playback(pad),
             Header(pad, size, w < 1020),
             Intro(pad, size, Math.Max(32, Math.Min(w * 0.065, (h - 305) * 0.27))),
             new Container
@@ -201,6 +202,25 @@ internal sealed partial class Home : Cell
         };
     }
 
+    private Button Playback(double pad) => new(
+        () => hero.Playing = !hero.Playing,
+        Icon(hero.Playing ? Pause : Play, 17, Bone))
+    {
+        Display = Host.SupportsShaders ? Display.Flex : Display.None,
+        Position = PositionType.Absolute,
+        Right = pad,
+        Bottom = 124,
+        Width = 36,
+        Height = 36,
+        BorderRadius = 18,
+        BackgroundColor = Raised,
+        AccessibilityName = hero.Playing ? "Pause animation" : "Play animation",
+        AlignItems = AlignItems.Center,
+        JustifyContent = JustifyContent.Center,
+        Cursor = Cursor.Pointer,
+        HoverStyle = new Style { BackgroundColor = Line }
+    };
+
     private Row Header(double pad, double size, bool narrow) => new(
         new Button(
             () => Choose(0),
@@ -221,22 +241,7 @@ internal sealed partial class Home : Cell
         Link("Examples", "examples/index.html", size),
         Link("API", "api/index.html", size),
         Link("Playground", "playground/index.html", size),
-        Link("GitHub", "https://github.com/obselate/goo", size),
-        new Button(
-            () => hero.Playing = !hero.Playing,
-            Icon(hero.Playing ? Pause : Play, 17, Bone))
-        {
-            Display = Host.SupportsShaders ? Display.Flex : Display.None,
-            Width = 36,
-            Height = 36,
-            BorderRadius = 18,
-            BackgroundColor = Raised,
-            AccessibilityName = hero.Playing ? "Pause animation" : "Play animation",
-            AlignItems = AlignItems.Center,
-            JustifyContent = JustifyContent.Center,
-            Cursor = Cursor.Pointer,
-            HoverStyle = new Style { BackgroundColor = Line }
-        })
+        Link("GitHub", "https://github.com/obselate/goo", size))
     {
         Position = PositionType.Absolute,
         Left = pad,

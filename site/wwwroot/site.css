@@ -237,9 +237,9 @@ details[open] > summary::after { transform: rotate(45deg); }
 
 [data-theme=light] .brand .word { filter: brightness(0); }
 .prose img { max-width: 100%; }
-.captures { display:flex; flex-wrap:wrap; gap:16px; margin:30px 0; }
-.captures figure { margin:0; flex:1 1 245px; }
-.captures img { width:100%; display:block; border:1px solid var(--line); border-radius:12px; }
+.captures { display:flex; flex-wrap:wrap; gap:16px 8px; margin:30px 0; }
+.captures figure { margin:0; max-width:100%; }
+.captures img { max-width:100%; height:auto; display:block; border:1px solid var(--line); border-radius:12px; }
 .captures figcaption { color:var(--tx2); margin-top:6px; font-size:14px; }
 .intro h1, .prose h3, .side a, .side summary { overflow-wrap:anywhere; }
 .prose h3 code { white-space:normal; line-height:1.7; }

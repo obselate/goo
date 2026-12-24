@@ -28,22 +28,25 @@ let sections = Dictionary[string, string]{
     ["Tutorials"] = "tutorials",
     [
         "Core concepts"
-    ] = "guides/cell guides/tree guides/layout guides/style guides/input guides/motion guides/window guides/accessibility",
+    ] = "guides/cell guides/tree guides/layout guides/style guides/input guides/motion guides/window guides/accessibility guides/testing",
     ["Rendering and media"] = "guides/rendering guides/gpu-surface images svg richtext audio",
     ["Platforms"] = "wasm desktop-integration android",
     ["Developer tools"] = "devtools",
-    ["Shipping"] = "shipping migration-0.33"
+    ["Shipping"] = "shipping migration-0.34 migration-0.33 migration-shaders"
 }
 let order = sections.Keys.ToList()
 let labels = Dictionary[string, string]{
     ["README"] = "Quickstart",
     ["wasm"] = "WebAssembly",
     ["migration-0.33"] = "Migrate to 0.33",
+    ["migration-0.34"] = "Migrate to 0.34",
+    ["migration-shaders"] = "Migrate to Shader",
     ["devtools/README"] = "Goo DevTools"
 }
+let hidden = []string{"nuget-readme.md", "platform-preflight.md"}
 let pages = Directory
     .GetFiles(Path.Combine(root, "docs"), "*.md", SearchOption.AllDirectories)
-    .Where(path -> Path.GetFileName(path) != "nuget-readme.md")
+    .Where(path -> !hidden.Contains(Path.GetFileName(path)))
     .Select(
     path -> {
         let source = Path.GetRelativePath(root, path).Replace('\\', '/')

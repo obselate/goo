@@ -1,5 +1,7 @@
 # C#
 
+Create a project file, such as `GooStarter.csproj`:
+
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -16,6 +18,8 @@ Add the current Goo release:
 ```bash
 dotnet add package Goo
 ```
+
+Put the app in `Program.cs`:
 
 ```csharp
 using Goo;
