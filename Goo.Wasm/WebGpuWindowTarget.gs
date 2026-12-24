@@ -475,8 +475,9 @@ internal unsafe sealed class WebGpuWindowTarget : WindowRenderTarget {
   }
 
   public func Present() {
-    if hasPacket {
-      BrowserInterop.Submit(handle, int32(packet.Address))
+    if hasPacket && !BrowserInterop.Submit(handle, int32(packet.Address)) {
+      needsRender = true
+      return
     }
     needsRender = false
     submitted = true

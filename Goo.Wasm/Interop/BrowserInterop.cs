@@ -23,7 +23,7 @@ internal static partial class BrowserInterop
     public static partial void Schedule(int host, double delaySeconds);
 
     [JSImport("submit", "goo-wasm")]
-    public static partial void Submit(int host, int packetPointer);
+    public static partial bool Submit(int host, int packetPointer);
 
     [JSImport("registerEffect", "goo-wasm")]
     public static partial void RegisterEffect(int host, int pipelineId, string wgsl, bool replacesBackdrop);
