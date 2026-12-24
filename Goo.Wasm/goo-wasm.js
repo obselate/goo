@@ -95,10 +95,13 @@ function packTextKind(kind, a = 0) {
     return (kind & 15) | (a << 4);
 }
 
+// Goo's own pipelines use their draw opcode as the key, 0 to 8. Shader effects follow from here.
+const EFFECT_PIPELINE = 1000;
+
 export function createBrowserImports(getMemory) {
     const hosts = new Map();
     let nextHost = 1;
-    return {
+    const imports = {
         async initialize(canvasId, shaders, frame, resize, spatial, text) {
             const canvas = document.getElementById(canvasId);
             if (!(canvas instanceof HTMLCanvasElement)) throw new Error(`Canvas not found: ${canvasId}`);
@@ -108,7 +111,7 @@ export function createBrowserImports(getMemory) {
             let device = null;
             let context = null;
             let format = null;
-            let pipelines = null;
+            let pipelineBuilders = new Map();
             let sampledImageLayout = null;
             let atlasLayout = null;
             let scissorLayout = null;
@@ -208,62 +211,24 @@ export function createBrowserImports(getMemory) {
                     alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' }
                 };
                 premulBlend = blend;
-                pipelines = await Promise.all([
-                    device.createRenderPipelineAsync({
-                        layout: batchedLayout,
-                        vertex: { module: modules[0], entryPoint: 'main' },
-                        fragment: { module: modules[1], entryPoint: 'main', targets: [{ format, blend }] },
-                        primitive: { topology: 'triangle-strip' }
-                    }),
-                    device.createRenderPipelineAsync({
-                        layout: batchedLayout,
-                        vertex: { module: modules[0], entryPoint: 'main' },
-                        fragment: { module: modules[2], entryPoint: 'main', targets: [{ format, blend }] },
-                        primitive: { topology: 'triangle-strip' }
-                    }),
-                    device.createRenderPipelineAsync({
-                        layout: batchedLayout,
-                        vertex: { module: modules[3], entryPoint: 'main' },
-                        fragment: { module: modules[4], entryPoint: 'main', targets: [{ format, blend }] },
-                        primitive: { topology: 'triangle-strip' }
-                    }),
-                    device.createRenderPipelineAsync({
-                        layout: batchedLayout,
-                        vertex: { module: modules[3], entryPoint: 'main' },
-                        fragment: { module: modules[5], entryPoint: 'main', targets: [{ format, blend }] },
-                        primitive: { topology: 'triangle-strip' }
-                    }),
-                    device.createRenderPipelineAsync({
-                        layout: textLayout,
-                        vertex: { module: modules[8], entryPoint: 'main' },
-                        fragment: { module: modules[9], entryPoint: 'main', targets: [{ format, blend }] },
-                        primitive: { topology: 'triangle-list' }
-                    }),
-                    device.createRenderPipelineAsync({
-                        layout: textLayout,
-                        vertex: { module: modules[8], entryPoint: 'main' },
-                        fragment: { module: modules[10], entryPoint: 'main', targets: [{ format, blend }] },
-                        primitive: { topology: 'triangle-list' }
-                    }),
-                    device.createRenderPipelineAsync({
-                        layout: textLayout,
-                        vertex: { module: modules[8], entryPoint: 'main' },
-                        fragment: { module: modules[11], entryPoint: 'main', targets: [{ format, blend }] },
-                        primitive: { topology: 'triangle-list' }
-                    }),
-                    device.createRenderPipelineAsync({
-                        layout: blendLayout,
-                        vertex: { module: modules[6], entryPoint: 'main' },
-                        fragment: { module: modules[7], entryPoint: 'main', targets: [{ format, blend }] },
-                        primitive: { topology: 'triangle-strip' }
-                    }),
-                    device.createRenderPipelineAsync({
-                        layout: blendLayout,
-                        vertex: { module: modules[6], entryPoint: 'main' },
-                        fragment: { module: modules[7], entryPoint: 'main', targets: [{ format }] },
-                        primitive: { topology: 'triangle-strip' }
-                    })
-                ]);
+                const pipeline = (layout, vertex, fragment, topology, target = { format, blend }) =>
+                    () => device.createRenderPipelineAsync({
+                        layout,
+                        vertex: { module: modules[vertex], entryPoint: 'main' },
+                        fragment: { module: modules[fragment], entryPoint: 'main', targets: [target] },
+                        primitive: { topology }
+                    });
+                pipelineBuilders = new Map([
+                    pipeline(batchedLayout, 0, 1, 'triangle-strip'),
+                    pipeline(batchedLayout, 0, 2, 'triangle-strip'),
+                    pipeline(batchedLayout, 3, 4, 'triangle-strip'),
+                    pipeline(batchedLayout, 3, 5, 'triangle-strip'),
+                    pipeline(textLayout, 8, 9, 'triangle-list'),
+                    pipeline(textLayout, 8, 10, 'triangle-list'),
+                    pipeline(textLayout, 8, 11, 'triangle-list'),
+                    pipeline(blendLayout, 6, 7, 'triangle-strip'),
+                    pipeline(blendLayout, 6, 7, 'triangle-strip', { format })
+                ].entries());
 
                 linearSampler = device.createSampler({
                     magFilter: 'linear', minFilter: 'linear',
@@ -326,13 +291,12 @@ export function createBrowserImports(getMemory) {
                 mode, canvas, ime, ctx2d, imageData: null,
                 device: device ?? { queue: { onSubmittedWorkDone: () => Promise.resolve() } },
                 hasGpuDevice: Boolean(device),
-                context, format, pipelines,
+                context, format, pipelineBuilders, pipelines: new Map(), waitingFor: new Set(),
                 sampledImageLayout, atlasLayout, scissorLayout,
                 batchedPrimitiveLayout, primitiveOnlyLayout, strokeLayout, textInstanceLayout,
                 effectDataLayout, effectPipelineLayout, shaderEffectVertModule, premulBlend,
                 linearSampler, nearestSampler, fallbackTexture, sampledFallbackGroup,
                 transparentFallbackTexture, transparentFallbackGroup,
-                effectPipelines: new Map(),
                 atlases: new Map(),
                 images: new Map(),
                 layerPool: new Map(),
@@ -388,6 +352,15 @@ export function createBrowserImports(getMemory) {
                 device.addEventListener('uncapturederror', event => fail(event.error));
                 device.lost.then(info => { if (!state.disposed) fail(new Error(`WebGPU device lost: ${info.reason}: ${info.message}`)); });
             }
+            // Compiles a pipeline once, then draws the frame that waited for it.
+            state.requestPipeline = key => {
+                const build = pipelineBuilders.get(key);
+                if (!pipelineBuilders.delete(key)) return;
+                build().then(pipeline => {
+                    state.pipelines.set(key, pipeline);
+                    if (state.waitingFor.delete(key) && state.waitingFor.size === 0) imports.schedule(id, 0);
+                }, error => { if (!state.disposed) fail(error); });
+            };
 
             const measure = () => {
                 const rect = canvas.getBoundingClientRect();
@@ -532,12 +505,11 @@ export function createBrowserImports(getMemory) {
                     : 0;
                 if (op === 1) {
                     try { canvas.setPointerCapture(event.pointerId); } catch { }
+                    // Goo ignores a press while it has no focus.
+                    if (!state.focused) (state.textInputActive ? ime : canvas).focus({ preventScroll: true });
                 }
                 spatial(packSpatialMeta(op, deviceKind, button, mods, slot, pressure), x, y);
                 if (op === 1) {
-                    if (!state.textInputActive && document.activeElement !== canvas) {
-                        canvas.focus({ preventScroll: true });
-                    }
                     event.preventDefault();
                 } else if (op === 2 || op === 3) {
                     if (deviceKind !== 0) state.pointerSlots.delete(event.pointerId);
@@ -701,7 +673,7 @@ export function createBrowserImports(getMemory) {
         },
         schedule(id, delaySeconds) {
             const state = hosts.get(id);
-            if (!state || state.disposed || state.error) return;
+            if (!state || state.disposed || state.error || state.waitingFor.size > 0) return;
             if (!Number.isFinite(delaySeconds) || document.hidden) { cancel(state); return; }
             const deadline = performance.now() + Math.max(0, delaySeconds * 1000);
             if ((state.raf || state.timer) && deadline >= state.deadline) return;
@@ -790,7 +762,13 @@ export function createBrowserImports(getMemory) {
         },
         openUri(url) {
             try {
-                return Boolean(globalThis.open?.(url, '_blank', 'noopener,noreferrer'));
+                // A script URL would run with this page's rights.
+                if (new URL(url).protocol === 'javascript:') return false;
+                // With 'noopener', open() returns null even when the page opened.
+                const page = globalThis.open(url, '_blank');
+                if (!page) return false;
+                page.opener = null;
+                return true;
             } catch {
                 return false;
             }
@@ -879,13 +857,12 @@ export function createBrowserImports(getMemory) {
             const { device } = state;
             const module = device.createShaderModule({ code: wgsl });
             const target = replacesBackdrop ? { format: state.format } : { format: state.format, blend: state.premulBlend };
-            const pipeline = device.createRenderPipeline({
+            state.pipelineBuilders.set(EFFECT_PIPELINE + pipelineId, () => device.createRenderPipelineAsync({
                 layout: state.effectPipelineLayout,
                 vertex: { module: state.shaderEffectVertModule, entryPoint: 'main' },
                 fragment: { module, entryPoint: 'main', targets: [target] },
                 primitive: { topology: 'triangle-strip' }
-            });
-            state.effectPipelines.set(pipelineId, pipeline);
+            }));
         },
         submit(id, packetPointer) {
             const state = hosts.get(id);
@@ -910,6 +887,18 @@ export function createBrowserImports(getMemory) {
             const effectDataPtr = header[26], effectDataByteCount = header[27];
             const effectParamPtr = header[28], effectParamCount = header[29];
             const effectMetaPtr = header[30], effectMetaCount = header[31];
+
+            const commands = new Uint32Array(memory, commandPtr, commandCount * 4);
+            const effectMetas = effectMetaCount > 0 ? new Int32Array(memory, effectMetaPtr, effectMetaCount * 4) : null;
+            for (let index = 0; index < commands.length; index += 4) {
+                const op = commands[index];
+                if (op > 9) continue;
+                const key = op === 9 ? EFFECT_PIPELINE + effectMetas[commands[index + 2] * 4] : op;
+                if (state.pipelines.has(key)) continue;
+                state.waitingFor.add(key);
+                state.requestPipeline(key);
+            }
+            if (state.waitingFor.size > 0) return false;
 
             const maxStorage = device.limits.maxStorageBufferBindingSize;
             const primitiveBytes = Math.max(128, primitiveCount * 128);
@@ -1094,8 +1083,6 @@ export function createBrowserImports(getMemory) {
             }
 
             const passMetas = passMetaCount > 0 ? new Int32Array(memory, passMetaPtr, passMetaCount * 8) : null;
-            const effectMetas = effectMetaCount > 0 ? new Int32Array(memory, effectMetaPtr, effectMetaCount * 4) : null;
-            const commands = new Uint32Array(memory, commandPtr, commandCount * 4);
             const canvasTexture = state.context.getCurrentTexture();
             const canvasView = canvasTexture.createView();
             const encoder = device.createCommandEncoder();
@@ -1218,7 +1205,7 @@ export function createBrowserImports(getMemory) {
                         boundPassIndex = passIdx;
                     }
                     if (activePipeline !== op) {
-                        pass.setPipeline(state.pipelines[op]);
+                        pass.setPipeline(state.pipelines.get(op));
                         activePipeline = op;
                     }
                     pass.draw(4, b, a * 4, 0);
@@ -1241,7 +1228,7 @@ export function createBrowserImports(getMemory) {
                         boundTextParam = textParamIndex;
                     }
                     if (activePipeline !== op) {
-                        pass.setPipeline(state.pipelines[op]);
+                        pass.setPipeline(state.pipelines.get(op));
                         activePipeline = op;
                     }
                     pass.draw(6, b, 0, a);
@@ -1254,7 +1241,7 @@ export function createBrowserImports(getMemory) {
                     pass.setBindGroup(0, state.layerPool.get(b).linearGroup);
                     pass.setBindGroup(1, state.layerPool.get(c).linearGroup);
                     if (activePipeline !== op) {
-                        pass.setPipeline(state.pipelines[op]);
+                        pass.setPipeline(state.pipelines.get(op));
                         activePipeline = op;
                     }
                     pass.draw(4, 1, a * 4, 0);
@@ -1271,9 +1258,9 @@ export function createBrowserImports(getMemory) {
                     pass.setBindGroup(0, srcSlot < 0 ? state.transparentFallbackGroup : state.layerPool.get(srcSlot).linearGroup);
                     pass.setBindGroup(1, bgSlot < 0 ? state.transparentFallbackGroup : state.layerPool.get(bgSlot).linearGroup);
                     pass.setBindGroup(2, state.effectDataGroup, [paramIdx * 256]);
-                    const effPipelineKey = 1000 + effPipelineId;
+                    const effPipelineKey = EFFECT_PIPELINE + effPipelineId;
                     if (activePipeline !== effPipelineKey) {
-                        pass.setPipeline(state.effectPipelines.get(effPipelineId));
+                        pass.setPipeline(state.pipelines.get(effPipelineKey));
                         activePipeline = effPipelineKey;
                     }
                     pass.draw(4, 1, a * 4, 0);
@@ -1286,10 +1273,12 @@ export function createBrowserImports(getMemory) {
                     for (const tex of retiredTextures) tex.destroy();
                 });
             }
+            if (state.submissions === 0) for (const key of state.pipelineBuilders.keys()) state.requestPipeline(key);
             state.submissions++;
             state.renderInteropCalls++;
             state.primitiveCount = orderCount + textRecordCount;
             state.drawCalls = commandCount;
+            return true;
         },
         dispose(id) {
             const state = hosts.get(id);
@@ -1347,6 +1336,7 @@ export function createBrowserImports(getMemory) {
             hosts.delete(id);
         }
     };
+    return imports;
 }
 
 function ensureBuffer(state, field, capField, bytes, usage) {

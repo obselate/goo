@@ -175,7 +175,6 @@ internal partial class VulkanSceneCompiler {
       let outline = ShapeGeometry.Stroke(n, shapeGeom)
       PaintShapeBoxShadows(n, b, op, tr, shapeGeom, outline, false)
       PaintShape(n, b, op, tr, shapeGeom, outline, shapePaintClip, shapeParentChain)
-      PaintShapeBoxShadows(n, b, op, tr, shapeGeom, outline, true)
       return
     }
     SetClip(contentChain)
@@ -248,11 +247,14 @@ internal partial class VulkanSceneCompiler {
       TryEmitShapeBand(geom.Path, strokeBands, b, PathStrokeStyle{}, false,
         fillCol.ToPackedRgba(), uint32(n.ShapeFillRule), op, geom.Mapping, tr)
     }
+    let filled = fillVis && PathGeometry.For(geom.Path).HasFillContour
+    if filled { PaintShapeBoxShadows(n, b, op, tr, geom, outline, true) }
     if geom.StrokeVisible {
       let src = strokeBands ? geom.Path : outline
       TryEmitShapeBand(src, strokeBands, b.Inflate(geom.StrokeExtent), ShapeGeometry.StrokeStyle(n), true,
         n.EffectiveShapeStrokeColor().ToPackedRgba(), 0u, op, geom.Mapping, tr)
     }
+    if !filled { PaintShapeBoxShadows(n, b, op, tr, geom, outline, true) }
   }
 
   private func ValidShadowGeometry(s BoxShadow) bool ->
@@ -300,15 +302,20 @@ internal partial class VulkanSceneCompiler {
     let strokeBands = geom.StrokeVisible && n.ShapeVectorEffect == VectorEffect.NonScalingStroke
     let fillEnc = fillVis ? PathBandEncoder.EnsureEncoded(sp, forStroke: strokeBands) : nil
     let strokeSrc = strokeBands ? sp : outline
-    let strokeEnc = geom.StrokeVisible && strokeSrc.CommandCount != 0
+    // Like a border, the stroke covers a filled shape's inset shadow, which starts at the stroke's inner edge.
+    let underStroke = insetOnly && fillEnc != nil && geom.StrokeVisible
+    let strokeEnc = geom.StrokeVisible && !underStroke && strokeSrc.CommandCount != 0
       ? PathBandEncoder.EnsureEncoded(strokeSrc, forStroke: strokeBands) : nil
     while i >= 0 {
       let idx = i
-      let s = boxShadowAt(n.BoxShadows, i--)
+      var s = boxShadowAt(n.BoxShadows, i--)
       if s.Inset != insetOnly { continue }
       if !ValidShadowGeometry(s) {
         RecUnsup(n, SceneSubUField.BoxShadows, SceneSubUPrim.BoxShadow)
         continue
+      }
+      if underStroke {
+        s = BoxShadow(s.OffsetX, s.OffsetY, s.Blur, s.Color, s.Spread + float64(geom.StrokeWidth) * 0.5, true)
       }
       let blur = float32(s.Blur)
       let maskB = baseB.Inflate((blur > 0.0F ? blur * 2.0F + 2.0F : 1.0F) + MathF.Abs(float32(s.Spread)))
@@ -675,7 +682,7 @@ internal partial class VulkanSceneCompiler {
     scale float32, op float32, tr int32, clip int32, salt uint64,
     fill Paint?, curCol Color, hasAnimFill bool, animFill Color,
     strokeStyle PathStrokeStyle, strokeCol Color, strokeFx VectorEffect,
-    strokeBands bool, clipOwnsOuter bool, passCurCol bool, scaleExt bool) {
+    strokeBands bool, clipOwnsOuter bool, passCurCol bool) {
     let dp = scale > 0.0F ? PathGeometry.ForDrawing(raw, scale) : raw
     if dp.CommandCount == 0 { return }
     let geom = PathGeometry.For(dp)
@@ -712,8 +719,7 @@ internal partial class VulkanSceneCompiler {
     let outline = PathStrokeCache.Shared.Resolve(dp, m, strokeStyle.Width, strokeStyle.Cap,
       strokeStyle.Join, strokeStyle.MiterLimit, strokeStyle.Dashes, 0.0, 1.0)
     if outline.CommandCount == 0 { return }
-    let pad = scaleExt ? ext * MathF.Max(MathF.Abs(m.ScaleX), MathF.Abs(m.ScaleY)) : ext
-    TryEmitShapeBand(outline, false, cov.Inflate(pad), PathStrokeStyle{}, true,
+    TryEmitShapeBand(outline, false, cov.Inflate(ext), PathStrokeStyle{}, true,
       strokeCol.ToPackedRgba(), 0u, op, m, tr)
   }
 
@@ -883,7 +889,7 @@ internal partial class VulkanSceneCompiler {
           let sc = PathDeviceScale(activeTr) * MathF.Max(MathF.Abs(m.ScaleX), MathF.Abs(m.ScaleY))
           EmitVectorPath(n, cmd.Path, cmd.FillRule, b, m, sc, cmdOp, activeTr, activeClip, salt,
             cmd.Fill, n.Color, false, Color.Transparent, ps, sCol,
-            cmd.Stroke?.VectorEffect ?? VectorEffect.None, false, false, false, true)
+            cmd.Stroke?.VectorEffect ?? VectorEffect.None, false, false, false)
         }
       }
     }
@@ -1054,7 +1060,7 @@ internal partial class VulkanSceneCompiler {
       } else { Color.Transparent }
       EmitVectorPath(n, rawPath, v.FillRule, svgBox, idMap, PathDeviceScale(activeTr), nodeOp, activeTr,
         activeClip, uint64(nodeIdx + 1) * 2654435761uL, v.Fill, localCol, hasAnimFill, animFill,
-        st, sCol, v.Stroke?.VectorEffect ?? VectorEffect.None, sb, true, true, false)
+        st, sCol, v.Stroke?.VectorEffect ?? VectorEffect.None, sb, true, true)
     }
     if let vtext = v.Text {
       if let ts = textScene {

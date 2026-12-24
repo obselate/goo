@@ -27,7 +27,7 @@ sealed class Counter : Cell
                 Padding = 10,
                 BorderRadius = 10,
                 BackgroundColor = Color.Rgb(54, 100, 224),
-                OnClick = (Action)(() => count++),
+                OnClick = () => count++,
                 Children = [new Text { Content = "Add one", Color = Color.White }]
             }
         ]

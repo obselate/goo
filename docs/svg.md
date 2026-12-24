@@ -20,7 +20,7 @@ Shape((p Painter, size LayoutSize) -> {
 
 `Painter` also draws text (`Text`) and images (`Image`). `Clip` and `Transform` return a scope to dispose when the clipped or transformed drawing ends.
 
-`Svg` fits the document within its layout bounds according to `ContentFit` (`Contain` by default). Strokes, clips, and nested transforms scale with the document, and `currentColor` inherits the element's `Color`.
+`Svg` fits the document within its layout bounds according to `ContentFit` (`Contain` by default). Strokes, clips, and nested transforms scale with the document (`Shape` and `Painter` strokes are in logical pixels instead), and `currentColor` inherits the element's `Color`.
 
 Input is limited to 16 MiB, including forward-only streams. `SvgSource.Load(Stream)` reads from the current position and leaves the stream open. XML depth limits are separate.
 

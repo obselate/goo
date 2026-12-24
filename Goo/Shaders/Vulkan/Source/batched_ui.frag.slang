@@ -124,17 +124,14 @@ static const float2 shadowOffsets[8] =
     float2(1.0, -1.0), float2(-1.0, -1.0)
 };
 
-float evaluateShapeShadowCoverage(float2 point, float spread, float blur, bool inset)
+float evaluateShapeShadowCoverage(float2 point, float spread, float blur)
 {
-    bool hasBlur = !inset && blur > 0.0;
-    int outerCount = (inset || hasBlur) ? 9 : 1;
+    bool hasBlur = blur > 0.0;
+    int outerCount = hasBlur ? 9 : 1;
     int innerCount = spread != 0.0 ? 9 : 1;
     float spreadDist = abs(spread);
-    float outerRadius = inset ? max(max(spreadDist, blur), 1.0) : max(blur * 0.75, 0.5);
-
-    float centerSpread = 0.0;
+    float outerRadius = max(blur * 0.75, 0.5);
     float accum = 0.0;
-    float neighbor = 1.0;
 
     [loop]
     for (int outer = 0; outer < outerCount; outer++)
@@ -160,31 +157,11 @@ float evaluateShapeShadowCoverage(float2 point, float spread, float blur, bool i
             }
         }
 
-        if (outer == 0)
-        {
-            centerSpread = spreadVal;
-            if (inset && centerSpread <= 0.0)
-            {
-                return 0.0;
-            }
-            if (!inset && !hasBlur)
-            {
-                return centerSpread;
-            }
-            accum = centerSpread * 0.25;
-        }
-        else if (inset)
-        {
-            neighbor = min(neighbor, spreadVal);
-        }
-        else
-        {
-            float weight = outer <= 4 ? 0.125 : 0.0625;
-            accum += spreadVal * weight;
-        }
+        if (!hasBlur) return spreadVal;
+        accum += spreadVal * (outer == 0 ? 0.25 : outer <= 4 ? 0.125 : 0.0625);
     }
 
-    return inset ? clamp(centerSpread - neighbor, 0.0, 1.0) : clamp(accum, 0.0, 1.0);
+    return clamp(accum, 0.0, 1.0);
 }
 
 void shadeShadow(float2 point, float2 pointDx, float2 pointDy)
@@ -197,7 +174,14 @@ void shadeShadow(float2 point, float2 pointDx, float2 pointDy)
         float offsetY = pc.params.w;
         float2 screenPoint = gooClipScreenPosition();
         float2 sourcePoint = screenPoint - float2(offsetX, offsetY);
-        float coverage = evaluateShapeShadowCoverage(sourcePoint, spread, blur, pc.packedColorsExtra.x == 1u);
+        bool inset = pc.packedColorsExtra.x == 1u;
+        // An inset shadow fills the shape itself, except where the shifted and shrunken shape lets light in.
+        float coverage = inset ? shapeMaskSample(screenPoint) : 1.0;
+        if (coverage > 0.0)
+        {
+            float shadow = evaluateShapeShadowCoverage(sourcePoint, inset ? -spread : spread, blur);
+            coverage *= inset ? 1.0 - shadow : shadow;
+        }
         float4 color = unpackColor(pc.packedColors.x, pc.packedColors.w, 0u);
         outColor = color * coverage;
         return;

@@ -197,12 +197,9 @@ float gooEndpointDirection(GooQuadraticCurve curve, float root, bool vertical)
 {
     float parameter = clamp(root, 0.0, 1.0);
     float direction = gooCurveDeriv(curve, parameter, vertical);
-    float tolerance = gooDirTolerance(curve, vertical);
-    if (abs(direction) <= tolerance && parameter >= 1.0)
-    {
-        float previous = max(0.0, 1.0 - PathEndpointStep);
-        direction = gooCurveDeriv(curve, previous, vertical);
-    }
+    // A curve that touches the ray at either end still crosses it. Take its direction just inside that end.
+    if (abs(direction) <= gooDirTolerance(curve, vertical) && (parameter <= 0.0 || parameter >= 1.0))
+        direction = gooCurveDeriv(curve, abs(parameter - PathEndpointStep), vertical);
     return direction;
 }
 

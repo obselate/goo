@@ -1493,7 +1493,14 @@ fn gooEndpointDirection_0( curve_4 : GooQuadraticCurve_0,  root_2 : f32,  vertic
     var _S133 : bool;
     if((abs(direction_1)) <= (gooDirTolerance_0(curve_4, vertical_7)))
     {
-        _S133 = parameter_0 >= 1.0f;
+        if(parameter_0 <= 0.0f)
+        {
+            _S133 = true;
+        }
+        else
+        {
+            _S133 = parameter_0 >= 1.0f;
+        }
     }
     else
     {
@@ -1502,7 +1509,7 @@ fn gooEndpointDirection_0( curve_4 : GooQuadraticCurve_0,  root_2 : f32,  vertic
     var direction_2 : f32;
     if(_S133)
     {
-        direction_2 = gooCurveDeriv_0(curve_4, max(0.0f, 0.99989998340606689f), vertical_7);
+        direction_2 = gooCurveDeriv_0(curve_4, abs(parameter_0 - 0.00009999999747379f), vertical_7);
     }
     else
     {

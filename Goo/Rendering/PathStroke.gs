@@ -62,6 +62,7 @@ internal sealed class PathStrokeCache {
   internal var FlattenCount int32
   internal var BuildCount uint64
 
+  /// Returns the stroke outline in path units. Width and dashes are in the units that mapping maps to.
   internal func Resolve(path VectorPath, mapping PathMapping, width float32, cap StrokeCap,
     join StrokeJoin, miterLimit float32, dashes DashPattern?, strokeStart float64,
     strokeEnd float64) VectorPath {
@@ -157,7 +158,16 @@ internal sealed class PathStrokeCache {
       c0 = c1
     }
     ensureOutput(qCount, cCount)
+    toPathUnits(Vector2.One / Vector2(key.ScaleX, key.ScaleY))
     return qCount == 0 || cCount > 0
+  }
+
+  private func toPathUnits(inv Vector2) {
+    if inv == Vector2.One { return }
+    for i in 0 ... qCount {
+      let q = outQ[i]
+      outQ[i] = PathQuadratic(q.X0 * inv.X, q.Y0 * inv.Y, q.CX * inv.X, q.CY * inv.Y, q.X1 * inv.X, q.Y1 * inv.Y)
+    }
   }
 
   private func flattenedFor(src PathStrokeSource, rev uint64, sc Vector2) bool {
@@ -165,13 +175,11 @@ internal sealed class PathStrokeCache {
     src.Flattened = false
     src.Polylines.Clear()
     src.TotalLength = 0.0
-    let inv = Vector2.One / sc
     for i in 0 ... src.Geometry.ContourCount {
       let c = src.Geometry.Contours[i]
       if c.Start == c.End { continue }
       guard let cur = flattenContour(src.Geometry, c, sc) else { return false }
       FlattenCount++
-      for k in 0 ... cur.Points.Count { cur.Points[k] *= inv }
       for e in 0 ... (cur.Closed ? cur.Points.Count : cur.Points.Count - 1) {
         cur.Length += edge(cur.Points, e, out _, out _)
       }

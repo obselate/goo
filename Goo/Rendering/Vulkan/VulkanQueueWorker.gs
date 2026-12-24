@@ -179,22 +179,18 @@ internal unsafe sealed class VulkanQueueMailbox {
     let _ = CasPhase(VulkanQueueMailboxPhase.SubmitComplete, VulkanQueueMailboxPhase.PresentQueued)
   }
 
-  private func TakePhase(next int32, expected int32, val VkResult, out result VkResult) bool {
-    if !CasPhase(next, expected) {
-      result = VkConstants.VK_NOT_READY
-      return false
-    }
-    result = val
-    return true
+  // Read a result only after the phase says it is complete. The queue thread writes the result first.
+  internal func TakeSubmitCompletion(out result VkResult) bool {
+    let taken = Phase == VulkanQueueMailboxPhase.SubmitComplete
+    result = taken ? submitResult : VkConstants.VK_NOT_READY
+    return taken
   }
 
-  internal func TakeSubmitCompletion(out result VkResult) bool ->
-    TakePhase(VulkanQueueMailboxPhase.SubmitComplete, VulkanQueueMailboxPhase.SubmitComplete,
-      submitResult, out result)
-
-  internal func TakePresentCompletion(out result VkResult) bool ->
-    TakePhase(VulkanQueueMailboxPhase.Idle, VulkanQueueMailboxPhase.PresentComplete,
-      presentResult, out result)
+  internal func TakePresentCompletion(out result VkResult) bool {
+    let taken = CasPhase(VulkanQueueMailboxPhase.Idle, VulkanQueueMailboxPhase.PresentComplete)
+    result = taken ? presentResult : VkConstants.VK_NOT_READY
+    return taken
+  }
 
   internal func TakeChainedCompletion(out subR VkResult, out presR VkResult) bool {
     if !CasPhase(VulkanQueueMailboxPhase.Idle, VulkanQueueMailboxPhase.PresentComplete) {

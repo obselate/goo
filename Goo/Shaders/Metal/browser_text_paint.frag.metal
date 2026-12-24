@@ -2510,83 +2510,83 @@ uint gooPathCurveCount_0(uint device* pathBuffer_3, uint baseWord_3)
 }
 
 
-#line 616
+#line 613
 bool gooValidPathHeader_0(uint device* pathBuffer_4, uint baseWord_4, uint fillRule_0)
 {
 
-#line 616
+#line 613
     uint requiredRule_0;
 
     if(fillRule_0 == 1U)
     {
 
-#line 618
+#line 615
         requiredRule_0 = 2U;
 
-#line 618
+#line 615
     }
     else
     {
 
-#line 618
+#line 615
         requiredRule_0 = 1U;
 
-#line 618
+#line 615
     }
 
-#line 618
+#line 615
     bool _S157;
 
     if(((gooPathWord_0(pathBuffer_4, baseWord_4, 1U)) & requiredRule_0) != 0U)
     {
 
-#line 620
+#line 617
         _S157 = (gooPathHBandCount_0(pathBuffer_4, baseWord_4)) != 0U;
 
-#line 620
+#line 617
     }
     else
     {
 
-#line 620
+#line 617
         _S157 = false;
 
-#line 620
+#line 617
     }
     if(_S157)
     {
 
-#line 621
+#line 618
         _S157 = (gooPathVBandCount_0(pathBuffer_4, baseWord_4)) != 0U;
 
-#line 621
+#line 618
     }
     else
     {
 
-#line 621
+#line 618
         _S157 = false;
 
-#line 621
+#line 618
     }
     if(_S157)
     {
 
-#line 622
+#line 619
         _S157 = (gooPathCurveCount_0(pathBuffer_4, baseWord_4)) != 0U;
 
-#line 622
+#line 619
     }
     else
     {
 
-#line 622
+#line 619
         _S157 = false;
 
-#line 622
+#line 619
     }
 
-#line 619
+#line 616
     return _S157;
 }
 
@@ -2788,86 +2788,86 @@ GooAnalyticBand_0 gooReadBand_0(uint device* pathBuffer_9, const GooPathContext_
 }
 
 
-#line 253
+#line 250
 uint gooBandIndexAt_0(uint device* pathBuffer_10, const GooPathContext_0 thread* ctx_1, float coordinate_0, bool vertical_5, float offset_6)
 {
     uint count_0 = gooPathBandCount_0(pathBuffer_10, ctx_1->baseWord_9, vertical_5);
     uint _S164 = gooPathBandBase_0(pathBuffer_10, ctx_1->baseWord_9, vertical_5);
 
-#line 256
+#line 253
     uint low_1 = 0U;
 
-#line 256
+#line 253
     uint high_1 = count_0;
 
 
     for(;;)
     {
 
-#line 259
+#line 256
         if(low_1 < high_1)
         {
         }
         else
         {
 
-#line 259
+#line 256
             break;
         }
         uint middle_0 = low_1 + (high_1 - low_1) / 2U;
 
-#line 261
+#line 258
         GooAnalyticBand_0 _S165 = gooReadBand_0(pathBuffer_10, ctx_1, _S164 + middle_0 * 8U);
 
         if((_S165.maximum_0 - coordinate_0) >= offset_6)
         {
 
-#line 263
+#line 260
             high_1 = middle_0;
 
-#line 263
+#line 260
         }
         else
         {
 
-#line 263
+#line 260
             low_1 = middle_0 + 1U;
 
-#line 263
+#line 260
         }
 
-#line 259
+#line 256
     }
 
-#line 266
+#line 263
     if(count_0 == 0U)
     {
 
-#line 266
+#line 263
         low_1 = 0U;
 
-#line 266
+#line 263
     }
     else
     {
 
-#line 266
+#line 263
         if(low_1 < count_0)
         {
         }
         else
         {
 
-#line 266
+#line 263
             low_1 = count_0 - 1U;
 
-#line 266
+#line 263
         }
 
-#line 266
+#line 263
     }
 
-#line 266
+#line 263
     return low_1;
 }
 
@@ -2875,13 +2875,13 @@ GooAnalyticBand_0 gooBandAt_0(uint device* pathBuffer_11, const GooPathContext_0
 {
     uint _S166 = gooPathBandBase_0(pathBuffer_11, ctx_2->baseWord_9, vertical_6);
 
-#line 271
+#line 268
     uint _S167 = gooBandIndexAt_0(pathBuffer_11, ctx_2, coordinate_1, vertical_6, offset_7);
 
-#line 271
+#line 268
     GooAnalyticBand_0 _S168 = gooReadBand_0(pathBuffer_11, ctx_2, _S166 + _S167 * 8U);
 
-#line 271
+#line 268
     return _S168;
 }
 
@@ -2961,112 +2961,112 @@ GooQuadraticCurve_0 gooCurveAt_0(uint device* pathBuffer_17, const GooPathContex
 }
 
 
-#line 602
+#line 599
 bool gooOutsideBand_0(uint device* pathBuffer_18, const GooPathContext_0 thread* ctx_4, float coordinate_2, float margin_1, const GooAnalyticBand_0 thread* band_0, bool vertical_7)
 {
     if((band_0->forwardCount_0) == 0U)
     {
 
-#line 604
+#line 601
         return true;
     }
 
-#line 604
+#line 601
     uint indices_0;
     if(vertical_7)
     {
 
-#line 605
+#line 602
         indices_0 = gooPathVIndexBase_0(pathBuffer_18, ctx_4->baseWord_9);
 
-#line 605
+#line 602
     }
     else
     {
 
-#line 605
+#line 602
         indices_0 = gooPathHIndexBase_0(pathBuffer_18, ctx_4->baseWord_9);
 
-#line 605
+#line 602
     }
 
-#line 605
+#line 602
     uint _S171 = ctx_4->baseWord_9;
 
-#line 605
+#line 602
     GooQuadraticCurve_0 _S172 = gooCurveAt_0(pathBuffer_18, ctx_4, gooPathWord_0(pathBuffer_18, ctx_4->baseWord_9, indices_0 + band_0->forwardStart_0));
 
-#line 605
+#line 602
     GooQuadraticCurve_0 _S173 = gooCurveAt_0(pathBuffer_18, ctx_4, gooPathWord_0(pathBuffer_18, _S171, indices_0 + band_0->reverseStart_0));
 
-#line 605
+#line 602
     float3 near_0;
 
 
     if(vertical_7)
     {
 
-#line 608
+#line 605
         near_0 = float3(_S172.start_0.y, _S172.control_0.y, _S172.finish_0.y);
 
-#line 608
+#line 605
     }
     else
     {
 
-#line 608
+#line 605
         near_0 = float3(_S172.start_0.x, _S172.control_0.x, _S172.finish_0.x);
 
-#line 608
+#line 605
     }
 
-#line 608
+#line 605
     float3 far_0;
 
     if(vertical_7)
     {
 
-#line 610
+#line 607
         far_0 = float3(_S173.start_0.y, _S173.control_0.y, _S173.finish_0.y);
 
-#line 610
+#line 607
     }
     else
     {
 
-#line 610
+#line 607
         far_0 = float3(_S173.start_0.x, _S173.control_0.x, _S173.finish_0.x);
 
-#line 610
+#line 607
     }
 
-#line 610
+#line 607
     bool _S174;
 
 
     if(coordinate_2 < (min(min(near_0.x, near_0.y), near_0.z) - margin_1))
     {
 
-#line 613
+#line 610
         _S174 = true;
 
-#line 613
+#line 610
     }
     else
     {
 
-#line 613
+#line 610
         _S174 = coordinate_2 > (max(max(far_0.x, far_0.y), far_0.z) + margin_1);
 
-#line 613
+#line 610
     }
 
-#line 612
+#line 609
     return _S174;
 }
 
 
-#line 314
+#line 311
 float gooEndpointTolerance_0(const GooPathContext_0 thread* ctx_5, float2 point_2, float2 pixelsPerPath_0, bool vertical_8)
 {
 
@@ -3216,7 +3216,7 @@ float gooCurveDeriv_1(const GooQuadraticCurve_0 thread* curve_3, float t_4, bool
 }
 
 
-#line 321
+#line 318
 bool gooNearContourEndpoint_0(const GooQuadraticCurve_0 thread* curve_4, float2 point_3, float2 pixelsPerPath_1, bool vertical_14, float tolerance_0, bool thread* tangent_0)
 {
 
@@ -3225,163 +3225,163 @@ bool gooNearContourEndpoint_0(const GooQuadraticCurve_0 thread* curve_4, float2 
     float2 last_0 = curve_4->finish_0 - point_3;
     float pixels_0 = gooRayCoord_0(pixelsPerPath_1, vertical_14);
 
-#line 327
+#line 324
     bool firstNear_0;
 
     if((abs(gooSolveCoord_0(first_3, vertical_14))) <= tolerance_0)
     {
 
-#line 329
+#line 326
         firstNear_0 = (abs(gooRayCoord_0(first_3, vertical_14)) * pixels_0) <= 0.5f;
 
-#line 329
+#line 326
     }
     else
     {
 
-#line 329
+#line 326
         firstNear_0 = false;
 
-#line 329
+#line 326
     }
 
-#line 329
+#line 326
     bool lastNear_0;
 
     if((abs(gooSolveCoord_0(last_0, vertical_14))) <= tolerance_0)
     {
 
-#line 331
+#line 328
         lastNear_0 = (abs(gooRayCoord_0(last_0, vertical_14)) * pixels_0) <= 0.5f;
 
-#line 331
+#line 328
     }
     else
     {
 
-#line 331
+#line 328
         lastNear_0 = false;
 
-#line 331
+#line 328
     }
 
-#line 331
+#line 328
     float _S178 = gooDirTolerance_0(curve_4, vertical_14);
 
-#line 331
+#line 328
     float _S179 = gooCurveDeriv_0(curve_4, 0.0f, vertical_14);
 
     bool firstTangent_0 = (abs(_S179)) <= _S178;
 
-#line 333
+#line 330
     float _S180 = gooCurveDeriv_0(curve_4, 1.0f, vertical_14);
     bool lastTangent_0 = (abs(_S180)) <= _S178;
 
-#line 334
+#line 331
     bool _S181;
     if(firstNear_0)
     {
 
-#line 335
+#line 332
         _S181 = firstTangent_0;
 
-#line 335
+#line 332
     }
     else
     {
 
-#line 335
+#line 332
         _S181 = false;
 
-#line 335
+#line 332
     }
 
-#line 335
+#line 332
     if(_S181)
     {
 
-#line 335
+#line 332
         _S181 = true;
 
-#line 335
+#line 332
     }
     else
     {
 
-#line 335
+#line 332
         if(lastNear_0)
         {
 
-#line 335
+#line 332
             _S181 = lastTangent_0;
 
-#line 335
+#line 332
         }
         else
         {
 
-#line 335
+#line 332
             _S181 = false;
 
-#line 335
+#line 332
         }
 
-#line 335
+#line 332
     }
 
-#line 335
+#line 332
     *tangent_0 = _S181;
     if(firstNear_0)
     {
 
-#line 336
+#line 333
         firstNear_0 = !firstTangent_0;
 
-#line 336
+#line 333
     }
     else
     {
 
-#line 336
+#line 333
         firstNear_0 = false;
 
-#line 336
+#line 333
     }
 
-#line 336
+#line 333
     if(firstNear_0)
     {
 
-#line 336
+#line 333
         firstNear_0 = true;
 
-#line 336
+#line 333
     }
     else
     {
 
-#line 336
+#line 333
         if(lastNear_0)
         {
 
-#line 336
+#line 333
             firstNear_0 = !lastTangent_0;
 
-#line 336
+#line 333
         }
         else
         {
 
-#line 336
+#line 333
             firstNear_0 = false;
 
-#line 336
+#line 333
         }
 
-#line 336
+#line 333
     }
 
-#line 336
+#line 333
     return firstNear_0;
 }
 
@@ -3562,42 +3562,42 @@ GooAxisRoots_0 gooSolveRoots_0(const GooQuadraticCurve_0 thread* curve_5, float2
 }
 
 
-#line 218
+#line 215
 bool gooRootAt_0(const GooAxisRoots_0 thread* roots_0, uint slot_0, float thread* root_1)
 {
     *root_1 = 0.0f;
 
-#line 220
+#line 217
     uint _S186 = roots_0->code_2;
     if((roots_0->code_2) == 0U)
     {
 
-#line 221
+#line 218
         return false;
     }
 
-#line 222
+#line 219
     if(slot_0 == 0U)
     {
         if((_S186 & 1U) == 0U)
         {
 
-#line 224
+#line 221
             return false;
         }
 
-#line 225
+#line 222
         *root_1 = roots_0->first_6;
         return true;
     }
     if(_S186 <= 1U)
     {
 
-#line 228
+#line 225
         return false;
     }
 
-#line 229
+#line 226
     *root_1 = roots_0->second_5;
     return true;
 }
@@ -3611,18 +3611,36 @@ float gooEndpointDirection_0(const GooQuadraticCurve_0 thread* curve_6, float ro
 #line 198
     float _S187 = gooCurveDeriv_1(curve_6, parameter_0, vertical_16);
 
-#line 198
-    float _S188 = gooDirTolerance_1(curve_6, vertical_16);
 
-#line 198
-    bool _S189;
+    float _S188 = abs(_S187);
 
+#line 201
+    float _S189 = gooDirTolerance_1(curve_6, vertical_16);
 
-    if((abs(_S187)) <= _S188)
+#line 201
+    bool _S190;
+
+#line 201
+    if(_S188 <= _S189)
     {
 
 #line 201
-        _S189 = parameter_0 >= 1.0f;
+        if(parameter_0 <= 0.0f)
+        {
+
+#line 201
+            _S190 = true;
+
+#line 201
+        }
+        else
+        {
+
+#line 201
+            _S190 = parameter_0 >= 1.0f;
+
+#line 201
+        }
 
 #line 201
     }
@@ -3630,7 +3648,7 @@ float gooEndpointDirection_0(const GooQuadraticCurve_0 thread* curve_6, float ro
     {
 
 #line 201
-        _S189 = false;
+        _S190 = false;
 
 #line 201
     }
@@ -3639,14 +3657,14 @@ float gooEndpointDirection_0(const GooQuadraticCurve_0 thread* curve_6, float ro
     float direction_0;
 
 #line 201
-    if(_S189)
+    if(_S190)
     {
 
 #line 201
-        float _S190 = gooCurveDeriv_1(curve_6, max(0.0f, 0.99989998340606689f), vertical_16);
+        float _S191 = gooCurveDeriv_1(curve_6, abs(parameter_0 - 0.00009999999747379f), vertical_16);
 
 #line 201
-        direction_0 = _S190;
+        direction_0 = _S191;
 
 #line 201
     }
@@ -3659,7 +3677,6 @@ float gooEndpointDirection_0(const GooQuadraticCurve_0 thread* curve_6, float ro
 #line 201
     }
 
-#line 206
     return direction_0;
 }
 
@@ -3670,20 +3687,38 @@ float gooEndpointDirection_1(const GooQuadraticCurve_0 thread* curve_7, float ro
     float parameter_1 = clamp(root_3, 0.0f, 1.0f);
 
 #line 198
-    float _S191 = gooCurveDeriv_1(curve_7, parameter_1, vertical_17);
-
-#line 198
-    float _S192 = gooDirTolerance_1(curve_7, vertical_17);
-
-#line 198
-    bool _S193;
+    float _S192 = gooCurveDeriv_1(curve_7, parameter_1, vertical_17);
 
 
-    if((abs(_S191)) <= _S192)
+    float _S193 = abs(_S192);
+
+#line 201
+    float _S194 = gooDirTolerance_1(curve_7, vertical_17);
+
+#line 201
+    bool _S195;
+
+#line 201
+    if(_S193 <= _S194)
     {
 
 #line 201
-        _S193 = parameter_1 >= 1.0f;
+        if(parameter_1 <= 0.0f)
+        {
+
+#line 201
+            _S195 = true;
+
+#line 201
+        }
+        else
+        {
+
+#line 201
+            _S195 = parameter_1 >= 1.0f;
+
+#line 201
+        }
 
 #line 201
     }
@@ -3691,7 +3726,7 @@ float gooEndpointDirection_1(const GooQuadraticCurve_0 thread* curve_7, float ro
     {
 
 #line 201
-        _S193 = false;
+        _S195 = false;
 
 #line 201
     }
@@ -3700,14 +3735,14 @@ float gooEndpointDirection_1(const GooQuadraticCurve_0 thread* curve_7, float ro
     float direction_1;
 
 #line 201
-    if(_S193)
+    if(_S195)
     {
 
 #line 201
-        float _S194 = gooCurveDeriv_1(curve_7, max(0.0f, 0.99989998340606689f), vertical_17);
+        float _S196 = gooCurveDeriv_1(curve_7, abs(parameter_1 - 0.00009999999747379f), vertical_17);
 
 #line 201
-        direction_1 = _S194;
+        direction_1 = _S196;
 
 #line 201
     }
@@ -3715,12 +3750,11 @@ float gooEndpointDirection_1(const GooQuadraticCurve_0 thread* curve_7, float ro
     {
 
 #line 201
-        direction_1 = _S191;
+        direction_1 = _S192;
 
 #line 201
     }
 
-#line 206
     return direction_1;
 }
 
@@ -3733,513 +3767,513 @@ float gooCurveCoord_0(const GooQuadraticCurve_0 thread* curve_8, float t_5, bool
 }
 
 
-#line 209
+#line 206
 float gooRayDistance_0(const GooQuadraticCurve_0 thread* curve_9, float2 point_5, float root_4, bool forward_0, bool vertical_19)
 {
 
-#line 209
-    thread GooQuadraticCurve_0 _S195 = *curve_9;
+#line 206
+    thread GooQuadraticCurve_0 _S197 = *curve_9;
 
-    (&_S195)->start_0 = (&_S195)->start_0 - point_5;
-    (&_S195)->control_0 = (&_S195)->control_0 - point_5;
-    (&_S195)->finish_0 = (&_S195)->finish_0 - point_5;
-    float _S196 = clamp(root_4, 0.0f, 1.0f);
+    (&_S197)->start_0 = (&_S197)->start_0 - point_5;
+    (&_S197)->control_0 = (&_S197)->control_0 - point_5;
+    (&_S197)->finish_0 = (&_S197)->finish_0 - point_5;
+    float _S198 = clamp(root_4, 0.0f, 1.0f);
 
-#line 214
-    thread GooQuadraticCurve_0 _S197 = _S195;
+#line 211
+    thread GooQuadraticCurve_0 _S199 = _S197;
 
-#line 214
-    float _S198 = gooCurveCoord_0(&_S197, _S196, vertical_19);
+#line 211
+    float _S200 = gooCurveCoord_0(&_S199, _S198, vertical_19);
 
-#line 214
-    float _S199;
+#line 211
+    float _S201;
     if(forward_0)
     {
 
-#line 215
-        _S199 = _S198;
+#line 212
+        _S201 = _S200;
 
-#line 215
+#line 212
     }
     else
     {
 
-#line 215
-        _S199 = - _S198;
+#line 212
+        _S201 = - _S200;
 
-#line 215
+#line 212
     }
 
-#line 215
-    return _S199;
+#line 212
+    return _S201;
 }
 
 
-#line 209
+#line 206
 float gooRayDistance_1(const GooQuadraticCurve_0 thread* curve_10, float2 point_6, float root_5, bool forward_1, bool vertical_20)
 {
 
-#line 209
-    thread GooQuadraticCurve_0 _S200 = *curve_10;
+#line 206
+    thread GooQuadraticCurve_0 _S202 = *curve_10;
 
-    (&_S200)->start_0 = (&_S200)->start_0 - point_6;
-    (&_S200)->control_0 = (&_S200)->control_0 - point_6;
-    (&_S200)->finish_0 = (&_S200)->finish_0 - point_6;
-    float _S201 = clamp(root_5, 0.0f, 1.0f);
+    (&_S202)->start_0 = (&_S202)->start_0 - point_6;
+    (&_S202)->control_0 = (&_S202)->control_0 - point_6;
+    (&_S202)->finish_0 = (&_S202)->finish_0 - point_6;
+    float _S203 = clamp(root_5, 0.0f, 1.0f);
 
-#line 214
-    thread GooQuadraticCurve_0 _S202 = _S200;
+#line 211
+    thread GooQuadraticCurve_0 _S204 = _S202;
 
-#line 214
-    float _S203 = gooCurveCoord_0(&_S202, _S201, vertical_20);
+#line 211
+    float _S205 = gooCurveCoord_0(&_S204, _S203, vertical_20);
 
-#line 214
-    float _S204;
+#line 211
+    float _S206;
     if(forward_1)
     {
 
-#line 215
-        _S204 = _S203;
+#line 212
+        _S206 = _S205;
 
-#line 215
+#line 212
     }
     else
     {
 
-#line 215
-        _S204 = - _S203;
+#line 212
+        _S206 = - _S205;
 
-#line 215
+#line 212
     }
 
-#line 215
-    return _S204;
+#line 212
+    return _S206;
 }
 
 
-#line 295
+#line 292
 void gooAccumulateRootDirections_0(float distancePixels_0, float rootSign_0, bool includeWeight_0, float thread* value_2, float thread* weight_0, float thread* oppositeValue_0, float thread* oppositeWeight_0)
 {
-    bool _S205;
+    bool _S207;
 
     if(isnan(distancePixels_0))
     {
 
-#line 299
-        _S205 = true;
+#line 296
+        _S207 = true;
 
-#line 299
+#line 296
     }
     else
     {
 
-#line 299
-        _S205 = isinf(distancePixels_0);
+#line 296
+        _S207 = isinf(distancePixels_0);
 
-#line 299
+#line 296
     }
 
-#line 299
-    if(_S205)
+#line 296
+    if(_S207)
     {
 
-#line 299
+#line 296
         return;
     }
 
-#line 299
+#line 296
     float rootWeight_0;
     if(includeWeight_0)
     {
 
-#line 300
+#line 297
         rootWeight_0 = clamp(1.0f - abs(distancePixels_0) * 2.0f, 0.0f, 1.0f);
 
-#line 300
+#line 297
     }
     else
     {
 
-#line 300
+#line 297
         rootWeight_0 = 0.0f;
 
-#line 300
+#line 297
     }
     if(distancePixels_0 >= -0.5f)
     {
         *value_2 = *value_2 + rootSign_0 * clamp(distancePixels_0 + 0.5f, 0.0f, 1.0f);
         *weight_0 = max(*weight_0, rootWeight_0);
 
-#line 301
+#line 298
     }
 
-#line 306
+#line 303
     float oppositeDistance_0 = - distancePixels_0;
     if(oppositeDistance_0 >= -0.5f)
     {
         *oppositeValue_0 = *oppositeValue_0 + rootSign_0 * clamp(oppositeDistance_0 + 0.5f, 0.0f, 1.0f);
         *oppositeWeight_0 = max(*oppositeWeight_0, rootWeight_0);
 
-#line 307
+#line 304
     }
 
-#line 312
+#line 309
     return;
 }
 
 
-#line 408
+#line 405
 float2 gooNonZeroAxisCoverage_0(uint device* pathBuffer_20, const GooPathContext_0 thread* ctx_6, float2 point_7, float2 pixelsPerPath_2, const GooAnalyticBand_0 thread* band_1, bool vertical_21, float solveOffset_0, float tolerance_2, bool thread* nearEndpoint_0)
 {
-    float _S206;
+    float _S208;
 
-#line 410
-    bool _S207;
+#line 407
+    bool _S209;
 
     *nearEndpoint_0 = false;
     bool forward_2 = (gooRayCoord_0(point_7, vertical_21)) < (band_1->split_0);
 
+#line 410
+    uint _S210 = ctx_6->baseWord_9;
+    uint _S211 = gooPathIndexBase_0(pathBuffer_20, ctx_6->baseWord_9, vertical_21);
+
+#line 411
+    uint _S212;
+    if(forward_2)
+    {
+
+#line 412
+        _S212 = band_1->forwardStart_0;
+
+#line 412
+    }
+    else
+    {
+
+#line 412
+        _S212 = band_1->reverseStart_0;
+
+#line 412
+    }
+
+#line 412
+    uint _S213;
+    if(forward_2)
+    {
+
 #line 413
-    uint _S208 = ctx_6->baseWord_9;
-    uint _S209 = gooPathIndexBase_0(pathBuffer_20, ctx_6->baseWord_9, vertical_21);
+        _S213 = band_1->forwardCount_0;
 
-#line 414
-    uint _S210;
-    if(forward_2)
-    {
-
-#line 415
-        _S210 = band_1->forwardStart_0;
-
-#line 415
+#line 413
     }
     else
     {
 
-#line 415
-        _S210 = band_1->reverseStart_0;
+#line 413
+        _S213 = band_1->reverseCount_0;
 
-#line 415
+#line 413
     }
-
-#line 415
-    uint _S211;
-    if(forward_2)
-    {
-
-#line 416
-        _S211 = band_1->forwardCount_0;
-
-#line 416
-    }
-    else
-    {
-
-#line 416
-        _S211 = band_1->reverseCount_0;
-
-#line 416
-    }
-    uint _S212 = gooPathCurveCount_0(pathBuffer_20, _S208);
+    uint _S214 = gooPathCurveCount_0(pathBuffer_20, _S210);
     thread float value_3 = 0.0f;
     thread float weight_1 = 0.0f;
     thread float oppositeValue_1 = 0.0f;
     thread float oppositeWeight_1 = 0.0f;
 
-#line 421
+#line 418
     uint index_2 = 0U;
     for(;;)
     {
 
-#line 422
-        if(index_2 < _S211)
+#line 419
+        if(index_2 < _S213)
         {
         }
         else
         {
 
-#line 422
+#line 419
             break;
         }
-        uint curveIndex_0 = gooPathWord_0(pathBuffer_20, _S208, _S209 + _S210 + index_2);
-        if(curveIndex_0 >= _S212)
+        uint curveIndex_0 = gooPathWord_0(pathBuffer_20, _S210, _S211 + _S212 + index_2);
+        if(curveIndex_0 >= _S214)
         {
 
-#line 425
+#line 422
             index_2 = index_2 + 1U;
 
-#line 422
+#line 419
             continue;
         }
 
-#line 422
-        GooQuadraticCurve_0 _S213 = gooCurveAt_0(pathBuffer_20, ctx_6, curveIndex_0);
+#line 419
+        GooQuadraticCurve_0 _S215 = gooCurveAt_0(pathBuffer_20, ctx_6, curveIndex_0);
 
-#line 422
-        thread GooQuadraticCurve_0 _S214 = _S213;
+#line 419
+        thread GooQuadraticCurve_0 _S216 = _S215;
 
-#line 427
+#line 424
         thread bool tangent_1;
 
-#line 427
-        bool _S215 = gooNearContourEndpoint_0(&_S214, point_7, pixelsPerPath_2, vertical_21, tolerance_2, &tangent_1);
+#line 424
+        bool _S217 = gooNearContourEndpoint_0(&_S216, point_7, pixelsPerPath_2, vertical_21, tolerance_2, &tangent_1);
 
         if(*nearEndpoint_0)
         {
 
-#line 429
-            _S207 = true;
+#line 426
+            _S209 = true;
 
-#line 429
+#line 426
         }
         else
         {
 
-#line 429
+#line 426
             if(solveOffset_0 == 0.0f)
             {
 
-#line 429
-                _S207 = _S215;
+#line 426
+                _S209 = _S217;
 
-#line 429
+#line 426
             }
             else
             {
 
-#line 429
-                _S207 = false;
+#line 426
+                _S209 = false;
 
-#line 429
+#line 426
             }
 
-#line 429
+#line 426
         }
 
-#line 429
-        *nearEndpoint_0 = _S207;
+#line 426
+        *nearEndpoint_0 = _S209;
 
-#line 429
-        thread GooQuadraticCurve_0 _S216 = _S213;
+#line 426
+        thread GooQuadraticCurve_0 _S218 = _S215;
 
-#line 429
-        GooAxisRoots_0 _S217 = gooSolveRoots_0(&_S216, point_7, vertical_21, solveOffset_0);
+#line 426
+        GooAxisRoots_0 _S219 = gooSolveRoots_0(&_S218, point_7, vertical_21, solveOffset_0);
 
-#line 429
+#line 426
         uint slot_1 = 0U;
 
 
         for(;;)
         {
 
-#line 432
+#line 429
             if(slot_1 < 2U)
             {
             }
             else
             {
 
-#line 432
+#line 429
                 break;
             }
 
-#line 432
-            thread GooAxisRoots_0 _S218 = _S217;
+#line 429
+            thread GooAxisRoots_0 _S220 = _S219;
 
             thread float root_6;
 
-#line 434
-            bool _S219 = gooRootAt_0(&_S218, slot_1, &root_6);
+#line 431
+            bool _S221 = gooRootAt_0(&_S220, slot_1, &root_6);
 
-#line 434
-            bool _S220;
-            if(_S219)
+#line 431
+            bool _S222;
+            if(_S221)
             {
 
-#line 435
-                _S220 = isfinite(root_6);
+#line 432
+                _S222 = isfinite(root_6);
 
-#line 435
+#line 432
             }
             else
             {
 
-#line 435
-                _S220 = false;
+#line 432
+                _S222 = false;
 
-#line 435
+#line 432
             }
 
-#line 435
-            if(_S220)
+#line 432
+            if(_S222)
             {
 
-#line 435
-                thread GooQuadraticCurve_0 _S221 = _S213;
+#line 432
+                thread GooQuadraticCurve_0 _S223 = _S215;
+
+#line 432
+                float _S224 = gooEndpointDirection_0(&_S223, root_6, vertical_21);
+
+
+                float _S225 = abs(_S224);
 
 #line 435
-                float _S222 = gooEndpointDirection_0(&_S221, root_6, vertical_21);
+                thread GooQuadraticCurve_0 _S226 = _S215;
 
+#line 435
+                float _S227 = gooDirTolerance_0(&_S226, vertical_21);
 
-                float _S223 = abs(_S222);
-
-#line 438
-                thread GooQuadraticCurve_0 _S224 = _S213;
-
-#line 438
-                float _S225 = gooDirTolerance_0(&_S224, vertical_21);
-
-#line 438
-                if(!(_S223 <= _S225))
+#line 435
+                if(!(_S225 <= _S227))
                 {
 
-#line 438
-                    thread GooQuadraticCurve_0 _S226 = _S213;
+#line 435
+                    thread GooQuadraticCurve_0 _S228 = _S215;
+
+#line 435
+                    float _S229 = gooRayDistance_0(&_S228, point_7, root_6, forward_2, vertical_21);
+
+
+                    float _S230 = _S229 * gooRayCoord_0(pixelsPerPath_2, vertical_21);
 
 #line 438
-                    float _S227 = gooRayDistance_0(&_S226, point_7, root_6, forward_2, vertical_21);
-
-
-                    float _S228 = _S227 * gooRayCoord_0(pixelsPerPath_2, vertical_21);
-
-#line 441
-                    bool _S229;
+                    bool _S231;
                     if(vertical_21)
                     {
 
-#line 442
-                        _S229 = _S222 < 0.0f;
+#line 439
+                        _S231 = _S224 < 0.0f;
 
-#line 442
+#line 439
                     }
                     else
                     {
 
-#line 442
-                        _S229 = _S222 > 0.0f;
+#line 439
+                        _S231 = _S224 > 0.0f;
 
-#line 442
+#line 439
                     }
 
-#line 442
-                    if(_S229)
+#line 439
+                    if(_S231)
                     {
 
-#line 442
-                        _S206 = 1.0f;
+#line 439
+                        _S208 = 1.0f;
 
-#line 442
+#line 439
                     }
                     else
                     {
 
-#line 442
-                        _S206 = -1.0f;
+#line 439
+                        _S208 = -1.0f;
 
-#line 442
+#line 439
                     }
 
-#line 440
-                    gooAccumulateRootDirections_0(_S228, _S206, !tangent_1, &value_3, &weight_1, &oppositeValue_1, &oppositeWeight_1);
-
-#line 438
-                }
+#line 437
+                    gooAccumulateRootDirections_0(_S230, _S208, !tangent_1, &value_3, &weight_1, &oppositeValue_1, &oppositeWeight_1);
 
 #line 435
+                }
+
+#line 432
             }
 
-#line 432
+#line 429
             slot_1 = slot_1 + 1U;
 
-#line 432
+#line 429
         }
 
-#line 422
+#line 419
         index_2 = index_2 + 1U;
 
-#line 422
+#line 419
     }
 
-#line 449
+#line 446
     if(forward_2)
     {
 
-#line 449
-        _S206 = value_3;
+#line 446
+        _S208 = value_3;
 
-#line 449
+#line 446
     }
     else
     {
 
-#line 449
-        _S206 = - value_3;
+#line 446
+        _S208 = - value_3;
 
-#line 449
+#line 446
     }
 
-#line 449
-    float _S230 = weight_1;
+#line 446
+    float _S232 = weight_1;
 
-#line 449
-    float _S231;
+#line 446
+    float _S233;
     if(forward_2)
     {
 
-#line 450
-        _S231 = - oppositeValue_1;
+#line 447
+        _S233 = - oppositeValue_1;
 
-#line 450
+#line 447
     }
     else
     {
 
-#line 450
-        _S231 = oppositeValue_1;
+#line 447
+        _S233 = oppositeValue_1;
 
-#line 450
+#line 447
     }
 
-#line 450
-    float _S232 = oppositeWeight_1;
-    if(oppositeWeight_1 > _S230)
+#line 447
+    float _S234 = oppositeWeight_1;
+    if(oppositeWeight_1 > _S232)
     {
 
-#line 451
-        _S207 = true;
+#line 448
+        _S209 = true;
 
-#line 451
+#line 448
     }
     else
     {
 
-#line 451
-        if(_S232 == _S230)
+#line 448
+        if(_S234 == _S232)
         {
 
-#line 451
-            _S207 = (abs(_S231)) > (abs(_S206));
+#line 448
+            _S209 = (abs(_S233)) > (abs(_S208));
 
-#line 451
+#line 448
         }
         else
         {
 
-#line 451
-            _S207 = false;
+#line 448
+            _S209 = false;
 
-#line 451
+#line 448
         }
 
-#line 451
+#line 448
     }
 
-#line 451
-    if(_S207)
+#line 448
+    if(_S209)
     {
-        return float2(_S231, max(_S230, _S232));
+        return float2(_S233, max(_S232, _S234));
     }
-    return float2(_S206, max(_S230, _S232));
+    return float2(_S208, max(_S232, _S234));
 }
 
 
@@ -4259,950 +4293,950 @@ GooRayAccumulator_0 GooRayAccumulator_x24init_0(float value_5, float weight_3, u
 {
 
 #line 47
-    thread GooRayAccumulator_0 _S233;
+    thread GooRayAccumulator_0 _S235;
 
-    (&_S233)->value_4 = value_5;
-    (&_S233)->weight_2 = weight_3;
-    (&_S233)->count_1 = count_2;
-    (&_S233)->parity_0 = parity_1;
-    (&_S233)->overflow_0 = overflow_1;
+    (&_S235)->value_4 = value_5;
+    (&_S235)->weight_2 = weight_3;
+    (&_S235)->count_1 = count_2;
+    (&_S235)->parity_0 = parity_1;
+    (&_S235)->overflow_0 = overflow_1;
 
 #line 47
-    return _S233;
+    return _S235;
 }
 
 
-#line 233
+#line 230
 bool gooRootHit_0(float2 point_8, const GooQuadraticCurve_0 thread* curve_11, float root_7, bool forward_3, float2 pixelsPerPath_3, bool vertical_22, float thread* distancePixels_1, float thread* direction_2)
 {
 
-#line 243
+#line 240
     *distancePixels_1 = 0.0f;
     *direction_2 = 0.0f;
     if(!isfinite(root_7))
     {
 
-#line 245
+#line 242
         return false;
     }
 
-#line 245
-    float _S234 = gooEndpointDirection_1(curve_11, root_7, vertical_22);
-    *direction_2 = _S234;
-    float _S235 = abs(_S234);
+#line 242
+    float _S236 = gooEndpointDirection_1(curve_11, root_7, vertical_22);
+    *direction_2 = _S236;
+    float _S237 = abs(_S236);
 
-#line 247
-    float _S236 = gooDirTolerance_1(curve_11, vertical_22);
+#line 244
+    float _S238 = gooDirTolerance_1(curve_11, vertical_22);
 
-#line 247
-    if(_S235 <= _S236)
+#line 244
+    if(_S237 <= _S238)
     {
 
-#line 247
+#line 244
         return false;
     }
 
-#line 247
-    float _S237 = gooRayDistance_1(curve_11, point_8, root_7, forward_3, vertical_22);
-    float _S238 = _S237 * gooRayCoord_0(pixelsPerPath_3, vertical_22);
+#line 244
+    float _S239 = gooRayDistance_1(curve_11, point_8, root_7, forward_3, vertical_22);
+    float _S240 = _S239 * gooRayCoord_0(pixelsPerPath_3, vertical_22);
 
-#line 248
-    *distancePixels_1 = _S238;
+#line 245
+    *distancePixels_1 = _S240;
 
-#line 248
-    bool _S239;
-    if(_S238 < -0.5f)
+#line 245
+    bool _S241;
+    if(_S240 < -0.5f)
     {
 
-#line 249
-        _S239 = true;
+#line 246
+        _S241 = true;
 
-#line 249
+#line 246
     }
     else
     {
 
-#line 249
-        _S239 = isnan(*distancePixels_1);
+#line 246
+        _S241 = isnan(*distancePixels_1);
 
-#line 249
+#line 246
     }
 
-#line 249
-    if(_S239)
+#line 246
+    if(_S241)
     {
 
-#line 249
-        _S239 = true;
+#line 246
+        _S241 = true;
 
-#line 249
+#line 246
     }
     else
     {
 
-#line 249
-        _S239 = isinf(*distancePixels_1);
+#line 246
+        _S241 = isinf(*distancePixels_1);
 
-#line 249
+#line 246
     }
 
-#line 249
-    if(_S239)
+#line 246
+    if(_S241)
     {
 
-#line 249
+#line 246
         return false;
     }
 
-#line 250
+#line 247
     return true;
 }
 
 
-#line 285
+#line 282
 bool gooRootFollows_0(float distance_1, uint curveIndex_1, uint slot_2, bool hasLast_0, float lastDistance_0, uint lastCurve_0, uint lastSlot_0)
 {
 
-#line 286
-    bool _S240;
+#line 283
+    bool _S242;
 
     if(!hasLast_0)
     {
 
-#line 288
-        _S240 = true;
+#line 285
+        _S242 = true;
 
-#line 288
+#line 285
     }
     else
     {
 
-#line 288
-        _S240 = distance_1 > lastDistance_0;
+#line 285
+        _S242 = distance_1 > lastDistance_0;
 
-#line 288
+#line 285
     }
 
-#line 288
-    if(_S240)
+#line 285
+    if(_S242)
     {
 
-#line 288
+#line 285
         return true;
     }
 
-#line 289
+#line 286
     if(distance_1 < lastDistance_0)
     {
 
-#line 289
+#line 286
         return false;
     }
 
-#line 290
+#line 287
     if(curveIndex_1 > lastCurve_0)
     {
 
-#line 290
+#line 287
         return true;
     }
 
-#line 291
+#line 288
     if(curveIndex_1 < lastCurve_0)
     {
 
-#line 291
+#line 288
         return false;
     }
 
-#line 292
+#line 289
     return slot_2 > lastSlot_0;
 }
 
 
-#line 275
+#line 272
 bool gooRootPrecedes_0(float distance_2, uint curveIndex_2, uint slot_3, bool found_0, float bestDistance_0, uint bestCurve_0, uint bestSlot_0)
 {
 
-#line 276
-    bool _S241;
+#line 273
+    bool _S243;
 
     if(!found_0)
     {
 
-#line 278
-        _S241 = true;
+#line 275
+        _S243 = true;
 
-#line 278
+#line 275
     }
     else
     {
 
-#line 278
-        _S241 = distance_2 < bestDistance_0;
+#line 275
+        _S243 = distance_2 < bestDistance_0;
 
-#line 278
+#line 275
     }
 
-#line 278
-    if(_S241)
+#line 275
+    if(_S243)
     {
 
-#line 278
+#line 275
         return true;
     }
 
-#line 279
+#line 276
     if(distance_2 > bestDistance_0)
     {
 
-#line 279
+#line 276
         return false;
     }
 
-#line 280
+#line 277
     if(curveIndex_2 < bestCurve_0)
     {
 
-#line 280
+#line 277
         return true;
     }
 
-#line 281
+#line 278
     if(curveIndex_2 > bestCurve_0)
     {
 
-#line 281
+#line 278
         return false;
     }
 
-#line 282
+#line 279
     return slot_3 < bestSlot_0;
 }
 
 
-#line 339
+#line 336
 void gooAccumulateEvenOddOrdered_0(uint device* pathBuffer_21, const GooPathContext_0 thread* ctx_7, float2 point_9, uint indices_1, uint start_1, uint count_3, bool forward_4, float2 pixelsPerPath_4, bool vertical_23, float solveOffset_1, uint totalParity_0, float thread* value_6, float thread* weight_4)
 {
 
     float bestDistance_1;
 
-#line 342
+#line 339
     float bestDistance_2;
 
-#line 349
-    uint _S242 = count_3 * 2U;
+#line 346
+    uint _S244 = count_3 * 2U;
 
-#line 349
-    uint _S243 = ctx_7->baseWord_9;
-    uint _S244 = gooPathCurveCount_0(pathBuffer_21, ctx_7->baseWord_9);
+#line 346
+    uint _S245 = ctx_7->baseWord_9;
+    uint _S246 = gooPathCurveCount_0(pathBuffer_21, ctx_7->baseWord_9);
 
-#line 350
+#line 347
     bool hasLast_1 = false;
 
-#line 350
+#line 347
     float lastDistance_1 = 0.0f;
 
-#line 350
+#line 347
     uint lastCurve_1 = 0U;
 
-#line 350
+#line 347
     uint lastSlot_1 = 0U;
 
-#line 350
+#line 347
     uint iteration_0 = 0U;
 
-#line 350
+#line 347
     uint fractionalCount_0 = 0U;
     for(;;)
     {
 
-#line 351
-        if(iteration_0 < _S242)
+#line 348
+        if(iteration_0 < _S244)
         {
         }
         else
         {
 
-#line 351
+#line 348
             break;
         }
 
-#line 351
+#line 348
         bool found_1 = false;
 
-#line 351
+#line 348
         float bestDistance_3 = 0.0f;
 
-#line 351
+#line 348
         uint bestCurve_1 = 0U;
 
-#line 351
+#line 348
         uint bestSlot_1 = 0U;
 
-#line 351
+#line 348
         bool bestTangent_0 = false;
 
-#line 351
+#line 348
         uint index_3 = 0U;
 
-#line 358
+#line 355
         for(;;)
         {
 
-#line 358
+#line 355
             if(index_3 < count_3)
             {
             }
             else
             {
 
-#line 358
+#line 355
                 break;
             }
-            uint curveIndex_3 = gooPathWord_0(pathBuffer_21, _S243, indices_1 + start_1 + index_3);
+            uint curveIndex_3 = gooPathWord_0(pathBuffer_21, _S245, indices_1 + start_1 + index_3);
 
-#line 360
+#line 357
             bool found_2;
 
-#line 360
+#line 357
             bool bestTangent_1;
 
-#line 360
+#line 357
             uint bestCurve_2;
 
-#line 360
+#line 357
             uint bestSlot_2;
-            if(curveIndex_3 >= _S244)
+            if(curveIndex_3 >= _S246)
             {
 
-#line 361
+#line 358
                 found_2 = found_1;
 
-#line 361
+#line 358
                 bestDistance_1 = bestDistance_3;
 
-#line 361
+#line 358
                 bestCurve_2 = bestCurve_1;
 
-#line 361
+#line 358
                 bestSlot_2 = bestSlot_1;
 
-#line 361
+#line 358
                 bestTangent_1 = bestTangent_0;
 
-#line 358
+#line 355
                 uint index_4 = index_3 + 1U;
 
-#line 358
+#line 355
                 found_1 = found_2;
 
-#line 358
+#line 355
                 bestDistance_3 = bestDistance_1;
 
-#line 358
+#line 355
                 bestCurve_1 = bestCurve_2;
 
-#line 358
+#line 355
                 bestSlot_1 = bestSlot_2;
 
-#line 358
+#line 355
                 bestTangent_0 = bestTangent_1;
 
-#line 358
+#line 355
                 index_3 = index_4;
 
-#line 358
+#line 355
                 continue;
             }
 
-#line 358
-            GooQuadraticCurve_0 _S245 = gooCurveAt_0(pathBuffer_21, ctx_7, curveIndex_3);
+#line 355
+            GooQuadraticCurve_0 _S247 = gooCurveAt_0(pathBuffer_21, ctx_7, curveIndex_3);
 
-#line 358
-            float _S246 = gooEndpointTolerance_0(ctx_7, point_9, pixelsPerPath_4, vertical_23);
+#line 355
+            float _S248 = gooEndpointTolerance_0(ctx_7, point_9, pixelsPerPath_4, vertical_23);
 
-#line 358
-            thread GooQuadraticCurve_0 _S247 = _S245;
+#line 355
+            thread GooQuadraticCurve_0 _S249 = _S247;
 
-#line 363
+#line 360
             thread bool tangent_2;
 
-#line 363
-            bool _S248 = gooNearContourEndpoint_0(&_S247, point_9, pixelsPerPath_4, vertical_23, _S246, &tangent_2);
+#line 360
+            bool _S250 = gooNearContourEndpoint_0(&_S249, point_9, pixelsPerPath_4, vertical_23, _S248, &tangent_2);
 
-#line 363
-            thread GooQuadraticCurve_0 _S249 = _S245;
+#line 360
+            thread GooQuadraticCurve_0 _S251 = _S247;
 
-#line 363
-            GooAxisRoots_0 _S250 = gooSolveRoots_0(&_S249, point_9, vertical_23, solveOffset_1);
+#line 360
+            GooAxisRoots_0 _S252 = gooSolveRoots_0(&_S251, point_9, vertical_23, solveOffset_1);
 
-#line 363
+#line 360
             found_2 = found_1;
 
-#line 363
+#line 360
             bestDistance_1 = bestDistance_3;
 
-#line 363
+#line 360
             bestCurve_2 = bestCurve_1;
 
-#line 363
+#line 360
             bestSlot_2 = bestSlot_1;
 
-#line 363
+#line 360
             bestTangent_1 = bestTangent_0;
 
-#line 363
+#line 360
             uint slot_4 = 0U;
 
-#line 368
+#line 365
             for(;;)
             {
 
-#line 368
+#line 365
                 if(slot_4 < 2U)
                 {
                 }
                 else
                 {
 
-#line 368
+#line 365
                     break;
                 }
 
-#line 368
-                thread GooAxisRoots_0 _S251 = _S250;
+#line 365
+                thread GooAxisRoots_0 _S253 = _S252;
 
                 thread float root_8;
 
-#line 370
-                bool _S252 = gooRootAt_0(&_S251, slot_4, &root_8);
-                if(!_S252)
+#line 367
+                bool _S254 = gooRootAt_0(&_S253, slot_4, &root_8);
+                if(!_S254)
                 {
 
-#line 371
+#line 368
                     slot_4 = slot_4 + 1U;
 
-#line 368
+#line 365
                     continue;
                 }
 
-#line 368
-                thread GooQuadraticCurve_0 _S253 = _S245;
+#line 365
+                thread GooQuadraticCurve_0 _S255 = _S247;
 
 
 
                 thread float distancePixels_2;
                 thread float direction_3;
 
-#line 373
-                bool _S254 = gooRootHit_0(point_9, &_S253, root_8, forward_4, pixelsPerPath_4, vertical_23, &distancePixels_2, &direction_3);
+#line 370
+                bool _S256 = gooRootHit_0(point_9, &_S255, root_8, forward_4, pixelsPerPath_4, vertical_23, &distancePixels_2, &direction_3);
 
-#line 373
-                bool _S255;
+#line 370
+                bool _S257;
 
 
-                if(!_S254)
+                if(!_S256)
                 {
 
-#line 376
-                    _S255 = true;
+#line 373
+                    _S257 = true;
 
-#line 376
+#line 373
                 }
                 else
                 {
 
-#line 376
-                    _S255 = distancePixels_2 >= 0.5f;
+#line 373
+                    _S257 = distancePixels_2 >= 0.5f;
 
-#line 376
+#line 373
                 }
 
-#line 376
-                bool _S256;
-                if(_S255)
+#line 373
+                bool _S258;
+                if(_S257)
                 {
-
-#line 377
-                    _S256 = true;
-
-#line 377
-                }
-                else
-                {
-
-#line 377
-                    _S256 = !gooRootFollows_0(distancePixels_2, curveIndex_3, slot_4, hasLast_1, lastDistance_1, lastCurve_1, lastSlot_1);
-
-#line 377
-                }
 
 #line 374
-                if(_S256)
+                    _S258 = true;
+
+#line 374
+                }
+                else
                 {
 
-#line 380
+#line 374
+                    _S258 = !gooRootFollows_0(distancePixels_2, curveIndex_3, slot_4, hasLast_1, lastDistance_1, lastCurve_1, lastSlot_1);
+
+#line 374
+                }
+
+#line 371
+                if(_S258)
+                {
+
+#line 377
                     slot_4 = slot_4 + 1U;
 
-#line 368
+#line 365
                     continue;
                 }
 
-#line 368
+#line 365
                 bool found_3;
 
-#line 368
+#line 365
                 bool bestTangent_2;
 
-#line 368
+#line 365
                 uint bestCurve_3;
 
-#line 368
+#line 365
                 uint bestSlot_3;
 
-#line 382
+#line 379
                 if(gooRootPrecedes_0(distancePixels_2, curveIndex_3, slot_4, found_2, bestDistance_1, bestCurve_2, bestSlot_2))
                 {
 
-#line 382
+#line 379
                     found_3 = true;
 
-#line 382
+#line 379
                     bestDistance_2 = distancePixels_2;
 
-#line 382
+#line 379
                     bestCurve_3 = curveIndex_3;
 
-#line 382
+#line 379
                     bestSlot_3 = slot_4;
 
-#line 382
+#line 379
                     bestTangent_2 = tangent_2;
 
-#line 382
+#line 379
                 }
                 else
                 {
 
-#line 382
+#line 379
                     found_3 = found_2;
 
-#line 382
+#line 379
                     bestDistance_2 = bestDistance_1;
 
-#line 382
+#line 379
                     bestCurve_3 = bestCurve_2;
 
-#line 382
+#line 379
                     bestSlot_3 = bestSlot_2;
 
-#line 382
+#line 379
                     bestTangent_2 = bestTangent_1;
 
-#line 382
+#line 379
                 }
 
-#line 382
+#line 379
                 found_2 = found_3;
 
-#line 382
+#line 379
                 bestDistance_1 = bestDistance_2;
 
-#line 382
+#line 379
                 bestCurve_2 = bestCurve_3;
 
-#line 382
+#line 379
                 bestSlot_2 = bestSlot_3;
 
-#line 382
+#line 379
                 bestTangent_1 = bestTangent_2;
 
-#line 368
+#line 365
                 slot_4 = slot_4 + 1U;
 
-#line 368
+#line 365
             }
 
-#line 358
+#line 355
             uint index_4 = index_3 + 1U;
 
-#line 358
+#line 355
             found_1 = found_2;
 
-#line 358
+#line 355
             bestDistance_3 = bestDistance_1;
 
-#line 358
+#line 355
             bestCurve_1 = bestCurve_2;
 
-#line 358
+#line 355
             bestSlot_1 = bestSlot_2;
 
-#line 358
+#line 355
             bestTangent_0 = bestTangent_1;
 
-#line 358
+#line 355
             index_3 = index_4;
 
-#line 358
+#line 355
         }
 
-#line 393
+#line 390
         if(!found_1)
         {
 
-#line 393
+#line 390
             break;
         }
 
-#line 394
+#line 391
         float amount_0 = clamp(bestDistance_3 + 0.5f, 0.0f, 1.0f);
         if((fractionalCount_0 & 1U) == 0U)
         {
 
-#line 395
+#line 392
             bestDistance_1 = 1.0f;
 
-#line 395
+#line 392
         }
         else
         {
 
-#line 395
+#line 392
             bestDistance_1 = -1.0f;
 
-#line 395
+#line 392
         }
         *value_6 = *value_6 + bestDistance_1 * amount_0;
-        float _S257 = *weight_4;
+        float _S259 = *weight_4;
 
-#line 397
+#line 394
         if(bestTangent_0)
         {
 
-#line 397
+#line 394
             bestDistance_2 = 0.0f;
 
-#line 397
+#line 394
         }
         else
         {
 
-#line 397
+#line 394
             bestDistance_2 = clamp(1.0f - abs(bestDistance_3) * 2.0f, 0.0f, 1.0f);
 
-#line 397
+#line 394
         }
 
-#line 397
-        *weight_4 = max(_S257, bestDistance_2);
-        uint _S258 = fractionalCount_0 + 1U;
+#line 394
+        *weight_4 = max(_S259, bestDistance_2);
+        uint _S260 = fractionalCount_0 + 1U;
 
-#line 351
+#line 348
         uint iteration_1 = iteration_0 + 1U;
 
-#line 351
+#line 348
         hasLast_1 = true;
 
-#line 351
+#line 348
         lastDistance_1 = bestDistance_3;
 
-#line 351
+#line 348
         lastCurve_1 = bestCurve_1;
 
-#line 351
+#line 348
         lastSlot_1 = bestSlot_1;
 
-#line 351
+#line 348
         iteration_0 = iteration_1;
 
-#line 351
-        fractionalCount_0 = _S258;
+#line 348
+        fractionalCount_0 = _S260;
 
-#line 351
+#line 348
     }
 
-#line 404
-    uint _S259 = fractionalCount_0 & 1U;
-    if((totalParity_0 ^ _S259) != 0U)
+#line 401
+    uint _S261 = fractionalCount_0 & 1U;
+    if((totalParity_0 ^ _S261) != 0U)
     {
 
-#line 405
-        if(_S259 == 0U)
+#line 402
+        if(_S261 == 0U)
         {
 
-#line 405
+#line 402
             lastDistance_1 = 1.0f;
 
-#line 405
+#line 402
         }
         else
         {
 
-#line 405
+#line 402
             lastDistance_1 = -1.0f;
 
-#line 405
+#line 402
         }
 
-#line 405
+#line 402
         *value_6 = *value_6 + lastDistance_1;
 
-#line 405
+#line 402
     }
     return;
 }
 
 
-#line 458
+#line 455
 float2 gooAxisCoverageAt_0(uint device* pathBuffer_22, const GooPathContext_0 thread* ctx_8, float2 point_10, float2 pixelsPerPath_5, const GooAnalyticBand_0 thread* band_2, bool vertical_24, float solveOffset_2, bool thread* nearEndpoint_1)
 {
     GooRayAccumulator_0 forwardRay_0;
 
-#line 460
+#line 457
     uint slot_5;
 
-#line 460
+#line 457
     uint side_0;
 
-#line 460
-    bool _S260;
+#line 457
+    bool _S262;
 
-#line 460
-    float _S261;
+#line 457
+    float _S263;
 
-#line 460
+#line 457
     uint insert_0;
 
     *nearEndpoint_1 = false;
 
-#line 462
-    float _S262 = gooEndpointTolerance_0(ctx_8, point_10, pixelsPerPath_5, vertical_24);
+#line 459
+    float _S264 = gooEndpointTolerance_0(ctx_8, point_10, pixelsPerPath_5, vertical_24);
 
     if((ctx_8->fillRule_1) != 1U)
     {
 
-#line 464
-        float2 _S263 = gooNonZeroAxisCoverage_0(pathBuffer_22, ctx_8, point_10, pixelsPerPath_5, band_2, vertical_24, solveOffset_2, _S262, nearEndpoint_1);
+#line 461
+        float2 _S265 = gooNonZeroAxisCoverage_0(pathBuffer_22, ctx_8, point_10, pixelsPerPath_5, band_2, vertical_24, solveOffset_2, _S264, nearEndpoint_1);
 
-        return _S263;
+        return _S265;
     }
 
     bool forward_5 = (gooRayCoord_0(point_10, vertical_24)) < (band_2->split_0);
 
-#line 469
-    uint _S264 = ctx_8->baseWord_9;
-    uint _S265 = gooPathIndexBase_0(pathBuffer_22, ctx_8->baseWord_9, vertical_24);
-    uint _S266 = gooPathCurveCount_0(pathBuffer_22, _S264);
+#line 466
+    uint _S266 = ctx_8->baseWord_9;
+    uint _S267 = gooPathIndexBase_0(pathBuffer_22, ctx_8->baseWord_9, vertical_24);
+    uint _S268 = gooPathCurveCount_0(pathBuffer_22, _S266);
     thread array<float, int(64)> distances_0;
 
-#line 472
+#line 469
     distances_0[int(0)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(1)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(2)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(3)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(4)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(5)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(6)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(7)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(8)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(9)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(10)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(11)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(12)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(13)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(14)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(15)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(16)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(17)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(18)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(19)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(20)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(21)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(22)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(23)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(24)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(25)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(26)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(27)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(28)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(29)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(30)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(31)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(32)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(33)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(34)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(35)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(36)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(37)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(38)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(39)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(40)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(41)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(42)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(43)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(44)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(45)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(46)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(47)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(48)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(49)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(50)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(51)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(52)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(53)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(54)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(55)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(56)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(57)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(58)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(59)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(60)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(61)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(62)] = 0.0f;
 
-#line 472
+#line 469
     distances_0[int(63)] = 0.0f;
-    GooRayAccumulator_0 _S267 = GooRayAccumulator_x24init_0(0.0f, 0.0f, 0U, 0U, false);
+    GooRayAccumulator_0 _S269 = GooRayAccumulator_x24init_0(0.0f, 0.0f, 0U, 0U, false);
 
-#line 473
-    uint _S268 = band_2->forwardStart_0;
+#line 470
+    uint _S270 = band_2->forwardStart_0;
 
-#line 473
-    uint _S269 = band_2->forwardCount_0;
+#line 470
+    uint _S271 = band_2->forwardCount_0;
 
-#line 473
-    GooRayAccumulator_0 forwardRay_1 = _S267;
+#line 470
+    GooRayAccumulator_0 forwardRay_1 = _S269;
 
-#line 473
-    GooRayAccumulator_0 reverseRay_0 = _S267;
+#line 470
+    GooRayAccumulator_0 reverseRay_0 = _S269;
 
-#line 473
+#line 470
     uint index_5 = 0U;
 
 
@@ -5210,231 +5244,231 @@ float2 gooAxisCoverageAt_0(uint device* pathBuffer_22, const GooPathContext_0 th
     for(;;)
     {
 
-#line 477
-        if(index_5 < _S269)
+#line 474
+        if(index_5 < _S271)
         {
         }
         else
         {
 
-#line 477
+#line 474
             break;
         }
-        uint curveIndex_4 = gooPathWord_0(pathBuffer_22, _S264, _S265 + _S268 + index_5);
-        if(curveIndex_4 >= _S266)
+        uint curveIndex_4 = gooPathWord_0(pathBuffer_22, _S266, _S267 + _S270 + index_5);
+        if(curveIndex_4 >= _S268)
         {
 
-#line 480
+#line 477
             index_5 = index_5 + 1U;
 
-#line 477
+#line 474
             continue;
         }
 
-#line 477
-        GooQuadraticCurve_0 _S270 = gooCurveAt_0(pathBuffer_22, ctx_8, curveIndex_4);
+#line 474
+        GooQuadraticCurve_0 _S272 = gooCurveAt_0(pathBuffer_22, ctx_8, curveIndex_4);
 
-#line 477
-        thread GooQuadraticCurve_0 _S271 = _S270;
+#line 474
+        thread GooQuadraticCurve_0 _S273 = _S272;
 
-#line 482
+#line 479
         thread bool tangent_3;
 
-#line 482
-        bool _S272 = gooNearContourEndpoint_0(&_S271, point_10, pixelsPerPath_5, vertical_24, _S262, &tangent_3);
+#line 479
+        bool _S274 = gooNearContourEndpoint_0(&_S273, point_10, pixelsPerPath_5, vertical_24, _S264, &tangent_3);
 
         if(*nearEndpoint_1)
         {
 
-#line 484
-            _S260 = true;
+#line 481
+            _S262 = true;
 
-#line 484
+#line 481
         }
         else
         {
 
-#line 484
+#line 481
             if(solveOffset_2 == 0.0f)
             {
 
-#line 484
-                _S260 = _S272;
+#line 481
+                _S262 = _S274;
 
-#line 484
+#line 481
             }
             else
             {
 
-#line 484
-                _S260 = false;
+#line 481
+                _S262 = false;
 
-#line 484
+#line 481
             }
 
-#line 484
+#line 481
         }
 
-#line 484
-        *nearEndpoint_1 = _S260;
+#line 481
+        *nearEndpoint_1 = _S262;
 
-#line 484
-        thread GooQuadraticCurve_0 _S273 = _S270;
+#line 481
+        thread GooQuadraticCurve_0 _S275 = _S272;
 
-#line 484
-        GooAxisRoots_0 _S274 = gooSolveRoots_0(&_S273, point_10, vertical_24, solveOffset_2);
+#line 481
+        GooAxisRoots_0 _S276 = gooSolveRoots_0(&_S275, point_10, vertical_24, solveOffset_2);
 
-#line 484
+#line 481
         forwardRay_0 = forwardRay_1;
 
-#line 484
+#line 481
         GooRayAccumulator_0 reverseRay_1 = reverseRay_0;
 
-#line 484
+#line 481
         slot_5 = 0U;
 
 
         for(;;)
         {
 
-#line 487
+#line 484
             if(slot_5 < 2U)
             {
             }
             else
             {
 
-#line 487
+#line 484
                 break;
             }
 
-#line 487
-            thread GooAxisRoots_0 _S275 = _S274;
+#line 484
+            thread GooAxisRoots_0 _S277 = _S276;
 
             thread float root_9;
 
-#line 489
-            bool _S276 = gooRootAt_0(&_S275, slot_5, &root_9);
+#line 486
+            bool _S278 = gooRootAt_0(&_S277, slot_5, &root_9);
 
-#line 489
+#line 486
             GooRayAccumulator_0 forwardRay_2;
 
-#line 489
+#line 486
             GooRayAccumulator_0 reverseRay_2;
-            if(!_S276)
+            if(!_S278)
             {
 
-#line 490
+#line 487
                 forwardRay_2 = forwardRay_0;
 
-#line 490
+#line 487
                 reverseRay_2 = reverseRay_1;
 
-#line 487
+#line 484
                 uint slot_6 = slot_5 + 1U;
 
-#line 487
+#line 484
                 forwardRay_0 = forwardRay_2;
 
-#line 487
+#line 484
                 reverseRay_1 = reverseRay_2;
 
-#line 487
+#line 484
                 slot_5 = slot_6;
 
-#line 487
+#line 484
                 continue;
             }
 
-#line 487
+#line 484
             forwardRay_2 = forwardRay_0;
 
-#line 487
+#line 484
             reverseRay_2 = reverseRay_1;
 
-#line 487
+#line 484
             side_0 = 0U;
 
-#line 492
+#line 489
             for(;;)
             {
 
-#line 492
+#line 489
                 if(side_0 < 2U)
                 {
                 }
                 else
                 {
 
-#line 492
+#line 489
                     break;
                 }
                 bool forwardSide_0 = side_0 == 0U;
 
-#line 494
-                thread GooQuadraticCurve_0 _S277 = _S270;
+#line 491
+                thread GooQuadraticCurve_0 _S279 = _S272;
                 thread float distancePixels_3;
                 thread float direction_4;
 
-#line 496
-                bool _S278 = gooRootHit_0(point_10, &_S277, root_9, forwardSide_0, pixelsPerPath_5, vertical_24, &distancePixels_3, &direction_4);
-                if(!_S278)
+#line 493
+                bool _S280 = gooRootHit_0(point_10, &_S279, root_9, forwardSide_0, pixelsPerPath_5, vertical_24, &distancePixels_3, &direction_4);
+                if(!_S280)
                 {
 
                     side_0 = side_0 + 1U;
 
-#line 492
+#line 489
                     continue;
                 }
 
-#line 502
+#line 499
                 thread GooRayAccumulator_0 ray_0;
 
-#line 502
-                GooRayAccumulator_0 _S279;
+#line 499
+                GooRayAccumulator_0 _S281;
 
-#line 502
+#line 499
                 if(forwardSide_0)
                 {
 
-#line 502
-                    _S279 = forwardRay_2;
+#line 499
+                    _S281 = forwardRay_2;
 
-#line 502
+#line 499
                 }
                 else
                 {
 
-#line 502
-                    _S279 = reverseRay_2;
+#line 499
+                    _S281 = reverseRay_2;
 
-#line 502
+#line 499
                 }
 
-#line 502
-                ray_0 = _S279;
-                float _S280 = (&ray_0)->weight_2;
+#line 499
+                ray_0 = _S281;
+                float _S282 = (&ray_0)->weight_2;
 
-#line 503
+#line 500
                 if(tangent_3)
                 {
 
-#line 503
-                    _S261 = 0.0f;
+#line 500
+                    _S263 = 0.0f;
 
-#line 503
+#line 500
                 }
                 else
                 {
 
-#line 503
-                    _S261 = clamp(1.0f - abs(distancePixels_3) * 2.0f, 0.0f, 1.0f);
+#line 500
+                    _S263 = clamp(1.0f - abs(distancePixels_3) * 2.0f, 0.0f, 1.0f);
 
-#line 503
+#line 500
                 }
 
-#line 503
-                (&ray_0)->weight_2 = max(_S280, _S261);
+#line 500
+                (&ray_0)->weight_2 = max(_S282, _S263);
                 (&ray_0)->parity_0 = ((&ray_0)->parity_0) ^ 1U;
                 if(distancePixels_3 < 0.5f)
                 {
@@ -5442,93 +5476,93 @@ float2 gooAxisCoverageAt_0(uint device* pathBuffer_22, const GooPathContext_0 th
                     {
                         (&ray_0)->overflow_0 = true;
 
-#line 507
+#line 504
                     }
                     else
                     {
 
-#line 507
+#line 504
                         uint base_4;
 
-#line 513
+#line 510
                         if(forwardSide_0)
                         {
 
-#line 513
+#line 510
                             base_4 = 0U;
 
-#line 513
+#line 510
                         }
                         else
                         {
 
-#line 513
+#line 510
                             base_4 = 32U;
 
-#line 513
+#line 510
                         }
-                        uint _S281 = (&ray_0)->count_1;
+                        uint _S283 = (&ray_0)->count_1;
 
-#line 514
+#line 511
                         uint existing_0 = 0U;
                         for(;;)
                         {
 
-#line 515
+#line 512
                             if(existing_0 < ((&ray_0)->count_1))
                             {
                             }
                             else
                             {
 
-#line 515
-                                insert_0 = _S281;
+#line 512
+                                insert_0 = _S283;
 
-#line 515
+#line 512
                                 break;
                             }
                             if(distancePixels_3 < distances_0[base_4 + existing_0])
                             {
 
-#line 517
+#line 514
                                 insert_0 = existing_0;
 
 
                                 break;
                             }
 
-#line 515
+#line 512
                             existing_0 = existing_0 + 1U;
 
-#line 515
+#line 512
                         }
 
-#line 515
+#line 512
                         uint move_0 = (&ray_0)->count_1;
 
-#line 523
+#line 520
                         for(;;)
                         {
 
-#line 523
+#line 520
                             if(move_0 > insert_0)
                             {
                             }
                             else
                             {
 
-#line 523
+#line 520
                                 break;
                             }
-                            uint _S282 = base_4 + move_0;
+                            uint _S284 = base_4 + move_0;
 
-#line 525
-                            distances_0[_S282] = distances_0[_S282 - 1U];
+#line 522
+                            distances_0[_S284] = distances_0[_S284 - 1U];
 
-#line 523
+#line 520
                             move_0 = move_0 - 1U;
 
-#line 523
+#line 520
                         }
 
 
@@ -5536,120 +5570,120 @@ float2 gooAxisCoverageAt_0(uint device* pathBuffer_22, const GooPathContext_0 th
                         distances_0[base_4 + insert_0] = distancePixels_3;
                         (&ray_0)->count_1 = (&ray_0)->count_1 + 1U;
 
-#line 507
+#line 504
                     }
 
-#line 505
+#line 502
                 }
 
-#line 505
+#line 502
                 GooRayAccumulator_0 forwardRay_3;
 
-#line 505
+#line 502
                 GooRayAccumulator_0 reverseRay_3;
 
-#line 531
+#line 528
                 if(forwardSide_0)
                 {
 
-#line 531
+#line 528
                     forwardRay_3 = ray_0;
 
-#line 531
+#line 528
                     reverseRay_3 = reverseRay_2;
 
-#line 531
+#line 528
                 }
                 else
                 {
 
-#line 531
+#line 528
                     forwardRay_3 = forwardRay_2;
 
-#line 531
+#line 528
                     reverseRay_3 = ray_0;
 
-#line 531
+#line 528
                 }
 
-#line 531
+#line 528
                 forwardRay_2 = forwardRay_3;
 
-#line 531
+#line 528
                 reverseRay_2 = reverseRay_3;
 
-#line 492
+#line 489
                 side_0 = side_0 + 1U;
 
-#line 492
+#line 489
             }
 
-#line 487
+#line 484
             uint slot_6 = slot_5 + 1U;
 
-#line 487
+#line 484
             forwardRay_0 = forwardRay_2;
 
-#line 487
+#line 484
             reverseRay_1 = reverseRay_2;
 
-#line 487
+#line 484
             slot_5 = slot_6;
 
-#line 487
+#line 484
         }
 
-#line 487
+#line 484
         forwardRay_1 = forwardRay_0;
 
-#line 487
+#line 484
         reverseRay_0 = reverseRay_1;
 
-#line 477
+#line 474
         index_5 = index_5 + 1U;
 
-#line 477
+#line 474
     }
 
-#line 477
+#line 474
     slot_5 = 0U;
 
-#line 538
+#line 535
     for(;;)
     {
 
-#line 538
+#line 535
         if(slot_5 < 2U)
         {
         }
         else
         {
 
-#line 538
+#line 535
             break;
         }
         bool forwardSide_1 = slot_5 == 0U;
         thread GooRayAccumulator_0 ray_1;
 
-#line 541
+#line 538
         if(forwardSide_1)
         {
 
-#line 541
+#line 538
             forwardRay_0 = forwardRay_1;
 
-#line 541
+#line 538
         }
         else
         {
 
-#line 541
+#line 538
             forwardRay_0 = reverseRay_0;
 
-#line 541
+#line 538
         }
 
-#line 541
+#line 538
         ray_1 = forwardRay_0;
         if((&ray_1)->overflow_0)
         {
@@ -5658,395 +5692,395 @@ float2 gooAxisCoverageAt_0(uint device* pathBuffer_22, const GooPathContext_0 th
             if(forwardSide_1)
             {
 
-#line 546
-                index_5 = _S268;
+#line 543
+                index_5 = _S270;
 
-#line 546
+#line 543
             }
             else
             {
 
-#line 546
+#line 543
                 index_5 = band_2->reverseStart_0;
 
-#line 546
+#line 543
             }
             if(forwardSide_1)
             {
 
-#line 547
-                side_0 = _S269;
+#line 544
+                side_0 = _S271;
 
-#line 547
+#line 544
             }
             else
             {
 
-#line 547
+#line 544
                 side_0 = band_2->reverseCount_0;
 
-#line 547
+#line 544
             }
 
-#line 547
-            gooAccumulateEvenOddOrdered_0(pathBuffer_22, ctx_8, point_10, _S265, index_5, side_0, forwardSide_1, pixelsPerPath_5, vertical_24, solveOffset_2, (&ray_1)->parity_0, &(&ray_1)->value_4, &(&ray_1)->weight_2);
+#line 544
+            gooAccumulateEvenOddOrdered_0(pathBuffer_22, ctx_8, point_10, _S267, index_5, side_0, forwardSide_1, pixelsPerPath_5, vertical_24, solveOffset_2, (&ray_1)->parity_0, &(&ray_1)->value_4, &(&ray_1)->weight_2);
 
-#line 542
+#line 539
         }
         else
         {
 
-#line 553
+#line 550
             if(forwardSide_1)
             {
 
-#line 553
+#line 550
                 index_5 = 0U;
 
-#line 553
+#line 550
             }
             else
             {
 
-#line 553
+#line 550
                 index_5 = 32U;
 
-#line 553
+#line 550
             }
 
-#line 553
+#line 550
             side_0 = 0U;
             for(;;)
             {
 
-#line 554
+#line 551
                 if(side_0 < ((&ray_1)->count_1))
                 {
                 }
                 else
                 {
 
-#line 554
+#line 551
                     break;
                 }
                 float amount_1 = clamp(distances_0[index_5 + side_0] + 0.5f, 0.0f, 1.0f);
                 if((side_0 & 1U) == 0U)
                 {
 
-#line 557
-                    _S261 = amount_1;
+#line 554
+                    _S263 = amount_1;
 
-#line 557
+#line 554
                 }
                 else
                 {
 
-#line 557
-                    _S261 = - amount_1;
+#line 554
+                    _S263 = - amount_1;
 
-#line 557
+#line 554
                 }
 
-#line 557
-                (&ray_1)->value_4 = (&ray_1)->value_4 + _S261;
-
 #line 554
+                (&ray_1)->value_4 = (&ray_1)->value_4 + _S263;
+
+#line 551
                 side_0 = side_0 + 1U;
 
-#line 554
+#line 551
             }
 
-#line 560
+#line 557
             if((((&ray_1)->parity_0) ^ (((&ray_1)->count_1) & 1U)) != 0U)
             {
 
-#line 560
+#line 557
                 if((((&ray_1)->count_1) & 1U) == 0U)
                 {
 
-#line 560
-                    _S261 = 1.0f;
+#line 557
+                    _S263 = 1.0f;
 
-#line 560
+#line 557
                 }
                 else
                 {
 
-#line 560
-                    _S261 = -1.0f;
+#line 557
+                    _S263 = -1.0f;
 
-#line 560
+#line 557
                 }
 
-#line 560
-                (&ray_1)->value_4 = (&ray_1)->value_4 + _S261;
+#line 557
+                (&ray_1)->value_4 = (&ray_1)->value_4 + _S263;
 
-#line 560
+#line 557
             }
 
-#line 542
+#line 539
         }
 
-#line 562
+#line 559
         if(forwardSide_1)
         {
 
-#line 562
+#line 559
             forwardRay_1 = ray_1;
 
-#line 562
+#line 559
         }
         else
         {
 
-#line 562
+#line 559
             reverseRay_0 = ray_1;
 
-#line 562
+#line 559
         }
 
-#line 538
+#line 535
         slot_5 = slot_5 + 1U;
 
-#line 538
+#line 535
     }
 
-#line 566
+#line 563
     float2 forwardCoverage_0 = float2(forwardRay_1.value_4, forwardRay_1.weight_2);
     float2 reverseCoverage_0 = float2(- reverseRay_0.value_4, reverseRay_0.weight_2);
 
-#line 567
+#line 564
     float2 primary_0;
     if(forward_5)
     {
 
-#line 568
+#line 565
         primary_0 = forwardCoverage_0;
 
-#line 568
+#line 565
     }
     else
     {
 
-#line 568
+#line 565
         primary_0 = reverseCoverage_0;
 
-#line 568
+#line 565
     }
 
-#line 568
+#line 565
     float2 opposite_0;
     if(forward_5)
     {
 
-#line 569
+#line 566
         opposite_0 = reverseCoverage_0;
 
-#line 569
+#line 566
     }
     else
     {
 
-#line 569
+#line 566
         opposite_0 = forwardCoverage_0;
 
-#line 569
+#line 566
     }
-    float _S283 = opposite_0.y;
+    float _S285 = opposite_0.y;
 
-#line 570
-    float _S284 = primary_0.y;
+#line 567
+    float _S286 = primary_0.y;
 
-#line 570
-    if(_S283 > _S284)
+#line 567
+    if(_S285 > _S286)
     {
 
-#line 570
-        _S260 = true;
+#line 567
+        _S262 = true;
 
-#line 570
+#line 567
     }
     else
     {
 
-#line 570
-        if(_S283 == _S284)
+#line 567
+        if(_S285 == _S286)
         {
 
-#line 570
-            _S260 = (abs(opposite_0.x)) > (abs(primary_0.x));
+#line 567
+            _S262 = (abs(opposite_0.x)) > (abs(primary_0.x));
 
-#line 570
+#line 567
         }
         else
         {
 
-#line 570
-            _S260 = false;
+#line 567
+            _S262 = false;
 
-#line 570
+#line 567
         }
 
-#line 570
+#line 567
     }
 
-#line 570
-    if(_S260)
+#line 567
+    if(_S262)
     {
-        return float2(opposite_0.x, max(_S284, _S283));
+        return float2(opposite_0.x, max(_S286, _S285));
     }
-    return float2(primary_0.x, max(_S284, _S283));
+    return float2(primary_0.x, max(_S286, _S285));
 }
 
 float2 gooAxisCoverage_0(uint device* pathBuffer_23, const GooPathContext_0 thread* ctx_9, float2 point_11, float2 pixelsPerPath_6, const GooAnalyticBand_0 thread* band_3, bool vertical_25)
 {
 
-#line 577
-    float _S285 = gooEndpointTolerance_0(ctx_9, point_11, pixelsPerPath_6, vertical_25);
+#line 574
+    float _S287 = gooEndpointTolerance_0(ctx_9, point_11, pixelsPerPath_6, vertical_25);
 
-    float _S286 = _S285 * 2.0f;
+    float _S288 = _S287 * 2.0f;
 
-#line 579
+#line 576
     float weight_5 = 0.0f;
 
-#line 579
+#line 576
     uint sample_0 = 0U;
 
-#line 579
+#line 576
     float value_7 = 0.0f;
 
 
     for(;;)
     {
 
-#line 582
+#line 579
         if(sample_0 < 3U)
         {
         }
         else
         {
 
-#line 582
+#line 579
             break;
         }
-        bool _S287 = sample_0 == 0U;
+        bool _S289 = sample_0 == 0U;
 
-#line 584
+#line 581
         float offset_9;
 
-#line 584
-        if(_S287)
+#line 581
+        if(_S289)
         {
 
-#line 584
+#line 581
             offset_9 = 0.0f;
 
-#line 584
+#line 581
         }
         else
         {
 
-#line 584
+#line 581
             if(sample_0 == 1U)
             {
 
-#line 584
-                offset_9 = - _S286;
+#line 581
+                offset_9 = - _S288;
 
-#line 584
+#line 581
             }
             else
             {
 
-#line 584
-                offset_9 = _S286;
+#line 581
+                offset_9 = _S288;
 
-#line 584
+#line 581
             }
 
-#line 584
+#line 581
         }
 
-#line 584
+#line 581
         GooAnalyticBand_0 sampleBand_0;
-        if(_S287)
+        if(_S289)
         {
 
-#line 585
+#line 582
             sampleBand_0 = *band_3;
 
-#line 585
+#line 582
         }
         else
         {
 
-#line 585
-            GooAnalyticBand_0 _S288 = gooBandAt_0(pathBuffer_23, ctx_9, gooSolveCoord_0(point_11, vertical_25), vertical_25, offset_9);
+#line 582
+            GooAnalyticBand_0 _S290 = gooBandAt_0(pathBuffer_23, ctx_9, gooSolveCoord_0(point_11, vertical_25), vertical_25, offset_9);
 
-#line 585
-            sampleBand_0 = _S288;
+#line 582
+            sampleBand_0 = _S290;
 
-#line 585
+#line 582
         }
 
-#line 585
-        thread GooAnalyticBand_0 _S289 = sampleBand_0;
+#line 582
+        thread GooAnalyticBand_0 _S291 = sampleBand_0;
 
         thread bool nearEndpoint_2;
 
-#line 587
-        float2 _S290 = gooAxisCoverageAt_0(pathBuffer_23, ctx_9, point_11, pixelsPerPath_6, &_S289, vertical_25, offset_9, &nearEndpoint_2);
+#line 584
+        float2 _S292 = gooAxisCoverageAt_0(pathBuffer_23, ctx_9, point_11, pixelsPerPath_6, &_S291, vertical_25, offset_9, &nearEndpoint_2);
 
-        if(_S287)
+        if(_S289)
         {
             if(!nearEndpoint_2)
             {
 
-#line 591
-                return _S290;
+#line 588
+                return _S292;
             }
 
-#line 589
+#line 586
         }
         else
         {
 
 
 
-            float value_8 = value_7 + _S290.x * 0.5f;
+            float value_8 = value_7 + _S292.x * 0.5f;
 
-#line 595
-            weight_5 = max(weight_5, _S290.y);
+#line 592
+            weight_5 = max(weight_5, _S292.y);
 
-#line 595
+#line 592
             value_7 = value_8;
 
-#line 589
+#line 586
         }
 
-#line 582
+#line 579
         sample_0 = sample_0 + 1U;
 
-#line 582
+#line 579
     }
 
-#line 599
+#line 596
     return float2(value_7, weight_5);
 }
 
 
-#line 625
+#line 622
 float gooEvaluatePathCoverage_0(uint device* pathBuffer_24, uint baseWord_16, uint fillRule_2, float2 pathPos_0, float2 pixelsPerPath_7, bool subtractHeaderOrigin_0)
 {
 
     if(!gooValidPathHeader_0(pathBuffer_24, baseWord_16, fillRule_2))
     {
 
-#line 628
+#line 625
         return 0.0f;
     }
 
-#line 629
+#line 626
     float2 headerOrigin_0 = float2(gooPathFloat_0(pathBuffer_24, baseWord_16, 8U), gooPathFloat_0(pathBuffer_24, baseWord_16, 9U));
     thread GooPathContext_0 ctx_10;
     (&ctx_10)->baseWord_9 = baseWord_16;
@@ -6054,219 +6088,219 @@ float gooEvaluatePathCoverage_0(uint device* pathBuffer_24, uint baseWord_16, ui
     (&ctx_10)->origin_0 = headerOrigin_0;
     (&ctx_10)->extent_2 = float2(gooPathFloat_0(pathBuffer_24, baseWord_16, 10U), gooPathFloat_0(pathBuffer_24, baseWord_16, 11U)) - headerOrigin_0;
 
-#line 634
+#line 631
     float2 point_12;
     if(subtractHeaderOrigin_0)
     {
 
-#line 635
+#line 632
         point_12 = pathPos_0 - headerOrigin_0;
 
-#line 635
+#line 632
     }
     else
     {
 
-#line 635
+#line 632
         point_12 = pathPos_0;
 
-#line 635
+#line 632
     }
     float2 pixels_1 = max(pixelsPerPath_7, float2(0.0000152587890625f) );
     float2 margin_2 = float2(1.0f)  / pixels_1;
-    float _S291 = point_12.x;
+    float _S293 = point_12.x;
 
-#line 638
-    float _S292 = margin_2.x;
+#line 635
+    float _S294 = margin_2.x;
 
-#line 638
-    bool _S293;
+#line 635
+    bool _S295;
 
-#line 638
-    if(_S291 < (- _S292))
+#line 635
+    if(_S293 < (- _S294))
     {
 
-#line 638
-        _S293 = true;
+#line 635
+        _S295 = true;
 
-#line 638
+#line 635
     }
     else
     {
 
-#line 638
-        _S293 = (point_12.y) < (- margin_2.y);
+#line 635
+        _S295 = (point_12.y) < (- margin_2.y);
 
-#line 638
+#line 635
     }
-    if(_S293)
+    if(_S295)
     {
 
-#line 639
-        _S293 = true;
+#line 636
+        _S295 = true;
 
-#line 639
+#line 636
     }
     else
     {
 
-#line 639
-        _S293 = _S291 > ((&ctx_10)->extent_2.x + _S292);
+#line 636
+        _S295 = _S293 > ((&ctx_10)->extent_2.x + _S294);
 
-#line 639
+#line 636
     }
 
-#line 639
-    if(_S293)
+#line 636
+    if(_S295)
     {
 
-#line 639
-        _S293 = true;
+#line 636
+        _S295 = true;
 
-#line 639
+#line 636
     }
     else
     {
 
-#line 639
-        _S293 = (point_12.y) > ((&ctx_10)->extent_2.y + margin_2.y);
+#line 636
+        _S295 = (point_12.y) > ((&ctx_10)->extent_2.y + margin_2.y);
 
-#line 639
+#line 636
     }
 
-#line 638
-    if(_S293)
+#line 635
+    if(_S295)
     {
 
         return 0.0f;
     }
-    float _S294 = point_12.y;
+    float _S296 = point_12.y;
 
-#line 643
-    thread GooPathContext_0 _S295 = ctx_10;
-
-#line 643
-    GooAnalyticBand_0 _S296 = gooBandAt_0(pathBuffer_24, &_S295, _S294, false, 0.0f);
-
-#line 643
+#line 640
     thread GooPathContext_0 _S297 = ctx_10;
 
-#line 643
-    GooAnalyticBand_0 _S298 = gooBandAt_0(pathBuffer_24, &_S297, _S291, true, 0.0f);
+#line 640
+    GooAnalyticBand_0 _S298 = gooBandAt_0(pathBuffer_24, &_S297, _S296, false, 0.0f);
 
-    float _S299 = 1.0f / pixels_1.x;
+#line 640
+    thread GooPathContext_0 _S299 = ctx_10;
 
-#line 645
-    thread GooPathContext_0 _S300 = ctx_10;
+#line 640
+    GooAnalyticBand_0 _S300 = gooBandAt_0(pathBuffer_24, &_S299, _S293, true, 0.0f);
 
-#line 645
-    thread GooAnalyticBand_0 _S301 = _S296;
+    float _S301 = 1.0f / pixels_1.x;
 
-#line 645
-    bool _S302 = gooOutsideBand_0(pathBuffer_24, &_S300, _S291, _S299, &_S301, false);
-    if(_S302)
+#line 642
+    thread GooPathContext_0 _S302 = ctx_10;
+
+#line 642
+    thread GooAnalyticBand_0 _S303 = _S298;
+
+#line 642
+    bool _S304 = gooOutsideBand_0(pathBuffer_24, &_S302, _S293, _S301, &_S303, false);
+    if(_S304)
     {
 
-#line 646
-        float _S303 = 1.0f / pixels_1.y;
+#line 643
+        float _S305 = 1.0f / pixels_1.y;
 
-#line 646
-        thread GooPathContext_0 _S304 = ctx_10;
+#line 643
+        thread GooPathContext_0 _S306 = ctx_10;
 
-#line 646
-        thread GooAnalyticBand_0 _S305 = _S298;
+#line 643
+        thread GooAnalyticBand_0 _S307 = _S300;
 
-#line 646
-        bool _S306 = gooOutsideBand_0(pathBuffer_24, &_S304, _S294, _S303, &_S305, true);
+#line 643
+        bool _S308 = gooOutsideBand_0(pathBuffer_24, &_S306, _S296, _S305, &_S307, true);
 
-#line 646
-        _S293 = _S306;
+#line 643
+        _S295 = _S308;
 
-#line 646
+#line 643
     }
     else
     {
 
-#line 646
-        _S293 = false;
+#line 643
+        _S295 = false;
 
-#line 646
+#line 643
     }
 
-#line 645
-    if(_S293)
+#line 642
+    if(_S295)
     {
 
         return 0.0f;
     }
     thread array<float2, int(2)> axes_0;
 
-#line 650
+#line 647
     uint axis_0 = 0U;
 
     for(;;)
     {
 
-#line 652
+#line 649
         if(axis_0 < 2U)
         {
         }
         else
         {
 
-#line 652
+#line 649
             break;
         }
         bool vertical_26 = axis_0 == 1U;
 
-#line 654
+#line 651
         GooAnalyticBand_0 band_4;
         if(vertical_26)
         {
 
-#line 655
-            band_4 = _S298;
+#line 652
+            band_4 = _S300;
 
-#line 655
+#line 652
         }
         else
         {
 
-#line 655
-            band_4 = _S296;
+#line 652
+            band_4 = _S298;
 
-#line 655
+#line 652
         }
 
-#line 655
-        thread GooPathContext_0 _S307 = ctx_10;
-
-#line 655
-        thread GooAnalyticBand_0 _S308 = band_4;
-
-#line 655
-        float2 _S309 = gooAxisCoverage_0(pathBuffer_24, &_S307, point_12, pixels_1, &_S308, vertical_26);
-        axes_0[axis_0] = _S309;
+#line 652
+        thread GooPathContext_0 _S309 = ctx_10;
 
 #line 652
+        thread GooAnalyticBand_0 _S310 = band_4;
+
+#line 652
+        float2 _S311 = gooAxisCoverage_0(pathBuffer_24, &_S309, point_12, pixels_1, &_S310, vertical_26);
+        axes_0[axis_0] = _S311;
+
+#line 649
         axis_0 = axis_0 + 1U;
 
-#line 652
+#line 649
     }
 
-#line 660
-    float _S310 = axes_0[int(0)].x;
+#line 657
+    float _S312 = axes_0[int(0)].x;
 
-#line 660
-    float _S311 = axes_0[int(0)].y;
+#line 657
+    float _S313 = axes_0[int(0)].y;
 
-#line 660
-    float _S312 = axes_0[int(1)].x;
+#line 657
+    float _S314 = axes_0[int(1)].x;
 
-#line 660
-    float _S313 = axes_0[int(1)].y;
+#line 657
+    float _S315 = axes_0[int(1)].y;
 
-    return clamp(max(abs(_S310 * _S311 + _S312 * _S313) / max(_S311 + _S313, 0.0000152587890625f), min(abs(_S310), abs(_S312))), 0.0f, 1.0f);
+    return clamp(max(abs(_S312 * _S313 + _S314 * _S315) / max(_S313 + _S315, 0.0000152587890625f), min(abs(_S312), abs(_S314))), 0.0f, 1.0f);
 }
 
 
@@ -6274,37 +6308,37 @@ float gooEvaluatePathCoverage_0(uint device* pathBuffer_24, uint baseWord_16, ui
 float gooEvaluateScissorPathRecord_0(uint recordBase_0, float2 screen_0, KernelContext_0 thread* kernelContext_13)
 {
 
-    float _S314 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 4U])));
-    float _S315 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 5U])));
-    float _S316 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 6U])));
-    float _S317 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 7U])));
+    float _S316 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 4U])));
+    float _S317 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 5U])));
+    float _S318 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 6U])));
+    float _S319 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 7U])));
 
-    float _S318 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 8U])));
-    float _S319 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 9U])));
-    float _S320 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 10U])));
-    float _S321 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 11U])));
+    float _S320 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 8U])));
+    float _S321 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 9U])));
+    float _S322 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 10U])));
+    float _S323 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 11U])));
 
-    float _S322 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 12U])));
-    float _S323 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 13U])));
-    float _S324 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 14U])));
-    float _S325 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 15U])));
+    float _S324 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 12U])));
+    float _S325 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 13U])));
+    float _S326 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 14U])));
+    float _S327 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 15U])));
 
-    float _S326 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 16U])));
-    float _S327 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 17U])));
-    float _S328 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 18U])));
-    float _S329 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 19U])));
+    float _S328 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 16U])));
+    float _S329 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 17U])));
+    float _S330 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 18U])));
+    float _S331 = (as_type<float>((kernelContext_13->gooScissorBuffer_0[recordBase_0 + 19U])));
     uint pathWordOffset_0 = kernelContext_13->gooScissorBuffer_0[recordBase_0 + 21U];
     uint fillRule_3 = kernelContext_13->gooScissorBuffer_0[recordBase_0 + 22U];
 
 #line 96
-    bool _S330;
+    bool _S332;
 
 
-    if(_S325 > 0.0f)
+    if(_S327 > 0.0f)
     {
 
 #line 99
-        _S330 = _S329 > 0.0f;
+        _S332 = _S331 > 0.0f;
 
 #line 99
     }
@@ -6312,7 +6346,7 @@ float gooEvaluateScissorPathRecord_0(uint recordBase_0, float2 screen_0, KernelC
     {
 
 #line 99
-        _S330 = false;
+        _S332 = false;
 
 #line 99
     }
@@ -6321,12 +6355,12 @@ float gooEvaluateScissorPathRecord_0(uint recordBase_0, float2 screen_0, KernelC
     float borderCoverage_0;
 
 #line 99
-    if(_S330)
+    if(_S332)
     {
         float3 borderH_0 = float3(screen_0, 1.0f);
 
 #line 106
-        float borderCoverage_1 = gooRoundedRectCoverage_0(float2(dot(float3(_S322, _S323, _S324), borderH_0), dot(float3(_S326, _S327, _S328), borderH_0)), float2(_S325, _S329), float4(0.0f) , float2(_S322, _S326), float2(_S323, _S327));
+        float borderCoverage_1 = gooRoundedRectCoverage_0(float2(dot(float3(_S324, _S325, _S326), borderH_0), dot(float3(_S328, _S329, _S330), borderH_0)), float2(_S327, _S331), float4(0.0f) , float2(_S324, _S328), float2(_S325, _S329));
         if(borderCoverage_1 <= 0.0f)
         {
             return 0.0f;
@@ -6351,7 +6385,7 @@ float gooEvaluateScissorPathRecord_0(uint recordBase_0, float2 screen_0, KernelC
 
 
 
-    return gooEvaluatePathCoverage_0(kernelContext_13->gooClipPathBuffer_0, pathWordOffset_0, fillRule_3, float2(dot(float3(_S314, _S315, _S316), screenH_0), dot(float3(_S318, _S319, _S320), screenH_0)), float2(_S317, _S321), true) * borderCoverage_0;
+    return gooEvaluatePathCoverage_0(kernelContext_13->gooClipPathBuffer_0, pathWordOffset_0, fillRule_3, float2(dot(float3(_S316, _S317, _S318), screenH_0), dot(float3(_S320, _S321, _S322), screenH_0)), float2(_S319, _S323), true) * borderCoverage_0;
 }
 
 
@@ -6371,20 +6405,20 @@ float gooScissorRecordCoverage_0(uint recordIndex_0, float2 screen_1, KernelCont
     }
 
 
-    float _S331 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 1U])));
-    float _S332 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 2U])));
-    float _S333 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 3U])));
-    float _S334 = screen_1.x;
+    float _S333 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 1U])));
+    float _S334 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 2U])));
+    float _S335 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 3U])));
+    float _S336 = screen_1.x;
 
 #line 140
-    bool _S335;
+    bool _S337;
 
 #line 140
-    if(_S334 < (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0]))))
+    if(_S336 < (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0]))))
     {
 
 #line 140
-        _S335 = true;
+        _S337 = true;
 
 #line 140
     }
@@ -6392,15 +6426,15 @@ float gooScissorRecordCoverage_0(uint recordIndex_0, float2 screen_1, KernelCont
     {
 
 #line 140
-        _S335 = (screen_1.y) < _S331;
+        _S337 = (screen_1.y) < _S333;
 
 #line 140
     }
-    if(_S335)
+    if(_S337)
     {
 
 #line 141
-        _S335 = true;
+        _S337 = true;
 
 #line 141
     }
@@ -6408,17 +6442,17 @@ float gooScissorRecordCoverage_0(uint recordIndex_0, float2 screen_1, KernelCont
     {
 
 #line 141
-        _S335 = _S334 >= _S332;
+        _S337 = _S336 >= _S334;
 
 #line 141
     }
 
 #line 141
-    if(_S335)
+    if(_S337)
     {
 
 #line 141
-        _S335 = true;
+        _S337 = true;
 
 #line 141
     }
@@ -6426,13 +6460,13 @@ float gooScissorRecordCoverage_0(uint recordIndex_0, float2 screen_1, KernelCont
     {
 
 #line 141
-        _S335 = (screen_1.y) >= _S333;
+        _S337 = (screen_1.y) >= _S335;
 
 #line 141
     }
 
 #line 140
-    if(_S335)
+    if(_S337)
     {
 
         return 0.0f;
@@ -6441,14 +6475,14 @@ float gooScissorRecordCoverage_0(uint recordIndex_0, float2 screen_1, KernelCont
     {
 
 
-        float _S336 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 17U])));
-        float _S337 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 18U])));
-        float _S338 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 19U])));
-        if(_S334 >= (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 16U]))))
+        float _S338 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 17U])));
+        float _S339 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 18U])));
+        float _S340 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 19U])));
+        if(_S336 >= (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 16U]))))
         {
 
 #line 152
-            _S335 = (screen_1.y) >= _S336;
+            _S337 = (screen_1.y) >= _S338;
 
 #line 152
         }
@@ -6456,15 +6490,15 @@ float gooScissorRecordCoverage_0(uint recordIndex_0, float2 screen_1, KernelCont
         {
 
 #line 152
-            _S335 = false;
+            _S337 = false;
 
 #line 152
         }
-        if(_S335)
+        if(_S337)
         {
 
 #line 153
-            _S335 = _S334 <= _S337;
+            _S337 = _S336 <= _S339;
 
 #line 153
         }
@@ -6472,17 +6506,17 @@ float gooScissorRecordCoverage_0(uint recordIndex_0, float2 screen_1, KernelCont
         {
 
 #line 153
-            _S335 = false;
+            _S337 = false;
 
 #line 153
         }
 
 #line 153
-        if(_S335)
+        if(_S337)
         {
 
 #line 153
-            _S335 = (screen_1.y) <= _S338;
+            _S337 = (screen_1.y) <= _S340;
 
 #line 153
         }
@@ -6490,25 +6524,25 @@ float gooScissorRecordCoverage_0(uint recordIndex_0, float2 screen_1, KernelCont
         {
 
 #line 153
-            _S335 = false;
+            _S337 = false;
 
 #line 153
         }
 
 #line 152
-        if(_S335)
+        if(_S337)
         {
 
             return 1.0f;
         }
 
-        float _S339 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 4U])));
-        float _S340 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 5U])));
+        float _S341 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 4U])));
+        float _S342 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 5U])));
 
 
 
-        float _S341 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 8U])));
-        float _S342 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 9U])));
+        float _S343 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 8U])));
+        float _S344 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 9U])));
 
 #line 172
         float3 screenH_1 = float3(screen_1, 1.0f);
@@ -6516,20 +6550,20 @@ float gooScissorRecordCoverage_0(uint recordIndex_0, float2 screen_1, KernelCont
         float2 size_3 = float2((as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 7U]))), (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 11U]))));
 
 
-        return gooRoundedRectCoverage_0(float2(dot(float3(_S339, _S340, (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 6U])))), screenH_1), dot(float3(_S341, _S342, (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 10U])))), screenH_1)), size_3, gooNormalizeRadii_0(size_3, float4((as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 12U]))), (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 13U]))), (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 14U]))), (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 15U]))))), float2(_S339, _S341), float2(_S340, _S342));
+        return gooRoundedRectCoverage_0(float2(dot(float3(_S341, _S342, (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 6U])))), screenH_1), dot(float3(_S343, _S344, (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 10U])))), screenH_1)), size_3, gooNormalizeRadii_0(size_3, float4((as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 12U]))), (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 13U]))), (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 14U]))), (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 15U]))))), float2(_S341, _S343), float2(_S342, _S344));
     }
     if(kind_0 == 3U)
     {
 
 
-        float _S343 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 17U])));
-        float _S344 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 18U])));
-        float _S345 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 19U])));
-        if(_S334 >= (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 16U]))))
+        float _S345 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 17U])));
+        float _S346 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 18U])));
+        float _S347 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 19U])));
+        if(_S336 >= (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 16U]))))
         {
 
 #line 186
-            _S335 = (screen_1.y) >= _S343;
+            _S337 = (screen_1.y) >= _S345;
 
 #line 186
         }
@@ -6537,15 +6571,15 @@ float gooScissorRecordCoverage_0(uint recordIndex_0, float2 screen_1, KernelCont
         {
 
 #line 186
-            _S335 = false;
+            _S337 = false;
 
 #line 186
         }
-        if(_S335)
+        if(_S337)
         {
 
 #line 187
-            _S335 = _S334 <= _S344;
+            _S337 = _S336 <= _S346;
 
 #line 187
         }
@@ -6553,17 +6587,17 @@ float gooScissorRecordCoverage_0(uint recordIndex_0, float2 screen_1, KernelCont
         {
 
 #line 187
-            _S335 = false;
+            _S337 = false;
 
 #line 187
         }
 
 #line 187
-        if(_S335)
+        if(_S337)
         {
 
 #line 187
-            _S335 = (screen_1.y) <= _S345;
+            _S337 = (screen_1.y) <= _S347;
 
 #line 187
         }
@@ -6571,43 +6605,43 @@ float gooScissorRecordCoverage_0(uint recordIndex_0, float2 screen_1, KernelCont
         {
 
 #line 187
-            _S335 = false;
+            _S337 = false;
 
 #line 187
         }
 
 #line 186
-        if(_S335)
+        if(_S337)
         {
 
             return 1.0f;
         }
 
 #line 195
-        float _S346 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 7U])));
+        float _S348 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 7U])));
 
 #line 200
-        float _S347 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 11U])));
+        float _S349 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 11U])));
 
-        float _S348 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 12U])));
-        float _S349 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 13U])));
-        float _S350 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 14U])));
-        float _S351 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 15U])));
+        float _S350 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 12U])));
+        float _S351 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 13U])));
+        float _S352 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 14U])));
+        float _S353 = (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 15U])));
         float3 screenH_2 = float3(screen_1, 1.0f);
-        float _S352 = dot(float3((as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 4U]))), (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 5U]))), (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 6U])))), screenH_2);
+        float _S354 = dot(float3((as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 4U]))), (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 5U]))), (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 6U])))), screenH_2);
 
 #line 207
-        float _S353 = dot(float3((as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 8U]))), (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 9U]))), (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 10U])))), screenH_2);
+        float _S355 = dot(float3((as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 8U]))), (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 9U]))), (as_type<float>((kernelContext_14->gooScissorBuffer_0[entryBase_0 + 10U])))), screenH_2);
 
 #line 207
         float cov_3;
 
 
-        if(_S351 > 0.0f)
+        if(_S353 > 0.0f)
         {
 
 #line 210
-            cov_3 = saturate(_S352 / _S351);
+            cov_3 = saturate(_S354 / _S353);
 
 #line 210
         }
@@ -6619,27 +6653,27 @@ float gooScissorRecordCoverage_0(uint recordIndex_0, float2 screen_1, KernelCont
 
 #line 210
         }
-        if(_S348 > 0.0f)
-        {
-
-#line 211
-            cov_3 = cov_3 * saturate(_S353 / _S348);
-
-#line 211
-        }
-        if(_S349 > 0.0f)
-        {
-
-#line 212
-            cov_3 = cov_3 * saturate((_S346 - _S352) / _S349);
-
-#line 212
-        }
         if(_S350 > 0.0f)
         {
 
+#line 211
+            cov_3 = cov_3 * saturate(_S355 / _S350);
+
+#line 211
+        }
+        if(_S351 > 0.0f)
+        {
+
+#line 212
+            cov_3 = cov_3 * saturate((_S348 - _S354) / _S351);
+
+#line 212
+        }
+        if(_S352 > 0.0f)
+        {
+
 #line 213
-            cov_3 = cov_3 * saturate((_S347 - _S353) / _S350);
+            cov_3 = cov_3 * saturate((_S349 - _S355) / _S352);
 
 #line 213
         }
@@ -6647,10 +6681,10 @@ float gooScissorRecordCoverage_0(uint recordIndex_0, float2 screen_1, KernelCont
     }
 
 #line 214
-    float _S354 = gooEvaluateScissorPathRecord_0(entryBase_0, screen_1, kernelContext_14);
+    float _S356 = gooEvaluateScissorPathRecord_0(entryBase_0, screen_1, kernelContext_14);
 
 #line 219
-    return _S354;
+    return _S356;
 }
 
 
@@ -6679,14 +6713,14 @@ float gooScissorChainCoverage_0(uint chainId_0, float2 fragPos_0, KernelContext_
 #line 248
         return 0.0f;
     }
-    uint _S355 = min(kernelContext_15->gooScissorBuffer_0[chainBase_0], 10U);
-    if(_S355 == 0U)
+    uint _S357 = min(kernelContext_15->gooScissorBuffer_0[chainBase_0], 10U);
+    if(_S357 == 0U)
     {
         return 1.0f;
     }
 
 #line 262
-    float2 _S356 = fragPos_0 * float2((as_type<float>((kernelContext_15->gooScissorBuffer_0[chainBase_0 + 12U]))), (as_type<float>((kernelContext_15->gooScissorBuffer_0[chainBase_0 + 13U])))) + float2((as_type<float>((kernelContext_15->gooScissorBuffer_0[chainBase_0 + 14U]))), (as_type<float>((kernelContext_15->gooScissorBuffer_0[chainBase_0 + 15U]))));
+    float2 _S358 = fragPos_0 * float2((as_type<float>((kernelContext_15->gooScissorBuffer_0[chainBase_0 + 12U]))), (as_type<float>((kernelContext_15->gooScissorBuffer_0[chainBase_0 + 13U])))) + float2((as_type<float>((kernelContext_15->gooScissorBuffer_0[chainBase_0 + 14U]))), (as_type<float>((kernelContext_15->gooScissorBuffer_0[chainBase_0 + 15U]))));
 
 #line 262
     uint index_6 = 0U;
@@ -6699,7 +6733,7 @@ float gooScissorChainCoverage_0(uint chainId_0, float2 fragPos_0, KernelContext_
     {
 
 #line 268
-        if(index_6 < _S355)
+        if(index_6 < _S357)
         {
         }
         else
@@ -6710,10 +6744,10 @@ float gooScissorChainCoverage_0(uint chainId_0, float2 fragPos_0, KernelContext_
         }
 
 #line 268
-        float _S357 = gooScissorRecordCoverage_0(kernelContext_15->gooScissorBuffer_0[chainBase_0 + 1U + index_6], _S356, kernelContext_15);
+        float _S359 = gooScissorRecordCoverage_0(kernelContext_15->gooScissorBuffer_0[chainBase_0 + 1U + index_6], _S358, kernelContext_15);
 
 
-        float coverage_2 = coverage_1 * _S357;
+        float coverage_2 = coverage_1 * _S359;
         if(coverage_2 <= 0.0f)
         {
             return 0.0f;
@@ -6752,7 +6786,7 @@ struct pixelInput_0
 
 
 #line 25 "/work/Goo.Wasm/Shaders/Source/browser_text_paint.frag.slang"
-[[fragment]] pixelOutput_0 main_0(pixelInput_0 _S358 [[stage_in]], float4 fragPos_1 [[position]], texture2d<int, access::sample> hb_gpu_atlas_1 [[texture(0)]], uint device* gooScissorBuffer_1 [[buffer(0)]], uint device* gooClipPathBuffer_1 [[buffer(1)]])
+[[fragment]] pixelOutput_0 main_0(pixelInput_0 _S360 [[stage_in]], float4 fragPos_1 [[position]], texture2d<int, access::sample> hb_gpu_atlas_1 [[texture(0)]], uint device* gooScissorBuffer_1 [[buffer(0)]], uint device* gooClipPathBuffer_1 [[buffer(1)]])
 {
 
 #line 31
@@ -6770,23 +6804,23 @@ struct pixelInput_0
     thread float coverage_3;
 
 #line 33
-    float4 _S359 = hb_gpu_paint_0(_S358.texcoord_0, _S358.glyphLoc_6, _S358.foreground_6, &coverage_3, &kernelContext_16);
+    float4 _S361 = hb_gpu_paint_0(_S360.texcoord_0, _S360.glyphLoc_6, _S360.foreground_6, &coverage_3, &kernelContext_16);
 
 
-    uint _S360 = _S358.clipChains_0.x;
+    uint _S362 = _S360.clipChains_0.x;
 
 #line 36
     float clipCoverage_0;
 
 #line 36
-    if(_S360 != 0U)
+    if(_S362 != 0U)
     {
 
 #line 36
-        float _S361 = gooScissorChainCoverage_0(_S360, fragPos_1.xy, &kernelContext_16);
+        float _S363 = gooScissorChainCoverage_0(_S362, fragPos_1.xy, &kernelContext_16);
 
 #line 36
-        clipCoverage_0 = _S361;
+        clipCoverage_0 = _S363;
 
 #line 36
     }
@@ -6800,7 +6834,7 @@ struct pixelInput_0
     }
 
 #line 36
-    bool _S362;
+    bool _S364;
 
 
 
@@ -6808,7 +6842,7 @@ struct pixelInput_0
     {
 
 #line 40
-        _S362 = (_S358.clipChains_0.y) != 0U;
+        _S364 = (_S360.clipChains_0.y) != 0U;
 
 #line 40
     }
@@ -6816,29 +6850,29 @@ struct pixelInput_0
     {
 
 #line 40
-        _S362 = false;
+        _S364 = false;
 
 #line 40
     }
 
 #line 40
-    if(_S362)
+    if(_S364)
     {
 
 #line 40
-        float _S363 = gooScissorChainCoverage_0(_S358.clipChains_0.y, fragPos_1.xy, &kernelContext_16);
+        float _S365 = gooScissorChainCoverage_0(_S360.clipChains_0.y, fragPos_1.xy, &kernelContext_16);
 
 #line 40
-        clipCoverage_0 = clipCoverage_0 * _S363;
+        clipCoverage_0 = clipCoverage_0 * _S365;
 
 #line 40
     }
 
 #line 40
-    pixelOutput_0 _S364 = { _S359 * float4(clipCoverage_0)  };
+    pixelOutput_0 _S366 = { _S361 * float4(clipCoverage_0)  };
 
 
 
-    return _S364;
+    return _S366;
 }
 

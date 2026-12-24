@@ -393,8 +393,10 @@ private func tryResolveFamily(name string, weight int32, italic bool) FontSel? {
       return FontSel(name, matched.Path, nil, matched.FaceIndex)
     }
   }
-  let sys = SystemFontResolvers.Current().Find(name, weight, italic)
-  return sys != nil ? FontSel(name, sys, nil) : nil
+  if let sys = SystemFontResolvers.Current().Find(name, weight, italic) {
+    return FontSel(name, sys.Path, nil, sys.FaceIndex)
+  }
+  return nil
 }
 
 private func resolvePrimary(families string, weight int32, italic bool) FontSel {

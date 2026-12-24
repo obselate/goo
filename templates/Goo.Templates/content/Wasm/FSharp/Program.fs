@@ -21,7 +21,7 @@ type Counter() =
                 Padding = Edges(Length.Px 10.0),
                 BorderRadius = Length.Px 10.0,
                 BackgroundColor = Color.Rgb(54, 100, 224),
-                OnClick = Action(fun () -> count <- count + 1)
+                OnClick = (fun () -> count <- count + 1)
             )
         btn.Add(Text(Content = "Add one", Color = Color.White))
         col.Add(btn)

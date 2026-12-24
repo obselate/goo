@@ -182,7 +182,7 @@ public struct Stroke : IEquatable[Stroke] {
 
   /// Gets the stroke paint.
   public prop Paint Paint { get; }
-  /// Gets the non-negative stroke width.
+  /// Gets the non-negative stroke width in logical pixels, whatever units the path uses.
   public prop Width float64 { get; }
   /// Gets the line cap style.
   public prop Cap StrokeCap { get; }
@@ -192,9 +192,9 @@ public struct Stroke : IEquatable[Stroke] {
   public prop MiterLimit float64 { get; }
   /// Gets the stroke scaling behavior.
   public prop VectorEffect VectorEffect { get; }
-  /// Gets the normalized dash interval lengths, or nil for a solid stroke.
+  /// Gets the normalized dash interval lengths in logical pixels, or nil for a solid stroke.
   public prop Dashes IReadOnlyList[float64]? { get -> dashes?.Intervals }
-  /// Gets the dash pattern phase offset.
+  /// Gets the dash pattern phase offset in logical pixels.
   public prop DashOffset float64 { get -> dashes?.Offset ?? 0.0 }
 
   internal prop InternalDashes DashPattern? { get -> dashes }
