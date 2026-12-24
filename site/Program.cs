@@ -103,13 +103,13 @@ internal sealed partial class Home : Cell
 
     private void SetGaze(PointerEvent pointer)
     {
-        gazeX = Math.Clamp(pointer.Position.X / Host.NativeWidth - 0.732, -0.36, 0.36);
-        gazeY = Math.Clamp(pointer.Position.Y / Host.NativeHeight - 0.49, -0.36, 0.36);
+        gazeX = Math.Clamp(pointer.Position.X / Host.Size.Width - 0.732, -0.36, 0.36);
+        gazeY = Math.Clamp(pointer.Position.Y / Host.Size.Height - 0.49, -0.36, 0.36);
         SetView();
         SkipRebuild();
     }
 
-    private void SetView() => Set(1, gazeX, gazeY, (double)Host.NativeWidth / Host.NativeHeight, 0.36);
+    private void SetView() => Set(1, gazeX, gazeY, Host.Size.Width / Host.Size.Height, 0.36);
 
     private void Set(int slot, double x, double y, double z = 0, double w = 0)
     {
@@ -131,8 +131,7 @@ internal sealed partial class Home : Cell
 
     protected override Blob Build()
     {
-        double w = Host.NativeWidth;
-        double h = Host.NativeHeight;
+        var (w, h) = (Host.Size.Width, Host.Size.Height);
         var pad = w * 0.064;
         var size = Math.Clamp(w / 82, 14, 18);
 

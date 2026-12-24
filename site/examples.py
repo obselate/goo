@@ -66,7 +66,7 @@ for slug, (language, directory, filename) in languages.items():
     body = f'''<p><a href="{slug}.zip" download>Download project</a> · <a href="../docs/{slug}.html">{language} guide</a>{playground}</p>
 {preview}
 <h2 id="run">Run locally</h2>
-<p>Install {needs} and check the <a href="../docs/platform-preflight.html">platform requirements</a>. Extract the project and run these commands in its folder.</p>
+<p>Install {needs} and check the <a href="../docs/requirements.html">requirements</a>. Extract the project and run these commands in its folder.</p>
 <pre><code class="language-sh">{command}</code></pre>
 <h2 id="source">{filename}</h2>
 <pre><code class="language-{slug}">{html.escape(text, quote=False)}</code></pre>'''

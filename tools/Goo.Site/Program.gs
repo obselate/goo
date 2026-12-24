@@ -23,7 +23,7 @@ let root = Path.GetFullPath(arguments[0])
 let output = Path.GetFullPath(arguments[1])
 let site = Path.Combine(root, "site")
 let sections = Dictionary[string, string]{
-    ["Get started"] = "README platform-preflight",
+    ["Get started"] = "README requirements",
     ["Languages"] = "csharp fsharp gsharp visual-basic powershell",
     ["Tutorials"] = "tutorials",
     [
@@ -37,7 +37,6 @@ let sections = Dictionary[string, string]{
 let order = sections.Keys.ToList()
 let labels = Dictionary[string, string]{
     ["README"] = "Quickstart",
-    ["platform-preflight"] = "Platform requirements",
     ["wasm"] = "WebAssembly",
     ["migration-0.33"] = "Migrate to 0.33",
     ["devtools/README"] = "Goo DevTools"
@@ -157,7 +156,7 @@ for page in pages {
         )
         let body = firstHeading.Replace(html, "", 1)
         let intro = if page.Source == "docs/README.md" {
-            Markdown.ToHtml(quickstart.Replace("docs/platform-preflight.md", "platform-preflight.html"), pipeline)
+            Markdown.ToHtml(quickstart.Replace("docs/requirements.md", "requirements.html"), pipeline)
         } else {
             ""
         }
