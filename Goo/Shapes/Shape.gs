@@ -13,7 +13,7 @@ public enum StrokeCap { Butt; Round; Square }
 /// Selects the join style for stroked paths.
 public enum StrokeJoin { Miter; Round; Bevel }
 
-/// Selects whether strokes scale with geometry or remain in window logical pixels.
+/// Selects whether strokes follow the element's transforms or keep their width in window logical pixels.
 public enum VectorEffect { None; NonScalingStroke }
 
 /// Displays a vector path or multi-shape Painter callback with Fill and Stroke.

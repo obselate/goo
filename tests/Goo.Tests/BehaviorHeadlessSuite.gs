@@ -31,6 +31,48 @@ internal sealed class BrokenCell : Cell {
     protected override func Build() Blob -> throw NotSupportedException("broken")
 }
 
+// Draws a path with a 4 pixel stroke through Shape and through Painter, and a clickable stroked line both ways.
+internal sealed class StrokedPathCell(path VectorPath, line VectorPath) : Cell {
+    shared {
+        internal let Fill Color = Color.Rgb(255, 200, 60)
+        internal let Line Color = Color.Rgb(255, 90, 90)
+    }
+    internal var Clicks int32
+
+    private func Place(shape Shape, left float64, top float64) Shape {
+        shape.Position = PositionType.Absolute
+        shape.Left = Length.Px(left)
+        shape.Top = Length.Px(top)
+        shape.Width = Length.Px(60)
+        shape.Height = Length.Px(40)
+        shape.Fit = ContentFit.Fill
+        return shape
+    }
+
+    protected override func Build() Blob {
+        let stroke = Stroke.Solid(Paint(Line), 4)
+        return Container{
+            Width: Length.Percent(100), Height: Length.Percent(100), BackgroundColor: Color.White,
+            Children: []Blob{
+                Place(Shape(path, Paint(Fill), stroke), 10, 10),
+                Place(Shape((p Painter, _ LayoutSize) -> {
+                    p.Fill = Paint(Fill)
+                    p.Stroke = stroke
+                    p.Path(path, ElementRect(2, 2, 56, 36), ContentFit.Fill)
+                }), 100, 10),
+                Place(Shape{ Path: line, Stroke: stroke, OnClick: () -> { Clicks++ } }, 10, 90),
+                Place(Shape{
+                    Draw: (p Painter, _ LayoutSize) -> {
+                        p.Stroke = stroke
+                        p.Path(line, ElementRect(0, 0, 60, 40), ContentFit.Fill)
+                    },
+                    OnClick: () -> { Clicks++ }
+                }, 100, 90)
+            }
+        }
+    }
+}
+
 internal shared class BehaviorHeadlessSuite {
     private var fontRegistered bool
 
@@ -38,6 +80,7 @@ internal shared class BehaviorHeadlessSuite {
         runner.Add("Headless", "FindClickTypeAndCapture", () -> TestUse(), false)
         runner.Add("Headless", "ClicksAndPicturesFollowScale", () -> TestScale(), false)
         runner.Add("Headless", "FailedStartReleasesTheWindow", () -> TestFailedStart(), false)
+        runner.Add("Headless", "StrokeWidthIsInPixelsForEveryPath", () -> TestStrokeWidth(), false)
     }
 
     private func Open(cell Cell, width int32 = 200, height int32 = 160, scale float64 = 1.0) HeadlessWindowHost {
@@ -87,6 +130,42 @@ internal shared class BehaviorHeadlessSuite {
         Check.Equal((450, 450), (capture.Width, capture.Height))
         Check.Throws[ArgumentOutOfRangeException](() -> { let _ = Open(HeadlessCell{}, 0) })
         Check.Throws[ArgumentOutOfRangeException](() -> { let _ = Open(HeadlessCell{}, 10, 10, Double.NaN) })
+    }
+
+    private func Pixel(capture WindowCapture, x int32, y int32) Color {
+        let i = (y * capture.Width + x) * 4
+        return Color.Rgb(capture.Pixels[i], capture.Pixels[i + 1], capture.Pixels[i + 2])
+    }
+
+    private func TestStrokeWidth() {
+        for size in []float64{ 1, 100 } {
+            let middle = size / 2
+            let cell = StrokedPathCell(VectorPath.Rect(size, size),
+                VectorPath.Parse("M 0 $middle H $size", size, size))
+            using let host = Open(cell)
+            let capture = host.Capture()
+            for left in []int32{ 10, 100 } {
+                for i in 0 ... 4 {
+                    Check.Equal(StrokedPathCell.Line, Pixel(capture, left + i, 30), "Left stroke")
+                    Check.Equal(StrokedPathCell.Line, Pixel(capture, left + 59 - i, 30), "Right stroke")
+                    Check.Equal(StrokedPathCell.Line, Pixel(capture, left + 30, 10 + i), "Top stroke")
+                    Check.Equal(StrokedPathCell.Line, Pixel(capture, left + 30, 49 - i), "Bottom stroke")
+                }
+                Check.Equal(StrokedPathCell.Fill, Pixel(capture, left + 5, 30), "Fill beside the stroke")
+                Check.Equal(StrokedPathCell.Fill, Pixel(capture, left + 30, 15), "Fill under the stroke")
+                Check.Equal(Color.White, Pixel(capture, left - 2, 30), "Nothing outside the box")
+            }
+
+            for x in []float64{ 40, 130 } {
+                cell.Clicks = 0
+                for y in []float64{ 111, 116 } {
+                    host.Input.PointerPress(1L, PointerDevice.Mouse, x, y, PointerButton.Primary, KeyModifiers.None, 1.0F)
+                    host.Input.PointerRelease(1L, PointerDevice.Mouse, x, y, PointerButton.Primary, KeyModifiers.None, 0.0F)
+                    host.RenderFrame()
+                }
+                Check.Equal(1, cell.Clicks, "Only the click on the stroke counts")
+            }
+        }
     }
 
     private func TestFailedStart() {

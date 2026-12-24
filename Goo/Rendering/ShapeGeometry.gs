@@ -63,10 +63,7 @@ internal class ShapeGeometry {
 
     internal func Resolve(n Node, bounds Rect, deviceScale float32 = 0.0F) ResolvedShapeGeometry {
       let sw = n.ShapeStrokeWidth.PxValue
-      let inset = if n.ShapeStrokeInset && n.ShapeVectorEffect == VectorEffect.None {
-        let fit = PathGeometry.Map(n.ShapePath, n.ShapeFit, 0.0F, 0.0F, bounds.W, bounds.H)
-        sw * MathF.Max(fit.ScaleX, fit.ScaleY)
-      } else { 0.0F }
+      let inset = n.ShapeStrokeInset && n.ShapeVectorEffect == VectorEffect.None ? sw : 0.0F
       let content = paddedRect(n, bounds, inset)
       let mapping = PathGeometry.Map(n.ShapePath, n.ShapeFit, content.X, content.Y, content.W, content.H)
       let rounded = mapping.Valid
@@ -84,12 +81,8 @@ internal class ShapeGeometry {
           float32(n.MiterLimit), float32(n.StrokeStart), float32(n.StrokeEnd), n.Dashes) : PathStrokeStyle{}
 
     internal func StrokeExtent(n Node, width float32) float32 {
-      if n.ShapeVectorEffect != VectorEffect.NonScalingStroke {
-        let m = PathGeometry.Map(n.ShapePath, n.ShapeFit, 0.0F, 0.0F, n.Rect.W, n.Rect.H)
-        return resolveShapeStrokeExtent(width, n.ShapeStrokeJoin, float32(n.MiterLimit)) *
-          MathF.Max(m.ScaleX, m.ScaleY)
-      }
       let host = resolveShapeStrokeExtent(width, n.ShapeStrokeJoin, float32(n.MiterLimit), n.ShapeStrokeCap)
+      if n.ShapeVectorEffect != VectorEffect.NonScalingStroke { return host }
       let m = TransformGeometry.WindowMatrix(n)
       let det = MathF.Abs(m.A * m.D - m.B * m.C)
       return det <= 0.000000000001F ? 0.0F
