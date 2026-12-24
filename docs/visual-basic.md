@@ -36,7 +36,7 @@ Public NotInheritable Class Counter
     Protected Overrides Function Build() As Blob
         Return New Column(
             New Text($"Count: {count}") With {.FontSize = 24, .Color = Color.White},
-            New Button(New Action(AddressOf Increment), New Text("Add one") With {.Color = Color.White}) With {
+            New Button(AddressOf Increment, New Text("Add one") With {.Color = Color.White}) With {
                 .Padding = 10,
                 .BorderRadius = 10,
                 .BackgroundColor = Color.Rgb(54, 100, 224)
@@ -66,7 +66,7 @@ End Module
 | Idiom | Visual Basic form |
 | --- | --- |
 | Children | Pass children positionally to variadic `New Column(a, b)`, `New Row(a, b)`, `New Container(a, b)`, `New Button(onClick, label)`, `New Portal(a, b)`, or assign `New List(Of Blob) From {...}`. |
-| Callbacks | Pass `New Action(AddressOf Increment)` and `New Func(Of Task)(AddressOf RefreshAsync)` directly to `OnClick` / `OnClickAsync`. Never use `Async Sub`. Inside `Cell(Of TProps)`, invoke parent `Props` callbacks with `Dispatch` / `DispatchAsync`. |
+| Callbacks | Pass `AddressOf Increment`, `AddressOf RefreshAsync`, or a lambda directly to `Button`, `OnClick`, and `OnClickAsync`. Never use `Async Sub`. Inside `Cell(Of TProps)`, invoke parent `Props` callbacks with `Dispatch` / `DispatchAsync`. |
 | Styles | Apply reusable styles via `.Style = SampleTheme.ButtonStyle`. Derive styles via `New Style With {.BasedOn = baseStyle}`. |
 | Typed props | `NotInheritable Class` with `ReadOnly` constructor properties (implement `IEquatable(Of T)`) and `Cell.Mount(Of TProps, TCell)(props, "key")`. |
 | Events and parsing | `AddHandler` / `RemoveHandler` for CLR events, and a declared local variable for `ByRef` `Color.TryParse` / `Length.TryParse` outputs. |

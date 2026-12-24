@@ -92,7 +92,7 @@ Public NotInheritable Class Counter
     Protected Overrides Function Build() As Blob
         Return New Container(
             New Text With {.Content = $"Count: {count}"},
-            New Button(New Action(AddressOf Increment), New Text("Add one")) With {
+            New Button(AddressOf Increment, New Text("Add one")) With {
                 .Style = SampleTheme.ButtonStyle,
                 .Handle = buttonHandle
             }
@@ -126,7 +126,7 @@ Public NotInheritable Class AccountCell
     Private edits As Integer
 
     Protected Overrides Function Build() As Blob
-        Return New Button(New Action(AddressOf Edit), New Text($"{Props.Name}: {edits}")) With {
+        Return New Button(AddressOf Edit, New Text($"{Props.Name}: {edits}")) With {
             .Style = SampleTheme.ButtonStyle
         }
     End Function
@@ -145,7 +145,7 @@ Public NotInheritable Class AsyncStatus
     Protected Overrides Function Build() As Blob
         Return New Container(
             New Text(status),
-            New Button(New Func(Of Task)(AddressOf RefreshAsync), New Text("Refresh")) With {
+            New Button(AddressOf RefreshAsync, New Text("Refresh")) With {
                 .Style = SampleTheme.ButtonStyle
             }
         ) With {
@@ -263,7 +263,7 @@ Public NotInheritable Class Examples
         Dim rows = data.Select(Function(value) DirectCast(New Text With {.Key = value, .Content = value}, Blob))
         Dim children = New List(Of Blob) From {New Text With {.Content = "Account"}}
         children.AddRange(rows)
-        children.Add(New Button(New Action(Sub() Console.WriteLine("Save")), New Text("Save")) With {
+        children.Add(New Button(Sub() Console.WriteLine("Save"), New Text("Save")) With {
             .Style = SampleTheme.ButtonStyle
         })
         Return New Container With {
@@ -308,19 +308,19 @@ Public NotInheritable Class Examples
                 ) With {.Gap = SampleTheme.Spacing}
             Case "dialog"
                 Dim children = New List(Of Blob) From {
-                    New Button(New Action(AddressOf OpenDialog), New Text("Open dialog")) With {
+                    New Button(AddressOf OpenDialog, New Text("Open dialog")) With {
                         .Style = SampleTheme.ButtonStyle
                     }
                 }
                 If isOpen Then
                     children.Add(New Portal(
                         New Text("Save account?"),
-                        New Button(New Action(AddressOf CloseDialog), New Text("Confirm")) With {
+                        New Button(AddressOf CloseDialog, New Text("Confirm")) With {
                             .Style = SampleTheme.ButtonStyle
                         }
                     ) With {
                         .FocusScope = New FocusScopeOptions(True),
-                        .OnDismiss = New Action(Of PopupDismissReason)(Sub(reason) CloseDialog()),
+                        .OnDismiss = Sub(reason) CloseDialog(),
                         .Padding = SampleTheme.DialogPadding,
                         .Gap = SampleTheme.Spacing,
                         .BackgroundColor = SampleTheme.Surface,

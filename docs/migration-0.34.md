@@ -307,7 +307,7 @@ async func ConfirmCloseAsync(window Window) Task {
   - Subclass `View` for stateless views and `Cell` / `Cell<TProps>` with `Cell.Mount<TProps, TCell>(props, key)` and `readonly record struct` props for stateful views.
   - Pass `IReadOnlyList<T>` (`T[]`, `List<T>`, collection expressions `[...]`) to `Theme.Fonts`, `TextDocument.ApplyTransaction`, `Window.MenuBar`, and `TrayOptions`, and rely on zero-alloc `[ParamCollection] ReadOnlySpan<T>` constructors for `Column`, `Row`, `Container`, `Portal`, `Button`, `Text`, gradients, `Grid`, and `MenuItem.Submenu`.
 - **F#**:
-  - Pass `Action(...)` / `Func<_, _>` directly instead of `Callback.From(...)`.
+  - Pass `fun` directly instead of `Callback.From(...)`. Handlers written as `task { ... }` need `Func<Task>(...)`.
   - Pass children directly to variadic `Row(...)`, `Column(...)`, `Container(...)`, `Portal(...)`, and `Button(...)` without `:> Blob` upcasts, and pass pixel doubles directly to `Edges(12.0, 16.0)`.
   - Use `this.Dispatch(this.Props.OnChange, next)` / `this.DispatchAsync(...)` inside `Cell<'TProps>` so parent `Cell` fields auto-rebuild reliably.
   - Match nullable returns (`Option.ofObj` / `Option.ofNullable`) for `ShowMessageBoxAsync`, `ShowContextMenuAsync`, `TryOpenTrayIcon`, `SoundPlayer.TryOpen`, and `SoundPlayer.TryPlay`.

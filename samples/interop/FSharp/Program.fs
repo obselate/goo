@@ -35,7 +35,7 @@ type AccountCell() =
 
     override this.Build() : Blob =
         Button(
-            Action(fun () ->
+            (fun () ->
                 edits <- edits + 1
                 this.Dispatch(this.Props.OnEdit, edits)),
             Text($"{this.Props.Name}: {edits}"),
@@ -66,7 +66,7 @@ type SummaryView(total: State<int>, model: ProfileModel) =
         let profile = Cell.Observe(model)
         Column(
             Text($"{profile.Name}: {total.Value}"),
-            Button(Func<Task>(fun () -> Task.CompletedTask), Text("Async action"), Style = AppTheme.buttonStyle),
+            Button((fun () -> Task.CompletedTask), Text("Async action"), Style = AppTheme.buttonStyle),
             Gap = Length.Px 8.0
         )
 
@@ -80,7 +80,7 @@ type Counter() =
     override _.Build() : Blob =
         Column(
             Text($"Count: {count} (edits: {totalEdits})", FontSize = Length.Px 24.0),
-            Button(Action(fun () -> count <- count + 1), Text("Add one"), Style = AppTheme.buttonStyle),
+            Button((fun () -> count <- count + 1), Text("Add one"), Style = AppTheme.buttonStyle),
             Cell.Mount<AccountProps, AccountCell>({ Name = "Ada"; OnEdit = Action<int>(fun n -> totalEdits <- n) }, "account"),
             Style = AppTheme.panelStyle
         )
@@ -113,7 +113,7 @@ let runChecks () =
     if summaryText.Content <> "Grace: 8" then
         invalidOp "State/Observe view text mismatch."
 
-    let vlist = Virtual.List(10, 24.0, Func<int, Blob>(fun i -> Text(Content = $"Row {i}") :> Blob))
+    let vlist = Virtual.List(10, 24.0, fun i -> Text(Content = $"Row {i}") :> Blob)
     if obj.ReferenceEquals(vlist.Source, null) then
         invalidOp "Virtual.List source was null."
 
