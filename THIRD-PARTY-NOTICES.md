@@ -6,10 +6,9 @@ pinned to the source revision or release used by Goo.
 ## Optional AccessKit accessibility runtime
 
 `Goo.Accessibility` redistributes AccessKit C 0.23.0 under MIT OR Apache-2.0.
-The companion includes both license texts and `native-build.json` with source,
-release archive, and per-platform payload checksums. Linux is rebuilt from the
-locked upstream source against Goo's glibc baseline; Windows and macOS use the
-upstream release binaries.
+The companion includes both license texts. Goo builds the Linux and Windows
+libraries from the upstream source, and patches the Linux ones. The macOS
+libraries are the upstream release binaries.
 
 - Copyright 2023 The AccessKit Authors. All rights reserved.
 - Derived portions: Copyright (c) 2021 Jacob Hoffman-Andrews.
@@ -17,8 +16,9 @@ upstream release binaries.
 - [MIT license](https://github.com/AccessKit/accesskit-c/blob/0.23.0/LICENSE-MIT)
 - [Apache-2.0 license](https://github.com/AccessKit/accesskit-c/blob/0.23.0/LICENSE-APACHE)
 
-
-Build sources and patch provenance are in `Goo.Accessibility/native-build.json`.
+The build scripts are `.github/scripts/build-accesskit-linux-x64.sh` and
+`.github/scripts/build-accesskit-windows.sh`. The patches are in
+`.github/patches/accesskit`.
 
 ## stb_image decoder
 
@@ -71,12 +71,12 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Goo's Linux bundle redistributes `Gsharp.Extensions.dll`,
 `Gsharp.Runtime.Channels.dll` and `Gsharp.Runtime.Values.dll`
-from Gsharp.NET.Sdk 0.5.698.
+from Gsharp.NET.Sdk 0.6.85.
 
 - Copyright (c) 2019 David Obando.
 - License: MIT.
-- Package source commit: `388bfab155660bcac2d4ed0b22e859bf6adbf2a5`.
-- [G# license](https://github.com/DavidObando/gsharp/blob/388bfab155660bcac2d4ed0b22e859bf6adbf2a5/LICENSE)
+- Package source commit: `7f51679f823a84550e312543c46c6c6ed11a7783`.
+- [G# license](https://github.com/DavidObando/gsharp/blob/7f51679f823a84550e312543c46c6c6ed11a7783/LICENSE)
 
 ## G# authoring tools
 
@@ -84,7 +84,7 @@ The compiler and canonical formatter come from `Gsharp.NET.Sdk`, declared in
 `global.json`. `Goo.Gslint` uses that SDK's parser and formatter assemblies.
 Copyright (C) GSharp Authors. All rights reserved.
 
-- [G# license](https://github.com/DavidObando/gsharp/blob/388bfab155660bcac2d4ed0b22e859bf6adbf2a5/LICENSE)
+- [G# license](https://github.com/DavidObando/gsharp/blob/7f51679f823a84550e312543c46c6c6ed11a7783/LICENSE)
 
 ## HarfBuzz and hb-gpu text runtime
 

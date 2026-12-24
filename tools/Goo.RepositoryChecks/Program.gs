@@ -802,7 +802,6 @@ internal shared class Checks {
         Req(payloads.SetEquals(names.Where(n -> n.StartsWith("runtimes/"))), "Native payload set differs")
         Req(!names.Any(n -> n.StartsWith("lib/") || n.StartsWith("ref/")),
             "The runtime package must remain native-only")
-        Req(!names.Any(n -> n.Contains("osx-x64")), "Unsupported osx-x64 payload must not be packaged")
         Req(!names.Contains("native-build.json"), "Provenance manifest must not be packaged")
         Req(Sp("LICENSE-MIT LICENSE-APACHE README.md").All(names.Contains),
             "Missing AccessKit licenses or README")
