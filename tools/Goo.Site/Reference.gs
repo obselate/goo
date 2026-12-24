@@ -349,7 +349,9 @@ internal class Reference {
             menu.Append("<h2>By topic</h2>")
             index.Append("</div><h2>By topic</h2><div class=\"catalog\">")
             let ordered = topics.Keys.ToList()
-            let sections = sorted.GroupBy(t -> t.Category).OrderBy(g -> topics.ContainsKey(g.Key) ? ordered.IndexOf(g.Key): ordered.Count)
+            let sections = sorted.GroupBy(t -> t.Category).OrderBy(
+                g -> topics.ContainsKey(g.Key) ? ordered.IndexOf(g.Key) : ordered.Count
+            )
             for category in sections.GroupBy(g -> g.Key.Split('/')[0]) {
                 let title = category.Key
                 let overview = string.Join(" · ", category.Select(g -> g.Key.Split('/')[1]))

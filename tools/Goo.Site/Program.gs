@@ -76,8 +76,8 @@ let pages = Directory
         )
     }
 )
-    .OrderBy(p -> sections.ContainsKey(p.Group) ? order.IndexOf(p.Group): order.Count)
-    .ThenBy(p -> sections.ContainsKey(p.Group) ? Array.IndexOf(sections[p.Group].Split(' '), p.Source[5 .. ^3]): 0)
+    .OrderBy(p -> sections.ContainsKey(p.Group) ? order.IndexOf(p.Group) : order.Count)
+    .ThenBy(p -> sections.ContainsKey(p.Group) ? Array.IndexOf(sections[p.Group].Split(' '), p.Source[5 .. ^3]) : 0)
     .ThenBy(p -> !p.Target.EndsWith("/index.html"))
     .ThenBy(p -> p.Title, StringComparer.Ordinal)
     .ToArray()
