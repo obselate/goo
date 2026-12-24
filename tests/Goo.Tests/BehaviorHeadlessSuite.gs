@@ -73,6 +73,21 @@ internal sealed class StrokedPathCell(path VectorPath, line VectorPath) : Cell {
     }
 }
 
+// Draws one shape on white, 60x60 at (20, 20).
+internal sealed class ShapeCell(shape Shape) : Cell {
+    protected override func Build() Blob {
+        shape.Position = PositionType.Absolute
+        shape.Left = Length.Px(20)
+        shape.Top = Length.Px(20)
+        shape.Width = Length.Px(60)
+        shape.Height = Length.Px(60)
+        return Container{
+            Width: Length.Percent(100), Height: Length.Percent(100), BackgroundColor: Color.White,
+            Children: []Blob{ shape }
+        }
+    }
+}
+
 internal shared class BehaviorHeadlessSuite {
     private var fontRegistered bool
 
@@ -81,6 +96,12 @@ internal shared class BehaviorHeadlessSuite {
         runner.Add("Headless", "ClicksAndPicturesFollowScale", () -> TestScale(), false)
         runner.Add("Headless", "FailedStartReleasesTheWindow", () -> TestFailedStart(), false)
         runner.Add("Headless", "StrokeWidthIsInPixelsForEveryPath", () -> TestStrokeWidth(), false)
+        RegisterShapes(runner)
+    }
+
+    /// Adds the shape tests that must pass on both renderers.
+    internal func RegisterShapes(runner TestRunner) {
+        runner.Add("Headless", "RoundedCornerLeavesNoStrayPixel", () -> TestRoundedCorner(), false)
     }
 
     private func Open(cell Cell, width int32 = 200, height int32 = 160, scale float64 = 1.0) HeadlessWindowHost {
@@ -165,6 +186,38 @@ internal shared class BehaviorHeadlessSuite {
                 }
                 Check.Equal(1, cell.Clicks, "Only the click on the stroke counts")
             }
+        }
+    }
+
+    // Renders 100x100 on the renderer the test run selected. HeadlessWindowHost always draws on the CPU.
+    private func Render(cell Cell) WindowCapture {
+        using let session = Check.NotNull(OffscreenRenderSession.Create())
+        Check.Equal(Application.Renderer == RendererPreference.Software, session.RenderingDevice.Kind == RenderingDeviceKind.Cpu)
+        let task = session.RenderAsync(cell, OffscreenRenderOptions(LayoutSize(100, 100), 1.0, Color.White))
+        while !task.IsCompleted {
+            session.Service()
+            Thread.Yield()
+        }
+        return Check.NotNull(task.GetAwaiter().GetResult())
+    }
+
+    private func TestRoundedCorner() {
+        // The path's edges run through pixel centers, where a stray pixel used to appear.
+        let path = VectorPath.Parse("M 10.5 0.5 H 40.5 Q 50.5 0.5 50.5 10.5 V 40.5 Q 50.5 50.5 40.5 50.5 H 10.5 Q 0.5 50.5 0.5 40.5 V 10.5 Q 0.5 0.5 10.5 0.5 Z")
+        for clip in []bool{ false, true } {
+            let capture = Render(ShapeCell(Shape((p Painter, size LayoutSize) -> {
+                p.Fill = Paint(Color.Black)
+                if clip {
+                    using let clipped = p.Clip(path)
+                    p.Rect(0, 0, size.Width, size.Height)
+                } else { p.Path(path) }
+            })))
+            for x in []int32{ 20, 70 } {
+                for y in []int32{ 20, 70 } { Check.Equal(Color.White, Pixel(capture, x, y), "Corner ($x, $y), clip $clip") }
+            }
+            Check.Equal(Color.Black, Pixel(capture, 45, 45), "Middle")
+            Check.NotEqual(Color.White, Pixel(capture, 45, 70), "Bottom edge")
+            Check.NotEqual(Color.White, Pixel(capture, 70, 45), "Right edge")
         }
     }
 

@@ -141,11 +141,7 @@ private sealed partial class SoftwarePathCoverage {
                 let root = slot == 0 ? roots.First : roots.Second
                 if !Single.IsFinite(root) { continue }
                 let t = Saturate(root)
-                let u = 1.0F - t
-                var direction = 2.0F * (u * a + t * b)
-                if MathF.Abs(direction) <= directionTolerance && t >= 1.0F {
-                    direction = 2.0F * ((1.0F - 0.9999F) * a + 0.9999F * b)
-                }
+                let direction = EndpointDirection(a, b, t, directionTolerance)
                 if MathF.Abs(direction) <= directionTolerance { continue }
                 let distance = RootDistance(curve, point, vertical, t, rayPixels)
                 if !Single.IsFinite(distance) { continue }
@@ -194,10 +190,7 @@ private sealed partial class SoftwarePathCoverage {
                 let root = slot == 0 ? roots.First : roots.Second
                 if !Single.IsFinite(root) { continue }
                 let t = Saturate(root)
-                var direction = 2.0F * ((1.0F - t) * a + t * b)
-                if MathF.Abs(direction) <= dirTolerance && t >= 1.0F {
-                    direction = 2.0F * ((1.0F - 0.9999F) * a + 0.9999F * b)
-                }
+                let direction = EndpointDirection(a, b, t, dirTolerance)
                 if MathF.Abs(direction) <= dirTolerance { continue }
                 let distance = -RootDistance(curve, point, vertical, t, rayPixels)
                 if distance >= -0.5F && distance < 0.5F {
@@ -213,6 +206,14 @@ private sealed partial class SoftwarePathCoverage {
         private func Axis(point Vector2, vertical bool) float32 -> vertical ? point.X : point.Y
         private func Ray(point Vector2, vertical bool) float32 -> vertical ? point.Y : point.X
         private func Saturate(value float32) float32 -> Math.Clamp(value, 0.0F, 1.0F)
+
+        // A curve that touches the ray at either end still crosses it. Take its direction just inside that end.
+        private func EndpointDirection(a float32, b float32, t float32, tolerance float32) float32 {
+            let direction = 2.0F * ((1.0F - t) * a + t * b)
+            if MathF.Abs(direction) > tolerance || (t > 0.0F && t < 1.0F) { return direction }
+            let inside = MathF.Abs(t - 0.0001F)
+            return 2.0F * ((1.0F - inside) * a + inside * b)
+        }
 
         private func NearEndpoint(delta Vector2, vertical bool, pixels float32, tolerance float32) bool ->
             MathF.Abs(Axis(delta, vertical)) <= tolerance && MathF.Abs(Ray(delta, vertical)) * pixels <= 0.5F
