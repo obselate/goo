@@ -763,7 +763,13 @@ export function createBrowserImports(getMemory) {
         },
         openUri(url) {
             try {
-                return Boolean(globalThis.open?.(url, '_blank', 'noopener,noreferrer'));
+                // A script URL would run with this page's rights.
+                if (new URL(url).protocol === 'javascript:') return false;
+                // With 'noopener', open() returns null even when the page opened.
+                const page = globalThis.open(url, '_blank');
+                if (!page) return false;
+                page.opener = null;
+                return true;
             } catch {
                 return false;
             }
