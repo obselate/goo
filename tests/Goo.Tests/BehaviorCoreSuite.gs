@@ -140,6 +140,7 @@ internal shared class BehaviorCoreSuite {
         runner.Add("Regressions", "PainterFillRectsAndFillCirclesRender", () -> TestPainterBatchFillPrimitives(), false)
         runner.Add("Regressions", "MetalShadersAndV2GspEmbeddedResources", () -> TestMetalShadersAndV2Gsp())
         runner.Add("Renderer", "BgraRowsCopyAsRgba", () -> TestBgraRowCopy())
+        runner.Add("Renderer", "QueueResultsAreReadAfterCompletion", () -> TestQueueResults())
         runner.Add("Renderer", "EmbeddedHostFallsBackWithoutVulkan", () -> TestEmbeddedFallback(), false)
         runner.Add("Renderer", "EmbeddedHostHonorsRendererPreference", () -> TestEmbeddedRendererPreference(), false)
         runner.Add("Renderer", "EmbeddedHostWithoutSoftwareSurfaceFails", () -> TestEmbeddedWithoutSoftwareSurface(), false)
@@ -750,6 +751,40 @@ internal shared class BehaviorCoreSuite {
     private func GetWindowRect(window nint, @Out rect []int32) int32;
     @DllImport("user32.dll")
     private func SetWindowPos(window nint, after nint, x int32, y int32, w int32, h int32, flags uint32) int32;
+
+    private func TestQueueResults() {
+        let rounds = 20000
+        let mailbox = VulkanQueueMailbox(nil)
+        let waitFor = (phase int32) -> {
+            var spin SpinWait
+            while mailbox.Phase != phase { spin.SpinOnce(-1) }
+        }
+        let queue = Thread(() -> {
+            for i in 0 ... rounds {
+                waitFor(VulkanQueueMailboxPhase.SubmitQueued)
+                mailbox.FailSubmit(i)
+                waitFor(VulkanQueueMailboxPhase.PresentQueued)
+                mailbox.FailPresent(i)
+            }
+        })
+        queue.IsBackground = true
+        queue.Start()
+        var (staleSubmits, stalePresents) = (0, 0)
+        for i in 0 ... rounds {
+            mailbox.BeginSubmit()
+            var result = 0
+            var spin SpinWait
+            while !mailbox.TakeSubmitCompletion(out result) { spin.SpinOnce(-1) }
+            if result != i { staleSubmits++ }
+            mailbox.BeginPresent()
+            spin.Reset()
+            while !mailbox.TakePresentCompletion(out result) { spin.SpinOnce(-1) }
+            if result != i { stalePresents++ }
+        }
+        queue.Join()
+        Check.Equal(0, staleSubmits, "Old submit results")
+        Check.Equal(0, stalePresents, "Old present results")
+    }
 
     private func TestBgraRowCopy() {
         for length in 0 ... 11 {
