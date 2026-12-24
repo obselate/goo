@@ -1,4 +1,5 @@
 import html
+import re
 import shutil
 import subprocess
 import zipfile
@@ -16,6 +17,7 @@ languages = {
     'visual-basic': ('Visual Basic', 'VisualBasic', 'Program.vb'),
     'powershell': ('PowerShell', 'PowerShell', 'GooStarter/GooStarter.psm1'),
 }
+version = re.search('<GooReleaseVersion>(.+?)<', (root / 'Directory.Build.props').read_text())[1]
 page = (root / 'site/page.html').read_text().replace('{{root}}', '../')
 links = ''.join(f'<li><a href="{slug}.html">{name}</a></li>' for slug, (name, _, _) in languages.items())
 page = page.replace('{{nav}}', f'<details open><summary>Counter</summary><ul>{links}</ul></details>')
@@ -38,7 +40,7 @@ for slug, (language, directory, filename) in languages.items():
     with zipfile.ZipFile(folder / (slug + '.zip'), 'w', zipfile.ZIP_DEFLATED) as archive:
         for path in files:
             (build / path).parent.mkdir(exist_ok=True, parents=True)
-            shutil.copyfile(source / path, build / path)
+            (build / path).write_text((source / path).read_text().replace('$(GooReleaseVersion)', version))
             archive.write(build / path, path)
         if slug == 'gsharp':
             shutil.copyfile(root / 'global.json', build / 'global.json')
