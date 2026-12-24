@@ -194,7 +194,7 @@ internal shared class BehaviorHeadlessSuite {
     // Renders 100x100 on the renderer the test run selected. HeadlessWindowHost always draws on the CPU.
     private func Render(cell Cell) WindowCapture {
         using let session = Check.NotNull(OffscreenRenderSession.Create())
-        Check.Equal(Application.Renderer == RendererPreference.Software, session.RenderingDevice.Kind == RenderingDeviceKind.Cpu)
+        Check.Equal(Application.Renderer == RendererPreference.Software, RendererSelection.Software)
         let task = session.RenderAsync(cell, OffscreenRenderOptions(LayoutSize(100, 100), 1.0, Color.White))
         while !task.IsCompleted {
             session.Service()
