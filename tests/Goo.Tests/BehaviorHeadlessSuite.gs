@@ -96,6 +96,7 @@ internal shared class BehaviorHeadlessSuite {
         runner.Add("Headless", "ClicksAndPicturesFollowScale", () -> TestScale(), false)
         runner.Add("Headless", "FailedStartReleasesTheWindow", () -> TestFailedStart(), false)
         runner.Add("Headless", "StrokeWidthIsInPixelsForEveryPath", () -> TestStrokeWidth(), false)
+        runner.Add("Headless", "TaskbarChangesReportUnsupported", () -> TestTaskbar(), false)
         RegisterShapes(runner)
     }
 
@@ -261,6 +262,15 @@ internal shared class BehaviorHeadlessSuite {
             }
             Check.True(worst <= 40, "Radius $radius on 80x$height differs from a Container by $worst")
         }
+    }
+
+    private func TestTaskbar() {
+        using let host = Open(HeadlessCell{})
+        let window = Check.NotNull(host.Window)
+        Check.False(window.SetTaskbarProgress(0.5))
+        Check.False(window.SetTaskbarProgress(nil, TaskbarProgressState.Indeterminate))
+        Check.False(window.RequestAttention())
+        Check.Throws[ArgumentOutOfRangeException](() -> { let _ = window.SetTaskbarProgress(Double.NaN) })
     }
 
     private func TestFailedStart() {

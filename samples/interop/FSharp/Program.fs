@@ -117,6 +117,13 @@ let runChecks () =
     if obj.ReferenceEquals(vlist.Source, null) then
         invalidOp "Virtual.List source was null."
 
+    let closed = Window()
+    if closed.SetTaskbarProgress(0.5)
+       || closed.SetTaskbarProgress(0.5, TaskbarProgressState.Paused)
+       || closed.SetTaskbarProgress(Nullable())
+       || closed.RequestAttention() then
+        invalidOp "A closed window accepted a taskbar change."
+
     printfn "F# interop checks passed."
 
 [<EntryPoint>]

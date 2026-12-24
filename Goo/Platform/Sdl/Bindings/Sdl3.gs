@@ -296,6 +296,9 @@ internal unsafe shared class SDL {
   @DllImport("SDL3") internal func SDL_ShowWindow(w SDLWindowPtr) uint8;
   @DllImport("SDL3") internal func SDL_HideWindow(w SDLWindowPtr) uint8;
   @DllImport("SDL3") internal func SDL_RaiseWindow(w SDLWindowPtr) uint8;
+  @DllImport("SDL3") internal func SDL_FlashWindow(w SDLWindowPtr, operation int32) uint8;
+  @DllImport("SDL3") internal func SDL_SetWindowProgressState(w SDLWindowPtr, state int32) uint8;
+  @DllImport("SDL3") internal func SDL_SetWindowProgressValue(w SDLWindowPtr, value float32) uint8;
   @DllImport("SDL3") internal func SDL_MaximizeWindow(w SDLWindowPtr) uint8;
   @DllImport("SDL3") internal func SDL_MinimizeWindow(w SDLWindowPtr) uint8;
   @DllImport("SDL3") internal func SDL_RestoreWindow(w SDLWindowPtr) uint8;

@@ -49,6 +49,9 @@ public enum WindowCapabilities {
 /// Selects the client axes measured from the root before the first map.
 public enum SizeToContent { None; Width; Height; Both }
 
+/// Selects how a taskbar button shows progress.
+public enum TaskbarProgressState { Normal; Paused; Error; Indeterminate }
+
 @Flags
 internal enum WindowResizeConstraints { None = 0; Left = 1; Right = 2; Top = 4; Bottom = 8 }
 
@@ -531,6 +534,33 @@ public partial class Window {
     if let child = family?.BlockingChild { return child.RequestActivation() }
     guard let n = openHost else { return false }
     return finishShow(n.RequestActivation())
+  }
+
+  private prop taskbarWindow Window { get -> Owner?.taskbarWindow ?? this }
+
+  private prop familyFocused bool {
+    get -> IsFocused || family?.Children?.Exists((child Window) -> child.familyFocused) == true
+  }
+
+  /// Shows progress on the window's taskbar button. An owned window uses its owner's button.
+  /// Windows shows every state. Linux desktops that show progress show all states alike.
+  /// @param value The completed fraction from 0 to 1, or nil to remove the progress. Indeterminate ignores it.
+  /// @param state How the progress looks.
+  /// @returns True when the host accepted the change. macOS, Android, browser, and embedded hosts return false.
+  public func SetTaskbarProgress(value float64?, state TaskbarProgressState = TaskbarProgressState.Normal) bool {
+    requireUiThread("Window.SetTaskbarProgress")
+    WinSubRange(value == nil || Double.IsFinite(value), "value")
+    return taskbarWindow.openSdl?.SetTaskbarProgress(value, state) == true
+  }
+
+  /// Asks for the user's attention until the window gets focus, by flashing its taskbar button or bouncing the Dock icon.
+  /// An owned window uses its owner's button.
+  /// @returns True when the host accepted the request. False when the user is already in the window or a window it owns,
+  /// when the window is hidden, and on Android, browser, and embedded hosts.
+  public func RequestAttention() bool {
+    requireUiThread("Window.RequestAttention")
+    let target = taskbarWindow
+    return target.IsVisible && !target.familyFocused && target.openSdl?.RequestAttention() == true
   }
 
   /// Gets or initializes the native owner before Open. The owner must be an open desktop window on the same UI thread.

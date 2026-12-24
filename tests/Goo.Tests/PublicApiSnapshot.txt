@@ -346,6 +346,7 @@ enum-underlying|Goo.SizeToContent|System.Int32
 enum-underlying|Goo.StrokeCap|System.Int32
 enum-underlying|Goo.StrokeJoin|System.Int32
 enum-underlying|Goo.SystemTheme|System.Int32
+enum-underlying|Goo.TaskbarProgressState|System.Int32
 enum-underlying|Goo.TextAffinity|System.Int32
 enum-underlying|Goo.TextAlign|System.Int32
 enum-underlying|Goo.TextCommandKind|System.Int32
@@ -860,6 +861,10 @@ enum|Goo.StrokeJoin|Round|1
 enum|Goo.SystemTheme|Dark|2
 enum|Goo.SystemTheme|Light|1
 enum|Goo.SystemTheme|Unknown|0
+enum|Goo.TaskbarProgressState|Error|2
+enum|Goo.TaskbarProgressState|Indeterminate|3
+enum|Goo.TaskbarProgressState|Normal|0
+enum|Goo.TaskbarProgressState|Paused|1
 enum|Goo.TextAffinity|Downstream|0
 enum|Goo.TextAffinity|Upstream|1
 enum|Goo.TextAlign|Center|1
@@ -2038,10 +2043,12 @@ method|Goo.Window|Hide|instance|public|generic:|()->System.Boolean
 method|Goo.Window|Open|instance|public|generic:|()->Goo.Window
 method|Goo.Window|RegisterNavigation|instance|public|generic:|(handler:Goo.NavigationHandler)->System.IDisposable
 method|Goo.Window|RequestActivation|instance|public|generic:|()->System.Boolean
+method|Goo.Window|RequestAttention|instance|public|generic:|()->System.Boolean
 method|Goo.Window|RequestClose|instance|public|generic:|()->System.Void
 method|Goo.Window|RestorePlacement|instance|public|generic:|(saved:Goo.WindowPlacement)->System.Boolean
 method|Goo.Window|SetColors|instance|public|generic:|(background:Goo.Color,foreground:Goo.Color)->System.Void
 method|Goo.Window|SetFullscreenDisplay|instance|public|generic:|(display:Goo.WindowDisplayId)->System.Boolean
+method|Goo.Window|SetTaskbarProgress|instance|public|generic:|(value:System.Nullable`1<System.Double>,state:Goo.TaskbarProgressState=Normal)->System.Boolean
 method|Goo.Window|SetTheme|instance|public|generic:|(theme:Goo.Theme?,transition:System.Func`4<System.Double,System.Double,System.Double,Goo.Simulation>?)->System.Void
 method|Goo.Window|SetTheme|instance|public|generic:|(theme:Goo.Theme?,transition:System.Func`4<System.Double,System.Double,System.Double,Goo.Simulation>?,overlay:System.Func`2<Goo.ThemeTransitionFrame,Goo.Blob?>?)->System.Void
 method|Goo.Window|ShowContextMenuAsync|instance|public|generic:|(point:Goo.Point,items:System.Collections.Generic.IReadOnlyList`1<Goo.MenuItem>)->System.Threading.Tasks.Task`1<System.String?>
@@ -3518,6 +3525,7 @@ type|Goo.SvgSource|sealed-class|public|base:System.Object|interfaces:|generic:
 type|Goo.Svg|sealed-class|public|base:Goo.Element|interfaces:|generic:
 type|Goo.SystemTheme|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.TapGestureEvent|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.TapGestureEvent>|generic:
+type|Goo.TaskbarProgressState|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.TextAffinity|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.TextAlign|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.TextCandidateEvent|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.TextCandidateEvent>|generic:

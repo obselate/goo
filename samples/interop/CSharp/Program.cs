@@ -98,6 +98,10 @@ internal static class Program
         var spanBtn = new Button(new Text("A"), new Text("B")) { Style = AppTheme.Button };
         if (spanBtn.Children.Count != 2 || !ReferenceEquals(spanBtn.Style, AppTheme.Button))
             throw new InvalidOperationException("Button span constructor or Element.Style failed.");
+        var closed = new Window();
+        if (closed.SetTaskbarProgress(0.5) || closed.SetTaskbarProgress(0.5, TaskbarProgressState.Paused)
+            || closed.SetTaskbarProgress(null) || closed.RequestAttention())
+            throw new InvalidOperationException("A closed window accepted a taskbar change.");
         var pxEdges = new Edges(12.0, 16.0);
         if (pxEdges.Top != Length.Px(12.0) || pxEdges.Left != Length.Px(16.0))
             throw new InvalidOperationException("Edges double constructor failed.");
