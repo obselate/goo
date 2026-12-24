@@ -521,6 +521,8 @@ private class PathGeometryBuilder(qs List[PathQuadratic], cs List[PathContour], 
 }
 
 private data struct RoundedPoint(X float64, Y float64)
+private data struct RoundedSegment(Command VectorPathCommand, IsLine bool, End RoundedPoint, Mapped RoundedPoint)
+private data struct RoundedCorner(Cut float64, Radius float64, Clockwise bool)
 internal sealed data class PathRoundedEntry(ScaleX float32, ScaleY float32, Radius float64,
   GeometryRevision uint64, Path VectorPath)
 
@@ -530,12 +532,7 @@ internal sealed class PathRoundedCache {
   private var sx float32
   private var sy float32
   private var rad float64
-  private var moveMap RoundedPoint
-  private var last RoundedPoint
-  private var lastMap RoundedPoint
-  private var firstStep RoundedPoint
-  private var firstSeg bool
-  private var prevValid bool
+  private let segs List[RoundedSegment] = List[RoundedSegment]()
   shared { internal let Shared PathRoundedCache = PathRoundedCache() }
 
   internal func Resolve(path VectorPath, mapping PathMapping, radius float64) VectorPath {
@@ -584,90 +581,84 @@ internal sealed class PathRoundedCache {
       path.ViewBoxWidth, path.ViewBoxHeight)
   }
 
-  private func emitPt(mapped RoundedPoint, kind VectorPathCommandKind, ctrl RoundedPoint? = nil) bool {
-    guard let pt = scalePt(mapped, true) else { return false }
-    outCmds.Add(if let c = ctrl {
-      VectorPathCommand{ Kind: VectorPathCommandKind.QuadraticTo, X1: c.X, Y1: c.Y, X2: pt.X, Y2: pt.Y }
-    } else { VectorPathCommand{ Kind: kind, X1: pt.X, Y1: pt.Y } })
-    return true
-  }
-
-  private func addLine(ep RoundedPoint, mp RoundedPoint) bool {
-    let (dx, dy) = (mp.X - lastMap.X, mp.Y - lastMap.Y)
-    let len = Math.Sqrt(dx * dx + dy * dy)
-    if !Double.IsFinite(len) { return false }
-    let f = len <= rad * 2.0 ? 0.5 : (len > 0.0 ? rad / len : 0.0)
-    let step = RoundedPoint(dx * f, dy * f)
-    if !emitPt(RoundedPoint(lastMap.X + step.X, lastMap.Y + step.Y),
-      prevValid ? VectorPathCommandKind.QuadraticTo : VectorPathCommandKind.MoveTo,
-      prevValid ? cast[RoundedPoint?](last) : nil) { return false }
-    prevValid = true
-    if len > rad * 2.0 && !emitPt(RoundedPoint(mp.X - step.X, mp.Y - step.Y),
-      VectorPathCommandKind.LineTo) { return false }
-    if firstSeg { firstStep = step }
-    last = ep
-    lastMap = mp
-    firstSeg = false
-    return true
-  }
-
   private func buildContour(src []VectorPathCommand, moveIdx int32, contentEnd int32, closed bool) bool {
     let move = src[moveIdx]
-    if contentEnd < moveIdx + 1 {
-      outCmds.Add(move)
-      if closed { outCmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.Close }) }
-      return true
-    }
-    let movePt = RoundedPoint(move.X1, move.Y1)
-    guard let mm = scalePt(movePt, false) else { return false }
-    moveMap = mm
-    last = movePt
-    lastMap = mm
-    firstStep = RoundedPoint{}
-    firstSeg = true
-    prevValid = !closed
-    if !closed { outCmds.Add(move) }
+    let start = RoundedPoint(move.X1, move.Y1)
+    guard let mappedStart = scalePt(start, false) else { return false }
+    segs.Clear()
+    var last = start
     for i in moveIdx + 1 ... contentEnd + 1 {
       let cmd = src[i]
-      var ep RoundedPoint
+      var end RoundedPoint
       switch cmd.Kind {
-        case VectorPathCommandKind.LineTo { ep = RoundedPoint(cmd.X1, cmd.Y1) }
-        case VectorPathCommandKind.QuadraticTo { ep = RoundedPoint(cmd.X2, cmd.Y2) }
-        case VectorPathCommandKind.CubicTo { ep = RoundedPoint(cmd.X3, cmd.Y3) }
-        case VectorPathCommandKind.ArcTo { ep = RoundedPoint(cmd.X1, cmd.Y1) }
+        case VectorPathCommandKind.LineTo { end = RoundedPoint(cmd.X1, cmd.Y1) }
+        case VectorPathCommandKind.QuadraticTo { end = RoundedPoint(cmd.X2, cmd.Y2) }
+        case VectorPathCommandKind.CubicTo { end = RoundedPoint(cmd.X3, cmd.Y3) }
+        case VectorPathCommandKind.ArcTo { end = RoundedPoint(cmd.X1, cmd.Y1) }
         case _ { return false }
       }
-      guard let mp = scalePt(ep, false) else { return false }
-      let asLine = cmd.Kind == VectorPathCommandKind.LineTo
+      guard let mapped = scalePt(end, false) else { return false }
+      let isLine = cmd.Kind == VectorPathCommandKind.LineTo
         || (cmd.Kind == VectorPathCommandKind.QuadraticTo
-          && PathCurves.IsLinearQuadratic(last.X, last.Y, cmd.X1, cmd.Y1, ep.X, ep.Y))
+          && PathCurves.IsLinearQuadratic(last.X, last.Y, cmd.X1, cmd.Y1, end.X, end.Y))
         || (cmd.Kind == VectorPathCommandKind.ArcTo && (cmd.RadiusX <= 0.0 || cmd.RadiusY <= 0.0))
-      if cmd.Kind == VectorPathCommandKind.ArcTo && last == ep { continue }
-      if asLine { if !addLine(ep, mp) { return false } }
-      else {
-        if !prevValid {
-          outCmds.Add(move)
-          prevValid = true
-        }
-        if cmd.Kind == VectorPathCommandKind.ArcTo { if !appendArc(last, ep, cmd) { return false } }
-        else { outCmds.Add(cmd) }
-        last = ep
-        lastMap = mp
-        firstStep = RoundedPoint{}
-        firstSeg = false
-      }
+      if last == end && (cmd.Kind == VectorPathCommandKind.ArcTo || (isLine && segs.Count > 0)) { continue }
+      segs.Add(RoundedSegment(cmd, isLine, end, mapped))
+      last = end
     }
-    if closed {
-      if last != movePt && !addLine(movePt, moveMap) { return false }
-      if firstStep.X != 0.0 || firstStep.Y != 0.0 {
-        guard let srcLast = scalePt(lastMap, true) else { return false }
-        if !emitPt(RoundedPoint(lastMap.X + firstStep.X, lastMap.Y + firstStep.Y),
-          VectorPathCommandKind.QuadraticTo, srcLast) { return false }
-      }
-      outCmds.Add(VectorPathCommand{ Kind: VectorPathCommandKind.Close })
-    } else if prevValid && !emitPt(lastMap, VectorPathCommandKind.LineTo) { return false }
+    if closed && last != start { segs.Add(RoundedSegment(vpL(start.X, start.Y), true, start, mappedStart)) }
+
+    let count = segs.Count
+    var cut = count > 0 ? cornerAfter(count - 1, mappedStart, closed).Cut : 0.0
+    if cut > 0.0 {
+      guard let first = pointFrom(mappedStart, segs[0].Mapped, cut) else { return false }
+      outCmds.Add(vpM(first.X, first.Y))
+    } else { outCmds.Add(move) }
+    last = start
+    var from = mappedStart
+    for i in 0 ... count {
+      let seg = segs[i]
+      let corner = cornerAfter(i, mappedStart, closed)
+      if corner.Cut > 0.0 {
+        guard let before = pointFrom(seg.Mapped, from, corner.Cut),
+          let after = pointFrom(seg.Mapped, segs[(i + 1) % count].Mapped, corner.Cut) else { return false }
+        let len = distance(from, seg.Mapped)
+        if len - cut - corner.Cut > len * 0.000001 { outCmds.Add(vpL(before.X, before.Y)) }
+        outCmds.Add(vpA(after.X, after.Y, corner.Radius / float64(sx), corner.Radius / float64(sy),
+          false, corner.Clockwise))
+      } else if seg.IsLine { outCmds.Add(vpL(seg.End.X, seg.End.Y)) }
+      else if seg.Command.Kind != VectorPathCommandKind.ArcTo { outCmds.Add(seg.Command) }
+      else if !appendArc(last, seg.End, seg.Command) { return false }
+      cut = corner.Cut
+      last = seg.End
+      from = seg.Mapped
+    }
+    if closed { outCmds.Add(vpZ()) }
     return true
   }
+
+  // The arc between segment i and the one after it. Only corners between two lines are rounded, and an arc
+  // takes at most half of each line, so its radius shrinks evenly when the lines are short.
+  private func cornerAfter(i int32, start RoundedPoint, closed bool) RoundedCorner {
+    let next = i + 1 < segs.Count ? i + 1 : 0
+    if (next == 0 && !closed) || !segs[i].IsLine || !segs[next].IsLine { return RoundedCorner{} }
+    let (a, b, c) = (i == 0 ? start : segs[i - 1].Mapped, segs[i].Mapped, segs[next].Mapped)
+    let (inLen, outLen) = (distance(a, b), distance(b, c))
+    let cross = (b.X - a.X) * (c.Y - b.Y) - (b.Y - a.Y) * (c.X - b.X)
+    let dot = (b.X - a.X) * (c.X - b.X) + (b.Y - a.Y) * (c.Y - b.Y)
+    let halfTurn = Math.Abs(cross) / (inLen * outLen + dot)
+    if !Double.IsFinite(halfTurn) || halfTurn < 0.000001 { return RoundedCorner{} }
+    let cut = Math.Min(rad * halfTurn, Math.Min(inLen, outLen) * 0.5)
+    return RoundedCorner(cut, cut / halfTurn, cross > 0.0)
+  }
+
+  private func pointFrom(a RoundedPoint, b RoundedPoint, length float64) RoundedPoint? {
+    let t = length / distance(a, b)
+    return scalePt(RoundedPoint(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t), true)
+  }
+
+  private func distance(a RoundedPoint, b RoundedPoint) float64 ->
+    Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y))
 
   private func appendArc(start RoundedPoint, ep RoundedPoint, cmd VectorPathCommand) bool {
     if !ptSafe(start) || !ptSafe(ep) || !ptSafe(RoundedPoint(cmd.RadiusX, cmd.RadiusY))

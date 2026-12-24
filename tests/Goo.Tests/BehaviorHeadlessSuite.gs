@@ -103,6 +103,7 @@ internal shared class BehaviorHeadlessSuite {
     internal func RegisterShapes(runner TestRunner) {
         runner.Add("Headless", "RoundedCornerLeavesNoStrayPixel", () -> TestRoundedCorner(), false)
         runner.Add("Headless", "InsetShapeShadowStaysInsideTheShape", () -> TestInsetShadow(), false)
+        runner.Add("Headless", "RoundedShapesMatchAContainer", () -> TestRoundedShapes(), false)
     }
 
     private func Open(cell Cell, width int32 = 200, height int32 = 160, scale float64 = 1.0) HeadlessWindowHost {
@@ -235,6 +236,30 @@ internal shared class BehaviorHeadlessSuite {
             Check.Equal(StrokedPathCell.Fill, Pixel(capture, 20 + stroke + 11, 50), "Fill beside the shadow")
             Check.Equal(StrokedPathCell.Fill, Pixel(capture, 74, 50), "Fill at the other edge")
             Check.Equal(Color.White, Pixel(capture, 82, 50), "Right of the shape")
+        }
+    }
+
+    private func TestRoundedShapes() {
+        let repeated = Shape.FromPath("M 0 0 H 80 H 80 V 40 H 0 Z", 80, 40)
+        repeated.CornerRadius = 12
+        let cases = [](Shape, float64, float64){
+            (Shape.Capsule(), 40, 20), (Shape.Rect(24), 60, 24), (Shape.Rect(50), 40, 20), (repeated, 40, 12),
+        }
+        for (shape, height, radius) in cases {
+            shape.Fill = Paint(Color.Black)
+            let blobs = []Element{ shape, Container{ BorderRadius: radius, BackgroundColor: Color.Black } }
+            let captures = [2]WindowCapture
+            for i in 0 ... 2 {
+                blobs[i].Width = Length.Px(80)
+                blobs[i].Height = Length.Px(height)
+                let blob = blobs[i]
+                captures[i] = Render(LambdaCell(() -> Row{ Padding: 10, BackgroundColor: Color.White, Children: []Blob{ blob } }))
+            }
+            var worst = 0
+            for i in 0 ... captures[0].Pixels.Length {
+                worst = Math.Max(worst, Math.Abs(int32(captures[0].Pixels[i]) - int32(captures[1].Pixels[i])))
+            }
+            Check.True(worst <= 40, "Radius $radius on 80x$height differs from a Container by $worst")
         }
     }
 

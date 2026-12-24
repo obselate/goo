@@ -75,6 +75,7 @@ public class Shape : Element {
   }
 
   /// Gets or sets the non-negative finite corner radius in logical pixels.
+  /// It rounds corners between straight lines. Corners next to a curve stay as they are.
   public prop CornerRadius float64 {
     get -> styleStorage.GetFloat64(StyleField.ShapeCornerRadius) ?? 0.0
     set {
@@ -290,7 +291,7 @@ public class Shape : Element {
     }
 
     /// Creates a pill/capsule shape preset that adapts to its layout box.
-    public func Capsule() Shape -> fillShape(VectorPath.Rect(1.0, 1.0, 0.5), 0.0)
+    public func Capsule() Shape -> fillShape(VectorPath.Rect(1.0, 1.0, 0.0), float64(Single.MaxValue))
 
     /// Creates a rectangle shape preset with optional corner radius in logical pixels.
     public func Rect(cornerRadius float64 = 0.0) Shape ->
