@@ -505,12 +505,11 @@ export function createBrowserImports(getMemory) {
                     : 0;
                 if (op === 1) {
                     try { canvas.setPointerCapture(event.pointerId); } catch { }
+                    // Goo ignores a press while it has no focus.
+                    if (!state.focused) (state.textInputActive ? ime : canvas).focus({ preventScroll: true });
                 }
                 spatial(packSpatialMeta(op, deviceKind, button, mods, slot, pressure), x, y);
                 if (op === 1) {
-                    if (!state.textInputActive && document.activeElement !== canvas) {
-                        canvas.focus({ preventScroll: true });
-                    }
                     event.preventDefault();
                 } else if (op === 2 || op === 3) {
                     if (deviceKind !== 0) state.pointerSlots.delete(event.pointerId);
