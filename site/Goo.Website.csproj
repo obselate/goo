@@ -1,10 +1,15 @@
-<Project Sdk="Gsharp.NET.Sdk;Microsoft.NET.Sdk.WebAssembly">
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
   <Import Project="../Goo.Wasm/Goo.Wasm.props" />
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <OutputType>Exe</OutputType>
+    <RootNamespace>Goo.Website</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <IsPackable>false</IsPackable>
-    <DefaultItemExcludes>$(DefaultItemExcludes);playground/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);playground/**;editor/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Goo.Wasm/Goo.Wasm.gsproj" />
@@ -14,7 +19,6 @@
     <EmbeddedResource Include="../apps/Goo.Gallery/Assets/SpaceGrotesk-Variable.ttf" LogicalName="SpaceGrotesk.ttf" />
     <Content Include="../apps/Goo.Gallery/Assets/SpaceGrotesk-Variable.ttf" Link="wwwroot/SpaceGrotesk.ttf" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../apps/Goo.Gallery/Assets/SpaceGrotesk-OFL.txt" Link="wwwroot/SpaceGrotesk-OFL.txt" CopyToPublishDirectory="PreserveNewest" />
-    <GooShaderEffect Include="Hero.frag.slang" TargetPath="Shaders/hero.goo-effect" SourceIndependent="true" Embed="true" />
   </ItemGroup>
   <Import Project="../Goo.Wasm/Goo.Wasm.targets" />
 </Project>

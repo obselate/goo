@@ -1,4 +1,4 @@
-#include "goo_effect.slang"
+#include "goo.slang"
 
 float phase(float t, float cycles)
 {
@@ -111,8 +111,10 @@ float shape(float3 p, int id, float t) {
 }
 
 
+static float blend;
 float weight(int i) {
-    return i < 4 ? gooParameter(2)[i] : gooParameter(3)[i - 4];
+    float previous = i < 4 ? gooParam(2)[i] : gooParam(3)[i - 4];
+    return previous * (1.0 - blend) + (i == int(gooParam(0).x) ? blend : 0.0);
 }
 float surface(float3 p,float4 s) {
     float d=0;
@@ -144,7 +146,7 @@ float3 paint(float3 p,float3 n,int id,float t) {
     float rim=1.0-saturate(n.z);
     float3 r=reflect(float3(0,0,-1),n);
     float2 q=rotate(p.xy+float2(0,0.101),0.18);
-    float2 gaze=gooParameter(1).xy*0.21;
+    float2 gaze=gooParam(1).xy*0.21;
     float2 e=float2(abs(q.x-gaze.x)-0.29,q.y-gaze.y);
     float blink=falloff(0.112,0.013,abs(fmod(t,5.0)-4.3));
     float edge=length(e*float2(1,1+6*blink))-0.181;
@@ -258,9 +260,11 @@ float3 accent(int id) {
     return float3(0.28,0.54,0.92);
 }
 
-float4 gooEffect(float2 uv,float4 source,float4 backdrop) {
-    float4 s=gooParameter(0);
-    float4 mouse=gooParameter(1);
+float4 gooShader(float2 uv,float4 source,float4 backdrop) {
+    blend=smoothstep(0.0,0.86,gooTime()-gooParam(0).y);
+    float selected=gooParam(0).x;
+    float4 s=float4(gooTime(),selected,weight(int(selected)),0);
+    float4 mouse=gooParam(1);
     uv.x=lerp(mouse.w,1.0,uv.x);
     float2 pos=(uv-float2(0.743,0.485))*float2(mouse.z,1)*max(4.18,6.44/mouse.z);
     float t=s.x;
