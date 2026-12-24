@@ -1,5 +1,4 @@
-<Project>
-  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk.WebAssembly" />
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
   <Import Project="../../Goo.Wasm/Goo.Wasm.props" />
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
@@ -23,6 +22,5 @@
     </ItemGroup>
     <Copy SourceFiles="@(CompilerReference)" DestinationFolder="$(PublishDir)wwwroot/refs" />
   </Target>
-  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk.WebAssembly" />
   <Import Project="../../Goo.Wasm/Goo.Wasm.targets" />
 </Project>

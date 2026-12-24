@@ -1,5 +1,4 @@
-<Project>
-  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk.WebAssembly" />
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
   <Import Project="../Goo.Wasm/Goo.Wasm.props" />
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
@@ -21,6 +20,5 @@
     <Content Include="../apps/Goo.Gallery/Assets/SpaceGrotesk-Variable.ttf" Link="wwwroot/SpaceGrotesk.ttf" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../apps/Goo.Gallery/Assets/SpaceGrotesk-OFL.txt" Link="wwwroot/SpaceGrotesk-OFL.txt" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
-  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk.WebAssembly" />
   <Import Project="../Goo.Wasm/Goo.Wasm.targets" />
 </Project>
