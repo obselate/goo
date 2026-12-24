@@ -1,6 +1,7 @@
 const viewport = matchMedia('(min-width: 840px) and (min-height: 560px)')
 
-async function launch() {
+// The HTML page stays up until Goo has drawn, and for good if Goo cannot start.
+async function start() {
     const { dotnet } = await import('./_framework/dotnet.js')
     const { startGooApp } = await import('./goo-wasm.js')
     await startGooApp(dotnet)
@@ -9,10 +10,6 @@ async function launch() {
         await new Promise(requestAnimationFrame)
     }
     document.body.classList.add('live')
-}
-
-function start() {
-    launch().catch(console.error).finally(() => document.documentElement.classList.remove('boot'))
 }
 
 if (viewport.matches) start()
