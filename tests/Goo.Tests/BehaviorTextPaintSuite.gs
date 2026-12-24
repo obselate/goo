@@ -2,6 +2,7 @@ package GooTests
 
 import Goo
 import System
+import System.IO
 import System.Collections.Generic
 import System.Linq
 import System.Runtime.InteropServices
@@ -96,10 +97,82 @@ internal shared class BehaviorTextPaintSuite {
                 Height: Length.Px(30),
                 Draw: (p Painter, _ LayoutSize) -> p.Text("glyphs", Point{ X: 2.0, Y: 2.0 }, Style{ Color: Ink })
             }), false)
+        runner.Add("TextPaint", "DefaultFontDoesNotDependOnEarlierLookups", () -> TestDefaultFontIsStable())
+        runner.Add("TextPaint", "WindowsFontsAreFoundByNameAndStyle", () -> TestWindowsFonts())
+        runner.Add("TextPaint", "ShortFontFileNamesKeepTheirStyle", () -> TestShortFontFileNames())
+        runner.Add("TextPaint", "MacDefaultFontKeepsItsFamily", () -> TestMacDefaultFontKeepsItsFamily())
         runner.Add("TextPaint", "EntryIsHintedAgainAfterItsSizeSettles", () -> TestEntrySizeSettles(), false)
         runner.Add("TextPaint", "EditorFollowsPaintStyleChanges", () -> TestEditorPaintStyle(), false)
         runner.Add("TextPaint", "EditorKeepsItsPlaceWhenItsColorChanges", () -> TestEditorKeepsPlace(), false)
         runner.Add("TextPaint", "EditorFollowsInheritedColor", () -> TestEditorInheritedColor(), false)
+    }
+
+    private func TestDefaultFontIsStable() {
+        let used = FileSystemFontResolver()
+        used.Find("No Such Font", 400, false)
+        for weight in []int32{ 300, 400, 600, 700 } {
+            for italic in []bool{ false, true } {
+                Check.Equal(Describe(FileSystemFontResolver().Find("sans-serif", weight, italic)),
+                    Describe(used.Find("sans-serif", weight, italic)), "Default font at $weight, italic $italic")
+            }
+        }
+    }
+
+    private func TestWindowsFonts() {
+        if !OperatingSystem.IsWindows() { return }
+        for weight in []int32{ 100, 325, 326, 375, 376, 500, 501, 649, 650, 799, 800, 900 } {
+            for italic in []bool{ false, true } {
+                Check.Equal(Describe(FileSystemFontResolver().Find("Segoe UI", weight, italic)),
+                    Describe(FileSystemFontResolver().Find("sans-serif", weight, italic)),
+                    "Segoe UI and the default font at $weight, italic $italic")
+                Check.Equal(Describe(FileSystemFontResolver().Find("Consolas", weight, italic)),
+                    Describe(FileSystemFontResolver().Find("monospace", weight, italic)),
+                    "Consolas and the monospace font at $weight, italic $italic")
+            }
+        }
+        let fonts = Environment.GetFolderPath(Environment.SpecialFolder.Fonts)
+        var found = 0
+        for line in []string{
+            "sans-serif,300,seguili.ttf,italic", "sans-serif,350,segoeuisl.ttf", "sans-serif,400,segoeui.ttf",
+            "sans-serif,600,seguisb.ttf", "sans-serif,600,seguisbi.ttf,italic", "sans-serif,700,segoeuib.ttf",
+            "sans-serif,900,seguibl.ttf", "monospace,700,consolab.ttf", "Segoe UI,600,seguisb.ttf",
+            "Segoe UI Semibold,400,seguisb.ttf", "Arial,400,arial.ttf", "Georgia,700,georgiab.ttf",
+            "Verdana,400,verdanai.ttf,italic", "Times New Roman,400,times.ttf", "Courier New,700,courbd.ttf",
+            "Yu Gothic,400,YuGothR.ttc", "MS UI Gothic,400,msgothic.ttc#1", "Yu Gothic UI,700,YuGothB.ttc#1",
+            "Yu Gothic UI,600,YuGothB.ttc#2"
+        } {
+            let part = line.Split(',')
+            let file = part[2].Split('#')
+            if !File.Exists(Path.Combine(fonts, file[0])) { continue }
+            found += 1
+            Check.Equal(file[0] + "#" + (file.Length > 1 ? file[1] : "0"),
+                Describe(FileSystemFontResolver().Find(part[0], Int32.Parse(part[1]), part.Length > 3)), line)
+        }
+        Check.True(found > 0, "Windows has at least one of these fonts")
+    }
+
+    private func TestShortFontFileNames() {
+        let fonts = FileSystemFontResolver([]string{ "arial.ttf", "arialbd.ttf", "arialbi.ttf", "ariali.ttf" })
+        Check.Equal("arial.ttf#0", Describe(fonts.Find("Arial", 400, false)))
+        Check.Equal("arialbd.ttf#0", Describe(fonts.Find("Arial", 700, false)))
+        Check.Equal("ariali.ttf#0", Describe(fonts.Find("Arial", 400, true)))
+        Check.Equal("arialbi.ttf#0", Describe(fonts.Find("Arial", 700, true)))
+    }
+
+    private func TestMacDefaultFontKeepsItsFamily() {
+        let fonts = FileSystemFontResolver([]string{
+            "Arial Bold Italic.ttf", "Arial Bold.ttf", "Arial Italic.ttf", "Arial.ttf", "SFNS.ttf", "SFNSItalic.ttf",
+            "SFNSMono.ttf"
+        })
+        for weight in []int32{ 300, 400, 600, 700, 900 } {
+            Check.Equal("SFNS.ttf#0", Describe(fonts.Find("sans-serif", weight, false)), "Default font at $weight")
+            Check.Equal("SFNSItalic.ttf#0", Describe(fonts.Find("sans-serif", weight, true)), "Italic at $weight")
+        }
+    }
+
+    private func Describe(font SystemFontMatch?) string {
+        if let f = font { return Path.GetFileName(f.Path) + "#" + f.FaceIndex.ToString() }
+        return "none"
     }
 
     private func TestDeferred(make Func[Blob]) {
