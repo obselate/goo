@@ -5,6 +5,8 @@
     <InvariantGlobalization Condition="'$(InvariantGlobalization)' == ''">true</InvariantGlobalization>
     <WasmEnableThreads Condition="'$(WasmEnableThreads)' == ''">false</WasmEnableThreads>
     <_GooWasmNativeTfm Condition="'$(TargetFrameworkVersion)' != '' and $([MSBuild]::VersionGreaterThanOrEquals('$(TargetFrameworkVersion)', '11.0'))">net11.0</_GooWasmNativeTfm>
+    <!-- The SDK has not set TargetFrameworkVersion yet when a project file imports this file itself. -->
+    <_GooWasmNativeTfm Condition="'$(TargetFrameworkVersion)' == '' and '$(TargetFramework)' != '' and $([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net11.0'))">net11.0</_GooWasmNativeTfm>
     <_GooWasmNativeTfm Condition="'$(_GooWasmNativeTfm)' == ''">net10.0</_GooWasmNativeTfm>
     <_GooWasmNativeDir Condition="'$(GooWasmNativeRoot)' != '' and Exists('$(GooWasmNativeRoot)/$(_GooWasmNativeTfm)/goo-harfbuzz.a')">$(GooWasmNativeRoot)/$(_GooWasmNativeTfm)</_GooWasmNativeDir>
     <_GooWasmNativeDir Condition="'$(_GooWasmNativeDir)' == ''">$(MSBuildThisFileDirectory)native/browser-wasm/$(_GooWasmNativeTfm)</_GooWasmNativeDir>
