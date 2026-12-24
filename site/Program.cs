@@ -127,7 +127,6 @@ internal sealed partial class Home : Cell
         Rebuild();
         await Task.Delay(TimeSpan.FromSeconds(1.5), cancellation);
         copied = null;
-        Rebuild();
     }
 
     protected override Blob Build()
