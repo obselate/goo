@@ -51,8 +51,8 @@ goo dev
 | No trim or NativeAOT warnings from Goo | In progress |
 | Accessibility added in one step | `Goo.Accessibility` attaches without code. Language guides to do |
 | Every tutorial in C#, F#, G#, Visual Basic, and PowerShell | G# only today |
-| Guide to testing apps without a display | Not started |
-| Minimum version stated for every platform | Windows to do |
+| Guide to testing apps without a display | [Done](docs/guides/testing.md) |
+| Minimum version stated for every platform | [Done](docs/requirements.md) |
 | Right-click menu in text fields | Not started |
 | iOS | After 1.0 |
 

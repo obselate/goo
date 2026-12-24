@@ -143,6 +143,7 @@ internal shared class ApiExerciseRegistry {
         host.AccessibilityAdapter = adapter
         host.RenderFrame(TimeSpan.Zero)
 
+        using let headless = HeadlessWindowHost(ProbeCell{})
         using let offscreen = OffscreenRenderSession.Create()
         let liveCapture = offscreen?.RenderAsync(ProbeCell{}, OffscreenRenderOptions(LayoutSize(16, 16))).GetAwaiter().GetResult()
         using let liveImg = ImageSource(2, 2, []uint8{255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255})
@@ -176,6 +177,7 @@ internal shared class ApiExerciseRegistry {
         instances[typeof(WindowInput)] = liveWindow.Input
         instances[typeof(PlatformInput)] = host.Input
         instances[typeof(EmbeddedWindowHost)] = host
+        instances[typeof(HeadlessWindowHost)] = headless
         instances[typeof(ElementHandle)] = handle
         instances[typeof(Cell)] = rootCell
         instances[typeof(Cell[int32])] = ProbePropsCell{}
@@ -262,7 +264,7 @@ internal shared class ApiExerciseRegistry {
                 if created != nil && sample == nil {
                     sample = created
                     instances[t] = created
-                }
+                } else if let extra = created as HeadlessWindowHost? { extra.Dispose() }
                 MarkMember(rawType, "ctor", SigKey(rawCtor))
             }
             if sample == nil && t.IsValueType {

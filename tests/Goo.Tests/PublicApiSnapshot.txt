@@ -115,6 +115,7 @@ ctor|Goo.ElementRect|public|(x:System.Double,y:System.Double,width:System.Double
 ctor|Goo.Embedding.EmbeddedWindowHost|public|()
 ctor|Goo.Embedding.FocusedEditorSnapshot|public|(focusId:System.Int64,text:System.String,selectionStart:System.Int32,selectionEnd:System.Int32,compositionStart:System.Int32,compositionEnd:System.Int32,isPassword:System.Boolean,isMultiline:System.Boolean,isReadOnly:System.Boolean,caretArea:Goo.ElementRect,inputOptions:System.Nullable`1<Goo.TextInputOptions>=null)
 ctor|Goo.Embedding.GpuVulkanTextureDescription|public|()
+ctor|Goo.Embedding.HeadlessWindowHost|public|(root:Goo.Cell,width:System.Int32=800,height:System.Int32=600,scale:System.Double=1)
 ctor|Goo.FileDialogFilter|public|(name:System.String,pattern:System.String)
 ctor|Goo.FileDialogOptions|public|()
 ctor|Goo.FileDialogOptions|public|(title:System.String="",initialPath:System.String="",multiple:System.Boolean=false,filters:System.Collections.Generic.IReadOnlyList`1<Goo.FileDialogFilter>?=null,suggestedName:System.String="")
@@ -1381,6 +1382,13 @@ method|Goo.Embedding.GpuTexturePlane|Equals|virtual|public|generic:|(obj:System.
 method|Goo.Embedding.GpuTexturePlane|GetHashCode|virtual|public|generic:|()->System.Int32
 method|Goo.Embedding.GpuTexturePlane|op_Equality|static|public|generic:|(left:Goo.Embedding.GpuTexturePlane,right:Goo.Embedding.GpuTexturePlane)->System.Boolean
 method|Goo.Embedding.GpuTexturePlane|op_Inequality|static|public|generic:|(left:Goo.Embedding.GpuTexturePlane,right:Goo.Embedding.GpuTexturePlane)->System.Boolean
+method|Goo.Embedding.HeadlessWindowHost|Capture|instance|public|generic:|()->Goo.WindowCapture
+method|Goo.Embedding.HeadlessWindowHost|Click|instance|public|generic:|(node:Goo.Embedding.AccessibilityNode)->System.Void
+method|Goo.Embedding.HeadlessWindowHost|Click|instance|public|generic:|(role:Goo.AccessibilityRole,label:System.String?=null)->System.Void
+method|Goo.Embedding.HeadlessWindowHost|Find|instance|public|generic:|(role:Goo.AccessibilityRole,label:System.String?=null)->Goo.Embedding.AccessibilityNode?
+method|Goo.Embedding.HeadlessWindowHost|RenderFrame|instance|public|generic:|()->System.Void
+method|Goo.Embedding.HeadlessWindowHost|RequestFrame|instance|protected|generic:|()->System.Void
+method|Goo.Embedding.HeadlessWindowHost|TypeText|instance|public|generic:|(text:System.String)->System.Void
 method|Goo.Embedding.PlatformInput|BeginDrag|instance|public|generic:|(source:Goo.ElementHandle,modifiers:Goo.KeyModifiers=null)->System.Boolean
 method|Goo.Embedding.PlatformInput|CancelComposition|instance|public|generic:|()->System.Boolean
 method|Goo.Embedding.PlatformInput|CancelDrag|instance|public|generic:|()->System.Boolean
@@ -3389,6 +3397,7 @@ type|Goo.Embedding.GpuSurfaceTexture|sealed-class|public|base:System.Object|inte
 type|Goo.Embedding.GpuTextureHandleKind|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.Embedding.GpuTexturePlane|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.Embedding.GpuTexturePlane>|generic:
 type|Goo.Embedding.GpuVulkanTextureDescription|sealed-class|public|base:System.Object|interfaces:|generic:
+type|Goo.Embedding.HeadlessWindowHost|class|public|base:Goo.Embedding.EmbeddedWindowHost|interfaces:|generic:
 type|Goo.Embedding.NativeWindowHandle|struct|public|base:System.ValueType|interfaces:|generic:
 type|Goo.Embedding.NativeWindowKind|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.Embedding.PlatformInput|sealed-class|public|base:System.Object|interfaces:|generic:

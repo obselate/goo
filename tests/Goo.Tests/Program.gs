@@ -55,6 +55,7 @@ func Main(args[]string) int32 {
         }
         if mode == "all" || mode == "behavior" {
             BehaviorCoreSuite.Register(runner)
+            BehaviorHeadlessSuite.Register(runner)
             BehaviorLayoutTextSuite.Register(runner)
             BehaviorInputMediaSuite.Register(runner)
             BehaviorWheelSuite.Register(runner)

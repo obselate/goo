@@ -268,7 +268,7 @@ does not rebuild its owner when its sampled value is unchanged.
 
 To capture a live window frame, await `window.CaptureAsync(cancellation, reusable)` on the UI thread. The returned `WindowCapture` owns top-left-origin RGBA8 pixels (`Width`, `Height`, and `RowBytes` are `int32`), sRGB encoding, and premultiplied alpha, and provides `SavePng(path | stream)`, `EncodePng()`, `ToImageSource()`, and `IsDegraded`. DevTools and public capture cannot steal each other's request.
 
-Capture works on Vulkan, Metal, and the built-in CPU software renderer. `CaptureAsync` returns `nil` when the window is closed or embedded, the request is cancelled, or another capture is active.
+Capture works on Vulkan, Metal, and the built-in CPU software renderer. On an embedded host, keep calling `RenderFrame` until the capture completes. `CaptureAsync` returns `nil` when the window is closed, the request is cancelled, another capture is active, the embedded host has no presentation surface, or a browser draws with WebGPU.
 
 ## Measure text
 

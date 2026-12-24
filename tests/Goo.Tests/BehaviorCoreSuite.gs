@@ -143,6 +143,7 @@ internal shared class BehaviorCoreSuite {
         runner.Add("Renderer", "EmbeddedHostFallsBackWithoutVulkan", () -> TestEmbeddedFallback(), false)
         runner.Add("Renderer", "EmbeddedHostHonorsRendererPreference", () -> TestEmbeddedRendererPreference(), false)
         runner.Add("Renderer", "EmbeddedHostWithoutSoftwareSurfaceFails", () -> TestEmbeddedWithoutSoftwareSurface(), false)
+        runner.Add("Renderer", "EmbeddedHostCapturesItsWindow", () -> TestEmbeddedCapture(), false)
         runner.Add("Regressions", "FontSizeAndCornerRadiiRejectUnsupportedUnits", () -> TestRejectedLengthUnits())
         runner.Add("Regressions", "RenderCommandUsesWindowSize", () -> TestRenderCommandSize(), false)
         runner.Add("Regressions", "OffscreenRenderDrawsPortals", () -> TestOffscreenPortals(), false)
@@ -821,6 +822,21 @@ internal shared class BehaviorCoreSuite {
             let _ = host.Mount(CounterCell())
             Check.Throws[InvalidOperationException](() -> host.AttachPresentation())
             Check.False(RendererSelection.Software, "The host cannot show CPU pixels")
+        })
+    }
+
+    private func TestEmbeddedCapture() {
+        WithRenderer(RendererPreference.Software, () -> {
+            using let host = SoftwareTestHost()
+            let task = host.Mount().CaptureAsync()
+            host.RenderFrame(TimeSpan.FromMilliseconds(16.0))
+            Check.True(task.IsCompletedSuccessfully, "The next frame completes the capture")
+            let capture = Check.NotNull(task.Result, "An embedded window can be captured")
+            Check.Equal((80, 60), (capture.Width, capture.Height))
+            Check.Equal((uint8(0x33), uint8(0x66), uint8(0xCC)), (capture.Pixels[0], capture.Pixels[1], capture.Pixels[2]))
+
+            host.DetachPresentation()
+            Check.Null(host.Window?.CaptureAsync().GetAwaiter().GetResult(), "Nothing is drawn without a surface")
         })
     }
 
