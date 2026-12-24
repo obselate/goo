@@ -175,7 +175,6 @@ internal partial class VulkanSceneCompiler {
       let outline = ShapeGeometry.Stroke(n, shapeGeom)
       PaintShapeBoxShadows(n, b, op, tr, shapeGeom, outline, false)
       PaintShape(n, b, op, tr, shapeGeom, outline, shapePaintClip, shapeParentChain)
-      PaintShapeBoxShadows(n, b, op, tr, shapeGeom, outline, true)
       return
     }
     SetClip(contentChain)
@@ -248,11 +247,14 @@ internal partial class VulkanSceneCompiler {
       TryEmitShapeBand(geom.Path, strokeBands, b, PathStrokeStyle{}, false,
         fillCol.ToPackedRgba(), uint32(n.ShapeFillRule), op, geom.Mapping, tr)
     }
+    let filled = fillVis && PathGeometry.For(geom.Path).HasFillContour
+    if filled { PaintShapeBoxShadows(n, b, op, tr, geom, outline, true) }
     if geom.StrokeVisible {
       let src = strokeBands ? geom.Path : outline
       TryEmitShapeBand(src, strokeBands, b.Inflate(geom.StrokeExtent), ShapeGeometry.StrokeStyle(n), true,
         n.EffectiveShapeStrokeColor().ToPackedRgba(), 0u, op, geom.Mapping, tr)
     }
+    if !filled { PaintShapeBoxShadows(n, b, op, tr, geom, outline, true) }
   }
 
   private func ValidShadowGeometry(s BoxShadow) bool ->
@@ -300,15 +302,20 @@ internal partial class VulkanSceneCompiler {
     let strokeBands = geom.StrokeVisible && n.ShapeVectorEffect == VectorEffect.NonScalingStroke
     let fillEnc = fillVis ? PathBandEncoder.EnsureEncoded(sp, forStroke: strokeBands) : nil
     let strokeSrc = strokeBands ? sp : outline
-    let strokeEnc = geom.StrokeVisible && strokeSrc.CommandCount != 0
+    // Like a border, the stroke covers a filled shape's inset shadow, which starts at the stroke's inner edge.
+    let underStroke = insetOnly && fillEnc != nil && geom.StrokeVisible
+    let strokeEnc = geom.StrokeVisible && !underStroke && strokeSrc.CommandCount != 0
       ? PathBandEncoder.EnsureEncoded(strokeSrc, forStroke: strokeBands) : nil
     while i >= 0 {
       let idx = i
-      let s = boxShadowAt(n.BoxShadows, i--)
+      var s = boxShadowAt(n.BoxShadows, i--)
       if s.Inset != insetOnly { continue }
       if !ValidShadowGeometry(s) {
         RecUnsup(n, SceneSubUField.BoxShadows, SceneSubUPrim.BoxShadow)
         continue
+      }
+      if underStroke {
+        s = BoxShadow(s.OffsetX, s.OffsetY, s.Blur, s.Color, s.Spread + float64(geom.StrokeWidth) * 0.5, true)
       }
       let blur = float32(s.Blur)
       let maskB = baseB.Inflate((blur > 0.0F ? blur * 2.0F + 2.0F : 1.0F) + MathF.Abs(float32(s.Spread)))

@@ -102,6 +102,7 @@ internal shared class BehaviorHeadlessSuite {
     /// Adds the shape tests that must pass on both renderers.
     internal func RegisterShapes(runner TestRunner) {
         runner.Add("Headless", "RoundedCornerLeavesNoStrayPixel", () -> TestRoundedCorner(), false)
+        runner.Add("Headless", "InsetShapeShadowStaysInsideTheShape", () -> TestInsetShadow(), false)
     }
 
     private func Open(cell Cell, width int32 = 200, height int32 = 160, scale float64 = 1.0) HeadlessWindowHost {
@@ -218,6 +219,22 @@ internal shared class BehaviorHeadlessSuite {
             Check.Equal(Color.Black, Pixel(capture, 45, 45), "Middle")
             Check.NotEqual(Color.White, Pixel(capture, 45, 70), "Bottom edge")
             Check.NotEqual(Color.White, Pixel(capture, 70, 45), "Right edge")
+        }
+    }
+
+    private func TestInsetShadow() {
+        for stroke in []int32{ 0, 4 } {
+            let shape = Shape(VectorPath.Rect(60, 60), Paint(StrokedPathCell.Fill))
+            if stroke > 0 { shape.Stroke = Stroke.Solid(Paint(StrokedPathCell.Line), float64(stroke)) }
+            shape.BoxShadows = []BoxShadow{ BoxShadow(10, 0, 0, Color.Black, 0, true) }
+            let capture = Render(ShapeCell(shape))
+            Check.Equal(Color.White, Pixel(capture, 18, 50), "Left of the shape")
+            if stroke > 0 { Check.Equal(StrokedPathCell.Line, Pixel(capture, 22, 50), "Stroke over the shadow") }
+            Check.Equal(Color.Black, Pixel(capture, 20 + stroke + 1, 50), "Shadow starts at the inner edge")
+            Check.Equal(Color.Black, Pixel(capture, 20 + stroke + 8, 50), "Shadow is as wide as its offset")
+            Check.Equal(StrokedPathCell.Fill, Pixel(capture, 20 + stroke + 11, 50), "Fill beside the shadow")
+            Check.Equal(StrokedPathCell.Fill, Pixel(capture, 74, 50), "Fill at the other edge")
+            Check.Equal(Color.White, Pixel(capture, 82, 50), "Right of the shape")
         }
     }
 

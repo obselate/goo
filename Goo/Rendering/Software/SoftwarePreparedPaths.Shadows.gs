@@ -15,25 +15,26 @@ private struct SoftwareShapeShadow {
     internal var Minimum Vector2
     internal var Maximum Vector2
     internal var StrokeWindow Vector2
+    internal var Shift Vector2
     internal var Spread float32
     internal var OuterRadius float32
     internal var Inset bool
 
+    // An inset shadow fills the shape itself, except where the shifted and shrunken shape lets light in.
     internal func Evaluate(point Vector2) float32 {
+        if !Inset { return BlurAt(point - Shift) }
+        let shape = Sample(point)
+        return shape == 0.0F ? 0.0F : shape * (1.0F - BlurAt(point - Shift))
+    }
+
+    private func BlurAt(point Vector2) float32 {
         let center = SpreadAt(point)
-        if OuterRadius == 0.0F || (Inset && center == 0.0F) { return center }
+        if OuterRadius == 0.0F { return center }
         var result = center * 0.25F
-        var neighbor = 1.0F
         for tap in 0 ... 8 {
-            let value = SpreadAt(point + Offset(tap) * OuterRadius)
-            if Inset {
-                neighbor = MathF.Min(neighbor, value)
-                if neighbor == 0.0F { return center }
-            } else {
-                result += value * (tap < 4 ? 0.125F : 0.0625F)
-            }
+            result += SpreadAt(point + Offset(tap) * OuterRadius) * (tap < 4 ? 0.125F : 0.0625F)
         }
-        return Inset ? MathF.Max(center - neighbor, 0.0F) : result
+        return result
     }
 
     private func SpreadAt(point Vector2) float32 {
@@ -115,16 +116,16 @@ private sealed partial class SoftwarePreparedPaths {
         let stroked = mask.Stroke.Width > 0.0F
         let padding = stroked ? resolveShapeStrokeExtent(mask.Stroke.Width, mask.Stroke.Join, mask.Stroke.MiterLimit,
             mask.Stroke.Cap) * MathF.Max(dpi.X, dpi.Y) + 1.0F : 2.0F
-        let radius = if shadow.Inset { MathF.Max(MathF.Max(MathF.Abs(shadow.Spread), shadow.Blur), 1.0F) }
-            else if shadow.Blur > 0.0F { MathF.Max(shadow.Blur * 0.75F, 0.5F) } else { 0.0F }
+        let radius = shadow.Blur > 0.0F ? MathF.Max(shadow.Blur * 0.75F, 0.5F) : 0.0F
         let pathMin = Vector2(encoding.MinimumX, encoding.MinimumY)
         let pathMax = Vector2(encoding.MaximumX, encoding.MaximumY)
         let geometry = SoftwareAffineQuad(ConservativeBounds{X: pathMin.X, Y: pathMin.Y,
             Width: pathMax.X - pathMin.X, Height: pathMax.Y - pathMin.Y}, path)
         geometry.Bounds(Vector2.Zero, geometry.Size, out var sampleLow, out var sampleHigh)
-        let support = Vector2(padding + MathF.Abs(shadow.Spread) + (shadow.Inset ? 0.0F : radius))
-        low = Vector2.Max(low, sampleLow + offset - support)
-        high = Vector2.Min(high, sampleHigh + offset + support)
+        let support = Vector2(shadow.Inset ? padding : padding + MathF.Abs(shadow.Spread) + radius)
+        let moved = shadow.Inset ? Vector2.Zero : offset
+        low = Vector2.Max(low, sampleLow + moved - support)
+        high = Vector2.Min(high, sampleHigh + moved + support)
         let left = ClippedPixel(low.X, width)
         let top = ClippedPixel(low.Y, height)
         let right = ClippedPixel(high.X, width)
@@ -150,7 +151,8 @@ private sealed partial class SoftwarePreparedPaths {
             let source = SoftwareShapeShadow{Coverage: coverage, PathInverse: inverse, Mask: maskQuad,
                 Minimum: Vector2.Max(minimum - Vector2(2.0F), sampleLow - origin - Vector2(padding)),
                 Maximum: Vector2.Min(maximum + Vector2(2.0F), sampleHigh - origin + Vector2(padding)),
-                StrokeWindow: strokeWindow, Spread: shadow.Spread, OuterRadius: radius, Inset: shadow.Inset}
+                StrokeWindow: strokeWindow, Shift: offset, Spread: shadow.Inset ? -shadow.Spread : shadow.Spread,
+                OuterRadius: radius, Inset: shadow.Inset}
             let pixels = [checked(key.Width * key.Height)]uint8
             for y in 0 ... key.Height {
                 let sy = float32(y) + 0.5F
@@ -158,7 +160,7 @@ private sealed partial class SoftwarePreparedPaths {
                 var x1 = key.Width
                 drawQuad.Span(sy, Vector2.Zero, drawQuad.Size, ref x0, ref x1)
                 for x in x0 ... x1 {
-                    let point = Vector2(float32(x) + 0.5F, sy) - offset
+                    let point = Vector2(float32(x) + 0.5F, sy)
                     pixels[y * key.Width + x] = uint8(MathF.Round(source.Evaluate(point) * 255.0F))
                 }
             }

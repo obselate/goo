@@ -238,9 +238,9 @@
       "source": "batched_ui.frag.slang",
       "output": "batched_ui.frag.spv",
       "entryPoint": "main",
-      "sourceSha256": "129685efc762ce5b537040b117fd48abbe3a97966d335af3fdd7e76605b5497b",
-      "outputSha256": "f15b2d734234d4aa6afbec72d0d1fb562f8e2a150f2f985cff86aab9ae603568",
-      "outputBytes": 362268,
+      "sourceSha256": "b703755977e12a929b1b839e9d9ec7470a0b0c2bec39a81d5a99445b94bd3e48",
+      "outputSha256": "d8a99f4b3917aa34eb1a8abd099f0861d8f12a902e150998e7a333a0227813a2",
+      "outputBytes": 510640,
       "capabilities": [1, 5379],
       "inputs": [
         { "location": 0, "type": "vec2", "name": "uv" },

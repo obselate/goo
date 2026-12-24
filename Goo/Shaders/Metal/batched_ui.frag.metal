@@ -3,11 +3,11 @@
 #include <metal_texture>
 using namespace metal;
 
-#line 391 "/work/Goo/Shaders/Vulkan/Source/path_stroke_eval.slang"
-constant array<float2, int(8)> gooStrokeSampleOffsets_0 = { float2(-0.375f, -0.25f), float2(-0.125f, -0.25f), float2(0.125f, -0.25f), float2(0.375f, -0.25f), float2(-0.375f, 0.25f), float2(-0.125f, 0.25f), float2(0.125f, 0.25f), float2(0.375f, 0.25f) };
-
 #line 120 "/work/Goo/Shaders/Vulkan/Source/batched_ui.frag.slang"
 constant array<float2, int(8)> shadowOffsets_0 = { float2(1.0f, 0.0f), float2(-1.0f, 0.0f), float2(0.0f, 1.0f), float2(0.0f, -1.0f), float2(1.0f, 1.0f), float2(-1.0f, 1.0f), float2(1.0f, -1.0f), float2(-1.0f, -1.0f) };
+
+#line 391 "/work/Goo/Shaders/Vulkan/Source/path_stroke_eval.slang"
+constant array<float2, int(8)> gooStrokeSampleOffsets_0 = { float2(-0.375f, -0.25f), float2(-0.125f, -0.25f), float2(0.125f, -0.25f), float2(0.375f, -0.25f), float2(-0.375f, 0.25f), float2(-0.125f, 0.25f), float2(0.125f, 0.25f), float2(0.375f, 0.25f) };
 
 #line 3 "/work/Goo/Shaders/Vulkan/Source/rounded_rect.slang"
 float4 gooNormalizeRadii_0(float2 size_0, float4 source_0)
@@ -9333,43 +9333,192 @@ float shapeMaskSample_0(float2 screenPoint_0, KernelContext_0 thread* kernelCont
 }
 
 
+#line 63
+float shapeMaskSample_1(float2 screenPoint_1, KernelContext_0 thread* kernelContext_8)
+{
+
+    uint packedMask_1 = (uint4(kernelContext_8->gooPrimitiveBuffer_0[kernelContext_8->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).y;
+
+#line 66
+    float result_9;
+    if((packedMask_1 & 1U) != 0U)
+    {
+        uint recordIndex_2 = packedMask_1 >> 1U;
+
+        uint recordTableBase_2 = kernelContext_8->gooScissorBuffer_0[3U];
+        if(recordIndex_2 < (kernelContext_8->gooScissorBuffer_0)[2U])
+        {
+            uint entryBase_2 = recordTableBase_2 + recordIndex_2 * 24U;
+
+            if(kernelContext_8->gooScissorBuffer_0[entryBase_2 + 20U] != 0U)
+            {
+
+
+                float _S432 = (as_type<float>((kernelContext_8->gooScissorBuffer_0[entryBase_2 + 1U])));
+                float _S433 = (as_type<float>((kernelContext_8->gooScissorBuffer_0[entryBase_2 + 2U])));
+                float _S434 = (as_type<float>((kernelContext_8->gooScissorBuffer_0[entryBase_2 + 3U])));
+                float _S435 = screenPoint_1.x;
+
+#line 83
+                bool _S436;
+
+#line 83
+                if(_S435 >= (as_type<float>((kernelContext_8->gooScissorBuffer_0[entryBase_2]))))
+                {
+
+#line 83
+                    _S436 = (screenPoint_1.y) >= _S432;
+
+#line 83
+                }
+                else
+                {
+
+#line 83
+                    _S436 = false;
+
+#line 83
+                }
+                if(_S436)
+                {
+
+#line 84
+                    _S436 = _S435 < _S433;
+
+#line 84
+                }
+                else
+                {
+
+#line 84
+                    _S436 = false;
+
+#line 84
+                }
+
+#line 84
+                if(_S436)
+                {
+
+#line 84
+                    _S436 = (screenPoint_1.y) < _S434;
+
+#line 84
+                }
+                else
+                {
+
+#line 84
+                    _S436 = false;
+
+#line 84
+                }
+
+#line 83
+                if(_S436)
+                {
+
+                    uint strokeEntryPlusOne_1 = kernelContext_8->gooScissorBuffer_0[entryBase_2 + 23U];
+                    if(strokeEntryPlusOne_1 == 0U)
+                    {
+
+#line 87
+                        float _S437 = gooScissorRecordCoverage_0(recordIndex_2, screenPoint_1, kernelContext_8);
+
+#line 87
+                        result_9 = _S437;
+
+#line 87
+                    }
+                    else
+                    {
+
+#line 94
+                        float _S438 = (as_type<float>((kernelContext_8->gooScissorBuffer_0[entryBase_2 + 4U])));
+                        float _S439 = (as_type<float>((kernelContext_8->gooScissorBuffer_0[entryBase_2 + 5U])));
+
+
+
+                        float _S440 = (as_type<float>((kernelContext_8->gooScissorBuffer_0[entryBase_2 + 8U])));
+                        float _S441 = (as_type<float>((kernelContext_8->gooScissorBuffer_0[entryBase_2 + 9U])));
+
+
+                        float3 screenH_4 = float3(screenPoint_1, 1.0f);
+
+#line 110
+                        float _S442 = gooEvaluatePathStroke_0(kernelContext_8->gooClipPathBuffer_0, kernelContext_8->gooStrokeBuffer_0, kernelContext_8->gooScissorBuffer_0[entryBase_2 + 21U], strokeEntryPlusOne_1, kernelContext_8->gooScissorBuffer_0[entryBase_2 + 22U], float2(dot(float3(_S438, _S439, (as_type<float>((kernelContext_8->gooScissorBuffer_0[entryBase_2 + 6U])))), screenH_4), dot(float3(_S440, _S441, (as_type<float>((kernelContext_8->gooScissorBuffer_0[entryBase_2 + 10U])))), screenH_4)), float2(_S438, _S440), float2(_S439, _S441), (float4(kernelContext_8->gooPrimitiveBuffer_0[kernelContext_8->gooPrimitiveRecordOrdinal_0].stopPositions_0) ).zw);
+
+#line 110
+                        result_9 = _S442;
+
+#line 87
+                    }
+
+#line 83
+                }
+                else
+                {
+
+#line 83
+                    result_9 = 0.0f;
+
+#line 83
+                }
+
+#line 76
+            }
+            else
+            {
+
+#line 76
+                result_9 = 0.0f;
+
+#line 76
+            }
+
+#line 72
+        }
+        else
+        {
+
+#line 72
+            result_9 = 0.0f;
+
+#line 72
+        }
+
+#line 67
+    }
+    else
+    {
+
+#line 67
+        result_9 = 0.0f;
+
+#line 67
+    }
+
+#line 116
+    return result_9;
+}
+
+
 #line 127
-float evaluateShapeShadowCoverage_0(float2 point_16, float spread_0, float blur_0, bool inset_1, KernelContext_0 thread* kernelContext_8)
+float evaluateShapeShadowCoverage_0(float2 point_16, float spread_0, float blur_0, KernelContext_0 thread* kernelContext_9)
 {
 
 #line 127
-    float neighbor_0;
+    float _S443;
 
-    bool _S432 = !inset_1;
-
-#line 129
-    bool hasBlur_0;
+    bool hasBlur_0 = blur_0 > 0.0f;
 
 #line 129
-    if(_S432)
-    {
-
-#line 129
-        hasBlur_0 = blur_0 > 0.0f;
-
-#line 129
-    }
-    else
-    {
-
-#line 129
-        hasBlur_0 = false;
-
-#line 129
-    }
-
-#line 129
-    bool _S433;
-    if(inset_1)
+    int _S444;
+    if(hasBlur_0)
     {
 
 #line 130
-        _S433 = true;
+        _S444 = int(9);
 
 #line 130
     }
@@ -9377,39 +9526,18 @@ float evaluateShapeShadowCoverage_0(float2 point_16, float spread_0, float blur_
     {
 
 #line 130
-        _S433 = hasBlur_0;
+        _S444 = int(1);
 
 #line 130
     }
 
 #line 130
-    int _S434;
-
-#line 130
-    if(_S433)
-    {
-
-#line 130
-        _S434 = int(9);
-
-#line 130
-    }
-    else
-    {
-
-#line 130
-        _S434 = int(1);
-
-#line 130
-    }
-
-#line 130
-    int _S435;
+    int _S445;
     if(spread_0 != 0.0f)
     {
 
 #line 131
-        _S435 = int(9);
+        _S445 = int(9);
 
 #line 131
     }
@@ -9417,36 +9545,12 @@ float evaluateShapeShadowCoverage_0(float2 point_16, float spread_0, float blur_
     {
 
 #line 131
-        _S435 = int(1);
+        _S445 = int(1);
 
 #line 131
     }
-    float spreadDist_0 = abs(spread_0);
-
-#line 132
-    float _S436;
-    if(inset_1)
-    {
-
-#line 133
-        _S436 = max(max(spreadDist_0, blur_0), 1.0f);
-
-#line 133
-    }
-    else
-    {
-
-#line 133
-        _S436 = max(blur_0 * 0.75f, 0.5f);
-
-#line 133
-    }
-
-#line 133
-    float neighbor_1 = 1.0f;
-
-#line 133
-    float centerSpread_0 = 0.0f;
+    float _S446 = abs(spread_0);
+    float _S447 = max(blur_0 * 0.75f, 0.5f);
 
 #line 133
     int outer_0 = int(0);
@@ -9454,45 +9558,46 @@ float evaluateShapeShadowCoverage_0(float2 point_16, float spread_0, float blur_
 #line 133
     float accum_0 = 0.0f;
 
-#line 140
+
+
     for(;;)
     {
 
-#line 140
-        if(outer_0 < _S434)
+#line 137
+        if(outer_0 < _S444)
         {
         }
         else
         {
 
-#line 140
+#line 137
             break;
         }
-        bool _S437 = outer_0 == int(0);
+        bool _S448 = outer_0 == int(0);
 
-#line 142
-        float2 _S438;
-        if(_S437)
+#line 139
+        float2 _S449;
+        if(_S448)
         {
 
-#line 143
-            _S438 = point_16;
+#line 140
+            _S449 = point_16;
 
-#line 143
+#line 140
         }
         else
         {
 
-#line 143
-            _S438 = point_16 + shadowOffsets_0[outer_0 - int(1)] * float2(_S436) ;
+#line 140
+            _S449 = point_16 + shadowOffsets_0[outer_0 - int(1)] * float2(_S447) ;
 
-#line 143
+#line 140
         }
 
-#line 143
+#line 140
         float spreadVal_0 = 0.0f;
 
-#line 143
+#line 140
         int inner_0 = int(0);
 
 
@@ -9500,69 +9605,69 @@ float evaluateShapeShadowCoverage_0(float2 point_16, float spread_0, float blur_
         for(;;)
         {
 
-#line 147
-            if(inner_0 < _S435)
+#line 144
+            if(inner_0 < _S445)
             {
             }
             else
             {
 
-#line 147
+#line 144
                 break;
             }
-            bool _S439 = inner_0 == int(0);
+            bool _S450 = inner_0 == int(0);
 
-#line 149
+#line 146
             float2 samplePoint_0;
-            if(_S439)
+            if(_S450)
             {
 
-#line 150
-                samplePoint_0 = _S438;
+#line 147
+                samplePoint_0 = _S449;
 
-#line 150
+#line 147
             }
             else
             {
 
-#line 151
-                int _S440 = inner_0 - int(1);
+#line 148
+                int _S451 = inner_0 - int(1);
 
-#line 151
+#line 148
                 if(inner_0 <= int(4))
                 {
 
-#line 151
-                    neighbor_0 = spreadDist_0;
+#line 148
+                    _S443 = _S446;
 
-#line 151
+#line 148
                 }
                 else
                 {
 
-#line 151
-                    neighbor_0 = spreadDist_0 * 0.70710676908493042f;
+#line 148
+                    _S443 = _S446 * 0.70710676908493042f;
 
-#line 151
+#line 148
                 }
 
-#line 151
-                samplePoint_0 = _S438 + shadowOffsets_0[_S440] * float2(neighbor_0) ;
+#line 148
+                samplePoint_0 = _S449 + shadowOffsets_0[_S451] * float2(_S443) ;
 
-#line 150
+#line 147
             }
 
-#line 150
-            float _S441 = shapeMaskSample_0(samplePoint_0, kernelContext_8);
+#line 147
+            float _S452 = shapeMaskSample_1(samplePoint_0, kernelContext_9);
 
 
-            if(_S439)
+            if(_S450)
             {
 
-#line 153
-                spreadVal_0 = _S441;
+#line 150
+                spreadVal_0 = _S452;
 
-#line 153
+#line 150
             }
             else
             {
@@ -9572,210 +9677,118 @@ float evaluateShapeShadowCoverage_0(float2 point_16, float spread_0, float blur_
                 if(spread_0 > 0.0f)
                 {
 
-#line 159
-                    neighbor_0 = max(spreadVal_0, _S441);
+#line 156
+                    _S443 = max(spreadVal_0, _S452);
 
-#line 159
+#line 156
                 }
                 else
                 {
 
-#line 159
-                    neighbor_0 = min(spreadVal_0, _S441);
+#line 156
+                    _S443 = min(spreadVal_0, _S452);
 
-#line 159
+#line 156
                 }
 
-#line 159
-                spreadVal_0 = neighbor_0;
+#line 156
+                spreadVal_0 = _S443;
 
-#line 153
+#line 150
             }
 
-#line 147
+#line 144
             inner_0 = inner_0 + int(1);
 
-#line 147
+#line 144
         }
 
-#line 163
-        if(_S437)
+#line 160
+        if(!hasBlur_0)
         {
 
-            if(inset_1)
-            {
+#line 160
+            return spreadVal_0;
+        }
 
-#line 166
-                _S433 = spreadVal_0 <= 0.0f;
+#line 161
+        if(_S448)
+        {
 
-#line 166
-            }
-            else
-            {
+#line 161
+            _S443 = 0.25f;
 
-#line 166
-                _S433 = false;
-
-#line 166
-            }
-
-#line 166
-            if(_S433)
-            {
-                return 0.0f;
-            }
-
-#line 168
-            bool _S442;
-
-            if(_S432)
-            {
-
-#line 170
-                _S442 = !hasBlur_0;
-
-#line 170
-            }
-            else
-            {
-
-#line 170
-                _S442 = false;
-
-#line 170
-            }
-
-#line 170
-            if(_S442)
-            {
-                return spreadVal_0;
-            }
-            float _S443 = spreadVal_0 * 0.25f;
-
-#line 174
-            centerSpread_0 = spreadVal_0;
-
-#line 174
-            accum_0 = _S443;
-
-#line 163
+#line 161
         }
         else
         {
 
-#line 163
-            float accum_1;
-
-#line 176
-            if(inset_1)
+#line 161
+            if(outer_0 <= int(4))
             {
 
-#line 176
-                neighbor_0 = min(neighbor_1, spreadVal_0);
+#line 161
+                _S443 = 0.125f;
 
-#line 176
-                accum_1 = accum_0;
-
-#line 176
+#line 161
             }
             else
             {
 
+#line 161
+                _S443 = 0.0625f;
 
-
-                if(outer_0 <= int(4))
-                {
-
-#line 182
-                    neighbor_0 = 0.125f;
-
-#line 182
-                }
-                else
-                {
-
-#line 182
-                    neighbor_0 = 0.0625f;
-
-#line 182
-                }
-                float accum_2 = accum_0 + spreadVal_0 * neighbor_0;
-
-#line 183
-                neighbor_0 = neighbor_1;
-
-#line 183
-                accum_1 = accum_2;
-
-#line 176
+#line 161
             }
 
-#line 176
-            neighbor_1 = neighbor_0;
-
-#line 176
-            accum_0 = accum_1;
-
-#line 163
+#line 161
         }
 
-#line 140
+#line 161
+        float accum_1 = accum_0 + spreadVal_0 * _S443;
+
+#line 137
         outer_0 = outer_0 + int(1);
 
-#line 140
+#line 137
+        accum_0 = accum_1;
+
+#line 137
     }
 
-#line 187
-    if(inset_1)
-    {
-
-#line 187
-        _S436 = clamp(centerSpread_0 - neighbor_1, 0.0f, 1.0f);
-
-#line 187
-    }
-    else
-    {
-
-#line 187
-        _S436 = clamp(accum_0, 0.0f, 1.0f);
-
-#line 187
-    }
-
-#line 187
-    return _S436;
+#line 164
+    return clamp(accum_0, 0.0f, 1.0f);
 }
 
 
 #line 1 "/work/Goo/Shaders/Vulkan/Source/box_shadow.slang"
 float normalizedShadowRadiusScale_0(float2 size_4, float4 cornerRadii_2)
 {
-    float _S444 = max(size_4.x, 0.0f);
-    float _S445 = max(size_4.y, 0.0f);
-    float _S446 = cornerRadii_2.x;
+    float _S453 = max(size_4.x, 0.0f);
+    float _S454 = max(size_4.y, 0.0f);
+    float _S455 = cornerRadii_2.x;
 
 #line 5
-    float _S447 = cornerRadii_2.y;
+    float _S456 = cornerRadii_2.y;
 
 #line 5
-    float _S448 = cornerRadii_2.w;
+    float _S457 = cornerRadii_2.w;
 
 #line 5
-    float _S449 = cornerRadii_2.z;
+    float _S458 = cornerRadii_2.z;
 
 #line 5
-    float _S450 = max(_S446 + _S447, _S448 + _S449);
-    float _S451 = max(_S446 + _S448, _S447 + _S449);
+    float _S459 = max(_S455 + _S456, _S457 + _S458);
+    float _S460 = max(_S455 + _S457, _S456 + _S458);
 
 #line 6
-    bool _S452;
+    bool _S461;
 
-    if(_S450 > _S444)
+    if(_S459 > _S453)
     {
 
 #line 8
-        _S452 = _S450 > 0.0f;
+        _S461 = _S459 > 0.0f;
 
 #line 8
     }
@@ -9783,20 +9796,20 @@ float normalizedShadowRadiusScale_0(float2 size_4, float4 cornerRadii_2)
     {
 
 #line 8
-        _S452 = false;
+        _S461 = false;
 
 #line 8
     }
 
 #line 8
-    float _S453;
+    float _S462;
 
 #line 8
-    if(_S452)
+    if(_S461)
     {
 
 #line 8
-        _S453 = _S444 / _S450;
+        _S462 = _S453 / _S459;
 
 #line 8
     }
@@ -9804,15 +9817,15 @@ float normalizedShadowRadiusScale_0(float2 size_4, float4 cornerRadii_2)
     {
 
 #line 8
-        _S453 = 1.0f;
+        _S462 = 1.0f;
 
 #line 8
     }
-    if(_S451 > _S445)
+    if(_S460 > _S454)
     {
 
 #line 9
-        _S452 = _S451 > 0.0f;
+        _S461 = _S460 > 0.0f;
 
 #line 9
     }
@@ -9820,20 +9833,20 @@ float normalizedShadowRadiusScale_0(float2 size_4, float4 cornerRadii_2)
     {
 
 #line 9
-        _S452 = false;
+        _S461 = false;
 
 #line 9
     }
 
 #line 9
-    float _S454;
+    float _S463;
 
 #line 9
-    if(_S452)
+    if(_S461)
     {
 
 #line 9
-        _S454 = _S445 / _S451;
+        _S463 = _S454 / _S460;
 
 #line 9
     }
@@ -9841,19 +9854,19 @@ float normalizedShadowRadiusScale_0(float2 size_4, float4 cornerRadii_2)
     {
 
 #line 9
-        _S454 = 1.0f;
+        _S463 = 1.0f;
 
 #line 9
     }
-    return clamp(min(_S453, _S454), 0.0f, 1.0f);
+    return clamp(min(_S462, _S463), 0.0f, 1.0f);
 }
 
 float shadowRoundedDistance_0(float2 point_17, float2 size_5, float4 cornerRadii_3)
 {
-    float2 _S455 = size_5 * float2(0.5f) ;
+    float2 _S464 = size_5 * float2(0.5f) ;
 
 #line 15
-    float2 centered_2 = point_17 - _S455;
+    float2 centered_2 = point_17 - _S464;
     bool left_1 = (centered_2.x) < 0.0f;
 
     float4 normalizedRadii_0 = cornerRadii_3 * float4(normalizedShadowRadiusScale_0(size_5, cornerRadii_3)) ;
@@ -9908,30 +9921,30 @@ float shadowRoundedDistance_0(float2 point_17, float2 size_5, float4 cornerRadii
     }
 
     float radius_3 = clamp(radius_2, 0.0f, min(size_5.x, size_5.y) * 0.5f);
-    float2 q_4 = abs(centered_2) - _S455 + float2(radius_3) ;
+    float2 q_4 = abs(centered_2) - _S464 + float2(radius_3) ;
     return length(max(q_4, float2(0.0f) )) + min(max(q_4.x, q_4.y), 0.0f) - radius_3;
 }
 
-float shadowCanonicalEdge_0(float2 point_18, float2 size_6, float4 radii_2, float distance_8, float2 pointDx_3, float2 pointDy_3, KernelContext_0 thread* kernelContext_9)
+float shadowCanonicalEdge_0(float2 point_18, float2 size_6, float4 radii_2, float distance_8, float2 pointDx_3, float2 pointDy_3, KernelContext_0 thread* kernelContext_10)
 {
 
-    float2 direction_5 = float2(1.0f)  - float2(2.0f)  * float2(int2(floor(kernelContext_9->gooFragmentPosition_0.xy + kernelContext_9->gooScrollDither_0)) & (int2(int(1)) ));
+    float2 direction_5 = float2(1.0f)  - float2(2.0f)  * float2(int2(floor(kernelContext_10->gooFragmentPosition_0.xy + kernelContext_10->gooScrollDither_0)) & (int2(int(1)) ));
 
-    float _S456 = direction_5.x;
-    float _S457 = direction_5.y;
-    return max(abs((shadowRoundedDistance_0(point_18 + pointDx_3 * float2(_S456) , size_6, radii_2) - distance_8) * _S456) + abs((shadowRoundedDistance_0(point_18 + pointDy_3 * float2(_S457) , size_6, radii_2) - distance_8) * _S457), min(length(pointDx_3), length(pointDy_3)));
+    float _S465 = direction_5.x;
+    float _S466 = direction_5.y;
+    return max(abs((shadowRoundedDistance_0(point_18 + pointDx_3 * float2(_S465) , size_6, radii_2) - distance_8) * _S465) + abs((shadowRoundedDistance_0(point_18 + pointDy_3 * float2(_S466) , size_6, radii_2) - distance_8) * _S466), min(length(pointDx_3), length(pointDy_3)));
 }
 
 
 #line 26
-float shadowCanonicalEdge_1(float2 point_19, float2 size_7, float4 radii_3, float distance_9, float2 pointDx_4, float2 pointDy_4, KernelContext_0 thread* kernelContext_10)
+float shadowCanonicalEdge_1(float2 point_19, float2 size_7, float4 radii_3, float distance_9, float2 pointDx_4, float2 pointDy_4, KernelContext_0 thread* kernelContext_11)
 {
 
-    float2 direction_6 = float2(1.0f)  - float2(2.0f)  * float2(int2(floor(kernelContext_10->gooFragmentPosition_0.xy + kernelContext_10->gooScrollDither_0)) & (int2(int(1)) ));
+    float2 direction_6 = float2(1.0f)  - float2(2.0f)  * float2(int2(floor(kernelContext_11->gooFragmentPosition_0.xy + kernelContext_11->gooScrollDither_0)) & (int2(int(1)) ));
 
-    float _S458 = direction_6.x;
-    float _S459 = direction_6.y;
-    return max(abs((shadowRoundedDistance_0(point_19 + pointDx_4 * float2(_S458) , size_7, radii_3) - distance_9) * _S458) + abs((shadowRoundedDistance_0(point_19 + pointDy_4 * float2(_S459) , size_7, radii_3) - distance_9) * _S459), min(length(pointDx_4), length(pointDy_4)));
+    float _S467 = direction_6.x;
+    float _S468 = direction_6.y;
+    return max(abs((shadowRoundedDistance_0(point_19 + pointDx_4 * float2(_S467) , size_7, radii_3) - distance_9) * _S467) + abs((shadowRoundedDistance_0(point_19 + pointDy_4 * float2(_S468) , size_7, radii_3) - distance_9) * _S468), min(length(pointDx_4), length(pointDy_4)));
 }
 
 
@@ -9993,13 +10006,13 @@ float shadowGaussianCoverageInv_0(float distance_11, float invBlurSqrt2_0)
 
 float shadowBlurredRowCoverage_0(float2 centered_3, float2 halfSize_0, float4 radii_4, float invBlurSqrt2_1)
 {
-    float _S460 = centered_3.y;
+    float _S469 = centered_3.y;
 
 #line 52
     float2 corner_1;
 
 #line 52
-    if(_S460 < 0.0f)
+    if(_S469 < 0.0f)
     {
 
 #line 52
@@ -10015,15 +10028,15 @@ float shadowBlurredRowCoverage_0(float2 centered_3, float2 halfSize_0, float4 ra
 
 #line 52
     }
-    float2 _S461 = float2(0.0f) ;
+    float2 _S470 = float2(0.0f) ;
 
 #line 53
-    float2 delta_0 = min(float2(halfSize_0.y)  - corner_1 - float2(abs(_S460)) , _S461);
-    float2 extent_3 = float2(halfSize_0.x)  - corner_1 + sqrt(max(corner_1 * corner_1 - delta_0 * delta_0, _S461));
-    float _S462 = centered_3.x;
+    float2 delta_0 = min(float2(halfSize_0.y)  - corner_1 - float2(abs(_S469)) , _S470);
+    float2 extent_3 = float2(halfSize_0.x)  - corner_1 + sqrt(max(corner_1 * corner_1 - delta_0 * delta_0, _S470));
+    float _S471 = centered_3.x;
 
 #line 55
-    return shadowGaussianCoverageInv_0(_S462 - extent_3.y, invBlurSqrt2_1) - shadowGaussianCoverageInv_0(_S462 + extent_3.x, invBlurSqrt2_1);
+    return shadowGaussianCoverageInv_0(_S471 - extent_3.y, invBlurSqrt2_1) - shadowGaussianCoverageInv_0(_S471 + extent_3.x, invBlurSqrt2_1);
 }
 
 
@@ -10048,39 +10061,39 @@ float shadowBlurredRoundedCoverage_0(float2 point_20, float2 size_8, float4 corn
 #line 64
     float invBlurSqrt2_2 = 1.41421353816986084f / blur_1;
     float2 halfSize_1 = size_8 * float2(0.5f) ;
-    float _S463 = halfSize_1.x;
+    float _S472 = halfSize_1.x;
 
 #line 66
-    float _S464 = halfSize_1.y;
+    float _S473 = halfSize_1.y;
 
 #line 66
-    float4 radii_5 = min(cornerRadii_4 * float4(normalizedShadowRadiusScale_0(size_8, cornerRadii_4)) , float4(min(_S463, _S464)) );
+    float4 radii_5 = min(cornerRadii_4 * float4(normalizedShadowRadiusScale_0(size_8, cornerRadii_4)) , float4(min(_S472, _S473)) );
     float2 centered_4 = point_20 - halfSize_1;
-    float _S465 = centered_4.x;
-    float rectangleRow_0 = shadowGaussianCoverageInv_0(_S465 - _S463, invBlurSqrt2_2) - shadowGaussianCoverageInv_0(_S465 + _S463, invBlurSqrt2_2);
+    float _S474 = centered_4.x;
+    float rectangleRow_0 = shadowGaussianCoverageInv_0(_S474 - _S472, invBlurSqrt2_2) - shadowGaussianCoverageInv_0(_S474 + _S472, invBlurSqrt2_2);
 
-    float _S466 = centered_4.y;
+    float _S475 = centered_4.y;
 
 #line 71
-    float coverage_7 = rectangleRow_0 * (shadowGaussianCoverageInv_0(_S466 - _S464, invBlurSqrt2_2) - shadowGaussianCoverageInv_0(_S466 + _S464, invBlurSqrt2_2));
+    float coverage_7 = rectangleRow_0 * (shadowGaussianCoverageInv_0(_S475 - _S473, invBlurSqrt2_2) - shadowGaussianCoverageInv_0(_S475 + _S473, invBlurSqrt2_2));
 
-    float _S467 = max(radii_5.x, radii_5.y);
-
-#line 73
-    float _S468 = max(radii_5.z, radii_5.w);
+    float _S476 = max(radii_5.x, radii_5.y);
 
 #line 73
-    float2 bands_0 = float2(_S467, _S468);
-    float _S469 = max(_S467, _S468);
+    float _S477 = max(radii_5.z, radii_5.w);
+
+#line 73
+    float2 bands_0 = float2(_S476, _S477);
+    float _S478 = max(_S476, _S477);
 
 #line 74
-    bool _S470;
+    bool _S479;
 
-    if(_S469 <= 0.0f)
+    if(_S478 <= 0.0f)
     {
 
 #line 76
-        _S470 = true;
+        _S479 = true;
 
 #line 76
     }
@@ -10088,15 +10101,15 @@ float shadowBlurredRoundedCoverage_0(float2 point_20, float2 size_8, float4 corn
     {
 
 #line 76
-        _S470 = (abs(_S465) + 3.0f * sigma_0) < (_S463 - _S469);
+        _S479 = (abs(_S474) + 3.0f * sigma_0) < (_S472 - _S478);
 
 #line 76
     }
-    if(_S470)
+    if(_S479)
     {
 
 #line 77
-        _S470 = true;
+        _S479 = true;
 
 #line 77
     }
@@ -10104,13 +10117,13 @@ float shadowBlurredRoundedCoverage_0(float2 point_20, float2 size_8, float4 corn
     {
 
 #line 77
-        _S470 = (abs(_S466) + 3.0f * sigma_0) < (_S464 - _S469);
+        _S479 = (abs(_S475) + 3.0f * sigma_0) < (_S473 - _S478);
 
 #line 77
     }
 
 #line 75
-    if(_S470)
+    if(_S479)
     {
         return coverage_7;
     }
@@ -10154,16 +10167,16 @@ float shadowBlurredRoundedCoverage_0(float2 point_20, float2 size_8, float4 corn
 
 #line 81
         }
-        float pointDepth_0 = _S464 - side_1 * _S466;
-        float _S471 = 3.0f * sigma_0;
+        float pointDepth_0 = _S473 - side_1 * _S475;
+        float _S480 = 3.0f * sigma_0;
 
 #line 79
-        int _S472 = band_5;
+        int _S481 = band_5;
 
 
 
-        float lowRoot_0 = sqrt(clamp(pointDepth_0 - _S471, 0.0f, bands_0[band_5]));
-        float highRoot_0 = sqrt(clamp(pointDepth_0 + _S471, 0.0f, bands_0[band_5]));
+        float lowRoot_0 = sqrt(clamp(pointDepth_0 - _S480, 0.0f, bands_0[band_5]));
+        float highRoot_0 = sqrt(clamp(pointDepth_0 + _S480, 0.0f, bands_0[band_5]));
         if(highRoot_0 <= lowRoot_0)
         {
 
@@ -10175,11 +10188,11 @@ float shadowBlurredRoundedCoverage_0(float2 point_20, float2 size_8, float4 corn
         }
 
 #line 86
-        float _S473 = highRoot_0 - lowRoot_0;
+        float _S482 = highRoot_0 - lowRoot_0;
 
 #line 86
-        int count_8 = int(clamp(ceil(_S473 * sqrt(2.0f * bands_0[_S472]) / sigma_0), 2.0f, 8.0f));
-        float _S474 = _S473 / float(count_8);
+        int count_8 = int(clamp(ceil(_S482 * sqrt(2.0f * bands_0[_S481]) / sigma_0), 2.0f, 8.0f));
+        float _S483 = _S482 / float(count_8);
 
 #line 87
         float previous_3 = shadowGaussianCoverageInv_0(lowRoot_0 * lowRoot_0 - pointDepth_0, invBlurSqrt2_2);
@@ -10204,19 +10217,19 @@ float shadowBlurredRoundedCoverage_0(float2 point_20, float2 size_8, float4 corn
 #line 90
                 break;
             }
-            float rowRoot_0 = lowRoot_0 + (float(index_19) + 0.5f) * _S474;
-            int _S475 = index_19 + int(1);
+            float rowRoot_0 = lowRoot_0 + (float(index_19) + 0.5f) * _S483;
+            int _S484 = index_19 + int(1);
 
 #line 93
-            float boundaryRoot_0 = lowRoot_0 + float(_S475) * _S474;
+            float boundaryRoot_0 = lowRoot_0 + float(_S484) * _S483;
             float next_3 = shadowGaussianCoverageInv_0(boundaryRoot_0 * boundaryRoot_0 - pointDepth_0, invBlurSqrt2_2);
-            float coverage_10 = coverage_9 + (shadowBlurredRowCoverage_0(float2(_S465, side_1 * (_S464 - rowRoot_0 * rowRoot_0)), halfSize_1, radii_5, invBlurSqrt2_2) - rectangleRow_0) * (previous_3 - next_3);
+            float coverage_10 = coverage_9 + (shadowBlurredRowCoverage_0(float2(_S474, side_1 * (_S473 - rowRoot_0 * rowRoot_0)), halfSize_1, radii_5, invBlurSqrt2_2) - rectangleRow_0) * (previous_3 - next_3);
 
 #line 90
             previous_3 = next_3;
 
 #line 90
-            index_19 = _S475;
+            index_19 = _S484;
 
 #line 90
             coverage_9 = coverage_10;
@@ -10237,29 +10250,29 @@ float shadowBlurredRoundedCoverage_0(float2 point_20, float2 size_8, float4 corn
     return coverage_8;
 }
 
-float shadowRoundedCoverage_0(float2 point_21, float2 size_9, float4 radii_6, float distance_13, float blur_2, float2 pointDx_5, float2 pointDy_5, KernelContext_0 thread* kernelContext_11)
+float shadowRoundedCoverage_0(float2 point_21, float2 size_9, float4 radii_6, float distance_13, float blur_2, float2 pointDx_5, float2 pointDy_5, KernelContext_0 thread* kernelContext_12)
 {
 
     if(blur_2 <= 0.0f)
     {
 
 #line 106
-        float _S476 = shadowCanonicalEdge_1(point_21, size_9, radii_6, distance_13, pointDx_5, pointDy_5, kernelContext_11);
+        float _S485 = shadowCanonicalEdge_1(point_21, size_9, radii_6, distance_13, pointDx_5, pointDy_5, kernelContext_12);
 
 #line 106
-        return gooEdgeCoverage_0(distance_13, _S476);
+        return gooEdgeCoverage_0(distance_13, _S485);
     }
 
 #line 107
     return shadowBlurredRoundedCoverage_0(point_21, size_9, radii_6, distance_13, blur_2);
 }
 
-void shadeBoxShadow_0(float2 point_22, float2 pointDx_6, float2 pointDy_6, KernelContext_0 thread* kernelContext_12)
+void shadeBoxShadow_0(float2 point_22, float2 pointDx_6, float2 pointDy_6, KernelContext_0 thread* kernelContext_13)
 {
-    float spread_1 = (float4(kernelContext_12->gooPrimitiveBuffer_0[kernelContext_12->gooPrimitiveRecordOrdinal_0].params_0) ).x;
-    float blur_3 = (float4(kernelContext_12->gooPrimitiveBuffer_0[kernelContext_12->gooPrimitiveRecordOrdinal_0].params_0) ).y;
-    float offsetX_0 = (float4(kernelContext_12->gooPrimitiveBuffer_0[kernelContext_12->gooPrimitiveRecordOrdinal_0].params_0) ).z;
-    float offsetY_0 = (float4(kernelContext_12->gooPrimitiveBuffer_0[kernelContext_12->gooPrimitiveRecordOrdinal_0].params_0) ).w;
+    float spread_1 = (float4(kernelContext_13->gooPrimitiveBuffer_0[kernelContext_13->gooPrimitiveRecordOrdinal_0].params_0) ).x;
+    float blur_3 = (float4(kernelContext_13->gooPrimitiveBuffer_0[kernelContext_13->gooPrimitiveRecordOrdinal_0].params_0) ).y;
+    float offsetX_0 = (float4(kernelContext_13->gooPrimitiveBuffer_0[kernelContext_13->gooPrimitiveRecordOrdinal_0].params_0) ).z;
+    float offsetY_0 = (float4(kernelContext_13->gooPrimitiveBuffer_0[kernelContext_13->gooPrimitiveRecordOrdinal_0].params_0) ).w;
 
 #line 115
     float blurExtent_0;
@@ -10281,12 +10294,12 @@ void shadeBoxShadow_0(float2 point_22, float2 pointDx_6, float2 pointDy_6, Kerne
     }
 
 #line 145
-    bool inset_2 = ((uint4(kernelContext_12->gooPrimitiveBuffer_0[kernelContext_12->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).x) == 1U;
+    bool inset_1 = ((uint4(kernelContext_13->gooPrimitiveBuffer_0[kernelContext_13->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).x) == 1U;
 
 #line 145
     float expansion_0;
 
-    if(inset_2)
+    if(inset_1)
     {
 
 #line 147
@@ -10312,19 +10325,19 @@ void shadeBoxShadow_0(float2 point_22, float2 pointDx_6, float2 pointDy_6, Kerne
 
 #line 151
     float exterior_0;
-    if(inset_2)
+    if(inset_1)
     {
-        float2 baseSize_0 = max((float4(kernelContext_12->gooPrimitiveBuffer_0[kernelContext_12->gooPrimitiveRecordOrdinal_0].rect_0) ).zw - float2((expansion_0 * 2.0f)) , float2(0.00009999999747379f) );
-        float2 _S477 = point_22 - baseOffset_0;
+        float2 baseSize_0 = max((float4(kernelContext_13->gooPrimitiveBuffer_0[kernelContext_13->gooPrimitiveRecordOrdinal_0].rect_0) ).zw - float2((expansion_0 * 2.0f)) , float2(0.00009999999747379f) );
+        float2 _S486 = point_22 - baseOffset_0;
 
 #line 155
-        float baseDistance_0 = shadowRoundedDistance_0(_S477, baseSize_0, float4(kernelContext_12->gooPrimitiveBuffer_0[kernelContext_12->gooPrimitiveRecordOrdinal_0].radii_0) );
+        float baseDistance_0 = shadowRoundedDistance_0(_S486, baseSize_0, float4(kernelContext_13->gooPrimitiveBuffer_0[kernelContext_13->gooPrimitiveRecordOrdinal_0].radii_0) );
 
 #line 155
-        float _S478 = shadowCanonicalEdge_0(_S477, baseSize_0, float4(kernelContext_12->gooPrimitiveBuffer_0[kernelContext_12->gooPrimitiveRecordOrdinal_0].radii_0) , baseDistance_0, pointDx_6, pointDy_6, kernelContext_12);
+        float _S487 = shadowCanonicalEdge_0(_S486, baseSize_0, float4(kernelContext_13->gooPrimitiveBuffer_0[kernelContext_13->gooPrimitiveRecordOrdinal_0].radii_0) , baseDistance_0, pointDx_6, pointDy_6, kernelContext_13);
 
 #line 155
-        baseCoverage_0 = gooEdgeCoverage_0(baseDistance_0, _S478);
+        baseCoverage_0 = gooEdgeCoverage_0(baseDistance_0, _S487);
 
 #line 155
         exterior_0 = 1.0f;
@@ -10335,16 +10348,16 @@ void shadeBoxShadow_0(float2 point_22, float2 pointDx_6, float2 pointDy_6, Kerne
     {
 
 #line 161
-        float2 boxSize_0 = (float4(kernelContext_12->gooPrimitiveBuffer_0[kernelContext_12->gooPrimitiveRecordOrdinal_0].rect_0) ).zw - float2((expansion_0 * 2.0f)) ;
-        float2 _S479 = point_22 - baseOffset_0;
+        float2 boxSize_0 = (float4(kernelContext_13->gooPrimitiveBuffer_0[kernelContext_13->gooPrimitiveRecordOrdinal_0].rect_0) ).zw - float2((expansion_0 * 2.0f)) ;
+        float2 _S488 = point_22 - baseOffset_0;
 
 #line 162
-        float boxDistance_0 = shadowRoundedDistance_0(_S479, boxSize_0, float4(kernelContext_12->gooPrimitiveBuffer_0[kernelContext_12->gooPrimitiveRecordOrdinal_0].radii_0) );
+        float boxDistance_0 = shadowRoundedDistance_0(_S488, boxSize_0, float4(kernelContext_13->gooPrimitiveBuffer_0[kernelContext_13->gooPrimitiveRecordOrdinal_0].radii_0) );
         float step_1 = length(pointDx_6) + length(pointDy_6);
 
         if(boxDistance_0 < (-1.54999995231628418f * step_1))
         {
-            kernelContext_12->outColor_0 = float4(0.0f) ;
+            kernelContext_13->outColor_0 = float4(0.0f) ;
             return;
         }
 
@@ -10352,13 +10365,13 @@ void shadeBoxShadow_0(float2 point_22, float2 pointDx_6, float2 pointDy_6, Kerne
         {
 
 #line 171
-            float _S480 = shadowCanonicalEdge_0(_S479, boxSize_0, float4(kernelContext_12->gooPrimitiveBuffer_0[kernelContext_12->gooPrimitiveRecordOrdinal_0].radii_0) , boxDistance_0, pointDx_6, pointDy_6, kernelContext_12);
+            float _S489 = shadowCanonicalEdge_0(_S488, boxSize_0, float4(kernelContext_13->gooPrimitiveBuffer_0[kernelContext_13->gooPrimitiveRecordOrdinal_0].radii_0) , boxDistance_0, pointDx_6, pointDy_6, kernelContext_13);
 
-            float exterior_1 = saturate(1.5f + boxDistance_0 / _S480);
+            float exterior_1 = saturate(1.5f + boxDistance_0 / _S489);
 
             if(exterior_1 <= 0.0f)
             {
-                kernelContext_12->outColor_0 = float4(0.0f) ;
+                kernelContext_13->outColor_0 = float4(0.0f) ;
                 return;
             }
 
@@ -10377,29 +10390,29 @@ void shadeBoxShadow_0(float2 point_22, float2 pointDx_6, float2 pointDy_6, Kerne
         }
 
 #line 149
-        float _S481 = baseCoverage_0;
+        float _S490 = baseCoverage_0;
 
 #line 149
         baseCoverage_0 = 1.0f;
 
 #line 149
-        exterior_0 = _S481;
+        exterior_0 = _S490;
 
 
     }
 
 #line 184
-    bool _S482 = !inset_2;
+    bool _S491 = !inset_1;
 
 #line 184
-    bool _S483;
+    bool _S492;
 
 #line 184
-    if(_S482)
+    if(_S491)
     {
 
 #line 184
-        _S483 = true;
+        _S492 = true;
 
 #line 184
     }
@@ -10407,7 +10420,7 @@ void shadeBoxShadow_0(float2 point_22, float2 pointDx_6, float2 pointDy_6, Kerne
     {
 
 #line 184
-        _S483 = baseCoverage_0 > 0.0f;
+        _S492 = baseCoverage_0 > 0.0f;
 
 #line 184
     }
@@ -10416,9 +10429,9 @@ void shadeBoxShadow_0(float2 point_22, float2 pointDx_6, float2 pointDy_6, Kerne
     float coverage_11;
 
 #line 184
-    if(_S483)
+    if(_S492)
     {
-        if(inset_2)
+        if(inset_1)
         {
 
 #line 186
@@ -10437,15 +10450,15 @@ void shadeBoxShadow_0(float2 point_22, float2 pointDx_6, float2 pointDy_6, Kerne
 
 #line 186
         float2 shapeOffset_0 = float2(blurExtent_0) ;
-        float2 shapeSize_0 = (float4(kernelContext_12->gooPrimitiveBuffer_0[kernelContext_12->gooPrimitiveRecordOrdinal_0].rect_0) ).zw - shapeOffset_0 * float2(2.0f) ;
+        float2 shapeSize_0 = (float4(kernelContext_13->gooPrimitiveBuffer_0[kernelContext_13->gooPrimitiveRecordOrdinal_0].rect_0) ).zw - shapeOffset_0 * float2(2.0f) ;
 
 #line 187
         float4 shapeRadii_0;
-        if(inset_2)
+        if(inset_1)
         {
 
 #line 188
-            shapeRadii_0 = max(float4(kernelContext_12->gooPrimitiveBuffer_0[kernelContext_12->gooPrimitiveRecordOrdinal_0].radii_0)  - float4(spread_1) , float4(0.0f) );
+            shapeRadii_0 = max(float4(kernelContext_13->gooPrimitiveBuffer_0[kernelContext_13->gooPrimitiveRecordOrdinal_0].radii_0)  - float4(spread_1) , float4(0.0f) );
 
 #line 188
         }
@@ -10453,15 +10466,15 @@ void shadeBoxShadow_0(float2 point_22, float2 pointDx_6, float2 pointDy_6, Kerne
         {
 
 #line 188
-            shapeRadii_0 = float4(kernelContext_12->gooPrimitiveBuffer_0[kernelContext_12->gooPrimitiveRecordOrdinal_0].radii_0) ;
+            shapeRadii_0 = float4(kernelContext_13->gooPrimitiveBuffer_0[kernelContext_13->gooPrimitiveRecordOrdinal_0].radii_0) ;
 
 #line 188
         }
-        if(_S482)
+        if(_S491)
         {
 
 #line 189
-            _S483 = true;
+            _S492 = true;
 
 #line 189
         }
@@ -10473,7 +10486,7 @@ void shadeBoxShadow_0(float2 point_22, float2 pointDx_6, float2 pointDy_6, Kerne
             {
 
 #line 189
-                _S483 = (shapeSize_0.y) > 0.0f;
+                _S492 = (shapeSize_0.y) > 0.0f;
 
 #line 189
             }
@@ -10481,7 +10494,7 @@ void shadeBoxShadow_0(float2 point_22, float2 pointDx_6, float2 pointDy_6, Kerne
             {
 
 #line 189
-                _S483 = false;
+                _S492 = false;
 
 #line 189
             }
@@ -10490,15 +10503,15 @@ void shadeBoxShadow_0(float2 point_22, float2 pointDx_6, float2 pointDy_6, Kerne
         }
 
 #line 189
-        if(_S483)
+        if(_S492)
         {
-            float2 _S484 = point_22 - shapeOffset_0;
+            float2 _S493 = point_22 - shapeOffset_0;
 
 #line 191
-            float _S485 = shadowRoundedCoverage_0(_S484, shapeSize_0, shapeRadii_0, shadowRoundedDistance_0(_S484, shapeSize_0, shapeRadii_0), blur_3, pointDx_6, pointDy_6, kernelContext_12);
+            float _S494 = shadowRoundedCoverage_0(_S493, shapeSize_0, shapeRadii_0, shadowRoundedDistance_0(_S493, shapeSize_0, shapeRadii_0), blur_3, pointDx_6, pointDy_6, kernelContext_13);
 
 #line 191
-            coverage_11 = _S485;
+            coverage_11 = _S494;
 
 #line 189
         }
@@ -10512,7 +10525,7 @@ void shadeBoxShadow_0(float2 point_22, float2 pointDx_6, float2 pointDy_6, Kerne
         }
 
 #line 195
-        if(inset_2)
+        if(inset_1)
         {
 
 #line 195
@@ -10535,242 +10548,312 @@ void shadeBoxShadow_0(float2 point_22, float2 pointDx_6, float2 pointDy_6, Kerne
 #line 201
     if(coverage_11 <= 0.0f)
     {
-        kernelContext_12->outColor_0 = float4(0.0f) ;
+        kernelContext_13->outColor_0 = float4(0.0f) ;
         return;
     }
-    float4 color_0 = unpackColor_0((uint4(kernelContext_12->gooPrimitiveBuffer_0[kernelContext_12->gooPrimitiveRecordOrdinal_0].packedColors_0) ).x, (uint4(kernelContext_12->gooPrimitiveBuffer_0[kernelContext_12->gooPrimitiveRecordOrdinal_0].packedColors_0) ).w, 0U);
+    float4 color_0 = unpackColor_0((uint4(kernelContext_13->gooPrimitiveBuffer_0[kernelContext_13->gooPrimitiveRecordOrdinal_0].packedColors_0) ).x, (uint4(kernelContext_13->gooPrimitiveBuffer_0[kernelContext_13->gooPrimitiveRecordOrdinal_0].packedColors_0) ).w, 0U);
 
 
 
-    kernelContext_12->outColor_0 = color_0 * float4(saturate(coverage_11 + (fract(52.98291778564453125f * fract(dot(floor(kernelContext_12->gooFragmentPosition_0.xy + kernelContext_12->gooScrollDither_0), float2(0.06711056083440781f, 0.00583714991807938f)))) - 0.5f) / (255.0f * max(color_0.w, 0.00400000018998981f))))  * float4(exterior_0) ;
+    kernelContext_13->outColor_0 = color_0 * float4(saturate(coverage_11 + (fract(52.98291778564453125f * fract(dot(floor(kernelContext_13->gooFragmentPosition_0.xy + kernelContext_13->gooScrollDither_0), float2(0.06711056083440781f, 0.00583714991807938f)))) - 0.5f) / (255.0f * max(color_0.w, 0.00400000018998981f))))  * float4(exterior_0) ;
     return;
 }
 
 
-#line 190 "/work/Goo/Shaders/Vulkan/Source/batched_ui.frag.slang"
-void shadeShadow_0(float2 point_23, float2 pointDx_7, float2 pointDy_7, KernelContext_0 thread* kernelContext_13)
+#line 167 "/work/Goo/Shaders/Vulkan/Source/batched_ui.frag.slang"
+void shadeShadow_0(float2 point_23, float2 pointDx_7, float2 pointDy_7, KernelContext_0 thread* kernelContext_14)
 {
-    if((((uint4(kernelContext_13->gooPrimitiveBuffer_0[kernelContext_13->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).y) & 1U) != 0U)
+    if((((uint4(kernelContext_14->gooPrimitiveBuffer_0[kernelContext_14->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).y) & 1U) != 0U)
     {
-        float spread_2 = (float4(kernelContext_13->gooPrimitiveBuffer_0[kernelContext_13->gooPrimitiveRecordOrdinal_0].params_0) ).x;
-        float blur_4 = (float4(kernelContext_13->gooPrimitiveBuffer_0[kernelContext_13->gooPrimitiveRecordOrdinal_0].params_0) ).y;
-        float offsetX_1 = (float4(kernelContext_13->gooPrimitiveBuffer_0[kernelContext_13->gooPrimitiveRecordOrdinal_0].params_0) ).z;
-        float offsetY_1 = (float4(kernelContext_13->gooPrimitiveBuffer_0[kernelContext_13->gooPrimitiveRecordOrdinal_0].params_0) ).w;
+        float spread_2 = (float4(kernelContext_14->gooPrimitiveBuffer_0[kernelContext_14->gooPrimitiveRecordOrdinal_0].params_0) ).x;
+        float blur_4 = (float4(kernelContext_14->gooPrimitiveBuffer_0[kernelContext_14->gooPrimitiveRecordOrdinal_0].params_0) ).y;
+        float offsetX_1 = (float4(kernelContext_14->gooPrimitiveBuffer_0[kernelContext_14->gooPrimitiveRecordOrdinal_0].params_0) ).z;
+        float offsetY_1 = (float4(kernelContext_14->gooPrimitiveBuffer_0[kernelContext_14->gooPrimitiveRecordOrdinal_0].params_0) ).w;
 
-#line 197
-        float2 _S486 = gooClipScreenPosition_0(kernelContext_13);
+#line 174
+        float2 _S495 = gooClipScreenPosition_0(kernelContext_14);
 
-#line 197
-        float _S487 = evaluateShapeShadowCoverage_0(_S486 - float2(offsetX_1, offsetY_1), spread_2, blur_4, ((uint4(kernelContext_13->gooPrimitiveBuffer_0[kernelContext_13->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).x) == 1U, kernelContext_13);
+        float2 sourcePoint_0 = _S495 - float2(offsetX_1, offsetY_1);
+        bool inset_2 = ((uint4(kernelContext_14->gooPrimitiveBuffer_0[kernelContext_14->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).x) == 1U;
 
-#line 202
-        kernelContext_13->outColor_0 = unpackColor_0((uint4(kernelContext_13->gooPrimitiveBuffer_0[kernelContext_13->gooPrimitiveRecordOrdinal_0].packedColors_0) ).x, (uint4(kernelContext_13->gooPrimitiveBuffer_0[kernelContext_13->gooPrimitiveRecordOrdinal_0].packedColors_0) ).w, 0U) * float4(_S487) ;
+#line 177
+        float coverage_12;
+
+        if(inset_2)
+        {
+
+#line 179
+            float _S496 = shapeMaskSample_0(_S495, kernelContext_14);
+
+#line 179
+            coverage_12 = _S496;
+
+#line 179
+        }
+        else
+        {
+
+#line 179
+            coverage_12 = 1.0f;
+
+#line 179
+        }
+        if(coverage_12 > 0.0f)
+        {
+
+#line 180
+            float _S497;
+
+            if(inset_2)
+            {
+
+#line 182
+                _S497 = - spread_2;
+
+#line 182
+            }
+            else
+            {
+
+#line 182
+                _S497 = spread_2;
+
+#line 182
+            }
+
+#line 182
+            float _S498 = evaluateShapeShadowCoverage_0(sourcePoint_0, _S497, blur_4, kernelContext_14);
+            if(inset_2)
+            {
+
+#line 183
+                _S497 = 1.0f - _S498;
+
+#line 183
+            }
+            else
+            {
+
+#line 183
+                _S497 = _S498;
+
+#line 183
+            }
+
+#line 183
+            coverage_12 = coverage_12 * _S497;
+
+#line 180
+        }
+
+#line 186
+        kernelContext_14->outColor_0 = unpackColor_0((uint4(kernelContext_14->gooPrimitiveBuffer_0[kernelContext_14->gooPrimitiveRecordOrdinal_0].packedColors_0) ).x, (uint4(kernelContext_14->gooPrimitiveBuffer_0[kernelContext_14->gooPrimitiveRecordOrdinal_0].packedColors_0) ).w, 0U) * float4(coverage_12) ;
         return;
     }
 
-#line 203
-    shadeBoxShadow_0(point_23, pointDx_7, pointDy_7, kernelContext_13);
+#line 187
+    shadeBoxShadow_0(point_23, pointDx_7, pointDy_7, kernelContext_14);
 
 
     return;
 }
 
 
-#line 229
-uint borderSelectedEdge_0(float2 point_24, float2 size_10, KernelContext_0 thread* kernelContext_14)
+#line 213
+uint borderSelectedEdge_0(float2 point_24, float2 size_10, KernelContext_0 thread* kernelContext_15)
 {
-    float _S488 = size_10.y;
+    float _S499 = size_10.y;
 
-#line 231
-    float _S489 = min(max((float4(kernelContext_14->gooPrimitiveBuffer_0[kernelContext_14->gooPrimitiveRecordOrdinal_0].radii_0) ).x, 0.0f), _S488);
-    float _S490 = size_10.x;
+#line 215
+    float _S500 = min(max((float4(kernelContext_15->gooPrimitiveBuffer_0[kernelContext_15->gooPrimitiveRecordOrdinal_0].radii_0) ).x, 0.0f), _S499);
+    float _S501 = size_10.x;
 
-#line 232
-    float _S491 = min(max((float4(kernelContext_14->gooPrimitiveBuffer_0[kernelContext_14->gooPrimitiveRecordOrdinal_0].radii_0) ).y, 0.0f), _S490);
-    float _S492 = min(max((float4(kernelContext_14->gooPrimitiveBuffer_0[kernelContext_14->gooPrimitiveRecordOrdinal_0].radii_0) ).z, 0.0f), max(_S488 - _S489, 0.0f));
-    float _S493 = _S490 - _S491;
+#line 216
+    float _S502 = min(max((float4(kernelContext_15->gooPrimitiveBuffer_0[kernelContext_15->gooPrimitiveRecordOrdinal_0].radii_0) ).y, 0.0f), _S501);
+    float _S503 = min(max((float4(kernelContext_15->gooPrimitiveBuffer_0[kernelContext_15->gooPrimitiveRecordOrdinal_0].radii_0) ).z, 0.0f), max(_S499 - _S500, 0.0f));
+    float _S504 = _S501 - _S502;
 
-#line 234
-    float _S494 = min(max((float4(kernelContext_14->gooPrimitiveBuffer_0[kernelContext_14->gooPrimitiveRecordOrdinal_0].radii_0) ).w, 0.0f), max(_S493, 0.0f));
+#line 218
+    float _S505 = min(max((float4(kernelContext_15->gooPrimitiveBuffer_0[kernelContext_15->gooPrimitiveRecordOrdinal_0].radii_0) ).w, 0.0f), max(_S504, 0.0f));
 
-#line 234
-    bool _S495;
-    if(_S489 > 0.0f)
+#line 218
+    bool _S506;
+    if(_S500 > 0.0f)
     {
 
-#line 235
-        _S495 = (point_24.y) < _S489;
+#line 219
+        _S506 = (point_24.y) < _S500;
 
-#line 235
+#line 219
     }
     else
     {
 
-#line 235
-        _S495 = false;
+#line 219
+        _S506 = false;
 
-#line 235
+#line 219
     }
 
-#line 235
-    if(_S495)
+#line 219
+    if(_S506)
     {
 
-#line 235
+#line 219
         return 0U;
     }
 
-#line 236
-    if(_S492 > 0.0f)
+#line 220
+    if(_S503 > 0.0f)
     {
 
-#line 236
-        _S495 = (point_24.y) >= (_S488 - _S492);
+#line 220
+        _S506 = (point_24.y) >= (_S499 - _S503);
 
-#line 236
+#line 220
     }
     else
     {
 
-#line 236
-        _S495 = false;
+#line 220
+        _S506 = false;
 
-#line 236
+#line 220
     }
 
-#line 236
-    if(_S495)
+#line 220
+    if(_S506)
     {
 
-#line 236
+#line 220
         return 2U;
     }
 
-#line 237
-    if(_S491 > 0.0f)
+#line 221
+    if(_S502 > 0.0f)
     {
 
-#line 237
-        _S495 = (point_24.x) >= _S493;
+#line 221
+        _S506 = (point_24.x) >= _S504;
 
-#line 237
+#line 221
     }
     else
     {
 
-#line 237
-        _S495 = false;
+#line 221
+        _S506 = false;
 
-#line 237
+#line 221
     }
 
-#line 237
-    if(_S495)
+#line 221
+    if(_S506)
     {
 
-#line 237
+#line 221
         return 1U;
     }
 
-#line 238
-    if(_S494 > 0.0f)
+#line 222
+    if(_S505 > 0.0f)
     {
 
-#line 238
-        _S495 = (point_24.x) < _S494;
+#line 222
+        _S506 = (point_24.x) < _S505;
 
-#line 238
+#line 222
     }
     else
     {
 
-#line 238
-        _S495 = false;
+#line 222
+        _S506 = false;
 
-#line 238
+#line 222
     }
 
-#line 238
-    if(_S495)
+#line 222
+    if(_S506)
     {
 
-#line 238
+#line 222
         return 3U;
     }
 
-#line 239
+#line 223
     return 4U;
 }
 
 
-#line 217
-float borderEdgeWidth_0(uint edge_0, float2 size_11, KernelContext_0 thread* kernelContext_15)
+#line 201
+float borderEdgeWidth_0(uint edge_0, float2 size_11, KernelContext_0 thread* kernelContext_16)
 {
-    float _S496 = size_11.y;
+    float _S507 = size_11.y;
 
-#line 219
-    float _S497 = min(max((float4(kernelContext_15->gooPrimitiveBuffer_0[kernelContext_15->gooPrimitiveRecordOrdinal_0].radii_0) ).x, 0.0f), _S496);
-    float _S498 = size_11.x;
+#line 203
+    float _S508 = min(max((float4(kernelContext_16->gooPrimitiveBuffer_0[kernelContext_16->gooPrimitiveRecordOrdinal_0].radii_0) ).x, 0.0f), _S507);
+    float _S509 = size_11.x;
 
-#line 220
-    float _S499 = min(max((float4(kernelContext_15->gooPrimitiveBuffer_0[kernelContext_15->gooPrimitiveRecordOrdinal_0].radii_0) ).y, 0.0f), _S498);
-    float _S500 = min(max((float4(kernelContext_15->gooPrimitiveBuffer_0[kernelContext_15->gooPrimitiveRecordOrdinal_0].radii_0) ).z, 0.0f), max(_S496 - _S497, 0.0f));
-    float _S501 = min(max((float4(kernelContext_15->gooPrimitiveBuffer_0[kernelContext_15->gooPrimitiveRecordOrdinal_0].radii_0) ).w, 0.0f), max(_S498 - _S499, 0.0f));
+#line 204
+    float _S510 = min(max((float4(kernelContext_16->gooPrimitiveBuffer_0[kernelContext_16->gooPrimitiveRecordOrdinal_0].radii_0) ).y, 0.0f), _S509);
+    float _S511 = min(max((float4(kernelContext_16->gooPrimitiveBuffer_0[kernelContext_16->gooPrimitiveRecordOrdinal_0].radii_0) ).z, 0.0f), max(_S507 - _S508, 0.0f));
+    float _S512 = min(max((float4(kernelContext_16->gooPrimitiveBuffer_0[kernelContext_16->gooPrimitiveRecordOrdinal_0].radii_0) ).w, 0.0f), max(_S509 - _S510, 0.0f));
     if(edge_0 == 0U)
     {
 
-#line 223
-        return _S497;
+#line 207
+        return _S508;
     }
 
-#line 224
+#line 208
     if(edge_0 == 1U)
     {
 
-#line 224
-        return _S499;
+#line 208
+        return _S510;
     }
 
-#line 225
+#line 209
     if(edge_0 == 2U)
     {
 
-#line 225
-        return _S500;
+#line 209
+        return _S511;
     }
 
-#line 226
-    return _S501;
+#line 210
+    return _S512;
 }
 
 
-#line 242
+#line 226
 float borderEdgeAlong_0(uint edge_1, float2 point_25, float2 size_12)
 {
     if(edge_1 == 0U)
     {
 
-#line 244
+#line 228
         return point_25.x;
     }
 
-#line 245
+#line 229
     if(edge_1 == 1U)
     {
 
-#line 245
+#line 229
         return point_25.y;
     }
 
-#line 246
+#line 230
     if(edge_1 == 2U)
     {
 
-#line 246
+#line 230
         return size_12.x - point_25.x;
     }
 
-#line 247
+#line 231
     return size_12.y - point_25.y;
 }
 
@@ -10779,246 +10862,246 @@ float borderEdgeAcross_0(uint edge_2, float2 point_26, float2 size_13)
     if(edge_2 == 0U)
     {
 
-#line 252
+#line 236
         return point_26.y;
     }
 
-#line 253
+#line 237
     if(edge_2 == 1U)
     {
 
-#line 253
+#line 237
         return size_13.x - point_26.x;
     }
 
-#line 254
+#line 238
     if(edge_2 == 2U)
     {
 
-#line 254
+#line 238
         return size_13.y - point_26.y;
     }
 
-#line 255
+#line 239
     return point_26.x;
 }
 
-float borderEdgePhase_0(uint edge_3, KernelContext_0 thread* kernelContext_16)
+float borderEdgePhase_0(uint edge_3, KernelContext_0 thread* kernelContext_17)
 {
     if(edge_3 == 1U)
     {
 
-#line 260
-        return (float4(kernelContext_16->gooPrimitiveBuffer_0[kernelContext_16->gooPrimitiveRecordOrdinal_0].params_0) ).y;
+#line 244
+        return (float4(kernelContext_17->gooPrimitiveBuffer_0[kernelContext_17->gooPrimitiveRecordOrdinal_0].params_0) ).y;
     }
 
-#line 261
+#line 245
     if(edge_3 == 2U)
     {
 
-#line 261
-        return (float4(kernelContext_16->gooPrimitiveBuffer_0[kernelContext_16->gooPrimitiveRecordOrdinal_0].params_0) ).z;
+#line 245
+        return (float4(kernelContext_17->gooPrimitiveBuffer_0[kernelContext_17->gooPrimitiveRecordOrdinal_0].params_0) ).z;
     }
 
-#line 262
+#line 246
     if(edge_3 == 3U)
     {
 
-#line 262
-        return (float4(kernelContext_16->gooPrimitiveBuffer_0[kernelContext_16->gooPrimitiveRecordOrdinal_0].params_0) ).w;
+#line 246
+        return (float4(kernelContext_17->gooPrimitiveBuffer_0[kernelContext_17->gooPrimitiveRecordOrdinal_0].params_0) ).w;
     }
 
-#line 263
+#line 247
     return 0.0f;
 }
 
 
-#line 209
-float4 borderEdgeColor_0(uint edge_4, KernelContext_0 thread* kernelContext_17)
+#line 193
+float4 borderEdgeColor_0(uint edge_4, KernelContext_0 thread* kernelContext_18)
 {
     if(edge_4 == 0U)
     {
 
-#line 211
-        return unpackColor_0((uint4(kernelContext_17->gooPrimitiveBuffer_0[kernelContext_17->gooPrimitiveRecordOrdinal_0].packedColors_0) ).x, (uint4(kernelContext_17->gooPrimitiveBuffer_0[kernelContext_17->gooPrimitiveRecordOrdinal_0].packedColors_0) ).w, 0U);
+#line 195
+        return unpackColor_0((uint4(kernelContext_18->gooPrimitiveBuffer_0[kernelContext_18->gooPrimitiveRecordOrdinal_0].packedColors_0) ).x, (uint4(kernelContext_18->gooPrimitiveBuffer_0[kernelContext_18->gooPrimitiveRecordOrdinal_0].packedColors_0) ).w, 0U);
     }
 
-#line 212
+#line 196
     if(edge_4 == 1U)
     {
 
-#line 212
-        return unpackColor_0((uint4(kernelContext_17->gooPrimitiveBuffer_0[kernelContext_17->gooPrimitiveRecordOrdinal_0].packedColors_0) ).y, (uint4(kernelContext_17->gooPrimitiveBuffer_0[kernelContext_17->gooPrimitiveRecordOrdinal_0].packedColors_0) ).w, 1U);
+#line 196
+        return unpackColor_0((uint4(kernelContext_18->gooPrimitiveBuffer_0[kernelContext_18->gooPrimitiveRecordOrdinal_0].packedColors_0) ).y, (uint4(kernelContext_18->gooPrimitiveBuffer_0[kernelContext_18->gooPrimitiveRecordOrdinal_0].packedColors_0) ).w, 1U);
     }
 
-#line 213
+#line 197
     if(edge_4 == 2U)
     {
 
-#line 213
-        return unpackColor_0((uint4(kernelContext_17->gooPrimitiveBuffer_0[kernelContext_17->gooPrimitiveRecordOrdinal_0].packedColors_0) ).z, (uint4(kernelContext_17->gooPrimitiveBuffer_0[kernelContext_17->gooPrimitiveRecordOrdinal_0].packedColors_0) ).w, 2U);
+#line 197
+        return unpackColor_0((uint4(kernelContext_18->gooPrimitiveBuffer_0[kernelContext_18->gooPrimitiveRecordOrdinal_0].packedColors_0) ).z, (uint4(kernelContext_18->gooPrimitiveBuffer_0[kernelContext_18->gooPrimitiveRecordOrdinal_0].packedColors_0) ).w, 2U);
     }
 
-#line 214
-    return unpackColor_0((uint4(kernelContext_17->gooPrimitiveBuffer_0[kernelContext_17->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).x, (uint4(kernelContext_17->gooPrimitiveBuffer_0[kernelContext_17->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).y, 0U);
+#line 198
+    return unpackColor_0((uint4(kernelContext_18->gooPrimitiveBuffer_0[kernelContext_18->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).x, (uint4(kernelContext_18->gooPrimitiveBuffer_0[kernelContext_18->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).y, 0U);
 }
 
 
-#line 266
-void borderRenderRectangular_0(float2 point_27, float2 size_14, float2 footprint_0, KernelContext_0 thread* kernelContext_18)
+#line 250
+void borderRenderRectangular_0(float2 point_27, float2 size_14, float2 footprint_0, KernelContext_0 thread* kernelContext_19)
 {
 
-#line 266
-    uint _S502 = borderSelectedEdge_0(point_27, size_14, kernelContext_18);
+#line 250
+    uint _S513 = borderSelectedEdge_0(point_27, size_14, kernelContext_19);
 
 
-    if(_S502 == 4U)
+    if(_S513 == 4U)
     {
-        kernelContext_18->outColor_0 = float4(0.0f) ;
+        kernelContext_19->outColor_0 = float4(0.0f) ;
         return;
     }
 
-#line 272
-    float _S503 = borderEdgeWidth_0(_S502, size_14, kernelContext_18);
+#line 256
+    float _S514 = borderEdgeWidth_0(_S513, size_14, kernelContext_19);
 
 
-    float _S504 = max(_S503, 0.00009999999747379f);
+    float _S515 = max(_S514, 0.00009999999747379f);
 
-#line 275
+#line 259
     float period_0;
-    if(((uint4(kernelContext_18->gooPrimitiveBuffer_0[kernelContext_18->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).w) == 1U)
+    if(((uint4(kernelContext_19->gooPrimitiveBuffer_0[kernelContext_19->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).w) == 1U)
     {
 
-#line 276
-        period_0 = _S504 * 6.0f;
+#line 260
+        period_0 = _S515 * 6.0f;
 
-#line 276
+#line 260
     }
     else
     {
 
-#line 276
-        period_0 = _S504 * 3.0f;
+#line 260
+        period_0 = _S515 * 3.0f;
 
-#line 276
+#line 260
     }
 
-#line 276
+#line 260
     float onLength_0;
-    if(((uint4(kernelContext_18->gooPrimitiveBuffer_0[kernelContext_18->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).w) == 1U)
+    if(((uint4(kernelContext_19->gooPrimitiveBuffer_0[kernelContext_19->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).w) == 1U)
     {
 
-#line 277
-        onLength_0 = _S504 * 3.0f;
+#line 261
+        onLength_0 = _S515 * 3.0f;
 
-#line 277
+#line 261
     }
     else
     {
 
-#line 277
-        onLength_0 = _S504;
+#line 261
+        onLength_0 = _S515;
 
-#line 277
+#line 261
     }
-    float along_3 = borderEdgeAlong_0(_S502, point_27, size_14);
-    float across_0 = borderEdgeAcross_0(_S502, point_27, size_14);
+    float along_3 = borderEdgeAlong_0(_S513, point_27, size_14);
+    float across_0 = borderEdgeAcross_0(_S513, point_27, size_14);
 
-#line 279
-    float _S505 = borderEdgePhase_0(_S502, kernelContext_18);
+#line 263
+    float _S516 = borderEdgePhase_0(_S513, kernelContext_19);
 
-    bool _S506 = (_S502 & 1U) == 0U;
+    bool _S517 = (_S513 & 1U) == 0U;
 
-#line 281
+#line 265
     float patternCoverage_0;
 
-#line 281
-    if(_S506)
+#line 265
+    if(_S517)
     {
 
-#line 281
+#line 265
         patternCoverage_0 = footprint_0.y;
 
-#line 281
+#line 265
     }
     else
     {
 
-#line 281
+#line 265
         patternCoverage_0 = footprint_0.x;
 
-#line 281
+#line 265
     }
-    float edgeCoverage_0 = gooEdgeCoverage_0(across_0 - _S503, max(patternCoverage_0, 0.00009999999747379f));
+    float edgeCoverage_0 = gooEdgeCoverage_0(across_0 - _S514, max(patternCoverage_0, 0.00009999999747379f));
 
-    if(((uint4(kernelContext_18->gooPrimitiveBuffer_0[kernelContext_18->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).w) == 1U)
+    if(((uint4(kernelContext_19->gooPrimitiveBuffer_0[kernelContext_19->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).w) == 1U)
     {
-        float patternCoordinate_0 = fmod(along_3 + _S505, period_0);
-        if(_S506)
+        float patternCoordinate_0 = fmod(along_3 + _S516, period_0);
+        if(_S517)
         {
 
-#line 287
+#line 271
             patternCoverage_0 = footprint_0.x;
 
-#line 287
+#line 271
         }
         else
         {
 
-#line 287
+#line 271
             patternCoverage_0 = footprint_0.y;
 
-#line 287
+#line 271
         }
 
-#line 287
-        float _S507 = max(patternCoverage_0, 0.00009999999747379f);
+#line 271
+        float _S518 = max(patternCoverage_0, 0.00009999999747379f);
 
-#line 287
-        patternCoverage_0 = max(1.0f - smoothstep(onLength_0 - _S507, onLength_0 + _S507, patternCoordinate_0), smoothstep(period_0 - _S507, period_0, patternCoordinate_0));
+#line 271
+        patternCoverage_0 = max(1.0f - smoothstep(onLength_0 - _S518, onLength_0 + _S518, patternCoordinate_0), smoothstep(period_0 - _S518, period_0, patternCoordinate_0));
 
-#line 284
+#line 268
     }
     else
     {
 
-#line 292
-        if(((uint4(kernelContext_18->gooPrimitiveBuffer_0[kernelContext_18->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).w) == 2U)
+#line 276
+        if(((uint4(kernelContext_19->gooPrimitiveBuffer_0[kernelContext_19->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).w) == 2U)
         {
 
 
-            float _S508 = _S503 * 0.5f;
+            float _S519 = _S514 * 0.5f;
 
-#line 296
-            float _S509 = max(_S508, 0.00009999999747379f);
-            float axial_0 = abs(fmod(along_3 + _S505, period_0) - _S509);
+#line 280
+            float _S520 = max(_S519, 0.00009999999747379f);
+            float axial_0 = abs(fmod(along_3 + _S516, period_0) - _S520);
 
 
 
-            float _S510 = max(max(footprint_0.x, footprint_0.y), 0.00009999999747379f);
+            float _S521 = max(max(footprint_0.x, footprint_0.y), 0.00009999999747379f);
 
-#line 301
-            patternCoverage_0 = 1.0f - smoothstep(_S509 - _S510, _S509 + _S510, length(float2(min(axial_0, period_0 - axial_0), abs(across_0 - _S508))));
+#line 285
+            patternCoverage_0 = 1.0f - smoothstep(_S520 - _S521, _S520 + _S521, length(float2(min(axial_0, period_0 - axial_0), abs(across_0 - _S519))));
 
-#line 292
+#line 276
         }
         else
         {
 
-#line 292
+#line 276
             patternCoverage_0 = 1.0f;
 
-#line 292
+#line 276
         }
 
-#line 284
+#line 268
     }
 
-#line 284
-    float4 _S511 = borderEdgeColor_0(_S502, kernelContext_18);
+#line 268
+    float4 _S522 = borderEdgeColor_0(_S513, kernelContext_19);
 
-#line 304
-    kernelContext_18->outColor_0 = _S511 * float4(edgeCoverage_0)  * float4(patternCoverage_0) ;
+#line 288
+    kernelContext_19->outColor_0 = _S522 * float4(edgeCoverage_0)  * float4(patternCoverage_0) ;
     return;
 }
 
@@ -11028,13 +11111,13 @@ float gooRoundedRectDistance_0(float2 point_28, float2 size_15, float4 cornerRad
 {
 
 #line 34
-    bool _S512;
+    bool _S523;
 
     if((size_15.x) <= 0.0f)
     {
 
 #line 36
-        _S512 = true;
+        _S523 = true;
 
 #line 36
     }
@@ -11042,20 +11125,20 @@ float gooRoundedRectDistance_0(float2 point_28, float2 size_15, float4 cornerRad
     {
 
 #line 36
-        _S512 = (size_15.y) <= 0.0f;
+        _S523 = (size_15.y) <= 0.0f;
 
 #line 36
     }
 
 #line 36
-    if(_S512)
+    if(_S523)
     {
         return 1.0e+06f;
     }
-    float2 _S513 = size_15 * float2(0.5f) ;
+    float2 _S524 = size_15 * float2(0.5f) ;
 
 #line 40
-    float2 centered_5 = point_28 - _S513;
+    float2 centered_5 = point_28 - _S524;
 
 #line 40
     float radius_4;
@@ -11107,649 +11190,649 @@ float gooRoundedRectDistance_0(float2 point_28, float2 size_15, float4 cornerRad
     }
 
 #line 50
-    float2 q_5 = abs(centered_5) - _S513 + float2(radius_4) ;
+    float2 q_5 = abs(centered_5) - _S524 + float2(radius_4) ;
     return length(max(q_5, float2(0.0f) )) + min(max(q_5.x, q_5.y), 0.0f) - radius_4;
 }
 
 
-#line 307 "/work/Goo/Shaders/Vulkan/Source/batched_ui.frag.slang"
-uint borderRoundedEdge_0(float2 point_29, float2 size_16, KernelContext_0 thread* kernelContext_19)
+#line 291 "/work/Goo/Shaders/Vulkan/Source/batched_ui.frag.slang"
+uint borderRoundedEdge_0(float2 point_29, float2 size_16, KernelContext_0 thread* kernelContext_20)
 {
-    float _S514 = size_16.y;
+    float _S525 = size_16.y;
 
-#line 309
-    float _S515 = min(max((float4(kernelContext_19->gooPrimitiveBuffer_0[kernelContext_19->gooPrimitiveRecordOrdinal_0].radii_0) ).x, 0.0f), _S514);
-    float _S516 = size_16.x;
+#line 293
+    float _S526 = min(max((float4(kernelContext_20->gooPrimitiveBuffer_0[kernelContext_20->gooPrimitiveRecordOrdinal_0].radii_0) ).x, 0.0f), _S525);
+    float _S527 = size_16.x;
 
-#line 310
-    float _S517 = min(max((float4(kernelContext_19->gooPrimitiveBuffer_0[kernelContext_19->gooPrimitiveRecordOrdinal_0].radii_0) ).y, 0.0f), _S516);
-    float _S518 = min(max((float4(kernelContext_19->gooPrimitiveBuffer_0[kernelContext_19->gooPrimitiveRecordOrdinal_0].radii_0) ).z, 0.0f), max(_S514 - _S515, 0.0f));
-    float _S519 = min(max((float4(kernelContext_19->gooPrimitiveBuffer_0[kernelContext_19->gooPrimitiveRecordOrdinal_0].radii_0) ).w, 0.0f), max(_S516 - _S517, 0.0f));
+#line 294
+    float _S528 = min(max((float4(kernelContext_20->gooPrimitiveBuffer_0[kernelContext_20->gooPrimitiveRecordOrdinal_0].radii_0) ).y, 0.0f), _S527);
+    float _S529 = min(max((float4(kernelContext_20->gooPrimitiveBuffer_0[kernelContext_20->gooPrimitiveRecordOrdinal_0].radii_0) ).z, 0.0f), max(_S525 - _S526, 0.0f));
+    float _S530 = min(max((float4(kernelContext_20->gooPrimitiveBuffer_0[kernelContext_20->gooPrimitiveRecordOrdinal_0].radii_0) ).w, 0.0f), max(_S527 - _S528, 0.0f));
 
 
     float distance_14 = point_29.y;
 
-#line 315
-    bool _S520;
-    if(_S515 > 0.0f)
+#line 299
+    bool _S531;
+    if(_S526 > 0.0f)
     {
 
-#line 316
-        _S520 = distance_14 < 1.0e+06f;
+#line 300
+        _S531 = distance_14 < 1.0e+06f;
 
-#line 316
+#line 300
     }
     else
     {
 
-#line 316
-        _S520 = false;
+#line 300
+        _S531 = false;
 
-#line 316
+#line 300
     }
 
-#line 316
+#line 300
     float best_0;
 
-#line 316
+#line 300
     uint edge_5;
 
-#line 316
-    if(_S520)
+#line 300
+    if(_S531)
     {
 
-#line 316
+#line 300
         best_0 = distance_14;
 
-#line 316
+#line 300
         edge_5 = 0U;
 
-#line 316
+#line 300
     }
     else
     {
 
-#line 316
+#line 300
         best_0 = 1.0e+06f;
 
-#line 316
+#line 300
         edge_5 = 4U;
 
-#line 316
+#line 300
     }
-    float _S521 = point_29.x;
+    float _S532 = point_29.x;
 
-#line 317
-    float distance_15 = _S516 - _S521;
-    if(_S517 > 0.0f)
+#line 301
+    float distance_15 = _S527 - _S532;
+    if(_S528 > 0.0f)
     {
 
-#line 318
-        _S520 = distance_15 < best_0;
+#line 302
+        _S531 = distance_15 < best_0;
 
-#line 318
+#line 302
     }
     else
     {
 
-#line 318
-        _S520 = false;
+#line 302
+        _S531 = false;
 
-#line 318
+#line 302
     }
 
-#line 318
-    if(_S520)
+#line 302
+    if(_S531)
     {
 
-#line 318
+#line 302
         best_0 = distance_15;
 
-#line 318
+#line 302
         edge_5 = 1U;
 
-#line 318
+#line 302
     }
-    float distance_16 = _S514 - distance_14;
-    if(_S518 > 0.0f)
+    float distance_16 = _S525 - distance_14;
+    if(_S529 > 0.0f)
     {
 
-#line 320
-        _S520 = distance_16 < best_0;
+#line 304
+        _S531 = distance_16 < best_0;
 
-#line 320
+#line 304
     }
     else
     {
 
-#line 320
-        _S520 = false;
+#line 304
+        _S531 = false;
 
-#line 320
+#line 304
     }
 
-#line 320
-    if(_S520)
+#line 304
+    if(_S531)
     {
 
-#line 320
+#line 304
         best_0 = distance_16;
 
-#line 320
+#line 304
         edge_5 = 2U;
 
-#line 320
+#line 304
     }
 
-    if(_S519 > 0.0f)
+    if(_S530 > 0.0f)
     {
 
-#line 322
-        _S520 = _S521 < best_0;
+#line 306
+        _S531 = _S532 < best_0;
 
-#line 322
+#line 306
     }
     else
     {
 
-#line 322
-        _S520 = false;
+#line 306
+        _S531 = false;
 
-#line 322
+#line 306
     }
 
-#line 322
-    if(_S520)
+#line 306
+    if(_S531)
     {
 
-#line 322
+#line 306
         edge_5 = 3U;
 
-#line 322
+#line 306
     }
     return edge_5;
 }
 
 float borderEllipseArc_0(float2 radii_7, float angle_1)
 {
-    float _S522 = radii_7.x;
+    float _S533 = radii_7.x;
 
-#line 328
-    if(_S522 == (radii_7.y))
+#line 312
+    if(_S533 == (radii_7.y))
     {
 
-#line 328
-        return _S522 * angle_1;
+#line 312
+        return _S533 * angle_1;
     }
 
-#line 328
+#line 312
     int sample_2 = int(0);
 
-#line 328
+#line 312
     float sum_4 = 0.0f;
 
 
     for(;;)
     {
 
-#line 331
+#line 315
         if(sample_2 <= int(8))
         {
         }
         else
         {
 
-#line 331
+#line 315
             break;
         }
         float t_11 = angle_1 * float(sample_2) / 8.0f;
         float speed_0 = length(radii_7 * float2(sin(t_11), cos(t_11)));
 
-#line 334
-        bool _S523;
+#line 318
+        bool _S534;
         if(sample_2 == int(0))
         {
 
-#line 335
-            _S523 = true;
+#line 319
+            _S534 = true;
 
-#line 335
+#line 319
         }
         else
         {
 
-#line 335
-            _S523 = sample_2 == int(8);
+#line 319
+            _S534 = sample_2 == int(8);
 
-#line 335
+#line 319
         }
 
-#line 335
-        float _S524;
+#line 319
+        float _S535;
 
-#line 335
-        if(_S523)
+#line 319
+        if(_S534)
         {
 
-#line 335
-            _S524 = 1.0f;
+#line 319
+            _S535 = 1.0f;
 
-#line 335
+#line 319
         }
         else
         {
 
-#line 335
+#line 319
             if((sample_2 % int(2)) == int(0))
             {
 
-#line 335
-                _S524 = 2.0f;
+#line 319
+                _S535 = 2.0f;
 
-#line 335
+#line 319
             }
             else
             {
 
-#line 335
-                _S524 = 4.0f;
+#line 319
+                _S535 = 4.0f;
 
-#line 335
+#line 319
             }
 
-#line 335
+#line 319
         }
 
-#line 335
-        float sum_5 = sum_4 + speed_0 * _S524;
+#line 319
+        float sum_5 = sum_4 + speed_0 * _S535;
 
-#line 331
+#line 315
         sample_2 = sample_2 + int(1);
 
-#line 331
+#line 315
         sum_4 = sum_5;
 
-#line 331
+#line 315
     }
 
-#line 337
+#line 321
     return sum_4 * angle_1 / 24.0f;
 }
 
 float3 borderRoundedContour_0(float2 point_30, float2 size_17, float4 radii_8, float4 widths_0, float2 thread* normal_3)
 {
 
-#line 340
-    float2 _S525 = float2(0.5f) ;
+#line 324
+    float2 _S536 = float2(0.5f) ;
 
-    float2 inset_3 = widths_0.wx * _S525;
-    float2 _S526 = widths_0.yz * _S525;
+    float2 inset_3 = widths_0.wx * _S536;
+    float2 _S537 = widths_0.yz * _S536;
 
-#line 343
-    float2 _S527 = float2(0.0f) ;
+#line 327
+    float2 _S538 = float2(0.0f) ;
 
-#line 343
-    float2 extent_4 = max(size_17 - inset_3 - _S526, _S527);
+#line 327
+    float2 extent_4 = max(size_17 - inset_3 - _S537, _S538);
     float2 p_0 = point_30 - inset_3;
 
 
-    float2 _S528 = max(float2(radii_8.y)  - widths_0.yx * _S525, _S527);
-    float2 _S529 = max(float2(radii_8.z)  - _S526, _S527);
-    float2 _S530 = max(float2(radii_8.w)  - widths_0.wz * _S525, _S527);
+    float2 _S539 = max(float2(radii_8.y)  - widths_0.yx * _S536, _S538);
+    float2 _S540 = max(float2(radii_8.z)  - _S537, _S538);
+    float2 _S541 = max(float2(radii_8.w)  - widths_0.wz * _S536, _S538);
 
-#line 345
+#line 329
     thread array<float2, int(4)> r_0;
 
-#line 345
-    r_0[int(0)] = max(float2(radii_8.x)  - inset_3, _S527);
+#line 329
+    r_0[int(0)] = max(float2(radii_8.x)  - inset_3, _S538);
 
-#line 345
-    r_0[int(1)] = _S528;
+#line 329
+    r_0[int(1)] = _S539;
 
-#line 345
-    r_0[int(2)] = _S529;
+#line 329
+    r_0[int(2)] = _S540;
 
-#line 345
-    r_0[int(3)] = _S530;
+#line 329
+    r_0[int(3)] = _S541;
 
-#line 345
+#line 329
     int i_0 = int(0);
 
-#line 351
+#line 335
     for(;;)
     {
 
-#line 351
+#line 335
         if(i_0 < int(4))
         {
         }
         else
         {
 
-#line 351
+#line 335
             break;
         }
         if((min(r_0[i_0].x, r_0[i_0].y)) <= 0.0f)
         {
 
-#line 353
-            r_0[i_0] = _S527;
+#line 337
+            r_0[i_0] = _S538;
 
-#line 353
+#line 337
         }
 
-#line 351
+#line 335
         i_0 = i_0 + int(1);
 
-#line 351
+#line 335
     }
 
 
 
-    float _S531 = extent_4.x;
+    float _S542 = extent_4.x;
 
-#line 355
-    float _S532 = extent_4.y;
+#line 339
+    float _S543 = extent_4.y;
 
-#line 355
-    float4 sides_0 = max(float4(_S531, _S532, _S531, _S532) - float4(r_0[int(0)].x + r_0[int(1)].x, r_0[int(1)].y + r_0[int(2)].y, r_0[int(2)].x + r_0[int(3)].x, r_0[int(3)].y + r_0[int(0)].y), float4(0.0f) );
+#line 339
+    float4 sides_0 = max(float4(_S542, _S543, _S542, _S543) - float4(r_0[int(0)].x + r_0[int(1)].x, r_0[int(1)].y + r_0[int(2)].y, r_0[int(2)].x + r_0[int(3)].x, r_0[int(3)].y + r_0[int(0)].y), float4(0.0f) );
 
-    float _S533 = borderEllipseArc_0(r_0[int(1)].yx, 1.57079637050628662f);
-    float _S534 = borderEllipseArc_0(r_0[int(2)], 1.57079637050628662f);
+    float _S544 = borderEllipseArc_0(r_0[int(1)].yx, 1.57079637050628662f);
+    float _S545 = borderEllipseArc_0(r_0[int(2)], 1.57079637050628662f);
 
-#line 358
-    float _S535 = borderEllipseArc_0(r_0[int(3)].yx, 1.57079637050628662f);
-    float perimeter_0 = dot(sides_0 + float4(borderEllipseArc_0(r_0[int(0)], 1.57079637050628662f), _S533, _S534, _S535), float4(1.0f) );
-    float _S536 = sides_0.x + _S533;
+#line 342
+    float _S546 = borderEllipseArc_0(r_0[int(3)].yx, 1.57079637050628662f);
+    float perimeter_0 = dot(sides_0 + float4(borderEllipseArc_0(r_0[int(0)], 1.57079637050628662f), _S544, _S545, _S546), float4(1.0f) );
+    float _S547 = sides_0.x + _S544;
 
-#line 360
-    float _S537 = _S536 + sides_0.y + _S534;
+#line 344
+    float _S548 = _S547 + sides_0.y + _S545;
 
-#line 360
-    float4 starts_0 = float4(0.0f, _S536, _S537, _S537 + sides_0.z + _S535);
+#line 344
+    float4 starts_0 = float4(0.0f, _S547, _S548, _S548 + sides_0.z + _S546);
 
-    float _S538 = p_0.y;
+    float _S549 = p_0.y;
 
-#line 362
-    float _S539 = p_0.x;
+#line 346
+    float _S550 = p_0.x;
 
-#line 362
-    float _S540 = _S531 - _S539;
+#line 346
+    float _S551 = _S542 - _S550;
 
-#line 362
-    float _S541 = _S532 - _S538;
+#line 346
+    float _S552 = _S543 - _S549;
 
-#line 362
-    float4 distances_1 = float4(_S538, _S540, _S541, _S539);
+#line 346
+    float4 distances_1 = float4(_S549, _S551, _S552, _S550);
 
-#line 362
-    bool _S542;
-    if(_S538 <= _S540)
+#line 346
+    bool _S553;
+    if(_S549 <= _S551)
     {
 
-#line 363
-        _S542 = _S538 <= _S541;
+#line 347
+        _S553 = _S549 <= _S552;
 
-#line 363
+#line 347
     }
     else
     {
 
-#line 363
-        _S542 = false;
+#line 347
+        _S553 = false;
 
-#line 363
+#line 347
     }
 
-#line 363
-    if(_S542)
+#line 347
+    if(_S553)
     {
 
-#line 363
-        _S542 = _S538 <= _S539;
+#line 347
+        _S553 = _S549 <= _S550;
 
-#line 363
+#line 347
     }
     else
     {
 
-#line 363
-        _S542 = false;
+#line 347
+        _S553 = false;
 
-#line 363
+#line 347
     }
 
-#line 363
+#line 347
     uint side_2;
 
-#line 363
-    if(_S542)
+#line 347
+    if(_S553)
     {
 
-#line 363
+#line 347
         side_2 = 0U;
 
-#line 363
+#line 347
     }
     else
     {
 
-#line 364
-        if(_S540 <= _S541)
+#line 348
+        if(_S551 <= _S552)
         {
 
-#line 364
-            _S542 = _S540 <= _S539;
+#line 348
+            _S553 = _S551 <= _S550;
 
-#line 364
+#line 348
         }
         else
         {
 
-#line 364
-            _S542 = false;
+#line 348
+            _S553 = false;
 
-#line 364
+#line 348
         }
 
-#line 364
-        if(_S542)
+#line 348
+        if(_S553)
         {
 
-#line 364
+#line 348
             side_2 = 1U;
 
-#line 364
+#line 348
         }
         else
         {
 
-#line 364
-            if(_S541 <= _S539)
+#line 348
+            if(_S552 <= _S550)
             {
 
-#line 364
+#line 348
                 side_2 = 2U;
 
-#line 364
+#line 348
             }
             else
             {
 
-#line 364
+#line 348
                 side_2 = 3U;
 
-#line 364
+#line 348
             }
 
-#line 364
+#line 348
         }
 
-#line 363
+#line 347
     }
 
-    float4 coordinates_0 = float4(_S539 - r_0[int(0)].x, _S538 - r_0[int(1)].y, _S531 - r_0[int(2)].x - _S539, _S532 - r_0[int(3)].y - _S538);
+    float4 coordinates_0 = float4(_S550 - r_0[int(0)].x, _S549 - r_0[int(1)].y, _S542 - r_0[int(2)].x - _S550, _S543 - r_0[int(3)].y - _S549);
     array<float2, int(4)> normals_0 = { float2(0.0f, -1.0f), float2(1.0f, 0.0f), float2(0.0f, 1.0f), float2(-1.0f, 0.0f) };
     *normal_3 = normals_0[side_2];
-    float _S543 = starts_0[side_2] + clamp(coordinates_0[side_2], 0.0f, sides_0[side_2]);
-    float _S544 = - distances_1[side_2];
-    float2 _S545 = r_0[int(0)];
+    float _S554 = starts_0[side_2] + clamp(coordinates_0[side_2], 0.0f, sides_0[side_2]);
+    float _S555 = - distances_1[side_2];
+    float2 _S556 = r_0[int(0)];
 
-#line 370
-    float _S546 = _S531 - r_0[int(1)].x;
+#line 354
+    float _S557 = _S542 - r_0[int(1)].x;
 
-#line 370
-    float _S547 = r_0[int(1)].y;
+#line 354
+    float _S558 = r_0[int(1)].y;
 
-#line 370
-    float2 _S548 = extent_4 - r_0[int(2)];
+#line 354
+    float2 _S559 = extent_4 - r_0[int(2)];
 
-#line 370
-    float _S549 = r_0[int(3)].x;
+#line 354
+    float _S560 = r_0[int(3)].x;
 
-#line 370
-    float _S550 = _S532 - r_0[int(3)].y;
+#line 354
+    float _S561 = _S543 - r_0[int(3)].y;
 
-#line 370
-    array<float2, int(4)> centers_0 = { r_0[int(0)], float2(_S546, _S547), _S548, float2(_S549, _S550) };
-    if(_S539 < (r_0[int(0)].x))
+#line 354
+    array<float2, int(4)> centers_0 = { r_0[int(0)], float2(_S557, _S558), _S559, float2(_S560, _S561) };
+    if(_S550 < (r_0[int(0)].x))
     {
 
-#line 371
-        _S542 = _S538 < (_S545.y);
+#line 355
+        _S553 = _S549 < (_S556.y);
 
-#line 371
+#line 355
     }
     else
     {
 
-#line 371
-        _S542 = false;
+#line 355
+        _S553 = false;
 
-#line 371
+#line 355
     }
 
-#line 371
+#line 355
     int corner_2;
 
-#line 371
-    if(_S542)
+#line 355
+    if(_S553)
     {
 
-#line 371
+#line 355
         corner_2 = int(0);
 
-#line 371
+#line 355
     }
     else
     {
 
-#line 372
-        if(_S539 > _S546)
+#line 356
+        if(_S550 > _S557)
         {
 
-#line 372
-            _S542 = _S538 < _S547;
+#line 356
+            _S553 = _S549 < _S558;
 
-#line 372
+#line 356
         }
         else
         {
 
-#line 372
-            _S542 = false;
+#line 356
+            _S553 = false;
 
-#line 372
+#line 356
         }
 
-#line 372
-        if(_S542)
+#line 356
+        if(_S553)
         {
 
-#line 372
+#line 356
             i_0 = int(1);
 
-#line 372
+#line 356
         }
         else
         {
 
-#line 373
-            if(_S539 > (_S548.x))
+#line 357
+            if(_S550 > (_S559.x))
             {
 
-#line 373
-                _S542 = _S538 > (_S548.y);
+#line 357
+                _S553 = _S549 > (_S559.y);
 
-#line 373
+#line 357
             }
             else
             {
 
-#line 373
-                _S542 = false;
+#line 357
+                _S553 = false;
 
-#line 373
+#line 357
             }
 
-#line 373
-            if(_S542)
+#line 357
+            if(_S553)
             {
 
-#line 373
+#line 357
                 i_0 = int(2);
 
-#line 373
+#line 357
             }
             else
             {
 
-#line 374
-                if(_S539 < _S549)
+#line 358
+                if(_S550 < _S560)
                 {
 
-#line 374
-                    _S542 = _S538 > _S550;
+#line 358
+                    _S553 = _S549 > _S561;
 
-#line 374
+#line 358
                 }
                 else
                 {
 
-#line 374
-                    _S542 = false;
+#line 358
+                    _S553 = false;
 
-#line 374
+#line 358
                 }
 
-#line 374
-                if(_S542)
+#line 358
+                if(_S553)
                 {
 
-#line 374
+#line 358
                     i_0 = int(3);
 
-#line 374
+#line 358
                 }
                 else
                 {
 
-#line 374
+#line 358
                     i_0 = int(-1);
 
-#line 374
+#line 358
                 }
 
-#line 373
+#line 357
             }
 
-#line 372
+#line 356
         }
 
-#line 372
+#line 356
         corner_2 = i_0;
 
-#line 371
+#line 355
     }
 
 
@@ -11757,52 +11840,52 @@ float3 borderRoundedContour_0(float2 point_30, float2 size_17, float4 radii_8, f
     if(corner_2 >= int(0))
     {
 
-#line 375
-        _S542 = (min(r_0[corner_2].x, r_0[corner_2].y)) > 0.0f;
+#line 359
+        _S553 = (min(r_0[corner_2].x, r_0[corner_2].y)) > 0.0f;
 
-#line 375
+#line 359
     }
     else
     {
 
-#line 375
-        _S542 = false;
+#line 359
+        _S553 = false;
 
-#line 375
+#line 359
     }
 
-#line 375
+#line 359
     float along_4;
 
-#line 375
+#line 359
     float across_1;
 
-#line 375
-    if(_S542)
+#line 359
+    if(_S553)
     {
         float2 q_6 = p_0 - centers_0[corner_2];
         float2 axes_1 = r_0[corner_2];
         float2 local_2 = abs(q_6);
-        float _S551 = local_2.y;
+        float _S562 = local_2.y;
 
-#line 380
-        float _S552 = local_2.x;
+#line 364
+        float _S563 = local_2.x;
 
-#line 380
-        float _S553 = atan2(_S551, _S552);
-        float _S554 = r_0[corner_2].x;
+#line 364
+        float _S564 = atan2(_S562, _S563);
+        float _S565 = r_0[corner_2].x;
 
-#line 381
-        float _S555 = r_0[corner_2].y;
+#line 365
+        float _S566 = r_0[corner_2].y;
 
-#line 381
-        if(_S554 != _S555)
+#line 365
+        if(_S565 != _S566)
         {
 
-#line 381
-            along_4 = atan2(_S551 / _S555, _S552 / _S554);
+#line 365
+            along_4 = atan2(_S562 / _S566, _S563 / _S565);
 
-#line 381
+#line 365
             int iteration_2 = int(0);
 
 
@@ -11810,413 +11893,413 @@ float3 borderRoundedContour_0(float2 point_30, float2 size_17, float4 radii_8, f
             for(;;)
             {
 
-#line 385
+#line 369
                 if(iteration_2 < int(4))
                 {
                 }
                 else
                 {
 
-#line 385
+#line 369
                     break;
                 }
-                float _S556 = cos(along_4);
+                float _S567 = cos(along_4);
 
-#line 387
-                float _S557 = sin(along_4);
-                float2 tangent_7 = axes_1 * float2(- _S557, _S556);
-                float2 _S558 = axes_1 * float2(_S556, _S557);
+#line 371
+                float _S568 = sin(along_4);
+                float2 tangent_7 = axes_1 * float2(- _S568, _S567);
+                float2 _S569 = axes_1 * float2(_S567, _S568);
 
-#line 389
-                float2 delta_1 = _S558 - local_2;
+#line 373
+                float2 delta_1 = _S569 - local_2;
 
-                float _S559 = clamp(along_4 - dot(delta_1, tangent_7) / max(dot(tangent_7, tangent_7) - dot(delta_1, _S558), 0.00009999999747379f), 0.0f, 1.57079637050628662f);
+                float _S570 = clamp(along_4 - dot(delta_1, tangent_7) / max(dot(tangent_7, tangent_7) - dot(delta_1, _S569), 0.00009999999747379f), 0.0f, 1.57079637050628662f);
 
-#line 385
-                int _S560 = iteration_2 + int(1);
+#line 369
+                int _S571 = iteration_2 + int(1);
 
-#line 385
-                along_4 = _S559;
+#line 369
+                along_4 = _S570;
 
-#line 385
-                iteration_2 = _S560;
+#line 369
+                iteration_2 = _S571;
 
-#line 385
+#line 369
             }
 
-#line 393
+#line 377
             float2 radial_0 = float2(cos(along_4), sin(along_4));
-            float2 _S561 = normalize(radial_0 / axes_1) * float2((vec<int,2>(sign((q_6)))));
+            float2 _S572 = normalize(radial_0 / axes_1) * float2((vec<int,2>(sign((q_6)))));
 
-#line 394
-            *normal_3 = _S561;
+#line 378
+            *normal_3 = _S572;
 
-#line 394
-            across_1 = dot(local_2 - axes_1 * radial_0, abs(_S561));
+#line 378
+            across_1 = dot(local_2 - axes_1 * radial_0, abs(_S572));
 
-#line 381
+#line 365
         }
         else
         {
 
-#line 399
+#line 383
             float distance_17 = length(q_6);
             *normal_3 = q_6 / float2(distance_17) ;
-            float _S562 = distance_17 - _S554;
+            float _S573 = distance_17 - _S565;
 
-#line 401
-            along_4 = _S553;
+#line 385
+            along_4 = _S564;
 
-#line 401
-            across_1 = _S562;
+#line 385
+            across_1 = _S573;
 
-#line 381
+#line 365
         }
 
-#line 403
+#line 387
         uint previousSide_0 = (uint(corner_2) + 3U) & 3U;
-        bool _S563 = (corner_2 & int(1)) == int(0);
+        bool _S574 = (corner_2 & int(1)) == int(0);
 
-#line 404
+#line 388
         float turn_1;
 
-#line 404
-        if(_S563)
+#line 388
+        if(_S574)
         {
 
-#line 404
+#line 388
             turn_1 = along_4;
 
-#line 404
+#line 388
         }
         else
         {
 
-#line 404
+#line 388
             turn_1 = 1.57079637050628662f - along_4;
 
-#line 404
+#line 388
         }
 
-#line 404
+#line 388
         float2 arcRadii_0;
-        if(_S563)
+        if(_S574)
         {
 
-#line 405
+#line 389
             arcRadii_0 = axes_1;
 
-#line 405
+#line 389
         }
         else
         {
 
-#line 405
+#line 389
             arcRadii_0 = axes_1.yx;
 
-#line 405
+#line 389
         }
 
-#line 405
+#line 389
         along_4 = starts_0[previousSide_0] + sides_0[previousSide_0] + borderEllipseArc_0(arcRadii_0, turn_1);
 
-#line 375
+#line 359
     }
     else
     {
 
-#line 375
-        along_4 = _S543;
+#line 359
+        along_4 = _S554;
 
-#line 375
-        across_1 = _S544;
+#line 359
+        across_1 = _S555;
 
-#line 375
+#line 359
     }
 
-#line 408
+#line 392
     return float3(along_4, perimeter_0, across_1);
 }
 
-void shadeBorder_0(float2 point_31, float2 pointDx_8, float2 pointDy_8, KernelContext_0 thread* kernelContext_20)
+void shadeBorder_0(float2 point_31, float2 pointDx_8, float2 pointDy_8, KernelContext_0 thread* kernelContext_21)
 {
-    float2 size_18 = (float4(kernelContext_20->gooPrimitiveBuffer_0[kernelContext_20->gooPrimitiveRecordOrdinal_0].rect_0) ).zw;
+    float2 size_18 = (float4(kernelContext_21->gooPrimitiveBuffer_0[kernelContext_21->gooPrimitiveRecordOrdinal_0].rect_0) ).zw;
     float2 footprint_1 = abs(pointDx_8) + abs(pointDy_8);
-    if((max(max((float4(kernelContext_20->gooPrimitiveBuffer_0[kernelContext_20->gooPrimitiveRecordOrdinal_0].stopPositions_0) ).x, (float4(kernelContext_20->gooPrimitiveBuffer_0[kernelContext_20->gooPrimitiveRecordOrdinal_0].stopPositions_0) ).y), max((float4(kernelContext_20->gooPrimitiveBuffer_0[kernelContext_20->gooPrimitiveRecordOrdinal_0].stopPositions_0) ).z, (float4(kernelContext_20->gooPrimitiveBuffer_0[kernelContext_20->gooPrimitiveRecordOrdinal_0].stopPositions_0) ).w))) <= 0.0f)
+    if((max(max((float4(kernelContext_21->gooPrimitiveBuffer_0[kernelContext_21->gooPrimitiveRecordOrdinal_0].stopPositions_0) ).x, (float4(kernelContext_21->gooPrimitiveBuffer_0[kernelContext_21->gooPrimitiveRecordOrdinal_0].stopPositions_0) ).y), max((float4(kernelContext_21->gooPrimitiveBuffer_0[kernelContext_21->gooPrimitiveRecordOrdinal_0].stopPositions_0) ).z, (float4(kernelContext_21->gooPrimitiveBuffer_0[kernelContext_21->gooPrimitiveRecordOrdinal_0].stopPositions_0) ).w))) <= 0.0f)
     {
 
-#line 415
-        borderRenderRectangular_0(point_31, size_18, footprint_1, kernelContext_20);
+#line 399
+        borderRenderRectangular_0(point_31, size_18, footprint_1, kernelContext_21);
 
 
         return;
     }
 
-    float4 outerRadii_0 = gooNormalizeRadii_0(size_18, float4(kernelContext_20->gooPrimitiveBuffer_0[kernelContext_20->gooPrimitiveRecordOrdinal_0].stopPositions_0) );
-    float _S564 = size_18.y;
+    float4 outerRadii_0 = gooNormalizeRadii_0(size_18, float4(kernelContext_21->gooPrimitiveBuffer_0[kernelContext_21->gooPrimitiveRecordOrdinal_0].stopPositions_0) );
+    float _S575 = size_18.y;
 
-#line 422
-    float _S565 = min(max((float4(kernelContext_20->gooPrimitiveBuffer_0[kernelContext_20->gooPrimitiveRecordOrdinal_0].radii_0) ).x, 0.0f), _S564);
-    float _S566 = size_18.x;
+#line 406
+    float _S576 = min(max((float4(kernelContext_21->gooPrimitiveBuffer_0[kernelContext_21->gooPrimitiveRecordOrdinal_0].radii_0) ).x, 0.0f), _S575);
+    float _S577 = size_18.x;
 
-#line 423
-    float _S567 = min(max((float4(kernelContext_20->gooPrimitiveBuffer_0[kernelContext_20->gooPrimitiveRecordOrdinal_0].radii_0) ).y, 0.0f), _S566);
-    float _S568 = min(max((float4(kernelContext_20->gooPrimitiveBuffer_0[kernelContext_20->gooPrimitiveRecordOrdinal_0].radii_0) ).z, 0.0f), max(_S564 - _S565, 0.0f));
-    float _S569 = min(max((float4(kernelContext_20->gooPrimitiveBuffer_0[kernelContext_20->gooPrimitiveRecordOrdinal_0].radii_0) ).w, 0.0f), max(_S566 - _S567, 0.0f));
+#line 407
+    float _S578 = min(max((float4(kernelContext_21->gooPrimitiveBuffer_0[kernelContext_21->gooPrimitiveRecordOrdinal_0].radii_0) ).y, 0.0f), _S577);
+    float _S579 = min(max((float4(kernelContext_21->gooPrimitiveBuffer_0[kernelContext_21->gooPrimitiveRecordOrdinal_0].radii_0) ).z, 0.0f), max(_S575 - _S576, 0.0f));
+    float _S580 = min(max((float4(kernelContext_21->gooPrimitiveBuffer_0[kernelContext_21->gooPrimitiveRecordOrdinal_0].radii_0) ).w, 0.0f), max(_S577 - _S578, 0.0f));
 
-    float _S570 = max(_S565, _S567);
+    float _S581 = max(_S576, _S578);
 
-#line 427
-    float _S571 = max(_S568, _S569);
+#line 411
+    float _S582 = max(_S579, _S580);
 
-#line 427
-    float _S572 = max(_S570, _S571);
+#line 411
+    float _S583 = max(_S581, _S582);
 
-#line 427
-    float2 _S573 = float2((max(max(max(outerRadii_0.x, outerRadii_0.y), max(outerRadii_0.z, outerRadii_0.w)), _S572) + length(footprint_1))) ;
+#line 411
+    float2 _S584 = float2((max(max(max(outerRadii_0.x, outerRadii_0.y), max(outerRadii_0.z, outerRadii_0.w)), _S583) + length(footprint_1))) ;
 
-#line 427
-    bool _S574;
+#line 411
+    bool _S585;
 
-    if(all(point_31 > _S573))
+    if(all(point_31 > _S584))
     {
 
-#line 429
-        _S574 = all(point_31 < (size_18 - _S573));
+#line 413
+        _S585 = all(point_31 < (size_18 - _S584));
 
-#line 429
+#line 413
     }
     else
     {
 
-#line 429
-        _S574 = false;
+#line 413
+        _S585 = false;
 
-#line 429
+#line 413
     }
 
-#line 429
-    if(_S574)
+#line 413
+    if(_S585)
     {
-        kernelContext_20->outColor_0 = float4(0.0f) ;
+        kernelContext_21->outColor_0 = float4(0.0f) ;
         return;
     }
     float outerDistance_0 = gooRoundedRectDistance_0(point_31, size_18, outerRadii_0);
     float outerCoverage_0 = gooRoundedRectCoverage_0(point_31, size_18, outerRadii_0, pointDx_8, pointDy_8);
-    float2 innerSize_1 = max(size_18 - float2(_S569 + _S567, _S565 + _S568), float2(0.0f) );
+    float2 innerSize_1 = max(size_18 - float2(_S580 + _S578, _S576 + _S579), float2(0.0f) );
 
-#line 436
-    uint _S575 = borderRoundedEdge_0(point_31, size_18, kernelContext_20);
+#line 420
+    uint _S586 = borderRoundedEdge_0(point_31, size_18, kernelContext_21);
 
-#line 436
-    float _S576 = borderEdgeWidth_0(_S575, size_18, kernelContext_20);
+#line 420
+    float _S587 = borderEdgeWidth_0(_S586, size_18, kernelContext_21);
 
 
-    float _S577 = max(_S576, 0.00009999999747379f);
+    float _S588 = max(_S587, 0.00009999999747379f);
     if((innerSize_1.x) > 0.0f)
     {
 
-#line 440
-        _S574 = (innerSize_1.y) > 0.0f;
+#line 424
+        _S585 = (innerSize_1.y) > 0.0f;
 
-#line 440
+#line 424
     }
     else
     {
 
-#line 440
-        _S574 = false;
+#line 424
+        _S585 = false;
 
-#line 440
+#line 424
     }
 
-#line 440
+#line 424
     float innerCoverage_0;
 
-#line 440
+#line 424
     float conditionalCoverage_0;
 
-#line 440
-    if(_S574)
+#line 424
+    if(_S585)
     {
 
 
-        float4 innerRadii_0 = gooNormalizeRadii_0(innerSize_1, max(outerRadii_0 - float4(max(_S565, _S569), _S570, max(_S568, _S567), _S571), float4(0.0f) ));
-        float2 _S578 = point_31 - float2(_S569, _S565);
-        float innerCoverage_1 = 1.0f - gooRoundedRectCoverage_0(_S578, innerSize_1, innerRadii_0, pointDx_8, pointDy_8);
-        if((gooRoundedRectDistance_0(_S578, innerSize_1, innerRadii_0)) > outerDistance_0)
+        float4 innerRadii_0 = gooNormalizeRadii_0(innerSize_1, max(outerRadii_0 - float4(max(_S576, _S580), _S581, max(_S579, _S578), _S582), float4(0.0f) ));
+        float2 _S589 = point_31 - float2(_S580, _S576);
+        float innerCoverage_1 = 1.0f - gooRoundedRectCoverage_0(_S589, innerSize_1, innerRadii_0, pointDx_8, pointDy_8);
+        if((gooRoundedRectDistance_0(_S589, innerSize_1, innerRadii_0)) > outerDistance_0)
         {
 
-#line 447
+#line 431
             innerCoverage_0 = innerCoverage_1;
 
-#line 447
+#line 431
         }
         else
         {
 
-#line 447
+#line 431
             innerCoverage_0 = 0.0f;
 
-#line 447
+#line 431
         }
 
-#line 447
-        float _S579 = innerCoverage_0;
+#line 431
+        float _S590 = innerCoverage_0;
 
-#line 447
+#line 431
         innerCoverage_0 = innerCoverage_1;
 
-#line 447
-        conditionalCoverage_0 = _S579;
+#line 431
+        conditionalCoverage_0 = _S590;
 
-#line 440
+#line 424
     }
     else
     {
 
-#line 440
+#line 424
         innerCoverage_0 = 1.0f;
 
-#line 440
+#line 424
         conditionalCoverage_0 = 1.0f;
 
-#line 440
+#line 424
     }
 
-#line 449
-    float _S580 = max(outerCoverage_0 - (1.0f - innerCoverage_0), 0.0f);
+#line 433
+    float _S591 = max(outerCoverage_0 - (1.0f - innerCoverage_0), 0.0f);
 
-#line 449
-    float coverage_12;
-    if(((uint4(kernelContext_20->gooPrimitiveBuffer_0[kernelContext_20->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).z) != 0U)
+#line 433
+    float coverage_13;
+    if(((uint4(kernelContext_21->gooPrimitiveBuffer_0[kernelContext_21->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).z) != 0U)
     {
         if(outerCoverage_0 > 0.0f)
         {
 
-#line 452
-            innerCoverage_0 = _S580 / outerCoverage_0;
+#line 436
+            innerCoverage_0 = _S591 / outerCoverage_0;
 
-#line 452
+#line 436
         }
         else
         {
 
-#line 452
+#line 436
             innerCoverage_0 = conditionalCoverage_0;
 
-#line 452
+#line 436
         }
 
-#line 452
-        coverage_12 = innerCoverage_0;
+#line 436
+        coverage_13 = innerCoverage_0;
 
-#line 450
+#line 434
     }
     else
     {
 
-#line 450
-        coverage_12 = _S580;
+#line 434
+        coverage_13 = _S591;
 
-#line 450
+#line 434
     }
 
-#line 450
-    uint _S581 = borderRoundedEdge_0(point_31, size_18, kernelContext_20);
+#line 434
+    uint _S592 = borderRoundedEdge_0(point_31, size_18, kernelContext_21);
 
-#line 455
-    if(_S581 == 4U)
+#line 439
+    if(_S592 == 4U)
     {
-        kernelContext_20->outColor_0 = float4(0.0f) ;
+        kernelContext_21->outColor_0 = float4(0.0f) ;
         return;
     }
 
-    if(((uint4(kernelContext_20->gooPrimitiveBuffer_0[kernelContext_20->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).w) == 1U)
+    if(((uint4(kernelContext_21->gooPrimitiveBuffer_0[kernelContext_21->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).w) == 1U)
     {
 
-#line 461
-        _S574 = true;
+#line 445
+        _S585 = true;
 
-#line 461
+#line 445
     }
     else
     {
 
-#line 461
-        _S574 = ((uint4(kernelContext_20->gooPrimitiveBuffer_0[kernelContext_20->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).w) == 2U;
+#line 445
+        _S585 = ((uint4(kernelContext_21->gooPrimitiveBuffer_0[kernelContext_21->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).w) == 2U;
 
-#line 461
+#line 445
     }
 
-#line 461
+#line 445
     float patternCoverage_1;
 
-#line 461
-    if(_S574)
+#line 445
+    if(_S585)
     {
         thread float2 normal_4;
-        float3 contour_0 = borderRoundedContour_0(point_31, size_18, outerRadii_0, float4(_S565, _S567, _S568, _S569), &normal_4);
-        float _S582 = max(_S572, 0.00009999999747379f);
-        if(((uint4(kernelContext_20->gooPrimitiveBuffer_0[kernelContext_20->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).w) == 1U)
+        float3 contour_0 = borderRoundedContour_0(point_31, size_18, outerRadii_0, float4(_S576, _S578, _S579, _S580), &normal_4);
+        float _S593 = max(_S583, 0.00009999999747379f);
+        if(((uint4(kernelContext_21->gooPrimitiveBuffer_0[kernelContext_21->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).w) == 1U)
         {
 
-#line 466
+#line 450
             innerCoverage_0 = 6.0f;
 
-#line 466
+#line 450
         }
         else
         {
 
-#line 466
+#line 450
             innerCoverage_0 = 3.0f;
 
-#line 466
+#line 450
         }
-        float _S583 = contour_0.y;
-        float _S584 = max(_S583 / max(round(_S583 / (_S582 * innerCoverage_0)), 1.0f), 0.00009999999747379f);
-        float coordinate_3 = fract(contour_0.x / _S584) * _S584;
+        float _S594 = contour_0.y;
+        float _S595 = max(_S594 / max(round(_S594 / (_S593 * innerCoverage_0)), 1.0f), 0.00009999999747379f);
+        float coordinate_3 = fract(contour_0.x / _S595) * _S595;
 
-        float _S585 = max(dot(abs(float2(- normal_4.y, normal_4.x)), footprint_1), 0.00009999999747379f);
-        if(((uint4(kernelContext_20->gooPrimitiveBuffer_0[kernelContext_20->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).w) == 1U)
+        float _S596 = max(dot(abs(float2(- normal_4.y, normal_4.x)), footprint_1), 0.00009999999747379f);
+        if(((uint4(kernelContext_21->gooPrimitiveBuffer_0[kernelContext_21->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).w) == 1U)
         {
-            float _S586 = _S584 * 0.5f;
+            float _S597 = _S595 * 0.5f;
 
-#line 474
-            patternCoverage_1 = max(1.0f - smoothstep(_S586 - _S585, _S586 + _S585, coordinate_3), smoothstep(_S584 - _S585, _S584, coordinate_3));
+#line 458
+            patternCoverage_1 = max(1.0f - smoothstep(_S597 - _S596, _S597 + _S596, coordinate_3), smoothstep(_S595 - _S596, _S595, coordinate_3));
 
-#line 472
+#line 456
         }
         else
         {
 
-#line 482
-            float _S587 = max(max(_S585, dot(abs(normal_4), footprint_1)), 0.00009999999747379f);
-            float dotRadius_0 = _S577 * 0.5f;
+#line 466
+            float _S598 = max(max(_S596, dot(abs(normal_4), footprint_1)), 0.00009999999747379f);
+            float dotRadius_0 = _S588 * 0.5f;
 
-#line 483
-            patternCoverage_1 = 1.0f - smoothstep(dotRadius_0 - _S587, dotRadius_0 + _S587, length(float2(min(coordinate_3, _S584 - coordinate_3), contour_0.z)));
+#line 467
+            patternCoverage_1 = 1.0f - smoothstep(dotRadius_0 - _S598, dotRadius_0 + _S598, length(float2(min(coordinate_3, _S595 - coordinate_3), contour_0.z)));
 
-#line 472
+#line 456
         }
 
-#line 461
+#line 445
     }
     else
     {
 
-#line 461
+#line 445
         patternCoverage_1 = 1.0f;
 
-#line 461
+#line 445
     }
 
-#line 461
-    float4 _S588 = borderEdgeColor_0(_S581, kernelContext_20);
+#line 445
+    float4 _S599 = borderEdgeColor_0(_S592, kernelContext_21);
 
-#line 487
-    kernelContext_20->outColor_0 = _S588 * float4(coverage_12)  * float4(patternCoverage_1) ;
+#line 471
+    kernelContext_21->outColor_0 = _S599 * float4(coverage_13)  * float4(patternCoverage_1) ;
     return;
 }
 
@@ -12235,552 +12318,552 @@ struct GooPrimitiveRecord_0
 };
 
 
-#line 505 "/work/Goo/Shaders/Vulkan/Source/batched_ui.frag.slang"
-float gradientStopPosition_0(uint index_20, KernelContext_0 thread* kernelContext_21)
+#line 489 "/work/Goo/Shaders/Vulkan/Source/batched_ui.frag.slang"
+float gradientStopPosition_0(uint index_20, KernelContext_0 thread* kernelContext_22)
 {
 
 #line 16
-    GooPrimitiveRecord_natural_0 _S589 = kernelContext_21->gooPrimitiveBuffer_0[kernelContext_21->gooPrimitiveRecordOrdinal_0];
+    GooPrimitiveRecord_natural_0 _S600 = kernelContext_22->gooPrimitiveBuffer_0[kernelContext_22->gooPrimitiveRecordOrdinal_0];
 
 #line 16
-    float4 _S590 = float4(_S589.rect_0) ;
+    float4 _S601 = float4(_S600.rect_0) ;
 
 #line 16
-    float4 _S591 = float4(_S589.transform0_0) ;
+    float4 _S602 = float4(_S600.transform0_0) ;
 
 #line 16
-    float4 _S592 = float4(_S589.transform1_0) ;
+    float4 _S603 = float4(_S600.transform1_0) ;
 
 #line 16
-    float4 _S593 = float4(_S589.radii_0) ;
+    float4 _S604 = float4(_S600.radii_0) ;
 
 #line 16
-    float4 _S594 = float4(_S589.params_0) ;
+    float4 _S605 = float4(_S600.params_0) ;
 
 #line 16
-    float4 _S595 = float4(_S589.stopPositions_0) ;
+    float4 _S606 = float4(_S600.stopPositions_0) ;
 
 #line 16
-    uint4 _S596 = uint4(_S589.packedColors_0) ;
+    uint4 _S607 = uint4(_S600.packedColors_0) ;
 
 #line 16
-    uint4 _S597 = uint4(_S589.packedColorsExtra_0) ;
+    uint4 _S608 = uint4(_S600.packedColorsExtra_0) ;
 
 #line 16
     GooPrimitiveRecord_0 stops_0;
 
 #line 16
-    uint _S598;
+    uint _S609;
 
-#line 508
-    if(((uint4(kernelContext_21->gooPrimitiveBuffer_0[kernelContext_21->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).z) > 4U)
+#line 492
+    if(((uint4(kernelContext_22->gooPrimitiveBuffer_0[kernelContext_22->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).z) > 4U)
     {
-        GooPrimitiveRecord_natural_0 _S599 = kernelContext_21->gooPrimitiveBuffer_0[(uint4(kernelContext_21->gooPrimitiveBuffer_0[kernelContext_21->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).w + index_20 / 4U];
+        GooPrimitiveRecord_natural_0 _S610 = kernelContext_22->gooPrimitiveBuffer_0[(uint4(kernelContext_22->gooPrimitiveBuffer_0[kernelContext_22->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).w + index_20 / 4U];
 
-#line 510
-        float4 _S600 = float4(_S599.transform0_0) ;
+#line 494
+        float4 _S611 = float4(_S610.transform0_0) ;
 
-#line 510
-        float4 _S601 = float4(_S599.transform1_0) ;
+#line 494
+        float4 _S612 = float4(_S610.transform1_0) ;
 
-#line 510
-        float4 _S602 = float4(_S599.radii_0) ;
+#line 494
+        float4 _S613 = float4(_S610.radii_0) ;
 
-#line 510
-        float4 _S603 = float4(_S599.params_0) ;
+#line 494
+        float4 _S614 = float4(_S610.params_0) ;
 
-#line 510
-        float4 _S604 = float4(_S599.stopPositions_0) ;
+#line 494
+        float4 _S615 = float4(_S610.stopPositions_0) ;
 
-#line 510
-        uint4 _S605 = uint4(_S599.packedColors_0) ;
+#line 494
+        uint4 _S616 = uint4(_S610.packedColors_0) ;
 
-#line 510
-        uint4 _S606 = uint4(_S599.packedColorsExtra_0) ;
-        uint _S607 = index_20 % 4U;
+#line 494
+        uint4 _S617 = uint4(_S610.packedColorsExtra_0) ;
+        uint _S618 = index_20 % 4U;
 
-#line 511
-        (&stops_0)->rect_0 = float4(_S599.rect_0) ;
+#line 495
+        (&stops_0)->rect_0 = float4(_S610.rect_0) ;
 
-#line 511
-        (&stops_0)->transform0_0 = _S600;
+#line 495
+        (&stops_0)->transform0_0 = _S611;
 
-#line 511
-        (&stops_0)->transform1_0 = _S601;
+#line 495
+        (&stops_0)->transform1_0 = _S612;
 
-#line 511
-        (&stops_0)->radii_0 = _S602;
+#line 495
+        (&stops_0)->radii_0 = _S613;
 
-#line 511
-        (&stops_0)->params_0 = _S603;
+#line 495
+        (&stops_0)->params_0 = _S614;
 
-#line 511
-        (&stops_0)->stopPositions_0 = _S604;
+#line 495
+        (&stops_0)->stopPositions_0 = _S615;
 
-#line 511
-        (&stops_0)->packedColors_0 = _S605;
+#line 495
+        (&stops_0)->packedColors_0 = _S616;
 
-#line 511
-        (&stops_0)->packedColorsExtra_0 = _S606;
+#line 495
+        (&stops_0)->packedColorsExtra_0 = _S617;
 
-#line 511
-        _S598 = _S607;
+#line 495
+        _S609 = _S618;
 
-#line 508
+#line 492
     }
     else
     {
 
-#line 508
-        (&stops_0)->rect_0 = _S590;
+#line 492
+        (&stops_0)->rect_0 = _S601;
 
-#line 508
-        (&stops_0)->transform0_0 = _S591;
+#line 492
+        (&stops_0)->transform0_0 = _S602;
 
-#line 508
-        (&stops_0)->transform1_0 = _S592;
+#line 492
+        (&stops_0)->transform1_0 = _S603;
 
-#line 508
-        (&stops_0)->radii_0 = _S593;
+#line 492
+        (&stops_0)->radii_0 = _S604;
 
-#line 508
-        (&stops_0)->params_0 = _S594;
+#line 492
+        (&stops_0)->params_0 = _S605;
 
-#line 508
-        (&stops_0)->stopPositions_0 = _S595;
+#line 492
+        (&stops_0)->stopPositions_0 = _S606;
 
-#line 508
-        (&stops_0)->packedColors_0 = _S596;
+#line 492
+        (&stops_0)->packedColors_0 = _S607;
 
-#line 508
-        (&stops_0)->packedColorsExtra_0 = _S597;
+#line 492
+        (&stops_0)->packedColorsExtra_0 = _S608;
 
-#line 508
-        _S598 = index_20;
+#line 492
+        _S609 = index_20;
 
-#line 508
+#line 492
     }
 
-#line 513
-    if(_S598 == 0U)
+#line 497
+    if(_S609 == 0U)
     {
 
-#line 513
+#line 497
         return stops_0.stopPositions_0.x;
     }
 
-#line 514
-    if(_S598 == 1U)
+#line 498
+    if(_S609 == 1U)
     {
 
-#line 514
+#line 498
         return stops_0.stopPositions_0.y;
     }
 
-#line 515
-    if(_S598 == 2U)
+#line 499
+    if(_S609 == 2U)
     {
 
-#line 515
+#line 499
         return stops_0.stopPositions_0.z;
     }
 
-#line 516
+#line 500
     return stops_0.stopPositions_0.w;
 }
 
 
-#line 491
-float4 gradientStopColor_0(uint index_21, KernelContext_0 thread* kernelContext_22)
+#line 475
+float4 gradientStopColor_0(uint index_21, KernelContext_0 thread* kernelContext_23)
 {
 
 #line 16
-    GooPrimitiveRecord_natural_0 _S608 = kernelContext_22->gooPrimitiveBuffer_0[kernelContext_22->gooPrimitiveRecordOrdinal_0];
+    GooPrimitiveRecord_natural_0 _S619 = kernelContext_23->gooPrimitiveBuffer_0[kernelContext_23->gooPrimitiveRecordOrdinal_0];
 
 #line 16
-    float4 _S609 = float4(_S608.rect_0) ;
+    float4 _S620 = float4(_S619.rect_0) ;
 
 #line 16
-    float4 _S610 = float4(_S608.transform0_0) ;
+    float4 _S621 = float4(_S619.transform0_0) ;
 
 #line 16
-    float4 _S611 = float4(_S608.transform1_0) ;
+    float4 _S622 = float4(_S619.transform1_0) ;
 
 #line 16
-    float4 _S612 = float4(_S608.radii_0) ;
+    float4 _S623 = float4(_S619.radii_0) ;
 
 #line 16
-    float4 _S613 = float4(_S608.params_0) ;
+    float4 _S624 = float4(_S619.params_0) ;
 
 #line 16
-    float4 _S614 = float4(_S608.stopPositions_0) ;
+    float4 _S625 = float4(_S619.stopPositions_0) ;
 
 #line 16
-    uint4 _S615 = uint4(_S608.packedColors_0) ;
+    uint4 _S626 = uint4(_S619.packedColors_0) ;
 
 #line 16
-    uint4 _S616 = uint4(_S608.packedColorsExtra_0) ;
+    uint4 _S627 = uint4(_S619.packedColorsExtra_0) ;
 
 #line 16
     GooPrimitiveRecord_0 stops_1;
 
 #line 16
-    uint _S617;
+    uint _S628;
 
-#line 494
-    if(((uint4(kernelContext_22->gooPrimitiveBuffer_0[kernelContext_22->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).z) > 4U)
+#line 478
+    if(((uint4(kernelContext_23->gooPrimitiveBuffer_0[kernelContext_23->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).z) > 4U)
     {
-        GooPrimitiveRecord_natural_0 _S618 = kernelContext_22->gooPrimitiveBuffer_0[(uint4(kernelContext_22->gooPrimitiveBuffer_0[kernelContext_22->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).w + index_21 / 4U];
+        GooPrimitiveRecord_natural_0 _S629 = kernelContext_23->gooPrimitiveBuffer_0[(uint4(kernelContext_23->gooPrimitiveBuffer_0[kernelContext_23->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).w + index_21 / 4U];
 
-#line 496
-        float4 _S619 = float4(_S618.transform0_0) ;
+#line 480
+        float4 _S630 = float4(_S629.transform0_0) ;
 
-#line 496
-        float4 _S620 = float4(_S618.transform1_0) ;
+#line 480
+        float4 _S631 = float4(_S629.transform1_0) ;
 
-#line 496
-        float4 _S621 = float4(_S618.radii_0) ;
+#line 480
+        float4 _S632 = float4(_S629.radii_0) ;
 
-#line 496
-        float4 _S622 = float4(_S618.params_0) ;
+#line 480
+        float4 _S633 = float4(_S629.params_0) ;
 
-#line 496
-        float4 _S623 = float4(_S618.stopPositions_0) ;
+#line 480
+        float4 _S634 = float4(_S629.stopPositions_0) ;
 
-#line 496
-        uint4 _S624 = uint4(_S618.packedColors_0) ;
+#line 480
+        uint4 _S635 = uint4(_S629.packedColors_0) ;
 
-#line 496
-        uint4 _S625 = uint4(_S618.packedColorsExtra_0) ;
-        uint _S626 = index_21 % 4U;
+#line 480
+        uint4 _S636 = uint4(_S629.packedColorsExtra_0) ;
+        uint _S637 = index_21 % 4U;
 
-#line 497
-        (&stops_1)->rect_0 = float4(_S618.rect_0) ;
+#line 481
+        (&stops_1)->rect_0 = float4(_S629.rect_0) ;
 
-#line 497
-        (&stops_1)->transform0_0 = _S619;
+#line 481
+        (&stops_1)->transform0_0 = _S630;
 
-#line 497
-        (&stops_1)->transform1_0 = _S620;
+#line 481
+        (&stops_1)->transform1_0 = _S631;
 
-#line 497
-        (&stops_1)->radii_0 = _S621;
+#line 481
+        (&stops_1)->radii_0 = _S632;
 
-#line 497
-        (&stops_1)->params_0 = _S622;
+#line 481
+        (&stops_1)->params_0 = _S633;
 
-#line 497
-        (&stops_1)->stopPositions_0 = _S623;
+#line 481
+        (&stops_1)->stopPositions_0 = _S634;
 
-#line 497
-        (&stops_1)->packedColors_0 = _S624;
+#line 481
+        (&stops_1)->packedColors_0 = _S635;
 
-#line 497
-        (&stops_1)->packedColorsExtra_0 = _S625;
+#line 481
+        (&stops_1)->packedColorsExtra_0 = _S636;
 
-#line 497
-        _S617 = _S626;
+#line 481
+        _S628 = _S637;
 
-#line 494
+#line 478
     }
     else
     {
 
-#line 494
-        (&stops_1)->rect_0 = _S609;
+#line 478
+        (&stops_1)->rect_0 = _S620;
 
-#line 494
-        (&stops_1)->transform0_0 = _S610;
+#line 478
+        (&stops_1)->transform0_0 = _S621;
 
-#line 494
-        (&stops_1)->transform1_0 = _S611;
+#line 478
+        (&stops_1)->transform1_0 = _S622;
 
-#line 494
-        (&stops_1)->radii_0 = _S612;
+#line 478
+        (&stops_1)->radii_0 = _S623;
 
-#line 494
-        (&stops_1)->params_0 = _S613;
+#line 478
+        (&stops_1)->params_0 = _S624;
 
-#line 494
-        (&stops_1)->stopPositions_0 = _S614;
+#line 478
+        (&stops_1)->stopPositions_0 = _S625;
 
-#line 494
-        (&stops_1)->packedColors_0 = _S615;
+#line 478
+        (&stops_1)->packedColors_0 = _S626;
 
-#line 494
-        (&stops_1)->packedColorsExtra_0 = _S616;
+#line 478
+        (&stops_1)->packedColorsExtra_0 = _S627;
 
-#line 494
-        _S617 = index_21;
+#line 478
+        _S628 = index_21;
 
-#line 494
+#line 478
     }
 
-#line 499
-    if(_S617 == 0U)
+#line 483
+    if(_S628 == 0U)
     {
 
-#line 499
+#line 483
         return unpackColor_0(stops_1.packedColors_0.x, stops_1.packedColors_0.w, 0U);
     }
 
-#line 500
-    if(_S617 == 1U)
+#line 484
+    if(_S628 == 1U)
     {
 
-#line 500
+#line 484
         return unpackColor_0(stops_1.packedColors_0.y, stops_1.packedColors_0.w, 1U);
     }
 
-#line 501
-    if(_S617 == 2U)
+#line 485
+    if(_S628 == 2U)
     {
 
-#line 501
+#line 485
         return unpackColor_0(stops_1.packedColors_0.z, stops_1.packedColors_0.w, 2U);
     }
 
-#line 502
+#line 486
     return unpackColor_0(stops_1.packedColorsExtra_0.x, stops_1.packedColorsExtra_0.y, 0U);
 }
 
 
-#line 519
-float4 gradientInterpolateStops_0(float value_13, KernelContext_0 thread* kernelContext_23)
+#line 503
+float4 gradientInterpolateStops_0(float value_13, KernelContext_0 thread* kernelContext_24)
 {
-    uint count_9 = (uint4(kernelContext_23->gooPrimitiveBuffer_0[kernelContext_23->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).z;
+    uint count_9 = (uint4(kernelContext_24->gooPrimitiveBuffer_0[kernelContext_24->gooPrimitiveRecordOrdinal_0].packedColorsExtra_0) ).z;
 
-#line 521
-    float _S627 = gradientStopPosition_0(0U, kernelContext_23);
-    if(value_13 < _S627)
+#line 505
+    float _S638 = gradientStopPosition_0(0U, kernelContext_24);
+    if(value_13 < _S638)
     {
 
-#line 522
-        float4 _S628 = gradientStopColor_0(0U, kernelContext_23);
+#line 506
+        float4 _S639 = gradientStopColor_0(0U, kernelContext_24);
 
-#line 522
-        return _S628;
+#line 506
+        return _S639;
     }
 
-#line 522
+#line 506
     uint low_5 = 1U;
 
-#line 522
+#line 506
     uint high_6 = count_9;
 
 
     for(;;)
     {
 
-#line 525
+#line 509
         if(low_5 < high_6)
         {
         }
         else
         {
 
-#line 525
+#line 509
             break;
         }
         uint middle_3 = low_5 + (high_6 - low_5) / 2U;
 
-#line 527
-        float _S629 = gradientStopPosition_0(middle_3, kernelContext_23);
-        if(_S629 <= value_13)
+#line 511
+        float _S640 = gradientStopPosition_0(middle_3, kernelContext_24);
+        if(_S640 <= value_13)
         {
 
-#line 528
+#line 512
             low_5 = middle_3 + 1U;
 
-#line 528
+#line 512
         }
         else
         {
 
-#line 528
+#line 512
             high_6 = middle_3;
 
-#line 528
+#line 512
         }
 
-#line 525
+#line 509
     }
 
-#line 531
+#line 515
     if(low_5 == count_9)
     {
 
-#line 531
-        float4 _S630 = gradientStopColor_0(count_9 - 1U, kernelContext_23);
+#line 515
+        float4 _S641 = gradientStopColor_0(count_9 - 1U, kernelContext_24);
 
-#line 531
-        return _S630;
+#line 515
+        return _S641;
     }
 
-#line 532
-    uint _S631 = low_5 - 1U;
+#line 516
+    uint _S642 = low_5 - 1U;
 
-#line 532
-    float _S632 = gradientStopPosition_0(_S631, kernelContext_23);
+#line 516
+    float _S643 = gradientStopPosition_0(_S642, kernelContext_24);
 
-#line 532
-    float _S633 = gradientStopPosition_0(low_5, kernelContext_23);
+#line 516
+    float _S644 = gradientStopPosition_0(low_5, kernelContext_24);
 
-#line 532
-    float4 _S634 = gradientStopColor_0(_S631, kernelContext_23);
+#line 516
+    float4 _S645 = gradientStopColor_0(_S642, kernelContext_24);
 
-#line 532
-    float4 _S635 = gradientStopColor_0(low_5, kernelContext_23);
+#line 516
+    float4 _S646 = gradientStopColor_0(low_5, kernelContext_24);
 
-    return mix(_S634, _S635, float4(clamp((value_13 - _S632) / (_S633 - _S632), 0.0f, 1.0f)) );
+    return mix(_S645, _S646, float4(clamp((value_13 - _S643) / (_S644 - _S643), 0.0f, 1.0f)) );
 }
 
-float4 ditherBatchedGradient_0(float4 color_1, KernelContext_0 thread* kernelContext_24)
+float4 ditherBatchedGradient_0(float4 color_1, KernelContext_0 thread* kernelContext_25)
 {
-    float _S636 = color_1.w;
+    float _S647 = color_1.w;
 
-#line 539
-    if(_S636 <= 0.0f)
+#line 523
+    if(_S647 <= 0.0f)
     {
 
-#line 539
+#line 523
         return color_1;
     }
 
-#line 539
-    float3 _S637 = float3(_S636) ;
+#line 523
+    float3 _S648 = float3(_S647) ;
+
+#line 528
+    return float4(saturate(saturate(color_1.xyz / _S648) + float3(((fract(52.98291778564453125f * fract(dot(floor(kernelContext_25->gooFragmentPosition_0.xy + kernelContext_25->gooScrollDither_0), float2(0.06711056083440781f, 0.00583714991807938f)))) - 0.5f) / 255.0f)) ) * _S648, _S647);
+}
+
+void shadeLinearGradient_0(float2 point_32, float2 pointDx_9, float2 pointDy_9, KernelContext_0 thread* kernelContext_26)
+{
+    float2 direction_7 = (float4(kernelContext_26->gooPrimitiveBuffer_0[kernelContext_26->gooPrimitiveRecordOrdinal_0].params_0) ).zw - (float4(kernelContext_26->gooPrimitiveBuffer_0[kernelContext_26->gooPrimitiveRecordOrdinal_0].params_0) ).xy;
+
+    float rounded_0 = gooRoundedRectCoverage_0(point_32, (float4(kernelContext_26->gooPrimitiveBuffer_0[kernelContext_26->gooPrimitiveRecordOrdinal_0].rect_0) ).zw, float4(kernelContext_26->gooPrimitiveBuffer_0[kernelContext_26->gooPrimitiveRecordOrdinal_0].radii_0) , pointDx_9, pointDy_9);
+
+#line 535
+    float4 _S649 = gradientInterpolateStops_0(clamp(dot(kernelContext_26->uv_0 - (float4(kernelContext_26->gooPrimitiveBuffer_0[kernelContext_26->gooPrimitiveRecordOrdinal_0].params_0) ).xy, direction_7) / max(dot(direction_7, direction_7), 0.00009999999747379f), 0.0f, 1.0f), kernelContext_26);
+
+#line 535
+    float4 _S650 = ditherBatchedGradient_0(_S649, kernelContext_26);
+    kernelContext_26->outColor_0 = _S650 * float4(rounded_0) ;
+
+    return;
+}
+
+
+#line 540
+void shadeRadialGradient_0(float2 point_33, float2 pointDx_10, float2 pointDy_10, KernelContext_0 thread* kernelContext_27)
+{
+
+
+    float rounded_1 = gooRoundedRectCoverage_0(point_33, (float4(kernelContext_27->gooPrimitiveBuffer_0[kernelContext_27->gooPrimitiveRecordOrdinal_0].rect_0) ).zw, float4(kernelContext_27->gooPrimitiveBuffer_0[kernelContext_27->gooPrimitiveRecordOrdinal_0].radii_0) , pointDx_10, pointDy_10);
 
 #line 544
-    return float4(saturate(saturate(color_1.xyz / _S637) + float3(((fract(52.98291778564453125f * fract(dot(floor(kernelContext_24->gooFragmentPosition_0.xy + kernelContext_24->gooScrollDither_0), float2(0.06711056083440781f, 0.00583714991807938f)))) - 0.5f) / 255.0f)) ) * _S637, _S636);
-}
+    float4 _S651 = gradientInterpolateStops_0(clamp(length((kernelContext_27->uv_0 - (float4(kernelContext_27->gooPrimitiveBuffer_0[kernelContext_27->gooPrimitiveRecordOrdinal_0].params_0) ).xy) / max((float4(kernelContext_27->gooPrimitiveBuffer_0[kernelContext_27->gooPrimitiveRecordOrdinal_0].params_0) ).zw, float2(0.00009999999747379f) )), 0.0f, 1.0f), kernelContext_27);
 
-void shadeLinearGradient_0(float2 point_32, float2 pointDx_9, float2 pointDy_9, KernelContext_0 thread* kernelContext_25)
-{
-    float2 direction_7 = (float4(kernelContext_25->gooPrimitiveBuffer_0[kernelContext_25->gooPrimitiveRecordOrdinal_0].params_0) ).zw - (float4(kernelContext_25->gooPrimitiveBuffer_0[kernelContext_25->gooPrimitiveRecordOrdinal_0].params_0) ).xy;
-
-    float rounded_0 = gooRoundedRectCoverage_0(point_32, (float4(kernelContext_25->gooPrimitiveBuffer_0[kernelContext_25->gooPrimitiveRecordOrdinal_0].rect_0) ).zw, float4(kernelContext_25->gooPrimitiveBuffer_0[kernelContext_25->gooPrimitiveRecordOrdinal_0].radii_0) , pointDx_9, pointDy_9);
-
-#line 551
-    float4 _S638 = gradientInterpolateStops_0(clamp(dot(kernelContext_25->uv_0 - (float4(kernelContext_25->gooPrimitiveBuffer_0[kernelContext_25->gooPrimitiveRecordOrdinal_0].params_0) ).xy, direction_7) / max(dot(direction_7, direction_7), 0.00009999999747379f), 0.0f, 1.0f), kernelContext_25);
-
-#line 551
-    float4 _S639 = ditherBatchedGradient_0(_S638, kernelContext_25);
-    kernelContext_25->outColor_0 = _S639 * float4(rounded_0) ;
+#line 544
+    float4 _S652 = ditherBatchedGradient_0(_S651, kernelContext_27);
+    kernelContext_27->outColor_0 = _S652 * float4(rounded_1) ;
 
     return;
 }
 
-
-#line 556
-void shadeRadialGradient_0(float2 point_33, float2 pointDx_10, float2 pointDy_10, KernelContext_0 thread* kernelContext_26)
+void shadeSampledImage_0(float2 uvDx_0, float2 uvDy_0, KernelContext_0 thread* kernelContext_28)
 {
+    float2 sourceUv_0 = (float4(kernelContext_28->gooPrimitiveBuffer_0[kernelContext_28->gooPrimitiveRecordOrdinal_0].params_0) ).xy + kernelContext_28->uv_0 * (float4(kernelContext_28->gooPrimitiveBuffer_0[kernelContext_28->gooPrimitiveRecordOrdinal_0].params_0) ).zw;
+    float2 uvScale_0 = (float4(kernelContext_28->gooPrimitiveBuffer_0[kernelContext_28->gooPrimitiveRecordOrdinal_0].params_0) ).zw;
 
-
-    float rounded_1 = gooRoundedRectCoverage_0(point_33, (float4(kernelContext_26->gooPrimitiveBuffer_0[kernelContext_26->gooPrimitiveRecordOrdinal_0].rect_0) ).zw, float4(kernelContext_26->gooPrimitiveBuffer_0[kernelContext_26->gooPrimitiveRecordOrdinal_0].radii_0) , pointDx_10, pointDy_10);
-
-#line 560
-    float4 _S640 = gradientInterpolateStops_0(clamp(length((kernelContext_26->uv_0 - (float4(kernelContext_26->gooPrimitiveBuffer_0[kernelContext_26->gooPrimitiveRecordOrdinal_0].params_0) ).xy) / max((float4(kernelContext_26->gooPrimitiveBuffer_0[kernelContext_26->gooPrimitiveRecordOrdinal_0].params_0) ).zw, float2(0.00009999999747379f) )), 0.0f, 1.0f), kernelContext_26);
-
-#line 560
-    float4 _S641 = ditherBatchedGradient_0(_S640, kernelContext_26);
-    kernelContext_26->outColor_0 = _S641 * float4(rounded_1) ;
-
-    return;
-}
-
-void shadeSampledImage_0(float2 uvDx_0, float2 uvDy_0, KernelContext_0 thread* kernelContext_27)
-{
-    float2 sourceUv_0 = (float4(kernelContext_27->gooPrimitiveBuffer_0[kernelContext_27->gooPrimitiveRecordOrdinal_0].params_0) ).xy + kernelContext_27->uv_0 * (float4(kernelContext_27->gooPrimitiveBuffer_0[kernelContext_27->gooPrimitiveRecordOrdinal_0].params_0) ).zw;
-    float2 uvScale_0 = (float4(kernelContext_27->gooPrimitiveBuffer_0[kernelContext_27->gooPrimitiveRecordOrdinal_0].params_0) ).zw;
-
-#line 569
-    bool _S642;
-    if(((float4(kernelContext_27->gooPrimitiveBuffer_0[kernelContext_27->gooPrimitiveRecordOrdinal_0].radii_0) ).y) > 0.5f)
+#line 553
+    bool _S653;
+    if(((float4(kernelContext_28->gooPrimitiveBuffer_0[kernelContext_28->gooPrimitiveRecordOrdinal_0].radii_0) ).y) > 0.5f)
     {
 
-#line 570
-        _S642 = any(((float4(kernelContext_27->gooPrimitiveBuffer_0[kernelContext_27->gooPrimitiveRecordOrdinal_0].stopPositions_0) ).xy) != (float2(1.0f) ));
+#line 554
+        _S653 = any(((float4(kernelContext_28->gooPrimitiveBuffer_0[kernelContext_28->gooPrimitiveRecordOrdinal_0].stopPositions_0) ).xy) != (float2(1.0f) ));
 
-#line 570
+#line 554
     }
     else
     {
 
-#line 570
-        _S642 = false;
+#line 554
+        _S653 = false;
 
-#line 570
+#line 554
     }
 
-#line 570
+#line 554
     float2 sourceUv_1;
 
-#line 570
+#line 554
     float2 uvScale_1;
 
-#line 570
-    if(_S642)
+#line 554
+    if(_S653)
     {
-        float2 edge_6 = (as_type<float2>(((uint4(kernelContext_27->gooPrimitiveBuffer_0[kernelContext_27->gooPrimitiveRecordOrdinal_0].packedColors_0) ).xy)));
+        float2 edge_6 = (as_type<float2>(((uint4(kernelContext_28->gooPrimitiveBuffer_0[kernelContext_28->gooPrimitiveRecordOrdinal_0].packedColors_0) ).xy)));
 
-        float2 uvScale_2 = uvScale_0 * (float4(kernelContext_27->gooPrimitiveBuffer_0[kernelContext_27->gooPrimitiveRecordOrdinal_0].stopPositions_0) ).xy;
+        float2 uvScale_2 = uvScale_0 * (float4(kernelContext_28->gooPrimitiveBuffer_0[kernelContext_28->gooPrimitiveRecordOrdinal_0].stopPositions_0) ).xy;
 
-#line 574
-        sourceUv_1 = clamp(sourceUv_0 * (float4(kernelContext_27->gooPrimitiveBuffer_0[kernelContext_27->gooPrimitiveRecordOrdinal_0].stopPositions_0) ).xy, edge_6, (float4(kernelContext_27->gooPrimitiveBuffer_0[kernelContext_27->gooPrimitiveRecordOrdinal_0].stopPositions_0) ).xy - edge_6);
+#line 558
+        sourceUv_1 = clamp(sourceUv_0 * (float4(kernelContext_28->gooPrimitiveBuffer_0[kernelContext_28->gooPrimitiveRecordOrdinal_0].stopPositions_0) ).xy, edge_6, (float4(kernelContext_28->gooPrimitiveBuffer_0[kernelContext_28->gooPrimitiveRecordOrdinal_0].stopPositions_0) ).xy - edge_6);
 
-#line 574
+#line 558
         uvScale_1 = uvScale_2;
 
-#line 570
+#line 554
     }
     else
     {
 
-#line 570
+#line 554
         sourceUv_1 = sourceUv_0;
 
-#line 570
+#line 554
         uvScale_1 = uvScale_0;
 
-#line 570
+#line 554
     }
 
-#line 576
-    float4 _S643 = ((kernelContext_27->imageTexture_texture_0).sample((kernelContext_27->imageTexture_sampler_0), (sourceUv_1), gradient2d((uvDx_0 * uvScale_1), (uvDy_0 * uvScale_1))));
-    float opacity_0 = clamp((float4(kernelContext_27->gooPrimitiveBuffer_0[kernelContext_27->gooPrimitiveRecordOrdinal_0].radii_0) ).x, 0.0f, 1.0f);
-    float alpha_0 = _S643.w * opacity_0;
+#line 560
+    float4 _S654 = ((kernelContext_28->imageTexture_texture_0).sample((kernelContext_28->imageTexture_sampler_0), (sourceUv_1), gradient2d((uvDx_0 * uvScale_1), (uvDy_0 * uvScale_1))));
+    float opacity_0 = clamp((float4(kernelContext_28->gooPrimitiveBuffer_0[kernelContext_28->gooPrimitiveRecordOrdinal_0].radii_0) ).x, 0.0f, 1.0f);
+    float alpha_0 = _S654.w * opacity_0;
 
-#line 578
+#line 562
     float colorScale_0;
-    if(((float4(kernelContext_27->gooPrimitiveBuffer_0[kernelContext_27->gooPrimitiveRecordOrdinal_0].radii_0) ).y) > 0.5f)
+    if(((float4(kernelContext_28->gooPrimitiveBuffer_0[kernelContext_28->gooPrimitiveRecordOrdinal_0].radii_0) ).y) > 0.5f)
     {
 
-#line 579
+#line 563
         colorScale_0 = opacity_0;
 
-#line 579
+#line 563
     }
     else
     {
 
-#line 579
+#line 563
         colorScale_0 = alpha_0;
 
-#line 579
+#line 563
     }
-    kernelContext_27->outColor_0 = float4(_S643.xyz * float3(colorScale_0) , alpha_0);
+    kernelContext_28->outColor_0 = float4(_S654.xyz * float3(colorScale_0) , alpha_0);
     return;
 }
 
 
-#line 592
+#line 576
 struct BatchedUiFragmentOutput_0
 {
     float4 color_2 [[color(0)]];
 };
 
 
-#line 592
+#line 576
 struct pixelInput_0
 {
     float2 uv_1 [[user(_SLANG_ATTR)]];
@@ -12790,66 +12873,66 @@ struct pixelInput_0
 };
 
 
-#line 598
-[[fragment]] BatchedUiFragmentOutput_0 main_0(pixelInput_0 _S644 [[stage_in]], float4 position_1 [[position]], uint device* gooScissorBuffer_1 [[buffer(2)]], uint device* gooClipPathBuffer_1 [[buffer(3)]], GooPrimitiveRecord_natural_0 device* gooPrimitiveBuffer_1 [[buffer(0)]], uint device* gooStrokeBuffer_1 [[buffer(1)]], texture2d<float, access::sample> imageTexture_texture_1 [[texture(0)]], sampler imageTexture_sampler_1 [[sampler(0)]])
+#line 582
+[[fragment]] BatchedUiFragmentOutput_0 main_0(pixelInput_0 _S655 [[stage_in]], float4 position_1 [[position]], uint device* gooScissorBuffer_1 [[buffer(2)]], uint device* gooClipPathBuffer_1 [[buffer(3)]], GooPrimitiveRecord_natural_0 device* gooPrimitiveBuffer_1 [[buffer(0)]], uint device* gooStrokeBuffer_1 [[buffer(1)]], texture2d<float, access::sample> imageTexture_texture_1 [[texture(0)]], sampler imageTexture_sampler_1 [[sampler(0)]])
 {
 
-#line 598
-    thread KernelContext_0 kernelContext_28;
+#line 582
+    thread KernelContext_0 kernelContext_29;
 
-#line 598
-    (&kernelContext_28)->gooScissorBuffer_0 = gooScissorBuffer_1;
+#line 582
+    (&kernelContext_29)->gooScissorBuffer_0 = gooScissorBuffer_1;
 
-#line 598
-    (&kernelContext_28)->gooClipPathBuffer_0 = gooClipPathBuffer_1;
+#line 582
+    (&kernelContext_29)->gooClipPathBuffer_0 = gooClipPathBuffer_1;
 
-#line 598
-    (&kernelContext_28)->gooPrimitiveBuffer_0 = gooPrimitiveBuffer_1;
+#line 582
+    (&kernelContext_29)->gooPrimitiveBuffer_0 = gooPrimitiveBuffer_1;
 
-#line 598
-    (&kernelContext_28)->gooStrokeBuffer_0 = gooStrokeBuffer_1;
+#line 582
+    (&kernelContext_29)->gooStrokeBuffer_0 = gooStrokeBuffer_1;
 
-#line 598
-    (&kernelContext_28)->imageTexture_texture_0 = imageTexture_texture_1;
+#line 582
+    (&kernelContext_29)->imageTexture_texture_0 = imageTexture_texture_1;
 
-#line 598
-    (&kernelContext_28)->imageTexture_sampler_0 = imageTexture_sampler_1;
+#line 582
+    (&kernelContext_29)->imageTexture_sampler_0 = imageTexture_sampler_1;
 
-    (&kernelContext_28)->uv_0 = _S644.uv_1;
-    (&kernelContext_28)->gooScrollDither_0 = _S644.scrollDither_0;
-    (&kernelContext_28)->gooClipDrawOrdinal_0 = _S644.scissorChainId_0;
-    (&kernelContext_28)->gooPrimitiveRecordOrdinal_0 = _S644.primitiveRecordOrdinal_0;
-    (&kernelContext_28)->gooFragmentPosition_0 = position_1;
+    (&kernelContext_29)->uv_0 = _S655.uv_1;
+    (&kernelContext_29)->gooScrollDither_0 = _S655.scrollDither_0;
+    (&kernelContext_29)->gooClipDrawOrdinal_0 = _S655.scissorChainId_0;
+    (&kernelContext_29)->gooPrimitiveRecordOrdinal_0 = _S655.primitiveRecordOrdinal_0;
+    (&kernelContext_29)->gooFragmentPosition_0 = position_1;
 
 
-    float2 uvDx_1 = dfdx(_S644.uv_1);
-    float2 uvDy_1 = dfdy(_S644.uv_1);
+    float2 uvDx_1 = dfdx(_S655.uv_1);
+    float2 uvDy_1 = dfdy(_S655.uv_1);
 
-#line 608
-    float _S645 = gooClipCoverage_0(&kernelContext_28);
+#line 592
+    float _S656 = gooClipCoverage_0(&kernelContext_29);
 
-    if(_S645 <= 0.0f)
+    if(_S656 <= 0.0f)
     {
         discard_fragment();
 
-#line 610
+#line 594
     }
 
 
 
-    float2 point_34 = _S644.uv_1 * (float4((&kernelContext_28)->gooPrimitiveBuffer_0[(&kernelContext_28)->gooPrimitiveRecordOrdinal_0].rect_0) ).zw;
-    float2 pointDx_11 = uvDx_1 * (float4((&kernelContext_28)->gooPrimitiveBuffer_0[(&kernelContext_28)->gooPrimitiveRecordOrdinal_0].rect_0) ).zw;
-    float2 pointDy_11 = uvDy_1 * (float4((&kernelContext_28)->gooPrimitiveBuffer_0[(&kernelContext_28)->gooPrimitiveRecordOrdinal_0].rect_0) ).zw;
+    float2 point_34 = _S655.uv_1 * (float4((&kernelContext_29)->gooPrimitiveBuffer_0[(&kernelContext_29)->gooPrimitiveRecordOrdinal_0].rect_0) ).zw;
+    float2 pointDx_11 = uvDx_1 * (float4((&kernelContext_29)->gooPrimitiveBuffer_0[(&kernelContext_29)->gooPrimitiveRecordOrdinal_0].rect_0) ).zw;
+    float2 pointDy_11 = uvDy_1 * (float4((&kernelContext_29)->gooPrimitiveBuffer_0[(&kernelContext_29)->gooPrimitiveRecordOrdinal_0].rect_0) ).zw;
 
 
 
-    switch(((as_type<uint>(((float4((&kernelContext_28)->gooPrimitiveBuffer_0[(&kernelContext_28)->gooPrimitiveRecordOrdinal_0].transform1_0) ).w))) >> 1U) & 7U)
+    switch(((as_type<uint>(((float4((&kernelContext_29)->gooPrimitiveBuffer_0[(&kernelContext_29)->gooPrimitiveRecordOrdinal_0].transform1_0) ).w))) >> 1U) & 7U)
     {
     case 0U:
         {
 
-#line 620
-            shadeSolid_0(point_34, pointDx_11, pointDy_11, &kernelContext_28);
+#line 604
+            shadeSolid_0(point_34, pointDx_11, pointDy_11, &kernelContext_29);
 
 
 
@@ -12858,8 +12941,8 @@ struct pixelInput_0
     case 1U:
         {
 
-#line 624
-            shadeShadow_0(point_34, pointDx_11, pointDy_11, &kernelContext_28);
+#line 608
+            shadeShadow_0(point_34, pointDx_11, pointDy_11, &kernelContext_29);
 
 
             break;
@@ -12867,8 +12950,8 @@ struct pixelInput_0
     case 2U:
         {
 
-#line 627
-            shadeBorder_0(point_34, pointDx_11, pointDy_11, &kernelContext_28);
+#line 611
+            shadeBorder_0(point_34, pointDx_11, pointDy_11, &kernelContext_29);
 
 
             break;
@@ -12876,8 +12959,8 @@ struct pixelInput_0
     case 3U:
         {
 
-#line 630
-            shadeLinearGradient_0(point_34, pointDx_11, pointDy_11, &kernelContext_28);
+#line 614
+            shadeLinearGradient_0(point_34, pointDx_11, pointDy_11, &kernelContext_29);
 
 
             break;
@@ -12885,8 +12968,8 @@ struct pixelInput_0
     case 4U:
         {
 
-#line 633
-            shadeRadialGradient_0(point_34, pointDx_11, pointDy_11, &kernelContext_28);
+#line 617
+            shadeRadialGradient_0(point_34, pointDx_11, pointDy_11, &kernelContext_29);
 
 
             break;
@@ -12894,46 +12977,46 @@ struct pixelInput_0
     default:
         {
 
-#line 636
-            shadeSampledImage_0(uvDx_1, uvDy_1, &kernelContext_28);
+#line 620
+            shadeSampledImage_0(uvDx_1, uvDy_1, &kernelContext_29);
 
 
             break;
         }
     }
 
-#line 639
-    bool _S646;
+#line 623
+    bool _S657;
 
-    if(((&kernelContext_28)->outColor_0.w) <= 0.0f)
+    if(((&kernelContext_29)->outColor_0.w) <= 0.0f)
     {
 
-#line 641
-        _S646 = all(((&kernelContext_28)->outColor_0.xyz) <= (float3(0.0f) ));
+#line 625
+        _S657 = all(((&kernelContext_29)->outColor_0.xyz) <= (float3(0.0f) ));
 
-#line 641
+#line 625
     }
     else
     {
 
-#line 641
-        _S646 = false;
+#line 625
+        _S657 = false;
 
-#line 641
+#line 625
     }
 
-#line 641
-    if(_S646)
+#line 625
+    if(_S657)
     {
         discard_fragment();
 
-#line 641
+#line 625
     }
 
 
 
     thread BatchedUiFragmentOutput_0 output_0;
-    (&output_0)->color_2 = (&kernelContext_28)->outColor_0 * float4(_S645) ;
+    (&output_0)->color_2 = (&kernelContext_29)->outColor_0 * float4(_S656) ;
     return output_0;
 }
 

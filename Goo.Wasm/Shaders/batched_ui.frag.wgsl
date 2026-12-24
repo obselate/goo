@@ -22,8 +22,8 @@ struct GooPrimitiveRecord_std430_0
 
 @binding(1) @group(0) var imageTexture_sampler_0 : sampler;
 
-var<private> gooStrokeSampleOffsets_0 : array<vec2<f32>, i32(8)> = array<vec2<f32>, i32(8)>( vec2<f32>(-0.375f, -0.25f), vec2<f32>(-0.125f, -0.25f), vec2<f32>(0.125f, -0.25f), vec2<f32>(0.375f, -0.25f), vec2<f32>(-0.375f, 0.25f), vec2<f32>(-0.125f, 0.25f), vec2<f32>(0.125f, 0.25f), vec2<f32>(0.375f, 0.25f) );
 var<private> shadowOffsets_0 : array<vec2<f32>, i32(8)> = array<vec2<f32>, i32(8)>( vec2<f32>(1.0f, 0.0f), vec2<f32>(-1.0f, 0.0f), vec2<f32>(0.0f, 1.0f), vec2<f32>(0.0f, -1.0f), vec2<f32>(1.0f, 1.0f), vec2<f32>(-1.0f, 1.0f), vec2<f32>(1.0f, -1.0f), vec2<f32>(-1.0f, -1.0f) );
+var<private> gooStrokeSampleOffsets_0 : array<vec2<f32>, i32(8)> = array<vec2<f32>, i32(8)>( vec2<f32>(-0.375f, -0.25f), vec2<f32>(-0.125f, -0.25f), vec2<f32>(0.125f, -0.25f), vec2<f32>(0.375f, -0.25f), vec2<f32>(-0.375f, 0.25f), vec2<f32>(-0.125f, 0.25f), vec2<f32>(0.125f, 0.25f), vec2<f32>(0.375f, 0.25f) );
 fn isinf_0( x_0 : f32) -> bool
 {
     var _S1 : u32 = (bitcast<u32>((x_0)));
@@ -4482,30 +4482,21 @@ fn shapeMaskSample_0( screenPoint_0 : vec2<f32>) -> f32
     return result_8;
 }
 
-fn evaluateShapeShadowCoverage_0( point_11 : vec2<f32>,  spread_0 : f32,  blur_0 : f32,  inset_1 : bool) -> f32
+fn evaluateShapeShadowCoverage_0( point_11 : vec2<f32>,  spread_0 : f32,  blur_0 : f32) -> f32
 {
-    var neighbor_0 : f32;
-    var _S435 : bool = !inset_1;
-    var hasBlur_0 : bool;
-    if(_S435)
+    var _S435 : f32;
+    var hasBlur_0 : bool = blur_0 > 0.0f;
+    var _S436 : i32;
+    if(hasBlur_0)
     {
-        hasBlur_0 = blur_0 > 0.0f;
+        _S436 = i32(9);
     }
     else
     {
-        hasBlur_0 = false;
-    }
-    var _S436 : bool;
-    if(inset_1)
-    {
-        _S436 = true;
-    }
-    else
-    {
-        _S436 = hasBlur_0;
+        _S436 = i32(1);
     }
     var _S437 : i32;
-    if(_S436)
+    if(spread_0 != 0.0f)
     {
         _S437 = i32(9);
     }
@@ -4513,32 +4504,13 @@ fn evaluateShapeShadowCoverage_0( point_11 : vec2<f32>,  spread_0 : f32,  blur_0
     {
         _S437 = i32(1);
     }
-    var _S438 : i32;
-    if(spread_0 != 0.0f)
-    {
-        _S438 = i32(9);
-    }
-    else
-    {
-        _S438 = i32(1);
-    }
-    var spreadDist_0 : f32 = abs(spread_0);
-    var _S439 : f32;
-    if(inset_1)
-    {
-        _S439 = max(max(spreadDist_0, blur_0), 1.0f);
-    }
-    else
-    {
-        _S439 = max(blur_0 * 0.75f, 0.5f);
-    }
-    var neighbor_1 : f32 = 1.0f;
-    var centerSpread_0 : f32 = 0.0f;
+    var _S438 : f32 = abs(spread_0);
+    var _S439 : f32 = max(blur_0 * 0.75f, 0.5f);
     var outer_0 : i32 = i32(0);
     var accum_0 : f32 = 0.0f;
     for(;;)
     {
-        if(outer_0 < _S437)
+        if(outer_0 < _S436)
         {
         }
         else
@@ -4559,7 +4531,7 @@ fn evaluateShapeShadowCoverage_0( point_11 : vec2<f32>,  spread_0 : f32,  blur_0
         var inner_0 : i32 = i32(0);
         for(;;)
         {
-            if(inner_0 < _S438)
+            if(inner_0 < _S437)
             {
             }
             else
@@ -4577,13 +4549,13 @@ fn evaluateShapeShadowCoverage_0( point_11 : vec2<f32>,  spread_0 : f32,  blur_0
                 var _S443 : i32 = inner_0 - i32(1);
                 if(inner_0 <= i32(4))
                 {
-                    neighbor_0 = spreadDist_0;
+                    _S435 = _S438;
                 }
                 else
                 {
-                    neighbor_0 = spreadDist_0 * 0.70710676908493042f;
+                    _S435 = _S438 * 0.70710676908493042f;
                 }
-                samplePoint_0 = _S441 + shadowOffsets_0[_S443] * vec2<f32>(neighbor_0);
+                samplePoint_0 = _S441 + shadowOffsets_0[_S443] * vec2<f32>(_S435);
             }
             var s_0 : f32 = shapeMaskSample_0(samplePoint_0);
             if(_S442)
@@ -4594,137 +4566,94 @@ fn evaluateShapeShadowCoverage_0( point_11 : vec2<f32>,  spread_0 : f32,  blur_0
             {
                 if(spread_0 > 0.0f)
                 {
-                    neighbor_0 = max(spreadVal_0, s_0);
+                    _S435 = max(spreadVal_0, s_0);
                 }
                 else
                 {
-                    neighbor_0 = min(spreadVal_0, s_0);
+                    _S435 = min(spreadVal_0, s_0);
                 }
-                spreadVal_0 = neighbor_0;
+                spreadVal_0 = _S435;
             }
             inner_0 = inner_0 + i32(1);
         }
+        if(!hasBlur_0)
+        {
+            return spreadVal_0;
+        }
         if(_S440)
         {
-            if(inset_1)
-            {
-                _S436 = spreadVal_0 <= 0.0f;
-            }
-            else
-            {
-                _S436 = false;
-            }
-            if(_S436)
-            {
-                return 0.0f;
-            }
-            var _S444 : bool;
-            if(_S435)
-            {
-                _S444 = !hasBlur_0;
-            }
-            else
-            {
-                _S444 = false;
-            }
-            if(_S444)
-            {
-                return spreadVal_0;
-            }
-            var _S445 : f32 = spreadVal_0 * 0.25f;
-            centerSpread_0 = spreadVal_0;
-            accum_0 = _S445;
+            _S435 = 0.25f;
         }
         else
         {
-            var accum_1 : f32;
-            if(inset_1)
+            if(outer_0 <= i32(4))
             {
-                neighbor_0 = min(neighbor_1, spreadVal_0);
-                accum_1 = accum_0;
+                _S435 = 0.125f;
             }
             else
             {
-                if(outer_0 <= i32(4))
-                {
-                    neighbor_0 = 0.125f;
-                }
-                else
-                {
-                    neighbor_0 = 0.0625f;
-                }
-                var accum_2 : f32 = accum_0 + spreadVal_0 * neighbor_0;
-                neighbor_0 = neighbor_1;
-                accum_1 = accum_2;
+                _S435 = 0.0625f;
             }
-            neighbor_1 = neighbor_0;
-            accum_0 = accum_1;
         }
+        var accum_1 : f32 = accum_0 + spreadVal_0 * _S435;
         outer_0 = outer_0 + i32(1);
+        accum_0 = accum_1;
     }
-    if(inset_1)
-    {
-        _S439 = clamp(centerSpread_0 - neighbor_1, 0.0f, 1.0f);
-    }
-    else
-    {
-        _S439 = clamp(accum_0, 0.0f, 1.0f);
-    }
-    return _S439;
+    return clamp(accum_0, 0.0f, 1.0f);
 }
 
 fn normalizedShadowRadiusScale_0( size_4 : vec2<f32>,  cornerRadii_2 : vec4<f32>) -> f32
 {
-    var _S446 : f32 = max(size_4.x, 0.0f);
-    var _S447 : f32 = max(size_4.y, 0.0f);
-    var _S448 : f32 = cornerRadii_2.x;
-    var _S449 : f32 = cornerRadii_2.y;
-    var _S450 : f32 = cornerRadii_2.w;
-    var _S451 : f32 = cornerRadii_2.z;
-    var _S452 : f32 = max(_S448 + _S449, _S450 + _S451);
-    var _S453 : f32 = max(_S448 + _S450, _S449 + _S451);
-    var _S454 : bool;
-    if(_S452 > _S446)
+    var _S444 : f32 = max(size_4.x, 0.0f);
+    var _S445 : f32 = max(size_4.y, 0.0f);
+    var _S446 : f32 = cornerRadii_2.x;
+    var _S447 : f32 = cornerRadii_2.y;
+    var _S448 : f32 = cornerRadii_2.w;
+    var _S449 : f32 = cornerRadii_2.z;
+    var _S450 : f32 = max(_S446 + _S447, _S448 + _S449);
+    var _S451 : f32 = max(_S446 + _S448, _S447 + _S449);
+    var _S452 : bool;
+    if(_S450 > _S444)
     {
-        _S454 = _S452 > 0.0f;
+        _S452 = _S450 > 0.0f;
     }
     else
     {
-        _S454 = false;
+        _S452 = false;
     }
-    var _S455 : f32;
-    if(_S454)
+    var _S453 : f32;
+    if(_S452)
     {
-        _S455 = _S446 / _S452;
+        _S453 = _S444 / _S450;
     }
     else
     {
-        _S455 = 1.0f;
+        _S453 = 1.0f;
     }
-    if(_S453 > _S447)
+    if(_S451 > _S445)
     {
-        _S454 = _S453 > 0.0f;
+        _S452 = _S451 > 0.0f;
     }
     else
     {
-        _S454 = false;
+        _S452 = false;
     }
-    var _S456 : f32;
-    if(_S454)
+    var _S454 : f32;
+    if(_S452)
     {
-        _S456 = _S447 / _S453;
+        _S454 = _S445 / _S451;
     }
     else
     {
-        _S456 = 1.0f;
+        _S454 = 1.0f;
     }
-    return clamp(min(_S455, _S456), 0.0f, 1.0f);
+    return clamp(min(_S453, _S454), 0.0f, 1.0f);
 }
 
 fn shadowRoundedDistance_0( point_12 : vec2<f32>,  size_5 : vec2<f32>,  cornerRadii_3 : vec4<f32>) -> f32
 {
-    var _S457 : vec2<f32> = size_5 * vec2<f32>(0.5f);
-    var centered_2 : vec2<f32> = point_12 - _S457;
+    var _S455 : vec2<f32> = size_5 * vec2<f32>(0.5f);
+    var centered_2 : vec2<f32> = point_12 - _S455;
     var left_1 : bool = (centered_2.x) < 0.0f;
     var normalizedRadii_0 : vec4<f32> = cornerRadii_3 * vec4<f32>(normalizedShadowRadiusScale_0(size_5, cornerRadii_3));
     var radius_2 : f32;
@@ -4751,16 +4680,16 @@ fn shadowRoundedDistance_0( point_12 : vec2<f32>,  size_5 : vec2<f32>,  cornerRa
         }
     }
     var radius_3 : f32 = clamp(radius_2, 0.0f, min(size_5.x, size_5.y) * 0.5f);
-    var q_4 : vec2<f32> = abs(centered_2) - _S457 + vec2<f32>(radius_3);
+    var q_4 : vec2<f32> = abs(centered_2) - _S455 + vec2<f32>(radius_3);
     return length(max(q_4, vec2<f32>(0.0f))) + min(max(q_4.x, q_4.y), 0.0f) - radius_3;
 }
 
 fn shadowCanonicalEdge_0( point_13 : vec2<f32>,  size_6 : vec2<f32>,  radii_2 : vec4<f32>,  distance_7 : f32,  pointDx_3 : vec2<f32>,  pointDy_3 : vec2<f32>) -> f32
 {
     var direction_7 : vec2<f32> = vec2<f32>(1.0f) - vec2<f32>(2.0f) * vec2<f32>((vec2<i32>(floor(gooFragmentPosition_0.xy + gooScrollDither_0)) & (vec2<i32>(i32(1)))));
-    var _S458 : f32 = direction_7.x;
-    var _S459 : f32 = direction_7.y;
-    return max(abs((shadowRoundedDistance_0(point_13 + pointDx_3 * vec2<f32>(_S458), size_6, radii_2) - distance_7) * _S458) + abs((shadowRoundedDistance_0(point_13 + pointDy_3 * vec2<f32>(_S459), size_6, radii_2) - distance_7) * _S459), min(length(pointDx_3), length(pointDy_3)));
+    var _S456 : f32 = direction_7.x;
+    var _S457 : f32 = direction_7.y;
+    return max(abs((shadowRoundedDistance_0(point_13 + pointDx_3 * vec2<f32>(_S456), size_6, radii_2) - distance_7) * _S456) + abs((shadowRoundedDistance_0(point_13 + pointDy_3 * vec2<f32>(_S457), size_6, radii_2) - distance_7) * _S457), min(length(pointDx_3), length(pointDy_3)));
 }
 
 fn gooEdgeCoverage_0( distance_8 : f32,  width_1 : f32) -> f32
@@ -4796,9 +4725,9 @@ fn shadowGaussianCoverageInv_0( distance_9 : f32,  invBlurSqrt2_0 : f32) -> f32
 
 fn shadowBlurredRowCoverage_0( centered_3 : vec2<f32>,  halfSize_0 : vec2<f32>,  radii_3 : vec4<f32>,  invBlurSqrt2_1 : f32) -> f32
 {
-    var _S460 : f32 = centered_3.y;
+    var _S458 : f32 = centered_3.y;
     var corner_1 : vec2<f32>;
-    if(_S460 < 0.0f)
+    if(_S458 < 0.0f)
     {
         corner_1 = radii_3.xy;
     }
@@ -4806,11 +4735,11 @@ fn shadowBlurredRowCoverage_0( centered_3 : vec2<f32>,  halfSize_0 : vec2<f32>, 
     {
         corner_1 = radii_3.wz;
     }
-    var _S461 : vec2<f32> = vec2<f32>(0.0f);
-    var delta_0 : vec2<f32> = min(vec2<f32>(halfSize_0.y) - corner_1 - vec2<f32>(abs(_S460)), _S461);
-    var extent_3 : vec2<f32> = vec2<f32>(halfSize_0.x) - corner_1 + sqrt(max(corner_1 * corner_1 - delta_0 * delta_0, _S461));
-    var _S462 : f32 = centered_3.x;
-    return shadowGaussianCoverageInv_0(_S462 - extent_3.y, invBlurSqrt2_1) - shadowGaussianCoverageInv_0(_S462 + extent_3.x, invBlurSqrt2_1);
+    var _S459 : vec2<f32> = vec2<f32>(0.0f);
+    var delta_0 : vec2<f32> = min(vec2<f32>(halfSize_0.y) - corner_1 - vec2<f32>(abs(_S458)), _S459);
+    var extent_3 : vec2<f32> = vec2<f32>(halfSize_0.x) - corner_1 + sqrt(max(corner_1 * corner_1 - delta_0 * delta_0, _S459));
+    var _S460 : f32 = centered_3.x;
+    return shadowGaussianCoverageInv_0(_S460 - extent_3.y, invBlurSqrt2_1) - shadowGaussianCoverageInv_0(_S460 + extent_3.x, invBlurSqrt2_1);
 }
 
 fn shadowBlurredRoundedCoverage_0( point_14 : vec2<f32>,  size_7 : vec2<f32>,  cornerRadii_4 : vec4<f32>,  distance_10 : f32,  blur_1 : f32) -> f32
@@ -4826,36 +4755,36 @@ fn shadowBlurredRoundedCoverage_0( point_14 : vec2<f32>,  size_7 : vec2<f32>,  c
     }
     var invBlurSqrt2_2 : f32 = 1.41421353816986084f / blur_1;
     var halfSize_1 : vec2<f32> = size_7 * vec2<f32>(0.5f);
-    var _S463 : f32 = halfSize_1.x;
-    var _S464 : f32 = halfSize_1.y;
-    var radii_4 : vec4<f32> = min(cornerRadii_4 * vec4<f32>(normalizedShadowRadiusScale_0(size_7, cornerRadii_4)), vec4<f32>(min(_S463, _S464)));
+    var _S461 : f32 = halfSize_1.x;
+    var _S462 : f32 = halfSize_1.y;
+    var radii_4 : vec4<f32> = min(cornerRadii_4 * vec4<f32>(normalizedShadowRadiusScale_0(size_7, cornerRadii_4)), vec4<f32>(min(_S461, _S462)));
     var centered_4 : vec2<f32> = point_14 - halfSize_1;
-    var _S465 : f32 = centered_4.x;
-    var rectangleRow_0 : f32 = shadowGaussianCoverageInv_0(_S465 - _S463, invBlurSqrt2_2) - shadowGaussianCoverageInv_0(_S465 + _S463, invBlurSqrt2_2);
-    var _S466 : f32 = centered_4.y;
-    var coverage_7 : f32 = rectangleRow_0 * (shadowGaussianCoverageInv_0(_S466 - _S464, invBlurSqrt2_2) - shadowGaussianCoverageInv_0(_S466 + _S464, invBlurSqrt2_2));
-    var _S467 : f32 = max(radii_4.x, radii_4.y);
-    var _S468 : f32 = max(radii_4.z, radii_4.w);
-    var bands_0 : vec2<f32> = vec2<f32>(_S467, _S468);
-    var _S469 : f32 = max(_S467, _S468);
-    var _S470 : bool;
-    if(_S469 <= 0.0f)
+    var _S463 : f32 = centered_4.x;
+    var rectangleRow_0 : f32 = shadowGaussianCoverageInv_0(_S463 - _S461, invBlurSqrt2_2) - shadowGaussianCoverageInv_0(_S463 + _S461, invBlurSqrt2_2);
+    var _S464 : f32 = centered_4.y;
+    var coverage_7 : f32 = rectangleRow_0 * (shadowGaussianCoverageInv_0(_S464 - _S462, invBlurSqrt2_2) - shadowGaussianCoverageInv_0(_S464 + _S462, invBlurSqrt2_2));
+    var _S465 : f32 = max(radii_4.x, radii_4.y);
+    var _S466 : f32 = max(radii_4.z, radii_4.w);
+    var bands_0 : vec2<f32> = vec2<f32>(_S465, _S466);
+    var _S467 : f32 = max(_S465, _S466);
+    var _S468 : bool;
+    if(_S467 <= 0.0f)
     {
-        _S470 = true;
+        _S468 = true;
     }
     else
     {
-        _S470 = (abs(_S465) + 3.0f * sigma_0) < (_S463 - _S469);
+        _S468 = (abs(_S463) + 3.0f * sigma_0) < (_S461 - _S467);
     }
-    if(_S470)
+    if(_S468)
     {
-        _S470 = true;
+        _S468 = true;
     }
     else
     {
-        _S470 = (abs(_S466) + 3.0f * sigma_0) < (_S464 - _S469);
+        _S468 = (abs(_S464) + 3.0f * sigma_0) < (_S462 - _S467);
     }
-    if(_S470)
+    if(_S468)
     {
         return coverage_7;
     }
@@ -4879,19 +4808,19 @@ fn shadowBlurredRoundedCoverage_0( point_14 : vec2<f32>,  size_7 : vec2<f32>,  c
         {
             side_1 = 1.0f;
         }
-        var pointDepth_0 : f32 = _S464 - side_1 * _S466;
-        var _S471 : f32 = 3.0f * sigma_0;
-        var _S472 : i32 = band_1;
-        var lowRoot_0 : f32 = sqrt(clamp(pointDepth_0 - _S471, 0.0f, bands_0[band_1]));
-        var highRoot_0 : f32 = sqrt(clamp(pointDepth_0 + _S471, 0.0f, bands_0[band_1]));
+        var pointDepth_0 : f32 = _S462 - side_1 * _S464;
+        var _S469 : f32 = 3.0f * sigma_0;
+        var _S470 : i32 = band_1;
+        var lowRoot_0 : f32 = sqrt(clamp(pointDepth_0 - _S469, 0.0f, bands_0[band_1]));
+        var highRoot_0 : f32 = sqrt(clamp(pointDepth_0 + _S469, 0.0f, bands_0[band_1]));
         if(highRoot_0 <= lowRoot_0)
         {
             band_1 = band_1 + i32(1);
             continue;
         }
-        var _S473 : f32 = highRoot_0 - lowRoot_0;
-        var count_6 : i32 = i32(clamp(ceil(_S473 * sqrt(2.0f * bands_0[_S472]) / sigma_0), 2.0f, 8.0f));
-        var _S474 : f32 = _S473 / f32(count_6);
+        var _S471 : f32 = highRoot_0 - lowRoot_0;
+        var count_6 : i32 = i32(clamp(ceil(_S471 * sqrt(2.0f * bands_0[_S470]) / sigma_0), 2.0f, 8.0f));
+        var _S472 : f32 = _S471 / f32(count_6);
         var previous_2 : f32 = shadowGaussianCoverageInv_0(lowRoot_0 * lowRoot_0 - pointDepth_0, invBlurSqrt2_2);
         var index_15 : i32 = i32(0);
         var coverage_9 : f32 = coverage_8;
@@ -4904,13 +4833,13 @@ fn shadowBlurredRoundedCoverage_0( point_14 : vec2<f32>,  size_7 : vec2<f32>,  c
             {
                 break;
             }
-            var rowRoot_0 : f32 = lowRoot_0 + (f32(index_15) + 0.5f) * _S474;
-            var _S475 : i32 = index_15 + i32(1);
-            var boundaryRoot_0 : f32 = lowRoot_0 + f32(_S475) * _S474;
+            var rowRoot_0 : f32 = lowRoot_0 + (f32(index_15) + 0.5f) * _S472;
+            var _S473 : i32 = index_15 + i32(1);
+            var boundaryRoot_0 : f32 = lowRoot_0 + f32(_S473) * _S472;
             var next_2 : f32 = shadowGaussianCoverageInv_0(boundaryRoot_0 * boundaryRoot_0 - pointDepth_0, invBlurSqrt2_2);
-            var coverage_10 : f32 = coverage_9 + (shadowBlurredRowCoverage_0(vec2<f32>(_S465, side_1 * (_S464 - rowRoot_0 * rowRoot_0)), halfSize_1, radii_4, invBlurSqrt2_2) - rectangleRow_0) * (previous_2 - next_2);
+            var coverage_10 : f32 = coverage_9 + (shadowBlurredRowCoverage_0(vec2<f32>(_S463, side_1 * (_S462 - rowRoot_0 * rowRoot_0)), halfSize_1, radii_4, invBlurSqrt2_2) - rectangleRow_0) * (previous_2 - next_2);
             previous_2 = next_2;
-            index_15 = _S475;
+            index_15 = _S473;
             coverage_9 = coverage_10;
         }
         coverage_8 = coverage_9;
@@ -4943,9 +4872,9 @@ fn shadeBoxShadow_0( point_16 : vec2<f32>,  pointDx_5 : vec2<f32>,  pointDy_5 : 
     {
         blurExtent_0 = 0.0f;
     }
-    var inset_2 : bool = (gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].packedColorsExtra_0.x) == u32(1);
+    var inset_1 : bool = (gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].packedColorsExtra_0.x) == u32(1);
     var expansion_0 : f32;
-    if(inset_2)
+    if(inset_1)
     {
         expansion_0 = max(blurExtent_0, max(abs(offsetX_0), abs(offsetY_0)));
     }
@@ -4956,19 +4885,19 @@ fn shadeBoxShadow_0( point_16 : vec2<f32>,  pointDx_5 : vec2<f32>,  pointDy_5 : 
     var baseOffset_0 : vec2<f32> = vec2<f32>(expansion_0 - offsetX_0, expansion_0 - offsetY_0);
     var baseCoverage_0 : f32;
     var exterior_0 : f32;
-    if(inset_2)
+    if(inset_1)
     {
         var baseSize_0 : vec2<f32> = max(gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].rect_0.zw - vec2<f32>((expansion_0 * 2.0f)), vec2<f32>(0.00009999999747379f));
-        var _S476 : vec2<f32> = point_16 - baseOffset_0;
-        var baseDistance_0 : f32 = shadowRoundedDistance_0(_S476, baseSize_0, gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0);
-        baseCoverage_0 = gooEdgeCoverage_0(baseDistance_0, shadowCanonicalEdge_0(_S476, baseSize_0, gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0, baseDistance_0, pointDx_5, pointDy_5));
+        var _S474 : vec2<f32> = point_16 - baseOffset_0;
+        var baseDistance_0 : f32 = shadowRoundedDistance_0(_S474, baseSize_0, gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0);
+        baseCoverage_0 = gooEdgeCoverage_0(baseDistance_0, shadowCanonicalEdge_0(_S474, baseSize_0, gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0, baseDistance_0, pointDx_5, pointDy_5));
         exterior_0 = 1.0f;
     }
     else
     {
         var boxSize_0 : vec2<f32> = gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].rect_0.zw - vec2<f32>((expansion_0 * 2.0f));
-        var _S477 : vec2<f32> = point_16 - baseOffset_0;
-        var boxDistance_0 : f32 = shadowRoundedDistance_0(_S477, boxSize_0, gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0);
+        var _S475 : vec2<f32> = point_16 - baseOffset_0;
+        var boxDistance_0 : f32 = shadowRoundedDistance_0(_S475, boxSize_0, gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0);
         var step_1 : f32 = length(pointDx_5) + length(pointDy_5);
         if(boxDistance_0 < (-1.54999995231628418f * step_1))
         {
@@ -4977,7 +4906,7 @@ fn shadeBoxShadow_0( point_16 : vec2<f32>,  pointDx_5 : vec2<f32>,  pointDy_5 : 
         }
         if(boxDistance_0 < (1.54999995231628418f * step_1))
         {
-            var exterior_1 : f32 = saturate(1.5f + boxDistance_0 / shadowCanonicalEdge_0(_S477, boxSize_0, gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0, boxDistance_0, pointDx_5, pointDy_5));
+            var exterior_1 : f32 = saturate(1.5f + boxDistance_0 / shadowCanonicalEdge_0(_S475, boxSize_0, gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0, boxDistance_0, pointDx_5, pointDy_5));
             if(exterior_1 <= 0.0f)
             {
                 outColor_0 = vec4<f32>(0.0f);
@@ -4989,24 +4918,24 @@ fn shadeBoxShadow_0( point_16 : vec2<f32>,  pointDx_5 : vec2<f32>,  pointDy_5 : 
         {
             baseCoverage_0 = 1.0f;
         }
-        var _S478 : f32 = baseCoverage_0;
+        var _S476 : f32 = baseCoverage_0;
         baseCoverage_0 = 1.0f;
-        exterior_0 = _S478;
+        exterior_0 = _S476;
     }
-    var _S479 : bool = !inset_2;
-    var _S480 : bool;
-    if(_S479)
+    var _S477 : bool = !inset_1;
+    var _S478 : bool;
+    if(_S477)
     {
-        _S480 = true;
+        _S478 = true;
     }
     else
     {
-        _S480 = baseCoverage_0 > 0.0f;
+        _S478 = baseCoverage_0 > 0.0f;
     }
     var coverage_11 : f32;
-    if(_S480)
+    if(_S478)
     {
-        if(inset_2)
+        if(inset_1)
         {
             blurExtent_0 = expansion_0 + spread_1;
         }
@@ -5017,7 +4946,7 @@ fn shadeBoxShadow_0( point_16 : vec2<f32>,  pointDx_5 : vec2<f32>,  pointDy_5 : 
         var shapeOffset_0 : vec2<f32> = vec2<f32>(blurExtent_0);
         var shapeSize_0 : vec2<f32> = gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].rect_0.zw - shapeOffset_0 * vec2<f32>(2.0f);
         var shapeRadii_0 : vec4<f32>;
-        if(inset_2)
+        if(inset_1)
         {
             shapeRadii_0 = max(gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0 - vec4<f32>(spread_1), vec4<f32>(0.0f));
         }
@@ -5025,31 +4954,31 @@ fn shadeBoxShadow_0( point_16 : vec2<f32>,  pointDx_5 : vec2<f32>,  pointDy_5 : 
         {
             shapeRadii_0 = gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].radii_0;
         }
-        if(_S479)
+        if(_S477)
         {
-            _S480 = true;
+            _S478 = true;
         }
         else
         {
             if((shapeSize_0.x) > 0.0f)
             {
-                _S480 = (shapeSize_0.y) > 0.0f;
+                _S478 = (shapeSize_0.y) > 0.0f;
             }
             else
             {
-                _S480 = false;
+                _S478 = false;
             }
         }
-        if(_S480)
+        if(_S478)
         {
-            var _S481 : vec2<f32> = point_16 - shapeOffset_0;
-            coverage_11 = shadowRoundedCoverage_0(_S481, shapeSize_0, shapeRadii_0, shadowRoundedDistance_0(_S481, shapeSize_0, shapeRadii_0), blur_3, pointDx_5, pointDy_5);
+            var _S479 : vec2<f32> = point_16 - shapeOffset_0;
+            coverage_11 = shadowRoundedCoverage_0(_S479, shapeSize_0, shapeRadii_0, shadowRoundedDistance_0(_S479, shapeSize_0, shapeRadii_0), blur_3, pointDx_5, pointDy_5);
         }
         else
         {
             coverage_11 = 0.0f;
         }
-        if(inset_2)
+        if(inset_1)
         {
             coverage_11 = baseCoverage_0 * (1.0f - coverage_11);
         }
@@ -5072,7 +5001,43 @@ fn shadeShadow_0( point_17 : vec2<f32>,  pointDx_6 : vec2<f32>,  pointDy_6 : vec
 {
     if((((gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].packedColorsExtra_0.y) & (u32(1)))) != u32(0))
     {
-        var coverage_12 : f32 = evaluateShapeShadowCoverage_0(gooClipScreenPosition_0() - vec2<f32>(gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].params_0.z, gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].params_0.w), gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].params_0.x, gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].params_0.y, (gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].packedColorsExtra_0.x) == u32(1));
+        var spread_2 : f32 = gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].params_0.x;
+        var blur_4 : f32 = gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].params_0.y;
+        var screenPoint_1 : vec2<f32> = gooClipScreenPosition_0();
+        var sourcePoint_0 : vec2<f32> = screenPoint_1 - vec2<f32>(gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].params_0.z, gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].params_0.w);
+        var inset_2 : bool = (gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].packedColorsExtra_0.x) == u32(1);
+        var coverage_12 : f32;
+        if(inset_2)
+        {
+            var _S480 : f32 = shapeMaskSample_0(screenPoint_1);
+            coverage_12 = _S480;
+        }
+        else
+        {
+            coverage_12 = 1.0f;
+        }
+        if(coverage_12 > 0.0f)
+        {
+            var _S481 : f32;
+            if(inset_2)
+            {
+                _S481 = - spread_2;
+            }
+            else
+            {
+                _S481 = spread_2;
+            }
+            var shadow_0 : f32 = evaluateShapeShadowCoverage_0(sourcePoint_0, _S481, blur_4);
+            if(inset_2)
+            {
+                _S481 = 1.0f - shadow_0;
+            }
+            else
+            {
+                _S481 = shadow_0;
+            }
+            coverage_12 = coverage_12 * _S481;
+        }
         outColor_0 = unpackColor_0(gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].packedColors_0.x, gooPrimitiveBuffer_0[gooPrimitiveRecordOrdinal_0].packedColors_0.w, u32(0)) * vec4<f32>(coverage_12);
         return;
     }
