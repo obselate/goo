@@ -403,6 +403,22 @@ internal unsafe partial class SdlHost {
     Require(SDL.SDL_SetWindowAlwaysOnTop(Live(), WinApi.U8(value)), "SDL_SetWindowAlwaysOnTop")
   }
 
+  // SDL accepts progress on macOS but has nothing there to show it.
+  internal func SetTaskbarProgress(value float64?, state TaskbarProgressState) bool {
+    if PlatOs.Mac { return false }
+    let native = switch state {
+      case TaskbarProgressState.Indeterminate: 1
+      case TaskbarProgressState.Paused: 3
+      case TaskbarProgressState.Error: 4
+      default: 2
+    }
+    let shown = value != nil || state == TaskbarProgressState.Indeterminate
+    return SDL.SDL_SetWindowProgressValue(Live(), float32(value ?? 0.0)) != 0
+      && SDL.SDL_SetWindowProgressState(Live(), shown ? native : 0) != 0
+  }
+
+  internal func RequestAttention() bool -> SDL.SDL_FlashWindow(Live(), 2) != 0
+
   internal func StackPopupWithOwner() {
     if PlatOs.Win { WindowsBackdrop.StackPopupWithOwner(WindowsHandle()) }
   }

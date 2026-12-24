@@ -48,6 +48,10 @@ Module Program
             If pxEdges.Top <> Length.Px(12.0) OrElse pxEdges.Left <> Length.Px(16.0) Then
                 Throw New InvalidOperationException("Edges double constructor failed.")
             End If
+            If window.SetTaskbarProgress(0.5) OrElse window.SetTaskbarProgress(0.5, TaskbarProgressState.Paused) OrElse
+                window.SetTaskbarProgress(Nothing) OrElse window.RequestAttention() Then
+                Throw New InvalidOperationException("A closed window accepted a taskbar change.")
+            End If
             Console.WriteLine("VB interop checks passed.")
         Else
             Application.Run(window)

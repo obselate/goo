@@ -883,6 +883,7 @@ internal shared class BehaviorCoreSuite {
             runner.Add("NativeWindows", "EdgeDragRendersBeforeWindowMoves", () -> TestEdgeDragRendersFirst(), false)
             runner.Add("NativeWindows", "ShownWindowWaitsForFrame", () -> TestShownWindowWaitsForFrame(), false)
             runner.Add("NativeWindows", "OwnedWindowsFollowTopmost", () -> TestOwnedWindowsFollowTopmost(), false)
+            runner.Add("NativeWindows", "TaskbarChangesUseTheOwnersButton", () -> TestTaskbar(), false)
             runner.Add("NativeWindows", "RestoreRepeatsFrame", () -> TestRestoreRepeatsFrame(), false)
             runner.Add("NativeWindows", "DisplayChangedReportsWorkArea", () -> TestDisplayChangedForWorkArea(), false)
         }
@@ -1136,6 +1137,32 @@ internal shared class BehaviorCoreSuite {
 
     private func IsTopmost(window Window) bool ->
         (GetWindowLong(window.NativeHandle.Handle, -20) & nint(8)) != nint(0)
+
+    private func TestTaskbar() {
+        let owner = HiddenWindow(true)
+        let dialog = HiddenWindow(true)
+        dialog.Owner = owner
+        let _ = owner.Open()
+        let _ = dialog.Open()
+
+        try {
+            for window in []Window{ owner, dialog } {
+                for state in Enum.GetValues[TaskbarProgressState]() {
+                    Check.True(window.SetTaskbarProgress(0.5, state), "Progress state $state")
+                }
+                Check.True(window.SetTaskbarProgress(nil), "Progress removed")
+                Check.False(window.RequestAttention(), "Attention while hidden")
+            }
+            let _ = owner.Show(false)
+            owner.handleFocusChanged(false)
+            Check.True(dialog.RequestAttention(), "Attention through the owner")
+            owner.handleFocusChanged(true)
+            Check.False(dialog.RequestAttention(), "Attention while the owner has focus")
+        } finally {
+            dialog.Close()
+            owner.Close()
+        }
+    }
 
     // SDL restacks owned windows whenever their owner moves. Without the topmost style they hide behind
     // a topmost owner, and Windows removes the style from the owner too.

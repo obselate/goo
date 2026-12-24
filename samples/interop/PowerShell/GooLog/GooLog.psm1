@@ -241,6 +241,8 @@ function Test-GooLog {
     $edges = [Edges]::new(12.0, 16.0)
     $variadicRow = [Row]::new([Text]::new('A'), [Text]::new('B'))
     if ($length.Magnitude -ne 16 -or $color.R -ne 13 -or $edges.Left.Magnitude -ne 16 -or $variadicRow.Children.Count -ne 2) { throw 'Style or variadic constructors differ' }
+    $closed = [Window]::new()
+    if ($closed.SetTaskbarProgress(0.5) -or $closed.SetTaskbarProgress(0.5, 'Paused') -or $closed.SetTaskbarProgress($null) -or $closed.RequestAttention()) { throw 'A closed window accepted a taskbar change' }
     $built = $view.Build()
     if ($null -eq $built) { throw 'Build returned null' }
     $delegate = [Func[int]]{ return [Environment]::CurrentManagedThreadId }

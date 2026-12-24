@@ -67,7 +67,7 @@ Add libraries with `dotnet add package PACKAGE`. `<PackageReference>` version pi
 | Use the authoring plugin | [Installation](../plugins/goo/README.md), [skill](../plugins/goo/skills/goo-authoring/SKILL.md) |
 | Host Android | [Android](android.md) |
 | Host WebAssembly | [WebAssembly](wasm.md) |
-| Integrate with the desktop | [Instances, activation and placement](desktop-integration.md), [dialogs](desktop-integration.md#native-dialogs), [menus](desktop-integration.md#native-menus), [notifications](desktop-integration.md#notifications), [tray](desktop-integration.md#tray-icons) |
+| Integrate with the desktop | [Instances, activation and placement](desktop-integration.md), [dialogs](desktop-integration.md#native-dialogs), [menus](desktop-integration.md#native-menus), [notifications](desktop-integration.md#notifications), [tray](desktop-integration.md#tray-icons), [taskbar progress](desktop-integration.md#taskbar-progress-and-attention) |
 | Exchange rich text | [Rich text](richtext.md) |
 | Find the core surface | [Window](guides/window.md), [rendering](guides/rendering.md) |
 | Publish an app | [Shipping](shipping.md) |

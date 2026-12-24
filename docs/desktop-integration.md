@@ -198,6 +198,32 @@ Keep the icon alive and dispose it to unregister. `Application.CanOpenTrayIcon` 
 
 Keep an Open command in the menu. Some hosts consume primary activation. See `TrayIcon` XML docs for updates and events.
 
+## Taskbar progress and attention
+
+```gsharp
+async func ExportAsync(window Window) Task {
+    for i in 1 ... 101 {
+        await Task.Delay(20)
+        window.SetTaskbarProgress(float64(i) / 100.0)
+    }
+    window.SetTaskbarProgress(nil)
+    window.RequestAttention()
+}
+```
+
+Pass `nil` to remove the progress (`null` in C#, `Nothing` in Visual Basic, `Nullable()` in F#, and `$null` in PowerShell). Pass a `TaskbarProgressState` after the value to show it as `Paused`, `Error`, or `Indeterminate`.
+
+`RequestAttention` lasts until the window gets focus. Both methods return `false` when the platform cannot do it, and an owned window uses its owner's taskbar button.
+
+| Platform | Progress | Attention |
+| --- | --- | --- |
+| Windows | All states | Flashes the taskbar button |
+| Linux | One look for all states, on desktops that support Unity launcher entries. Needs the installed `.desktop` file. | The desktop decides |
+| macOS | Not supported | Bounces the Dock icon |
+| Android and browser | Not supported | Not supported |
+
+A window hidden to the tray has no taskbar button. Show progress in the tray tooltip with `icon.Update(TrayOptions(iconImage, "Exporting: 42%", menu))`, and [send a notification](#notifications) when the work is done. `Update` replaces the menu, so pass it each time.
+
 ## Notifications
 
 ```gsharp
