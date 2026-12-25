@@ -205,6 +205,7 @@ internal shared class BehaviorRebuildSuite {
     private func TestPostAfterClose() {
         let gate = TaskCompletionSource()
         var thread = 0
+        using let other = RebuildStage()
         let stage = RebuildStage()
         CallbackDispatch.Invoke(() -> { let _ = Application.InvokeAsync(async () -> {
             await gate.Task
