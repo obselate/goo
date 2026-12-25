@@ -519,7 +519,7 @@ internal shared class BehaviorCoreSuite {
         using let host = TestHost()
         let window = host.Mount(CounterCell(), 100, 100, 1)
         window.MetricsChanged += nil
-        Check.Null(window.ShowContextMenuAsync(Point(0.0, 0.0), default(IReadOnlyList[MenuItem])).GetAwaiter().GetResult())
+        Check.Null(Window().ShowContextMenuAsync(Point(0.0, 0.0), default(IReadOnlyList[MenuItem])).GetAwaiter().GetResult())
     }
 
     private func TestOptionDefaults() {
