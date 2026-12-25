@@ -9,12 +9,12 @@ internal open class CellElement : Blob {
   internal prop CellType Type { get; init; }
   internal override prop DeclaredCellType Type { get -> CellType }
   internal prop Factory Func[Cell]? { get; init; }
-  internal prop Apply ((Cell, Cell?) -> void)? { get; init; }
+  internal prop Apply ((Cell) -> void)? { get; init; }
 
   internal open override func CreateCell() Cell ->
     (Factory ?? throw InvalidOperationException("Cell mount has no factory")).Invoke()
 
-  internal open override func ApplyCellInput(cell Cell) { if let fn = Apply { fn(cell, CallbackOwner) } }
+  internal open override func ApplyCellInput(cell Cell) -> Apply?.Invoke(cell)
 
   internal override func MatchesCell(old Cell) bool ->
     !old.disposed && old.mountKey == Key
@@ -34,9 +34,9 @@ internal sealed class ScopeCell(builder Func[Blob]) : Cell {
 
 internal sealed class FuncCell[TValue any](builder Func[TValue, Blob]) : Cell[TValue] {
   internal var Builder Func[TValue, Blob] = builder
-  internal func SetInput(b Func[TValue, Blob], v TValue, owner Cell?) {
+  internal func SetInput(b Func[TValue, Blob], v TValue) {
     Builder = b
-    SetPropsInput(v, owner)
+    let _ = SetProps(v)
   }
   protected override func Build() Blob -> reqBlob(Builder(Props))
 }

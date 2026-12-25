@@ -48,17 +48,18 @@ These app rules override threading, structure, and list code in older samples. C
 
 | State | Where it lives | What rebuilds |
 | --- | --- | --- |
-| Local to one Cell | Plain fields on the `Cell` | The Cell, after its own handlers, `Post`, `After`, `Every`, and `Run` |
+| Local to one Cell | Plain fields on the `Cell` | The Cell, after every callback that it wrote |
 | From a parent | `Props` of a `Cell[TProps]` | The child, when `Props` differs by `EqualityComparer[TProps].Default` or by its own `ShouldRebuild(previous, next)` |
 | Shared by Cells | `State[T]` (`Value`, `Set`, `Update`, `Notify`, `Post`) | Each `Cell`, `View`, or `Cell.Scope` that read it in `Build` |
 | An existing model | `Cell.Observe(vm)` (`INotifyPropertyChanged`), `Cell.ObserveCollection(items)` (`INotifyCollectionChanged`) | Each reader, as above |
-| From the window or an ancestor | `Host.State`, `Host.IsFocused`, `Host.Size`, `Host.Metrics`, `Host.UiScale`, `Host.Preferences`, `Theme.Read()`, `Context[T].Read()`, `ReadOrDefault(fallback)` | Each reader. Do not add manual listeners. |
+| From the window, an element or an ancestor | Properties of `Host`, `Host.Input`, `PopupWindow` and `ElementHandle`, `Theme.Read()`, `Context[T].Read()`, `ReadOrDefault(fallback)` | Each reader. Do not add manual listeners. |
 
 Automatic rebuilds:
 
-- All element handlers rebuild the owning Cell: `OnClick`, `OnClickAsync`, `OnPointer*`, `OnWheel`, `OnFocus`, `OnBlur`, `OnChange`, `OnSubmit`, and `OnDismiss`. `OnKeyDown` and `OnKeyUp` do so when they return `true`.
-- Call `SkipRebuild()` in a handler that does not change local UI state.
-- Call `Rebuild()` only for plain fields that change outside those callbacks. It does not switch threads.
+- Every callback rebuilds the Cell that wrote it: element handlers, `Mounted`, timers, posts, `RunBackground`, and events of windows, input, popups, tray icons, documents, animations and `Application`.
+- These do not rebuild: `MetricsChanged`, `FramePresented`, `onChange` of `Animate`, `DropTarget.Query`, `CanGoBack`, and `CanGoForward`.
+- Call `SkipRebuild()` in a callback that does not change local UI state. In an async callback it covers the rest of the callback.
+- Call `Rebuild()` only for plain fields that change in a callback that does not rebuild, or outside Goo callbacks. It does not switch threads.
 - In a `Cell[TProps]`, call a parent callback with `Dispatch(Props.OnChange, next)` or `DispatchAsync(...)`. A direct call does not rebuild the parent.
 - Derive values from props in `protected override func PropsChanged(previous TProps)`. It runs before `Build`.
 
@@ -127,9 +128,9 @@ The frame budget is `1000 / refresh rate` ms: 16.7 ms at 60 Hz, 6.9 ms at 144 Hz
 | --- | --- | --- |
 | Await something after a click | `OnClickAsync` with a `Func[Task]` | At the first `await` and at the end |
 | Awaitable work that a new request or an unmount cancels | `Run((token CancellationToken) -> ..., latest: "name")` | At the first `await` and at the end |
-| CPU or blocking work | `RunBackground((token CancellationToken) -> ..., latest: "name")` | No. Apply results with `Post`. |
+| CPU or blocking work | `RunBackground((token CancellationToken) -> ..., latest: "name")` | When the work completes. Apply results with `Post`. |
 | A delay or an interval | `After(TimeSpan.FromMilliseconds(ms), action)`, `Every(TimeSpan.FromMilliseconds(ms), action)` | After each call |
-| A result from another thread | `Cell.Post`, `State.Post`, `Application.Post`, or `Application.InvokeAsync` | `Cell.Post` rebuilds the Cell |
+| A result from another thread | `Cell.Post`, `State.Post`, `Application.Post`, or `Application.InvokeAsync` | `Cell.Post`: the Cell. `State.Post`: each reader of the `State`. For plain fields from a background thread, use `Cell.Post`. |
 
 - `latest: "name"` cancels the previous work with that name. Prefer it to `Latest(name)`. Call `Latest(name)` or `Lifetime` only when you need a token for work that `Run` does not start.
 - Goo cancels the token at unmount and window close, and drops Cell timers and posts. `finally` and `using` still run. Do not touch UI state after cancellation. Implement `IDisposable` only for resources the Cell owns.
@@ -288,7 +289,7 @@ A key press runs in this order:
 1. `Escape` dismisses the topmost `Portal`, unless text is composing.
 2. `window.Input.PreviewKeyPressed` runs. Returning `true` consumes the key.
 3. `window.Input.KeyPressed` runs when no modal scope exists.
-4. `OnKeyDown` of the focused element runs, or of the root element when nothing has focus. Returning `true` marks the key as handled, suppresses text input, stops bubbling, enables key repeat, and rebuilds the owning Cell.
+4. `OnKeyDown` of the focused element runs, or of the root element when nothing has focus. Returning `true` marks the key as handled, suppresses text input, stops bubbling, and enables key repeat.
 5. Built-in `Button` and text editing keys run, unless `PreventDefault()` was called.
 6. `OnKeyDown` of each ancestor runs up to the `FocusScope` boundary, unless `StopPropagation()` was called.
 7. Tab traversal, directional focus, and Back and Forward run, unless `PreventDefault()` was called.

@@ -124,7 +124,7 @@ public class Context[T any] {
   public func Scope(value T, build Func[Blob], key string? = nil) Blob {
     let fn = build ?? throw ArgumentNullException("build")
     return CellElement{ Key: key, CellType: typeof(ContextProvider), Factory: () -> ContextProvider(),
-      Apply: (c, o) -> { if c is ContextProvider p { p.SetScope(p2 -> buildScope(p2, value, fn, o)) } } }
+      Apply: c -> { if c is ContextProvider p { p.SetScope(p2 -> buildScope(p2, value, fn, c.PropsOwner)) } } }
   }
 
   private func buildScope(p ContextProvider, value T, build Func[Blob], owner Cell?) Blob {

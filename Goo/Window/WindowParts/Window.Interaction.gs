@@ -39,10 +39,14 @@ internal sealed class NativeModalLease(win Window, window nint) : IDisposable {
   }
 }
 
-internal sealed class WindowDependency[T any](value T) {
-  private var current T = value
-  private let dependency StateDependency = StateDependency()
-  internal func Read(reader object) -> dependency.Read(reader)
+internal sealed class WindowDependency[T any](readersChanged Action[bool]? = nil) {
+  private var current T
+  private let dependency StateDependency = StateDependency{ OnReadersChanged: readersChanged }
+
+  internal func Read(reader object, value T) {
+    if !dependency.HasReaders { current = value }
+    dependency.Read(reader)
+  }
 
   internal func Sync(value T) {
     if EqualityComparer[T].Default.Equals(current, value) { return }
@@ -53,6 +57,14 @@ internal sealed class WindowDependency[T any](value T) {
 }
 
 private struct WinSubTracked {
+  internal var Open WindowDependency[bool]?
+  internal var Visible WindowDependency[bool]?
+  internal var CanNavigateBack WindowDependency[bool]?
+  internal var CanNavigateForward WindowDependency[bool]?
+  internal var Theme WindowDependency[Theme?]?
+  internal var Backdrop WindowDependency[bool]?
+  internal var Device WindowDependency[RenderingDeviceInfo]?
+  internal var Shaders WindowDependency[bool]?
   internal var State WindowDependency[WindowState]?
   internal var Focus WindowDependency[bool]?
   internal var Size WindowDependency[LayoutSize]?
@@ -68,8 +80,8 @@ private struct WinSubTracked {
 /// Hosts a Goo tree on one process-wide UI thread.
 /// After Open or Attach, only RequestClose is safe from another thread. Use Application.Post or Application.InvokeAsync to marshal work to the UI thread.
 /// Each instance has one lifetime. Create a new Window after closing.
-/// State, IsFocused, Size, Metrics, UiScale, PixelScale, Preferences and Modifiers track reads in Build and retained builders.
-/// Other mutable window getters keep automatic callback rebuilding.
+/// A Cell or retained builder that reads a property in Build rebuilds when that property changes.
+/// Event handlers and timers rebuild the Cell that adds them, except MetricsChanged and FramePresented handlers.
 public partial class Window {
   private var elementRequests List[ElementHandle]?
   private var flushingElementRequests bool
@@ -87,6 +99,8 @@ public partial class Window {
   internal var NativeContextMenu Func[Window, Point, NativeMenuSnapshot, Task[NativeMenuResult]]?
   private var contextValues Dictionary[object, ContextFrame]?
   private var tracked WinSubTracked
+  /// Counts finished metric flushes, to tell a first layout from a later one.
+  internal var MetricFlushes int64
   internal var trackedModifiers WindowDependency[KeyModifiers]?
   internal var trackedEditsText WindowDependency[bool]?
   internal var trackedEditor WindowDependency[FocusedEditorSnapshot?]?
@@ -268,12 +282,14 @@ public partial class Window {
 
   /// Reports whether Back navigation can currently dismiss an overlay or invoke a registered handler.
   public prop CanNavigateBack bool {
-    get -> ui("Window.CanNavigateBack", HasDismissibleOverlay || navigationStack?.HasBackHandler == true)
+    get -> ui("Window.CanNavigateBack", track(&tracked.CanNavigateBack,
+      HasDismissibleOverlay || navigationStack?.HasBackHandler == true))
   }
 
   /// Reports whether Forward navigation can currently invoke a registered handler without a blocking modal scope.
   public prop CanNavigateForward bool {
-    get -> ui("Window.CanNavigateForward", !HasModalFocusScope && navigationStack?.HasForwardHandler == true)
+    get -> ui("Window.CanNavigateForward", track(&tracked.CanNavigateForward,
+      !HasModalFocusScope && navigationStack?.HasForwardHandler == true))
   }
 
   /// Attempts Back navigation by dismissing the topmost overlay first, then invoking the top eligible Back handler.
@@ -304,7 +320,10 @@ public partial class Window {
     return false
   }
 
-  internal func NotifyNavigationStateChanged() -> NavigationStateChanged?.Invoke()
+  internal func NotifyNavigationStateChanged() {
+    syncNavigation()
+    NavigationStateChanged?.Invoke()
+  }
 
   internal func NotifyBackProgress(progress BackGestureProgress) {
     requireUiThread("Window.NotifyBackProgress")
@@ -607,11 +626,21 @@ public partial class Window {
   }
 
   internal func TrackWindowValue[T any](ref dep WindowDependency[T]?, value T) T {
-    if let reader = StateDependency.Reader() { (dep ??= WindowDependency[T](value)).Read(reader) }
+    if let reader = StateDependency.Reader() { (dep ??= WindowDependency[T]()).Read(reader, value) }
     return value
   }
 
+  private func syncNavigation() {
+    tracked.CanNavigateBack?.Sync(CanNavigateBack)
+    tracked.CanNavigateForward?.Sync(CanNavigateForward)
+  }
+
   private func SyncWindowValues() {
+    syncNavigation()
+    tracked.Visible?.Sync(IsVisible)
+    tracked.Backdrop?.Sync(BackdropAvailable)
+    tracked.Device?.Sync(RenderingDevice)
+    tracked.Shaders?.Sync(SupportsShaders)
     tracked.State?.Sync(state)
     tracked.Focus?.Sync(isFocused)
     tracked.Size?.Sync(CurrentSize)
@@ -774,8 +803,8 @@ public partial class Window {
     wire("WindowInput.PreviewKeyPressed", ref notifications.PreviewKeyPressed, v, true)
   internal func RemovePreviewKeyPressed(v Func[Key, KeyModifiers, bool]) ->
     wire("WindowInput.PreviewKeyPressed", ref notifications.PreviewKeyPressed, v, false)
-  internal prop PlatformKeyPressedCallbacks Action[Key, KeyModifiers]? { get -> notifications.KeyPressed }
-  internal func PreviewKeyPress(k Key, m KeyModifiers) bool -> notifications.PreviewKeyPress(k, m)
+  internal func NotifyKeyPressed(k Key, m KeyModifiers) -> notifications.KeyPressed.Raise(h -> h(k, m))
+  internal func PreviewKeyPress(k Key, m KeyModifiers) bool -> notifications.PreviewKeyPressed.Any(h -> h(k, m))
   internal func NotifyInputActivity(kind WindowInputKind) -> notifications.InputActivity?.Invoke(kind)
 
   internal func RefreshPlatformInput() {

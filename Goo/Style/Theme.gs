@@ -520,7 +520,7 @@ public open class Theme : Style {
   }
 
   internal func ResolveFor(owner Window?) Theme ->
-    ResolveVariant(owner?.ThemeMode ?? ThemeMode.System,
+    ResolveVariant(owner?.ThemeModeInternal ?? ThemeMode.System,
       owner?.Preferences.Theme, owner?.Preferences.HighContrast == true)
 
   internal func SlotFor(kind BlobKind) Style? -> slot(kind)

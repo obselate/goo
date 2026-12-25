@@ -159,25 +159,17 @@ public func (left WindowMetrics) operator == (right WindowMetrics) bool -> left.
 public func (left WindowMetrics) operator != (right WindowMetrics) bool -> !left.Equals(right)
 
 internal struct WindowNotifications {
-  internal var StateChanged Action[WindowState]?
-  internal var KeyPressed Action[Key, KeyModifiers]?
+  internal var StateChanged CellHandlers[Action[WindowState]]
+  internal var KeyPressed CellHandlers[Action[Key, KeyModifiers]]
   internal var InputActivity Action[WindowInputKind]?
-  internal var PreviewKeyPressed Func[Key, KeyModifiers, bool]?
-  internal var FocusChanged Action[bool]?
-  internal var VisibilityChanged Action[bool]?
-  internal var OcclusionChanged Action[WindowOcclusion]?
-  internal var PreferencesChanged Action[PlatformPreferences]?
+  internal var PreviewKeyPressed CellHandlers[Func[Key, KeyModifiers, bool]]
+  internal var FocusChanged CellHandlers[Action[bool]]
+  internal var VisibilityChanged CellHandlers[Action[bool]]
+  internal var OcclusionChanged CellHandlers[Action[WindowOcclusion]]
+  internal var PreferencesChanged CellHandlers[Action[PlatformPreferences]]
   internal var PresentationAccepted Action[WindowPresentationAccepted]?
   internal var FramePresented Action?
-  internal var DisplayChanged Action?
-  internal prop KeyPressedCallbacks Action[Key, KeyModifiers]? { get -> KeyPressed }
-
-  internal func PreviewKeyPress(key Key, modifiers KeyModifiers) bool {
-    for h in Delegate.EnumerateInvocationList[Func[Key, KeyModifiers, bool]](PreviewKeyPressed) {
-      if h(key, modifiers) { return true }
-    }
-    return false
-  }
+  internal var DisplayChanged CellHandlers[Action]
 }
 
 private struct WinSubCapture {
@@ -206,8 +198,8 @@ private struct WinSubHooks {
 /// Hosts a Goo tree on one process-wide UI thread.
 /// After Open or Attach, only RequestClose is safe from another thread. Use Application.Post or Application.InvokeAsync to marshal work to the UI thread.
 /// Each instance has one lifetime. Create a new Window after closing.
-/// State, IsFocused, Size, Metrics, UiScale, PixelScale, Preferences and Modifiers track reads in Build and retained builders.
-/// Other mutable window getters keep automatic callback rebuilding.
+/// A Cell or retained builder that reads a property in Build rebuilds when that property changes.
+/// Event handlers and timers rebuild the Cell that adds them, except MetricsChanged and FramePresented handlers.
 public partial class Window {
   private const FullReconcileEffects ReconcileEffects = ReconcileEffects.Layout
     | ReconcileEffects.Paint | ReconcileEffects.Input | ReconcileEffects.Accessibility
@@ -297,8 +289,11 @@ public partial class Window {
   private var pendingPostedActions int32
   private var acceptingPosts bool = true
   private var uiThreadBound bool
+  private var isOpen bool
+  private let settings StateDependency = StateDependency()
   private var notifications WindowNotifications
   private var onClosing (() -> bool)?
+  private var closingOwner Cell?
 
   shared {
     @ThreadStatic private var currentWindow Window?
@@ -345,23 +340,29 @@ public partial class Window {
     return value
   }
 
+  /// Follows a setting that only the app changes. A Cell that reads one setting rebuilds when any of them changes.
+  internal func Follow[T any](value T) T {
+    if let reader = StateDependency.Reader() { settings.Read(reader) }
+    return value
+  }
+
+  internal func SettingChanged() -> settings.Changed()
+
   private func setUi[T any](op string, ref field T, value T) bool {
     requireUiThread(op)
     if EqualityComparer[T].Default.Equals(field, value) { return false }
     field = value
+    SettingChanged()
     return true
   }
 
-  private func setField[T any](op string, ref field T, value T) {
-    requireUiThread(op)
-    field = value
-  }
+  private func setField[T any](op string, ref field T, value T) { let _ = setUi(op, ref field, value) }
 
   private func setFinite(op string, ref field float64, v float64, min float64,
     inc bool = true, max float64 = Double.PositiveInfinity) {
     requireUiThread(op)
     WinSubRange(Double.IsFinite(v) && (inc ? v >= min : v > min) && v <= max, "value")
-    field = v
+    setField(op, ref field, v)
   }
 
   private func setInit[T any](op string, ref field T, value T, msg string? = nil) {
@@ -378,6 +379,11 @@ public partial class Window {
     requireUiThread(op)
     slot = (add ? Delegate.Combine(slot as Delegate?, h as Delegate?)
       : Delegate.Remove(slot as Delegate?, h as Delegate?)) as T?
+  }
+
+  private func wire[T Delegate](op string, ref handlers CellHandlers[T], h T?, add bool) {
+    requireUiThread(op)
+    if add { handlers.Add(h) } else { handlers.Remove(h) }
   }
 
   private func wakeRender() {
@@ -397,6 +403,7 @@ public partial class Window {
     positionSet = true
     if field == v { return }
     field = v
+    SettingChanged()
     host?.SetPosition(x, y)
   }
 
@@ -405,10 +412,18 @@ public partial class Window {
     if (isDec ? decorated : resizable) == v { return }
     host?.SetBorder(isDec ? v : decorated, isDec ? resizable : v)
     if isDec { decorated = v } else { resizable = v }
+    SettingChanged()
   }
 
   /// Reports whether the window is open.
-  public prop IsOpen bool { get; private set; }
+  public prop IsOpen bool {
+    get -> track(&tracked.Open, isOpen)
+    private set(v) {
+      isOpen = v
+      tracked.Open?.Sync(v)
+      if !v { tracked.Visible?.Sync(false) }
+    }
+  }
   internal prop Tree Node? { get -> node }
   internal prop DiagnosticsSession DevToolsSession? { get -> diagnosticsSession }
   internal prop PaintMotionPump MotionPump { get -> motionPump }
@@ -417,14 +432,16 @@ public partial class Window {
     vkTarget?.LayerPromotionReasons(node) ?? VulkanLayerPromotionReasons.None
   /// Gets the selected rendering device, or Unknown with an empty name before Open or when unavailable.
   public prop RenderingDevice RenderingDeviceInfo {
-    get -> windowTarget?.RenderingDevice ?? default(RenderingDeviceInfo)
+    get -> track(&tracked.Device, windowTarget?.RenderingDevice ?? default(RenderingDeviceInfo))
   }
   /// Reports whether the active renderer draws custom Slang shaders.
-  public prop SupportsShaders bool { get -> windowTarget?.SupportsShaders ?? false }
+  public prop SupportsShaders bool {
+    get -> track(&tracked.Shaders, windowTarget?.SupportsShaders ?? false)
+  }
   /// Gets or sets the window clear color. The default is white.
-  public prop Background Color { get -> background set(v) -> SetColors(v, foreground) }
+  public prop Background Color { get -> Follow(background) set(v) -> SetColors(v, foreground) }
   /// Gets or sets the inherited root text color. The default is black.
-  public prop Foreground Color { get -> foreground set(v) -> SetColors(background, v) }
+  public prop Foreground Color { get -> Follow(foreground) set(v) -> SetColors(background, v) }
 
   /// Sets the clear and inherited root text colors together on the owner thread.
   /// Explicit element colors take precedence over the inherited foreground.
@@ -437,6 +454,7 @@ public partial class Window {
     if this.foreground != foreground && node != nil { foregroundPending = true }
     this.background = background
     this.foreground = foreground
+    SettingChanged()
     wakeRender()
   }
 
@@ -450,7 +468,7 @@ public partial class Window {
   /// True selects FIFO. False prefers Immediate, then Mailbox, then FIFO on every device.
   /// Application.Run pacing is controlled separately by FramePacing.
   public prop VSync bool {
-    get -> vsync
+    get -> Follow(vsync)
     set(v) {
       if !setUi("Window.VSync", ref vsync, v) { return }
       host?.SetVSync(v)
@@ -473,7 +491,7 @@ public partial class Window {
 
   /// Gets or sets the window title.
   public prop Title string {
-    get -> title
+    get -> Follow(title)
     set(v) {
       if !setUi("Window.Title", ref title, v) { return }
       host?.SetTitle(v)
@@ -522,9 +540,9 @@ public partial class Window {
   }
 
   /// Gets or sets the requested horizontal position.
-  public prop X int32 { get -> x set(v) -> setPos("Window.X", ref x, v) }
+  public prop X int32 { get -> Follow(x) set(v) -> setPos("Window.X", ref x, v) }
   /// Gets or sets the requested vertical position.
-  public prop Y int32 { get -> y set(v) -> setPos("Window.Y", ref y, v) }
+  public prop Y int32 { get -> Follow(y) set(v) -> setPos("Window.Y", ref y, v) }
 
   /// Gets or sets the window state.
   public prop State WindowState {
@@ -540,14 +558,14 @@ public partial class Window {
     get -> windowTarget?.IsTransparent ?? false
   }
   /// Gets or sets whether the system draws window decorations.
-  public prop Decorated bool { get -> decorated set(v) -> setBorder(true, v) }
+  public prop Decorated bool { get -> Follow(decorated) set(v) -> setBorder(true, v) }
   /// Gets or sets whether the user can resize the window.
-  public prop Resizable bool { get -> resizable set(v) -> setBorder(false, v) }
+  public prop Resizable bool { get -> Follow(resizable) set(v) -> setBorder(false, v) }
   /// Gets or sets the undecorated edge resize band inside the window, in logical pixels multiplied by UiScale. The default is 8.
   /// Windows and Wayland with the Goo SDL build resize from an outside border and from inside corner squares of ResizeBand size.
   /// macOS uses the AppKit resize area instead.
   /// Where an inside edge band is used, controls with OnClick and scrollbars take the pointer in that band. Corners extend max(2 * ResizeBand, 16) along each edge.
-  public prop ResizeBand float64 { get -> resizeBand
+  public prop ResizeBand float64 { get -> Follow(resizeBand)
     set(v) -> setFinite("Window.ResizeBand", ref resizeBand, v, 0.0) }
 
   /// Reports whether the window holds native input focus.
@@ -571,15 +589,19 @@ public partial class Window {
   /// Gets or sets the close-request handler. Return false to veto closure.
   /// OS termination bypasses this handler.
   /// Accepted requests do not invoke the handler again while teardown finishes.
-  public prop OnClosing (() -> bool)? { get -> onClosing
-    set(v) -> setField("Window.OnClosing", ref onClosing, v) }
+  public prop OnClosing (() -> bool)? { get -> Follow(onClosing)
+    set(v) {
+      setField("Window.OnClosing", ref onClosing, v)
+      closingOwner = if let handler = v { CallbackDispatch.OwnerOf(handler) } else { nil }
+    }
+  }
   /// Occurs after the native window focus state changes.
   public event FocusChanged Action[bool] {
     add { wire("Window.FocusChanged", ref notifications.FocusChanged, value, true) }
     remove { wire("Window.FocusChanged", ref notifications.FocusChanged, value, false) }
   }
-  /// Occurs after the native window reports a new stable size or display scale.
-  /// Callbacks run on the window UI thread after native metrics and layout settle.
+  /// Occurs after the native window reports a new stable size or display scale, first after the first layout.
+  /// Callbacks run on the window UI thread after native metrics and layout settle, and do not rebuild a Cell.
   public event MetricsChanged Action[WindowMetrics] {
     add { MetricSubscriptions.AddWindow(this, value) }
     remove { MetricSubscriptions.RemoveWindow(this, value) }
@@ -588,7 +610,7 @@ public partial class Window {
     add { wire("Window.PresentationAccepted", ref notifications.PresentationAccepted, value, true) }
     remove { wire("Window.PresentationAccepted", ref notifications.PresentationAccepted, value, false) }
   }
-  /// Occurs on the window UI thread after a rendered frame is accepted for presentation.
+  /// Occurs on the window UI thread after a rendered frame is accepted for presentation. Does not rebuild a Cell.
   public event FramePresented Action {
     add { wire("Window.FramePresented", ref notifications.FramePresented, value, true) }
     remove { wire("Window.FramePresented", ref notifications.FramePresented, value, false) }

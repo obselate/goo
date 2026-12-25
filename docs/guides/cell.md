@@ -10,11 +10,13 @@ Derive stateful props-driven components from `Cell[TProps]` (`open class X : Cel
 
 Keep local state in ordinary fields on the `Cell`. UI element delegates use standard `Action`, `Action[T]`, `Func[Task]`, and `Func[KeyEvent, bool]` types and automatically rebuild the owning `Cell` after synchronous completion (or at first `await` and completion for `OnClickAsync` / `Button(Func[Task])` / `TextSpan.OnClickAsync`).
 
-- All owned UI delegates (`OnClick`, `OnClickAsync`, `OnPointerDown`, `OnPointerMove`, `OnPointerUp`, `OnPointerCancel`, `OnPointerDrag`, `OnPointerEnter`, `OnPointerLeave`, `OnWheel`, `OnFocus`, `OnBlur`, `OnChange`, `OnSubmit`, `OnDismiss`, `OnKeyDown`/`OnKeyUp` returning `true`, `DropTarget`, gestures) auto-rebuild the owning `Cell`.
-- Call `SkipRebuild()` inside a callback when you intentionally did not mutate local UI state.
+- Every callback rebuilds the `Cell` that wrote it: element callbacks, `Mounted`, timers, posts, `RunBackground`, `Window.OnClosing`, navigation handlers, and the events of windows, input, popups, tray icons, documents, animations and `Application`.
+- Callbacks that can run on every frame do not rebuild: `MetricsChanged`, `FramePresented`, and `onChange` of `Animate`. Questions that Goo can ask at any time do not rebuild either: `DropTarget.Query`, `CanGoBack`, and `CanGoForward`.
+- Call `SkipRebuild()` inside a callback when you intentionally did not mutate local UI state. In an async callback it covers the rest of the callback.
+- `Build` follows what it reads: a `Cell` rebuilds when a property of a `Window`, `WindowInput`, `PopupWindow` or `ElementHandle` that it read changes. `PointerPosition` and `PointerButtons` are snapshots.
 - Inside a `Cell[TProps]` child, invoke upward `Props` callbacks through `Dispatch(Props.OnChange, value)` (0, 1, or 2 arguments) or `DispatchAsync(Props.OnSaveAsync, value)` (0 or 1 argument). Goo invokes the callback under the mounting owner's callback scope so plain parent fields auto-rebuild and async faults route to the parent's `OnError` across all supported .NET languages and NativeAOT.
 - For shared cross-cell reactive state, use `State[T]` (`Value`, `Set`, `Update`, `Notify`, `Post`) or bind existing models with `Cell.Observe(vm)` (`INotifyPropertyChanged`) and `Cell.ObserveCollection(items)` (`INotifyCollectionChanged`). Goo automatically subscribes every `Cell`, `View`, or `Cell.Scope` that reads them during `Build` and rebuilds only those readers when they change. Writing `State[T]` during `Build` throws `InvalidOperationException`. Goo ignores change notifications that an observed model raises during `Build`.
-- Call `Rebuild()` explicitly only when mutating plain Cell fields outside auto-rebuilding Goo callbacks, timers, or posts. Calling `Rebuild()` during `Build` throws.
+- Call `Rebuild()` explicitly only when mutating plain Cell fields in a callback that does not rebuild, or outside Goo callbacks. Calling `Rebuild()` during `Build` throws.
 
 ## Mount cells and inline scopes
 

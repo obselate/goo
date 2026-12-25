@@ -175,25 +175,30 @@ internal sealed class MenuBinding : IDisposable {
 /// Hosts a Goo tree on one process-wide UI thread.
 /// After Open or Attach, only RequestClose is safe from another thread. Use Application.Post or Application.InvokeAsync to marshal work to the UI thread.
 /// Each instance has one lifetime. Create a new Window after closing.
-/// State, IsFocused, Size, Metrics, UiScale, PixelScale, Preferences and Modifiers track reads in Build and retained builders.
-/// Other mutable window getters keep automatic callback rebuilding.
+/// A Cell or retained builder that reads a property in Build rebuilds when that property changes.
+/// Event handlers and timers rebuild the Cell that adds them, except MetricsChanged and FramePresented handlers.
 public partial class Window {
   private var menuBarItems IReadOnlyList[MenuItem] = Array.Empty[MenuItem]()
   private var menuBarSnapshot NativeMenuSnapshot?
   private var nativeMenuBinding MenuBinding?
 
   /// Occurs on the window UI thread when a native menu bar item is activated.
-  public event MenuActivated Action[string]
+  public event MenuActivated Action[string] {
+    add { wire("Window.MenuActivated", ref menuActivated, value, true) }
+    remove { wire("Window.MenuActivated", ref menuActivated, value, false) }
+  }
+  private var menuActivated CellHandlers[Action[string]]
 
   /// Gets or sets the native menu bar items for this window.
   /// Unsupported hosts validate and store the items as a safe no-op.
   public prop MenuBar IReadOnlyList[MenuItem] {
-    get -> menuBarItems
+    get -> Follow(menuBarItems)
     set(value) {
       requireUiThread("Window.MenuBar")
       let snap = NativeMenuSnapshot(value ?? Array.Empty[MenuItem]())
       menuBarItems = snap.Items
       menuBarSnapshot = snap
+      SettingChanged()
       if IsOpen { applyNativeMenuBar(snap) }
     }
   }
@@ -214,7 +219,7 @@ public partial class Window {
       if !item.Enabled || item.Items.Count != 0 { continue }
       guard let s = item.Shortcut else { continue }
       if s.Modifiers == mods && NativeMenus.ShortcutKey(s.Key) == key {
-        MenuActivated?.Invoke(item.Id)
+        menuActivated.Raise(h -> h(item.Id))
         return true
       }
     }
@@ -223,7 +228,7 @@ public partial class Window {
 
   private func applyNativeMenuBar(snap NativeMenuSnapshot) {
     if !PlatOs.Win && !PlatOs.Mac { return }
-    nativeMenuBinding ??= MenuBinding(this, (id) -> MenuActivated?.Invoke(id), PlatOs.Mac)
+    nativeMenuBinding ??= MenuBinding(this, id -> menuActivated.Raise(h -> h(id)), PlatOs.Mac)
     let _ = nativeMenuBinding!!.SetItems(snap)
   }
 

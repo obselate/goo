@@ -247,7 +247,7 @@ Later content changes do not resize the window.
 
 ## Observe window metrics
 
-Subscribe to `Window.MetricsChanged` on the UI thread. Goo delivers an immutable snapshot after queued native metrics and tree layout settle. A callback can queue UI work, but it must not expect recursive layout.
+Subscribe to `Window.MetricsChanged` on the UI thread. Goo delivers an immutable snapshot after queued native metrics and tree layout settle, first after the first layout, then after each change. Read `Window.Metrics` for the current value. A callback can queue UI work, but it must not expect recursive layout.
 
 The snapshot reports the dimensions from the latest native metrics event. A zero framebuffer dimension is reported as zero and its corresponding display scale is zero. Goo keeps the prior render target while minimized or otherwise zero-sized.
 
@@ -432,7 +432,7 @@ Wayland has no direct unminimize request. Restore into a new window or request a
 
 ## Observe window notifications
 
-Subscribe to `StateChanged`, `FocusChanged`, `MetricsChanged`, `VisibilityChanged`, `OcclusionChanged`, `DisplayChanged`, `PreferencesChanged`, and `window.Input.KeyPressed` with `+=` on the window UI thread. Each event supports independent listeners. Remove listeners with `-=` when their ownership ends.
+Subscribe to `StateChanged`, `FocusChanged`, `MetricsChanged`, `VisibilityChanged`, `OcclusionChanged`, `DisplayChanged`, `PreferencesChanged`, and `window.Input.KeyPressed` with `+=` on the window UI thread. Each event supports independent listeners. Each listener rebuilds the `Cell` that added it, except on `MetricsChanged`. Remove listeners with `-=` when their ownership ends.
 
 `DisplayChanged` runs when the window changes display, or when its display changes scale, position, mode, or usable bounds. `OcclusionChanged` reports `WindowOcclusion` on Wayland and macOS. `Occlusion` stays `Unknown` on other hosts.
 

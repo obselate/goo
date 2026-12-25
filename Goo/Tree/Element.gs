@@ -282,11 +282,11 @@ public abstract class Element : Blob {
   public prop OnWheel Action[WheelEvent]? {
     get -> Interaction?.OnWheel set { if let d = mutInter(value != nil) { d.OnWheel = value } } }
   /// Gets or sets the key-down handler routed leaf-first from this focused element or a descendant.
-  /// Return true to mark handled, suppress text input, stop bubbling, and rebuild the owning Cell.
+  /// Return true to mark handled, suppress text input, and stop bubbling.
   public prop OnKeyDown Func[KeyEvent, bool]? {
     get -> InputCallbacks.BlobKeyDown(this) set -> mutateStyle(() -> InputCallbacks.SetBlobKeyDown(this, value)) }
   /// Gets or sets the key-up handler routed leaf-first from this focused element or a descendant.
-  /// Return true to mark handled, stop bubbling, and rebuild the owning Cell.
+  /// Return true to mark handled and stop bubbling.
   public prop OnKeyUp Func[KeyEvent, bool]? {
     get -> InputCallbacks.BlobKeyUp(this) set -> mutateStyle(() -> InputCallbacks.SetBlobKeyUp(this, value)) }
   /// Gets or sets the callback routed after this element or a descendant gains focus.

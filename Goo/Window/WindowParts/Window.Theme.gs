@@ -114,8 +114,8 @@ private func clearOverlayInteraction(n Node) {
 /// Hosts a Goo tree on one process-wide UI thread.
 /// After Open or Attach, only RequestClose is safe from another thread. Use Application.Post or Application.InvokeAsync to marshal work to the UI thread.
 /// Each instance has one lifetime. Create a new Window after closing.
-/// State, IsFocused, Size, Metrics, UiScale, PixelScale, Preferences and Modifiers track reads in Build and retained builders.
-/// Other mutable window getters keep automatic callback rebuilding.
+/// A Cell or retained builder that reads a property in Build rebuilds when that property changes.
+/// Event handlers and timers rebuild the Cell that adds them, except MetricsChanged and FramePresented handlers.
 public partial class Window {
   private var declaredTheme Theme?
   private var effectiveTheme Theme?
@@ -129,8 +129,9 @@ public partial class Window {
   private var themeVariantEpoch int32
 
   /// Gets the window's resolved active theme, or nil when unthemed.
-  public prop EffectiveTheme Theme? { get -> ui("Window.EffectiveTheme", effectiveTheme) }
+  public prop EffectiveTheme Theme? { get -> ui("Window.EffectiveTheme", track(&tracked.Theme, effectiveTheme)) }
   internal prop EffectiveThemeInternal Theme? { get -> effectiveTheme }
+  internal prop ThemeModeInternal ThemeMode { get -> themeMode }
   internal prop PortalRoot Node { get -> portalRoot }
 
   internal func ConfigureNodeLayoutTransition(n Node, value LayoutTransition?) {
@@ -144,17 +145,18 @@ public partial class Window {
   /// Gets or sets the window-wide cascading theme. Nil restores blank-slate defaults.
   /// Changing this property uses ThemeTransition (and ThemeTransitionOverlay when set), or cuts immediately when nil.
   public prop Theme Theme? {
-    get -> declaredTheme set(v) -> SetTheme(v, themeTransition, themeTransitionOverlay)
+    get -> Follow(declaredTheme) set(v) -> SetTheme(v, themeTransition, themeTransitionOverlay)
   }
 
   /// Gets or sets how this window resolves light and dark variants of Theme. Defaults to System.
   public prop ThemeMode ThemeMode {
-    get -> themeMode
+    get -> Follow(themeMode)
     set(v) {
       requireUiThread("Window.ThemeMode")
       WinSubRange(Enum.IsDefined[ThemeMode](v), "value")
       if themeMode == v { return }
       themeMode = v
+      SettingChanged()
       sdl?.SetFrameTheme(resolvedFrameTheme())
       refreshThemeForPreferences()
     }
@@ -163,7 +165,7 @@ public partial class Window {
   /// Gets or sets the default simulation factory used when Theme or ThemeMode changes.
   /// Nil switches themes immediately in one frame.
   public prop ThemeTransition ((float64, float64, float64) -> Simulation)? {
-    get -> themeTransition set(v) -> setField("Window.ThemeTransition", ref themeTransition, v)
+    get -> Follow(themeTransition) set(v) -> setField("Window.ThemeTransition", ref themeTransition, v)
   }
 
   /// Gets or sets an optional custom overlay builder for window theme transitions.
@@ -171,7 +173,7 @@ public partial class Window {
   /// window frame, applies the new theme immediately underneath, and renders the returned Blob
   /// above the scene for each Simulation step until Done.
   public prop ThemeTransitionOverlay ((ThemeTransitionFrame) -> Blob?)? {
-    get -> themeTransitionOverlay
+    get -> Follow(themeTransitionOverlay)
     set(v) -> setField("Window.ThemeTransitionOverlay", ref themeTransitionOverlay, v)
   }
 
@@ -195,6 +197,7 @@ public partial class Window {
       && Object.ReferenceEquals(effectiveTheme, theme?.ResolveFor(this))
       && !pendingOverlay.Active { return }
     declaredTheme = theme
+    SettingChanged()
     applyThemeResolved(theme, transition, overlay, false)
   }
 
@@ -326,6 +329,7 @@ public partial class Window {
       return
     }
     effectiveTheme = nextEff
+    tracked.Theme?.Sync(nextEff)
     Theme.ThemeContextKey.Set(this, nextEff)
     RegisterThemeFonts(nextDeclared)
     if !Object.ReferenceEquals(nextEff, nextDeclared) { RegisterThemeFonts(nextEff) }
