@@ -9,7 +9,7 @@ internal data struct EdSlot(Active bool, Block bool, Key string, W float32, H fl
 private data struct EdCaret(X float32, Pos TextPosition)
 private data struct EdLineExtra(Line int32, Extra float32)
 private data struct EdAnalysis(Content string, Fp int32, Res BidiResolution?)
-internal data struct EdSeg(Source TextRange, DisplayStart int32, DisplayLength int32, CompStart int32,
+internal data struct EdSeg(Local TextRange, DisplayStart int32, DisplayLength int32, CompStart int32,
   CompEnd int32, Atomic bool, Composition bool, Slot EdSlot, Style TextResolvedStyle)
 internal data struct EdProj(Range TextRange, Text string, Atomic bool, Composition bool,
   CompStart int32, CompLength int32, Slot EdSlot)
@@ -25,8 +25,9 @@ internal sealed class EdPara {
   internal let Segments List[EdSeg] = List[EdSeg]()
 }
 
-internal sealed class EdParaLayout(source TextRange, key EdKey) {
-  internal var Source TextRange = source
+internal sealed class EdParaLayout(paragraph EdPara, key EdKey) {
+  internal let Paragraph EdPara = paragraph
+  internal prop Source TextRange { get -> Paragraph.Source }
   internal let Key EdKey = key
   internal var Width float32
   internal var Height float32
@@ -373,7 +374,7 @@ internal sealed class TextEditorRenderState : IDisposable {
       let p = paragraphs[i]
       var hit = false
       for c in change.Changes { if rangesTouch(p.Source, c.Range) { hit = true } }
-      if hit { evictAt(i) } else { p.Source = rebaseTextRange(p.Source, change.Changes) }
+      if hit { evictAt(i) } else { p.Paragraph.Source = rebaseTextRange(p.Source, change.Changes) }
       i--
     }
     let total = heights.Total
@@ -416,8 +417,8 @@ internal class TextEditorVisualLine {
   internal var Paragraph EdPara
   internal var DisplayStart int32
   internal var DisplayLength int32
-  internal var SourceStart int32
-  internal var SourceEnd int32
+  internal var LocalStart int32
+  internal var LocalEnd int32
   internal var Top float32
   internal var RelativeTop float32
   internal var Height float32
@@ -430,6 +431,8 @@ internal class TextEditorVisualLine {
   internal var LineNumberShape ShapedText?
   internal var StyleWidthCorrection float32
 
+  internal prop SourceStart int32 { get -> Paragraph.Source.Start + LocalStart }
+  internal prop SourceEnd int32 { get -> Paragraph.Source.Start + LocalEnd }
   internal prop Width float32 {
     get {
       var w = (Shape?.Width ?? 0.0F) + StyleWidthCorrection
@@ -580,7 +583,7 @@ private func cachedParagraph(n Node, state TextEditorRenderState, snap TextSnaps
   filterProjections(projs, source, state.paraProjScratch)
   filterStyles(styles, source, state.paraStyleScratch)
   let p = resolveParagraph(snap, lineIdx, state.paraProjScratch, state.paraStyleScratch, n, state, key)
-  let val = EdParaLayout(p.Source, key)
+  let val = EdParaLayout(p, key)
   val.Height = appendParagraph(val.Lines, key, n, p, 0.0F)
   for line in val.Lines { val.Width = MathF.Max(val.Width, line.Width) }
   state.addParagraph(val)
@@ -658,7 +661,7 @@ private func appendVisualLine(lines List[TextEditorVisualLine], key EdKey, p EdP
   let s1 = mapParaOff(p, dEnd, TextAffinity.Upstream, false)
   let line = TextEditorVisualLine{
     Paragraph: p, DisplayStart: dStart, DisplayLength: dEnd - dStart,
-    SourceStart: Math.Min(s0, s1), SourceEnd: Math.Max(s0, s1), Top: top, RelativeTop: top, Shape: shape,
+    LocalStart: Math.Min(s0, s1) - p.Source.Start, LocalEnd: Math.Max(s0, s1) - p.Source.Start, Top: top, RelativeTop: top, Shape: shape,
   }
   var (vH, vA, vD) = (key.LineHeight, key.Ascent, key.Descent)
   var (slotA, slotD, special) = (0.0F, 0.0F, false)
@@ -780,7 +783,7 @@ private func resolveParagraph(snap TextSnapshot, line int32, projs List[EdProj],
       display = display + pText
       let s0 = p.Composition ? Math.Clamp(p.CompStart, 0, p.Text.Length) : 0
       let s1 = p.Composition ? Math.Clamp(s0 + p.CompLength, s0, p.Text.Length) : 0
-      res.Segments.Add(EdSeg(p.Range, dStart, pText.Length,
+      res.Segments.Add(EdSeg(TextRange{ Start: p.Range.Start - source.Start, Length: p.Range.Length }, dStart, pText.Length,
         p.Composition ? compOff(p.Text, s0, style.Transform) : 0,
         p.Composition ? compOff(p.Text, s1, style.Transform) : 0,
         p.Atomic, p.Composition, p.Slot, style))
@@ -852,7 +855,7 @@ private func appendSeg(res EdPara, ref display string, text string, srcStart int
   srcLen int32, style TextResolvedStyle, atomic bool) {
   let dStart = display.Length
   display = display + text
-  res.Segments.Add(EdSeg(TextRange{ Start: srcStart, Length: srcLen },
+  res.Segments.Add(EdSeg(TextRange{ Start: srcStart - res.Source.Start, Length: srcLen },
     dStart, text.Length, 0, 0, atomic, false, EdSlot{}, style))
 }
 
@@ -934,8 +937,9 @@ private func styleAt(styles List[EdStyle], off int32, baseStyle TextResolvedStyl
 
 private func mapParaOff(p EdPara, pos int32, aff TextAffinity, toDisp bool) int32 {
   for seg in p.Segments {
-    let (s0, sLen) = toDisp ? (seg.Source.Start, seg.Source.Length) : (seg.DisplayStart, seg.DisplayLength)
-    let (d0, dLen) = toDisp ? (seg.DisplayStart, seg.DisplayLength) : (seg.Source.Start, seg.Source.Length)
+    let source = p.Source.Start + seg.Local.Start
+    let (s0, sLen) = toDisp ? (source, seg.Local.Length) : (seg.DisplayStart, seg.DisplayLength)
+    let (d0, dLen) = toDisp ? (seg.DisplayStart, seg.DisplayLength) : (source, seg.Local.Length)
     if pos >= s0 && pos <= s0 + sLen {
       return !seg.Atomic ? d0 + Math.Min(pos - s0, dLen)
         : (sLen != 0 && pos == s0 ? d0 : (sLen != 0 && pos == s0 + sLen ? d0 + dLen
@@ -988,7 +992,10 @@ private func caretRect(n Node, l TextEditorVisualLayout, pos TextPosition, scrol
   } else { Rect{ X: TextContentX(n) + l.GutterWidth, Y: TextContentY(n), W: 1.5F, H: l.LineHeight } }
 
 private func findComp(l TextEditorVisualLine, c TextComposition) EdSeg? {
-  for s in l.Paragraph.Segments { if s.Composition && s.Source == c.Range { return s } }
+  let start = c.Range.Start - l.Paragraph.Source.Start
+  for s in l.Paragraph.Segments {
+    if s.Composition && s.Local.Start == start && s.Local.Length == c.Range.Length { return s }
+  }
   return nil
 }
 

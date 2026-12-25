@@ -156,6 +156,7 @@ internal shared class BehaviorLayoutTextSuite {
         runner.Add("Text", "HarfBuzzShapingVendSansBidiWrapAndTrimming", () -> TestTextShapingAndBidi(), false)
         runner.Add("Text", "TextDocumentUndoRedoTransactionsAndLines", () -> TestTextDocument())
         runner.Add("Text", "TextEditorControllerSelectionCaretAndCommands", () -> TestTextEditorController())
+        runner.Add("Text", "TextEditorCaretAndClicksFollowEdits", () -> TestTextEditorEdits(), false)
         runner.Add("Text", "RichTextCodecRoundTrip", () -> TestRichTextCodec())
     }
 
@@ -533,6 +534,30 @@ internal shared class BehaviorLayoutTextSuite {
         ctrl.ScrollTo(12.0, 24.0)
         Check.Approx(12.0, ctrl.ScrollTargetX, 1e-4)
         Check.Approx(24.0, ctrl.ScrollTargetY, 1e-4)
+    }
+
+    private func TestTextEditorEdits() {
+        using let ctrl = TextEditorController(TextDocument("First.\n\nSecond.\n\nThird line here.\n"))
+        let handle = ElementHandle()
+        using let host = HeadlessWindowHost(LambdaCell(() -> TextEditor{ Controller: ctrl, Handle: handle }), 400, 300)
+        host.RenderFrame()
+        handle.Focus()
+        ctrl.Selection = TextSelection(TextPosition(6), TextPosition(6))
+        host.RenderFrame()
+
+        let before = handle.GetTextCaretRect(TextPosition(6), TextCoordinateSpace.Window).Value
+        let target = handle.GetTextCaretRect(TextPosition(28), TextCoordinateSpace.Window).Value
+        for text in []string{ "a", "bcd" } {
+            host.Input.CommitText(text)
+            host.RenderFrame()
+        }
+        Check.Approx(before.Y, handle.GetTextCaretRect(TextPosition(10), TextCoordinateSpace.Window).Value.Y, 0.01)
+
+        let y = target.Y + target.Height / 2.0
+        host.Input.PointerPress(1, PointerDevice.Mouse, target.X + 1.0, y, PointerButton.Primary, KeyModifiers.None, 1)
+        host.Input.PointerRelease(1, PointerDevice.Mouse, target.X + 1.0, y, PointerButton.Primary, KeyModifiers.None, 0)
+        host.Input.CommitText("#")
+        Check.Equal("First.abcd\n\nSecond.\n\nThird line #here.\n", ctrl.Document.GetText())
     }
 
     private func TestRichTextCodec() {
