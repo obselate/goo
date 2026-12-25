@@ -1008,7 +1008,7 @@ private func visitEditCol(n Node, w bool, ref e StyleEntry) bool {
 private func ioBgImg(n Node, w bool, ref e StyleEntry, inv Action?, owner Window?) bool {
   let cur = BackgroundImageLayouts.Source(n)
   if !w { return setP(ref e, cur) }
-  let v = e.Payload as ImageSource?
+  let v = e.Payload is NoImage ? nil : e.Payload as ImageSource?
   if Object.ReferenceEquals(cur, v) { return false }
   BackgroundImageLayouts.SetSource(n, v, inv, owner)
   return true
@@ -1016,7 +1016,7 @@ private func ioBgImg(n Node, w bool, ref e StyleEntry, inv Action?, owner Window
 
 private func ioShader(n Node, w bool, ref e StyleEntry, inv Action?) bool {
   if !w { return setP(ref e, n.Shader) }
-  let v = e.Payload as Shader?
+  let v = Object.ReferenceEquals(e.Payload, Shader.None) ? nil : e.Payload as Shader?
   if Object.ReferenceEquals(n.Shader, v) { return false }
   ShaderEffectStyles.Set(n, v, inv)
   return uc(n, true)

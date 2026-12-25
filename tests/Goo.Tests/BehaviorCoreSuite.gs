@@ -130,7 +130,7 @@ internal shared class BehaviorCoreSuite {
         runner.Add("Primitives", "EasingMotionAndSimulation", () -> TestMotionAndEasing())
         runner.Add("StyleTheme", "StyleCascadeBasedOnAndThemeInheritance", () -> TestStyleAndTheme(), false)
         runner.Add("StyleTheme", "NullStateStyleIsNotSetInAnyOrder", () -> TestNullStateStyle())
-        runner.Add("StyleTheme", "NoneRemovesInheritedStyleAndGradient", () -> TestStyleNone(), false)
+        runner.Add("StyleTheme", "NoneRemovesInheritedValue", () -> TestStyleNone(), false)
         runner.Add("StyleTheme", "LastThemeAssignmentWinsOverBase", () -> TestThemeAssignment())
         runner.Add("Reactivity", "StateCellLifecycleBuildGuardAndView", () -> TestReactivity(), false)
         runner.Add("Reactivity", "DeterministicAnimationAndTimersZeroSleep", () -> TestDeterministicAnimAndTimers(), false)
@@ -372,14 +372,52 @@ internal shared class BehaviorCoreSuite {
         dark.RenderFrame()
         Check.Equal(uint8(200), dark.Capture().Pixels[(20 * 40 + 20) * 4 + 1])
 
-        for (value, painted) in [](Gradient?, bool){ (nil, true), (Gradient.None, false) } {
-            using let host = HeadlessWindowHost(LambdaCell(() -> Container{
-                Width: Length.Px(40), Height: Length.Px(40), BackgroundColor: Color.Rgb(0, 0, 0),
-                Style: Style{ BackgroundGradient: LinearGradient(Color.Rgb(200, 0, 0), Color.Rgb(200, 0, 0)) }, BackgroundGradient: value
+        let red = Color.Rgb(200, 0, 0)
+        let square = VectorPath.Rect()
+        let line = VectorPath.Line(0.0, 0.0, 1.0, 1.0)
+        let gradientStyle = Style{ BackgroundGradient: LinearGradient(red, red) }
+        let imageStyle = Style{ BackgroundImageSource: ImageSource(1, 1, []uint8{200, 0, 0, 255}) }
+        let fillStyle = Style{ ShapeFill: Paint(red) }
+        let strokeStyle = Style{ ShapeStroke: Stroke(Paint(red), 8.0) }
+        for (painted, build) in [](bool, () -> Element){
+            (true, () -> Container{ Style: gradientStyle, BackgroundGradient: nil }),
+            (false, () -> Container{ Style: gradientStyle, BackgroundGradient: Gradient.None }),
+            (true, () -> Container{ Style: imageStyle, BackgroundImageSource: nil }),
+            (false, () -> Container{ Style: imageStyle, BackgroundImageSource: ImageSource.None }),
+            (true, () -> Shape{ Path: square, Style: fillStyle, Fill: nil }),
+            (false, () -> Shape{ Path: square, Style: fillStyle, Fill: Paint.None }),
+            (true, () -> Shape{ Path: square, Style: Style{ BasedOn: fillStyle, ShapeFill: nil } }),
+            (false, () -> Shape{ Path: square, Style: Style{ BasedOn: fillStyle, ShapeFill: Paint.None } }),
+            (true, () -> Shape{ Path: line, Style: strokeStyle, Stroke: nil }),
+            (false, () -> Shape{ Path: line, Style: strokeStyle, Stroke: Stroke.None }),
+            (true, () -> Shape{ Path: line, Style: Style{ BasedOn: strokeStyle, ShapeStroke: nil } }),
+            (false, () -> Shape{ Path: line, Style: Style{ BasedOn: strokeStyle, ShapeStroke: Stroke.None } }),
+            (false, () -> Image{ Source: ImageSource.None }),
+            (false, () -> Shape((p Painter, size LayoutSize) -> p.Image(ImageSource.None, ElementRect(0.0, 0.0, size.Width, size.Height))))
+        } {
+            using let host = HeadlessWindowHost(LambdaCell(() -> {
+                let element = build()
+                element.Width = Length.Px(40)
+                element.Height = Length.Px(40)
+                return Container{ BackgroundColor: Color.Rgb(0, 0, 0), element }
             }), 40, 40)
             host.RenderFrame()
             Check.Equal(painted ? uint8(200) : uint8(0), host.Capture().Pixels[(20 * 40 + 20) * 4])
         }
+
+        ImageSource.None.Dispose()
+        Check.False(ImageSource.None.IsDisposed)
+        using let live = DynamicImageSource(ImageSource(1, 1, []uint8{200, 0, 0, 255}))
+        live.Publish(ImageSource.None)
+        Check.False(live.HasImage)
+
+        let shader = Shader("Internal.backdrop_blur")
+        for (value, expected) in [](Shader?, Shader?){ (nil, shader), (Shader.None, nil) } {
+            using let host = HeadlessWindowHost(LambdaCell(() -> Container{ Style: Style{ Shader: shader }, Shader: value }), 40, 40)
+            Check.Equal(expected, host.Window!!.Tree!!.Shader)
+        }
+        Check.Throws[InvalidOperationException](() -> { let _ = Shader.None.SetParameter(0, 1.0) })
+        Check.False(Shader.None.ReplacesBackdrop)
     }
 
     private func TestThemeAssignment() {

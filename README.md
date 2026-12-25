@@ -100,7 +100,7 @@ goo dev
 
 | Goal | Status |
 | --- | --- |
-| No breaking API changes for two months | Counting from 0.34.0 (December 18, 2026) |
+| No breaking API changes for two months | Restarts when 0.35.0 is released |
 | No trim or NativeAOT warnings from Goo | In progress |
 | Accessibility added in one step | `Goo.Accessibility` attaches without code. Language guides to do |
 | Every tutorial in C#, F#, G#, Visual Basic, and PowerShell | G# only today |

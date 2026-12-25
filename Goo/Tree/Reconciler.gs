@@ -1045,13 +1045,14 @@ internal partial class Reconciler {
 
   private func applyImage(n Node, i Image, initial bool) {
     applyStyle(n, i, i.Focusable, initial)
-    let srcCh = initial || n.ImageSource != i.Source
-    if let b = ImageLayouts.Binding(n), let src = i.Source && !srcCh && b.PixelsPerUnit != i.PixelsPerUnit {
+    let source = i.Source is NoImage ? nil : i.Source
+    let srcCh = initial || n.ImageSource != source
+    if let b = ImageLayouts.Binding(n), let src = source && !srcCh && b.PixelsPerUnit != i.PixelsPerUnit {
       ImageLayouts.ApplySource(n, src, n.ImageFit, ImageCompleted, Owner, i.PixelsPerUnit)
       MarkEffects(EL | EP)
     }
     if srcCh {
-      if let src = i.Source {
+      if let src = source {
         ImageLayouts.ApplySource(n, src, n.ImageFit, ImageCompleted, Owner,
           i.PixelsPerUnit, i.KeepPreviousWhilePending)
       } else { ImageLayouts.Dispose(n) }

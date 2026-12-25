@@ -12,7 +12,7 @@ public class DynamicImageSource : ImageSource {
   /// @param initial Optional initial image to display immediately.
   /// @param takeOwnership False by default so callers retain ownership. Pass true to dispose initial immediately after retaining its frame.
   public init(initial ImageSource? = nil, takeOwnership bool = false) : base() {
-    if let src = initial {
+    if let src = initial && !(src is NoImage) {
       image = src.retainImage() ?? throw ObjectDisposedException("ImageSource")
       if takeOwnership && !Object.ReferenceEquals(src, this) { src.Dispose() }
     }
@@ -35,7 +35,7 @@ public class DynamicImageSource : ImageSource {
   /// @param takeOwnership False by default so callers retain ownership. Pass true to dispose source immediately after retaining its frame.
   public func Publish(source ImageSource, takeOwnership bool = false) {
     ArgumentNullException.ThrowIfNull(source)
-    swapFrame(source.retainImage() ?? throw ObjectDisposedException("ImageSource"), true)
+    swapFrame(source is NoImage ? nil : source.retainImage() ?? throw ObjectDisposedException("ImageSource"), true)
     if takeOwnership && !Object.ReferenceEquals(source, this) { source.Dispose() }
   }
 

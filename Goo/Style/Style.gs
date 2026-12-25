@@ -421,25 +421,27 @@ internal struct StyleStorage {
 
   internal func SetShapeFill(v Paint?) {
     CheckMutable()
-    let cur = v?.IsCurrentColor == true
-    pushColor(StyleField.ShapeFillColor, cur || v == nil ? Color.Transparent : v.Color)
+    guard let fill = v else {
+      removeRange(StyleField.ShapeFillColor, StyleField.ShapeFillGradient)
+      return
+    }
+    let cur = fill.IsCurrentColor
+    pushColor(StyleField.ShapeFillColor, cur ? Color.Transparent : fill.Color)
     AddEntry(StyleEntry{
       Field: StyleField.ShapeFillGradient, A: cur ? 1.0F : 0.0F,
-      B: cur ? v!!.Color.A01 : 0.0F, Payload: v?.Gradient,
+      B: cur ? fill.Color.A01 : 0.0F, Payload: fill.Gradient,
     })
   }
 
   internal func SetShapeStroke(v Stroke?) {
     CheckMutable()
-    let cur = v?.Paint.IsCurrentColor == true
-    PushLength(StyleField.ShapeStrokeWidth, Length.Px(v?.Width ?? 0.0))
-    pushColor(StyleField.ShapeStrokeColor, cur || v == nil ? Color.Transparent : v.Paint.Color)
-    PushFloat64(StyleField.MiterLimit, v?.MiterLimit ?? 4.0)
-    AddEntry(StyleEntry{ Field: StyleField.DashIntervals, Payload: v?.InternalDashes })
-    PushFloat64(StyleField.DashOffset, v?.DashOffset ?? 0.0)
-    let bits = v == nil ? 0 : (int32(v.Cap) | (int32(v.Join) << 2) | (int32(v.VectorEffect) << 4)
-      | (cur ? 32 : 0) | (v.Paint.Gradient != nil ? 64 : 0))
-    Push(StyleField.ShapeStrokeMeta, float32(bits), cur ? v!!.Paint.Color.A01 : 1.0F, 1.0F)
+    guard let stroke = v else {
+      removeRange(StyleField.ShapeStrokeWidth, StyleField.ShapeStrokeColor)
+      removeRange(StyleField.MiterLimit, StyleField.DashIntervals)
+      RemoveField(StyleField.ShapeStrokeMeta)
+      return
+    }
+    ensureOwnEntries().AddStroke(stroke)
   }
 
   internal func SetAnimated(v AnimatedStyle?) {

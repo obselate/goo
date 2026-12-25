@@ -23,7 +23,6 @@ public class Shape : Element {
   private var draw Action[Painter, LayoutSize]?
   private var fill Paint?
   private var stroke Stroke?
-  private var hasInlineStroke bool
   private var paintEntries StyleEntries?
 
   internal override func coreBlob() { }
@@ -62,7 +61,6 @@ public class Shape : Element {
     get -> stroke
     set {
       setMut(&stroke, value)
-      hasInlineStroke = true
       paintEntries = nil
     }
   }
@@ -206,24 +204,10 @@ public class Shape : Element {
   internal func PaintEntries() StyleEntries? {
     if let cached = paintEntries { return cached }
     let source = FilterPaintEntries(Entries())
-    if !hasInlineStroke { return source }
+    guard let own = stroke else { return source }
     let r = StyleEntries{}
     if let entries = source { r.AddRange(entries) }
-    let s = stroke
-    let cur = s?.Paint.IsCurrentColor ?? false
-    let c = if let st = s && !cur { st.Paint.Color } else { Color.Transparent }
-    let bits = if let st = s {
-      int32(st.Cap) | (int32(st.Join) << 2) | (int32(st.VectorEffect) << 4)
-        | (cur ? 32 : 0) | (st.Paint.Gradient != nil ? 64 : 0)
-    } else { 0 }
-    r.Add(StyleEntry{Field: StyleField.ShapeStrokeWidth, A: float32(s?.Width ?? 0.0),
-      B: float32(int32(LengthUnit.Px))})
-    r.Add(StyleEntry{Field: StyleField.ShapeStrokeColor, A: c.R01, B: c.G01, C: c.B01, D: c.A01})
-    r.Add(float64StyleEntry(StyleField.MiterLimit, s?.MiterLimit ?? 4.0))
-    r.Add(StyleEntry{Field: StyleField.DashIntervals, Payload: s?.InternalDashes})
-    r.Add(float64StyleEntry(StyleField.DashOffset, s?.DashOffset ?? 0.0))
-    r.Add(StyleEntry{Field: StyleField.ShapeStrokeMeta, A: float32(bits),
-      B: cur ? s!!.Paint.Color.A01 : 1.0F, C: 1.0F})
+    r.AddStroke(own)
     paintEntries = r
     return r
   }

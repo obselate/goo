@@ -329,7 +329,7 @@ public partial class Window {
     if maxSize.Width != 0.0 || maxSize.Height != 0.0 {
       native.SetMaximumSize(scaledSize(maxSize.Width), scaledSize(maxSize.Height))
     }
-    if let windowIcon = icon { native.SetIcon(windowIcon) }
+    if let windowIcon = icon && !(windowIcon is NoImage) { native.SetIcon(windowIcon) }
     if !focusable && hasCap(native, WindowCapabilities.Focusability) { native.SetFocusable(false) }
     if popup == nil && EffectiveTopmost && hasCap(native, WindowCapabilities.Topmost) { native.SetTopmost(true) }
     SyncTitlebarHook()

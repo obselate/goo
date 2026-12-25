@@ -48,6 +48,8 @@ public struct Paint : IEquatable[Paint] {
 
   shared {
     private let currentColorPaint Paint = Paint(uint8(255), true)
+    /// Gets a paint that draws nothing and removes an inherited fill.
+    public prop None Paint { get -> Paint(Color.Transparent) }
     /// Gets a paint that resolves dynamically against the element's inherited Color.
     public prop CurrentColor Paint { get -> currentColorPaint }
   }
@@ -234,6 +236,9 @@ public struct Stroke : IEquatable[Stroke] {
     HashCode.Combine(Paint, Width, int32(Cap), int32(Join), MiterLimit, int32(VectorEffect), dashes)
 
   shared {
+    /// Gets a stroke that draws nothing and removes an inherited stroke.
+    public prop None Stroke { get -> Stroke(Paint.None, 0.0) }
+
     /// Creates a solid stroke.
     public func Solid(
       paint Paint, width float64 = 1.0, cap StrokeCap = StrokeCap.Butt,
