@@ -58,7 +58,7 @@ internal sealed class ThemeClassMap(owner Theme) : IDictionary[string, Style] {
     get -> eff()[key]
     set {
       val(key, value)
-      Map[key] = mergeTS(Map.TryGetValue(key, out var ex) ? ex : nil, value, false)
+      Map[key] = value
       owner.InvalidateMergedClasses()
     }
   }
@@ -280,9 +280,7 @@ public open class Theme : Style {
   private func setS(kind BlobKind, value Style?) {
     CheckMutable()
     mergedSlots = nil
-    let tbl = ownSlots ??= [SlotCount]Style?
-    let idx = int32(kind)
-    tbl[idx] = if let next = value { mergeTS(tbl[idx], next, false) } else { nil }
+    (ownSlots ??= [SlotCount]Style?)[int32(kind)] = value
   }
 
   internal func EffectiveClassMap() Dictionary[string, Style] {

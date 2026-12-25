@@ -5,3 +5,5 @@
 - Breaking: null on `HoverStyle`, `ActiveStyle`, `FocusStyle` or `DisabledStyle` keeps the inherited state style. Replace `style.HoverStyle = null` with `style.HoverStyle = Style.None`.
 - Breaking: null on `BackgroundGradient` keeps the inherited gradient. Replace `style.BackgroundGradient = null` with `style.BackgroundGradient = Gradient.None`.
 - Breaking: null on `BackgroundImageSource` or `Shader` keeps the inherited image or shader. There is no `None` for these two. Set the image or shader only on the styles that need it.
+- Breaking: assigning a `Theme` element style again replaces the last one you assigned instead of merging with it. To keep both, replace `theme.Button = b` with `theme.Button = new Style(a) { ... }` and set the values of `b` there. The style from `BasedOn` still merges in.
+- Breaking: assigning a theme class again with `Theme.SetClass` or `Theme.Classes[name]` replaces the last one you assigned instead of merging with it. To keep both, use `theme.SetClass("card", new Style(a) { ... })` and set the values of the second style there. The class from `BasedOn` still merges in.

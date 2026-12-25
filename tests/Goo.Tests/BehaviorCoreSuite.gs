@@ -131,6 +131,7 @@ internal shared class BehaviorCoreSuite {
         runner.Add("StyleTheme", "StyleCascadeBasedOnAndThemeInheritance", () -> TestStyleAndTheme(), false)
         runner.Add("StyleTheme", "NullStateStyleIsNotSetInAnyOrder", () -> TestNullStateStyle())
         runner.Add("StyleTheme", "NoneRemovesInheritedStyleAndGradient", () -> TestStyleNone(), false)
+        runner.Add("StyleTheme", "LastThemeAssignmentWinsOverBase", () -> TestThemeAssignment())
         runner.Add("Reactivity", "StateCellLifecycleBuildGuardAndView", () -> TestReactivity(), false)
         runner.Add("Reactivity", "DeterministicAnimationAndTimersZeroSleep", () -> TestDeterministicAnimAndTimers(), false)
         runner.Add("Reactivity", "ContextPropagationAndMultiWindowReaders", () -> TestContextAndMultiWindow(), false)
@@ -379,6 +380,28 @@ internal shared class BehaviorCoreSuite {
             host.RenderFrame()
             Check.Equal(painted ? uint8(200) : uint8(0), host.Capture().Pixels[(20 * 40 + 20) * 4])
         }
+    }
+
+    private func TestThemeAssignment() {
+        let source = Theme{ Button: Style{ Height: Length.Px(30), Opacity: 0.5 } }
+            .SetClass("x", Style{ Height: Length.Px(30), Opacity: 0.5 })
+
+        let theme = Theme{ Button: Style{ Height: Length.Px(30) } }.SetClass("x", Style{ Height: Length.Px(30) })
+        theme.Button = Style{ Opacity: 0.25 }
+        theme.SetClass("x", Style{ Opacity: 0.25 })
+        for style in []Style{ theme.Button!!, theme.Classes["x"] } {
+            Check.True(style.Height == nil)
+            Check.Equal(0.25, style.Opacity.Value)
+        }
+
+        let derived = Theme{ BasedOn: source, Button: Style{ Opacity: 0.25 } }.SetClass("x", Style{ Opacity: 0.25 })
+        for style in []Style{ derived.Button!!, derived.Classes["x"] } {
+            Check.Equal(Length.Px(30), style.Height.Value)
+            Check.Equal(0.25, style.Opacity.Value)
+        }
+
+        derived.Button = nil
+        Check.Equal(0.5, derived.Button!!.Opacity.Value)
     }
 
     private func TestStyleAndTheme() {
