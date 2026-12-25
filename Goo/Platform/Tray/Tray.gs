@@ -63,17 +63,29 @@ public class TrayIcon : IDisposable {
   private let id string
   private var backend TrayBackend?
   private var status TrayStatus
+  private var statusChanged CellHandlers[Action[TrayStatus]]
+  private var activated CellHandlers[Action]
+  private var commandActivated CellHandlers[Action[string]]
 
   /// Gets the stable icon identity supplied when opened.
   public prop Id string { get -> id }
   /// Gets the current registration status on the UI thread.
   public prop Status TrayStatus { get -> status }
   /// Occurs on the UI thread when registration changes.
-  public event StatusChanged Action[TrayStatus]
+  public event StatusChanged Action[TrayStatus] {
+    add { statusChanged.Add(value) }
+    remove { statusChanged.Remove(value) }
+  }
   /// Occurs on the UI thread after native primary activation. A menu can consume this gesture.
-  public event Activated Action
+  public event Activated Action {
+    add { activated.Add(value) }
+    remove { activated.Remove(value) }
+  }
   /// Occurs on the UI thread after a native menu selects a stable item ID.
-  public event CommandActivated Action[string]
+  public event CommandActivated Action[string] {
+    add { commandActivated.Add(value) }
+    remove { commandActivated.Remove(value) }
+  }
 
   private init(identity string) { id = identity }
 
@@ -107,15 +119,15 @@ public class TrayIcon : IDisposable {
   internal func SetStatus(value TrayStatus) {
     if status == value { return }
     status = value
-    StatusChanged?.Invoke(value)
+    statusChanged.Raise(h -> h(value))
   }
 
   internal func PostStatus(value TrayStatus) {
-    let _ = Application.Post(() -> { if status != TrayStatus.Closed { SetStatus(value) } })
+    let _ = Application.PostUnowned(() -> { if status != TrayStatus.Closed { SetStatus(value) } })
   }
 
   private func PostWithToken(nativeToken string?, run Action) {
-    let _ = Application.Post(() -> {
+    let _ = Application.PostUnowned(() -> {
       if status == TrayStatus.Closed { return }
       let prev = Application.CurrentActivationToken
       Application.CurrentActivationToken = nativeToken
@@ -124,9 +136,9 @@ public class TrayIcon : IDisposable {
   }
 
   internal func PostActivation(nativeToken string? = nil) ->
-    PostWithToken(nativeToken, () -> Activated?.Invoke())
+    PostWithToken(nativeToken, () -> activated.Raise(h -> h()))
   internal func PostCommand(itemId string, nativeToken string? = nil) ->
-    PostWithToken(nativeToken, () -> CommandActivated?.Invoke(itemId))
+    PostWithToken(nativeToken, () -> commandActivated.Raise(h -> h(itemId)))
 
   shared {
     private let activeIcons List[TrayIcon] = List[TrayIcon]()
@@ -398,7 +410,7 @@ internal unsafe class WindowsTrayBackend(owner TrayIcon, handle nint,
           else if msg == cbMsg && uint32((nuint(lp) >> 16) & nuint(0xFFFF)) == cur.id {
             let act = uint32(nuint(lp) & nuint(0xFFFF))
             if act == 0x400u || act == 0x401u { cur.icon.PostActivation() }
-            else if act == 0x7Bu { let _ = Application.Post(cur.ShowMenu) }
+            else if act == 0x7Bu { let _ = Application.PostUnowned(cur.ShowMenu) }
             return nint(0)
           }
         }

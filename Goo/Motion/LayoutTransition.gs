@@ -264,8 +264,8 @@ internal shared class LayoutTransitions {
 /// Hosts a Goo tree on one process-wide UI thread.
 /// After Open or Attach, only RequestClose is safe from another thread. Use Application.Post or Application.InvokeAsync to marshal work to the UI thread.
 /// Each instance has one lifetime. Create a new Window after closing.
-/// State, IsFocused, Size, Metrics, UiScale, PixelScale, Preferences and Modifiers track reads in Build and retained builders.
-/// Other mutable window getters keep automatic callback rebuilding.
+/// A Cell or retained builder that reads a property in Build rebuilds when that property changes.
+/// Event handlers and timers rebuild the Cell that adds them, except MetricsChanged and FramePresented handlers.
 public partial class Window {
   private var layoutTransitions List[LayoutTransitionState]?
 

@@ -251,8 +251,8 @@ internal sealed class WindowFamily {
 /// Hosts a Goo tree on one process-wide UI thread.
 /// After Open or Attach, only RequestClose is safe from another thread. Use Application.Post or Application.InvokeAsync to marshal work to the UI thread.
 /// Each instance has one lifetime. Create a new Window after closing.
-/// State, IsFocused, Size, Metrics, UiScale, PixelScale, Preferences and Modifiers track reads in Build and retained builders.
-/// Other mutable window getters keep automatic callback rebuilding.
+/// A Cell or retained builder that reads a property in Build rebuilds when that property changes.
+/// Event handlers and timers rebuild the Cell that adds them, except MetricsChanged and FramePresented handlers.
 public partial class Window {
   private const OpOk = WindowOperationResult.Accepted
   private const PfNone = WindowPlacementFields.None
@@ -273,7 +273,7 @@ public partial class Window {
   private var nativeMinWidth int32
   private var nativeMinHeight int32
   private var requestedSize LayoutSize?
-  private var titlebarDoubleClicked Func[Point, bool]?
+  private var titlebarDoubleClicked CellHandlers[Func[Point, bool]]
   private var uiScale float64 = 1.0
   private var uiScaleSet bool
   private var contentScale float64 = 1.0
@@ -286,7 +286,7 @@ public partial class Window {
   /// Gets or sets whether macOS content extends under the transparent titlebar. Defaults to false.
   /// Keeps native window controls. Other platforms ignore it.
   public prop ContentUnderTitlebar bool {
-    get -> contentUnderTitlebar
+    get -> Follow(contentUnderTitlebar)
     set(v) {
       if !setUi("Window.ContentUnderTitlebar", ref contentUnderTitlebar, v) { return }
       sdl?.SetContentUnderTitlebar(v)
@@ -340,13 +340,14 @@ public partial class Window {
   /// Gets or sets the window surface compositing mode. Transparent, Blurred, and Mica request per-pixel alpha at Open.
   /// Native policy controls blur appearance. Unsupported hosts or opaque surfaces fall back to BackdropFallbackColor.
   public prop Backdrop WindowBackdrop {
-    get -> backdrop
+    get -> Follow(backdrop)
     set(v) {
       requireUiThread("Window.Backdrop")
       WinSubRange(Enum.IsDefined[WindowBackdrop](v), "value")
       if backdrop == v { return }
       if let s = sdl { applyHostBackdrop(s, v) }
       backdrop = v
+      SettingChanged()
       requestRender()
     }
   }
@@ -354,19 +355,20 @@ public partial class Window {
   /// Reports whether the open native host accepts blur and advertises support.
   /// The compositor can still vary or suppress its material according to system policy.
   public prop BackdropAvailable bool {
-    get -> IsTransparent && (backdrop is WindowBackdrop.Blurred or WindowBackdrop.Mica)
-      && sdl?.BackdropAvailable == true
+    get -> track(&tracked.Backdrop, IsTransparent
+      && (backdrop is WindowBackdrop.Blurred or WindowBackdrop.Mica) && sdl?.BackdropAvailable == true)
   }
 
   /// Gets or sets the opaque window background used when requested blur is unavailable.
   /// Defaults to black. Foreground content is rendered over this color normally.
   public prop BackdropFallbackColor Color {
-    get -> backdropFallbackColor
+    get -> Follow(backdropFallbackColor)
     set(v) {
       requireUiThread("Window.BackdropFallbackColor")
       WinSubArg(v.A == uint8(255), "value", "Backdrop fallback must be opaque")
       if backdropFallbackColor == v { return }
       backdropFallbackColor = v
+      SettingChanged()
       requestRender()
     }
   }
@@ -385,10 +387,14 @@ public partial class Window {
       "Initial visibility must be configured before Open")
   }
   /// Gets whether the host reports a visible viewport and no accepted Hide is pending.
-  public prop IsVisible bool { get -> IsOpen && !hostState.HidePending && host?.IsVisible == true }
+  public prop IsVisible bool {
+    get -> track(&tracked.Visible, isOpen && !hostState.HidePending && host?.IsVisible == true)
+  }
   internal prop NativeInputSuppressed bool { get -> hostState.HidePending }
   /// Gets observed window occlusion.
-  public prop Occlusion WindowOcclusion { get -> IsOpen ? observedOcclusion : WindowOcclusion.Unknown }
+  public prop Occlusion WindowOcclusion {
+    get -> Follow(IsOpen ? observedOcclusion : WindowOcclusion.Unknown)
+  }
   /// Reports observed occlusion changes on the UI thread.
   public event OcclusionChanged Action[WindowOcclusion] {
     add { wire("Window.OcclusionChanged", ref notifications.OcclusionChanged, value, true) }
@@ -400,7 +406,7 @@ public partial class Window {
   /// Gets or sets whether the desktop window may receive keyboard focus.
   /// Unsupported hosts treat changes as a safe no-op. Modal windows must remain focusable.
   public prop Focusable bool {
-    get -> focusable
+    get -> Follow(focusable)
     set(v) {
       requireUiThread("Window.Focusable")
       if focusable == v { return }
@@ -408,6 +414,7 @@ public partial class Window {
         "A modal window or its blocked owner must remain focusable")
       if let n = host && hasCap(n, WindowCapabilities.Focusability) { n.SetFocusable(v) }
       focusable = v
+      SettingChanged()
       if !v && IsOpen { handleFocusChanged(false) }
     }
   }
@@ -415,7 +422,7 @@ public partial class Window {
   /// Gets or sets the desktop topmost stacking preference.
   /// Unsupported hosts treat changes as a safe no-op. Desktop policy controls the final stacking order.
   public prop Topmost bool {
-    get -> topmost
+    get -> Follow(topmost)
     set(v) {
       if !setUi("Window.Topmost", ref topmost, v) { return }
       applyTopmost()
@@ -504,6 +511,7 @@ public partial class Window {
     let visible = IsVisible
     if hostState.ObservedVisible == visible { return }
     hostState.ObservedVisible = visible
+    tracked.Visible?.Sync(visible)
     if visible {
       host?.RefreshMetricsIfChanged()
       consumeNativeMetrics()
@@ -516,7 +524,7 @@ public partial class Window {
       mgr.RequestDelivery()
       mgr.Publish(node)
     }
-    notifications.VisibilityChanged?.Invoke(visible)
+    notifications.VisibilityChanged.Raise(h -> h(visible))
   }
 
   /// Requests restoration of a minimized window, raising, and keyboard activation.
@@ -644,14 +652,15 @@ public partial class Window {
       host?.SetMaximumSize(scaledSize(v.Width), scaledSize(v.Height))
       maxSize = v
     }
+    SettingChanged()
   }
 
   /// Gets or sets the client minimum size in layout units. Zero removes an axis limit.
   /// Each axis must be finite, nonnegative and no greater than its nonzero maximum. Embedded hosts are unsupported.
-  public prop MinSize LayoutSize { get -> minSize set(v) -> setSizeLimit("Window.MinSize", v, true) }
+  public prop MinSize LayoutSize { get -> Follow(minSize) set(v) -> setSizeLimit("Window.MinSize", v, true) }
   /// Gets or sets the client maximum size in layout units. Zero removes an axis limit.
   /// Each axis must be finite, nonnegative and no smaller than its minimum. Embedded hosts are unsupported.
-  public prop MaxSize LayoutSize { get -> maxSize set(v) -> setSizeLimit("Window.MaxSize", v, false) }
+  public prop MaxSize LayoutSize { get -> Follow(maxSize) set(v) -> setSizeLimit("Window.MaxSize", v, false) }
   /// Measures the selected root axes once before the first map, within MaxSize and the display work area and at least MinSize.
   /// A root axis with a percentage or viewport-relative part keeps Size on that axis.
   /// Descendant viewport units use the declared Size during this measure. Later resizing belongs to the user.
@@ -910,7 +919,7 @@ public partial class Window {
   }
 
   private func SyncTitlebarHook() {
-    if let n = sdl { SdlTitlebarHooks.Bind(n, titlebarDoubleClicked != nil ? this : nil) }
+    if let n = sdl { SdlTitlebarHooks.Bind(n, titlebarDoubleClicked.IsEmpty ? nil : this) }
   }
 
   /// Starts a system move of the window. Call from a pointer, touch or key press handler.
@@ -958,12 +967,8 @@ public partial class Window {
     if !Double.IsFinite(px) || !Double.IsFinite(py) || px < 0.0 || py < 0.0
       || px >= float64(host?.LogicalWidth ?? width) || py >= float64(host?.LogicalHeight ?? height)
       || hitTest(int32(px), int32(py)) != WindowHitResult.Draggable { return false }
-    guard let cb = titlebarDoubleClicked else { return false }
     let pos = Point{ X: px / NativeScale, Y: py / NativeScale }
-    try {
-      for h in Delegate.EnumerateInvocationList[Func[Point, bool]](cb) { if h(pos) { return true } }
-      return false
-    } catch (error Exception) {
+    try { return titlebarDoubleClicked.Any(h -> h(pos)) } catch (error Exception) {
       Post(() -> ExceptionDispatchInfo.Capture(error).Throw())
       return true
     }
@@ -1059,6 +1064,6 @@ public partial class Window {
     if prev.Theme != value.Theme || (prev.HighContrast == true) != (value.HighContrast == true) {
       refreshThemeForPreferences()
     }
-    notifications.PreferencesChanged?.Invoke(value)
+    notifications.PreferencesChanged.Raise(h -> h(value))
   }
 }

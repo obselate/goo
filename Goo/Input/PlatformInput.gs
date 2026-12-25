@@ -307,7 +307,7 @@ public class PlatformInput {
     try {
       let nowTicks = Stopwatch.GetTimestamp()
       drained = input.Drain(owner.Tree, resolver, float64(nowTicks) / float64(Stopwatch.Frequency),
-        owner.PlatformKeyPressedCallbacks, owner.IsOpen ? nowTicks : 0)
+        owner.IsOpen ? nowTicks : 0)
       changed = drained || changed
     } finally { finish(changed) }
     return drained

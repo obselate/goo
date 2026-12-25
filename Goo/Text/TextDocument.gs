@@ -60,6 +60,7 @@ public class TextDocument {
 
   private var root TextPieceNode = TextPieceNode("")
   private var version int64
+  private var changed CellHandlers[Action[TextDocumentChange]]
   private let undoHistory LinkedList[(List[TextHistoryTransaction], object?)] =
     LinkedList[(List[TextHistoryTransaction], object?)]()
   private let redoHistory LinkedList[(List[TextHistoryTransaction], object?)] =
@@ -68,7 +69,10 @@ public class TextDocument {
   private var undoGroupDepth int32
 
   /// Occurs after one document transaction commits.
-  public event Changed Action[TextDocumentChange]
+  public event Changed Action[TextDocumentChange] {
+    add { changed.Add(value) }
+    remove { changed.Remove(value) }
+  }
   internal var Committed Action[TextDocumentChange]?
 
   /// Creates an empty document.
@@ -244,7 +248,7 @@ public class TextDocument {
     }
     try {
       Committed?(committed)
-      if Changed != nil { Changed(committed) }
+      changed.Raise(h -> h(committed))
     } finally { CurrentMutation = prevMutation }
     return committed
   }

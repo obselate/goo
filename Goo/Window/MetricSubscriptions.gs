@@ -8,6 +8,41 @@ internal sealed class ElementMetricSubscription {
   internal var Last ElementMetrics
   internal var HasLast bool
   internal var Registration ElementMetricRegistration?
+  /// Counts the followed getters below that a Cell reads.
+  internal var Reads int32
+  internal var IsMounted WindowDependency[bool]?
+  internal var IsFocused WindowDependency[bool]?
+  internal var IsFocusVisible WindowDependency[bool]?
+  internal var BorderBox WindowDependency[ElementRect]?
+  internal var RawBorderBox WindowDependency[ElementRect]?
+  internal var ContentBox WindowDependency[ElementRect]?
+  internal var ScrollOffset WindowDependency[Point]?
+  internal var ScrollRange WindowDependency[Point]?
+  internal var IsAtEndX WindowDependency[bool]?
+  internal var IsAtEndY WindowDependency[bool]?
+  internal var VisibleAnchor WindowDependency[VirtualScrollAnchor?]?
+  internal var IsScrollSettling WindowDependency[bool]?
+
+  internal prop Wanted bool { get -> Callbacks != nil || Reads != 0 }
+
+  internal func Followed[T any]() WindowDependency[T] ->
+    WindowDependency[T]((has bool) -> { Reads += has ? 1 : -1 })
+
+  internal func SyncReads(h ElementHandle) {
+    if Reads == 0 { return }
+    IsMounted?.Sync(h.IsMounted)
+    IsFocused?.Sync(h.IsFocused)
+    IsFocusVisible?.Sync(h.IsFocusVisible)
+    BorderBox?.Sync(h.BorderBox)
+    RawBorderBox?.Sync(h.RawBorderBox)
+    ContentBox?.Sync(h.ContentBox)
+    ScrollOffset?.Sync(h.ScrollOffset)
+    ScrollRange?.Sync(h.ScrollRange)
+    IsAtEndX?.Sync(h.IsAtEndX)
+    IsAtEndY?.Sync(h.IsAtEndY)
+    VisibleAnchor?.Sync(h.VisibleAnchor)
+    IsScrollSettling?.Sync(h.IsScrollSettling)
+  }
 }
 
 internal sealed class ElementMetricRegistration(handle ElementHandle) {
@@ -42,9 +77,19 @@ internal shared class MetricSubscriptions {
     let st = handle.metricState ??= ElementMetricSubscription()
     st.Callbacks += callback
     if let owner = handle.AttachedWindow() {
+      if !st.HasLast && handle.AttachedAt != owner.MetricFlushes {
+        st.Last = captureElement(handle)
+        st.HasLast = true
+      }
       attachElement(handle, owner, st)
       owner.wakeHost()
     }
+  }
+
+  /// Checks the followed getters of this handle after each layout.
+  internal func Watch(handle ElementHandle) {
+    guard let owner = handle.AttachedWindow(), let st = handle.metricState else { return }
+    if st.Registration?.Active != true { attachElement(handle, owner, st) }
   }
 
   internal func RemoveElement(handle ElementHandle, callback Action[ElementMetrics]) {
@@ -53,6 +98,8 @@ internal shared class MetricSubscriptions {
     guard let st = handle.metricState else { return }
     st.Callbacks -= callback
     if st.Callbacks != nil { return }
+    st.HasLast = false
+    if st.Reads != 0 { return }
     if let reg = st.Registration {
       reg.Active = false
       if let ws = handle.AttachedWindow()?.metricState {
@@ -65,14 +112,14 @@ internal shared class MetricSubscriptions {
 
   internal func AttachElement(handle ElementHandle, owner Window?) {
     guard let win = owner, let st = handle.metricState else { return }
-    if st.Callbacks == nil { return }
+    if !st.Wanted { return }
     attachElement(handle, win, st)
     win.wakeHost()
   }
 
   internal func DetachElement(handle ElementHandle, owner Window?) {
     guard let win = owner, let st = handle.metricState else { return }
-    if st.Callbacks == nil { return }
+    if !st.Wanted { return }
     guard let ws = win.metricState, let reg = st.Registration else { return }
     reg.Active = false
     ws.ElementsPending = true
@@ -85,10 +132,14 @@ internal shared class MetricSubscriptions {
     owner.RequireElementHandleThread("Window.MetricsChanged")
     let st = owner.metricState ??= WindowMetricSubscription()
     st.Callbacks += callback
-    if !st.HasLast {
-      st.WindowPending = true
-      owner.wakeHost()
+    if st.HasLast { return }
+    if owner.MetricFlushes != 0 {
+      st.Last = owner.CurrentWindowMetrics()
+      st.HasLast = true
+      return
     }
+    st.WindowPending = true
+    owner.wakeHost()
   }
 
   internal func RemoveWindow(owner Window, callback Action[WindowMetrics]) {
@@ -125,9 +176,13 @@ internal shared class MetricSubscriptions {
 
   internal func Flush(owner Window) {
     owner.FlushElementRequests()
-    guard let st = owner.metricState else { return }
+    if let st = owner.metricState { flush(owner, st) }
+    owner.MetricFlushes++
+  }
+
+  private func flush(owner Window, st WindowMetricSubscription) {
     let (winPending, elemPending) = (st.WindowPending, st.ElementsPending)
-    let elemCount = elemPending ? (st.Elements?.Count ?? 0) : 0
+    let elemCount = st.Elements?.Count ?? 0
     st.WindowPending = false
     st.ElementsPending = false
     st.ElementsDelivering = true
@@ -137,8 +192,15 @@ internal shared class MetricSubscriptions {
         deliver(ref st.HasLast, ref st.Last, owner.CurrentWindowMetrics(), st.Callbacks)
       }
       for i in 0 ... elemCount {
-        let h = st.Elements!![i].Handle
-        if let es = h.metricState && es.Callbacks != nil {
+        let entry = st.Elements!![i]
+        let h = entry.Handle
+        guard let es = h.metricState && es.Wanted else {
+          entry.Active = false
+          st.ElementsNeedCompaction = true
+          continue
+        }
+        es.SyncReads(h)
+        if elemPending && es.Callbacks != nil {
           deliver(ref es.HasLast, ref es.Last, captureElement(h), es.Callbacks)
         }
       }

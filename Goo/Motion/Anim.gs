@@ -60,12 +60,16 @@ public class Anim[T] {
   private var owner Cell?
   internal var targets List[Node]?
   private var infinite bool
+  private var completed CellHandlers[Action[MotionCompletionReason]]
 
   /// Reports completion once after the owning motion pump settles, on its UI thread.
   /// Retarget, Set, Snap, and disposal cancel pending delivery. A handler may retarget
   /// this animation; the new run advances on a later pump. Handler failures propagate
   /// after the remaining completion batch is delivered, unless the window closes.
-  public event Completed Action[MotionCompletionReason]
+  public event Completed Action[MotionCompletionReason] {
+    add { completed.Add(value, owner) }
+    remove { completed.Remove(value) }
+  }
 
   internal init(initial T, converter MotionConverter[T], owner Cell?, onChange Action[T]?) {
     conv = converter ?? throw ArgumentNullException("converter")
@@ -133,8 +137,19 @@ public class Anim[T] {
   private func wakePaint() { if let ts = targets && ts.Count > 0 { pump?.PaintWake?.Invoke() } }
 
   /// Animates toward target with Motion.Default.
+  /// Does nothing when target is the current Target, unless the animation is paused.
+  /// Pass a specification or a velocity to start again.
   /// @param target value to animate toward
-  public func To(target T) -> retarget(target, MotionVelocity{}, false, true, nil, nil)
+  public func To(target T) { if paused || !isEqual(target, dst) { start(target) } }
+
+  private func start(target T) -> retarget(target, MotionVelocity{}, false, true, nil, nil)
+
+  private func isEqual(a T, b T) bool {
+    let (x, y) = ([sims.Length]float64, [sims.Length]float64)
+    conv.Read(a, Span[float64](x))
+    conv.Read(b, Span[float64](y))
+    return ReadOnlySpan[float64](x).SequenceEqual(y)
+  }
 
   /// Animates toward target with one shared or one-per-dimension specification.
   /// @param target value to animate toward
@@ -150,7 +165,7 @@ public class Anim[T] {
   /// @param to value to animate toward
   public func Play(from T, to T) {
     Snap(from)
-    To(to)
+    start(to)
   }
 
   /// Snaps to the start value, then animates toward the target.
@@ -229,6 +244,7 @@ public class Anim[T] {
   }
 
   /// Snaps to value, stops all scalar simulations, and notifies the owner.
+  /// Does nothing when the animation rests at an equal value.
   /// @param value value to set
   public func Set(value T) -> applySnap(value, true)
 
@@ -242,6 +258,7 @@ public class Anim[T] {
     if notify && Cell.IsBuilding {
       throw InvalidOperationException("Anim.Set cannot be called during Build: use Snap during Build.")
     }
+    if notify && !running && isEqual(value, cur) { return }
     mutate(() -> {
       conv.Read(value, Span[float64](velDims))
       if notify { dep.Changed() }
@@ -385,7 +402,7 @@ public class Anim[T] {
   internal func completeInternal() {
     guard let reason = pending else { return }
     pending = nil
-    if !disposed { Completed?.Invoke(reason) }
+    if !disposed { completed.Raise(h -> h(reason)) }
   }
 
   private func nowVal() float64 -> if let p = pump { infinite ? p.WallNow : p.Now } else { 0.0 }

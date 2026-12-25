@@ -70,7 +70,7 @@ internal sealed class StateDependency {
     }
     var posted = false
     for w in windows { if w.Post(action) { posted = true } }
-    return posted || Application.Post(action)
+    return posted || Application.PostUnowned(action)
   }
 
   internal func Changed() {
@@ -228,8 +228,9 @@ public class State[T any] {
   }
 
   /// Marshals a state mutation onto the UI thread of the window observing this state.
+  /// Rebuilds the Cell whose callback posted it.
   public func Post(mutation Action) {
-    let fn = mutation ?? throw ArgumentNullException("mutation")
+    let fn = CallbackDispatch.Bind(mutation ?? throw ArgumentNullException("mutation"))
     var ran = 0
     let runOnce = () -> { if Interlocked.Exchange(&ran, 1) == 0 { fn() } }
     if dep.PostToReaders(runOnce) || Window.Current?.Post(runOnce) == true { return }

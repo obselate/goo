@@ -246,15 +246,13 @@ internal class InputCoordinator {
   internal func HitInfo(root Node?, x float32, y float32) InputHitInfo -> Pointer.HitInfo(root, x, y)
   internal func ScrollbarAt(root Node, x float32, y float32) bool -> Pointer.ScrollbarAt(root, x, y)
 
-  internal func Drain(root Node?, r Resolver, timeS float64,
-    onKeyPress Action[Key, KeyModifiers]?, repeatStartTicks int64 = 0) bool {
+  internal func Drain(root Node?, r Resolver, timeS float64, repeatStartTicks int64 = 0) bool {
     if !Queue.Begin() { return false }
-    try { return drain(root, r, timeS, onKeyPress, repeatStartTicks) }
+    try { return drain(root, r, timeS, repeatStartTicks) }
     finally { Queue.Finish() }
   }
 
-  private func drain(root Node?, r Resolver, timeS float64,
-    onKeyPress Action[Key, KeyModifiers]?, repeatStartTicks int64) bool {
+  private func drain(root Node?, r Resolver, timeS float64, repeatStartTicks int64) bool {
     let ingressGen = Focus.Generation
     var curRoot = root
     refreshScopes(root, r)
@@ -301,7 +299,7 @@ internal class InputCoordinator {
         let dispatched = if let frame = e.PointerFrame {
           Pointer.DispatchFrame(frame, e.PointerFrameCount, curRoot, r, timeS, Text)
         } else if e.IsPointer { Pointer.Dispatch(e.Pointer, curRoot, r, timeS, Text) }
-        else { keyboard.Dispatch(e.Keyboard, curRoot, r, Text, onKeyPress, repeatStartTicks, Pointer) }
+        else { keyboard.Dispatch(e.Keyboard, curRoot, r, Text, repeatStartTicks, Pointer) }
         if dispatched { changed = true }
       } finally {
         if let frame = e.PointerFrame { ArrayPool[QueuedPointerEvent].Shared.Return(frame) }
@@ -322,7 +320,7 @@ internal class InputCoordinator {
       let nowS = float64(nowTicks) / float64(Stopwatch.Frequency)
       changed = Text.Step(dt)
       if keyboard.Step(dt, nowTicks, root, r, Text, Pointer) { changed = true }
-      if Queue.HasPending && drain(root, r, nowS, r.Owner?.PlatformKeyPressedCallbacks, nowTicks) {
+      if Queue.HasPending && drain(root, r, nowS, nowTicks) {
         changed = true
       }
       if Pointer.StepGestures(root, r, nowS) { changed = true }
@@ -393,24 +391,26 @@ public class WindowInput {
   }
   /// Enables animated scrolling and touch momentum. The default is true.
   public prop SmoothScrolling bool {
-    get -> owner.SmoothScrollingInternal
+    get -> owner.Follow(owner.SmoothScrollingInternal)
     set -> owner.SmoothScrollingInternal = value
   }
   /// Scales the platform wheel distance for this window. The default is 1.
   public prop WheelScrollScale float64 {
-    get -> owner.WheelScrollScaleInternal set -> owner.WheelScrollScaleInternal = value
+    get -> owner.Follow(owner.WheelScrollScaleInternal) set -> owner.WheelScrollScaleInternal = value
   }
   /// Sets the Euclidean distance in layout units a pressed mouse or pen pointer must move before a drag source starts a drag.
   /// Touch contacts start at 4 layout units. The default is 8.
   public prop DragStartDistance float64 {
-    get -> owner.DragStartDistanceInternal set -> owner.DragStartDistanceInternal = value
+    get -> owner.Follow(owner.DragStartDistanceInternal) set -> owner.DragStartDistanceInternal = value
   }
   /// Enables unmodified arrow-key spatial focus navigation across this window when not overridden by a subtree. The default is false.
   public prop DirectionalFocus bool {
-    get -> onUi("WindowInput.DirectionalFocus", input.Focus.DirectionalFocusEnabled)
+    get -> onUi("WindowInput.DirectionalFocus", owner.Follow(input.Focus.DirectionalFocusEnabled))
     set {
       owner.RequireUiThreadForInput("WindowInput.DirectionalFocus")
+      if input.Focus.DirectionalFocusEnabled == value { return }
       input.Focus.DirectionalFocusEnabled = value
+      owner.SettingChanged()
     }
   }
   /// Reports whether the focused element accepts text editing.

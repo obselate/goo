@@ -5,6 +5,7 @@ import System.Collections.Generic
 
 /// Represents a consumer-owned handle for one mounted element.
 /// A tree update can move the handle to another element, but cannot attach it to two live elements.
+/// A Cell that reads a property in Build rebuilds when that property changes.
 public class ElementHandle {
   private var node Node?
   private var window Window?
@@ -15,16 +16,31 @@ public class ElementHandle {
   private var scrollFrames int32
   internal var AccessibilityAttachments List[AccessibilityAttachmentCell]?
   internal var metricState ElementMetricSubscription?
+  internal var AttachedAt int64
 
   /// Initializes an unmounted element handle.
   public init() { }
 
   /// Reports whether this handle is attached to an element.
-  public prop IsMounted bool { get -> mountedNode() != nil }
+  public prop IsMounted bool {
+    get -> follow(mountedNode() != nil, s -> s.IsMounted ??= s.Followed[bool]())
+  }
   /// Reports whether this mounted element directly owns keyboard focus.
-  public prop IsFocused bool { get -> mountedNode(true)?.Focused ?? false }
+  public prop IsFocused bool {
+    get -> follow(mountedNode(true)?.Focused ?? false, s -> s.IsFocused ??= s.Followed[bool]())
+  }
   /// Reports whether this mounted element resolves FocusStyle through direct focus or projection.
-  public prop IsFocusVisible bool { get -> mountedNode(true)?.FocusVisible ?? false }
+  public prop IsFocusVisible bool {
+    get -> follow(mountedNode(true)?.FocusVisible ?? false, s -> s.IsFocusVisible ??= s.Followed[bool]())
+  }
+
+  private func follow[T any](value T, read Func[ElementMetricSubscription, WindowDependency[T]]) T {
+    if let reader = StateDependency.Reader() {
+      read(metricState ??= ElementMetricSubscription()).Read(reader, value)
+      MetricSubscriptions.Watch(this)
+    }
+    return value
+  }
 
   private func run(f Func[Window, Node, bool], flush bool = false) bool ->
     if let n = mountedNode(flush), let o = window { f(o, n) } else { false }
@@ -48,32 +64,44 @@ public class ElementHandle {
 
   /// Gets the transformed border box in window logical coordinates.
   /// An unmounted handle returns an empty rectangle.
-  public prop BorderBox ElementRect { get -> rectOrEmpty(n -> ElementHandles.BorderBox(n)) }
+  public prop BorderBox ElementRect {
+    get -> follow(rectOrEmpty(n -> ElementHandles.BorderBox(n)), s -> s.BorderBox ??= s.Followed[ElementRect]())
+  }
   /// Gets the transformed pre-snapping layout box in window logical coordinates.
   /// Pure-move transforms use their drawn, device-pixel-snapped translation.
   /// Use it to position popups that must share this element's device-pixel phase.
   /// An unmounted handle returns an empty rectangle.
-  public prop RawBorderBox ElementRect { get -> rectOrEmpty(n -> ElementHandles.RawBorderBox(n)) }
+  public prop RawBorderBox ElementRect {
+    get -> follow(rectOrEmpty(n -> ElementHandles.RawBorderBox(n)), s -> s.RawBorderBox ??= s.Followed[ElementRect]())
+  }
   /// Gets the transformed content box in window logical coordinates.
   /// An unmounted handle returns an empty rectangle.
-  public prop ContentBox ElementRect { get -> rectOrEmpty(n -> ElementHandles.ContentBox(n)) }
+  public prop ContentBox ElementRect {
+    get -> follow(rectOrEmpty(n -> ElementHandles.ContentBox(n)), s -> s.ContentBox ??= s.Followed[ElementRect]())
+  }
   /// Gets the current logical scroll offset.
   /// An unmounted handle returns the origin.
   public prop ScrollOffset Point {
-    get -> if let n = mountedNode(true) {
-      Point{ X: float64(n.ScrollX), Y: float64(n.ScrollY) }
-    } else { Point{} }
+    get {
+      let value = if let n = mountedNode(true) { Point{ X: float64(n.ScrollX), Y: float64(n.ScrollY) } } else { Point{} }
+      return follow(value, s -> s.ScrollOffset ??= s.Followed[Point]())
+    }
   }
   /// Gets the maximum legal logical scroll offset.
   /// An unmounted handle returns the origin.
-  public prop ScrollRange Point { get -> if let n = mountedNode(true) { scrollRange(n) } else { Point{} } }
+  public prop ScrollRange Point {
+    get {
+      let value = if let n = mountedNode(true) { scrollRange(n) } else { Point{} }
+      return follow(value, s -> s.ScrollRange ??= s.Followed[Point]())
+    }
+  }
   /// Reports whether the horizontal offset is within one device pixel of the range end.
-  public prop IsAtEndX bool { get -> scrollEnd(true) }
+  public prop IsAtEndX bool { get -> follow(scrollEnd(true), s -> s.IsAtEndX ??= s.Followed[bool]()) }
   /// Reports whether the vertical offset is within one device pixel of the range end.
-  public prop IsAtEndY bool { get -> scrollEnd(false) }
+  public prop IsAtEndY bool { get -> follow(scrollEnd(false), s -> s.IsAtEndY ??= s.Followed[bool]()) }
 
-  /// Occurs after this mounted element reaches a new stable geometry or scroll state.
-  /// Callbacks run on the window UI thread after reconciliation and layout.
+  /// Occurs when the geometry or scroll state of this element changes, first after the layout that follows a mount.
+  /// Callbacks run on the window UI thread after reconciliation and layout, and do not rebuild a Cell.
   public event MetricsChanged Action[ElementMetrics] {
     add { MetricSubscriptions.AddElement(this, value) }
     remove { MetricSubscriptions.RemoveElement(this, value) }
@@ -213,10 +241,18 @@ public class ElementHandle {
 
   /// Gets the first visible virtual item's key and signed position inside the viewport.
   public prop VisibleAnchor VirtualScrollAnchor? {
-    get -> if let n = mountedNode(true), let s = Virtualization.State(n) { s.VisibleAnchor(n) } else { nil } }
+    get {
+      let value = if let n = mountedNode(true), let v = Virtualization.State(n) { v.VisibleAnchor(n) } else { nil }
+      return follow(value, s -> s.VisibleAnchor ??= s.Followed[VirtualScrollAnchor?]())
+    }
+  }
   /// Gets whether a virtual item request is still being corrected after layout.
   public prop IsScrollSettling bool {
-    get -> if let n = mountedNode() { Virtualization.State(n)?.IsScrollSettling ?? false } else { false } }
+    get {
+      let value = if let n = mountedNode() { Virtualization.State(n)?.IsScrollSettling ?? false } else { false }
+      return follow(value, s -> s.IsScrollSettling ??= s.Followed[bool]())
+    }
+  }
 
   /// Restores a saved virtual item position and corrects it while visible rows are measured.
   /// @param anchor The saved item key and signed viewport position.
@@ -288,6 +324,7 @@ public class ElementHandle {
     if let current = node && current != n {
       throw InvalidOperationException("An ElementHandle can be attached to only one element")
     }
+    if node != n { AttachedAt = owner?.MetricFlushes ?? 0 }
     node = n
     window = owner
     if focusPending || selectionPending { owner?.QueueElementRequest(this) }

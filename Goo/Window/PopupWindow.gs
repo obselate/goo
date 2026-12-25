@@ -88,15 +88,20 @@ public partial class PopupWindow : IDisposable {
     return val
   }
 
+  private var dismissed CellHandlers[Action[PopupDismissReason]]
+
   /// Reports whether the surface is open, including deferred GPU retirement during close.
   public prop IsOpen bool { get -> window.IsOpen }
   /// Reports whether the popup surface currently holds native keyboard focus.
   public prop IsFocused bool { get -> onUi("PopupWindow.IsFocused", window.IsFocused) }
   /// Gets the current logical and framebuffer metrics on the owner thread.
-  public prop Metrics WindowMetrics { get -> onUi("PopupWindow.Metrics", window.CurrentWindowMetrics()) }
+  public prop Metrics WindowMetrics { get -> onUi("PopupWindow.Metrics", window.Metrics) }
 
   /// Runs once after the popup and all descendants release their native resources.
-  public event Dismissed Action[PopupDismissReason]
+  public event Dismissed Action[PopupDismissReason] {
+    add { dismissed.Add(value) }
+    remove { dismissed.Remove(value) }
+  }
 
   /// Opens a native popup relative to its parent's content rectangle in layout units.
   public func Open(anchor ElementRect, size LayoutSize? = nil, maximum LayoutSize? = nil,
@@ -196,7 +201,7 @@ public partial class PopupWindow : IDisposable {
     if !announced { return }
     announced = false
     if kind == PopupKind.Menu { owner.RestorePopupInput(focus) }
-    Dismissed?.Invoke(reason)
+    dismissed.Raise(h -> h(reason))
   }
 
   shared {

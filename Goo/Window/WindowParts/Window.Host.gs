@@ -29,8 +29,8 @@ private struct WinSubHostState {
 /// Hosts a Goo tree on one process-wide UI thread.
 /// After Open or Attach, only RequestClose is safe from another thread. Use Application.Post or Application.InvokeAsync to marshal work to the UI thread.
 /// Each instance has one lifetime. Create a new Window after closing.
-/// State, IsFocused, Size, Metrics, UiScale, PixelScale, Preferences and Modifiers track reads in Build and retained builders.
-/// Other mutable window getters keep automatic callback rebuilding.
+/// A Cell or retained builder that reads a property in Build rebuilds when that property changes.
+/// Event handlers and timers rebuild the Cell that adds them, except MetricsChanged and FramePresented handlers.
 public partial class Window {
   /// Gets the current native desktop window on the UI thread after Open.
   /// Returns Unsupported before Open, during close, and on embedded hosts, including Android.
@@ -171,8 +171,12 @@ public partial class Window {
     popup?.Dismiss(PopupDismissReason.PlatformDismissed)
   }
 
+  internal prop OwnsCurrentThread bool {
+    get -> !uiThreadBound || Environment.CurrentManagedThreadId == ownerThreadId
+  }
+
   internal func requireUiThread(operation string) {
-    if uiThreadBound && Environment.CurrentManagedThreadId != ownerThreadId {
+    if !OwnsCurrentThread {
       throw InvalidOperationException(
         "$operation ran on thread ${Environment.CurrentManagedThreadId} instead of window owner thread "
         + "$ownerThreadId: use Cell.Post, State.Post, or Application.Post to run work on the UI thread.")
@@ -370,12 +374,12 @@ public partial class Window {
     native.VisibilityChanged += observeVisibility
     observedOcclusion = WindowOcclusion.Unknown
     native.OcclusionChanged += v -> {
-      if setUi("Window.OcclusionChanged", ref observedOcclusion, v) { notifications.OcclusionChanged?.Invoke(v) }
+      if setUi("Window.OcclusionChanged", ref observedOcclusion, v) { notifications.OcclusionChanged.Raise(h -> h(v)) }
     }
     native.MetricsChanged += queueNativeMetrics
     native.DisplayChanged += () -> {
       using let _ = WinSubOriginScope(LayoutCause.Environment)
-      notifications.DisplayChanged?.Invoke()
+      notifications.DisplayChanged.Raise(h -> h())
     }
     native.StateChanged += (v WindowState) -> {
       using let _ = WinSubOriginScope(LayoutCause.Environment)
@@ -384,7 +388,7 @@ public partial class Window {
       observeVisibility()
       if nativeFocused && IsVisible && !IsFocused { handleFocusChanged(true) }
       requestRender()
-      notifications.StateChanged?.Invoke(State)
+      notifications.StateChanged.Raise(h -> h(State))
     }
     native.Moved += (px, py) -> {
       x = px
@@ -419,7 +423,7 @@ public partial class Window {
     RefreshPlatformInput()
     if !changed { return }
     (accessibility?.Adapter as NativeAccessibilityAdapter?)?.FocusChanged(focused)
-    notifications.FocusChanged?.Invoke(focused)
+    notifications.FocusChanged.Raise(h -> h(focused))
   }
 
   /// Queues an idempotent close request. This is safe from any thread.
@@ -428,7 +432,8 @@ public partial class Window {
   internal func drainCloseRequest() bool {
     let s = Interlocked.CompareExchange(&closeRequested, 0, 1)
     if s == 2 { return true }
-    if s != 1 || (OnClosing != nil && !OnClosing!!()) { return false }
+    if s != 1 { return false }
+    if let closing = onClosing && !CallbackDispatch.Ask(closingOwner, closing) { return false }
     Interlocked.Exchange(&closeRequested, 2)
     return true
   }
@@ -543,7 +548,7 @@ public partial class Window {
       let inputChanged = if IsInputBlocked {
         input.Reset(node, resolver)
         false
-      } else { input.Drain(node, resolver, timeS, notifications.KeyPressed, repeatTicks) }
+      } else { input.Drain(node, resolver, timeS, repeatTicks) }
       profiler.Record(FrameProfileStage.Input, inPt)
       if inputChanged {
         accessibility?.MarkDirty()
@@ -860,7 +865,7 @@ public partial class Window {
     navigationStack = nil
     NavigationStateChanged = nil
     ClearContextValues()
-    titlebarDoubleClicked = nil
+    titlebarDoubleClicked.Clear()
     cleanAll(ref err, () -> MetricSubscriptions.Flush(this),
       () -> MetricSubscriptions.ClearWindow(this), motionPump.Clear)
     resolver.DiscardPending()

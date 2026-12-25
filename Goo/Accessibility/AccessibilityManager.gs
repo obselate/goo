@@ -130,13 +130,8 @@ internal class AccessibilityManager(owner Window) {
     internal func InvokeDeclared(target Node, request AccessibilityActionRequest) bool? {
         guard let decl = AccessibilityMetadata.Value(target), let handler = decl.OnAction
             && Array.IndexOf(decl.RawActions, request.Action) >= 0 else { return nil }
-        let cbOwner = CellOwnership.ForCallback(target)
-        let prev = cbOwner?.BeginCallbackScope()
-        var handled = false
-        try {
-            handled = handler(request)
-            return handled
-        } finally { cbOwner?.EndCallbackScope(prev, handled) }
+        let owner = CallbackDispatch.ResolveOwner(handler, CellOwnership.ForCallback(target))
+        return CallbackDispatch.Ask(owner, () -> handler(request))
     }
 
     // Returns true only when a failed delivery needs the next rendered UI update.
@@ -575,8 +570,8 @@ internal func AccessKitObjcClassName(value nint) nint;
 /// Hosts a Goo tree on one process-wide UI thread.
 /// After Open or Attach, only RequestClose is safe from another thread. Use Application.Post or Application.InvokeAsync to marshal work to the UI thread.
 /// Each instance has one lifetime. Create a new Window after closing.
-/// State, IsFocused, Size, Metrics, UiScale, PixelScale, Preferences and Modifiers track reads in Build and retained builders.
-/// Other mutable window getters keep automatic callback rebuilding.
+/// A Cell or retained builder that reads a property in Build rebuilds when that property changes.
+/// Event handlers and timers rebuild the Cell that adds them, except MetricsChanged and FramePresented handlers.
 public partial class Window {
     internal prop IsNativeAccessibilityThread bool {
         get -> Environment.CurrentManagedThreadId == ownerThreadId

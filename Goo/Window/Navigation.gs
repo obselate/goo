@@ -109,6 +109,7 @@ public class NavigationHandler {
 }
 
 internal sealed class NavigationRegistration(stack WindowNavigationStack, handler NavigationHandler) : IDisposable {
+    internal let CellOwner Cell? = CallbackDispatch.Running
     private var owner WindowNavigationStack? = stack
 
     internal let Handler NavigationHandler = handler
@@ -196,7 +197,7 @@ internal sealed class WindowNavigationStack(owner Window) {
             activeBackGesture = findTopBack()
         }
         if let reg = activeBackGesture, let cb = reg.Handler.OnBackProgress {
-            CallbackDispatch.Invoke(cb, progress, nil)
+            CallbackDispatch.Invoke(cb, progress, reg.CellOwner)
         }
     }
 
@@ -207,7 +208,7 @@ internal sealed class WindowNavigationStack(owner Window) {
         activeBackGesture = nil
         if reg.IsActive {
             if let cb = reg.Handler.OnBackCancelled {
-                CallbackDispatch.Invoke(cb, nil)
+                CallbackDispatch.Invoke(cb, reg.CellOwner)
             }
         }
     }
@@ -223,7 +224,7 @@ internal sealed class WindowNavigationStack(owner Window) {
         guard let reg = target, let cb = reg.Handler.OnBack else {
             return false
         }
-        CallbackDispatch.Invoke(cb, nil)
+        CallbackDispatch.Invoke(cb, reg.CellOwner)
         owner.NotifyNavigationStateChanged()
         return true
     }
@@ -232,7 +233,7 @@ internal sealed class WindowNavigationStack(owner Window) {
         guard let reg = findTopForward(), let cb = reg.Handler.OnForward else {
             return false
         }
-        CallbackDispatch.Invoke(cb, nil)
+        CallbackDispatch.Invoke(cb, reg.CellOwner)
         owner.NotifyNavigationStateChanged()
         return true
     }

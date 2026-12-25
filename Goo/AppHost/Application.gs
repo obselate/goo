@@ -251,11 +251,17 @@ public shared class Application {
     internal func BeginDispatcherShutdown() { clearDispatcher(true, false) }
     internal func EndDispatcherSession() { clearDispatcher(false, true) }
 
-    /// Queues an action on the application's UI thread.
+    /// Queues an action on the application's UI thread. Rebuilds the Cell whose callback posted it.
+    /// To change the fields of a Cell from a background thread, use Cell.Post, because Goo cannot see which Cell posts there.
     /// @param action The action to run on the UI thread.
     /// @returns True when the action was accepted into the queue.
     public func Post(action Action) bool {
         ArgumentNullException.ThrowIfNull(action)
+        return PostUnowned(CallbackDispatch.Bind(action))
+    }
+
+    /// Queues work of Goo itself, which rebuilds no Cell.
+    internal func PostUnowned(action Action) bool {
         var wake = false
         lock dispatchGate {
             if shuttingDown { return false }
@@ -266,32 +272,37 @@ public shared class Application {
         return true
     }
 
-    /// Queues an action on the application's UI thread and awaits completion or exception.
+    /// Queues an action on the application's UI thread and awaits completion or exception. Rebuilds like Post.
     /// @param action The action to run on the UI thread.
     /// @param cancellationToken Cancels pending dispatch.
     /// @returns A task that completes when the action finishes.
     public func InvokeAsync(action Action,
         cancellationToken CancellationToken = default(CancellationToken)) Task {
         ArgumentNullException.ThrowIfNull(action)
-        return InvokeAsync[bool](() -> {
-            action()
+        let work = CallbackDispatch.Bind(action)
+        return invokeAsync[bool](() -> {
+            work()
             return true
         }, cancellationToken)
     }
 
-    /// Queues a function on the application's UI thread and awaits its result or exception.
+    /// Queues a function on the application's UI thread and awaits its result or exception. Rebuilds like Post.
     /// @typeparam T The return type.
     /// @param action The function to run on the UI thread.
     /// @param cancellationToken Cancels pending dispatch.
     /// @returns The function result.
-    public async func InvokeAsync[T any](action Func[T],
+    public func InvokeAsync[T any](action Func[T],
         cancellationToken CancellationToken = default(CancellationToken)) Task[T] {
         ArgumentNullException.ThrowIfNull(action)
+        return invokeAsync(CallbackDispatch.Bind(action), cancellationToken)
+    }
+
+    private async func invokeAsync[T any](action Func[T], cancellationToken CancellationToken) Task[T] {
         let tok = shutdownToken()
         let tcs = TaskCompletionSource[T](TaskCreationOptions.RunContinuationsAsynchronously)
         using let r1 = cancellationToken.Register(() -> { tcs.TrySetCanceled(cancellationToken) })
         using let r2 = tok.Register(() -> { tcs.TrySetCanceled(tok) })
-        if !tcs.Task.IsCompleted && !Post(() -> {
+        if !tcs.Task.IsCompleted && !PostUnowned(() -> {
             if tcs.Task.IsCompleted { return }
             try { tcs.TrySetResult(action()) }
             catch (_ OperationCanceledException) { tcs.TrySetCanceled() }
@@ -478,7 +489,7 @@ public shared class Application {
     private var activationClosed bool
     private var activationDelivered bool
     private var deliveringActivation bool
-    private var applicationActivated Action[ApplicationActivation]?
+    private var applicationActivated CellHandlers[Action[ApplicationActivation]]
     private var nativeActivationHeld bool
     internal prop CurrentActivationToken string? {
         get;
@@ -515,12 +526,12 @@ public shared class Application {
     public event Activated Action[ApplicationActivation] {
         add {
             reqActThread()
-            applicationActivated += value
+            applicationActivated.Add(value)
             Window.WakeForApplicationActivations()
         }
         remove {
             reqActThread()
-            applicationActivated -= value
+            applicationActivated.Remove(value)
         }
     }
 
@@ -529,10 +540,14 @@ public shared class Application {
     /// Handlers may open replacements. With automatic software fallback, windows that cannot
     /// switch close normally and remaining windows continue to run. Otherwise the failure
     /// propagates if an affected window still needs to be closed.
-    public event GraphicsUnavailable Action[GraphicsUnavailableEventArgs]
+    public event GraphicsUnavailable Action[GraphicsUnavailableEventArgs] {
+        add { graphicsUnavailable.Add(value) }
+        remove { graphicsUnavailable.Remove(value) }
+    }
+    private var graphicsUnavailable CellHandlers[Action[GraphicsUnavailableEventArgs]]
 
     internal func NotifyGraphicsUnavailable(args GraphicsUnavailableEventArgs) {
-        GraphicsUnavailable?.Invoke(args)
+        graphicsUnavailable.Raise(h -> h(args))
     }
 
     private func enqueueLocked(owned ApplicationActivation) {
@@ -597,7 +612,7 @@ public shared class Application {
     }
 
     internal prop HasPendingActivation bool {
-        get -> applicationActivated != nil && Volatile.Read(in pendingActivationCount) != 0
+        get -> !applicationActivated.IsEmpty && Volatile.Read(in pendingActivationCount) != 0
     }
 
     internal prop IsInitialActivation bool {
@@ -620,7 +635,7 @@ public shared class Application {
                     Volatile.Write(ref pendingActivationCount, pendingActivations.Count)
                 }
                 CurrentActivationToken = value.NativeActivationToken
-                try { applicationActivated?.Invoke(value) }
+                try { applicationActivated.Raise(h -> h(value)) }
                 finally { CurrentActivationToken = nil }
             }
         } finally { deliveringActivation = false }
@@ -654,6 +669,6 @@ internal sealed class ApplicationSynchronizationContext : SynchronizationContext
     public override func CreateCopy() SynchronizationContext -> Instance
     public override func Post(d SendOrPostCallback, state object?) {
         ArgumentNullException.ThrowIfNull(d)
-        let _ = Application.Post(() -> d(state))
+        let _ = Application.PostUnowned(() -> d(state))
     }
 }

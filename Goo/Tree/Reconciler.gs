@@ -122,6 +122,7 @@ internal partial class Reconciler {
     cell.contextReader?.Begin()
     let prev = ContextEnvironment.Enter(ContextEnvironment{ Window: Owner, Frame: cell.incomingContext,
       Cell: cell, Reader: cell.contextReader, CallbackCell: decl.CallbackOwner })
+    cell.PropsOwner = decl.CallbackOwner
     try { decl.ApplyCellInput(cell) }
     catch (error Exception) {
       recordError(error, cell)

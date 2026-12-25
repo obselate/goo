@@ -647,17 +647,18 @@ internal shared class BehaviorCoreSuite {
         using let host = TestHost()
         let _ = host.Mount(cell)
         Check.True(cell.MountedCalled)
-        Check.Equal(1, cell.BuildCount)
+        host.Pump(1)
+        let builds = cell.BuildCount
 
         // Setting the same value must NOT trigger a rebuild.
         cell.Count.Value = 0
         host.Pump(1)
-        Check.Equal(1, cell.BuildCount)
+        Check.Equal(builds, cell.BuildCount)
 
         // Setting a new value triggers exactly one rebuild on next frame.
         cell.Count.Value = 5
         host.Pump(1)
-        Check.Equal(2, cell.BuildCount)
+        Check.Equal(builds + 1, cell.BuildCount)
         Check.Equal(5, cell.Count.Value)
 
         // Cell<TProps> and View.ShouldRebuild memoization.

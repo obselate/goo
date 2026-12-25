@@ -53,7 +53,7 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
     queue.Add(KeyboardEvent{ Kind: KeyboardEventKind.CompositionCancel, TextFocusGeneration: gen })
 
   internal func Dispatch(e KeyboardEvent, root Node?, resolver Resolver, text TextInput,
-    onKeyPress Action[Key, KeyModifiers]?, repeatStartTicks int64, pointer PointerInput) bool {
+    repeatStartTicks int64, pointer PointerInput) bool {
     switch e.Kind {
       case KeyboardEventKind.Press {
         heldMods = e.Modifiers
@@ -70,7 +70,7 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
         if e.Key == Key.Escape && !compActive && Portals.Dismiss(root, PopupDismissReason.Escape) { return true }
         if resolver.Owner?.PreviewKeyPress(e.Key, e.Modifiers) == true { return true }
         let modalFree = root == nil || FocusScopes.ModalRoot(root) == nil
-        if modalFree { onKeyPress?.Invoke(e.Key, e.Modifiers) }
+        if modalFree { resolver.Owner?.NotifyKeyPressed(e.Key, e.Modifiers) }
         pointer.UpdateDragModifiers(root, e.Modifiers)
         let target = focus.FocusedNode() ?? root
         let d = dispatchKey(target, e.Key, e.Modifiers, e.PlatformCode, e.Repeat, true, root, resolver, text, pointer)
@@ -226,13 +226,8 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
     platformCode int32, repeat bool, editsText bool, gen int64) bool {
     guard let h = down ? InputCallbacks.KeyDown(n) : InputCallbacks.KeyUp(n) else { return false }
     let owner = CallbackDispatch.ResolveOwner(h, CellOwnership.ForCallback(n))
-    let prev = owner?.BeginCallbackScope()
-    var handled = false
-    try {
-      handled = h(KeyEvent{ Key: key, PlatformCode: platformCode, Modifiers: mods, Repeat: repeat,
-        IsComposing: compActive, targetEditsText: editsText, Control: control, Generation: gen })
-    } finally { owner?.EndCallbackScope(prev, handled) }
-    return handled
+    return CallbackDispatch.Ask(owner, () -> h(KeyEvent{ Key: key, PlatformCode: platformCode, Modifiers: mods,
+      Repeat: repeat, IsComposing: compActive, targetEditsText: editsText, Control: control, Generation: gen }))
   }
 
   private func canRepeat(down bool, focusGen int64, startM NodeMount, start Node) bool ->

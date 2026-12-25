@@ -26,29 +26,42 @@ private struct WinSubCallbacks {
   internal var LateDrain WaitCallback?
 }
 
-internal sealed class WindowCallbackContext(
-  window Window, owner Cell?, hostContext SynchronizationContext? = nil) : SynchronizationContext {
+/// Holds what one async callback asked for until its last await ends.
+internal sealed class CallbackOperation {
+  internal var SkipRebuild bool
+}
+
+internal data struct CallbackScopeState(Context SynchronizationContext?, SkipRebuild bool)
+
+internal sealed class WindowCallbackContext(window Window, owner Cell?, hostContext SynchronizationContext? = nil,
+  operation CallbackOperation? = nil) : SynchronizationContext {
   internal let Window Window = window
   internal let Owner Cell? = owner
   internal let HostContext SynchronizationContext? = hostContext
+  internal let Operation CallbackOperation? = operation
   private var hostedContext WindowCallbackContext?
 
   public override func CreateCopy() SynchronizationContext {
     guard let host = HostContext else { return this }
     let copy = host.CreateCopy()
-    return copy == host ? this : WindowCallbackContext(Window, Owner, copy)
+    return copy == host ? this : WindowCallbackContext(Window, Owner, copy, Operation)
   }
 
   internal func ForHost(previous SynchronizationContext?) WindowCallbackContext {
     if HostContext != nil { return this }
     let host = previous is WindowCallbackContext cur ? cur.HostContext : previous
     if host == nil { return this }
-    if hostedContext?.HostContext != host { hostedContext = WindowCallbackContext(Window, Owner, host) }
+    if hostedContext?.HostContext != host { hostedContext = WindowCallbackContext(Window, Owner, host, Operation) }
     return hostedContext!!
   }
 
   public override func Post(callback SendOrPostCallback, state object?) {
     ArgumentNullException.ThrowIfNull(callback, "callback")
+    // Work that Application posted outlives the window and must stay on the UI thread.
+    if let app = HostContext as ApplicationSynchronizationContext? && Window.callbackClosing {
+      app.Post(callback, state)
+      return
+    }
     Window.QueueContinuation(WinSubCallbackWork(this, callback, state))
   }
 
@@ -153,8 +166,8 @@ internal shared class WindowOwnerThread {
 /// Hosts a Goo tree on one process-wide UI thread.
 /// After Open or Attach, only RequestClose is safe from another thread. Use Application.Post or Application.InvokeAsync to marshal work to the UI thread.
 /// Each instance has one lifetime. Create a new Window after closing.
-/// State, IsFocused, Size, Metrics, UiScale, PixelScale, Preferences and Modifiers track reads in Build and retained builders.
-/// Other mutable window getters keep automatic callback rebuilding.
+/// A Cell or retained builder that reads a property in Build rebuilds when that property changes.
+/// Event handlers and timers rebuild the Cell that adds them, except MetricsChanged and FramePresented handlers.
 public partial class Window {
   internal var callbackClosing bool
   internal var callbackOperations int32
@@ -229,7 +242,7 @@ public partial class Window {
       using let _ = CallbackScope(work.Context)
       let owner = !callbackClosing ? work.Context.Owner : nil
       let scopeOwner = owner != nil && !owner.disposed ? owner : nil
-      let prev = scopeOwner?.BeginCallbackScope()
+      let prev = scopeOwner?.BeginCallbackScope(work.Context.Operation)
       var completed = false
       try {
         work.Callback(work.State)
@@ -242,7 +255,7 @@ public partial class Window {
           }
         } else { cb.Error ??= error }
       } finally {
-        if let s = scopeOwner { s.EndCallbackScope(prev, completed && !callbackClosing && !s.disposed) }
+        if let s = scopeOwner { s.EndCallbackScope(prev!!, completed && !callbackClosing && !s.disposed) }
       }
     }
   }
@@ -464,7 +477,7 @@ public partial class Window {
   internal func QueueCellMount(cell Cell) -> (pendingCellMounts ??= Queue[Cell]()).Enqueue(cell)
 
   /// Runs an action once on the UI thread after a delay. Call on the UI thread while the window is open.
-  /// Does not rebuild a Cell. Closing the window cancels pending timers.
+  /// Rebuilds the Cell that started it after the action. Closing the window cancels pending timers.
   /// @param delay finite, nonnegative delay
   /// @param action callback to run once
   /// @returns a timer to cancel on the UI thread, or an inactive timer when the window rejects work
@@ -472,9 +485,9 @@ public partial class Window {
   /// @exception ArgumentNullException when action is nil and the window accepts work
   /// @exception ArgumentOutOfRangeException when delay is negative and the window accepts work
   public func After(delay TimeSpan, action Action) WindowTimer ->
-    scheduleTimer(action, delay.TotalMilliseconds, false)
+    scheduleTimer(action, delay.TotalMilliseconds, false, true)
   /// Runs an action repeatedly on the UI thread. Call on the UI thread while the window is open.
-  /// Skips missed ticks. Does not rebuild a Cell. Closing the window cancels pending timers.
+  /// Skips missed ticks. Rebuilds the Cell that started it after each run. Closing the window cancels pending timers.
   /// @param interval finite, positive interval
   /// @param action callback to run at each interval
   /// @returns a timer to cancel on the UI thread, or an inactive timer when the window rejects work
@@ -482,7 +495,7 @@ public partial class Window {
   /// @exception ArgumentNullException when action is nil and the window accepts work
   /// @exception ArgumentOutOfRangeException when interval is nonpositive and the window accepts work
   public func Every(interval TimeSpan, action Action) WindowTimer ->
-    scheduleTimer(action, interval.TotalMilliseconds, true)
+    scheduleTimer(action, interval.TotalMilliseconds, true, true)
 
   internal func AddCellTimer(cell Cell, milliseconds float64, action Action, repeating bool) WindowTimer {
     let timer = scheduleTimer(action, milliseconds, repeating)
@@ -490,14 +503,14 @@ public partial class Window {
     return timer
   }
 
-  private func scheduleTimer(action Action, ms float64, repeating bool) WindowTimer {
+  private func scheduleTimer(action Action, ms float64, repeating bool, owned bool = false) WindowTimer {
     if !acceptingPosts { return WindowTimer.Inactive() }
     requireUiThread("Window timer")
     WinSubCheck(IsOpen, "Window timers require an open window")
     ArgumentNullException.ThrowIfNull(action, "action")
     WinSubRange(Double.IsFinite(ms) && ms >= 0.0 && !(repeating && ms == 0.0),
       repeating ? "interval" : "delay")
-    let timer = WindowTimer(this, action, ms, repeating ? ms : 0.0)
+    let timer = WindowTimer(this, owned ? CallbackDispatch.Bind(action) : action, ms, repeating ? ms : 0.0)
     timers.Add(timer)
     host?.Wake()
     return timer

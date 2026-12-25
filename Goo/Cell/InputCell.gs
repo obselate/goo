@@ -8,9 +8,7 @@ import System.Collections.Generic
 public abstract class Cell[T any] : Cell {
   private var props T = default(T)
   private var hasProps bool
-  internal var propsOwner Cell?
 
-  internal override prop PropsOwner Cell? { get -> propsOwner }
   /// Creates a props-driven component.
   protected init() { }
   /// Gets the current immutable props snapshot.
@@ -29,11 +27,6 @@ public abstract class Cell[T any] : Cell {
         "${GetType().Name} derives from Cell[${typeof(T).Name}] and must be mounted via Cell.Mount.")
     }
     return Build()
-  }
-
-  internal func SetPropsInput(value T, owner Cell?) {
-    propsOwner = owner
-    let _ = SetProps(value)
   }
 
   internal func SetProps(value T) bool {

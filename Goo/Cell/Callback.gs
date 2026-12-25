@@ -1,11 +1,66 @@
 package Goo
 
 import System
+import System.Linq
 import System.Runtime.ExceptionServices
 import System.Threading
 import System.Threading.Tasks
 
+internal data struct CellHandler[T Delegate](Call T, Owner Cell?)
+
+/// Keeps the handlers of one event with the Cells that added them. Raising it rebuilds each Cell after its handler.
+internal struct CellHandlers[T Delegate] {
+  private var items []?CellHandler[T]
+
+  internal prop IsEmpty bool { get -> items == nil }
+
+  internal func Add(handler T?, fallback Cell? = nil) {
+    guard let h = handler else { return }
+    let old = items ?? Array.Empty[CellHandler[T]]()
+    items = old.Append(CellHandler[T](h, CallbackDispatch.OwnerOf(h) ?? fallback)).ToArray()
+  }
+
+  internal func Remove(handler T?) {
+    guard let list = items else { return }
+    let index = Array.FindLastIndex(list, x -> Object.Equals(x.Call, handler))
+    if index < 0 { return }
+    items = list.Length == 1 ? nil : list.Where((_ CellHandler[T], i int32) -> i != index).ToArray()
+  }
+
+  internal func Clear() { items = nil }
+
+  internal func Raise(call Action[T]) {
+    guard let list = items else { return }
+    for h in list { CallbackDispatch.Run(h.Owner, () -> call(h.Call)) }
+  }
+
+  /// Stops at the first handler that returns true.
+  internal func Any(call Func[T, bool]) bool {
+    guard let list = items else { return false }
+    for h in list { if CallbackDispatch.Ask(h.Owner, () -> call(h.Call)) { return true } }
+    return false
+  }
+}
+
 internal shared class CallbackDispatch {
+  /// Gets the Cell whose Build, Mounted or callback runs now.
+  internal prop Running Cell? {
+    get -> ContextEnvironment.CallbackOwner ?? (SynchronizationContext.Current as WindowCallbackContext?)?.Owner
+  }
+
+  internal func OwnerOf(callback Delegate) Cell? -> ResolveOwner(callback, Running)
+
+  /// Returns work that rebuilds the Cell that wrote it, whenever it runs.
+  internal func Bind(work Action) Action {
+    let owner = OwnerOf(work)
+    return () -> Run(owner, work)
+  }
+
+  internal func Bind[T any](work Func[T]) Func[T] {
+    let owner = OwnerOf(work)
+    return () -> Ask(owner, work)
+  }
+
   internal func ResolveOwner(callback Delegate, fallbackOwner Cell?) Cell? {
     if let direct = callback.Target as Cell? { return direct }
     if callback.Target != nil {
@@ -20,20 +75,37 @@ internal shared class CallbackDispatch {
     return fallbackOwner
   }
 
-  private func run(d Delegate, fallback Cell?, call Action) {
-    let owner = ResolveOwner(d, fallback)
-    let prev = owner?.BeginCallbackScope()
+  internal func Run(owner Cell?, call Action) {
+    guard let cell = owner else {
+      call()
+      return
+    }
+    // A document can change off the UI thread.
+    if let window = cell.ContextWindow && !window.OwnsCurrentThread {
+      call()
+      window.Post(cell.RebuildFromState)
+      return
+    }
+    let prev = cell.BeginCallbackScope()
     var ok = false
     try {
       call()
       ok = true
-    } finally { owner?.EndCallbackScope(prev, ok) }
+    } finally { cell.EndCallbackScope(prev, ok) }
   }
 
-  internal func Invoke(cb Action?, fb Cell?) { if let h = cb { run(h, fb, h) } }
-  internal func Invoke[T any](cb Action[T]?, v T, fb Cell?) { if let h = cb { run(h, fb, () -> h(v)) } }
+  internal func Ask[T any](owner Cell?, call Func[T]) T {
+    var result T
+    Run(owner, () -> { result = call() })
+    return result
+  }
+
+  internal func Invoke(cb Action?, fb Cell?) { if let h = cb { Run(ResolveOwner(h, fb), h) } }
+  internal func Invoke[T any](cb Action[T]?, v T, fb Cell?) {
+    if let h = cb { Run(ResolveOwner(h, fb), () -> h(v)) }
+  }
   internal func Invoke[T1 any, T2 any](cb Action[T1, T2]?, a T1, b T2, fb Cell?) {
-    if let h = cb { run(h, fb, () -> h(a, b)) }
+    if let h = cb { Run(ResolveOwner(h, fb), () -> h(a, b)) }
   }
 
   private func runAsync(d Delegate, fallback Cell?, call Func[Task]) {
@@ -49,14 +121,15 @@ internal shared class CallbackDispatch {
 
   internal func RunTask(owner Cell?, window Window?, gen int64, token CancellationToken,
     ignoreAllCancel bool, trackCtx bool, call Func[Task]) {
-    let prev = owner?.BeginCallbackScope() ?? SynchronizationContext.Current
+    let operation = CallbackOperation()
+    var prev = CallbackScopeState(SynchronizationContext.Current, false)
     var ctx WindowCallbackContext?
-    if trackCtx {
-      if owner != nil { ctx = SynchronizationContext.Current as WindowCallbackContext? }
-      else if let host = window {
-        ctx = host.CallbackContext().ForHost(prev)
-        SynchronizationContext.SetSynchronizationContext(ctx)
-      }
+    if let o = owner {
+      prev = o.BeginCallbackScope(operation)
+      if trackCtx { ctx = SynchronizationContext.Current as WindowCallbackContext? }
+    } else if let host = window && trackCtx {
+      ctx = host.CallbackContext().ForHost(prev.Context)
+      SynchronizationContext.SetSynchronizationContext(ctx)
     }
     var task Task?
     try { task = call() } catch (err Exception) {
@@ -82,18 +155,18 @@ internal shared class CallbackDispatch {
           if let o = owner && (o.disposed || o.CallbackGenerationSnapshot != gen
             || (ignoreAllCancel && o.ContextWindow?.callbackClosing == true)) { return }
           if completed.IsFaulted { reportFault(completed, owner, token, ignoreAllCancel) }
-          else if !completed.IsCanceled { owner?.RebuildFromState() }
+          else if !completed.IsCanceled && !operation.SkipRebuild { owner?.RebuildFromState() }
         } finally { ctx?.OperationCompleted() }
       }
       if let c = ctx { c.Post(_ -> finish(), nil) }
       else if let host = window { host.Post(finish) }
-      else { Application.Post(finish) }
+      else { Application.PostUnowned(finish) }
     }, TaskScheduler.Default)
   }
 
-  private func endScope(owner Cell?, prev SynchronizationContext?, autoRebuild bool) {
+  private func endScope(owner Cell?, prev CallbackScopeState, autoRebuild bool) {
     if let o = owner { o.EndCallbackScope(prev, autoRebuild) }
-    else { SynchronizationContext.SetSynchronizationContext(prev) }
+    else { SynchronizationContext.SetSynchronizationContext(prev.Context) }
   }
 
   private func reportFault(t Task, owner Cell?, token CancellationToken, ignoreAllCancel bool) {

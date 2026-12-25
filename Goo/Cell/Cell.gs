@@ -44,7 +44,8 @@ private class CellHooks {
 }
 
 /// Defines a stateful Goo component.
-/// Rebuilds happen on mount, State or Context changes, unequal View or Cell<T> props, tracked Anim ticks, UI callback completion, or Rebuild calls.
+/// Rebuilds happen on mount, after every callback of this Cell, when a value that Build reads changes, on unequal View or Cell<T> props, or on Rebuild calls.
+/// MetricsChanged, FramePresented, Animate onChange, DropTarget.Query, CanGoBack and CanGoForward callbacks do not rebuild.
 @DynamicallyAccessedMembers(
   DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)
 public open class Cell {
@@ -58,6 +59,7 @@ public open class Cell {
   private var mountHookQueued bool
   private var mountHookRun bool
   private var skipCallbackRebuild bool
+  private var callbackRebuild bool
   internal var inErrorFallback bool
   internal var DirtyCause LayoutCause
   internal var directChild Cell?
@@ -89,9 +91,10 @@ public open class Cell {
 
   internal prop CallbackGenerationSnapshot int64 { get { lock gate { return callbackGeneration } } }
   internal prop OverridesOnError bool { get -> hasFlag(uint8(4)) }
-  internal open prop PropsOwner Cell? { get -> nil }
+  /// The Cell whose Build declared this mount.
+  internal var PropsOwner Cell?
   internal prop ContextWindow Window? { get { lock gate { return contextWindow } } }
-  internal func RebuildFromState() -> Rebuild()
+  internal func RebuildFromState() { if !building { Rebuild() } }
 
   private func hasFlag(bit uint8) bool {
     if typeFlags == uint8(0) { typeFlags = CellHooks.Resolve(GetType()) }
@@ -136,7 +139,7 @@ public open class Cell {
     return src.Token
   }
 
-  /// Posts an action from any thread. Unmounting discards pending actions.
+  /// Posts an action from any thread, then rebuilds. Unmounting discards pending actions.
   protected func Post(action Action) bool {
     let fn = action ?? throw ArgumentNullException("action")
     if IsBuilding { throw InvalidOperationException("Cell.Post is not allowed during Build.") }
@@ -164,16 +167,21 @@ public open class Cell {
   }
 
   /// Runs CPU or blocking work on the thread pool bound to this Cell's Lifetime (or named Latest token).
+  /// Rebuilds after the work completes.
   /// Faults are marshaled to the UI thread and routed to OnError.
   protected func RunBackground(work Action[CancellationToken], latest string? = nil) {
     let fn = work ?? throw ArgumentNullException("work")
     let (win, token, gen) = prepAsync("Cell.RunBackground", latest)
     guard let w = win else { return }
+    let finish = (action Action) -> {
+      let _ = w.Post(() -> { if !disposed && CallbackGenerationSnapshot == gen { action() } })
+    }
     Task.Run(() -> {
-      try { fn(token) } catch (err Exception) when !token.IsCancellationRequested {
-        w.Post(() -> {
-          if !disposed && CallbackGenerationSnapshot == gen { CallbackDispatch.DispatchErr(err, this) }
-        })
+      try {
+        fn(token)
+        if !token.IsCancellationRequested { finish(RebuildFromState) }
+      } catch (err Exception) when !token.IsCancellationRequested {
+        finish(() -> CallbackDispatch.DispatchErr(err, this))
       }
     }, token)
   }
@@ -196,7 +204,7 @@ public open class Cell {
   /// @returns A cancellable window timer.
   protected func Every(interval TimeSpan, action Action) WindowTimer -> tmr("Cell.Every", interval, action, true)
 
-  /// Runs once on the UI thread after the first layout and before paint. Handles have geometry.
+  /// Runs once on the UI thread after the first layout and before paint, then rebuilds. Handles have geometry.
   protected open func Mounted() { }
   /// Runs once on the UI thread before elements are removed and Lifetime is cancelled, parent before child.
   protected open func Unmounting() { }
@@ -216,8 +224,15 @@ public open class Cell {
     Rebuild()
   }
 
-  /// Suppresses the automatic post-callback Rebuild for the currently executing UI event handler on this Cell.
-  protected func SkipRebuild() -> skipCallbackRebuild = true
+  /// Suppresses the automatic rebuild after the callback of this Cell that runs now.
+  /// In an async callback it covers the rest of the callback, also after an await.
+  protected func SkipRebuild() {
+    skipCallbackRebuild = true
+    if let context = SynchronizationContext.Current as WindowCallbackContext? && context.Owner == this {
+      if let operation = context.Operation { operation.SkipRebuild = true }
+    }
+  }
+
   private func dispatchOwner() Cell -> PropsOwner ?? mountedOwner ?? this
 
   /// Invokes an upward callback under the mounting owner's callback and auto-rebuild scope.
@@ -270,47 +285,44 @@ public open class Cell {
     return false
   }
 
-  internal func BeginCallback() SynchronizationContext? {
+  internal func BeginCallback(operation CallbackOperation? = nil) SynchronizationContext? {
     let prev = SynchronizationContext.Current
+    if let cur = prev as WindowCallbackContext? && operation != nil && cur.Owner == this
+      && cur.Operation == operation { return prev }
     if let w = contextWindow {
-      SynchronizationContext.SetSynchronizationContext(
-        (callbackContext ??= WindowCallbackContext(w, this)).ForHost(prev))
+      let context = operation == nil ? (callbackContext ??= WindowCallbackContext(w, this))
+        : WindowCallbackContext(w, this, nil, operation)
+      SynchronizationContext.SetSynchronizationContext(context.ForHost(prev))
     }
     return prev
   }
 
   internal func EndCallback(p SynchronizationContext?) -> SynchronizationContext.SetSynchronizationContext(p)
 
-  internal func BeginCallbackScope() SynchronizationContext? {
-    if callbackDepth++ == 0 { skipCallbackRebuild = false }
-    return BeginCallback()
+  internal func BeginCallbackScope(operation CallbackOperation? = nil) CallbackScopeState {
+    let skip = skipCallbackRebuild
+    callbackDepth++
+    skipCallbackRebuild = operation?.SkipRebuild == true
+    return CallbackScopeState(BeginCallback(operation), skip)
   }
 
-  internal func EndCallbackScope(previous SynchronizationContext?, autoRebuild bool) {
+  internal func EndCallbackScope(previous CallbackScopeState, autoRebuild bool) {
     callbackDepth--
-    let rebuild = autoRebuild && !skipCallbackRebuild && !building && callbackDepth == 0
-    if callbackDepth == 0 { skipCallbackRebuild = false }
-    EndCallback(previous)
-    if rebuild { Rebuild() }
+    if autoRebuild && !skipCallbackRebuild && !building { callbackRebuild = true }
+    skipCallbackRebuild = previous.SkipRebuild
+    EndCallback(previous.Context)
+    if callbackDepth != 0 || !callbackRebuild { return }
+    callbackRebuild = false
+    Rebuild()
   }
 
-  internal func RunOwnedAction(action Action) {
-    if disposed { return }
-    let prev = BeginCallbackScope()
-    var ok = false
-    try {
-      action()
-      ok = true
-    } finally { EndCallbackScope(prev, ok) }
-  }
+  internal func RunOwnedAction(action Action) { if !disposed { CallbackDispatch.Run(this, action) } }
 
   internal func CompleteMount() {
     if disposed || mountHookRun || mountedNode == nil { return }
     mountHookRun = true
     if !hasFlag(uint8(1)) { return }
-    let prev = BeginCallbackScope()
-    try { Mounted() } catch (err Exception) when TryDispatchError(err, this) { }
-    finally { EndCallbackScope(prev, false) }
+    try { CallbackDispatch.Run(this, Mounted) } catch (err Exception) when TryDispatchError(err, this) { }
   }
 
   internal func OwnTimer(t WindowTimer) -> (ownedTimers ??= List[WindowTimer]()).Add(t)
@@ -571,6 +583,7 @@ public open class Cell {
 
   /// Creates an animation owned by this component.
   /// Reading Anim.Value during Build subscribes only the reading Cell; passing the Anim to AnimatedStyle causes zero rebuilds.
+  /// The onChange callback runs on every tick and does not rebuild.
   protected func Animate[TValue](initial TValue, onChange Action[TValue]? = nil,
     converter MotionConverter[TValue]? = nil) Anim[TValue] {
     if building { throw InvalidOperationException("${GetType().Name}.Animate cannot be called during Build.") }
@@ -614,7 +627,7 @@ public open class Cell {
     }
 
     private func elem[TCell Cell](key string?, factory Func[Cell]?,
-      apply ((Cell, Cell?) -> void)? = nil) Blob ->
+      apply ((Cell) -> void)? = nil) Blob ->
       CellElement{ Key: key, CellType: typeof(TCell), Factory: factory, Apply: apply }
 
     private func reqFactory[TCell Cell](f Func[TCell]) Func[Cell]? ->
@@ -624,14 +637,14 @@ public open class Cell {
     public func Scope(build Func[Blob], key string? = nil) Blob {
       let fn = build ?? throw ArgumentNullException("build")
       return elem[ScopeCell](key, () -> ScopeCell(fn),
-        (c, _) -> { if c is ScopeCell s { s.SetBuilder(fn) } })
+        c -> { if c is ScopeCell s { s.SetBuilder(fn) } })
     }
 
     /// Creates an isolated reactive build scope driven by a value snapshot.
     public func Scope[TValue any](value TValue, build Func[TValue, Blob], key string? = nil) Blob {
       let fn = build ?? throw ArgumentNullException("build")
       return elem[FuncCell[TValue]](key, () -> FuncCell[TValue](fn),
-        (c, o) -> { if c is FuncCell[TValue] f { f.SetInput(fn, value, o) } })
+        c -> { if c is FuncCell[TValue] f { f.SetInput(fn, value) } })
     }
 
     /// Describes a child component mount using its parameterless constructor.
@@ -644,7 +657,7 @@ public open class Cell {
 
     private func mountProps[TProps any, TCell Cell[TProps]](props TProps, factory Func[Cell]?,
       key string?) Blob ->
-      elem[TCell](key, factory, (c, o) -> { if c is Cell[TProps] p { p.SetPropsInput(props, o) } })
+      elem[TCell](key, factory, c -> { if c is Cell[TProps] p { let _ = p.SetProps(props) } })
 
     /// Describes a child component mount driven by an immutable props value using TCell's parameterless constructor.
     /// @typeparam TProps The immutable props value type.

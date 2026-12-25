@@ -111,12 +111,10 @@ internal partial class PointerInput {
     var data DragData?
     creatingDrag = true
     try {
-      let prevCtx = owner?.BeginCallback()
-      try {
-        data = desc.Create(DragStartEvent{ IsPointer: isPtr, PointerId: isPtr ? current.Id : 0,
-          Device: isPtr ? current.Device : PointerDevice.Mouse, Modifiers: mods,
-          Position: localPos, WindowPosition: inputSubPt(x, y) })
-      } finally { owner?.EndCallback(prevCtx) }
+      let start = DragStartEvent{ IsPointer: isPtr, PointerId: isPtr ? current.Id : 0,
+        Device: isPtr ? current.Device : PointerDevice.Mouse, Modifiers: mods,
+        Position: localPos, WindowPosition: inputSubPt(x, y) }
+      data = CallbackDispatch.Ask(CallbackDispatch.ResolveOwner(desc.Create, owner), () -> desc.Create(start))
     } catch (e Exception) {
       if isPtr { current.ClkM = NodeMount{} }
       ExceptionDispatchInfo.Capture(e).Throw()

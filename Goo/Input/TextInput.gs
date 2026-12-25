@@ -465,7 +465,7 @@ internal class TextInput {
     let isPaste = cmd.Kind == TextCommandKind.Paste || cmd.Kind == TextCommandKind.PastePlainText
     if isPaste {
       if let txt = cmd.Text && (txt == "" || !ClipboardTransfer.TextFits(txt)) { return false }
-      if n.Kind == NodeKind.Editor && (n.EditorReadOnly || n.EditorController?.InterceptPaste(cmd) != true) {
+      if n.Kind == NodeKind.Editor && (n.EditorReadOnly || n.EditorController?.RunsDefault(cmd) != true) {
         return false
       }
       if cmd.Text == nil {
