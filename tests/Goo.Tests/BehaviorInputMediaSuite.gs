@@ -881,7 +881,7 @@ internal shared class BehaviorInputMediaSuite {
         host.UpdateKeyboardInsets(Edges(0, 0, 180, 0))
         Check.Equal(Length.Px(180), host.KeyboardInsets.Bottom)
         host.UpdatePreferences(PlatformPreferences{ Theme: SystemTheme.Dark, ReducedMotion: true })
-        Check.Equal(SystemTheme.Dark, host.Preferences.Theme)
+        Check.True(host.Preferences.Theme == SystemTheme.Dark)
         Check.True(host.Preferences.ReducedMotion == true)
 
         host.Suspend()

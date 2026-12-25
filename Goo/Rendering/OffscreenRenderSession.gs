@@ -78,6 +78,7 @@ private func offErr(s OffscreenRenderStatus, e string = "") OffscreenRenderResul
 
 /// Specifies Size in layout units, PixelWidth, PixelHeight, Background, MaxBytes, and Settle convergence.
 public struct OffscreenRenderOptions : IEquatable[OffscreenRenderOptions] {
+  private var maxBytes int64
   /// Default operation byte budget (128 MiB), sufficient for 4K UHD RGBA8 readback.
   public const DefaultMaxBytes int64 = 134_217_728L
   /// Gets the logical layout viewport size.
@@ -88,8 +89,8 @@ public struct OffscreenRenderOptions : IEquatable[OffscreenRenderOptions] {
   public prop PixelHeight int32 { get; init; }
   /// Gets the clear background color.
   public prop Background Color { get; init; }
-  /// Gets the maximum operation byte budget.
-  public prop MaxBytes int64 { get; init; }
+  /// Gets the maximum operation byte budget. 0 means DefaultMaxBytes.
+  public prop MaxBytes int64 { get -> maxBytes == 0L ? DefaultMaxBytes : maxBytes init -> maxBytes = value }
   /// Gets whether offscreen preparation settles multi-pass layout, virtualization, and immediate Post work before capturing.
   public prop Settle bool { get; init; }
 

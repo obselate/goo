@@ -138,6 +138,20 @@ public open class PublicLifecycleProbeBase : Cell {
     }
 }
 
+internal class PopupSurfaceProbe : EmbeddedPopupSurface {
+    internal let Host TestHost = TestHost()
+    internal var Last (int32, int32, PortalPlacement)
+
+    public func Open(anchor ElementRect, width int32, height int32, placement PortalPlacement) bool -> true
+    public func UpdatePlacement(anchor ElementRect, width int32, height int32,
+        placement PortalPlacement) WindowOperationResult {
+        Last = (width, height, placement)
+        return WindowOperationResult.Accepted
+    }
+    public func RequestClose() { }
+    public func Dispose() -> Host.Dispose()
+}
+
 internal shared class BehaviorCoreSuite {
     internal func Register(runner TestRunner) {
         runner.Add("Primitives", "ColorParsingConversionAndBlending", () -> TestColor())
@@ -147,6 +161,10 @@ internal shared class BehaviorCoreSuite {
         runner.Add("StyleTheme", "StyleCascadeBasedOnAndThemeInheritance", () -> TestStyleAndTheme(), false)
         runner.Add("StyleTheme", "NullStateStyleIsNotSetInAnyOrder", () -> TestNullStateStyle())
         runner.Add("StyleTheme", "NoneRemovesInheritedValue", () -> TestStyleNone(), false)
+        runner.Add("StyleTheme", "LengthNoneRemovesInheritedLength", () -> TestLengthNone(), false)
+        runner.Add("Primitives", "NullMeansEmptyForTextAndLists", () -> TestNullMeansEmpty(), false)
+        runner.Add("Primitives", "OptionsWorkWithDefaults", () -> TestOptionDefaults(), false)
+        runner.Add("Primitives", "PopupKeepsOmittedPlacement", () -> TestPopupKeepsPlacement(), false)
         runner.Add("StyleTheme", "StyleNoneDropsThemeStyles", () -> TestStyleNoneDropsTheme(), false)
         runner.Add("StyleTheme", "StyleNoneKeepsScopeValues", () -> TestStyleNoneKeepsScopeValues(), false)
         runner.Add("StyleTheme", "NullThemeScopeKeepsSurroundingTheme", () -> TestNullThemeScope(), false)
@@ -456,6 +474,74 @@ internal shared class BehaviorCoreSuite {
         }
         Check.Throws[InvalidOperationException](() -> { let _ = Shader.None.SetParameter(0, 1.0) })
         Check.False(Shader.None.ReplacesBackdrop)
+    }
+
+    private func TestLengthNone() {
+        let limits = Style{
+            MaxWidth: Length.Px(10), MaxHeight: Length.Px(10), Position: PositionType.Absolute, Left: Length.Px(5),
+            Top: Length.Px(5), FontSize: Length.Px(30)
+        }
+        let plain = ElementHandle()
+        let reset = ElementHandle()
+        using let host = HeadlessWindowHost(LambdaCell(() -> Container{
+            Height: Length.Px(100),
+            Container{ Handle: plain, Position: PositionType.Absolute, Width: Length.Px(40), Text("a") },
+            Container{
+                Handle: reset, Style: limits, Width: Length.Px(40), MaxWidth: Length.None, MaxHeight: Length.None,
+                Left: Length.None, Top: Length.None, FontSize: Length.None, Text("a")
+            }
+        }), 100, 100)
+        host.RenderFrame()
+        Check.True(plain.BorderBox.Height > 10.0)
+        Check.Equal(plain.BorderBox, reset.BorderBox)
+    }
+
+    private func TestNullMeansEmpty() {
+        let text = default(string)
+        let button = Button{ AccessibilityName: "Save" }
+        button.AccessibilityName = text
+        Check.Equal("", button.AccessibilityName)
+        let semantics = Accessibility{ Name: text, Description: text, Value: text, CustomRole: text, Actions: default(IReadOnlyList[AccessibilityAction]) }
+        Check.Equal("", semantics.Name + semantics.Description + semantics.Value + semantics.CustomRole)
+        Check.Equal(0, semantics.Actions.Count)
+        Check.Equal("", AccessibilityValue(text: text).Text)
+        Check.Equal(0, AccessibilityRelationships{ LabelledBy: default(IReadOnlyList[ElementHandle]) }.LabelledBy.Count)
+        Check.Equal(0, Text{ Content: "a", StyleRanges: default(IReadOnlyList[TextStyleRange]) }.StyleRanges.Count)
+        ElementHandle().MetricsChanged += nil
+
+        let row = MenuItem{ Id: "open", Text: text, Items: default(IReadOnlyList[MenuItem]) }
+        Check.Equal("", row.Text)
+        Check.Equal(0, row.Items.Count)
+        Check.Equal(0, TrayOptions{ Icons: default(IReadOnlyList[ImageSource]) }.Icons.Count)
+        let options = MessageBoxOptions{ Title: text, Message: text, Buttons: default(IReadOnlyList[MessageBoxButton]) }
+        Check.Equal("", options.Title + options.Message)
+        Check.Equal(0, options.Buttons.Count)
+        using let host = TestHost()
+        let window = host.Mount(CounterCell(), 100, 100, 1)
+        window.MetricsChanged += nil
+        Check.Null(Window().ShowContextMenuAsync(Point(0.0, 0.0), default(IReadOnlyList[MenuItem])).GetAwaiter().GetResult())
+    }
+
+    private func TestOptionDefaults() {
+        let render = OffscreenRenderOptions{ Size: LayoutSize(8.0, 8.0), PixelWidth: 8, PixelHeight: 8 }
+        Check.Equal(OffscreenRenderOptions.DefaultMaxBytes, render.MaxBytes)
+        let buttons = NativeDialogs.Copy(MessageBoxOptions("Title", "Message")).Buttons
+        Check.Equal("OK", buttons.Single().Text)
+    }
+
+    private func TestPopupKeepsPlacement() {
+        using let host = HeadlessWindowHost(CounterCell(), 400, 400)
+        let window = host.Window!!
+        using let surface = PopupSurfaceProbe()
+        window.EmbeddedPopupFactory = (popup Window, _ PopupKind, _ Action[PopupDismissReason]) -> {
+            let _ = popup.Attach(surface.Host)
+            return surface
+        }
+        let anchor = ElementRect(10.0, 10.0, 20.0, 20.0)
+        using let popup = PopupWindow(window, CounterCell())
+        Check.True(popup.Open(anchor, LayoutSize(120.0, 80.0), placement: PortalPlacement.TopEnd))
+        Check.True(popup.UpdatePlacement(ElementRect(30.0, 10.0, 20.0, 20.0)))
+        Check.Equal((120, 80, PortalPlacement.TopEnd), surface.Last)
     }
 
     private func TestStyleNoneDropsTheme() {

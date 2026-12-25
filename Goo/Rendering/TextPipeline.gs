@@ -52,8 +52,7 @@ internal class PassiveTextRangeBlobs {
     internal func Values(text Text) []?TextStyleRange -> text.Rare?.PassiveTextRanges?.Ranges
 
     internal func Write(text Text, ranges IReadOnlyList[TextStyleRange]?) {
-      guard let value = ranges else { throw ArgumentNullException("StyleRanges") }
-      if value.Count != 0 {
+      if let value = ranges && value.Count != 0 {
         let copy = [value.Count]TextStyleRange
         for i in 0 ... value.Count { copy[i] = value[i] }
         text.EnsureRare().PassiveTextRanges = PassiveTextRangeBlob(copy)

@@ -22,10 +22,10 @@ public enum AccessibilityRole {
 }
 
 /// Describes a checkable widget state.
-public enum AccessibilityChecked { Unspecified; False; True; Mixed }
+public enum AccessibilityChecked { False; True; Mixed }
 
 /// Selects a widget orientation.
-public enum AccessibilityOrientation { Unspecified; Horizontal; Vertical }
+public enum AccessibilityOrientation { Horizontal; Vertical }
 
 /// Selects the announcement priority for a live region.
 public enum AccessibilityLive { Off; Polite; Assertive }
@@ -108,14 +108,14 @@ public struct AccessibilityValue : IEquatable[AccessibilityValue] {
     /// Gets the maximum numeric value, when one exists.
     public prop Maximum float64? { get -> maximum init -> maximum = optNum(value, "Maximum") }
     /// Gets the localized value text, when one exists.
-    public prop Text string { get -> text ?? "" init -> text = reqStr(value, "Text") }
+    public prop Text string { get -> text ?? "" init -> text = value ?? "" }
 
     /// Initializes a range value with optional bounds and text.
     public init(now float64? = nil, minimum float64? = nil, maximum float64? = nil, text string = "") {
         this.now = optNum(now, "now")
         this.minimum = optNum(minimum, "minimum")
         this.maximum = optNum(maximum, "maximum")
-        this.text = reqStr(text, "text")
+        this.text = text ?? ""
     }
 
     /// Reports whether this range value equals another.
@@ -203,7 +203,7 @@ internal data struct CoreSubA11yCore {
     internal var Description string
     internal var Value string
     internal var Range AccessibilityValue?
-    internal var Checked AccessibilityChecked
+    internal var Checked AccessibilityChecked?
     internal var Selected bool?
     internal var Expanded bool?
     internal var ReadOnly bool?
@@ -217,7 +217,7 @@ internal data struct CoreSubA11yCore {
     internal var ColumnIndex int32?
     internal var RowCount int32?
     internal var ColumnCount int32?
-    internal var Orientation AccessibilityOrientation
+    internal var Orientation AccessibilityOrientation?
     internal var Modal bool?
     internal var Multiline bool?
     internal var MultiSelectable bool?
@@ -251,22 +251,22 @@ public class Accessibility {
         field = value
     }
 
-    private func setT(ref field string, value string, name string) { setF(&field, reqStr(value, name)) }
+    private func setT(ref field string, value string) { setF(&field, value ?? "") }
 
     /// Gets the role. Auto selects a neutral primitive default when one exists.
     public prop Role AccessibilityRole { get -> D.Role set -> setF(&D.Role, value) }
     /// Gets the platform-specific custom role name for AccessibilityRole.Custom.
-    public prop CustomRole string { get -> D.CustomRole set -> setT(&D.CustomRole, value, "CustomRole") }
+    public prop CustomRole string { get -> D.CustomRole set -> setT(&D.CustomRole, value) }
     /// Gets the accessible name.
-    public prop Name string { get -> D.Name set -> setT(&D.Name, value, "Name") }
+    public prop Name string { get -> D.Name set -> setT(&D.Name, value) }
     /// Gets the accessible description.
-    public prop Description string { get -> D.Description set -> setT(&D.Description, value, "Description") }
+    public prop Description string { get -> D.Description set -> setT(&D.Description, value) }
     /// Gets the string value.
-    public prop Value string { get -> D.Value set -> setT(&D.Value, value, "Value") }
+    public prop Value string { get -> D.Value set -> setT(&D.Value, value) }
     /// Gets the optional numeric value metadata.
     public prop Range AccessibilityValue? { get -> D.Range set -> setF(&D.Range, value) }
-    /// Gets the check state.
-    public prop Checked AccessibilityChecked { get -> D.Checked set -> setF(&D.Checked, value) }
+    /// Gets the check state when explicitly specified.
+    public prop Checked AccessibilityChecked? { get -> D.Checked set -> setF(&D.Checked, value) }
     /// Gets whether the item is selected when explicitly specified.
     public prop Selected bool? { get -> D.Selected set -> setF(&D.Selected, value) }
     /// Gets whether the item is expanded when explicitly specified.
@@ -299,7 +299,7 @@ public class Accessibility {
     /// Android exposes this value. The pinned AT-SPI, UIA and macOS adapters do not.
     public prop ColumnCount int32? { get -> D.ColumnCount set -> setF(&D.ColumnCount, value) }
     /// Gets the orientation when explicitly specified.
-    public prop Orientation AccessibilityOrientation {
+    public prop Orientation AccessibilityOrientation? {
         get -> D.Orientation
         set -> setF(&D.Orientation, value)
     }
@@ -340,7 +340,7 @@ public class Accessibility {
 
     internal func CloneWithName(nextName string) Accessibility {
         let copy = Accessibility{...this}
-        copy.D.Name = reqStr(nextName, "AccessibilityName")
+        copy.D.Name = nextName ?? ""
         return copy
     }
 
@@ -362,8 +362,8 @@ public class Accessibility {
 
     internal func Validate() {
         checkEnum(int32(Role), int32(AccessibilityRole.Tooltip), "Role")
-        checkEnum(int32(Checked), int32(AccessibilityChecked.Mixed), "Checked")
-        checkEnum(int32(Orientation), int32(AccessibilityOrientation.Vertical), "Orientation")
+        if let value = Checked { checkEnum(int32(value), int32(AccessibilityChecked.Mixed), "Checked") }
+        if let value = Orientation { checkEnum(int32(value), int32(AccessibilityOrientation.Vertical), "Orientation") }
         checkEnum(int32(Live), int32(AccessibilityLive.Assertive), "Live")
         if Role == AccessibilityRole.Custom && CustomRole == "" {
             throw ArgumentException("CustomRole is required for AccessibilityRole.Custom")
@@ -556,7 +556,7 @@ internal class RetainedAccessibilityNode : AccessibilityNode {
     public prop ValueNow float64? { get -> data.D.Range?.Now }
     public prop ValueMinimum float64? { get -> data.D.Range?.Minimum }
     public prop ValueMaximum float64? { get -> data.D.Range?.Maximum }
-    public prop Checked AccessibilityChecked { get -> data.D.Checked }
+    public prop Checked AccessibilityChecked? { get -> data.D.Checked }
     public prop Selected bool? { get -> data.D.Selected }
     public prop Expanded bool? { get -> data.D.Expanded }
     public prop Disabled bool { get -> data.Disabled }
@@ -571,7 +571,7 @@ internal class RetainedAccessibilityNode : AccessibilityNode {
     public prop ColumnIndex int32? { get -> data.D.ColumnIndex }
     public prop RowCount int32? { get -> data.D.RowCount }
     public prop ColumnCount int32? { get -> data.D.ColumnCount }
-    public prop Orientation AccessibilityOrientation { get -> data.D.Orientation }
+    public prop Orientation AccessibilityOrientation? { get -> data.D.Orientation }
     public prop Modal bool? { get -> data.D.Modal }
     public prop Multiline bool? { get -> data.D.Multiline }
     public prop MultiSelectable bool? { get -> data.D.MultiSelectable }
@@ -945,14 +945,14 @@ private func sameRels(l AccessibilityRelationships?, r AccessibilityRelationship
 }
 
 private func cloneHandles(values IReadOnlyList[ElementHandle]?, name string) []ElementHandle {
-    guard let src = values else { throw ArgumentNullException(name) }
+    guard let src = values else { return AccessibilityMetadata.EmptyHandles }
     let res = [src.Count]ElementHandle
     for i in 0 ... src.Count { res[i] = src[i] ?? throw ArgumentNullException(name) }
     return res
 }
 
 private func cloneActions(values IReadOnlyList[AccessibilityAction]?) []AccessibilityAction {
-    guard let src = values else { throw ArgumentNullException("Actions") }
+    guard let src = values else { return AccessibilityMetadata.EmptyActions }
     let res = [src.Count]AccessibilityAction
     for i in 0 ... src.Count {
         checkEnum(int32(src[i]), int32(AccessibilityAction.ScrollIntoView), "Action")

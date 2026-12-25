@@ -140,6 +140,8 @@ public struct Length : IEquatable[Length], ISpanParsable[Length] {
     /// @returns A viewport-relative length.
     public func Vmax(value float64) Length -> mkLen(LengthUnit.Vmax, value)
 
+    /// Gets a length that removes an inherited length.
+    public prop None Length { get -> default(Length) }
     /// Gets an automatic layout length.
     public prop Auto Length { get -> Length{ Unit: LengthUnit.Auto } }
     /// Gets the smallest size without avoidable content overflow.
