@@ -99,8 +99,7 @@ private func mergeTS(ex Style?, inc Style, freeze bool) Style {
 }
 
 private func cloneOrMerge(ex Style?, inc Style) Style ->
-  ex == nil || Object.ReferenceEquals(ex, inc)
-    ? (inc.IsStyleFrozen ? inc : Style(inc)) : mergeStateStyle(ex, inc)
+  mergeStateStyle(Object.ReferenceEquals(ex, inc) ? nil : ex, inc)
 
 private func copyDict[K, V](src Dictionary[K, V]?, dst Dictionary[K, V]) {
   if let s = src { for p in s { dst[p.Key] = p.Value } }
@@ -145,7 +144,6 @@ public open class Theme : Style {
   private const SlotCount int32 = int32(BlobKind.Svg) + 1
   private var baseTheme Theme?
   private var ownSlots []?Style?
-  private var ownSlotMask uint32
   private var mergedSlots []?Style?
   private var ownClasses ThemeClassMap?
   private var mergedClasses Dictionary[string, Style]?
@@ -231,14 +229,9 @@ public open class Theme : Style {
 
   private func copyOverlayFrom(src Theme, includeVariants bool) {
     for i in 0 ... SlotCount {
-      let bit = uint32(1) << i
       if let s = src.slot(BlobKind(i)) {
         let tbl = ownSlots ??= [SlotCount]Style?
         tbl[i] = cloneOrMerge(tbl[i], s)
-        ownSlotMask = ownSlotMask | bit
-      } else if (src.ownSlotMask & bit) != uint32(0) {
-        (ownSlots ??= [SlotCount]Style?)[i] = nil
-        ownSlotMask = ownSlotMask | bit
       }
     }
     if src.HasClasses {
@@ -275,12 +268,9 @@ public open class Theme : Style {
   private func slot(kind BlobKind) Style? {
     let idx = int32(kind)
     if idx < 0 || idx >= SlotCount { return nil }
-    let hasOwn = (ownSlotMask & (uint32(1) << idx)) != uint32(0)
-    if baseTheme == nil { return hasOwn && ownSlots != nil ? ownSlots!![idx] : nil }
-    if !hasOwn { return baseTheme!!.slot(kind) }
     let own = ownSlots != nil ? ownSlots!![idx] : nil
-    if own == nil { return nil }
-    guard let baseSlot = baseTheme!!.slot(kind) else { return own }
+    guard let baseSlot = baseTheme?.slot(kind) else { return own }
+    if own == nil { return baseSlot }
     if let cache = mergedSlots && cache[idx] != nil { return cache[idx] }
     let merged = mergeTS(baseSlot, own, IsStyleFrozen)
     (mergedSlots ??= [SlotCount]Style?)[idx] = merged
@@ -289,13 +279,10 @@ public open class Theme : Style {
 
   private func setS(kind BlobKind, value Style?) {
     CheckMutable()
-    let idx = int32(kind)
-    ownSlotMask = ownSlotMask | (uint32(1) << idx)
     mergedSlots = nil
-    if let next = value {
-      let tbl = ownSlots ??= [SlotCount]Style?
-      tbl[idx] = mergeTS(tbl[idx], next, false)
-    } else if let tbl = ownSlots { tbl[idx] = nil }
+    let tbl = ownSlots ??= [SlotCount]Style?
+    let idx = int32(kind)
+    tbl[idx] = if let next = value { mergeTS(tbl[idx], next, false) } else { nil }
   }
 
   internal func EffectiveClassMap() Dictionary[string, Style] {

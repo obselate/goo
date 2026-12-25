@@ -22,7 +22,7 @@ public struct Paint : IEquatable[Paint] {
   public init(gradient Gradient) {
     ArgumentNullException.ThrowIfNull(gradient)
     Color = Color.Transparent
-    Gradient = gradient
+    Gradient = gradient is NoGradient ? nil : gradient
   }
 
   private init(alpha uint8, currentColor bool) {

@@ -71,7 +71,7 @@ func operator implicit(value AccountProps) Blob -> Cell.Mount[AccountProps, Acco
 | Children | `Column{ Gap: 8, a, b }`, variadic `Column(a, b)`, or `Column(){ a, b }`. Spread sequences with `...rows`. |
 | Callbacks | Pass `() -> ...` directly to `Action` / `Action[T]` handlers and `async func` to `OnClickAsync` / `Button(Func[Task])`. Inside `Cell[TProps]`, invoke parent `Props` callbacks with `Dispatch` / `DispatchAsync`. |
 | Stateless views | Subclass `View` and drop instances directly into `Children`. |
-| Styles | Apply reusable styles via `Element.Style` (`Container{ Style: cardStyle }`). Derive styles via `Style{ BasedOn: baseStyle }`. |
+| Styles | Apply reusable styles via `Element.Style` (`Container{ Style: cardStyle }`). Derive styles via `Style{ BasedOn: baseStyle }`. Remove an inherited style via `HoverStyle: Style.None`. |
 | Value components | Declare `data struct` props with `operator implicit` calling `Cell.Mount[TProps, TCell](value, value.Key)`. |
 | Concurrency | Use `Cell.Run` and `Cell.RunBackground` on Cells. Never call a suspending `scope` function from a synchronous UI handler. |
 

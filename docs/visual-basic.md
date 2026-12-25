@@ -67,7 +67,7 @@ End Module
 | --- | --- |
 | Children | Pass children positionally to variadic `New Column(a, b)`, `New Row(a, b)`, `New Container(a, b)`, `New Button(onClick, label)`, `New Portal(a, b)`, or assign `New List(Of Blob) From {...}`. |
 | Callbacks | Pass `AddressOf Increment`, `AddressOf RefreshAsync`, or a lambda directly to `Button`, `OnClick`, and `OnClickAsync`. Never use `Async Sub`. Inside `Cell(Of TProps)`, invoke parent `Props` callbacks with `Dispatch` / `DispatchAsync`. |
-| Styles | Apply reusable styles via `.Style = SampleTheme.ButtonStyle`. Derive styles via `New Style With {.BasedOn = baseStyle}`. |
+| Styles | Apply reusable styles via `.Style = SampleTheme.ButtonStyle`. Derive styles via `New Style With {.BasedOn = baseStyle}`. Remove an inherited style via `.HoverStyle = Style.None`. |
 | Typed props | `NotInheritable Class` with `ReadOnly` constructor properties (implement `IEquatable(Of T)`) and `Cell.Mount(Of TProps, TCell)(props, "key")`. |
 | Events and parsing | `AddHandler` / `RemoveHandler` for CLR events, and a declared local variable for `ByRef` `Color.TryParse` / `Length.TryParse` outputs. |
 | Case sensitivity | Avoid local or field names like `build` that collide with `Build`. Mark concrete Cells `NotInheritable`. |

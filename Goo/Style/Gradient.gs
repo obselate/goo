@@ -39,6 +39,12 @@ public func (left GradientStop) operator != (right GradientStop) bool -> !left.E
 
 /// Paints a surface with interpolated color stops.
 public abstract class Gradient {
+  shared {
+    private let none Gradient = NoGradient()
+    /// Gets a gradient that paints nothing and removes an inherited gradient.
+    public prop None Gradient { get -> none }
+  }
+
   internal var stops []GradientStop = Array.Empty[GradientStop]()
   internal var stopView IReadOnlyList[GradientStop] = Array.Empty[GradientStop]()
   internal var contentHash int32
@@ -68,6 +74,10 @@ public abstract class Gradient {
 
   /// Gets the ordered color stops.
   public abstract prop Stops IReadOnlyList[GradientStop] { get; }
+}
+
+internal sealed class NoGradient : Gradient {
+  public override prop Stops IReadOnlyList[GradientStop] { get -> stopView }
 }
 
 internal interface IStyleGradient {

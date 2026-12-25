@@ -120,13 +120,22 @@ internal partial class Resolver {
       if let slot = t.SlotFor(n.DeclaredBlobKind) { addCascadeStyle(slot) }
       if t.HasClasses && n.ClassName is string cls { collectClassStyles(t, cls) }
     }
+    if let i = n.InlineInteraction { clearResetStates(i) }
     return true
+  }
+
+  private func clearResetStates(i StyleInteractionData) {
+    if i.HoverStyle?.ResetsBase == true { layers[1].Clear() }
+    if i.FocusStyle?.ResetsBase == true { layers[2].Clear() }
+    if i.ActiveStyle?.ResetsBase == true { layers[3].Clear() }
+    if i.DisabledStyle?.ResetsBase == true { layers[4].Clear() }
   }
 
   private func addCascadeStyle(style Style) {
     cascadeStyles.Add(style)
     if let e = style.Entries() { layers[0].Add(e) }
     if let i = style.StyleInteraction {
+      clearResetStates(i)
       if let h = i.HoverStyle?.Entries() { layers[1].Add(h) }
       if let f = i.FocusStyle?.Entries() { layers[2].Add(f) }
       if let a = i.ActiveStyle?.Entries() { layers[3].Add(a) }
@@ -162,12 +171,11 @@ internal partial class Resolver {
     n.TransitionEasing = Easing.Linear
     n.TransitionSelection = allTransitionSelection()
     var lt LayoutTransition? = nil
-    var hit = false
+    var hit = layers[1].Count > 0 || layers[3].Count > 0
     for i in 0 ... cascadeStyles.Count {
       let s = cascadeStyles[i]
       if let inter = s.StyleInteraction {
         overlayMotion(n, inter, ref lt)
-        if !hit && (inter.HoverStyle != nil || inter.ActiveStyle != nil) { hit = true }
       }
       if !hit && inputStyleRequiresHitTest(s.Entries()) { hit = true }
     }

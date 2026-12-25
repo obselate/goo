@@ -396,10 +396,10 @@ public abstract class Element : Blob {
     get -> getColor(StyleField.BackgroundColor) set -> setColor(StyleField.BackgroundColor, value) }
   /// Gets or sets the background gradient.
   public open prop BackgroundGradient Gradient? {
-    get -> getPayload[Gradient](StyleField.BackgroundGradient) set -> setPayload(StyleField.BackgroundGradient, value) }
+    get -> getPayload[Gradient](StyleField.BackgroundGradient) set -> setPayload(StyleField.BackgroundGradient, value, true) }
   /// Gets or sets the background image source.
   public open prop BackgroundImageSource ImageSource? {
-    get -> getPayload[ImageSource](StyleField.BackgroundImageSource) set -> setPayload(StyleField.BackgroundImageSource, value) }
+    get -> getPayload[ImageSource](StyleField.BackgroundImageSource) set -> setPayload(StyleField.BackgroundImageSource, value, true) }
   /// Gets or sets how the background image fits its border box.
   public open prop BackgroundImageFit ContentFit? {
     get -> getEnum[ContentFit](StyleField.BackgroundImageFit) set -> setEnum(StyleField.BackgroundImageFit, value, 3) }
@@ -465,7 +465,7 @@ public abstract class Element : Blob {
   /// Gets or sets how this element and its descendants composite with the backdrop.
   public prop BlendMode BlendMode? { get -> getEnum[BlendMode](StyleField.BlendMode) set -> setEnum(StyleField.BlendMode, value, 15) }
   /// Gets or sets a layout-neutral fragment shader over the element and its retained subtree.
-  public prop Shader Shader? { get -> getPayload[Shader](StyleField.Shader) set -> setPayload(StyleField.Shader, value) }
+  public prop Shader Shader? { get -> getPayload[Shader](StyleField.Shader) set -> setPayload(StyleField.Shader, value, true) }
   /// Gets or sets a layout-neutral 2D transform for this element and its descendants.
   public prop Transform Transform? {
     get -> styleStorage.GetTransform() set -> styleStorage.SetTransform(value) }

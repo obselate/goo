@@ -561,9 +561,7 @@ internal struct StyleStorage {
 
   internal func SetState(bit uint16, v Style?) {
     CheckMutable()
-    if ownInteraction == nil && baseData?.BaseInteraction == nil && v == nil { return }
-    let i = ensureOwnInter()
-    i.Flags = i.Flags | bit
+    guard let i = optInter(bit, v != nil) else { return }
     if bit == StyleInteractionData.FlagHoverStyle { i.HoverStyle = v }
     else if bit == StyleInteractionData.FlagActiveStyle { i.ActiveStyle = v }
     else if bit == StyleInteractionData.FlagFocusStyle { i.FocusStyle = v }
@@ -684,7 +682,7 @@ private func tryGetLastFromList(list StyleEntries, field StyleField, out entry S
 }
 
 internal func mergeStateStyle(existing Style?, incoming Style, clones Dictionary[Style, Style]? = nil) Style {
-  if let prior = existing {
+  if let prior = existing && !incoming.ResetsBase {
     let activeClones = clones ?? Dictionary[Style, Style](ReferenceEqualityComparer.Instance)
     if activeClones.TryGetValue(incoming, out var seen) { return seen }
     let m = Style(prior, activeClones)
@@ -703,6 +701,7 @@ internal func mergeStateStyle(existing Style?, incoming Style, clones Dictionary
 public open class Style {
   internal var storage StyleStorage
 
+  internal var ResetsBase bool
   internal prop IsStyleFrozen bool { get -> storage.IsStyleFrozen }
   internal prop StyleInteraction StyleInteractionData? { get -> storage.StyleInteraction }
   internal prop TransitionSelection StyleMask {
@@ -731,6 +730,18 @@ public open class Style {
   private func setScalar(f StyleField, v float64?) { storage.SetNonNegScalar(f, v) }
   private func setEnum[T struct](f StyleField, v T?, max int32) { storage.SetEnum(f, v, max) }
 
+  shared {
+    private let none Style = createNone()
+    /// Gets a style with no declarations that removes an inherited style.
+    public prop None Style { get -> none }
+
+    private func createNone() Style {
+      let style = Style{ ResetsBase: true }
+      style.FreezeStyle(typeof(Style))
+      return style
+    }
+  }
+
   /// Creates an empty style declaration sink.
   public init() { storage.ownerObj = this }
 
@@ -743,6 +754,7 @@ public open class Style {
 
   internal init(basedOn Style, clones Dictionary[Style, Style]) {
     storage.ownerObj = this
+    ResetsBase = basedOn.ResetsBase
     clones[basedOn] = this
     storage.SetBasedOn(basedOn, clones)
   }
@@ -859,11 +871,11 @@ public open class Style {
   /// Gets or sets the background gradient.
   public prop BackgroundGradient Gradient? {
     get -> storage.GetObj[Gradient](StyleField.BackgroundGradient)
-    set -> storage.SetPayload(StyleField.BackgroundGradient, value) }
+    set -> storage.SetPayload(StyleField.BackgroundGradient, value, true) }
   /// Gets or sets the background image source.
   public prop BackgroundImageSource ImageSource? {
     get -> storage.GetObj[ImageSource](StyleField.BackgroundImageSource)
-    set -> storage.SetPayload(StyleField.BackgroundImageSource, value) }
+    set -> storage.SetPayload(StyleField.BackgroundImageSource, value, true) }
   /// Gets or sets how the background image fits its border box.
   public prop BackgroundImageFit ContentFit? {
     get -> getEnum[ContentFit](StyleField.BackgroundImageFit) set -> setEnum(StyleField.BackgroundImageFit, value, 3) }
@@ -923,7 +935,7 @@ public open class Style {
   public prop BlendMode BlendMode? { get -> getEnum[BlendMode](StyleField.BlendMode) set -> setEnum(StyleField.BlendMode, value, 15) }
   /// Gets or sets a layout-neutral fragment shader over the element and its retained subtree.
   public prop Shader Shader? {
-    get -> storage.GetObj[Shader](StyleField.Shader) set -> storage.SetPayload(StyleField.Shader, value) }
+    get -> storage.GetObj[Shader](StyleField.Shader) set -> storage.SetPayload(StyleField.Shader, value, true) }
   /// Gets or sets a layout-neutral 2D transform for this element and its descendants.
   public prop Transform Transform? { get -> storage.GetTransform() set -> storage.SetTransform(value) }
   /// Gets or sets the horizontal transform origin.

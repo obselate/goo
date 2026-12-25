@@ -87,7 +87,7 @@ type AccountsView() =
 | Callbacks and motion | Pass `fun` directly, also to `SimulationFactory`. Two cases still need a wrapper: async handlers (`Func<Task>(fun () -> task { ... })`) and delegate record fields (`OnEdit = Action<int>(fun n -> ...)`). Inside `Cell<'TProps>`, invoke parent `Props` callbacks with `this.Dispatch(...)` / `this.DispatchAsync(...)`. |
 | Protected `Cell` helpers | F# rejects calling `protected` members like `this.Animate<T>`, `this.Every`, and `this.After` inside lambdas or comprehensions (`FS0491`). Initialize `Anim<T>` arrays with `Array.zeroCreate` and a `for` loop in the constructor, or wrap the call in a `member private` helper on the cell. |
 | Units, edges, and hex colors | Call `Length.Px`, `Length.Percent`, `Edges(12.0, 16.0)`, `Edges.Horizontal(10.0)`, and `Color.Rgb`. For `Color.Hex`, pass a `0xRRGGBBu` literal or annotate helper parameters as `: uint32` to avoid `int`/`uint32` overload ambiguity (`FS0041`). |
-| Styles | Apply reusable styles via `Style = myStyle` on elements. Derive styles via `Style(BasedOn = baseStyle)`. |
+| Styles | Apply reusable styles via `Style = myStyle` on elements. Derive styles via `Style(BasedOn = baseStyle)`. Remove an inherited style via `HoverStyle = Style.None`. |
 | Tuples and events | `Color.TryParse`, `Length.TryParse`, and `VectorPath.TryParse` return `(bool * 'T)`. Subscribe to `Action<_>` events with `window.add_FocusChanged` / `window.remove_FocusChanged`. |
 
 [Checked sample](../samples/interop/FSharp/Program.fs) · [FunGoo](https://github.com/AngelMunoz/FunGoo) (community F# DSL) · [Docs](README.md)
