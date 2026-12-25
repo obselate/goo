@@ -378,6 +378,7 @@ internal class ImageSourceLease : IDisposable {
   private var payload DecodedImage?
   private var completed bool
   private var failed bool
+  private var error Exception?
   private var disposed bool
   private var verSnap int64
   private var verProv ImageSource?
@@ -431,7 +432,9 @@ internal class ImageSourceLease : IDisposable {
   public prop IsDisposed bool { get { lock gate { return disposed } } }
   /// Completes this binding as a failure.
   /// @returns False when this binding was already completed or released.
-  public func Fail() bool -> complete(nil)
+  /// @param error The exception of the loader, when there is one.
+  public func Fail(error Exception? = nil) bool -> complete(nil, error)
+  internal prop Error Exception? { get { lock gate { return error } } }
   internal func Result() DecodedImage? { lock gate { return payload } }
 
   /// Completes this binding with a retained source resource.
@@ -439,7 +442,7 @@ internal class ImageSourceLease : IDisposable {
   /// @returns False when this binding was already completed or released.
   public func Complete(source ImageSource) bool {
     ArgumentNullException.ThrowIfNull(source)
-    return complete(source)
+    return complete(source, nil)
   }
 
   private func snapVer() (bool, ImageSource?, int64) {
@@ -452,7 +455,7 @@ internal class ImageSourceLease : IDisposable {
     } else { r.Invoke() }
   }
 
-  private func complete(source ImageSource?) bool {
+  private func complete(source ImageSource?, cause Exception?) bool {
     let (ok0, prov, snap) = snapVer()
     if !ok0 || !verOk(prov, snap) { return false }
     let ret = source?.retainImage()
@@ -465,6 +468,7 @@ internal class ImageSourceLease : IDisposable {
           completed = true
           payload = ret
           failed = ret == nil
+          error = cause
           done = drainRegs()
           post = ownerPost
           tid = ownerTid

@@ -20,7 +20,12 @@ internal open class MotionParticle {
 }
 
 private sealed class AnimHandle[T](owner Anim[T]) : MotionParticle {
-  internal override func Tick(now float64) bool -> owner.tickInternal(now)
+  internal override func Tick(now float64) bool {
+    // An error of a custom Simulation or MotionConverter stops the run.
+    try { return owner.tickInternal(now) }
+    catch (err Exception) { if owner.owner?.CatchError(err, owner.owner!!, true) == nil { rethrow } }
+    return false
+  }
   internal override func RequestsFrame() bool -> owner.requestsFrameInternal()
   internal override func HasCompletion() bool -> owner.pending != nil
   internal override func DeliverCompletion() -> owner.completeInternal()
@@ -57,7 +62,7 @@ public class Anim[T] {
   private var memoS float64
   private var memoV T
   internal var pending MotionCompletionReason?
-  private var owner Cell?
+  internal var owner Cell?
   internal var targets List[Node]?
   private var infinite bool
   private var completed CellHandlers[Action[MotionCompletionReason]]
@@ -268,7 +273,7 @@ public class Anim[T] {
       dst = value
       stopSims(true)
       wakePaint()
-      if notify { onChg?.Invoke(value) }
+      if notify { report(value) }
     })
   }
 
@@ -391,12 +396,16 @@ public class Anim[T] {
   private func notifyOwner(value T) {
     Array.Copy(work, notified, work.Length)
     dep.Changed()
-    if let fn = onChg {
+    if onChg != nil {
       let prev = mutating
       mutating = true
-      try { fn(value) } finally { mutating = prev }
+      try { report(value) } finally { mutating = prev }
     }
     wakePaint()
+  }
+
+  private func report(value T) {
+    if let fn = onChg { CallbackDispatch.Guard(owner, () -> fn(value)) }
   }
 
   internal func completeInternal() {

@@ -250,9 +250,7 @@ public partial class Window {
       } catch (_ OperationCanceledException) {
       } catch (error Exception) {
         if !callbackClosing {
-          if scopeOwner == nil || scopeOwner.disposed || !scopeOwner.TryDispatchError(error, scopeOwner) {
-            rethrow
-          }
+          if scopeOwner == nil || !CallbackDispatch.Catch(error, scopeOwner) { rethrow }
         } else { cb.Error ??= error }
       } finally {
         if let s = scopeOwner { s.EndCallbackScope(prev!!, completed && !callbackClosing && !s.disposed) }
@@ -751,7 +749,7 @@ public partial class Window {
   }
 
   private func offscreenResult(status OffscreenRenderStatus) Task[OffscreenRenderResult] ->
-    Task.FromResult(OffscreenRenderResult{ Status: status, Error: "" })
+    Task.FromResult(OffscreenRenderResult{ Status: status })
 
   internal func RenderOffscreenAsync(root Cell, options OffscreenRenderOptions,
     cancellation CancellationToken = default(CancellationToken),

@@ -31,7 +31,7 @@ Default decode limits are 16 MiB encoded, 8192 pixels per dimension and 64 MiB d
 | --- | --- |
 | `ImageSource(width, height, pixels)` | Copies exactly `width * height * 4` row-major premultiplied RGBA bytes. Dimensions must be positive. |
 | `ImageSource.Transfer(width, height, pixels, released)` | Adopts the validated buffer. Do not read, write or reuse it until `released` runs. Rejected arguments leave ownership with the caller and do not call `released`. |
-| `ImageSource.FromAsync(loader)` | Runs an async loader (`Func[CancellationToken, Task[ImageSource]]`) on mount and cancels if unmounted or replaced before completion. |
+| `ImageSource.FromAsync(loader)` | Runs an async loader (`Func[CancellationToken, Task[ImageSource]]`) on mount and cancels if unmounted or replaced before completion. `Image.OnLoadFailed` gets the exception of a failed loader. |
 | `DynamicImageSource(initial, takeOwnership = false)` | Publishes mutable frames over time via `Publish(source, takeOwnership = false)`. Borrows `source` by default; pass `takeOwnership: true` only when transferring ownership of a temporary `ImageSource`. |
 
 Disposing a source releases its owner reference while mounted GPU uploads remain safe. The transfer callback runs exactly once after Goo can no longer read the buffer.

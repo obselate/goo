@@ -196,7 +196,8 @@ Load images from files, bytes, or streams with `ImageSource.FromFile`, `FromByte
 
 `Image.Placeholder` and `Image.Fallback` fill and clip to the image box while the
 source is pending or failed. They do not set its measured size. Completion updates
-the image on the UI thread without an app rebuild call.
+the image on the UI thread without an app rebuild call. `Image.OnLoadFailed` gets the
+exception of a failed `FromAsync` loader.
 
 `Assets.Open(name, assembly = nil)` and `Assets.ReadAllBytes(name, assembly = nil)` first resolve
 the exact manifest resource name, then a file under `AppContext.BaseDirectory`.

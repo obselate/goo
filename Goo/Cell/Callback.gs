@@ -34,6 +34,12 @@ internal struct CellHandlers[T Delegate] {
     for h in list { CallbackDispatch.Run(h.Owner, () -> call(h.Call)) }
   }
 
+  /// Raises an event that can fire on every frame. It rebuilds no Cell.
+  internal func RaiseFrame(call Action[T]) {
+    guard let list = items else { return }
+    for h in list { CallbackDispatch.Guard(h.Owner, () -> call(h.Call)) }
+  }
+
   /// Stops at the first handler that returns true.
   internal func Any(call Func[T, bool]) bool {
     guard let list = items else { return false }
@@ -56,9 +62,15 @@ internal shared class CallbackDispatch {
     return () -> Run(owner, work)
   }
 
-  internal func Bind[T any](work Func[T]) Func[T] {
-    let owner = OwnerOf(work)
-    return () -> Ask(owner, work)
+  /// Returns work that rebuilds the Cell that wrote `code`. Its errors go to the caller, not to OnError.
+  internal func BindTask[T any](code Delegate, work Func[T]) Func[T] {
+    let owner = OwnerOf(code)
+    return () -> {
+      guard let cell = owner else { return work() }
+      var result T
+      runScoped(cell, () -> { result = work() })
+      return result
+    }
   }
 
   internal func ResolveOwner(callback Delegate, fallbackOwner Cell?) Cell? {
@@ -75,23 +87,47 @@ internal shared class CallbackDispatch {
     return fallbackOwner
   }
 
+  /// Runs a callback and rebuilds its Cell. An error that no Cell takes leaves this call.
   internal func Run(owner Cell?, call Action) {
     guard let cell = owner else {
       call()
       return
     }
+    Cell.refusedError = nil
     // A document can change off the UI thread.
     if let window = cell.ContextWindow && !window.OwnsCurrentThread {
-      call()
-      window.Post(cell.RebuildFromState)
+      runOffThread(window, cell, call)
       return
     }
+    try { runScoped(cell, call) } catch (err Exception) { if !Catch(err, cell) { rethrow } }
+  }
+
+  private func runOffThread(window Window, cell Cell, call Action) {
+    try {
+      call()
+      window.Post(cell.RebuildFromState)
+    } catch (err Exception) { if !window.Post(() -> DispatchErr(err, cell)) { rethrow } }
+  }
+
+  private func runScoped(cell Cell, call Action) {
     let prev = cell.BeginCallbackScope()
     var ok = false
     try {
       call()
       ok = true
     } finally { cell.EndCallbackScope(prev, ok) }
+  }
+
+  /// Runs a callback that does not rebuild its Cell.
+  internal func Guard(owner Cell?, call Action) {
+    try { call() } catch (err Exception) { if owner?.CatchError(err, owner!!, true) == nil { rethrow } }
+  }
+
+  /// Sends an error of a callback to the nearest OnError. Returns false when no Cell takes it.
+  internal func Catch(error Exception, owner Cell) bool {
+    if owner.CatchError(error, owner, true) == nil { return false }
+    owner.RebuildFromState()
+    return true
   }
 
   internal func Ask[T any](owner Cell?, call Func[T]) T {
@@ -178,7 +214,7 @@ internal shared class CallbackDispatch {
   }
 
   internal func DispatchErr(error Exception, owner Cell?) {
-    if let o = owner && !o.disposed && o.TryDispatchError(error, o) { return }
+    if let o = owner && Catch(error, o) { return }
     ExceptionDispatchInfo.Capture(error).Throw()
   }
 

@@ -843,13 +843,13 @@ internal unsafe partial class VulkanWindowTarget {
         "The Cell is attached to a window. Offscreen rendering requires an unattached Cell.")
       let st = cancel.IsCancellationRequested || ownerClosed.IsCancellationRequested
         ? OffscreenRenderStatus.Cancelled : OffscreenRenderStatus.NotReady
-      return Task.FromResult(OffscreenRenderResult{ Status: st, Error: "" })
+      return Task.FromResult(OffscreenRenderResult{ Status: st })
     }
     var r = offscreenRenderer
     if r == nil || r.RuntimeLease == nil {
       r?.Dispose()
       guard let lease = VulkanSharedRuntime.TryAcquire() else {
-        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.NotReady, Error: "" })
+        return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.NotReady })
       }
       r = VulkanOffscreenRenderer(lease, () -> host.Wake(), true, false)
       offscreenRenderer = r

@@ -279,11 +279,10 @@ public shared class Application {
     public func InvokeAsync(action Action,
         cancellationToken CancellationToken = default(CancellationToken)) Task {
         ArgumentNullException.ThrowIfNull(action)
-        let work = CallbackDispatch.Bind(action)
-        return invokeAsync[bool](() -> {
-            work()
+        return invokeAsync(CallbackDispatch.BindTask(action, () -> {
+            action()
             return true
-        }, cancellationToken)
+        }), cancellationToken)
     }
 
     /// Queues a function on the application's UI thread and awaits its result or exception. Rebuilds like Post.
@@ -294,7 +293,7 @@ public shared class Application {
     public func InvokeAsync[T any](action Func[T],
         cancellationToken CancellationToken = default(CancellationToken)) Task[T] {
         ArgumentNullException.ThrowIfNull(action)
-        return invokeAsync(CallbackDispatch.Bind(action), cancellationToken)
+        return invokeAsync(CallbackDispatch.BindTask(action, action), cancellationToken)
     }
 
     private async func invokeAsync[T any](action Func[T], cancellationToken CancellationToken) Task[T] {

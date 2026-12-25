@@ -111,12 +111,32 @@ internal partial class Reconciler {
       }
     }
   }
+  /// The Cell above a failed rebuild that took its error. It must rebuild in the same pass.
+  internal var ErrorTaker Cell?
+
   private func recordError(error Exception, cell Cell) {
     if !refEq(lastError, error) {
       lastError = error
       lastErrorSource = cell
     }
   }
+  private func takeError(cell Cell, error Exception) bool {
+    recordError(error, cell)
+    if cell.ShowsFallback { return false }
+    try { return cell.TakeError(error, lastErrorSource!!) }
+    catch (failure Exception) {
+      recordError(failure, cell)
+      rethrow
+    }
+  }
+
+  /// Offers an error of content that Goo builds between two rebuilds. The builder belongs to `writer`.
+  internal func CatchContentError(n Node, writer Cell?, error Exception) bool {
+    let failed = refEq(lastError, error) ? lastErrorSource : nil
+    let first = failed == nil ? writer : CellOwnership.Nearest(n)
+    return first?.CatchError(error, failed ?? first!!) != nil
+  }
+
   private func configureCell(cell Cell, decl Blob) {
     cell.BindContext(Context, Owner)
     cell.contextReader?.Begin()
@@ -899,16 +919,10 @@ internal partial class Reconciler {
       var res Node
       try { res = renderAndMount(existing, cell, ref detached) }
       catch (error Exception) {
-        recordError(error, cell)
-        if !cell.OverridesOnError || cell.inErrorFallback || cell.caughtError != nil { rethrow }
-        cell.caughtError = error
-        cell.caughtSource = if let src = lastErrorSource && refEq(lastError, error) { src } else { cell }
-        cell.inErrorFallback = true
-        try {
-          let target = if let d = detached && !d.Retired { d }
-            else if let ex = existing && !ex.Retired { ex } else { nil }
-          res = renderAndMount(target, cell, ref detached)
-        } finally { cell.inErrorFallback = false }
+        if !takeError(cell, error) { rethrow }
+        let target = if let d = detached && !d.Retired { d }
+          else if let ex = existing && !ex.Retired { ex } else { nil }
+        res = renderAndMount(target, cell, ref detached)
       }
       if let p = owner {
         p.directChild = cell
@@ -989,7 +1003,15 @@ internal partial class Reconciler {
   }
 
   private func rebuildDirty(n Node, cell Cell, owner Cell?) Node {
-    if cell.IsDirtyFor(CauseFilter) { return rebuildMounted(n, cell, owner) }
+    if cell.IsDirtyFor(CauseFilter) {
+      try { return rebuildMounted(n, cell, owner) }
+      catch (error Exception) {
+        // The Cells above do not rebuild now, so the error would not pass them.
+        ErrorTaker = cell.CellAbove?.CatchError(error, lastErrorSource!!)
+        if ErrorTaker == nil { rethrow }
+        return n
+      }
+    }
     if let child = cell.directChild && child.HasDirtyFor(CauseFilter) {
       let rebuilt = rebuildDirty(n, child, cell)
       if owner == nil { syncCellSlotTraits(rebuilt, cell) }

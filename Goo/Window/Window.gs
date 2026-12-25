@@ -168,7 +168,7 @@ internal struct WindowNotifications {
   internal var OcclusionChanged CellHandlers[Action[WindowOcclusion]]
   internal var PreferencesChanged CellHandlers[Action[PlatformPreferences]]
   internal var PresentationAccepted Action[WindowPresentationAccepted]?
-  internal var FramePresented Action?
+  internal var FramePresented CellHandlers[Action]
   internal var DisplayChanged CellHandlers[Action]
 }
 

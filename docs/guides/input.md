@@ -98,8 +98,9 @@ Pointer, keyboard, text, and native focus changes share an ordered ingress queue
 Input injected from an input callback runs after the current event finishes.
 Synchronous nested focus callbacks preserve the outer event's cancellation
 controls. Controls expire when their dispatch finishes and cannot cancel work
-after an asynchronous continuation. A failing callback propagates its exception
-after terminal pointer, drag, or focus cleanup, and its input event is not replayed.
+after an asynchronous continuation. The exception of a failing callback goes to
+`Cell.OnError`. When no `Cell` takes it, it propagates after terminal pointer, drag, or
+focus cleanup, and its input event is not replayed.
 `PlatformInput.KeyRelease(key, modifiers)` preserves modifiers still held on release.
 
 Use `window.Input.Execute(TextCommand)` for focused text actions and clipboard access. `Paste` without `Text` reads the clipboard. Supplied paste text keeps `Paste` command interception and its separate undo group. `CancelEdit` restores a TextEntry's value from when it gained focus, reports the change, and blurs it. `CancelComposition` remains a separate action. A TextEditor controller accepts document commands directly.
@@ -261,7 +262,7 @@ Pass `true` as the third `DropTarget` constructor argument when a target must ow
 
 The selected target receives `Enter`, `Move`, `Leave`, and `Drop` snapshots through `Changed`. Positions are current target-local and logical-window coordinates. A successful `Drop` remains successful when its callback removes or reparents the target or source. Goo makes no further callback to a detached owner.
 
-Call `Goo.Embedding.PlatformInput.For(window).CancelDrag()` to cancel the session, and bind Escape explicitly when desired. Pointer cancellation, focus loss, window close, source removal or disablement, and callback failure also cancel it. Internal termination and capture cleanup run once. `DragSource.End` runs at most once only while its source remains mounted. Goo strongly retains the payload through an eligible `End`, then releases it. Goo never calls `Dispose` on consumer payloads. Callback cleanup preserves the original exception.
+Call `Goo.Embedding.PlatformInput.For(window).CancelDrag()` to cancel the session, and bind Escape explicitly when desired. Pointer cancellation, focus loss, window close, source removal or disablement, and a callback exception that no `OnError` takes also cancel it. Internal termination and capture cleanup run once. `DragSource.End` runs at most once only while its source remains mounted. Goo strongly retains the payload through an eligible `End`, then releases it. Goo never calls `Dispose` on consumer payloads. Callback cleanup preserves the original exception.
 
 Use `Goo.Embedding.PlatformInput.For(window).BeginDrag(sourceHandle)` to start the same lifecycle
 without a pointer. `UpdateDrag(targetHandle, modifiers)` selects an explicit

@@ -60,7 +60,6 @@ public open class Cell {
   private var mountHookRun bool
   private var skipCallbackRebuild bool
   private var callbackRebuild bool
-  internal var inErrorFallback bool
   internal var DirtyCause LayoutCause
   internal var directChild Cell?
   internal var mountKey string?
@@ -85,12 +84,22 @@ public open class Cell {
   private var callbackGeneration int64
   private var callbackContext WindowCallbackContext?
   private var callbackDepth int32
-  internal var caughtError Exception?
-  internal var caughtSource Cell?
+  private var caughtError Exception?
+  private var caughtSource Cell?
+  /// What OnError returned for caughtError, until Render shows it.
+  private var fallback Blob?
   internal var slotLayoutTraits object?
 
   internal prop CallbackGenerationSnapshot int64 { get { lock gate { return callbackGeneration } } }
-  internal prop OverridesOnError bool { get -> hasFlag(uint8(4)) }
+  internal prop ShowsFallback bool { get -> caughtError != nil && fallback == nil }
+  /// The next Cell above, also when it shares its element with this one.
+  internal prop CellAbove Cell? {
+    get {
+      // Handlers of an unmounted Cell can still run.
+      if disposed { return PropsOwner }
+      return mountedOwner ?? (if let parent = mountedNode?.Parent { CellOwnership.Nearest(parent) } else { nil })
+    }
+  }
   /// The Cell whose Build declared this mount.
   internal var PropsOwner Cell?
   internal prop ContextWindow Window? { get { lock gate { return contextWindow } } }
@@ -208,8 +217,9 @@ public open class Cell {
   protected open func Mounted() { }
   /// Runs once on the UI thread before elements are removed and Lifetime is cancelled, parent before child.
   protected open func Unmounting() { }
-  /// Handles an uncaught exception thrown while building, mounting, or running async work in this Cell or a descendant.
-  /// Return a fallback Blob to display until Retry() is called, or nil to let the error bubble to an ancestor Cell.
+  /// Handles an uncaught exception in the code of this Cell or of a Cell below it. Runs once for each error.
+  /// Return a fallback Blob to display until Retry() is called, or nil to pass the error to the next Cell above.
+  /// Runs again, like Build, when the fallback rebuilds. An error of a Cell inside the fallback goes to the next Cell above.
   protected open func OnError(error Exception, source Cell) Blob? -> nil
 
   /// Clears a caught error on this boundary Cell and schedules a fresh Build.
@@ -219,8 +229,7 @@ public open class Cell {
   }
 
   internal func RequestHotReloadRebuild() {
-    caughtError = nil
-    caughtSource = nil
+    clearError()
     Rebuild()
   }
 
@@ -266,23 +275,65 @@ public open class Cell {
   protected func DispatchAsync[T any](callback Func[T, Task]?, value T) ->
     CallbackDispatch.InvokeAsync(callback, value, dispatchOwner())
 
-  internal func TryDispatchError(error Exception, source Cell) bool {
+  private func clearError() {
+    caughtError = nil
+    caughtSource = nil
+    fallback = nil
+  }
+
+  /// Asks this Cell and then the Cells above it to take an error. Returns the Cell that took it.
+  /// A Cell that shows its fallback is asked again only for a callback of its own or of a Cell that the fallback replaced.
+  internal func CatchError(error Exception, source Cell, callback bool = false) Cell? {
     var cur Cell? = this
     while let c = cur {
-      if !c.disposed && !c.inErrorFallback && c.caughtError == nil && c.OverridesOnError {
-        c.caughtError = error
-        c.caughtSource = source
-        c.RestoreDirtyAndSubmit()
-        return true
+      // A closing window shows no fallback. An error inside a Build leaves it, and that Cell is asked then.
+      if c.building || c.contextWindow?.callbackClosing == true { return nil }
+      if !c.ShowsFallback || (callback && (c == source || source.disposed)) {
+        try {
+          if c.TakeError(error, source) {
+            c.RestoreDirtyAndSubmit()
+            return c
+          }
+        } catch (failure Exception) {
+          guard let taker = c.CellAbove?.CatchError(failure, c) else { rethrow }
+          return taker
+        }
       }
-      cur = c.mountedOwner
-      var node = cur == nil ? c.mountedNode?.Parent : nil
-      while let p = node && cur == nil {
-        cur = p.Fiber
-        node = p.Parent
+      cur = c.CellAbove
+    }
+    refusedError = error
+    return nil
+  }
+
+  /// Asks OnError. The next Render returns its answer.
+  internal func TakeError(error Exception, source Cell) bool {
+    if disposed || error == refusedError || !hasFlag(uint8(4)) { return false }
+    contextReader?.Begin()
+    let (reader, reads) = (StateReader, StateReadScope.Current)
+    let context = ContextEnvironment.Enter(ContextEnvironment{
+      Window: contextWindow, Frame: incomingContext, Cell: this, Reader: contextReader })
+    StateReader = this
+    StateReadScope.Current = nil
+    stateReadCount = 0
+    building = true
+    var answer Blob?
+    try { answer = OnError(error, source) }
+    finally {
+      building = false
+      StateReader = reader
+      StateReadScope.Current = reads
+      ContextEnvironment.Current = context
+      if answer == nil {
+        // The Cell still follows what its last Build read.
+        stateReadCount = stateReads?.Count ?? 0
+        contextReader?.Commit(true)
       }
     }
-    return false
+    if answer == nil { return false }
+    caughtError = error
+    caughtSource = source
+    fallback = answer
+    return true
   }
 
   internal func BeginCallback(operation CallbackOperation? = nil) SynchronizationContext? {
@@ -322,7 +373,7 @@ public open class Cell {
     if disposed || mountHookRun || mountedNode == nil { return }
     mountHookRun = true
     if !hasFlag(uint8(1)) { return }
-    try { CallbackDispatch.Run(this, Mounted) } catch (err Exception) when TryDispatchError(err, this) { }
+    CallbackDispatch.Run(this, Mounted)
   }
 
   internal func OwnTimer(t WindowTimer) -> (ownedTimers ??= List[WindowTimer]()).Add(t)
@@ -484,39 +535,23 @@ public open class Cell {
     directChild?.RefreshDirectMounts(n)
   }
 
-  private func tryFallback(err Exception, src Cell) Blob? {
-    inErrorFallback = true
-    try {
-      guard let fb = OnError(err, src) else { return nil }
-      commitStateReads()
-      return fb
-    } finally { inErrorFallback = false }
-  }
-
   internal func Render() Blob {
-    stateReadCount = 0
     let prev = StateReader
     StateReader = this
     building = true
+    refusedError = nil
     try {
-      if let err = caughtError {
-        if let fb = tryFallback(err, caughtSource ?? this) { return fb }
-        caughtError = nil
-        caughtSource = nil
-        ExceptionDispatchInfo.Capture(err).Throw()
+      var output = fallback
+      fallback = nil
+      if output == nil {
+        stateReadCount = 0
+        if let err = caughtError {
+          output = OnError(err, caughtSource ?? this)
+          if output == nil { ExceptionDispatchInfo.Capture(err).Throw() }
+        } else { output = BuildOutput() }
       }
-      let res = BuildOutput()
       commitStateReads()
-      return res
-    } catch (err Exception) {
-      if !inErrorFallback && OverridesOnError {
-        if let fb = tryFallback(err, this) {
-          caughtError = err
-          caughtSource = this
-          return fb
-        }
-      }
-      rethrow
+      return output!!
     } finally {
       building = false
       StateReader = prev
@@ -570,8 +605,7 @@ public open class Cell {
     contextReader = nil
     incomingContext = nil
     outgoingContext = nil
-    caughtError = nil
-    caughtSource = nil
+    clearError()
     if let list = anims { for p in list { try { p.Dispose() } catch (e Exception) { firstError ??= e } } }
     if let child = directChild {
       directChild = nil
@@ -604,6 +638,8 @@ public open class Cell {
 
   shared {
     @ThreadStatic internal var StateReader Cell?
+    /// The last error that no Cell took. It is not offered again while it leaves the callbacks around it.
+    @ThreadStatic internal var refusedError Exception?
     internal prop IsBuilding bool {
       get -> StateReader != nil || StateReadScope.Current != nil || ContextEnvironment.StateReader != nil
     }

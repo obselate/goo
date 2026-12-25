@@ -317,7 +317,7 @@ internal unsafe sealed class MetalWindowTarget : WindowRenderTarget, IDisposable
     root Cell, options OffscreenRenderOptions, cancellation CancellationToken,
     ownerClosed CancellationToken, reusable WindowCapture?
   ) Task[OffscreenRenderResult] {
-    if disposed { return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.NotReady, Error: "" }) }
+    if disposed { return Task.FromResult(OffscreenRenderResult{ Status: OffscreenRenderStatus.NotReady }) }
     using let backend = MetalOffscreenRenderer(ctx.Retain())
     return backend.RenderOffscreenAsync(root, options, cancellation, ownerClosed, reusable)
   }

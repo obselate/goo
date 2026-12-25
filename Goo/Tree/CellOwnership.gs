@@ -1,10 +1,17 @@
 package Goo
 
+import System
 import System.Collections.Generic
 
 internal class CellOwnership {
   shared {
     internal func ForCallback(node Node) Cell? -> node.CallbackOwner ?? Nearest(node)
+
+    /// Offers an error of code that draws or lays out this node to the nearest OnError.
+    internal func CatchError(node Node, error Exception) bool {
+      let owner = ForCallback(node)
+      return owner?.CatchError(error, owner!!) != nil
+    }
 
     internal func Nearest(node Node) Cell? {
       var current Node? = node

@@ -42,7 +42,7 @@ public class SvgSource {
     /// @param stream The readable SVG stream.
     /// @returns The reusable SVG source.
     /// @exception ArgumentNullException when stream is nil.
-    /// @exception SvgParseException when reading or parsing fails.
+    /// @exception SvgParseException when the SVG is invalid or unsupported. An error of the stream passes unchanged.
     public func Load(stream Stream) SvgSource {
       ArgumentNullException.ThrowIfNull(stream, paramName: "stream")
       return SvgSource(SvgParser.LoadStream(stream, "<stream>"))
@@ -53,7 +53,8 @@ public class SvgSource {
     /// @returns The reusable SVG source.
     /// @exception ArgumentException when path is empty or whitespace.
     /// @exception ArgumentNullException when path is nil.
-    /// @exception SvgParseException when reading or parsing fails.
+    /// @exception IOException when the file cannot be read, for example FileNotFoundException.
+    /// @exception SvgParseException when the SVG is invalid or unsupported.
     public func Load(path string) SvgSource {
       ArgumentException.ThrowIfNullOrWhiteSpace(path, paramName: "path")
       return SvgSource(SvgParser.LoadFile(path))
