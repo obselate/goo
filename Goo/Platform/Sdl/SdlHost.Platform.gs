@@ -186,6 +186,7 @@ internal unsafe partial class SdlHost {
     @DllImport("user32.dll") private func ReleaseCapture() int32;
     @DllImport("user32.dll") private func TrackMouseEvent(ref v WinTrackMouse) int32;
     @DllImport("user32.dll") private func GetFocus() nint;
+    @DllImport("user32.dll") private func GetForegroundWindow() nint;
     @DllImport("user32.dll") private func SetFocus(w nint) nint;
     @DllImport("user32.dll") private func IsChild(parent nint, child nint) int32;
     @DllImport("user32.dll") private func GetGUIThreadInfo(tid uint32, ref info WinGuiInfo) int32;
@@ -691,19 +692,22 @@ internal unsafe partial class SdlHost {
       && b.Owner.NativeTitlebarDoubleClick(float64(pt.X), float64(pt.Y))
   }
 
+  // When Windows refuses to bring a window to the front, it still gives it focus within this thread.
+  private func HasKeyboard(h nint) bool -> GetFocus() == h && GetForegroundWindow() == h
+
   internal func ObserveWindowsFocusMessage(h nint, msg uint32) {
     if msg == 0x7u || msg == 0x8u {
+      if msg == 0x7u && !HasKeyboard(h) { return }
       var ev = SDLEvent{}
       ev.Window.Type = msg == 0x7u ? SDLEventType.WindowFocusGained : SDLEventType.WindowFocusLost
       ev.Window.WindowID = windowId
       SDL.PeepEvents(&ev, 1, SDLEventAction.Addevent, 0u, 0u)
     } else if ShouldReclaimFocus(h) { SetFocus(h) }
-    else if GetFocus() == h && !keyboardFocused && !HasDescendantFocus(h) { RaiseFocusChanged(true) }
+    else if HasKeyboard(h) && !keyboardFocused { RaiseFocusChanged(true) }
   }
 
   private func SyncRestoredFocus() {
-    if PlatOs.Win && focusHookInstalled && focusWindow != nint(0)
-      && !HasDescendantFocus(focusWindow) && GetFocus() == focusWindow { RaiseFocusChanged(true) }
+    if focusHookInstalled && HasKeyboard(focusWindow) { RaiseFocusChanged(true) }
   }
 
   private func RaiseFocusChanged(value bool) {

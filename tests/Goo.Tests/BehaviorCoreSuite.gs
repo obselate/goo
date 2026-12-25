@@ -739,6 +739,12 @@ internal shared class BehaviorCoreSuite {
         Check.True(px[at(66, 44)] > uint8(200) && px[at(66, 44) + 1] > uint8(170), "FillCircles span circle must render yellow")
     }
 
+    @DllImport("user32.dll")
+    private func GetForegroundWindow() nint;
+    @DllImport("user32.dll")
+    private func GetShellWindow() nint;
+    @DllImport("user32.dll")
+    private func SetForegroundWindow(window nint) int32;
     @DllImport("user32.dll", EntryPoint: "GetWindowLongPtrW")
     private func GetWindowLong(window nint, index int32) nint;
     @DllImport("dwmapi.dll")
@@ -883,6 +889,7 @@ internal shared class BehaviorCoreSuite {
             runner.Add("NativeWindows", "EdgeDragRendersBeforeWindowMoves", () -> TestEdgeDragRendersFirst(), false)
             runner.Add("NativeWindows", "ShownWindowWaitsForFrame", () -> TestShownWindowWaitsForFrame(), false)
             runner.Add("NativeWindows", "OwnedWindowsFollowTopmost", () -> TestOwnedWindowsFollowTopmost(), false)
+            runner.Add("NativeWindows", "IsFocusedMatchesTheWindowInFront", () -> TestFocusAfterRefusedActivation(), false)
             runner.Add("NativeWindows", "RestoreRepeatsFrame", () -> TestRestoreRepeatsFrame(), false)
             runner.Add("NativeWindows", "DisplayChangedReportsWorkArea", () -> TestDisplayChangedForWorkArea(), false)
         }
@@ -1139,6 +1146,38 @@ internal shared class BehaviorCoreSuite {
 
     // SDL restacks owned windows whenever their owner moves. Without the topmost style they hide behind
     // a topmost owner, and Windows removes the style from the owner too.
+    // Windows may refuse RequestActivation after the user moves to another program, but still sends WM_SETFOCUS.
+    private func TestFocusAfterRefusedActivation() {
+        let window = HiddenWindow(true)
+        let wrong = System.Collections.Generic.List[string]()
+        let timers = System.Collections.Generic.List[IDisposable]()
+        let at = (ms float64, step Action) -> { timers.Add(window.After(TimeSpan.FromMilliseconds(ms), step)) }
+        let compare = (step string) -> {
+            let inFront = GetForegroundWindow() == window.NativeHandle.Handle
+            if window.IsFocused != inFront { wrong.Add("$step: IsFocused ${window.IsFocused}, in front $inFront") }
+        }
+        let _ = window.Open()
+        at(100.0, () -> { let _ = window.Show() })
+        at(500.0, () -> {
+            compare("shown")
+            let _ = SetForegroundWindow(GetShellWindow())
+        })
+        at(900.0, () -> {
+            compare("desktop in front")
+            let _ = window.RequestActivation()
+        })
+        at(1300.0, () -> {
+            compare("activation requested")
+            window.Close()
+        })
+        try {
+            Application.Run(window)
+        } finally {
+            for timer in timers { timer.Dispose() }
+        }
+        Check.Equal("", String.Join("; ", wrong))
+    }
+
     private func TestOwnedWindowsFollowTopmost() {
         let popupWindow = Check.NotNull(typeof(PopupWindow).GetField("window",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic), "PopupWindow.window field not found")
