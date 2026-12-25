@@ -506,7 +506,7 @@ public open class Theme : Style {
     return merged
   }
 
-  internal func ResolveVariant(mode ThemeMode, platform SystemTheme, hcPref bool) Theme {
+  internal func ResolveVariant(mode ThemeMode, platform SystemTheme?, hcPref bool) Theme {
     let wantDark = mode == ThemeMode.Dark || (mode == ThemeMode.System && platform == SystemTheme.Dark)
     if !wantDark && !hcPref { return this }
     let hc = hcPref ? HighContrast : nil
@@ -521,7 +521,7 @@ public open class Theme : Style {
 
   internal func ResolveFor(owner Window?) Theme ->
     ResolveVariant(owner?.ThemeModeInternal ?? ThemeMode.System,
-      owner?.Preferences.Theme ?? SystemTheme.Unknown, owner?.Preferences.HighContrast == true)
+      owner?.Preferences.Theme, owner?.Preferences.HighContrast == true)
 
   internal func SlotFor(kind BlobKind) Style? -> slot(kind)
 

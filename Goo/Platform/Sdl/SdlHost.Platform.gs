@@ -119,7 +119,7 @@ internal unsafe partial class SdlHost {
   private var minimizePending bool
   private var waylandVulkanFrame bool
   private var nativeBackdrop NativeBackdrop?
-  private var frameTheme SystemTheme
+  private var frameTheme SystemTheme?
   private var contentUnderTitlebar bool
   private var macWindow nint
   private var focusHookInstalled bool
@@ -201,7 +201,7 @@ internal unsafe partial class SdlHost {
       } finally { SdlRuntime.Release() }
     }
 
-    private func ReadWindowsPreferences(theme SystemTheme) PlatformPreferences {
+    private func ReadWindowsPreferences(theme SystemTheme?) PlatformPreferences {
       let motion bool? = ReadAnimPref(0x1042u, 0u, out var anim, 0u) != 0 ? anim == 0 : nil
       let pal = [7]Color?
       var sounds bool?
@@ -222,7 +222,7 @@ internal unsafe partial class SdlHost {
       }
     }
 
-    private func ReadMacPreferences(theme SystemTheme) PlatformPreferences {
+    private func ReadMacPreferences(theme SystemTheme?) PlatformPreferences {
       ObjC.CFPreferencesAppSynchronize(macGlobalPrefs)
       let enabled = ObjC.CFPreferencesGetAppBooleanValue(macSoundKey, macGlobalPrefs, out var valid)
       let sounds bool? = valid != 0 ? enabled != 0 : nil
@@ -437,7 +437,7 @@ internal unsafe partial class SdlHost {
 
   private func CocoaWindow() nint -> macWindow != nint(0) ? macWindow : WinProp("SDL.window.cocoa.window")
 
-  internal func SetFrameTheme(value SystemTheme) {
+  internal func SetFrameTheme(value SystemTheme?) {
     ThrowIfDisposed()
     frameTheme = value
     RefreshPreferences(false)
@@ -446,8 +446,7 @@ internal unsafe partial class SdlHost {
 
   private func ApplyFrameTheme() {
     if PlatOs.Win {
-      WindowsBackdrop.SetFrameTheme(
-        WindowsHandle(), frameTheme == SystemTheme.Unknown ? preferences.Theme : frameTheme)
+      WindowsBackdrop.SetFrameTheme(WindowsHandle(), frameTheme ?? preferences.Theme)
     } else if PlatOs.Mac { MacBackdrop.SetFrameTheme(CocoaWindow(), frameTheme) }
   }
 
@@ -791,7 +790,7 @@ internal unsafe partial class SdlHost {
       preferredLocalesRead = true
     }
     let rawTheme = SDL.SDL_GetSystemTheme()
-    let theme = rawTheme == 1 ? SystemTheme.Light : (rawTheme == 2 ? SystemTheme.Dark : SystemTheme.Unknown)
+    let theme SystemTheme? = if rawTheme == 1 { SystemTheme.Light } else if rawTheme == 2 { SystemTheme.Dark } else { nil }
     var val = (PlatOs.Win ? ReadWindowsPreferences(theme)
       : PlatOs.Mac ? ReadMacPreferences(theme)
       : PlatOs.Lin ? ReadLinuxPreferences(theme)
@@ -799,7 +798,7 @@ internal unsafe partial class SdlHost {
     if let motion = ReducedMotionOverrideForTest { val = val.WithReducedMotion(motion) }
     if preferences == val { return false }
     preferences = val
-    if frameTheme == SystemTheme.Unknown && PlatOs.Win { ApplyFrameTheme() }
+    if frameTheme == nil && PlatOs.Win { ApplyFrameTheme() }
     PreferencesChanged?.Invoke(val)
     return true
   }
@@ -834,7 +833,7 @@ internal unsafe partial class SdlHost {
     } finally { SDL.Free(*void(native)) }
   }
 
-  private func ReadLinuxPreferences(theme SystemTheme) PlatformPreferences {
+  private func ReadLinuxPreferences(theme SystemTheme?) PlatformPreferences {
     if !portalUnavailable {
       if prefBus == nil { ConnectPreferencePortal() }
       if let bus = prefBus && bus.IsConnected && Interlocked.Exchange(ref portalDirty, 0) != 0 {

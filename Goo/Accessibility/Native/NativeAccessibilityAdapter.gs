@@ -755,12 +755,8 @@ internal class NativeAccessibilityAdapter : AccessibilityAdapter, IDisposable {
             setBool(t, n.Selected, "selected")
             setBool(t, n.Expanded, "expanded")
             if n.Invalid == true { akU8("node_set_invalid", t, uint8(0)) }
-            if n.Checked != AccessibilityChecked.Unspecified {
-                akU8("node_set_toggled", t, uint8(n.Checked) - uint8(1))
-            }
-            if n.Orientation != AccessibilityOrientation.Unspecified {
-                akU8("node_set_orientation", t, uint8(n.Orientation) - uint8(1))
-            }
+            if let value = n.Checked { akU8("node_set_toggled", t, uint8(value)) }
+            if let value = n.Orientation { akU8("node_set_orientation", t, uint8(value)) }
             if n.HasPopup == true {
                 akU8("node_set_has_popup", t, n.Role == AccessibilityRole.ComboBox ? uint8(1) : uint8(0))
             }

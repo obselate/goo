@@ -186,7 +186,7 @@ public class BrowserWindowHost : EmbeddedWindowHost {
     let a = kindAndA >> 4
     if kind == 3 {
       InputPolicy.Mac = b != 0
-      let theme = SystemTheme(a & 3)
+      let theme SystemTheme? = if (a & 3) == 0 { nil } else { SystemTheme((a & 3) - 1) }
       let rmCode = (a >> 4) & 3
       let hcCode = (a >> 8) & 3
       let reducedMotion bool? = if rmCode == 0 { nil } else { rmCode == 2 }

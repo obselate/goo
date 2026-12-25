@@ -310,7 +310,7 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
                         if mode == UiMode.NightNo {
                             SystemTheme.Light
                         } else {
-                            SystemTheme.Unknown
+                            nil
                         }
                     )
                 },

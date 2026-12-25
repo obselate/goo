@@ -72,7 +72,7 @@ internal shared class MetricSubscriptions {
   }
 
   internal func AddElement(handle ElementHandle, callback Action[ElementMetrics]) {
-    ArgumentNullException.ThrowIfNull(callback, "callback")
+    if callback == nil { return }
     handle.AttachedWindow()?.RequireElementHandleThread("ElementHandle.MetricsChanged")
     let st = handle.metricState ??= ElementMetricSubscription()
     st.Callbacks += callback
@@ -128,7 +128,7 @@ internal shared class MetricSubscriptions {
   }
 
   internal func AddWindow(owner Window, callback Action[WindowMetrics]) {
-    ArgumentNullException.ThrowIfNull(callback, "callback")
+    if callback == nil { return }
     owner.RequireElementHandleThread("Window.MetricsChanged")
     let st = owner.metricState ??= WindowMetricSubscription()
     st.Callbacks += callback

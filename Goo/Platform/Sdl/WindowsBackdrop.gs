@@ -203,7 +203,7 @@ internal unsafe class WindowsBackdrop : NativeBackdrop {
         resize ? r.Right - r.Left : 0, resize ? r.Bottom - r.Top : 0, f)
     }
 
-    internal func SetFrameTheme(w nint, t SystemTheme) {
+    internal func SetFrameTheme(w nint, t SystemTheme?) {
       if w != nint(0) { DwmAttr(w, 20u, t == SystemTheme.Dark ? 1 : 0) }
     }
     internal func SetCloaked(w nint, v bool) bool -> w != nint(0) && DwmAttr(w, 13u, v ? 1 : 0)

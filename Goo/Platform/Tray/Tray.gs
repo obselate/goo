@@ -29,16 +29,17 @@ public enum TrayStatus {
 public class TrayOptions {
   private var tooltip string = ""
   private var menu IReadOnlyList[MenuItem] = Array.Empty[MenuItem]()
+  private var icons IReadOnlyList[ImageSource] = Array.Empty[ImageSource]()
 
   /// Gets one or more icon sizes (1 to 512 pixels per side). The first entry is the primary icon.
-  public prop Icons IReadOnlyList[ImageSource] { get; init; }
+  public prop Icons IReadOnlyList[ImageSource] { get -> icons init -> icons = value ?? Array.Empty[ImageSource]() }
   /// Gets the tooltip, with at most 127 UTF-16 units and no NUL characters. Hosts may hide it.
   public prop Tooltip string { get -> tooltip init -> tooltip = value ?? "" }
   /// Gets the native menu. Include an Open command because some hosts consume primary clicks.
   public prop Menu IReadOnlyList[MenuItem] { get -> menu init -> menu = value ?? Array.Empty[MenuItem]() }
 
   /// Creates empty options. Set Icons before use.
-  public init() { Icons = Array.Empty[ImageSource]() }
+  public init() { }
 
   /// Creates tray options from a single ImageSource.
   public init(icon ImageSource, tooltip string = "", menu IReadOnlyList[MenuItem]? = nil) {
@@ -179,8 +180,6 @@ internal class TrayContent {
   internal init(id string, options TrayOptions) {
     ArgumentNullException.ThrowIfNull(id)
     ArgumentNullException.ThrowIfNull(options)
-    ArgumentNullException.ThrowIfNull(options.Icons)
-    ArgumentNullException.ThrowIfNull(options.Tooltip)
     if id.Length == 0 || id.Length > 255 || id.Contains(char(0)) {
       throw ArgumentException("Id must be 1..255 UTF-16 units with no NUL", "id")
     }

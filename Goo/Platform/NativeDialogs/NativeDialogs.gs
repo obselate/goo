@@ -52,29 +52,30 @@ public func (left MessageBoxButton) operator != (right MessageBoxButton) bool ->
 
 /// Supplies native message-box content, copied when accepted.
 public class MessageBoxOptions {
+  private var title string = ""
+  private var message string = ""
+  private var buttons IReadOnlyList[MessageBoxButton] = Array.Empty[MessageBoxButton]()
+
   /// Gets the native title.
-  public prop Title string { get; init; }
+  public prop Title string { get -> title init -> title = value ?? "" }
   /// Gets the plain-text message.
-  public prop Message string { get; init; }
+  public prop Message string { get -> message init -> message = value ?? "" }
   /// Gets the native severity.
   public prop Icon MessageBoxIcon { get; init; }
-  /// Gets one to eight buttons with unique nonnegative identifiers.
-  public prop Buttons IReadOnlyList[MessageBoxButton] { get; init; }
+  /// Gets up to eight buttons with unique nonnegative identifiers. An empty list shows one OK button with identifier 0.
+  public prop Buttons IReadOnlyList[MessageBoxButton] {
+    get -> buttons init -> buttons = value ?? Array.Empty[MessageBoxButton]() }
 
-  /// Creates options with empty content and no buttons.
-  public init() {
-    Title = ""
-    Message = ""
-    Buttons = Array.Empty[MessageBoxButton]()
-  }
+  /// Creates options with empty content and one OK button.
+  public init() { }
 
   /// Creates options with explicit title, message, icon, and buttons.
   public init(title string, message string, icon MessageBoxIcon = MessageBoxIcon.Information,
     buttons IReadOnlyList[MessageBoxButton]? = nil) {
-    Title = title ?? ""
-    Message = message ?? ""
+    this.title = title ?? ""
+    this.message = message ?? ""
     Icon = icon
-    Buttons = buttons ?? Array.Empty[MessageBoxButton]()
+    this.buttons = buttons ?? Array.Empty[MessageBoxButton]()
   }
 }
 
@@ -150,22 +151,22 @@ internal shared class NativeDialogs {
     return req.Task
   }
 
-  private func Copy(opts MessageBoxOptions) MessageBoxOptions {
+  internal func Copy(opts MessageBoxOptions) MessageBoxOptions {
     ArgumentNullException.ThrowIfNull(opts)
     if opts.Icon < MessageBoxIcon.Information || opts.Icon > MessageBoxIcon.Error {
       throw ArgumentOutOfRangeException("Icon")
     }
     CheckText(opts.Title, "Title")
     CheckText(opts.Message, "Message")
-    if opts.Buttons == nil || opts.Buttons.Count < 1 || opts.Buttons.Count > 8 {
-      throw ArgumentException("Message boxes require one to eight buttons", "options")
-    }
-    let buttons = [opts.Buttons.Count]MessageBoxButton
+    if opts.Buttons.Count > 8 { throw ArgumentException("Message boxes allow up to eight buttons", "options") }
+    let source = opts.Buttons.Count > 0 ? opts.Buttons
+      : []MessageBoxButton{ MessageBoxButton(0, "OK", !PlatOs.Droid) }
+    let buttons = [source.Count]MessageBoxButton
     let ids = HashSet[int32]()
     var defs = 0
     var cancels = 0
     for i in 0 ... buttons.Length {
-      let b = opts.Buttons[i]
+      let b = source[i]
       if b.Id < 0 || !ids.Add(b.Id) { throw ArgumentException("Buttons need unique nonnegative IDs") }
       CheckText(b.Text, "Button.Text")
       if b.Default { defs++ }
@@ -182,8 +183,8 @@ internal shared class NativeDialogs {
   }
 
   private func CheckText(text string, name string) {
-    if text == nil || text.IndexOf('\0') >= 0 {
-      throw ArgumentException("Native text must be non-null and contain no NUL", name)
+    if text.IndexOf('\0') >= 0 {
+      throw ArgumentException("Native text must contain no NUL", name)
     }
   }
 }

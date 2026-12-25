@@ -41,6 +41,9 @@ public partial class PopupWindow : IDisposable {
   private var reason PopupDismissReason
   private var previousFocus WeakReference?
   private var embeddedSurface EmbeddedPopupSurface?
+  private var requestedSize LayoutSize?
+  private var requestedMaximum LayoutSize?
+  private var requestedPlacement PortalPlacement
   internal var NativeTimestamp uint64
 
   /// Creates a popup with an independent root and a desktop or Android owner.
@@ -113,6 +116,9 @@ public partial class PopupWindow : IDisposable {
     NativeTimestamp = PopupInputContext.Timestamp
     closing = false
     reason = PopupDismissReason.Programmatic
+    requestedSize = size
+    requestedMaximum = maximum
+    requestedPlacement = placement
     window.SetPopupPlacement(anchor, resolveSize(size, maximum), placement)
     if let focused = owner.PopupFocusedNode { previousFocus = WeakReference(focused) }
     started = true
@@ -141,12 +147,19 @@ public partial class PopupWindow : IDisposable {
   }
 
   /// Updates requested size and parent-local placement without changing the root.
+  /// An omitted size, maximum or placement keeps its last value. A popup without a size measures its root again.
   public func UpdatePlacement(anchor ElementRect, size LayoutSize? = nil, maximum LayoutSize? = nil,
-    placement PortalPlacement = PortalPlacement.BottomStart) bool {
+    placement PortalPlacement? = nil) bool {
     requireUsable()
-    ValidatePlacement(anchor, size, maximum, placement)
+    let nextSize = size ?? requestedSize
+    let nextMaximum = maximum ?? requestedMaximum
+    let nextPlacement = placement ?? requestedPlacement
+    ValidatePlacement(anchor, nextSize, nextMaximum, nextPlacement)
+    requestedSize = nextSize
+    requestedMaximum = nextMaximum
+    requestedPlacement = nextPlacement
     return IsOpen && !closing
-      && window.UpdateNativePopup(anchor, resolveSize(size, maximum), placement, embeddedSurface)
+      && window.UpdateNativePopup(anchor, resolveSize(nextSize, nextMaximum), nextPlacement, embeddedSurface)
         == WindowOperationResult.Accepted
   }
 

@@ -125,7 +125,7 @@ ctor|Goo.FocusScopeOptions|public|()
 ctor|Goo.FocusScopeOptions|public|(modal:System.Boolean,restoreFocus:System.Boolean=true,initialFocus:Goo.ElementHandle?=null)
 ctor|Goo.FontVariation|public|(tag:System.String,value:System.Single)
 ctor|Goo.GpuSurface|public|()
-ctor|Goo.GpuSurface|public|(session:Goo.Embedding.GpuSurfaceSession,fit:Goo.ContentFit=Contain)
+ctor|Goo.GpuSurface|public|(session:Goo.Embedding.GpuSurfaceSession?,fit:Goo.ContentFit=Contain)
 ctor|Goo.GradientStop|public|(offset:System.Double,color:Goo.Color)
 ctor|Goo.GraphicsUnavailableException|public|(message:System.String)
 ctor|Goo.GraphicsUnavailableException|public|(message:System.String,innerException:System.Exception)
@@ -236,7 +236,7 @@ ctor|Goo.TextEntry|public|()
 ctor|Goo.TextEntry|public|(value:System.String?,onChange:System.Action`1<System.String>?=null)
 ctor|Goo.TextIme|public|()
 ctor|Goo.TextIme|public|(onInput:System.Action`1<System.String>?,onComposition:System.Action`1<Goo.TextCompositionEvent>?=null,onCompositionCancel:System.Action?=null,onCandidates:System.Action`1<Goo.TextCandidateEvent>?=null)
-ctor|Goo.TextInputOptions|public|(purpose:Goo.InputPurpose=Text,enterAction:Goo.EnterAction=Done,autofillHints:System.Collections.Generic.IReadOnlyList`1<System.String>?=null)
+ctor|Goo.TextInputOptions|public|(purpose:Goo.InputPurpose=Text,enterAction:System.Nullable`1<Goo.EnterAction>=null,autofillHints:System.Collections.Generic.IReadOnlyList`1<System.String>?=null)
 ctor|Goo.TextPosition|public|(offset:System.Int32,affinity:Goo.TextAffinity=Downstream)
 ctor|Goo.TextPresentationLayer|public|(document:Goo.TextDocument)
 ctor|Goo.TextRange|public|(Start:System.Int32,Length:System.Int32)
@@ -378,16 +378,14 @@ enum|Goo.AccessibilityAction|Scroll|10
 enum|Goo.AccessibilityAction|Select|6
 enum|Goo.AccessibilityAction|SetSelection|3
 enum|Goo.AccessibilityAction|SetValue|2
-enum|Goo.AccessibilityChecked|False|1
-enum|Goo.AccessibilityChecked|Mixed|3
-enum|Goo.AccessibilityChecked|True|2
-enum|Goo.AccessibilityChecked|Unspecified|0
+enum|Goo.AccessibilityChecked|False|0
+enum|Goo.AccessibilityChecked|Mixed|2
+enum|Goo.AccessibilityChecked|True|1
 enum|Goo.AccessibilityLive|Assertive|2
 enum|Goo.AccessibilityLive|Off|0
 enum|Goo.AccessibilityLive|Polite|1
-enum|Goo.AccessibilityOrientation|Horizontal|1
-enum|Goo.AccessibilityOrientation|Unspecified|0
-enum|Goo.AccessibilityOrientation|Vertical|2
+enum|Goo.AccessibilityOrientation|Horizontal|0
+enum|Goo.AccessibilityOrientation|Vertical|1
 enum|Goo.AccessibilityRole|Alert|23
 enum|Goo.AccessibilityRole|Auto|0
 enum|Goo.AccessibilityRole|Button|4
@@ -857,9 +855,8 @@ enum|Goo.StrokeCap|Square|2
 enum|Goo.StrokeJoin|Bevel|2
 enum|Goo.StrokeJoin|Miter|0
 enum|Goo.StrokeJoin|Round|1
-enum|Goo.SystemTheme|Dark|2
-enum|Goo.SystemTheme|Light|1
-enum|Goo.SystemTheme|Unknown|0
+enum|Goo.SystemTheme|Dark|1
+enum|Goo.SystemTheme|Light|0
 enum|Goo.TextAffinity|Downstream|0
 enum|Goo.TextAffinity|Upstream|1
 enum|Goo.TextAlign|Center|1
@@ -1704,7 +1701,7 @@ method|Goo.Point|op_Inequality|static|public|generic:|(left:Goo.Point,right:Goo.
 method|Goo.PopupWindow|Close|instance|public|generic:|()->System.Void
 method|Goo.PopupWindow|Dispose|instance|public|generic:|()->System.Void
 method|Goo.PopupWindow|Open|instance|public|generic:|(anchor:Goo.ElementRect,size:System.Nullable`1<Goo.LayoutSize>=null,maximum:System.Nullable`1<Goo.LayoutSize>=null,placement:Goo.PortalPlacement=BottomStart)->System.Boolean
-method|Goo.PopupWindow|UpdatePlacement|instance|public|generic:|(anchor:Goo.ElementRect,size:System.Nullable`1<Goo.LayoutSize>=null,maximum:System.Nullable`1<Goo.LayoutSize>=null,placement:Goo.PortalPlacement=BottomStart)->System.Boolean
+method|Goo.PopupWindow|UpdatePlacement|instance|public|generic:|(anchor:Goo.ElementRect,size:System.Nullable`1<Goo.LayoutSize>=null,maximum:System.Nullable`1<Goo.LayoutSize>=null,placement:System.Nullable`1<Goo.PortalPlacement>=null)->System.Boolean
 method|Goo.Portal|Add|instance|public|generic:|(child:Goo.Blob)->System.Void
 method|Goo.Portal|GetEnumerator|instance|public|generic:|()->System.ArraySegment`1+Enumerator<Goo.Blob>
 method|Goo.PressGestureEvent|Equals|instance|public|generic:|(other:Goo.PressGestureEvent)->System.Boolean
@@ -2081,7 +2078,7 @@ property|Goo.AccessibilityValue|Text|System.String|instance|get:public,init:publ
 property|Goo.Accessibility|Actions|System.Collections.Generic.IReadOnlyList`1<Goo.AccessibilityAction>|instance|get:public,set:public|index:()
 property|Goo.Accessibility|Atomic|System.Nullable`1<System.Boolean>|instance|get:public,set:public|index:()
 property|Goo.Accessibility|Busy|System.Nullable`1<System.Boolean>|instance|get:public,set:public|index:()
-property|Goo.Accessibility|Checked|Goo.AccessibilityChecked|instance|get:public,set:public|index:()
+property|Goo.Accessibility|Checked|System.Nullable`1<Goo.AccessibilityChecked>|instance|get:public,set:public|index:()
 property|Goo.Accessibility|ColumnCount|System.Nullable`1<System.Int32>|instance|get:public,set:public|index:()
 property|Goo.Accessibility|ColumnIndex|System.Nullable`1<System.Int32>|instance|get:public,set:public|index:()
 property|Goo.Accessibility|CustomRole|System.String|instance|get:public,set:public|index:()
@@ -2097,7 +2094,7 @@ property|Goo.Accessibility|MultiSelectable|System.Nullable`1<System.Boolean>|ins
 property|Goo.Accessibility|Multiline|System.Nullable`1<System.Boolean>|instance|get:public,set:public|index:()
 property|Goo.Accessibility|Name|System.String|instance|get:public,set:public|index:()
 property|Goo.Accessibility|OnAction|System.Func`2<Goo.AccessibilityActionRequest,System.Boolean>?|instance|get:public,set:public|index:()
-property|Goo.Accessibility|Orientation|Goo.AccessibilityOrientation|instance|get:public,set:public|index:()
+property|Goo.Accessibility|Orientation|System.Nullable`1<Goo.AccessibilityOrientation>|instance|get:public,set:public|index:()
 property|Goo.Accessibility|PositionInSet|System.Nullable`1<System.Int32>|instance|get:public,set:public|index:()
 property|Goo.Accessibility|Range|System.Nullable`1<Goo.AccessibilityValue>|instance|get:public,set:public|index:()
 property|Goo.Accessibility|ReadOnly|System.Nullable`1<System.Boolean>|instance|get:public,set:public|index:()
@@ -2432,7 +2429,7 @@ property|Goo.Embedding.AccessibilityNode|Atomic|System.Nullable`1<System.Boolean
 property|Goo.Embedding.AccessibilityNode|Bounds|Goo.ElementRect|abstract|get:public|index:()
 property|Goo.Embedding.AccessibilityNode|Busy|System.Nullable`1<System.Boolean>|abstract|get:public|index:()
 property|Goo.Embedding.AccessibilityNode|Caret|System.Nullable`1<System.Int32>|abstract|get:public|index:()
-property|Goo.Embedding.AccessibilityNode|Checked|Goo.AccessibilityChecked|abstract|get:public|index:()
+property|Goo.Embedding.AccessibilityNode|Checked|System.Nullable`1<Goo.AccessibilityChecked>|abstract|get:public|index:()
 property|Goo.Embedding.AccessibilityNode|Children|System.Collections.Generic.IReadOnlyList`1<Goo.Embedding.AccessibilityNode>|abstract|get:public|index:()
 property|Goo.Embedding.AccessibilityNode|ColumnCount|System.Nullable`1<System.Int32>|abstract|get:public|index:()
 property|Goo.Embedding.AccessibilityNode|ColumnIndex|System.Nullable`1<System.Int32>|abstract|get:public|index:()
@@ -2451,7 +2448,7 @@ property|Goo.Embedding.AccessibilityNode|Modal|System.Nullable`1<System.Boolean>
 property|Goo.Embedding.AccessibilityNode|MultiSelectable|System.Nullable`1<System.Boolean>|abstract|get:public|index:()
 property|Goo.Embedding.AccessibilityNode|Multiline|System.Nullable`1<System.Boolean>|abstract|get:public|index:()
 property|Goo.Embedding.AccessibilityNode|Name|System.String|abstract|get:public|index:()
-property|Goo.Embedding.AccessibilityNode|Orientation|Goo.AccessibilityOrientation|abstract|get:public|index:()
+property|Goo.Embedding.AccessibilityNode|Orientation|System.Nullable`1<Goo.AccessibilityOrientation>|abstract|get:public|index:()
 property|Goo.Embedding.AccessibilityNode|PositionInSet|System.Nullable`1<System.Int32>|abstract|get:public|index:()
 property|Goo.Embedding.AccessibilityNode|ReadOnly|System.Nullable`1<System.Boolean>|abstract|get:public|index:()
 property|Goo.Embedding.AccessibilityNode|Relationships|Goo.Embedding.AccessibilityRelationshipIds|abstract|get:public|index:()
@@ -2667,6 +2664,7 @@ property|Goo.Length|IsPercent|System.Boolean|instance|get:public|index:()
 property|Goo.Length|Magnitude|System.Double|instance|get:public|index:()
 property|Goo.Length|MaxContent|Goo.Length|static|get:public|index:()
 property|Goo.Length|MinContent|Goo.Length|static|get:public|index:()
+property|Goo.Length|None|Goo.Length|static|get:public|index:()
 property|Goo.Length|Unit|Goo.LengthUnit|instance|get:public,init:internal|index:()
 property|Goo.LinearGradient|Angle|System.Double|instance|get:public|index:()
 property|Goo.LinearGradient|Stops|System.Collections.Generic.IReadOnlyList`1<Goo.GradientStop>|virtual|get:public|index:()
@@ -2756,7 +2754,7 @@ property|Goo.PlatformPreferences|HighContrast|System.Nullable`1<System.Boolean>|
 property|Goo.PlatformPreferences|PreferredLocales|System.Collections.Generic.IReadOnlyList`1<System.String>?|instance|get:public,init:public|index:()
 property|Goo.PlatformPreferences|ReducedMotion|System.Nullable`1<System.Boolean>|instance|get:public,init:public|index:()
 property|Goo.PlatformPreferences|TextScaleFactor|System.Nullable`1<System.Double>|instance|get:public,init:public|index:()
-property|Goo.PlatformPreferences|Theme|Goo.SystemTheme|instance|get:public,init:public|index:()
+property|Goo.PlatformPreferences|Theme|System.Nullable`1<Goo.SystemTheme>|instance|get:public,init:public|index:()
 property|Goo.PointerDragEvent|Delta|Goo.Point|instance|get:public,init:internal|index:()
 property|Goo.PointerDragEvent|Device|Goo.PointerDevice|instance|get:public|index:()
 property|Goo.PointerDragEvent|IsOverTarget|System.Boolean|instance|get:public|index:()
@@ -3101,7 +3099,7 @@ property|Goo.TextIme|OnCompositionCancel|System.Action?|instance|get:public,init
 property|Goo.TextIme|OnComposition|System.Action`1<Goo.TextCompositionEvent>?|instance|get:public,init:public|index:()
 property|Goo.TextIme|OnInput|System.Action`1<System.String>?|instance|get:public,init:public|index:()
 property|Goo.TextInputOptions|AutofillHints|System.Collections.Generic.IReadOnlyList`1<System.String>|instance|get:public,init:public|index:()
-property|Goo.TextInputOptions|EnterAction|Goo.EnterAction|instance|get:public,init:public|index:()
+property|Goo.TextInputOptions|EnterAction|System.Nullable`1<Goo.EnterAction>|instance|get:public,init:public|index:()
 property|Goo.TextInputOptions|Purpose|Goo.InputPurpose|instance|get:public,init:public|index:()
 property|Goo.TextPosition|Affinity|Goo.TextAffinity|instance|get:public,init:public|index:()
 property|Goo.TextPosition|Offset|System.Int32|instance|get:public,init:public|index:()

@@ -103,9 +103,9 @@ internal class MacBackdrop : NativeBackdrop {
       if flush { ObjC.M(cls, "flush") }
     }
 
-    internal func SetFrameTheme(w nint, theme SystemTheme) {
+    internal func SetFrameTheme(w nint, theme SystemTheme?) {
       if w == nint(0) { return }
-      let app = theme == SystemTheme.Unknown ? nint(0) : ObjC.CMS("NSAppearance",
+      let app = theme == nil ? nint(0) : ObjC.CMS("NSAppearance",
         "appearanceNamed:", theme == SystemTheme.Dark ? "NSAppearanceNameDarkAqua" : "NSAppearanceNameAqua")
       ObjC.M(w, "setAppearance:", app)
     }
