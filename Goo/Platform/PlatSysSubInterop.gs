@@ -309,7 +309,7 @@ internal unsafe shared class WinApi {
     }
   }
   internal func SdlProp(window nint, key string) nint ->
-    SDL.GetPointerPropertyRaw(SDL.GetWindowPropertiesRaw(window), key, nint(0))
+    window == nint(0) ? nint(0) : SDL.GetPointerPropertyRaw(SDL.GetWindowPropertiesRaw(window), key, nint(0))
   internal func SdlWin(window nint) nint -> SdlProp(window, "SDL.window.win32.hwnd")
   internal func SdlMac(window nint) nint -> SdlProp(window, "SDL.window.cocoa.window")
   internal func BmpHdr(w int32, h int32) WinBmpHdr ->

@@ -12,3 +12,4 @@
 - `Dispatch` from a Cell that a factory mounted without props, and handlers inside `Cell.Scope`, rebuild the Cell that wrote the callback.
 - Navigation handlers rebuild the Cell that registered them.
 - `SkipRebuild()` no longer cancels the rebuild of another callback that runs around it.
+- `Window.MenuBar` no longer throws on Windows and macOS when the window has no native window and SDL is not installed.
