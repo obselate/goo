@@ -169,7 +169,7 @@ Menu keep their current in-window behavior.
 | `PopupKind.Menu` | Receives input. Wayland needs the native button, key or touch event being handled, or a parent popup grab. |
 | `PopupKind.Tooltip` | Receives no input. It needs no grab. |
 | `Metrics` | Actual logical and framebuffer sizes. Native display bounds can change placement and size. |
-| `UpdatePlacement` | Updates the parent-local anchor and size and returns `bool`. Nil `size` measures the current root again with the same limits as `Open`. Wayland anchors must stay inside the parent. |
+| `UpdatePlacement` | Updates the parent-local anchor, size, maximum and placement and returns `bool`. An omitted value keeps its last value. A popup without a size measures its current root again. Wayland anchors must stay inside the parent. |
 | `Dismissed` | Runs once after descendants and pending GPU work close. The owner hide/close, Escape, outside input or focus loss dismisses the chain. |
 | `Close`, `Dispose` | Request dismissal. The host retires pending GPU work before disposal. |
 

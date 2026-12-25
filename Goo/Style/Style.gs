@@ -620,7 +620,7 @@ internal struct StyleStorage {
 
   private func pushCheckedLen(field StyleField, v Length, name string?, suffix string?, neg bool, pct bool, auto bool) {
     if v.Unit == LengthUnit.Unset {
-      PushLength(field, v)
+      PushLength(field, field == StyleField.FontSize ? Length.Px(16) : v)
       return
     }
     let bad = !v.IsFinite

@@ -6,12 +6,12 @@ import System.Collections.ObjectModel
 import System.Linq
 
 /// Identifies the platform's preferred application color theme.
-public enum SystemTheme { Unknown; Light; Dark }
+public enum SystemTheme { Light; Dark }
 
 /// Holds platform preferences independently of framebuffer density.
 /// Nil values mean the host cannot report that preference.
 public struct PlatformPreferences : IEquatable[PlatformPreferences] {
-  private var theme SystemTheme
+  private var theme SystemTheme?
   private var reducedMotion bool?
   private var highContrast bool?
   private var textScaleFactor float64?
@@ -25,8 +25,8 @@ public struct PlatformPreferences : IEquatable[PlatformPreferences] {
   private var accentDark3 Color?
   private var preferredLocales IReadOnlyList[string]?
 
-  /// Gets the preferred theme, or Unknown when unavailable.
-  public prop Theme SystemTheme { get -> theme init -> theme = value }
+  /// Gets the preferred theme, or nil when unavailable.
+  public prop Theme SystemTheme? { get -> theme init -> theme = value }
   /// Gets whether nonessential motion should be reduced, or nil when unavailable.
   public prop ReducedMotion bool? { get -> reducedMotion init -> reducedMotion = value }
   /// Gets whether increased contrast is requested, or nil when unavailable.
@@ -78,7 +78,7 @@ public struct PlatformPreferences : IEquatable[PlatformPreferences] {
 
   /// Returns a hash code consistent with value equality.
   public override func GetHashCode() int32 -> HashCode.Combine(
-    HashCode.Combine(int32(theme), reducedMotion, highContrast, textScaleFactor,
+    HashCode.Combine(theme, reducedMotion, highContrast, textScaleFactor,
       eventSoundsEnabled, accentColor, accentLight1, accentLight2),
     HashCode.Combine(accentLight3, accentDark1, accentDark2, accentDark3, preferredLocales))
 

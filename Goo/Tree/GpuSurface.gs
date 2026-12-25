@@ -61,7 +61,7 @@ public class GpuSurface : Element {
   public init() : base(BlobKind.GpuSurface) { }
 
   /// Initializes a GPU surface bound to the given session.
-  public init(session GpuSurfaceSession, fit ContentFit = ContentFit.Contain) : base(BlobKind.GpuSurface) {
+  public init(session GpuSurfaceSession?, fit ContentFit = ContentFit.Contain) : base(BlobKind.GpuSurface) {
     if !Enum.IsDefined(fit) { throw ArgumentOutOfRangeException("fit") }
     this.session = session
     this.fit = fit

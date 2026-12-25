@@ -52,7 +52,7 @@ public interface AccessibilityNode {
   /// Gets the resolved numeric maximum.
   prop ValueMaximum float64? { get; }
   /// Gets the resolved check state.
-  prop Checked AccessibilityChecked { get; }
+  prop Checked AccessibilityChecked? { get; }
   /// Gets the resolved selected state.
   prop Selected bool? { get; }
   /// Gets the resolved expanded state.
@@ -87,7 +87,7 @@ public interface AccessibilityNode {
   /// Android exposes this value. The pinned AT-SPI, UIA and macOS adapters do not.
   prop ColumnCount int32? { get; }
   /// Gets the resolved orientation.
-  prop Orientation AccessibilityOrientation { get; }
+  prop Orientation AccessibilityOrientation? { get; }
   /// Gets the resolved modal state.
   prop Modal bool? { get; }
   /// Gets the resolved multiline state.

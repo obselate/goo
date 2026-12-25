@@ -61,10 +61,14 @@ public func (left MenuShortcut) operator != (right MenuShortcut) bool -> !left.E
 
 /// Describes one immutable native menu row. Publishing copies the complete model.
 public class MenuItem {
+  private var id string = ""
+  private var text string = ""
+  private var items IReadOnlyList[MenuItem] = Array.Empty[MenuItem]()
+
   /// Gets the unique action identifier. Separators have an empty identifier.
-  public prop Id string { get; init; }
+  public prop Id string { get -> id init -> id = value ?? "" }
   /// Gets the native row title.
-  public prop Text string { get; init; }
+  public prop Text string { get -> text init -> text = value ?? "" }
   /// Gets whether the row can be selected. The default is true.
   public prop Enabled bool { get; init; }
   /// Gets whether the native checked indicator is present.
@@ -74,15 +78,10 @@ public class MenuItem {
   /// Gets the executable native accelerator, or no accelerator.
   public prop Shortcut MenuShortcut? { get; init; }
   /// Gets the child rows. The default is empty.
-  public prop Items IReadOnlyList[MenuItem] { get; init; }
+  public prop Items IReadOnlyList[MenuItem] { get -> items init -> items = value ?? Array.Empty[MenuItem]() }
 
   /// Creates an enabled row with empty text, identifier and children.
-  public init() {
-    Id = ""
-    Text = ""
-    Enabled = true
-    Items = Array.Empty[MenuItem]()
-  }
+  public init() { Enabled = true }
 
   /// Creates a leaf native menu item.
   /// @param id The unique action identifier.
@@ -97,7 +96,6 @@ public class MenuItem {
     Shortcut = shortcut
     Enabled = enabled
     Checked = isChecked
-    Items = Array.Empty[MenuItem]()
   }
 
   shared {
@@ -269,7 +267,7 @@ internal shared class NativeMenus {
     ArgumentNullException.ThrowIfNull(owner)
     owner.RequireNativeServiceThread()
     if !Double.IsFinite(point.X) || !Double.IsFinite(point.Y) { throw ArgumentOutOfRangeException("point") }
-    let snap = NativeMenuSnapshot(items)
+    let snap = NativeMenuSnapshot(items ?? Array.Empty[MenuItem]())
     if !owner.IsOpen { return Task.FromResult(Res(NativeMenuStatus.OwnerClosed)) }
     if PlatOs.Droid {
       return owner.NativeContextMenu?.Invoke(owner, point, snap)
@@ -324,7 +322,7 @@ internal sealed class NativeMenuSnapshot {
     let copy = [items.Count]MenuItem
     for i in 0 ... items.Count {
       let it = items[i]
-      if it == nil || it.Items == nil || it.Text == nil || it.Id == nil || !path.Add(it) {
+      if it == nil || !path.Add(it) {
         throw Bad("Menu rows must be nonnull and acyclic")
       }
       if it.Text.Contains('\0') || it.Id.Contains('\0') { throw Bad("Menu text/id cannot contain NUL") }

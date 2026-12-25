@@ -162,7 +162,7 @@ ViewTreeObserver
             node.Role is AccessibilityRole.Heading or AccessibilityRole.ColumnHeader or AccessibilityRole.RowHeader
         )
         info.Selected = node.Selected == true
-        info.Checkable = node.Checked != AccessibilityChecked.Unspecified
+        info.Checkable = node.Checked != nil
         if OperatingSystem.IsAndroidVersionAtLeast(36) {
             info.CheckedState = if node.Checked == AccessibilityChecked.Mixed {
                 CheckedState.Partial

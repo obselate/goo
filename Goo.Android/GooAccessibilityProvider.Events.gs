@@ -504,7 +504,7 @@ ViewTreeObserver
         Error string,
         Flags int32,
         Actions int32,
-        Checked AccessibilityChecked,
+        Checked AccessibilityChecked?,
         Selected bool?,
         Expanded bool?,
         Now float64?,
@@ -519,7 +519,7 @@ ViewTreeObserver
         Labels IReadOnlyList[AccessibilityId],
         Flow IReadOnlyList[AccessibilityId],
         Live AccessibilityLive,
-        Orientation AccessibilityOrientation
+        Orientation AccessibilityOrientation?
     ) : IEquatable[NodeState] { }
 
     shared {

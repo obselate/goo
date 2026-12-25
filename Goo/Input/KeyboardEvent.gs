@@ -230,8 +230,8 @@ public struct TextInputOptions : IEquatable[TextInputOptions] {
   private var autofillHints []?string
   /// Gets or sets the keyboard purpose. Defaults to Text.
   public prop Purpose InputPurpose { get; init; }
-  /// Gets or sets the enter action. Defaults to Done.
-  public prop EnterAction EnterAction { get; init; }
+  /// Gets or sets the enter action. Nil uses no action for multiline text, Search for a search purpose, and Done otherwise.
+  public prop EnterAction EnterAction? { get; init; }
   /// Gets or sets platform autofill hint names, such as username, password or emailAddress.
   public prop AutofillHints IReadOnlyList[string] {
     get -> if let hints = autofillHints { Array.AsReadOnly(hints) } else { Array.Empty[string]() }
@@ -240,7 +240,7 @@ public struct TextInputOptions : IEquatable[TextInputOptions] {
   internal prop AutofillHintValues []string { get -> autofillHints ?? Array.Empty[string]() }
 
   /// Creates text input options with optional purpose, enter action, and autofill hints.
-  public init(purpose InputPurpose = InputPurpose.Text, enterAction EnterAction = EnterAction.Done,
+  public init(purpose InputPurpose = InputPurpose.Text, enterAction EnterAction? = nil,
     autofillHints IReadOnlyList[string]? = nil) {
     Purpose = purpose
     EnterAction = enterAction
@@ -263,7 +263,7 @@ public struct TextInputOptions : IEquatable[TextInputOptions] {
   public override func GetHashCode() int32 {
     let hash = HashCode()
     hash.Add(int32(Purpose))
-    hash.Add(int32(EnterAction))
+    hash.Add(EnterAction)
     for hint in AutofillHintValues { hash.Add(hint, StringComparer.Ordinal) }
     return hash.ToHashCode()
   }

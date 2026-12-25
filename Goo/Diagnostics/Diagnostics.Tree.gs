@@ -280,7 +280,7 @@ internal class DiagnosticTreeState {
                 "accessibilityRole", s.AccessibilityRole, "accessibilityCustomRole", a11y?.CustomRole ?? "",
                 "accessibilityName", s.AccessibilityName, "accessibilityDescription", s.AccessibilityDescription,
                 "accessibilityValue", s.AccessibilityValue, "accessibilityHidden", a11y == nil,
-                "accessibilityChecked", if let a = a11y { a.Checked.ToString() } else { "" },
+                "accessibilityChecked", a11y?.Checked?.ToString() ?? "",
                 "accessibilitySelected", a11y?.Selected, "accessibilityExpanded", a11y?.Expanded,
                 "accessibilityReadOnly", a11y?.ReadOnly, "accessibilityRequired", a11y?.Required,
                 "accessibilityInvalid", a11y?.Invalid, "accessibilityBusy", a11y?.Busy,

@@ -279,9 +279,9 @@ public partial class Window {
   private var contentScale float64 = 1.0
   private var preferences PlatformPreferences
 
-  internal func resolvedFrameTheme() SystemTheme ->
-    themeMode == ThemeMode.Light ? SystemTheme.Light
-      : (themeMode == ThemeMode.Dark ? SystemTheme.Dark : SystemTheme.Unknown)
+  internal func resolvedFrameTheme() SystemTheme? ->
+    if themeMode == ThemeMode.Light { SystemTheme.Light }
+    else if themeMode == ThemeMode.Dark { SystemTheme.Dark } else { nil }
 
   /// Gets or sets whether macOS content extends under the transparent titlebar. Defaults to false.
   /// Keeps native window controls. Other platforms ignore it.
