@@ -46,6 +46,22 @@ internal sealed class CounterCell : Cell, IDisposable {
     }
 }
 
+internal sealed class AnimatedOpacityCell : Cell {
+    private let opacity Anim[float64]
+    private let configure (Container, AnimatedStyle) -> void
+
+    init(configure (Container, AnimatedStyle) -> void) {
+        this.configure = configure
+        opacity = Animate(0.0)
+    }
+
+    protected override func Build() Blob {
+        let panel = Container{ FlexGrow: 1.0, BackgroundColor: Color.Rgb(200, 0, 0) }
+        configure(panel, AnimatedStyle{ Opacity: opacity })
+        return Container{ Width: Length.Px(40), Height: Length.Px(40), BackgroundColor: Color.Rgb(0, 0, 0), panel }
+    }
+}
+
 internal sealed class PropsEchoCell : Cell[string] {
     internal var BuildCount int32
     internal var LastProps string = ""
@@ -131,6 +147,7 @@ internal shared class BehaviorCoreSuite {
         runner.Add("StyleTheme", "StyleCascadeBasedOnAndThemeInheritance", () -> TestStyleAndTheme(), false)
         runner.Add("StyleTheme", "NullStateStyleIsNotSetInAnyOrder", () -> TestNullStateStyle())
         runner.Add("StyleTheme", "NoneRemovesInheritedValue", () -> TestStyleNone(), false)
+        runner.Add("StyleTheme", "NullKeepsAnimationAndDeclaredValue", () -> TestNullWithAnimation(), false)
         runner.Add("StyleTheme", "LastThemeAssignmentWinsOverBase", () -> TestThemeAssignment())
         runner.Add("Reactivity", "StateCellLifecycleBuildGuardAndView", () -> TestReactivity(), false)
         runner.Add("Reactivity", "DeterministicAnimationAndTimersZeroSleep", () -> TestDeterministicAnimAndTimers(), false)
@@ -327,6 +344,24 @@ internal shared class BehaviorCoreSuite {
         let own = Style{ HoverStyle: state }
         own.HoverStyle = nil
         Check.True(own.HoverStyle == nil)
+    }
+
+    private func TestNullWithAnimation() {
+        let cases = [](uint8, (Container, AnimatedStyle) -> void){
+            (uint8(0), (panel Container, animated AnimatedStyle) -> {
+                panel.Animated = animated
+                panel.Opacity = nil
+            }),
+            (uint8(100), (panel Container, animated AnimatedStyle) -> {
+                panel.Opacity = 0.5
+                panel.Animated = animated
+                panel.Animated = nil
+            })
+        }
+        for (red, configure) in cases {
+            using let host = HeadlessWindowHost(AnimatedOpacityCell(configure), 40, 40)
+            Check.Equal(red, host.Capture().Pixels[(20 * 40 + 20) * 4])
+        }
     }
 
     private func TestStyleNone() {

@@ -233,7 +233,10 @@ internal class StyleEntries {
     for i in 0 ... kept.Count { Add(kept[i]) }
   }
 
-  internal func RemoveField(field StyleField) { keepIf(e -> e.Field != field) }
+  internal func RemoveField(field StyleField) { keepIf(e -> e.Field != field || e.Payload is PaintBinding) }
+  internal func RemovePaintBinding(field StyleField) {
+    if HasPaintBindings { keepIf(e -> e.Field != field || !(e.Payload is PaintBinding)) }
+  }
   internal func RemovePaintBindings() {
     if HasPaintBindings { keepIf(e -> !(e.Payload is PaintBinding)) }
   }
