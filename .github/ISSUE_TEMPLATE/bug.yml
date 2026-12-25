@@ -1,67 +1,63 @@
 name: Bug report
-description: Report a reproducible defect in Goo
+description: Goo crashes, behaves incorrectly, or runs slower than it should
 labels:
   - bug
 body:
   - type: markdown
     attributes:
       value: |
-        Report behavior that is incorrect in Goo itself.
-
-  - type: dropdown
-    id: area
-    attributes:
-      label: Area
-      description: Select the Goo source domain most closely related to the defect.
-      options:
-        - Accessibility
-        - Android
-        - Audio
-        - Cell
-        - DevTools
-        - Input
-        - Layout
-        - Motion
-        - Rendering
-        - Shapes
-        - Style
-        - Text
-        - Tree
-        - Window
-        - Packaging
-        - Documentation
-        - Unsure or cross-cutting
-    validations:
-      required: true
+        If your app does not start, try the [troubleshooting table](https://github.com/obselate/goo/blob/main/docs/requirements.md#troubleshooting) first.
 
   - type: textarea
-    id: summary
+    id: actual
     attributes:
-      label: Summary
-      description: State the defect and its visible effect.
-    validations:
-      required: true
-
-  - type: textarea
-    id: reproduction
-    attributes:
-      label: Minimal reproduction
-      description: Provide the smallest code sample and exact steps that reproduce the defect.
+      label: What happens
+      description: Add a screenshot or recording for visual bugs, and measurements for slow ones.
     validations:
       required: true
 
   - type: textarea
     id: expected
     attributes:
-      label: Expected behavior
+      label: What should happen
     validations:
       required: true
 
   - type: textarea
-    id: actual
+    id: reproduction
     attributes:
-      label: Actual behavior
-      description: Include errors, logs, screenshots, or recordings when useful.
+      label: Reproduction
+      description: The smallest complete program that shows the bug, then the steps. Any .NET language is fine.
+      placeholder: |
+        ```csharp
+        #:package Goo@VERSION
+        using Goo;
+
+        Application.Run(new Window { Title = "Repro", Root = new Repro() });
+
+        sealed class Repro : Cell
+        {
+            protected override Blob Build() => new Text { Content = "Hello" };
+        }
+        ```
+
+        1. Run `dotnet run Repro.cs`.
+        2. Drag the right edge of the window.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      description: Select every platform where you saw the bug.
+      multiple: true
+      options:
+        - Windows
+        - Linux
+        - macOS
+        - Android
+        - Browser
     validations:
       required: true
 
@@ -69,48 +65,44 @@ body:
     id: goo-version
     attributes:
       label: Goo version
-      placeholder: 0.33.0 or commit SHA
-    validations:
-      required: true
-
-  - type: input
-    id: environment
-    attributes:
-      label: Environment
-      description: Include the OS, architecture, display backend, and G# SDK version when relevant.
-      placeholder: Ubuntu 24.04, x64, Wayland, Gsharp.NET.Sdk 0.6.85
-    validations:
-      required: true
-
-  - type: input
-    id: gpu-driver
-    attributes:
-      label: GPU and driver version
-      description: Include the GPU model and installed driver version.
-    validations:
-      required: true
-
-  - type: textarea
-    id: dotnet-info
-    attributes:
-      label: dotnet --info
-      description: Paste the output of dotnet --info. Remove private paths first.
-      render: text
+      placeholder: Package version or commit SHA
     validations:
       required: true
 
   - type: input
     id: last-working
     attributes:
-      label: Last known working version
-      description: Leave blank if this is not a regression or the version is unknown.
+      label: Last version that worked
+      description: Leave blank if it never worked or you do not know.
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: For Android, add the device model and API level. For browsers, add the name and version.
+      value: |
+        - OS and architecture:
+        - GPU and driver:
+        - Display scale and refresh rate:
+        - .NET SDK:
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Paste the full error and stack trace. For build, publish or startup failures, add `dotnet --info`. Remove private data first.
+      render: text
 
   - type: checkboxes
     id: checks
     attributes:
       label: Checks
       options:
-        - label: I searched for an existing issue that describes this defect.
+        - label: I searched the existing issues.
           required: true
-        - label: The reproduction uses Goo directly and does not depend on an unrelated application framework.
+        - label: It happens on the [latest release](https://github.com/obselate/goo/releases/latest) or `main`.
+          required: true
+        - label: The reproduction uses Goo without Goo.Widgets or another UI library.
           required: true

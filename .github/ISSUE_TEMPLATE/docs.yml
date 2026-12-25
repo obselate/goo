@@ -1,0 +1,20 @@
+name: Documentation problem
+description: A guide, example or API comment is wrong, missing or unclear
+labels:
+  - "area: documentation"
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Page or API
+      description: A link, or the name of the type or member.
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing
+      description: If an example fails, include the error and your Goo version.
+    validations:
+      required: true

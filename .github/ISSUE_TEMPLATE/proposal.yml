@@ -1,0 +1,55 @@
+name: Proposal
+description: Suggest a feature, API or platform that Goo is missing
+labels:
+  - proposal
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Goo core provides primitives. If the public API can already build it, it belongs in a library such as [Goo.Widgets](https://github.com/obselate/goo-widgets).
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you building, and what does Goo stop you from doing?
+    validations:
+      required: true
+
+  - type: textarea
+    id: today
+    attributes:
+      label: What you do today
+      description: The Goo APIs or workaround you use now, and where they fall short. Code helps.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: The smallest change that solves the problem. A rough API sketch is enough.
+    validations:
+      required: true
+
+  - type: textarea
+    id: prior-art
+    attributes:
+      label: Prior art
+      description: How other UI frameworks or platforms solve this.
+
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Can you help?
+      options:
+        - label: I can test a build on my device or app.
+        - label: I want to implement this.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched the existing issues.
+          required: true
