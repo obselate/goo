@@ -43,6 +43,7 @@ public enum ThemeMode {
 
 internal sealed class ThemeClassMap(owner Theme) : IDictionary[string, Style] {
   internal let Map Dictionary[string, Style] = Dictionary[string, Style](StringComparer.Ordinal)
+  internal let Removed HashSet[string] = HashSet[string](StringComparer.Ordinal)
   private func eff() Dictionary[string, Style] -> owner.EffectiveClassMap()
   private func val(k string, v Style) {
     owner.CheckMutable()
@@ -59,6 +60,7 @@ internal sealed class ThemeClassMap(owner Theme) : IDictionary[string, Style] {
     set {
       val(key, value)
       Map[key] = value
+      Removed.Remove(key)
       owner.InvalidateMergedClasses()
     }
   }
@@ -66,11 +68,13 @@ internal sealed class ThemeClassMap(owner Theme) : IDictionary[string, Style] {
   public func Add(key string, value Style) {
     val(key, value)
     Map.Add(key, value)
+    Removed.Remove(key)
     owner.InvalidateMergedClasses()
   }
   public func Add(item KeyValuePair[string, Style]) { Add(item.Key, item.Value) }
   public func Clear() {
     owner.CheckMutable()
+    Removed.UnionWith(eff().Keys)
     Map.Clear()
     owner.InvalidateMergedClasses()
   }
@@ -82,9 +86,11 @@ internal sealed class ThemeClassMap(owner Theme) : IDictionary[string, Style] {
   }
   public func Remove(key string) bool {
     owner.CheckMutable()
-    let r = Map.Remove(key)
-    if r { owner.InvalidateMergedClasses() }
-    return r
+    if !ContainsKey(key) { return false }
+    Map.Remove(key)
+    Removed.Add(key)
+    owner.InvalidateMergedClasses()
+    return true
   }
   public func Remove(item KeyValuePair[string, Style]) bool -> Contains(item) && Remove(item.Key)
   public func TryGetValue(key string, out value Style) bool -> eff().TryGetValue(key, out value)
@@ -234,6 +240,13 @@ public open class Theme : Style {
         tbl[i] = cloneOrMerge(tbl[i], s)
       }
     }
+    if let own = src.ownClasses && own.Removed.Count != 0 {
+      let dst = ownClasses ??= ThemeClassMap(this)
+      for key in own.Removed {
+        dst.Map.Remove(key)
+        dst.Removed.Add(key)
+      }
+    }
     if src.HasClasses {
       let dst = (ownClasses ??= ThemeClassMap(this)).Map
       for p in src.EffectiveClassMap() {
@@ -289,6 +302,7 @@ public open class Theme : Style {
     let comb = Dictionary[string, Style](StringComparer.Ordinal)
     if baseTheme!!.HasClasses { copyDict(baseTheme!!.EffectiveClassMap(), comb) }
     if let own = ownClasses {
+      for key in own.Removed { comb.Remove(key) }
       for p in own.Map {
         comb[p.Key] = mergeTS(comb.TryGetValue(p.Key, out var ex) ? ex : nil, p.Value, IsStyleFrozen)
       }

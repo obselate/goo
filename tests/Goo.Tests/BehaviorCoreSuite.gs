@@ -402,6 +402,17 @@ internal shared class BehaviorCoreSuite {
 
         derived.Button = nil
         Check.Equal(0.5, derived.Button!!.Opacity.Value)
+        Check.True(derived.Classes.Remove("x"))
+        Check.False(derived.Classes.ContainsKey("x"))
+        Check.False(derived.Classes.Remove("x"))
+        Check.False(Theme{ BasedOn: derived }.Classes.ContainsKey("x"))
+        Check.True(source.Classes.ContainsKey("x"))
+
+        let empty = Theme{ BasedOn: source }
+        empty.Classes.Clear()
+        Check.Equal(0, empty.Classes.Count)
+        empty.SetClass("x", Style{ Opacity: 0.25 })
+        Check.Equal(Length.Px(30), empty.Classes["x"].Height.Value)
     }
 
     private func TestStyleAndTheme() {
