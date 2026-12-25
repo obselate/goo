@@ -841,7 +841,7 @@ private func ioShadP(n Node, box bool, w bool, ref e StyleEntry) bool {
 }
 private func ioGrad(ref d Gradient?, w bool, ref e StyleEntry) bool {
   if !w { return setP(ref e, d) }
-  let v = e.Payload as Gradient?
+  let v = e.Payload is NoGradient ? nil : e.Payload as Gradient?
   if sameGradient(d, v) { return false }
   d = v
   return true

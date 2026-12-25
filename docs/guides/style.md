@@ -13,7 +13,13 @@ To derive one `Style` or `Theme` from another, use `Style.BasedOn` or `Theme.Bas
 
 `Theme` inherits `Style` and supplies a window-wide or subtree-scoped style cascade (`Window.Theme`, `Window.ThemeMode`, `Window.ThemeTransition`, `Theme.Dark`, `Theme.HighContrast`, `Theme.Read()`, `Theme.Scope(theme, build)`). Configure per-element default styles (`Theme.Button`, `Theme.Container`, `Theme.Text`, `Theme.TextEntry`, `Theme.TextEditor`, `Theme.Shape`, `Theme.Svg`, `Theme.Image`, `Theme.Portal`, `Theme.Virtual`, `Theme.GpuSurface`), named classes (`Theme.SetClass("primary", style)` + `Element.Class`), typed custom tokens (`ThemeKey[T]` with `With`, `Get`, `Has`; `With` returns a new theme and leaves the original unchanged) and untyped tokens (`SetColor`/`GetColor`/`SetMetric`/`GetMetric`), plus element-level `Element.DefaultStyle`.
 
-`BackgroundGradient: nil` is an explicit clear declaration. It removes an earlier composed or lower-state gradient while preserving `BackgroundColor`. Omitting `BackgroundGradient` leaves the earlier declaration in effect.
+Use `Style.None` and `Gradient.None` to remove an inherited style or gradient. `nil` means not set.
+
+```gsharp
+let plain = Theme{ BasedOn: appTheme, Button: Style.None }
+
+Button{ HoverStyle: Style.None, BackgroundGradient: Gradient.None }
+```
 
 Use `HoverStyle`, `ActiveStyle`, `FocusStyle`, and `DisabledStyle` for interaction states, `OverflowFade` for scroll-edge fades, and `TextTrimming.Fade` for overflowing `NoWrap` or `TextMaxLines` text. Parse color strings with `Color.Parse("#fff")` or `Color.TryParse(text, out var color)`.
 
@@ -68,7 +74,7 @@ Container{
 | Outline width, color and offset | `OutlineWidth`, `OutlineColor`, `OutlineOffset` |
 | Glyph stroke width and color | `TextStrokeWidth`, `TextStrokeColor` |
 | Text shadow stacks | `TextShadow`. Counts must match, including transparent shadows. Otherwise the stack changes at once. An empty stack clears it. |
-| Background gradients | `BackgroundGradient`. Gradient type and stop count must match. Geometry, stop positions and colors interpolate. Other changes, including nil, are discrete. |
+| Background gradients | `BackgroundGradient`. Gradient type and stop count must match. Geometry, stop positions and colors interpolate. Other changes, including `Gradient.None`, are discrete. |
 | Backdrop blur radius | `BackdropBlur` |
 | Shape geometry and paint | `ShapeCornerRadius`, `StrokeStart`, `StrokeEnd`, `MiterLimit`. `BackgroundColor` and `BackgroundGradient` select `Fill`. `BorderColor` and `BorderWidth` select `Stroke`. |
 | Dash pattern | `DashOffset`, `DashIntervals`. Intervals interpolate pairwise when normalized counts match. Other interval changes are discrete. Offset is independent. |

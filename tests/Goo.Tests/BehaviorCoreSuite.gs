@@ -129,6 +129,9 @@ internal shared class BehaviorCoreSuite {
         runner.Add("Primitives", "GradientsShadowsStrokeAndVectorPath", () -> TestGradientsShadowsPaths())
         runner.Add("Primitives", "EasingMotionAndSimulation", () -> TestMotionAndEasing())
         runner.Add("StyleTheme", "StyleCascadeBasedOnAndThemeInheritance", () -> TestStyleAndTheme(), false)
+        runner.Add("StyleTheme", "NullStateStyleIsNotSetInAnyOrder", () -> TestNullStateStyle())
+        runner.Add("StyleTheme", "NoneRemovesInheritedStyleAndGradient", () -> TestStyleNone(), false)
+        runner.Add("StyleTheme", "LastThemeAssignmentWinsOverBase", () -> TestThemeAssignment())
         runner.Add("Reactivity", "StateCellLifecycleBuildGuardAndView", () -> TestReactivity(), false)
         runner.Add("Reactivity", "DeterministicAnimationAndTimersZeroSleep", () -> TestDeterministicAnimAndTimers(), false)
         runner.Add("Reactivity", "ContextPropagationAndMultiWindowReaders", () -> TestContextAndMultiWindow(), false)
@@ -303,6 +306,113 @@ internal shared class BehaviorCoreSuite {
         } finally {
             Motion.TimeScale = prevScale
         }
+    }
+
+    private func TestNullStateStyle() {
+        let state = Style{ Opacity: 0.5 }
+        let source = Style{ HoverStyle: state, ActiveStyle: state, FocusStyle: state, DisabledStyle: state }
+        let duration = TimeSpan.FromMilliseconds(100.0)
+        let styles = []Style{
+            Style{ BasedOn: source, HoverStyle: nil, ActiveStyle: nil, FocusStyle: nil, DisabledStyle: nil },
+            Style{ HoverStyle: nil, ActiveStyle: nil, FocusStyle: nil, DisabledStyle: nil, BasedOn: source },
+            Theme{ BasedOn: Theme{ Button: source }, Button: Style{ HoverStyle: nil, ActiveStyle: nil, FocusStyle: nil, DisabledStyle: nil } }.Button!!,
+            Theme{ BasedOn: Theme{ Button: source }, Button: Style{ TransitionDuration: duration, HoverStyle: nil, ActiveStyle: nil, FocusStyle: nil, DisabledStyle: nil } }.Button!!
+        }
+        for style in styles {
+            Check.NotNull(style.HoverStyle)
+            Check.NotNull(style.ActiveStyle)
+            Check.NotNull(style.FocusStyle)
+            Check.NotNull(style.DisabledStyle)
+        }
+        let own = Style{ HoverStyle: state }
+        own.HoverStyle = nil
+        Check.True(own.HoverStyle == nil)
+    }
+
+    private func TestStyleNone() {
+        let state = Style{ Opacity: 0.5 }
+        let gradient = LinearGradient(Color.Rgb(0, 0, 0), Color.Rgb(255, 255, 255))
+        let source = Style{ HoverStyle: state, BackgroundGradient: gradient }
+        Check.Equal(gradient, Style{ BasedOn: source, BackgroundGradient: nil }.BackgroundGradient)
+        Check.Equal(Gradient.None, Style{ BackgroundGradient: Gradient.None, BasedOn: source }.BackgroundGradient)
+        Check.Equal(Style.None, Style{ HoverStyle: Style.None, BasedOn: source }.HoverStyle)
+
+        let theme = Theme{ Button: Style{ Height: Length.Px(30) } }.SetClass("x", state)
+        Check.Equal(Length.Px(30), Theme{ BasedOn: theme, Button: nil }.Button!!.Height.Value)
+        let none = Theme{ BasedOn: theme, Button: Style.None }.SetClass("x", Style.None)
+        Check.Equal(Style.None, none.Button)
+        Check.True(none.Classes["x"].Opacity == nil)
+        Check.True(Theme{ BasedOn: none, Button: Style{ Opacity: 0.25 } }.Button!!.Height == nil)
+
+        let hoverTheme = Theme{ Button: Style{ BackgroundColor: Color.Rgb(0, 0, 200), HoverStyle: Style{ BackgroundColor: Color.Rgb(200, 0, 0) } } }
+        let green = Style{ BorderColor: Edges[Color](Color.Rgb(0, 200, 0)) }
+        let cases = [](Style?, Style?, bool){
+            (nil, nil, true),
+            (nil, Style.None, false),
+            (Style{ HoverStyle: Style.None }, nil, false),
+            (Style{ HoverStyle: Style.None }, green, false),
+            (Style{ HoverStyle: green }, nil, true)
+        }
+        for (style, hover, red) in cases {
+            using let host = HeadlessWindowHost(LambdaCell(() -> Theme.Scope(hoverTheme, () -> Button{
+                Width: Length.Px(40), Height: Length.Px(40), Style: style, HoverStyle: hover
+            })), 40, 40)
+            host.RenderFrame()
+            host.Input.PointerMove(1, PointerDevice.Mouse, 20.0, 20.0, KeyModifiers.None, 0.0F)
+            host.RenderFrame()
+            Check.Equal(red ? uint8(200) : uint8(0), host.Capture().Pixels[(20 * 40 + 20) * 4])
+        }
+
+        using let dark = HeadlessWindowHost(LambdaCell(() -> Theme.Scope(
+            Theme{ BasedOn: hoverTheme, Dark: Theme{ BasedOn: Theme{ Button: Style.None }, Button: Style{ BackgroundColor: Color.Rgb(0, 200, 0) } } },
+            () -> Button{ Width: Length.Px(40), Height: Length.Px(40) })), 40, 40)
+        dark.Window!!.ThemeMode = ThemeMode.Dark
+        dark.RenderFrame()
+        dark.Input.PointerMove(1, PointerDevice.Mouse, 20.0, 20.0, KeyModifiers.None, 0.0F)
+        dark.RenderFrame()
+        Check.Equal(uint8(200), dark.Capture().Pixels[(20 * 40 + 20) * 4 + 1])
+
+        for (value, painted) in [](Gradient?, bool){ (nil, true), (Gradient.None, false) } {
+            using let host = HeadlessWindowHost(LambdaCell(() -> Container{
+                Width: Length.Px(40), Height: Length.Px(40), BackgroundColor: Color.Rgb(0, 0, 0),
+                Style: Style{ BackgroundGradient: LinearGradient(Color.Rgb(200, 0, 0), Color.Rgb(200, 0, 0)) }, BackgroundGradient: value
+            }), 40, 40)
+            host.RenderFrame()
+            Check.Equal(painted ? uint8(200) : uint8(0), host.Capture().Pixels[(20 * 40 + 20) * 4])
+        }
+    }
+
+    private func TestThemeAssignment() {
+        let source = Theme{ Button: Style{ Height: Length.Px(30), Opacity: 0.5 } }
+            .SetClass("x", Style{ Height: Length.Px(30), Opacity: 0.5 })
+
+        let theme = Theme{ Button: Style{ Height: Length.Px(30) } }.SetClass("x", Style{ Height: Length.Px(30) })
+        theme.Button = Style{ Opacity: 0.25 }
+        theme.SetClass("x", Style{ Opacity: 0.25 })
+        for style in []Style{ theme.Button!!, theme.Classes["x"] } {
+            Check.True(style.Height == nil)
+            Check.Equal(0.25, style.Opacity.Value)
+        }
+
+        let derived = Theme{ BasedOn: source, Button: Style{ Opacity: 0.25 } }.SetClass("x", Style{ Opacity: 0.25 })
+        for style in []Style{ derived.Button!!, derived.Classes["x"] } {
+            Check.Equal(Length.Px(30), style.Height.Value)
+            Check.Equal(0.25, style.Opacity.Value)
+        }
+
+        derived.Button = nil
+        Check.Equal(0.5, derived.Button!!.Opacity.Value)
+        Check.True(derived.Classes.Remove("x"))
+        Check.False(derived.Classes.ContainsKey("x"))
+        Check.False(derived.Classes.Remove("x"))
+        Check.False(Theme{ BasedOn: derived }.Classes.ContainsKey("x"))
+        Check.True(source.Classes.ContainsKey("x"))
+
+        let empty = Theme{ BasedOn: source }
+        empty.Classes.Clear()
+        Check.Equal(0, empty.Classes.Count)
+        empty.SetClass("x", Style{ Opacity: 0.25 })
+        Check.Equal(Length.Px(30), empty.Classes["x"].Height.Value)
     }
 
     private func TestStyleAndTheme() {

@@ -43,6 +43,7 @@ public enum ThemeMode {
 
 internal sealed class ThemeClassMap(owner Theme) : IDictionary[string, Style] {
   internal let Map Dictionary[string, Style] = Dictionary[string, Style](StringComparer.Ordinal)
+  internal let Removed HashSet[string] = HashSet[string](StringComparer.Ordinal)
   private func eff() Dictionary[string, Style] -> owner.EffectiveClassMap()
   private func val(k string, v Style) {
     owner.CheckMutable()
@@ -58,7 +59,8 @@ internal sealed class ThemeClassMap(owner Theme) : IDictionary[string, Style] {
     get -> eff()[key]
     set {
       val(key, value)
-      Map[key] = mergeTS(Map.TryGetValue(key, out var ex) ? ex : nil, value, false)
+      Map[key] = value
+      Removed.Remove(key)
       owner.InvalidateMergedClasses()
     }
   }
@@ -66,11 +68,13 @@ internal sealed class ThemeClassMap(owner Theme) : IDictionary[string, Style] {
   public func Add(key string, value Style) {
     val(key, value)
     Map.Add(key, value)
+    Removed.Remove(key)
     owner.InvalidateMergedClasses()
   }
   public func Add(item KeyValuePair[string, Style]) { Add(item.Key, item.Value) }
   public func Clear() {
     owner.CheckMutable()
+    Removed.UnionWith(eff().Keys)
     Map.Clear()
     owner.InvalidateMergedClasses()
   }
@@ -82,9 +86,11 @@ internal sealed class ThemeClassMap(owner Theme) : IDictionary[string, Style] {
   }
   public func Remove(key string) bool {
     owner.CheckMutable()
-    let r = Map.Remove(key)
-    if r { owner.InvalidateMergedClasses() }
-    return r
+    if !ContainsKey(key) { return false }
+    Map.Remove(key)
+    Removed.Add(key)
+    owner.InvalidateMergedClasses()
+    return true
   }
   public func Remove(item KeyValuePair[string, Style]) bool -> Contains(item) && Remove(item.Key)
   public func TryGetValue(key string, out value Style) bool -> eff().TryGetValue(key, out value)
@@ -99,8 +105,7 @@ private func mergeTS(ex Style?, inc Style, freeze bool) Style {
 }
 
 private func cloneOrMerge(ex Style?, inc Style) Style ->
-  ex == nil || Object.ReferenceEquals(ex, inc)
-    ? (inc.IsStyleFrozen ? inc : Style(inc)) : mergeStateStyle(ex, inc)
+  mergeStateStyle(Object.ReferenceEquals(ex, inc) ? nil : ex, inc)
 
 private func copyDict[K, V](src Dictionary[K, V]?, dst Dictionary[K, V]) {
   if let s = src { for p in s { dst[p.Key] = p.Value } }
@@ -145,7 +150,6 @@ public open class Theme : Style {
   private const SlotCount int32 = int32(BlobKind.Svg) + 1
   private var baseTheme Theme?
   private var ownSlots []?Style?
-  private var ownSlotMask uint32
   private var mergedSlots []?Style?
   private var ownClasses ThemeClassMap?
   private var mergedClasses Dictionary[string, Style]?
@@ -231,14 +235,16 @@ public open class Theme : Style {
 
   private func copyOverlayFrom(src Theme, includeVariants bool) {
     for i in 0 ... SlotCount {
-      let bit = uint32(1) << i
       if let s = src.slot(BlobKind(i)) {
         let tbl = ownSlots ??= [SlotCount]Style?
         tbl[i] = cloneOrMerge(tbl[i], s)
-        ownSlotMask = ownSlotMask | bit
-      } else if (src.ownSlotMask & bit) != uint32(0) {
-        (ownSlots ??= [SlotCount]Style?)[i] = nil
-        ownSlotMask = ownSlotMask | bit
+      }
+    }
+    if let own = src.ownClasses && own.Removed.Count != 0 {
+      let dst = ownClasses ??= ThemeClassMap(this)
+      for key in own.Removed {
+        dst.Map.Remove(key)
+        dst.Removed.Add(key)
       }
     }
     if src.HasClasses {
@@ -275,12 +281,9 @@ public open class Theme : Style {
   private func slot(kind BlobKind) Style? {
     let idx = int32(kind)
     if idx < 0 || idx >= SlotCount { return nil }
-    let hasOwn = (ownSlotMask & (uint32(1) << idx)) != uint32(0)
-    if baseTheme == nil { return hasOwn && ownSlots != nil ? ownSlots!![idx] : nil }
-    if !hasOwn { return baseTheme!!.slot(kind) }
     let own = ownSlots != nil ? ownSlots!![idx] : nil
-    if own == nil { return nil }
-    guard let baseSlot = baseTheme!!.slot(kind) else { return own }
+    guard let baseSlot = baseTheme?.slot(kind) else { return own }
+    if own == nil { return baseSlot }
     if let cache = mergedSlots && cache[idx] != nil { return cache[idx] }
     let merged = mergeTS(baseSlot, own, IsStyleFrozen)
     (mergedSlots ??= [SlotCount]Style?)[idx] = merged
@@ -289,13 +292,8 @@ public open class Theme : Style {
 
   private func setS(kind BlobKind, value Style?) {
     CheckMutable()
-    let idx = int32(kind)
-    ownSlotMask = ownSlotMask | (uint32(1) << idx)
     mergedSlots = nil
-    if let next = value {
-      let tbl = ownSlots ??= [SlotCount]Style?
-      tbl[idx] = mergeTS(tbl[idx], next, false)
-    } else if let tbl = ownSlots { tbl[idx] = nil }
+    (ownSlots ??= [SlotCount]Style?)[int32(kind)] = value
   }
 
   internal func EffectiveClassMap() Dictionary[string, Style] {
@@ -304,6 +302,7 @@ public open class Theme : Style {
     let comb = Dictionary[string, Style](StringComparer.Ordinal)
     if baseTheme!!.HasClasses { copyDict(baseTheme!!.EffectiveClassMap(), comb) }
     if let own = ownClasses {
+      for key in own.Removed { comb.Remove(key) }
       for p in own.Map {
         comb[p.Key] = mergeTS(comb.TryGetValue(p.Key, out var ex) ? ex : nil, p.Value, IsStyleFrozen)
       }

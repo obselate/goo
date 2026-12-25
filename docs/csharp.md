@@ -88,7 +88,7 @@ C# top-level statements default to an MTA main thread. On Windows, OLE drag-and-
 | Callbacks | Pass lambdas, method groups, or `Func<Task>` directly (`OnClick = () => count++`, `OnClickAsync = SaveAsync`). Inside `Cell<TProps>`, invoke parent `Props` callbacks via `Dispatch` / `DispatchAsync`. |
 | Stateless views | Subclass `View` (avoids `CS0104` collision with `System.ComponentModel.Component`). |
 | Reactive state | Use `State<T>`, `Cell.Observe(vm)` (`INotifyPropertyChanged`), and `Cell.ObserveCollection(items)` (`INotifyCollectionChanged`). |
-| Styles | Apply reusable styles via `Element.Style = myStyle`. Derive styles via `new Style { BasedOn = baseStyle }`. |
+| Styles | Apply reusable styles via `Element.Style = myStyle`. Derive styles via `new Style { BasedOn = baseStyle }`. Remove an inherited style via `HoverStyle = Style.None`. |
 | Record props | Use `readonly record struct` or `record`, and replace array properties rather than mutating elements in place. |
 | Conversions | `int` and `double` convert implicitly to `Length` (`Px`) and uniform `Edges`. |
 | Parsing | `Color.TryParse`, `Length.TryParse`, and `VectorPath.TryParse` use standard `bool TryParse(..., out var result)`. |
