@@ -1,6 +1,58 @@
 # Changelog
 
 
+## 0.34.3 - 2026-12-25
+
+### What may look different
+
+Check these after you update.
+
+- **Strokes on `Shape` and `Painter.Path`:** Widths and dashes are now always in logical pixels. A path drawn larger than its view box gets a thinner stroke than before, and a smaller one gets a thicker stroke. Set the width you want to see. `Svg` strokes did not change.
+- **Rounded `Shape` corners:** Corners are now true circle arcs. `Shape.Capsule` is a pill instead of an ellipse, and sharp tips such as those on `Shape.Star` look rounder at the same `CornerRadius`.
+- **Inset shadows on `Shape`:** They now stay inside the shape and under its stroke.
+- **`FontSize` units:** Percentages and viewport units now throw `ArgumentOutOfRangeException`. Use `Px`, `Em`, or `Rem`.
+- **Single-corner radius units:** `BorderTopLeftRadius` and the other three corners now accept only layout units (`Px`), like `BorderRadius`. Other units throw.
+- **Fonts on Windows:** Semibold default text is now Segoe UI instead of Arial Bold, and default text from weight 800 is Segoe UI Black instead of Bold. Named fonts such as Georgia now show bold and italic. Text can take a different width and wrap in a new place.
+- **Fonts on macOS:** Default text that is not normal weight is now the system font instead of Arial.
+- **`BackdropBlur` in the browser:** It now draws. Before, it stopped the whole app from drawing.
+- **Offscreen images:** `goo render` and `OffscreenRenderSession` now include `Portal` content and scrims, so saved reference images may need an update.
+
+### Added
+
+- `HeadlessWindowHost` in `Goo.Embedding` runs a window without a display, so tests can click, type, find elements, and picture the result.
+
+### Changed
+
+- The Goo plugin for coding agents runs the newest `Goo.DevTools` instead of a pinned version.
+
+### Fixed
+
+- The `Goo.Accessibility` NuGet description says what the package does instead of naming an internal class.
+- Ship the AccessKit library for Intel Macs (`osx-x64`) in `Goo.Accessibility`. Native accessibility was unavailable there.
+- Android apps start on devices and emulators without usable Vulkan 1.3. Goo draws them with its built-in CPU renderer, as on desktop. Existing apps should set `android:required="false"` on the Vulkan `uses-feature` entries in `AndroidManifest.xml`, or Google Play keeps hiding them from those devices.
+- NativeAOT and trimmed publishes of Goo apps no longer print trim or AOT warnings that come from Goo.
+- Async handlers in embedded windows resume on the window's thread when the host's `SynchronizationContext` runs posts on other threads. Tests that await a handler under xUnit or NUnit no longer resume off the window thread or throw `Cell.Rebuild ran on thread 5 instead of window owner thread 2`.
+- `Window.CaptureAsync` returns a picture for windows attached to an `EmbeddedWindowHost`. It always returned nil.
+- Stop the first frame of an offscreen render from sometimes hanging on the GPU.
+- `Window.IsFocused` stays false when Windows refuses to bring the window to the front. `RequestActivation` made it true.
+- Draw `Portal` content and scrims in `goo render` and `OffscreenRenderSession` images. They were missing.
+- Render at the declared window size when `goo render` has no `--size`. It crashed with `ArgumentOutOfRangeException`.
+- Reject percentages and viewport units in `FontSize`, and percentages, `Em`, `Rem`, and viewport units in the single-corner border radii. They were accepted since 0.33.0 and text could disappear.
+- Exit `goo` with code 1 when an operation fails. Code 2 now means invalid arguments only. JSON errors name the failure, for example `target-not-found`, instead of `invalid-argument`.
+- Answer `goo_context` for a repository checkout on Windows. The MCP server waited 25 seconds and then failed.
+- Stop a stray pixel from showing outside the bottom-right corner of some rounded shapes and clips.
+- Round `Shape` corners with circle arcs of the given `CornerRadius`, as `BorderRadius` does, and shrink the radius evenly when a side is too short. `Shape.Capsule` is now a pill at any size. It was an ellipse unless its box was square.
+- Keep inset `BoxShadows` on a `Shape` inside the shape and under its stroke. They were drawn as a shifted ring that covered the stroke and stuck out of the shape.
+- `Shape` and `Painter.Path` strokes and dashes are now in logical pixels for every path. The width was multiplied by the scale of the path's view box, so preset shapes such as `Shape.Star` disappeared when given a stroke, and other paths got thicker or thinner with their size. `Svg` strokes still scale with the document.
+- Use Segoe UI for default text at every weight on Windows. Semibold text was Arial Bold, and looking up any named font turned later default text into Arial.
+- Find Windows fonts by their real names and styles. Fonts such as Georgia and Verdana ignored bold and italic, others such as Times New Roman weren't found, and normal Japanese text was bold.
+- Keep default text in the system font on macOS when it isn't normal weight. It switched to Arial.
+- `BackdropBlur` works in the browser with WebGPU. Before, one element that used it stopped the whole app from drawing.
+- In the browser, Goo no longer ignores the first click or tap after another part of the page had focus.
+- Browser apps show their first frame much sooner. Goo now waits only for the shaders that frame uses and prepares the rest in the background.
+- .NET 11 browser projects that import `Goo.Wasm.targets` from source link the .NET 11 text libraries. Before, they got the .NET 10 ones.
+- `Application.OpenUriAsync` returns `true` in the browser when the page opens. Before, it always returned `false`.
+
 ## 0.34.2 - 2026-12-23
 
 ### Added
