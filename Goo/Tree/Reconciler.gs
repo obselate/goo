@@ -436,8 +436,10 @@ internal partial class Reconciler {
     let (nextClass, nextDef) = (b.className, b.Rare?.DefaultStyle)
     var dirty = initial || kindCh || n.ClassName != nextClass
       || !refEq(n.DefaultStyle, nextDef) || !refEq(n.InlineInteraction, si)
+      || n.StyleResetsBase != b.styleStorage.ResetsBase
     n.ClassName = nextClass
     n.DefaultStyle = nextDef
+    n.StyleResetsBase = b.styleStorage.ResetsBase
     n.InlineInteraction = si
     let nextDis = b.Disabled
     let nextFoc = focusable && !nextDis

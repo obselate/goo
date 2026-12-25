@@ -89,6 +89,7 @@ private func cloneFlatEntries(src StyleEntries) StyleEntries {
 
 internal sealed class StyleBaseData {
   internal var BasedOn Style?
+  internal var ResetsBase bool
   internal var BaseEntries StyleEntries?
   internal var ComposedEntries StyleEntries?
   internal var BaseInteraction StyleInteractionData?
@@ -105,6 +106,7 @@ internal struct StyleStorage {
 
   internal prop IsStyleFrozen bool { get -> frozenOwner != nil }
   internal prop BasedOn Style? { get -> baseData?.BasedOn }
+  internal prop ResetsBase bool { get -> baseData?.ResetsBase == true }
 
   internal prop StyleInteraction StyleInteractionData? {
     get {
@@ -196,6 +198,7 @@ internal struct StyleStorage {
     }
     let bd = baseData ??= StyleBaseData()
     bd.BasedOn = src
+    bd.ResetsBase = src.ResetsBase
     bd.ComposedEntries = nil
     bd.ComposedInteraction = nil
     bd.BaseEntries = if let s = src.Entries() {
@@ -703,7 +706,7 @@ internal func mergeStateStyle(existing Style?, incoming Style, clones Dictionary
 public open class Style {
   internal var storage StyleStorage
 
-  internal var ResetsBase bool
+  internal prop ResetsBase bool { get -> storage.ResetsBase }
   internal prop IsStyleFrozen bool { get -> storage.IsStyleFrozen }
   internal prop StyleInteraction StyleInteractionData? { get -> storage.StyleInteraction }
   internal prop TransitionSelection StyleMask {
@@ -738,7 +741,8 @@ public open class Style {
     public prop None Style { get -> none }
 
     private func createNone() Style {
-      let style = Style{ ResetsBase: true }
+      let style = Style()
+      style.storage.baseData = StyleBaseData{ ResetsBase: true }
       style.FreezeStyle(typeof(Style))
       return style
     }
@@ -756,7 +760,6 @@ public open class Style {
 
   internal init(basedOn Style, clones Dictionary[Style, Style]) {
     storage.ownerObj = this
-    ResetsBase = basedOn.ResetsBase
     clones[basedOn] = this
     storage.SetBasedOn(basedOn, clones)
   }

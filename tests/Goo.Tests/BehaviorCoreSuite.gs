@@ -147,6 +147,7 @@ internal shared class BehaviorCoreSuite {
         runner.Add("StyleTheme", "StyleCascadeBasedOnAndThemeInheritance", () -> TestStyleAndTheme(), false)
         runner.Add("StyleTheme", "NullStateStyleIsNotSetInAnyOrder", () -> TestNullStateStyle())
         runner.Add("StyleTheme", "NoneRemovesInheritedValue", () -> TestStyleNone(), false)
+        runner.Add("StyleTheme", "StyleNoneDropsThemeStyles", () -> TestStyleNoneDropsTheme(), false)
         runner.Add("StyleTheme", "NullKeepsAnimationAndDeclaredValue", () -> TestNullWithAnimation(), false)
         runner.Add("StyleTheme", "LastThemeAssignmentWinsOverBase", () -> TestThemeAssignment())
         runner.Add("Reactivity", "StateCellLifecycleBuildGuardAndView", () -> TestReactivity(), false)
@@ -453,6 +454,31 @@ internal shared class BehaviorCoreSuite {
         }
         Check.Throws[InvalidOperationException](() -> { let _ = Shader.None.SetParameter(0, 1.0) })
         Check.False(Shader.None.ReplacesBackdrop)
+    }
+
+    private func TestStyleNoneDropsTheme() {
+        let red = Style{ BackgroundColor: Color.Rgb(200, 0, 0) }
+        let themed = Theme{ Button: red }.SetClass("flat", Style.None)
+        for (theme, build, painted) in [](Theme, () -> Button, bool){
+            (themed, () -> Button{ }, true),
+            (themed, () -> Button{ Style: Style.None }, false),
+            (themed, () -> Button{ Style: Style(Style.None) }, false),
+            (themed, () -> Button{ Class: "flat" }, false),
+            (Theme{ BasedOn: themed, Button: Style(Style.None) }, () -> Button{ }, false),
+            (themed, () -> Button{ Style: Style.None, DefaultStyle: red }, true),
+            (themed, () -> Button{ Class: "flat", DefaultStyle: red }, true),
+            (Theme{ BasedOn: themed, Button: Style.None }, () -> Button{ DefaultStyle: red }, true)
+        } {
+            using let host = HeadlessWindowHost(LambdaCell(() -> {
+                let button = build()
+                button.Width = Length.Px(40)
+                button.Height = Length.Px(40)
+                return Container{ BackgroundColor: Color.Rgb(0, 0, 0), button }
+            }), 40, 40)
+            host.Window!!.Theme = theme
+            host.RenderFrame()
+            Check.Equal(painted ? uint8(200) : uint8(0), host.Capture().Pixels[(20 * 40 + 20) * 4])
+        }
     }
 
     private func TestThemeAssignment() {

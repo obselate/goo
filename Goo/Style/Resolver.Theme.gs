@@ -107,18 +107,22 @@ internal partial class Resolver {
     return nil
   }
 
-  private func collectCascade(n Node) bool {
+  private func startCascade(n Node) {
     cascadeStyles.Clear()
     for i in 0 ... 5 { layers[i].Clear() }
+    if let def = n.DefaultStyle { addCascadeStyle(def) }
+  }
+
+  private func collectCascade(n Node) bool {
+    startCascade(n)
     let theme = effectiveTheme(n, out var isRoot)
     if n.DefaultStyle == nil && theme == nil { return false }
-    if let def = n.DefaultStyle { addCascadeStyle(def) }
-    if let t = theme {
+    if let t = theme && !n.StyleResetsBase {
       if isRoot { addCascadeStyle(t) }
       else if (n.Kind == NodeKind.Container || n.Kind == NodeKind.Editor)
         && t.ScopedScrollbarEntries() is StyleEntries sb { layers[0].Add(sb) }
       if let slot = t.SlotFor(n.DeclaredBlobKind) { addCascadeStyle(slot) }
-      if t.HasClasses && n.ClassName is string cls { collectClassStyles(t, cls) }
+      if t.HasClasses && n.ClassName is string cls { collectClassStyles(n, t, cls) }
     }
     if let i = n.InlineInteraction { clearResetStates(i) }
     return true
@@ -143,7 +147,7 @@ internal partial class Resolver {
     }
   }
 
-  private func collectClassStyles(theme Theme, cls string) {
+  private func collectClassStyles(n Node, theme Theme, cls string) {
     let len = cls.Length
     var i = 0
     while i < len {
@@ -152,6 +156,7 @@ internal partial class Resolver {
       let start = i
       while i < len && !Char.IsWhiteSpace(cls[i]) { i++ }
       if theme.TryGetClass(cls.AsSpan(start, i - start), out var style) && style != nil {
+        if style.ResetsBase { startCascade(n) }
         addCascadeStyle(style)
       }
     }
