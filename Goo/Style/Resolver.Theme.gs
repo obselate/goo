@@ -91,8 +91,7 @@ internal partial class Resolver {
       var cur Node? = n
       var atSelf = true
       while let node = cur {
-        if node.HasThemeScope {
-          guard let declared = node.DeclaredTheme else { return nil }
+        if let declared = node.DeclaredTheme {
           isThemeRoot = atSelf
           return declared.ResolveFor(Owner)
         }

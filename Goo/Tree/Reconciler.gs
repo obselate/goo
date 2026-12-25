@@ -949,7 +949,7 @@ internal partial class Reconciler {
     while let cur = cursor {
       if let prov = cur as ThemeScopeProvider {
         prov.AttachResolver(Res)
-        deepest = prov
+        if prov.DeclaredTheme != nil { deepest = prov }
       }
       cursor = cur.directChild
     }

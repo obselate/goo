@@ -148,6 +148,7 @@ internal shared class BehaviorCoreSuite {
         runner.Add("StyleTheme", "NullStateStyleIsNotSetInAnyOrder", () -> TestNullStateStyle())
         runner.Add("StyleTheme", "NoneRemovesInheritedValue", () -> TestStyleNone(), false)
         runner.Add("StyleTheme", "StyleNoneDropsThemeStyles", () -> TestStyleNoneDropsTheme(), false)
+        runner.Add("StyleTheme", "NullThemeScopeKeepsSurroundingTheme", () -> TestNullThemeScope(), false)
         runner.Add("StyleTheme", "NullKeepsAnimationAndDeclaredValue", () -> TestNullWithAnimation(), false)
         runner.Add("StyleTheme", "LastThemeAssignmentWinsOverBase", () -> TestThemeAssignment())
         runner.Add("Reactivity", "StateCellLifecycleBuildGuardAndView", () -> TestReactivity(), false)
@@ -478,6 +479,33 @@ internal shared class BehaviorCoreSuite {
             host.Window!!.Theme = theme
             host.RenderFrame()
             Check.Equal(painted ? uint8(200) : uint8(0), host.Capture().Pixels[(20 * 40 + 20) * 4])
+        }
+    }
+
+    private func TestNullThemeScope() {
+        let red = Theme{ Button: Style{ BackgroundColor: Color.Rgb(200, 0, 0) } }
+        let dim = Theme{ Button: Style{ BackgroundColor: Color.Rgb(100, 0, 0) } }
+        let scoped = State[Theme?](nil)
+        var read Theme?
+        using let host = HeadlessWindowHost(LambdaCell(() -> Container{
+            BackgroundColor: Color.Rgb(0, 0, 0),
+            Theme.Scope(scoped.Value, () -> {
+                read = Theme.Read()
+                return Button{ Width: Length.Px(40), Height: Length.Px(40) }
+            })
+        }), 40, 40)
+        for (window, inner, expected, pixel) in [](Theme?, Theme?, Theme?, uint8){
+            (red, nil, red, uint8(200)),
+            (dim, nil, dim, uint8(100)),
+            (dim, red, red, uint8(200)),
+            (dim, nil, dim, uint8(100)),
+            (nil, nil, nil, uint8(0))
+        } {
+            host.Window!!.Theme = window
+            scoped.Value = inner
+            host.RenderFrame()
+            Check.Equal(expected, read)
+            Check.Equal(pixel, host.Capture().Pixels[(20 * 40 + 20) * 4])
         }
     }
 
