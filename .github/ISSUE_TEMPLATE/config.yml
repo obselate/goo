@@ -1,5 +1,14 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Question
+    url: https://github.com/obselate/goo/discussions/new?category=q-a
+    about: Ask how to build something with Goo.
+  - name: Goo.Widgets issue
+    url: https://github.com/obselate/goo-widgets/issues
+    about: Report problems with buttons, lists, menus and other ready-made controls.
+  - name: Security vulnerability
+    url: https://github.com/obselate/goo/security/advisories/new
+    about: Report it privately to the maintainers.
   - name: Documentation
     url: https://github.com/obselate/goo/tree/main/docs
-    about: Browse Goo's documentation and guides.
+    about: Browse the guides, tutorials and requirements.
