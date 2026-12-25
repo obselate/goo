@@ -536,7 +536,8 @@ jobs:
           test "$GITHUB_REF_NAME" = "v$GOO_VERSION"
           git fetch origin main --no-tags
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
-          dotnet run --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- release --notes > "$RUNNER_TEMP/goo-release-notes.md"
+          dotnet build tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release
+          dotnet run --no-build --project tools/Goo.RepositoryChecks/Goo.RepositoryChecks.gsproj -c Release -- release --notes > "$RUNNER_TEMP/goo-release-notes.md"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           artifact-ids: ${{ needs.release-source.outputs.artifact-id }}
