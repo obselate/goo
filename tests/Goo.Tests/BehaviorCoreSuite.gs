@@ -148,6 +148,7 @@ internal shared class BehaviorCoreSuite {
         runner.Add("StyleTheme", "NullStateStyleIsNotSetInAnyOrder", () -> TestNullStateStyle())
         runner.Add("StyleTheme", "NoneRemovesInheritedValue", () -> TestStyleNone(), false)
         runner.Add("StyleTheme", "StyleNoneDropsThemeStyles", () -> TestStyleNoneDropsTheme(), false)
+        runner.Add("StyleTheme", "StyleNoneKeepsScopeValues", () -> TestStyleNoneKeepsScopeValues(), false)
         runner.Add("StyleTheme", "NullThemeScopeKeepsSurroundingTheme", () -> TestNullThemeScope(), false)
         runner.Add("StyleTheme", "NullKeepsAnimationAndDeclaredValue", () -> TestNullWithAnimation(), false)
         runner.Add("StyleTheme", "LastThemeAssignmentWinsOverBase", () -> TestThemeAssignment())
@@ -479,6 +480,38 @@ internal shared class BehaviorCoreSuite {
             host.Window!!.Theme = theme
             host.RenderFrame()
             Check.Equal(painted ? uint8(200) : uint8(0), host.Capture().Pixels[(20 * 40 + 20) * 4])
+        }
+    }
+
+    private func TestStyleNoneKeepsScopeValues() {
+        let color = Color.Rgb(0, 200, 0)
+        let bar = Scrollbar{ Thickness: 4.0 }
+        let theme = Theme{
+            Color: color, ScrollbarY: bar, Container: Style{ BackgroundColor: Color.Rgb(200, 0, 0) }
+        }.SetClass("flat", Style.None)
+        for build in []() -> Container{
+            () -> Container{ Style: Style.None },
+            () -> Container{ Style: Style(Style.None) },
+            () -> Container{ Class: "flat" }
+        } {
+            using let host = HeadlessWindowHost(LambdaCell(() -> Container{
+                Height: Length.Px(40),
+                Theme.Scope(theme, () -> {
+                    let first = build()
+                    let nested = build()
+                    nested.Add(Text("a"))
+                    first.Add(nested)
+                    return first
+                })
+            }), 40, 40)
+            host.RenderFrame()
+            let first = host.Window!!.Tree!!.Children[0]
+            for node in []Node{ first, first.Children[0] } {
+                Check.Equal(color, node.Color)
+                Check.Equal(bar, node.ScrollbarY)
+                Check.Equal(uint8(0), node.BackgroundColor.A)
+            }
+            Check.Equal(color, first.Children[0].Children[0].Color)
         }
     }
 
