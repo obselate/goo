@@ -135,7 +135,7 @@ public open class Theme : Style {
     public func Read() Theme? ->
       ContextEnvironment.HasActiveBuildScope() ? ThemeContextKey.Read() : nil
 
-    /// Scopes a subtree theme, or nil for an unthemed blank slate, to the element returned by build.
+    /// Applies a theme to the element returned by build. Nil keeps the surrounding theme.
     public func Scope(theme Theme?, build () -> Blob,
       transition ((float64, float64, float64) -> Simulation)? = nil, key string? = nil) Blob {
       ArgumentNullException.ThrowIfNull(build, "build")
@@ -598,15 +598,12 @@ internal sealed class ThemeScopeProvider : Cell, IDisposable {
     MarkDirtyFromInput()
   }
 
-  override func Build() Blob {
-    let input = declaration!!
-    let decl = input.DeclaredTheme
-    if let t = decl && (t.Dark != nil || t.HighContrast != nil) && contextWindow != nil {
+  private func provide(theme Theme, reader ContextReader) ContextFrame {
+    if (theme.Dark != nil || theme.HighContrast != nil) && contextWindow != nil {
       let _ = Theme.ThemeVariantEpochKey.Read()
     }
-    let resolved Theme? = decl?.ResolveFor(contextWindow)
-    if let active = resolved { contextWindow?.RegisterThemeFonts(active) }
-    let reader = EnsureContextReader()
+    let resolved = theme.ResolveFor(contextWindow)
+    contextWindow?.RegisterThemeFonts(resolved)
     let frame = if let ex = reader.Provider as ContextValue[Theme?]? && ex.Key == Theme.ThemeContextKey {
       ex
     } else {
@@ -617,6 +614,17 @@ internal sealed class ThemeScopeProvider : Cell, IDisposable {
     }
     frame.Owner = contextWindow
     frame.Stage(incomingContext, resolved)
+    return frame
+  }
+
+  override func Build() Blob {
+    let input = declaration!!
+    let reader = EnsureContextReader()
+    let frame ContextFrame? = if let theme = input.DeclaredTheme { provide(theme, reader) } else {
+      reader.Provider?.Clear()
+      reader.Provider = nil
+      incomingContext
+    }
     outgoingContext = frame
     reader.Frame = frame
     let prev = ContextEnvironment.Enter(ContextEnvironment{

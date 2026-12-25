@@ -84,7 +84,7 @@ Identity:
 Styles and themes:
 
 - Apply a shared style with `Element.Style`. Derive styles with `Style.BasedOn` and themes with `Theme.BasedOn`.
-- Remove an inherited style or gradient with `Style.None` or `Gradient.None`. Null means not set.
+- Remove an inherited value with `Style.None`, `Gradient.None`, `ImageSource.None`, `Shader.None`, `Paint.None` or `Stroke.None`. Null means not set. Replace an inherited style with a style based on `Style.None`.
 - Set `Window.Theme` for the app and `Theme.Scope` for a region. Read values with `Theme.Read()`. Use `Theme.Classes` for named styles and `ThemeKey[T]` for your own typed values.
 - `With` returns a new theme. If you ignore the result, the value stays unset and `Get` returns the type's default, such as `0`.
 

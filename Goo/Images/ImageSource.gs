@@ -12,6 +12,10 @@ import System.Threading.Tasks
 /// Owns one premultiplied RGBA image resource or dynamic/deferred bitmap source.
 public open class ImageSource : IDisposable {
   shared {
+    private let none ImageSource = NoImage()
+    /// Gets a source that draws nothing and removes an inherited image.
+    public prop None ImageSource { get -> none }
+
     private var disposeEpoch int64
     internal prop DisposeEpoch int64 { get -> Interlocked.Read(&disposeEpoch) }
     internal func BumpDisposeEpoch() -> Interlocked.Increment(&disposeEpoch)
@@ -361,6 +365,11 @@ public open class ImageSource : IDisposable {
     using let file = File.Create(path)
     SavePng(file)
   }
+}
+
+internal sealed class NoImage : ImageSource {
+  internal init() : base() { }
+  public override func Dispose() { }
 }
 
 internal class ImageSourceLease : IDisposable {

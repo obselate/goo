@@ -331,7 +331,7 @@ public class ShaderData : IDisposable {
 /// Owns retained parameter, data, and backdrop configuration for one compiled Slang fragment shader.
 public class Shader {
   private let gate object = Object()
-  private let program ShaderProgram
+  private let program ShaderProgram?
   private let parameters []Vector4 = [8]Vector4
   private let dataSources []ShaderData? = [4]ShaderData?
   private let dataChanged Action
@@ -345,6 +345,10 @@ public class Shader {
   private var playbackTimestamp int64
 
   shared {
+    private let none Shader = Shader()
+    /// Gets a shader that draws nothing and removes an inherited shader.
+    public prop None Shader { get -> none }
+
     private func loadFile(path string) ShaderProgram -> ShaderProgram(
       BoundedInput.ReadFile(path, ShaderProgram.MaximumProgramByteCount, "Shader program"), nil, false)
     /// Loads a compiled shader bundle (.gsp) from disk.
@@ -382,6 +386,8 @@ public class Shader {
   /// Creates a retained shader by project-relative name from embedded assembly resources or disk.
   public convenience init(name string, assembly Assembly? = nil) { init(resolveProgram(name, assembly)) }
 
+  private init() { dataChanged = () -> { } }
+
   internal init(program ShaderProgram) {
     ArgumentNullException.ThrowIfNull(program)
     this.program = program
@@ -389,6 +395,7 @@ public class Shader {
   }
 
   private func commitChange(bump bool, mutate Func[bool]) bool {
+    if program == nil { throw InvalidOperationException("Shader.None cannot be changed") }
     var cbs Action?
     var ok bool
     lock gate {
@@ -403,7 +410,7 @@ public class Shader {
   }
 
   private func requireBackdrop(v bool) {
-    if v && program.SourceIndependent {
+    if v && program?.SourceIndependent == true {
       throw ArgumentException("Source-independent shaders cannot sample the backdrop", "value")
     }
   }
@@ -454,7 +461,7 @@ public class Shader {
   }
 
   /// Gets whether the compiled shader replaces the backdrop instead of source-over compositing.
-  public prop ReplacesBackdrop bool { get -> program.ReplacesBackdrop }
+  public prop ReplacesBackdrop bool { get -> program?.ReplacesBackdrop == true }
 
   private func requireSlot(slot int32, count int32) int32 ->
     if slot < 0 || slot >= count { throw ArgumentOutOfRangeException("slot") } else { slot }
@@ -573,9 +580,9 @@ public class Shader {
   }
 
   internal func SetChanged(cb Action, add bool) -> RenderSubModAction(gate, ref changed, cb, add)
-  internal prop ProgramId uint64 { get -> program.ProgramId }
-  internal prop SourceIndependent bool { get -> program.SourceIndependent }
-  internal prop Program ShaderProgram { get -> program }
+  internal prop ProgramId uint64 { get -> Program.ProgramId }
+  internal prop SourceIndependent bool { get -> Program.SourceIndependent }
+  internal prop Program ShaderProgram { get -> program!! }
   internal prop EffectiveBackdropOutset float32 {
     get { lock gate { return float32(Math.Max(backdropOutset, backdropBlur * 3.0)) } }
   }
@@ -583,7 +590,7 @@ public class Shader {
 
   internal func CopySnapshot(out snapshot ShaderEffectSnapshot) {
     lock gate {
-      snapshot = ShaderEffectSnapshot(this, program.ProgramId, version, samplesBackdrop,
+      snapshot = ShaderEffectSnapshot(this, ProgramId, version, samplesBackdrop,
         float32(Math.Max(backdropOutset, backdropBlur * 3.0)), float32(backdropBlur),
         float32(elapsedAt(Stopwatch.GetTimestamp())),
         parameters[0], parameters[1], parameters[2], parameters[3],

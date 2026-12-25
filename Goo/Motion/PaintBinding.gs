@@ -88,7 +88,7 @@ public class AnimatedStyle {
   public prop DashOffset Anim[float64]? { get -> at[float64](8) set -> put(8, value) }
 
   private func emit(e StyleEntries, f StyleField, i int32, h MotionParticle, add bool) {
-    if add { e.Add(StyleEntry{ Field: f, Payload: PaintBinding(f, i, h) }) } else { e.RemoveField(f) }
+    if add { e.Add(StyleEntry{ Field: f, Payload: PaintBinding(f, i, h) }) } else { e.RemovePaintBinding(f) }
   }
 
   private func apply(e StyleEntries, add bool) {

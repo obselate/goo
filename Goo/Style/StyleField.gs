@@ -181,6 +181,19 @@ internal class StyleEntries {
     localCount++
   }
 
+  internal func AddStroke(v Stroke) {
+    let cur = v.Paint.IsCurrentColor
+    let c = cur ? Color.Transparent : v.Paint.Color
+    let bits = int32(v.Cap) | (int32(v.Join) << 2) | (int32(v.VectorEffect) << 4)
+      | (cur ? 32 : 0) | (v.Paint.Gradient != nil ? 64 : 0)
+    Add(packLengthEntry(StyleField.ShapeStrokeWidth, Length.Px(v.Width)))
+    Add(StyleEntry{ Field: StyleField.ShapeStrokeColor, A: c.R01, B: c.G01, C: c.B01, D: c.A01 })
+    Add(float64StyleEntry(StyleField.MiterLimit, v.MiterLimit))
+    Add(StyleEntry{ Field: StyleField.DashIntervals, Payload: v.InternalDashes })
+    Add(float64StyleEntry(StyleField.DashOffset, v.DashOffset))
+    Add(StyleEntry{ Field: StyleField.ShapeStrokeMeta, A: float32(bits), B: cur ? v.Paint.Color.A01 : 1.0F, C: 1.0F })
+  }
+
   internal func AddRange(values StyleEntries) {
     if values.HasScrollbar { MarkScrollbar() }
     var c = values.Cursor()
@@ -220,7 +233,10 @@ internal class StyleEntries {
     for i in 0 ... kept.Count { Add(kept[i]) }
   }
 
-  internal func RemoveField(field StyleField) { keepIf(e -> e.Field != field) }
+  internal func RemoveField(field StyleField) { keepIf(e -> e.Field != field || e.Payload is PaintBinding) }
+  internal func RemovePaintBinding(field StyleField) {
+    if HasPaintBindings { keepIf(e -> e.Field != field || !(e.Payload is PaintBinding)) }
+  }
   internal func RemovePaintBindings() {
     if HasPaintBindings { keepIf(e -> !(e.Payload is PaintBinding)) }
   }

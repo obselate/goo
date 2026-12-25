@@ -13,12 +13,16 @@ To derive one `Style` or `Theme` from another, use `Style.BasedOn` or `Theme.Bas
 
 `Theme` inherits `Style` and supplies a window-wide or subtree-scoped style cascade (`Window.Theme`, `Window.ThemeMode`, `Window.ThemeTransition`, `Theme.Dark`, `Theme.HighContrast`, `Theme.Read()`, `Theme.Scope(theme, build)`). Configure per-element default styles (`Theme.Button`, `Theme.Container`, `Theme.Text`, `Theme.TextEntry`, `Theme.TextEditor`, `Theme.Shape`, `Theme.Svg`, `Theme.Image`, `Theme.Portal`, `Theme.Virtual`, `Theme.GpuSurface`), named classes (`Theme.SetClass("primary", style)` + `Element.Class`), typed custom tokens (`ThemeKey[T]` with `With`, `Get`, `Has`; `With` returns a new theme and leaves the original unchanged) and untyped tokens (`SetColor`/`GetColor`/`SetMetric`/`GetMetric`), plus element-level `Element.DefaultStyle`.
 
-Use `Style.None` and `Gradient.None` to remove an inherited style or gradient. `nil` means not set.
+Use `None` to remove an inherited value. `nil` means not set. Base a style on `Style.None` to replace the inherited style.
 
 ```gsharp
 let plain = Theme{ BasedOn: appTheme, Button: Style.None }
+let outlined = Theme{ BasedOn: appTheme, Button: Style{ BasedOn: Style.None, BorderWidth: Edges(1) } }
 
+Button{ Style: Style.None }
 Button{ HoverStyle: Style.None, BackgroundGradient: Gradient.None }
+Container{ BackgroundImageSource: ImageSource.None, Shader: Shader.None }
+Shape{ Path: icon, Fill: Paint.None, Stroke: Stroke.None }
 ```
 
 Use `HoverStyle`, `ActiveStyle`, `FocusStyle`, and `DisabledStyle` for interaction states, `OverflowFade` for scroll-edge fades, and `TextTrimming.Fade` for overflowing `NoWrap` or `TextMaxLines` text. Parse color strings with `Color.Parse("#fff")` or `Color.TryParse(text, out var color)`.

@@ -46,6 +46,22 @@ internal sealed class CounterCell : Cell, IDisposable {
     }
 }
 
+internal sealed class AnimatedOpacityCell : Cell {
+    private let opacity Anim[float64]
+    private let configure (Container, AnimatedStyle) -> void
+
+    init(configure (Container, AnimatedStyle) -> void) {
+        this.configure = configure
+        opacity = Animate(0.0)
+    }
+
+    protected override func Build() Blob {
+        let panel = Container{ FlexGrow: 1.0, BackgroundColor: Color.Rgb(200, 0, 0) }
+        configure(panel, AnimatedStyle{ Opacity: opacity })
+        return Container{ Width: Length.Px(40), Height: Length.Px(40), BackgroundColor: Color.Rgb(0, 0, 0), panel }
+    }
+}
+
 internal sealed class PropsEchoCell : Cell[string] {
     internal var BuildCount int32
     internal var LastProps string = ""
@@ -130,7 +146,11 @@ internal shared class BehaviorCoreSuite {
         runner.Add("Primitives", "EasingMotionAndSimulation", () -> TestMotionAndEasing())
         runner.Add("StyleTheme", "StyleCascadeBasedOnAndThemeInheritance", () -> TestStyleAndTheme(), false)
         runner.Add("StyleTheme", "NullStateStyleIsNotSetInAnyOrder", () -> TestNullStateStyle())
-        runner.Add("StyleTheme", "NoneRemovesInheritedStyleAndGradient", () -> TestStyleNone(), false)
+        runner.Add("StyleTheme", "NoneRemovesInheritedValue", () -> TestStyleNone(), false)
+        runner.Add("StyleTheme", "StyleNoneDropsThemeStyles", () -> TestStyleNoneDropsTheme(), false)
+        runner.Add("StyleTheme", "StyleNoneKeepsScopeValues", () -> TestStyleNoneKeepsScopeValues(), false)
+        runner.Add("StyleTheme", "NullThemeScopeKeepsSurroundingTheme", () -> TestNullThemeScope(), false)
+        runner.Add("StyleTheme", "NullKeepsAnimationAndDeclaredValue", () -> TestNullWithAnimation(), false)
         runner.Add("StyleTheme", "LastThemeAssignmentWinsOverBase", () -> TestThemeAssignment())
         runner.Add("Reactivity", "StateCellLifecycleBuildGuardAndView", () -> TestReactivity(), false)
         runner.Add("Reactivity", "DeterministicAnimationAndTimersZeroSleep", () -> TestDeterministicAnimAndTimers(), false)
@@ -329,6 +349,24 @@ internal shared class BehaviorCoreSuite {
         Check.True(own.HoverStyle == nil)
     }
 
+    private func TestNullWithAnimation() {
+        let cases = [](uint8, (Container, AnimatedStyle) -> void){
+            (uint8(0), (panel Container, animated AnimatedStyle) -> {
+                panel.Animated = animated
+                panel.Opacity = nil
+            }),
+            (uint8(100), (panel Container, animated AnimatedStyle) -> {
+                panel.Opacity = 0.5
+                panel.Animated = animated
+                panel.Animated = nil
+            })
+        }
+        for (red, configure) in cases {
+            using let host = HeadlessWindowHost(AnimatedOpacityCell(configure), 40, 40)
+            Check.Equal(red, host.Capture().Pixels[(20 * 40 + 20) * 4])
+        }
+    }
+
     private func TestStyleNone() {
         let state = Style{ Opacity: 0.5 }
         let gradient = LinearGradient(Color.Rgb(0, 0, 0), Color.Rgb(255, 255, 255))
@@ -372,13 +410,135 @@ internal shared class BehaviorCoreSuite {
         dark.RenderFrame()
         Check.Equal(uint8(200), dark.Capture().Pixels[(20 * 40 + 20) * 4 + 1])
 
-        for (value, painted) in [](Gradient?, bool){ (nil, true), (Gradient.None, false) } {
-            using let host = HeadlessWindowHost(LambdaCell(() -> Container{
-                Width: Length.Px(40), Height: Length.Px(40), BackgroundColor: Color.Rgb(0, 0, 0),
-                Style: Style{ BackgroundGradient: LinearGradient(Color.Rgb(200, 0, 0), Color.Rgb(200, 0, 0)) }, BackgroundGradient: value
+        let red = Color.Rgb(200, 0, 0)
+        let square = VectorPath.Rect()
+        let line = VectorPath.Line(0.0, 0.0, 1.0, 1.0)
+        let gradientStyle = Style{ BackgroundGradient: LinearGradient(red, red) }
+        let imageStyle = Style{ BackgroundImageSource: ImageSource(1, 1, []uint8{200, 0, 0, 255}) }
+        let fillStyle = Style{ ShapeFill: Paint(red) }
+        let strokeStyle = Style{ ShapeStroke: Stroke(Paint(red), 8.0) }
+        for (painted, build) in [](bool, () -> Element){
+            (true, () -> Container{ Style: gradientStyle, BackgroundGradient: nil }),
+            (false, () -> Container{ Style: gradientStyle, BackgroundGradient: Gradient.None }),
+            (true, () -> Container{ Style: imageStyle, BackgroundImageSource: nil }),
+            (false, () -> Container{ Style: imageStyle, BackgroundImageSource: ImageSource.None }),
+            (true, () -> Shape{ Path: square, Style: fillStyle, Fill: nil }),
+            (false, () -> Shape{ Path: square, Style: fillStyle, Fill: Paint.None }),
+            (true, () -> Shape{ Path: square, Style: Style{ BasedOn: fillStyle, ShapeFill: nil } }),
+            (false, () -> Shape{ Path: square, Style: Style{ BasedOn: fillStyle, ShapeFill: Paint.None } }),
+            (true, () -> Shape{ Path: line, Style: strokeStyle, Stroke: nil }),
+            (false, () -> Shape{ Path: line, Style: strokeStyle, Stroke: Stroke.None }),
+            (true, () -> Shape{ Path: line, Style: Style{ BasedOn: strokeStyle, ShapeStroke: nil } }),
+            (false, () -> Shape{ Path: line, Style: Style{ BasedOn: strokeStyle, ShapeStroke: Stroke.None } }),
+            (false, () -> Image{ Source: ImageSource.None }),
+            (false, () -> Shape((p Painter, size LayoutSize) -> p.Image(ImageSource.None, ElementRect(0.0, 0.0, size.Width, size.Height))))
+        } {
+            using let host = HeadlessWindowHost(LambdaCell(() -> {
+                let element = build()
+                element.Width = Length.Px(40)
+                element.Height = Length.Px(40)
+                return Container{ BackgroundColor: Color.Rgb(0, 0, 0), element }
             }), 40, 40)
             host.RenderFrame()
             Check.Equal(painted ? uint8(200) : uint8(0), host.Capture().Pixels[(20 * 40 + 20) * 4])
+        }
+
+        ImageSource.None.Dispose()
+        Check.False(ImageSource.None.IsDisposed)
+        using let live = DynamicImageSource(ImageSource(1, 1, []uint8{200, 0, 0, 255}))
+        live.Publish(ImageSource.None)
+        Check.False(live.HasImage)
+
+        let shader = Shader("Internal.backdrop_blur")
+        for (value, expected) in [](Shader?, Shader?){ (nil, shader), (Shader.None, nil) } {
+            using let host = HeadlessWindowHost(LambdaCell(() -> Container{ Style: Style{ Shader: shader }, Shader: value }), 40, 40)
+            Check.Equal(expected, host.Window!!.Tree!!.Shader)
+        }
+        Check.Throws[InvalidOperationException](() -> { let _ = Shader.None.SetParameter(0, 1.0) })
+        Check.False(Shader.None.ReplacesBackdrop)
+    }
+
+    private func TestStyleNoneDropsTheme() {
+        let red = Style{ BackgroundColor: Color.Rgb(200, 0, 0) }
+        let themed = Theme{ Button: red }.SetClass("flat", Style.None)
+        for (theme, build, painted) in [](Theme, () -> Button, bool){
+            (themed, () -> Button{ }, true),
+            (themed, () -> Button{ Style: Style.None }, false),
+            (themed, () -> Button{ Style: Style(Style.None) }, false),
+            (themed, () -> Button{ Class: "flat" }, false),
+            (Theme{ BasedOn: themed, Button: Style(Style.None) }, () -> Button{ }, false),
+            (themed, () -> Button{ Style: Style.None, DefaultStyle: red }, true),
+            (themed, () -> Button{ Class: "flat", DefaultStyle: red }, true),
+            (Theme{ BasedOn: themed, Button: Style.None }, () -> Button{ DefaultStyle: red }, true)
+        } {
+            using let host = HeadlessWindowHost(LambdaCell(() -> {
+                let button = build()
+                button.Width = Length.Px(40)
+                button.Height = Length.Px(40)
+                return Container{ BackgroundColor: Color.Rgb(0, 0, 0), button }
+            }), 40, 40)
+            host.Window!!.Theme = theme
+            host.RenderFrame()
+            Check.Equal(painted ? uint8(200) : uint8(0), host.Capture().Pixels[(20 * 40 + 20) * 4])
+        }
+    }
+
+    private func TestStyleNoneKeepsScopeValues() {
+        let color = Color.Rgb(0, 200, 0)
+        let bar = Scrollbar{ Thickness: 4.0 }
+        let theme = Theme{
+            Color: color, ScrollbarY: bar, Container: Style{ BackgroundColor: Color.Rgb(200, 0, 0) }
+        }.SetClass("flat", Style.None)
+        for build in []() -> Container{
+            () -> Container{ Style: Style.None },
+            () -> Container{ Style: Style(Style.None) },
+            () -> Container{ Class: "flat" }
+        } {
+            using let host = HeadlessWindowHost(LambdaCell(() -> Container{
+                Height: Length.Px(40),
+                Theme.Scope(theme, () -> {
+                    let first = build()
+                    let nested = build()
+                    nested.Add(Text("a"))
+                    first.Add(nested)
+                    return first
+                })
+            }), 40, 40)
+            host.RenderFrame()
+            let first = host.Window!!.Tree!!.Children[0]
+            for node in []Node{ first, first.Children[0] } {
+                Check.Equal(color, node.Color)
+                Check.Equal(bar, node.ScrollbarY)
+                Check.Equal(uint8(0), node.BackgroundColor.A)
+            }
+            Check.Equal(color, first.Children[0].Children[0].Color)
+        }
+    }
+
+    private func TestNullThemeScope() {
+        let red = Theme{ Button: Style{ BackgroundColor: Color.Rgb(200, 0, 0) } }
+        let dim = Theme{ Button: Style{ BackgroundColor: Color.Rgb(100, 0, 0) } }
+        let scoped = State[Theme?](nil)
+        var read Theme?
+        using let host = HeadlessWindowHost(LambdaCell(() -> Container{
+            BackgroundColor: Color.Rgb(0, 0, 0),
+            Theme.Scope(scoped.Value, () -> {
+                read = Theme.Read()
+                return Button{ Width: Length.Px(40), Height: Length.Px(40) }
+            })
+        }), 40, 40)
+        for (window, inner, expected, pixel) in [](Theme?, Theme?, Theme?, uint8){
+            (red, nil, red, uint8(200)),
+            (dim, nil, dim, uint8(100)),
+            (dim, red, red, uint8(200)),
+            (dim, nil, dim, uint8(100)),
+            (nil, nil, nil, uint8(0))
+        } {
+            host.Window!!.Theme = window
+            scoped.Value = inner
+            host.RenderFrame()
+            Check.Equal(expected, read)
+            Check.Equal(pixel, host.Capture().Pixels[(20 * 40 + 20) * 4])
         }
     }
 

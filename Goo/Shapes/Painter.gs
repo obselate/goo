@@ -228,7 +228,7 @@ public class Painter {
       check(finiteRect(crop), "sourceRect")
       if crop.Width <= 0.0 || crop.Height <= 0.0 { return }
     }
-    if destination.Width <= 0.0 || destination.Height <= 0.0 || opacity <= 0.0 { return }
+    if source is NoImage || destination.Width <= 0.0 || destination.Height <= 0.0 || opacity <= 0.0 { return }
     cmds.Add(boundsCmd(PainterCommandKind.Image, destination, op: float32(opacity),
       fit: fit, src: sourceRect, resIdx: acquireImage(source)))
   }
