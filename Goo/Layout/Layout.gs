@@ -351,14 +351,11 @@ internal partial class Layout {
   private func samePortalRect(l Rect, r TransformBounds) bool ->
     l.X == r.X && l.Y == r.Y && l.W == r.W && l.H == r.H
 
-  private func ovDelta(a LayoutAlign, vis float32, tgt float32, len float64, off float32, rtl bool) float32 ->
-    a == LayoutAlign.Stretch ? 0.0F : float32(
-      Overlay.AlignOffset(a, float64(vis), Math.Max(0.0, len + float64(off)), rtl)
-        - Overlay.AlignOffset(a, float64(tgt), len, rtl))
+  private func ovDelta(a LayoutAlign, vis float32, tgt float32, len float32, off float32, rtl bool) float32 ->
+    float32(Overlay.AlignOffset(a, float64(vis), float64(MathF.Max(0.0F, len + off)), rtl)
+      - Overlay.AlignOffset(a, float64(tgt), float64(len), rtl))
 
   private func readCustomChildren(n Node, state CustomLayoutState, visual Rect, hidden bool) {
-    let (ix, iy) = (BoxGeometry.Inset(n, PhysicalEdge.Left), BoxGeometry.Inset(n, PhysicalEdge.Top))
-    let (x, y) = (visual.X + ix, visual.Y + iy)
     let ov = state.Algorithm as Overlay
     let dk = ov == nil ? state.Algorithm as Dock : nil
     var (anyOff, lastVis) = (n.RetainedLayoutTransition?.HasSizeOffset == true, -1)
@@ -370,7 +367,8 @@ internal partial class Layout {
     }
     let canProj = !hidden && anyOff && (ov != nil || dk != nil) && TransitionPhase != LayoutTransitionPhase.StandaloneSizes
       && (HasWindowLayoutTransitions || standaloneTransitions)
-    let (inH, inV) = (ix + BoxGeometry.Inset(n, PhysicalEdge.Right), iy + BoxGeometry.Inset(n, PhysicalEdge.Bottom))
+    let inH = BoxGeometry.Inset(n, PhysicalEdge.Left) + BoxGeometry.Inset(n, PhysicalEdge.Right)
+    let inV = BoxGeometry.Inset(n, PhysicalEdge.Top) + BoxGeometry.Inset(n, PhysicalEdge.Bottom)
     let (tw, th) = (MathF.Max(0.0F, n.LogicalLayout.Snapped.W - inH),
       MathF.Max(0.0F, n.LogicalLayout.Snapped.H - inV))
     let (vw, vh) = (MathF.Max(0.0F, visual.W - inH), MathF.Max(0.0F, visual.H - inV))
@@ -383,13 +381,16 @@ internal partial class Layout {
         let off = c.Node.RetainedLayoutTransition?.SizeOffset ?? Vector2.Zero
         if let overlay = ov {
           LayoutTraits.TryGetNode(c.Node, Overlay.Placement, out var p)
-          px = ovDelta(Overlay.SlotAlign(c.Node, p.HorizontalAlign ?? overlay.HorizontalAlign, true), vw, tw, c.Bounds.Width, off.X, rtl)
-          py = ovDelta(p.VerticalAlign ?? overlay.VerticalAlign, vh, th, c.Bounds.Height, off.Y, false)
+          let (ha, va) = (p.HorizontalAlign ?? overlay.HorizontalAlign, p.VerticalAlign ?? overlay.VerticalAlign)
+          let (target, margin) = (c.Node.LogicalLayout.Snapped, c.Node.LogicalLayout.Margin)
+          if Overlay.KeepsWidth(c.Node, ha, va) { px = ovDelta(ha, vw, tw, target.W + margin.Sum(true), off.X, rtl) }
+          py = ovDelta(va, vh, th, target.H + margin.Sum(false), off.Y, false)
         } else {
           let edge = LayoutTraits.TryGetNode(c.Node, Dock.Edge, out var ex) ? ex
             : (dk!!.LastChildFill && i == lastVis ? DockEdge.Fill : DockEdge.Start)
           let phys = Dock.PhysicalEdge(edge, rtl)
-          let atRight = phys == DockEdge.Right || (rtl && phys != DockEdge.Left && Overlay.KeepsSize(c.Node, true))
+          let atRight = phys == DockEdge.Right || (rtl && phys != DockEdge.Left
+            && Overlay.KeepsWidth(c.Node, LayoutAlign.Stretch, phys == DockEdge.Fill ? LayoutAlign.Stretch : LayoutAlign.Start))
           px = atRight ? rr - off.X : rl
           py = phys == DockEdge.Bottom ? rb - off.Y : rt
           if phys == DockEdge.Top { rt += off.Y }
@@ -398,8 +399,7 @@ internal partial class Layout {
           else if phys == DockEdge.Right { rr -= off.X }
         }
       }
-      readRect(c.Node, x, y, snapPlacement(x, float32(c.Bounds.X), Density),
-        snapPlacement(y, float32(c.Bounds.Y), Density), hidden, px, py, px, py)
+      readRect(c.Node, visual.X, visual.Y, hidden: hidden, projectedX: px, projectedY: py, idealX: px, idealY: py)
     }
     for i in 0 ... n.Children.Count {
       let c = n.Children[i]
@@ -648,15 +648,13 @@ internal partial class Layout {
       ScrollState.SetExtent(n, ext.Width, ext.Height)
       return
     }
-    let custom = CustomLayouts.State(n)
-    var (cw, ch) = (custom?.ContentWidth ?? 0.0F, custom?.ContentHeight ?? 0.0F)
+    var (cw, ch) = (0.0F, 0.0F)
     let sized = n.SolverMode == LayoutSolverMode.Sized
     let (ix, iy) = sized ? (0.0F, 0.0F)
       : (BoxGeometry.Inset(n, PhysicalEdge.Left), BoxGeometry.Inset(n, PhysicalEdge.Top))
     for i in 0 ... n.Children.Count {
       let c = n.Children[i]
-      if c.IsPortal || !c.LogicalLayout.Valid
-        || (custom != nil && c.Position != PositionType.Absolute) { continue }
+      if c.IsPortal || !c.LogicalLayout.Valid { continue }
       cw = MathF.Max(cw, c.LogicalLayout.Snapped.X + c.LogicalLayout.Snapped.W - ix)
       ch = MathF.Max(ch, c.LogicalLayout.Snapped.Y + c.LogicalLayout.Snapped.H - iy)
     }

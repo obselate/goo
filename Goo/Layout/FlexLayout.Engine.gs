@@ -107,6 +107,26 @@ internal partial class FlexLayoutEngine {
     return res
   }
 
+  /// Gives a child of a custom layout its margin box in the content area of the parent.
+  /// Without commit, only returns its text baseline in the content area, or NaN without text.
+  internal func SolveCustomChild(
+    parent Node, in c CustomLayoutChild, dir Direction, commit bool, frame uint64, state FlexThreadState) float32 {
+    let (child, bounds, ll) = (c.Node, c.Bounds, parent.LogicalLayout)
+    var req = FlexRequest{
+      OwnerWidth: float32(c.Basis?.Width ?? bounds.Width), OwnerHeight: float32(c.Basis?.Height ?? bounds.Height),
+      Direction: dir, Density: CustomLayouts.Density, Override: FlexOverride.AssignedBox, Baseline: !commit
+    }
+    let m = ResolveMargins(child, in req)
+    req.Width = FlexConstraint.Exact(float32(bounds.Width) - m.Sum(true))
+    req.Height = FlexConstraint.Exact(float32(bounds.Height) - m.Sum(false))
+    let res = Solve(child, ref req, commit, frame, state)
+    if !commit { return res.TextBaseline ? float32(bounds.Y) + m.Top + res.Baseline : Single.NaN }
+    setRawPos(child,
+      ll.Border.Left + ll.Padding.Left + float32(bounds.X) + m.Left + RelativeOffset(child, true, req.OwnerWidth, dir),
+      ll.Border.Top + ll.Padding.Top + float32(bounds.Y) + m.Top + RelativeOffset(child, false, req.OwnerHeight, dir))
+    return Single.NaN
+  }
+
   private func Normalize(request FlexRequest) FlexRequest {
     var key = request
     key.OwnerWidth = Known(key.OwnerWidth) ? Zero(key.OwnerWidth) + 0.0F : Single.NaN
@@ -233,7 +253,7 @@ internal partial class FlexLayoutEngine {
     n Node, in req FlexRequest, box FlexBox, w float32, h float32, frame uint64, state FlexThreadState
   ) FlexSize {
     let (hd, vd) = (box.Decorations(true), box.Decorations(false))
-    var (rw, rh) = (w, h)
+    var (rw, rh, contentAxes) = (w, h, uint8(0))
     if !Known(w) || !Known(h) {
       let wc = ContentConstraint(req.Width, w, box.MaxWidth, hd)
       let hc = ContentConstraint(req.Height, h, box.MaxHeight, vd)
@@ -241,24 +261,28 @@ internal partial class FlexLayoutEngine {
         else { DefaultMeasure(n, wc, hc, EffectiveDirection(n, req.Direction), frame, state) }
       if !Known(w) { rw = Used(MathF.Max(0.0F, Zero(m.Width)) + hd, req.Width, box, true) }
       if !Known(h) { rh = Used(MathF.Max(0.0F, Zero(m.Height)) + vd, req.Height, box, false) }
+      if n.HasCustomLayout {
+        if rw == float32(m.Width) + hd { contentAxes |= uint8(1) }
+        if rh == float32(m.Height) + vd { contentAxes |= uint8(2) }
+      }
     }
-    let bl = req.Baseline
-      ? DefaultBaseline(n, MathF.Max(0.0F, rw - hd), MathF.Max(0.0F, rh - vd)) : Single.NaN
+    let (cw, ch) = (MathF.Max(0.0F, rw - hd), MathF.Max(0.0F, rh - vd))
+    let bl = !req.Baseline ? Single.NaN
+      : n.HasCustomLayout ? n.RetainedCustomLayout!!.Baseline(cw, ch, EffectiveDirection(n, req.Direction), state, frame)
+      : DefaultBaseline(n, cw, ch)
     let hasB = Known(bl)
     return FlexSize{
-      Width: rw, Height: rh, TextBaseline: hasB,
+      Width: rw, Height: rh, TextBaseline: hasB, ContentAxes: contentAxes,
       Baseline: hasB ? box.Border.Top + box.Padding.Top + bl : rh
     }
   }
 
   private func textCap(c FlexConstraint) float32 -> c.Mode == FlexMeasureMode.Unbounded ? -1.0F : c.Size
-  private func customCap(c FlexConstraint) float64 -> c.Mode == FlexMeasureMode.Unbounded ? Double.PositiveInfinity : float64(c.Size)
 
   private func DefaultMeasure(
     n Node, w FlexConstraint, h FlexConstraint, dir Direction, frame uint64, state FlexThreadState) FlexSize {
     if n.SolverMode == LayoutSolverMode.Custom {
-      let lim = h.Mode == FlexMeasureMode.MinContent ? Double.PositiveInfinity : customCap(h)
-      let m = n.RetainedCustomLayout!!.Measure(LayoutSize(customCap(w), lim), state, frame, dir)
+      let m = n.RetainedCustomLayout!!.Measure(w, h, state, frame, dir)
       return FlexSize{Width: float32(m.Width), Height: float32(m.Height)}
     }
     switch n.Kind {

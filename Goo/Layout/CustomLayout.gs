@@ -9,7 +9,7 @@ public data struct LayoutSize(Width float64, Height float64)
 public enum LayoutMeasureMode {
   /// Allows the child to take its unconstrained natural size.
   Unbounded;
-  /// Caps the child to at most the specified size.
+  /// Limits a child without its own size to the specified size. A Width, a Height or a minimum of the child can be bigger.
   AtMost;
   /// Forces the child to exactly the specified size.
   Exactly;
@@ -85,14 +85,15 @@ public interface LayoutAlgorithm {
   func Measure(context LayoutContext, available LayoutSize) LayoutSize;
   /// Places every child of the flow in the final content area. Indices follow Container.Children order without Portals and absolutely positioned children.
   /// @param context The retained children available only during this callback.
-  /// @param finalSize The finite content size after the surrounding layout resolves the container.
+  /// @param finalSize The finite content size after the surrounding layout resolves the container. On an axis that scrolls, it is at least the size that Measure returns.
   func Arrange(context LayoutContext, finalSize LayoutSize);
 }
 
 /// Selects how a child aligns within its allocated layout slot on one axis.
 public enum LayoutAlign {
   /// Stretches the child to fill the available slot dimension.
-  /// A child with a Width, Height or maximum keeps that size at the start edge of the slot.
+  /// A child with a Width, Height, maximum or bigger minimum keeps that size at the start edge of the slot.
+  /// With an AspectRatio, the child fills one axis and the ratio gives the other.
   Stretch;
   /// Aligns the child to the start edge of the slot (mirrored horizontally in right-to-left layouts).
   Start;
@@ -149,7 +150,7 @@ public class LayoutContext {
   /// Measures a retained child subtree without rebuilding it. Root margins are included in the returned size.
   /// @param index The zero-based child index, excluding Portals and absolutely positioned children.
   /// @param available Maximum width and height; positive infinity means unconstrained.
-  /// @returns The child's desired margin-box size under these constraints.
+  /// @returns The child's desired margin-box size. It is bigger than available when a size or minimum of the child is.
   public func MeasureChild(index int32, available LayoutSize) LayoutSize -> state.MeasureChild(index, available)
   /// Measures a retained child subtree with explicit per-axis constraints. Root margins are included in the returned size.
   /// @param index The zero-based child index, excluding Portals and absolutely positioned children.
@@ -171,8 +172,16 @@ public class LayoutContext {
   /// @param axis The available content axis for percentages.
   /// @returns Layout units, or nil for automatic or intrinsic values, or a nonzero percentage part without a finite basis.
   public func ResolveLength(value Length, axis LayoutAxis) float64? -> state.ResolveLength(value, axis)
-  /// Places a child margin box relative to the container's content origin. Every non-Portal child must be placed exactly once per arrange callback.
+  /// Places a child in a slot relative to the container's content origin. Every non-Portal child must be placed exactly once per arrange callback.
+  /// The child fills the slot, but keeps its own Width, Height, minimum, maximum and AspectRatio, also when they are bigger than the slot.
+  /// Percentages of the child refer to its last measurement in this callback, or to the slot without one.
   /// @param index The zero-based child index, excluding Portals and absolutely positioned children.
-  /// @param bounds A finite, nonnegative-size margin box; offsets may be negative.
-  public func ArrangeChild(index int32, bounds ElementRect) { state.ArrangeChild(index, bounds) }
+  /// @param bounds The slot for the margin box of the child, with a finite, nonnegative size. Offsets may be negative.
+  /// @param horizontal The horizontal place of the child in the slot. A child without a Width fills the slot only with Stretch.
+  /// @param vertical The vertical place of the child in the slot. A child without a Height fills the slot only with Stretch.
+  /// @exception ArgumentOutOfRangeException Thrown for bounds that are not finite, a negative size or an undefined LayoutAlign.
+  public func ArrangeChild(
+    index int32, bounds ElementRect, horizontal LayoutAlign = LayoutAlign.Stretch, vertical LayoutAlign = LayoutAlign.Stretch) {
+    state.ArrangeChild(index, bounds, horizontal, vertical)
+  }
 }

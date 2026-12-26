@@ -72,41 +72,36 @@ public class Overlay : LayoutAlgorithm, IEquatable[Overlay] {
         horizontal ?? ex.HorizontalAlign, vertical ?? ex.VerticalAlign, ignoreSize ?? ex.IgnoreSize))
     }
 
-    internal func AlignOffset(align LayoutAlign, avail float64, measured float64, rtl bool) float64 {
-      let eff = rtl && align == LayoutAlign.Start ? LayoutAlign.End : rtl && align == LayoutAlign.End ? LayoutAlign.Start : align
-      return eff == LayoutAlign.Center ? Math.Max(0.0, (avail - measured) * 0.5)
-        : eff == LayoutAlign.End ? Math.Max(0.0, avail - measured) : 0.0
+    internal func AlignOffset(align LayoutAlign, avail float64, size float64, rtl bool) float64 ->
+      align == LayoutAlign.Center ? (avail - size) * 0.5 : (align == LayoutAlign.End) != rtl ? avail - size : 0.0
+
+    internal func IsSet(len NodeLength) bool -> len.Unit != LengthUnit.Unset && len.Unit != LengthUnit.Auto
+
+    /// Reports whether the child fills its slot on this axis. An AspectRatio gives one axis its size from the other.
+    private func fills(n Node, hAlign LayoutAlign, vAlign LayoutAlign, h bool) bool {
+      if (h ? hAlign : vAlign) != LayoutAlign.Stretch || IsSet(h ? n.Width : n.Height) { return false }
+      return n.AspectRatio <= 0.0F || (h ? !IsSet(n.Height) : hAlign != LayoutAlign.Stretch && !IsSet(n.Width))
     }
 
-    private func isSet(len NodeLength) bool -> len.Unit != LengthUnit.Unset && len.Unit != LengthUnit.Auto
+    /// Reports whether the child is exactly as big as its slot.
+    internal func Fills(n Node, hAlign LayoutAlign, vAlign LayoutAlign) bool ->
+      fills(n, hAlign, vAlign, true) && fills(n, hAlign, vAlign, false)
+        && !IsSet(n.MinWidth) && !IsSet(n.MaxWidth) && !IsSet(n.MinHeight) && !IsSet(n.MaxHeight)
 
-    /// Reports whether a size or a maximum size of the child stops it from filling a stretched slot.
-    internal func KeepsSize(n Node, h bool) bool -> isSet(h ? n.Width : n.Height) || isSet(h ? n.MaxWidth : n.MaxHeight)
+    internal func KeepsWidth(n Node, hAlign LayoutAlign, vAlign LayoutAlign) bool ->
+      IsSet(n.MaxWidth) || !fills(n, hAlign, vAlign, true)
 
-    internal func SlotAlign(n Node, align LayoutAlign, h bool) LayoutAlign ->
-      align == LayoutAlign.Stretch && KeepsSize(n, h) ? LayoutAlign.Start : align
+    internal func SlotConstraint(
+      n Node, hAlign LayoutAlign, vAlign LayoutAlign, h bool, size float64, exact bool = true) LayoutConstraint ->
+      exact && fills(n, hAlign, vAlign, h) ? LayoutConstraint.Exactly(size) : LayoutConstraint.AtMost(size)
 
-    internal func SlotConstraint(n Node, align LayoutAlign, h bool, size float64) LayoutConstraint ->
-      align == LayoutAlign.Stretch && !isSet(h ? n.Width : n.Height)
-        ? LayoutConstraint.Exactly(size) : LayoutConstraint.AtMost(size)
-
-    internal func ArrangeAligned(
-      ctx LayoutContext, idx int32, sx float64, sy float64, sw float64, sh float64,
-      hAlign LayoutAlign, vAlign LayoutAlign, rtl bool) {
-      let n = ctx.State.Children[idx].Node
-      let (ha, va) = (SlotAlign(n, hAlign, true), SlotAlign(n, vAlign, false))
-      let (hs, vs) = (ha == LayoutAlign.Stretch, va == LayoutAlign.Stretch)
-      if hs && vs {
-        ctx.ArrangeChild(idx, ElementRect{ X: sx, Y: sy, Width: sw, Height: sh })
-        return
-      }
-      let m = ctx.MeasureChild(idx, SlotConstraint(n, hAlign, true, sw), SlotConstraint(n, vAlign, false, sh))
-      let w = hs ? sw : Math.Min(m.Width, sw)
-      let h = vs ? sh : Math.Min(m.Height, sh)
-      ctx.ArrangeChild(idx, ElementRect{
-        X: sx + AlignOffset(ha, sw, w, rtl),
-        Y: sy + AlignOffset(va, sh, h, false), Width: w, Height: h
-      })
+    /// Measures a child in a slot. The child fills only an axis whose size the container knows.
+    internal func MeasureSlot(
+      ctx LayoutContext, idx int32, sw float64, sh float64, hAlign LayoutAlign, vAlign LayoutAlign) LayoutSize {
+      let (state, exact) = (ctx.State, FlexMeasureMode.Exactly)
+      let n = state.Children[idx].Node
+      return ctx.MeasureChild(idx, SlotConstraint(n, hAlign, vAlign, true, sw, state.WidthMode == exact),
+        SlotConstraint(n, hAlign, vAlign, false, sh, state.HeightMode == exact))
     }
   }
 
@@ -136,10 +131,11 @@ public class Overlay : LayoutAlgorithm, IEquatable[Overlay] {
 
   func (LayoutAlgorithm) Measure(context LayoutContext, available LayoutSize) LayoutSize {
     var (maxW, maxH) = (0.0, 0.0)
-    let (wc, hc) = (LayoutConstraint.AtMost(available.Width), LayoutConstraint.AtMost(available.Height))
     for i in 0 ... context.ChildCount {
-      if context.ChildDisplay(i) == Display.None || context.GetChildTrait(i, Placement).IgnoreSize { continue }
-      let m = context.MeasureChild(i, wc, hc)
+      let p = context.GetChildTrait(i, Placement)
+      if context.ChildDisplay(i) == Display.None || p.IgnoreSize { continue }
+      let m = MeasureSlot(context, i, available.Width, available.Height,
+        p.HorizontalAlign ?? horizontalAlign, p.VerticalAlign ?? verticalAlign)
       maxW = Math.Max(maxW, m.Width)
       maxH = Math.Max(maxH, m.Height)
     }
@@ -150,16 +146,14 @@ public class Overlay : LayoutAlgorithm, IEquatable[Overlay] {
   /// @param context The bounded layout context for the current arrange pass.
   /// @param finalSize The resolved content size.
   func (LayoutAlgorithm) Arrange(context LayoutContext, finalSize LayoutSize) {
-    let rtl = context.Direction == Direction.RightToLeft
     for i in 0 ... context.ChildCount {
       if context.ChildDisplay(i) == Display.None {
         context.ArrangeChild(i, ElementRect{})
         continue
       }
       let p = context.GetChildTrait(i, Placement)
-      ArrangeAligned(context, i, 0.0, 0.0, finalSize.Width, finalSize.Height,
-        CheckAlign(p.HorizontalAlign ?? horizontalAlign, "OverlayPlacement"),
-        CheckAlign(p.VerticalAlign ?? verticalAlign, "OverlayPlacement"), rtl)
+      context.ArrangeChild(i, ElementRect{ Width: finalSize.Width, Height: finalSize.Height },
+        p.HorizontalAlign ?? horizontalAlign, p.VerticalAlign ?? verticalAlign)
     }
   }
 

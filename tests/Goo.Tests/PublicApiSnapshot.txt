@@ -1506,7 +1506,7 @@ method|Goo.LayoutConstraint|Exactly|static|public|generic:|(size:System.Double)-
 method|Goo.LayoutConstraint|GetHashCode|virtual|public|generic:|()->System.Int32
 method|Goo.LayoutConstraint|op_Equality|static|public|generic:|(left:Goo.LayoutConstraint,right:Goo.LayoutConstraint)->System.Boolean
 method|Goo.LayoutConstraint|op_Inequality|static|public|generic:|(left:Goo.LayoutConstraint,right:Goo.LayoutConstraint)->System.Boolean
-method|Goo.LayoutContext|ArrangeChild|instance|public|generic:|(index:System.Int32,bounds:Goo.ElementRect)->System.Void
+method|Goo.LayoutContext|ArrangeChild|instance|public|generic:|(index:System.Int32,bounds:Goo.ElementRect,horizontal:Goo.LayoutAlign=Stretch,vertical:Goo.LayoutAlign=Stretch)->System.Void
 method|Goo.LayoutContext|ChildDisplay|instance|public|generic:|(index:System.Int32)->Goo.Display
 method|Goo.LayoutContext|GetChildTrait|instance|public|generic:T[attrs:0,constraints:]|(index:System.Int32,key:Goo.LayoutKey`1<!!0?>)->!!0?
 method|Goo.LayoutContext|HasChildTrait|instance|public|generic:T[attrs:0,constraints:]|(index:System.Int32,key:Goo.LayoutKey`1<!!0?>)->System.Boolean

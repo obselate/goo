@@ -231,7 +231,7 @@ internal partial class FlexLayoutEngine {
     let raw = ll.Raw
     let ax = x + raw.X
     let ay = y + raw.Y
-    let meas = !n.HasCustomLayout && IsMeasured(n)
+    let meas = n.Kind == NodeKind.Text || n.Kind == NodeKind.Entry || n.Kind == NodeKind.Editor
     let left = PixelRound(ax, density, floor: meas)
     let top = PixelRound(ay, density, floor: meas)
     let snapped = density == 0.0F ? raw : Rect{
@@ -265,7 +265,7 @@ internal partial class FlexLayoutEngine {
     var hasAbs = false
     for i in 0 ... n.Children.Count {
       let child = n.Children[i]
-      if child.IsPortal || (n.HasCustomLayout && child.Position != PositionType.Absolute) { continue }
+      if child.IsPortal { continue }
       if child.Display == Display.None {
         Hide(child, frame)
         continue
@@ -285,7 +285,7 @@ internal partial class FlexLayoutEngine {
       FinalizeGeometry(child, ax, ay, left, top, density, frame, in block, state, false, unchanged)
       if child.Position == PositionType.Static && child.LogicalLayout.HasAbsoluteDescendant { hasAbs = true }
     }
-    if density != 0.0F && !n.HasCustomLayout && n.Kind != NodeKind.Editor && vs == nil
+    if density != 0.0F && n.Kind != NodeKind.Editor && vs == nil
       && n.OverflowX != Overflow.Scroll && n.OverflowY != Overflow.Scroll {
       let eh = (ll.ContentAxes & 1) != 0 && n.OverflowX == Overflow.Hidden
       let ev = (ll.ContentAxes & 2) != 0 && n.OverflowY == Overflow.Hidden
@@ -348,7 +348,7 @@ internal partial class FlexLayoutEngine {
       if horiz { extendAxis(rx + raw.X, raw.W, cx, box.W, clip.Left, clip.Right, ref l, ref r) }
       if vert { extendAxis(ry + raw.Y, raw.H, cy, box.H, clip.Top, clip.Bottom, ref t, ref bt) }
       let (vx, vy) = (horiz && c.OverflowX == Overflow.Visible, vert && c.OverflowY == Overflow.Visible)
-      if (vx || vy) && c.Children.Count != 0 && !IsMeasured(c) && !c.HasCustomLayout {
+      if (vx || vy) && c.Children.Count != 0 && (c.HasCustomLayout || !IsMeasured(c)) {
         CollectContentBounds(c, cx, cy, rx + raw.X, ry + raw.Y, in clip, vx, vy, ref l, ref t, ref r, ref bt)
       }
     }

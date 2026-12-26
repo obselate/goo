@@ -57,14 +57,14 @@ internal shared class BehaviorElementSuite {
         return (x int32, y int32) -> BehaviorHeadlessSuite.Pixel(capture, x, y)
     }
 
-    private func box(build Func[ElementHandle, Blob]) ElementRect {
+    internal func box(build Func[ElementHandle, Blob]) ElementRect {
         let handle = ElementHandle()
         using let host = HeadlessWindowHost(LambdaCell(() -> build(handle)), 100, 100)
         host.RenderFrame()
         return handle.BorderBox
     }
 
-    private func rect(x float64, y float64, w float64, h float64) ElementRect ->
+    internal func rect(x float64, y float64, w float64, h float64) ElementRect ->
         ElementRect{ X: x, Y: y, Width: w, Height: h }
 
     private func TestRoundedPicture() {
@@ -80,7 +80,7 @@ internal shared class BehaviorElementSuite {
             let at = paint(element)
             Check.Equal(Color.White, at(22, 22), "$name: corner")
             Check.Equal(red, at(50, 50), "$name: middle")
-            Check.Equal(red, at(50, 22), "$name: top edge")
+            Check.Equal(red, at(50, 24), "$name: top edge")
         }
         Check.Equal(red, paint(Image(image()){ .BorderTopLeftRadius: 30 })(78, 78), "A corner without a radius")
     }

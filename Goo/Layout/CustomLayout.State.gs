@@ -4,8 +4,9 @@ import System
 import System.Collections.Generic
 import System.Runtime.CompilerServices
 
+/// Basis is the size that percentages of the child refer to: the last measurement of this pass, or nil for the bounds.
 internal data struct CustomLayoutChild(
-  Node Node, Bounds ElementRect = default(ElementRect), Arranged bool = false)
+  Node Node, Bounds ElementRect = default(ElementRect), Arranged bool = false, Basis LayoutSize? = nil)
 
 internal class CustomLayoutState {
   internal let Node Node
@@ -20,11 +21,13 @@ internal class CustomLayoutState {
   private var arrangedVersion int64
   /// The version for which the algorithm failed and a Cell took the error.
   private var failedVersion int64
-  private var arrangedW float32 = -1.0F
-  private var arrangedH float32 = -1.0F
+  private var arrangedBox Rect
+  private var arrangedDirection Direction
   private var arrangedDensity float32
-  internal var ContentWidth float32
-  internal var ContentHeight float32
+  private var widthMode FlexMeasureMode
+  private var heightMode FlexMeasureMode
+  private var scrolling bool
+  private var partial bool
   private var availableSize LayoutSize
   private var activeDirection Direction = Direction.Auto
   private var activeState FlexThreadState?
@@ -33,6 +36,10 @@ internal class CustomLayoutState {
 
   internal prop Version int64 { get -> version }
   internal prop ActiveFrame uint64 { get -> activeFrame }
+  internal prop WidthMode FlexMeasureMode { get -> widthMode }
+  internal prop HeightMode FlexMeasureMode { get -> heightMode }
+  /// Reports whether this pass left out the content of a child that scrolls by itself.
+  internal prop Partial bool { get -> partial }
 
   internal init(node Node, algorithm LayoutAlgorithm) {
     Node = node
@@ -128,14 +135,21 @@ internal class CustomLayoutState {
     return Children[index]
   }
 
-  private func begin(isArrange bool, avail LayoutSize, dir Direction, state FlexThreadState, frame uint64) {
+  private func limit(c FlexConstraint) float64 ->
+    c.Mode == FlexMeasureMode.Unbounded ? Double.PositiveInfinity : float64(c.Size)
+
+  private func begin(
+    isArrange bool, w FlexConstraint, h FlexConstraint, dir Direction, state FlexThreadState, frame uint64) {
     if Active || CustomLayouts.Depth >= 64 {
       throw fail(" reentered custom layout or exceeded 64 nested panels.")
     }
     Active = true
     activeThreadId = Environment.CurrentManagedThreadId
     arranging = isArrange
-    availableSize = avail
+    widthMode = w.Mode
+    heightMode = h.Mode
+    partial = false
+    availableSize = LayoutSize(limit(w), h.Mode == FlexMeasureMode.MinContent ? Double.PositiveInfinity : limit(h))
     activeDirection = dir
     activeState = state
     activeFrame = frame
@@ -147,20 +161,22 @@ internal class CustomLayoutState {
     CustomLayouts.Depth--
     Active = false
     arranging = false
+    scrolling = false
     activeDirection = Direction.Auto
     activeState = nil
     activeFrame = 0uL
   }
 
   internal func Measure(
-    available LayoutSize, state FlexThreadState, frame uint64, direction Direction = Direction.Auto) LayoutSize {
+    w FlexConstraint, h FlexConstraint, state FlexThreadState, frame uint64, dir Direction, scroll bool = false) LayoutSize {
     SyncChildren()
     if failedVersion == version { return LayoutSize(0.0, 0.0) }
-    begin(false, available, direction != Direction.Auto ? direction : inheritedDir(), state, frame)
+    begin(false, w, h, dir, state, frame)
+    scrolling = scroll
     try {
-      let res = Algorithm.Measure(context, available)
+      let res = Algorithm.Measure(context, availableSize)
       CustomLayouts.ValidateSize(res, false)
-      return LayoutSize(Math.Min(res.Width, available.Width), Math.Min(res.Height, available.Height))
+      return res
     } catch (error Exception) {
       if !catchError(error) { rethrow }
       return LayoutSize(0.0, 0.0)
@@ -199,38 +215,65 @@ internal class CustomLayoutState {
     case _: FlexConstraint{}
   }
 
-  private func ownerBasis(c LayoutConstraint) float32 ->
-    c.Mode == LayoutMeasureMode.AtMost || c.Mode == LayoutMeasureMode.Exactly ? float32(c.Size) : Single.NaN
+  private func isKnown(len NodeLength, c LayoutConstraint) bool -> Overlay.IsSet(len) || c.Mode == LayoutMeasureMode.Exactly
 
-  private func clampAtMost(v float32, c LayoutConstraint) float64 ->
-    Math.Max(0.0, c.Mode == LayoutMeasureMode.AtMost ? Math.Min(float64(v), c.Size) : float64(v))
+  private func ownerBasis(c LayoutConstraint) float64 ->
+    c.Mode == LayoutMeasureMode.AtMost || c.Mode == LayoutMeasureMode.Exactly ? c.Size : Double.NaN
+
+  /// While the container asks for its minimum, a limit asks for the minimum of the child.
+  /// A child that scrolls by itself does not add its content to the scroll range.
+  private func passConstraint(n Node, c LayoutConstraint, h bool) LayoutConstraint {
+    if c.Mode == LayoutMeasureMode.Exactly || (h ? widthMode : heightMode) != FlexMeasureMode.MinContent { return c }
+    if scrolling && (h ? n.OverflowX : n.OverflowY) == Overflow.Scroll && !Overlay.IsSet(h ? n.Width : n.Height) {
+      partial = true
+      return LayoutConstraint.Exactly(0.0)
+    }
+    return h && c.Mode == LayoutMeasureMode.AtMost ? LayoutConstraint.MinContent : c
+  }
 
   private func measureCore(
-    index int32, width LayoutConstraint, height LayoutConstraint, wantBase bool, out baseline float64?) LayoutSize {
-    let n = child(index).Node
-    validateConstraint(width)
-    validateConstraint(height)
+    index int32, givenWidth LayoutConstraint, givenHeight LayoutConstraint, wantBase bool, out baseline float64?) LayoutSize {
+    let _ = child(index)
+    validateConstraint(givenWidth)
+    validateConstraint(givenHeight)
     calls++
     if calls > Math.Min(65536, Math.Max(32, Children.Count * 16)) {
       throw fail(".MeasureChild exceeded measurement budget for child $index after $calls calls.")
     }
+    return solveChild(index, givenWidth, givenHeight, nil, wantBase, out baseline)
+  }
+
+  private func solveChild(
+    index int32, givenWidth LayoutConstraint, givenHeight LayoutConstraint, basis LayoutSize?, wantBase bool, out baseline float64?
+  ) LayoutSize {
+    let c = Children[index]
+    let n = c.Node
     baseline = nil
     if n.Display == Display.None { return LayoutSize(0.0, 0.0) }
     let eng = FlexLayoutEngine.Shared
-    var req = eng.RootRequest(ownerBasis(width), ownerBasis(height), CustomLayouts.Density, EffectiveDirection())
-    req.Override = FlexOverride.Capped
-    req.Baseline = wantBase
+    let (width, height) = (passConstraint(n, givenWidth, true), passConstraint(n, givenHeight, false))
+    var req = FlexRequest{
+      OwnerWidth: float32(basis?.Width ?? ownerBasis(width)), OwnerHeight: float32(basis?.Height ?? ownerBasis(height)),
+      Direction: EffectiveDirection(), Density: CustomLayouts.Density, Baseline: wantBase
+    }
+    if arranging {
+      Children[index] = CustomLayoutChild(n, c.Bounds, c.Arranged, LayoutSize(float64(req.OwnerWidth), float64(req.OwnerHeight)))
+    }
     let m = eng.ResolveMargins(n, in req)
     req.Width = flexConstraint(width, m.Sum(true))
     req.Height = flexConstraint(height, m.Sum(false))
+    // A limit does not cut the axis that the AspectRatio gives.
+    if n.AspectRatio > 0.0F {
+      if isKnown(n.Height, height) && width.Mode == LayoutMeasureMode.AtMost { req.Width = FlexConstraint{} }
+      else if isKnown(n.Width, width) && height.Mode == LayoutMeasureMode.AtMost { req.Height = FlexConstraint{} }
+    }
     let ts = activeState ?? FlexThreadState.Current()
     let top = ts.Arena.Top
     var measured FlexSize
     try { measured = eng.Solve(n, ref req, false, activeFrame, ts) } finally { ts.Arena.Release(top) }
     if wantBase && measured.TextBaseline { baseline = float64(m.Top + measured.Baseline) }
     return LayoutSize(
-      clampAtMost(measured.Width + m.Sum(true), width),
-      clampAtMost(measured.Height + m.Sum(false), height))
+      Math.Max(0.0, float64(measured.Width + m.Sum(true))), Math.Max(0.0, float64(measured.Height + m.Sum(false))))
   }
 
   internal func MeasureChild(index int32, available LayoutSize) LayoutSize {
@@ -254,52 +297,91 @@ internal class CustomLayoutState {
     return created
   }
 
-  internal func ArrangeChild(index int32, bounds ElementRect) {
+  /// Lets percentages of each child refer to the bounds that it gets next.
+  internal func ForgetMeasurements() {
+    for i in 0 ... Children.Count { Children[i] = CustomLayoutChild(Children[i].Node) }
+  }
+
+  internal func ArrangeChild(index int32, bounds ElementRect, hAlign LayoutAlign, vAlign LayoutAlign) {
     let c = child(index)
     if !arranging { throw fail(".ArrangeChild($index) ran during Measure.") }
     if c.Arranged { throw fail(".ArrangeChild($index) ran twice.") }
     CustomLayouts.ValidateSize(LayoutSize(bounds.Width, bounds.Height), false)
     let lim = float64(Single.MaxValue)
-    if !(Math.Abs(bounds.X) <= lim && Math.Abs(bounds.Y) <= lim) {
+    if !(Math.Abs(bounds.X) <= lim && Math.Abs(bounds.Y) <= lim && bounds.Right <= lim && bounds.Bottom <= lim) {
       throw ArgumentOutOfRangeException("bounds")
     }
-    Children[index] = CustomLayoutChild(c.Node, bounds, true)
+    Overlay.CheckAlign(hAlign, "horizontal")
+    Overlay.CheckAlign(vAlign, "vertical")
+    let (n, basis) = (c.Node, c.Basis ?? LayoutSize(bounds.Width, bounds.Height))
+    var box = bounds
+    if !Overlay.Fills(n, hAlign, vAlign) {
+      let size = solveChild(index, Overlay.SlotConstraint(n, hAlign, vAlign, true, bounds.Width),
+        Overlay.SlotConstraint(n, hAlign, vAlign, false, bounds.Height), basis, false, out _)
+      box = ElementRect{
+        X: bounds.X + Overlay.AlignOffset(hAlign, bounds.Width, size.Width, EffectiveDirection() == Direction.RightToLeft),
+        Y: bounds.Y + Overlay.AlignOffset(vAlign, bounds.Height, size.Height, false), Width: size.Width, Height: size.Height
+      }
+    }
+    Children[index] = CustomLayoutChild(n, box, true, basis)
+  }
+
+  /// On an axis that scrolls, the content area is at least as big as the content.
+  private func scrollSize(w float32, h float32, dir Direction, state FlexThreadState, frame uint64) (float32, float32) {
+    let (scrollX, scrollY) = (Node.OverflowX == Overflow.Scroll, Node.OverflowY == Overflow.Scroll)
+    var (width, height) = (w, h)
+    if scrollX {
+      let hc = scrollY ? FlexConstraint{} : FlexConstraint.Exact(h)
+      width = MathF.Max(w, float32(Measure(FlexConstraint.Minimum(), hc, state, frame, dir, true).Width))
+    }
+    if scrollY {
+      height = MathF.Max(h, float32(Measure(FlexConstraint.Exact(width), FlexConstraint.Minimum(), state, frame, dir, true).Height))
+    }
+    return (width, height)
   }
 
   internal func Arrange(state FlexThreadState, frame uint64) {
     SyncChildren()
     let ll = Node.LogicalLayout
-    let w = MathF.Max(0.0F, ll.Snapped.W - ll.Border.Sum(true) - ll.Padding.Sum(true))
-    let h = MathF.Max(0.0F, ll.Snapped.H - ll.Border.Sum(false) - ll.Padding.Sum(false))
-    if failedVersion == version { return }
-    if arrangedVersion == version && arrangedW == w && arrangedH == h && arrangedDensity == ll.Density { return }
+    let box = Rect{
+      X: ll.Border.Left + ll.Padding.Left, Y: ll.Border.Top + ll.Padding.Top,
+      W: MathF.Max(0.0F, ll.Raw.W - ll.Border.Sum(true) - ll.Padding.Sum(true)),
+      H: MathF.Max(0.0F, ll.Raw.H - ll.Border.Sum(false) - ll.Padding.Sum(false))
+    }
     let dir = ll.Valid ? ll.Direction : inheritedDir()
-    begin(true, LayoutSize(float64(w), float64(h)), dir, state, frame)
+    if arrangedVersion == version && arrangedBox == box && arrangedDirection == dir && arrangedDensity == ll.Density { return }
+    let (w, h) = scrollSize(box.W, box.H, dir, state, frame)
+    if failedVersion == version { return }
+    runArrange(w, h, dir, state, frame, true)
+    arrangedBox = box
+    arrangedDirection = dir
+    arrangedDensity = ll.Density
+  }
+
+  /// Returns the first text baseline of the children in a content area of this size, or NaN without text.
+  internal func Baseline(w float32, h float32, dir Direction, state FlexThreadState, frame uint64) float32 {
+    SyncChildren()
+    return failedVersion == version ? Single.NaN : runArrange(w, h, dir, state, frame, false)
+  }
+
+  private func runArrange(
+    w float32, h float32, dir Direction, state FlexThreadState, frame uint64, commit bool) float32 {
+    begin(true, FlexConstraint.Exact(w), FlexConstraint.Exact(h), dir, state, frame)
     try {
       arrangedVersion = 0L
-      for i in 0 ... Children.Count { Children[i] = CustomLayoutChild(Children[i].Node) }
+      ForgetMeasurements()
       Algorithm.Arrange(context, availableSize)
-      ContentWidth = 0.0F
-      ContentHeight = 0.0F
       for i in 0 ... Children.Count {
         let c = Children[i]
-        if !c.Arranged && c.Node.Display != Display.None {
-          throw fail(".Arrange omitted child '${c.Node.Key ?? "<unkeyed>"}'.")
-        }
-        CustomLayouts.ArrangeRoot(c.Node, c.Bounds, dir, ll.Density, state, frame)
-        let r = c.Node.LogicalLayout.Snapped
-        ContentWidth = Math.Max(ContentWidth, float32(c.Bounds.X) + r.X + r.W)
-        ContentHeight = Math.Max(ContentHeight, float32(c.Bounds.Y) + r.Y + r.H)
+        if c.Node.Display == Display.None { continue }
+        if !c.Arranged { throw fail(".Arrange omitted child '${c.Node.Key ?? "<unkeyed>"}'.") }
+        let baseline = FlexLayoutEngine.Shared.SolveCustomChild(Node, in c, dir, commit, frame, state)
+        if !commit && Single.IsFinite(baseline) { return baseline }
       }
-      if !Single.IsFinite(ContentWidth) || !Single.IsFinite(ContentHeight) {
-        throw InvalidOperationException("Custom layout content extent overflowed")
-      }
-      arrangedW = w
-      arrangedH = h
-      arrangedDensity = ll.Density
-      arrangedVersion = version
+      if commit { arrangedVersion = version }
     } catch (error Exception) { if !catchError(error) { rethrow } }
     finally { end() }
+    return Single.NaN
   }
 }
 
@@ -349,17 +431,5 @@ internal class CustomLayouts {
 
     internal func ValidDim(v float64, unbounded bool) bool ->
       v >= 0.0 && (v <= float64(Single.MaxValue) || (unbounded && Double.IsPositiveInfinity(v)))
-
-    internal func ArrangeRoot(
-      node Node, bounds ElementRect, dir Direction, density float32, state FlexThreadState, frame uint64
-    ) {
-      let eng = FlexLayoutEngine.Shared
-      var req = eng.RootRequest(float32(bounds.Width), float32(bounds.Height), density, dir)
-      let m = eng.ResolveMargins(node, in req)
-      req.Override = FlexOverride.AssignedBox
-      req.Width = FlexConstraint.Exact(req.OwnerWidth - m.Sum(true))
-      req.Height = FlexConstraint.Exact(req.OwnerHeight - m.Sum(false))
-      eng.ArrangeSubtreeWithState(node, ref req, frame, state)
-    }
   }
 }

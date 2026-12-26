@@ -31,7 +31,8 @@ Text{Content: "Flexible", Flex: 1, MinWidth: 0}
 - Alignment enums (`AlignItems`, `AlignSelf`, `AlignContent`, `JustifyContent`) use `Start` and `End`.
 - `Inset` accepts `Edges` in top, right, bottom, left order (`Edges.Horizontal(v)`, `Edges.Vertical(v)`, `Edges.Only(...)`). A uniform length sets every edge. `Top`, `Right`, `Bottom`, `Left`, `Start` and `End` on the same element win over it.
 - `PositionType.Absolute` takes a child out of the flow in every layout. The other children and the size of the parent ignore it.
-- A stretched child in `Grid`, `Dock` or `Overlay` that has a `Width`, a `Height` or a maximum keeps that size at the start of its slot.
+- A stretched child in `Grid`, `Dock` or `Overlay` that has a `Width`, a `Height`, a maximum or a bigger minimum keeps that size at the start of its slot, also when it is bigger than the slot. With an `AspectRatio` it fills one axis, and the ratio gives the other.
+- A `Grid` with `Fr` tracks fits its content where the parent gives it no size, for example in a `Column` with `AlignItems.Start`.
 - Built-in layout helpers include `Grid` (`Grid.AutoFill`, `Grid.AutoFit`, `GridTrack.Repeat`), `Dock` (`Dock.Place`), and `Overlay` (`Overlay.Center`), and custom layout traits use `LayoutKey[T].Set`/`Has`/`Get`/`Clear`.
 
 ## Relative and intrinsic lengths
@@ -129,13 +130,19 @@ desired margin-box size. It handles wrapping text, images, nested flex layouts, 
 nested custom panels. It does not reconcile or remount children. During `Arrange`,
 call `context.ArrangeChild(index, bounds)` exactly once for every child index,
 including hidden children. Bounds are margin boxes relative to the content origin;
-Goo subtracts child margins before arranging the child's border box. The algorithm
-controls final width/height even when the child has an authored size or size limit;
-those declarations participate in measurement. Normal relative child offsets still
-apply. Custom layout owns track and gap policy. Portals and children with
+Goo subtracts child margins before arranging the child's border box. A child fills its
+bounds, but keeps its own `Width`, `Height`, minimum, maximum and `AspectRatio`, also when
+they are bigger than the bounds, as in `Grid`, `Dock` and `Overlay`. To align a child
+instead, pass `LayoutAlign` values: `context.ArrangeChild(index, bounds, LayoutAlign.Center,
+LayoutAlign.End)`. Percentages of a child refer to the size of its last `MeasureChild` in
+the same callback, or to its bounds without one. Normal relative
+child offsets still apply. Custom layout owns track and gap policy. Portals and children with
 `PositionType.Absolute` do not participate. Goo places an absolute child from its
 insets, as in flex. Child indices follow declaration order without them. Scroll
-extents and layout transitions include custom placements.
+extents and layout transitions include custom placements. On an axis that scrolls,
+`finalSize` is at least the measured content. A container with a layout does not shrink
+below its content in a flex parent: Goo measures it with a width of 0, and `MeasureChild`
+then returns the smallest width of each child.
 
 Arranged bounds and cached sizes remain unrounded. Absolute child rectangles snap
 to `Window.PixelScale`. Density changes rearrange children. Positive sizes and
@@ -194,7 +201,7 @@ See [motion](motion.md#layout-bounds-simulations) for position simulations.
 | `ElementHandle.BorderBox` / `ContentBox` | Painted geometry in window logical coordinates (after scrolling, transforms, and device-pixel snapping). |
 | `ElementHandle.RawBorderBox` | Transformed layout border box in window logical coordinates before device-pixel snapping. |
 | `ElementHandle.ScrollOffset` / `ScrollRange` | Scroll position and legal scroll range inside the element's content box (origin at top-left of scrollable content). |
-| `LayoutContext.ArrangeChild(index, bounds)` | Child margin box relative to the custom-layout container's content-box origin `(0, 0)`. |
+| `bounds` of `LayoutContext.ArrangeChild` | Slot for the child margin box relative to the custom-layout container's content-box origin `(0, 0)`. |
 | `PointerEvent.WindowPosition` vs `Position` | Logical window coordinates vs element border-box local coordinates (inverse-transformed for rotated/scaled elements). |
 | `Portal.AnchorRect` vs `CollisionBounds` | `AnchorRect` is in the anchor's local border-box coordinates; `CollisionBounds` is in window logical coordinates. |
 
