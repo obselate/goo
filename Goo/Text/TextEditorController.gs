@@ -152,6 +152,8 @@ public class TextEditorController : IDisposable {
   internal var Submitted Action?
   // Reports whether the mounted editor handled the command.
   internal var Intercept Func[TextCommand, bool]?
+  // Runs a command through the Window of the mounted editor.
+  internal var Run Func[TextCommand, bool]?
   internal var ScrollRequest TextEditorScrollRequest?
 
   /// Creates a controller owning a new document initialized with initialText.
@@ -208,9 +210,21 @@ public class TextEditorController : IDisposable {
   /// Dispatches and performs a semantic text-editor command. MoveLeft and MoveRight use visual
   /// order while mounted and logical document order otherwise. Text edits snap the caret downstream
   /// to a grapheme boundary. The OnCommand callback of the mounted TextEditor runs first.
+  /// Copy, Cut and Paste without Text use the clipboard of the Window and need a mounted TextEditor.
+  /// Cut keeps the text when the clipboard fails.
   /// @param command The command to dispatch.
-  /// @returns True when default handling ran.
-  public func Execute(command TextCommand) bool -> beginCmd(command) && ExecuteIntercepted(command)
+  /// @returns True when the command ran or OnCommand handled it. False when the clipboard failed, or
+  /// when the command would edit a ReadOnly TextEditor.
+  public func Execute(command TextCommand) bool {
+    checkCmd(command)
+    if let run = Run { return run(command) }
+    let usesClipboard = command.Kind == TextCommandKind.Copy || command.Kind == TextCommandKind.Cut
+      || command.Text == nil && command.Kind is TextCommandKind.Paste or TextCommandKind.PastePlainText
+    return !usesClipboard && ExecuteIntercepted(command)
+  }
+
+  // Runs the default unless OnCommand handles the command. Returns true only when the default ran.
+  internal func RunDefault(command TextCommand) bool -> beginCmd(command) && ExecuteIntercepted(command)
 
   internal func RunsDefault(command TextCommand) bool -> Intercept?(command) != true
 
@@ -241,7 +255,9 @@ public class TextEditorController : IDisposable {
     case TextCommandKind.InsertTab:
       selRange().Length == 0 ? insert(tabText(sel.Active.Offset), TextCommandKind.InsertTab) : indent(false)
     case TextCommandKind.Copy: true
-    case TextCommandKind.Cut: done(() -> { let _ = cutSel() })
+    case TextCommandKind.Cut: done(() -> {
+      if selRange().Length != 0 { applyChange(TextCommandKind.Cut, TextChange(selRange(), "")) }
+    })
     case TextCommandKind.Paste, TextCommandKind.PastePlainText: insert(command.Text ?? "", command.Kind)
     case TextCommandKind.Undo: history(false)
     case TextCommandKind.Redo: history(true)
@@ -262,23 +278,7 @@ public class TextEditorController : IDisposable {
     case _: throw ArgumentOutOfRangeException("command")
   }
 
-  /// Gets the selected text after command interception.
-  /// @returns The selected text, or an empty string when canceled.
-  public func Copy() string -> CopySelection(TextCommand(TextCommandKind.Copy))
-
-  internal func CopySelection(command TextCommand) string ->
-    beginCmd(command) ? Document.GetText(selRange()) : ""
-
-  /// Gets and deletes the selected text after command interception.
-  /// @returns The deleted text, or an empty string when canceled.
-  public func Cut() string -> beginCmd(TextCommand(TextCommandKind.Cut)) ? cutSel() : ""
-
-  private func cutSel() string {
-    let r = selRange()
-    let copied = Document.GetText(r)
-    if r.Length != 0 { applyChange(TextCommandKind.Cut, TextChange(r, "")) }
-    return copied
-  }
+  internal func SelectedText() string -> Document.GetText(selRange())
 
   /// Replaces the selection with source text and persistent fragment-relative styles as one undoable edit.
   /// Snaps the resulting caret downstream to a grapheme boundary.
@@ -426,6 +426,11 @@ public class TextEditorController : IDisposable {
   }
 
   private func beginCmd(cmd TextCommand) bool {
+    checkCmd(cmd)
+    return RunsDefault(cmd)
+  }
+
+  private func checkCmd(cmd TextCommand) {
     if int32(cmd.Kind) < int32(TextCommandKind.Insert)
       || int32(cmd.Kind) > int32(TextCommandKind.PastePlainText) {
       throw ArgumentOutOfRangeException("command")
@@ -433,7 +438,6 @@ public class TextEditorController : IDisposable {
     if (cmd.Kind is TextCommandKind.Insert or TextCommandKind.UpdateComposition) && cmd.Text == nil {
       throw ArgumentNullException("command")
     }
-    return RunsDefault(cmd)
   }
 
   private func insert(text string, kind TextCommandKind) bool {

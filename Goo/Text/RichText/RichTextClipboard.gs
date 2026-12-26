@@ -97,7 +97,7 @@ internal class RichTextClipboard : IDisposable {
     if checkIntercept {
       checking = true
       interceptAllowed = false
-      try { controller.Execute(TextCommand(kind, nil, false)) } finally { checking = false }
+      try { controller.RunDefault(TextCommand(kind, nil, false)) } finally { checking = false }
       if !interceptAllowed { return false }
     }
     if kind != TextCommandKind.Copy && readOnly { return false }

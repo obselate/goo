@@ -311,7 +311,7 @@ internal partial class Reconciler {
       case BlobKind.Button {
         let btn = cast[Button](el)
         cfgLayout(n, btn.Layout)
-        applyStyle(n, btn, btn.Focusable, initial)
+        applyStyle(n, btn, btn.TakesFocus, initial)
         if n.MaximizesWindow != btn.MaximizesWindow {
           n.MaximizesWindow = btn.MaximizesWindow
           if !initial { MarkEffects(EI) }
@@ -352,7 +352,7 @@ internal partial class Reconciler {
   }
 
   private func reconcileVirtual(n Node, b Virtual, initial bool) {
-    applyStyle(n, b, b.Focusable, initial)
+    applyStyle(n, b, b.TakesFocus, initial)
     let state = Virtualization.Configure(n)
     state.BindContext(Context, Owner, b.CallbackOwner)
     if let cell = expandingCell { state.DeclaringCell = cell }
@@ -518,13 +518,14 @@ internal partial class Reconciler {
       n.HitTestSelf = nextHit
       MarkEffects(EI)
     }
+    if initial && nextAuto { Owner?.RequestAutoFocus(n) }
   }
 
   private func applyContainer(n Node, c Element, initial bool) {
     cfgLayout(n, CustomLayouts.BlobValue(c))
     let focusScope = c.Rare?.ContainerFocusScope
-    let scopeTab bool? = focusScope != nil && !c.Focusable ? false : nil
-    applyStyle(n, c, c.Focusable || focusScope != nil, initial, tabStop: scopeTab)
+    let scopeTab bool? = focusScope != nil && !c.TakesFocus ? false : nil
+    applyStyle(n, c, c.TakesFocus || focusScope != nil, initial, tabStop: scopeTab)
     if ContainerFocusScopes.Configure(Owner?.ContainerFocusNodes, n, focusScope) { MarkEffects(EI | EA) }
     let vp = c.Rare?.VectorViewport
     if !Transforming.SameVectorViewport(Transforming.GetVectorViewport(n), vp) {
@@ -541,7 +542,7 @@ internal partial class Reconciler {
   private func applyText(n Node, t Text, initial bool) {
     let links = t.LinkSpans
     let hasLinks = (links?.Length ?? 0) > 0
-    applyStyle(n, t, t.Focusable || t.Selectable || hasLinks, initial)
+    applyStyle(n, t, t.TakesFocus || !t.HasAuthoredFocusable && (t.Selectable || hasLinks), initial)
     var eff = ((n.TextLinks?.Length ?? 0) > 0) != hasLinks ? (EI | EA) : EN
     n.TextLinks = links
     let nextLink = if let l = links && l.Length > 0 { Math.Min(n.FocusedTextLink, l.Length - 1) } else { -1 }
@@ -576,7 +577,7 @@ internal partial class Reconciler {
 
   private func reconcileEditor(n Node, t TextEditor, initial bool) {
     let layers = t.LayerValues
-    applyStyle(n, t, t.Focusable, initial)
+    applyStyle(n, t, t.TakesFocus, initial)
     var eff = EN
     if let state = n.EditorState {
       if !state.MatchesLayers(layers) { validateEditorLayerOverlaps(layers) }
@@ -627,7 +628,7 @@ internal partial class Reconciler {
   }
 
   private func applyEntry(n Node, t TextEntry, initial bool) {
-    applyStyle(n, t, t.Focusable, initial)
+    applyStyle(n, t, t.TakesFocus, initial)
     var eff = EN
     if ch(n.EditorReadOnly, t.ReadOnly, EP | EI | EA, &eff) { n.EditorReadOnly = t.ReadOnly }
     if ch(n.InputOptions, t.InputOptions, EI, &eff) { n.InputOptions = t.InputOptions }
@@ -1029,7 +1030,7 @@ internal partial class Reconciler {
     if let start = s.StrokeStart && start > (s.StrokeEnd ?? 1.0) {
       throw ArgumentOutOfRangeException("StrokeStart")
     }
-    applyStyleEntries(n, s, s.PaintEntries(), s.Focusable, initial)
+    applyStyleEntries(n, s, s.PaintEntries(), s.TakesFocus, initial)
     var eff = EN
     if let draw = s.Draw {
       if initial || !Object.ReferenceEquals(n.LastShapeBlob, s) || !Object.Equals(n.ShapePainterDraw, draw) {
@@ -1071,7 +1072,7 @@ internal partial class Reconciler {
   }
 
   private func applyImage(n Node, i Image, initial bool) {
-    applyStyle(n, i, i.Focusable, initial)
+    applyStyle(n, i, i.TakesFocus, initial)
     let source = i.Source is NoImage ? nil : i.Source
     let srcCh = initial || n.ImageSource != source
     if let b = ImageLayouts.Binding(n), let src = source && !srcCh && b.PixelsPerUnit != i.PixelsPerUnit {
@@ -1096,7 +1097,7 @@ internal partial class Reconciler {
   internal func RefreshImageContent(n Node, image Image) { runVoid(n, () -> applyImage(n, image, false)) }
 
   private func applySvg(n Node, v Svg, initial bool) {
-    applyStyle(n, v, v.Focusable, initial)
+    applyStyle(n, v, v.TakesFocus, initial)
     let state = VectorLayouts.Ensure(n)
     let src = v.Source?.Asset
     let nextW = src != nil ? float32(src.ViewBoxWidth) : 0.0F
@@ -1123,7 +1124,7 @@ internal partial class Reconciler {
   }
 
   private func applyGpuSurface(n Node, s GpuSurface, initial bool) {
-    applyStyle(n, s, s.Focusable, initial)
+    applyStyle(n, s, s.TakesFocus, initial)
     if initial || !refEq(GpuSurfaceLayouts.Session(n), s.Session) {
       if let session = s.Session {
         GpuSurfaceLayouts.ApplySession(n, session, s.Fit, ImageCompleted, Owner)
@@ -1167,7 +1168,8 @@ internal partial class Reconciler {
       || po?.RestoreFocus != options?.RestoreFocus || po?.InitialFocus != options?.InitialFocus
       || (prev?.Dismiss != nil) != hasDismiss
     let hitSelf = p.HasAuthoredHitTestSelf ? p.AuthoredHitTestSelf : hitTestSelf
-    applyStyle(n, p, p.Focusable || options != nil, initial, hitSelf, options == nil && p.TabStop)
+    let scopeTab bool? = options != nil && !p.TakesFocus ? false : nil
+    applyStyle(n, p, p.TakesFocus || options != nil, initial, hitSelf, scopeTab)
     Portals.Configure(n, options, p.OnDismiss, Portals.State(n)?.Scrim)
     let scrimEff = Portals.SyncScrim(n, p.Scrim ?? n.PortalScrimColor, options?.Modal == true, Context)
     if scrimEff != EN { MarkEffects(scrimEff) }

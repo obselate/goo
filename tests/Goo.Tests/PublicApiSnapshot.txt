@@ -1041,6 +1041,7 @@ event|Goo.TrayIcon|CommandActivated|System.Action`1<System.String>|instance|add:
 event|Goo.TrayIcon|StatusChanged|System.Action`1<Goo.TrayStatus>|instance|add:public,remove:public
 event|Goo.WindowInput|KeyPressed|System.Action`2<Goo.Key,Goo.KeyModifiers>|instance|add:public,remove:public
 event|Goo.WindowInput|PreviewKeyPressed|System.Func`3<Goo.Key,Goo.KeyModifiers,System.Boolean>|instance|add:public,remove:public
+event|Goo.Window|Closing|System.Action`1<Goo.WindowClosingEvent>|instance|add:public,remove:public
 event|Goo.Window|DisplayChanged|System.Action|instance|add:public,remove:public
 event|Goo.Window|FocusChanged|System.Action`1<System.Boolean>|instance|add:public,remove:public
 event|Goo.Window|FramePresented|System.Action|instance|add:public,remove:public
@@ -1829,8 +1830,6 @@ method|Goo.TextDocument|Snapshot|instance|public|generic:|()->Goo.TextSnapshot
 method|Goo.TextDocument|UndoGroup|instance|public|generic:|()->Goo.UndoGroupScope
 method|Goo.TextDocument|Undo|instance|public|generic:|()->System.Boolean
 method|Goo.TextEditorController|BreakUndoGroup|instance|public|generic:|()->System.Void
-method|Goo.TextEditorController|Copy|instance|public|generic:|()->System.String
-method|Goo.TextEditorController|Cut|instance|public|generic:|()->System.String
 method|Goo.TextEditorController|Dispose|instance|public|generic:|()->System.Void
 method|Goo.TextEditorController|Execute|instance|public|generic:|(command:Goo.TextCommand)->System.Boolean
 method|Goo.TextEditorController|ReplaceSelection|instance|public|generic:|(layer:Goo.TextPresentationLayer,text:System.String,fragmentRelativeStyles:System.Collections.Generic.IReadOnlyList`1<Goo.TextStyleRange>)->System.Boolean
@@ -3232,6 +3231,7 @@ property|Goo.WindowCapture|IsDegraded|System.Boolean|instance|get:public|index:(
 property|Goo.WindowCapture|Pixels|System.Byte[]|instance|get:public|index:()
 property|Goo.WindowCapture|RowBytes|System.Int32|instance|get:public|index:()
 property|Goo.WindowCapture|Width|System.Int32|instance|get:public|index:()
+property|Goo.WindowClosingEvent|Cancel|System.Boolean|instance|get:public,set:public|index:()
 property|Goo.WindowDisplay|Bounds|Goo.ElementRect|instance|get:public|index:()
 property|Goo.WindowDisplay|ContentScale|System.Double|instance|get:public|index:()
 property|Goo.WindowDisplay|Id|Goo.WindowDisplayId|instance|get:public|index:()
@@ -3291,7 +3291,6 @@ property|Goo.Window|MinSize|Goo.LayoutSize|instance|get:public,set:public|index:
 property|Goo.Window|Modal|System.Boolean|instance|get:public,init:public|index:()
 property|Goo.Window|NativeHandle|Goo.Embedding.NativeWindowHandle|instance|get:public|index:()
 property|Goo.Window|Occlusion|Goo.WindowOcclusion|instance|get:public|index:()
-property|Goo.Window|OnClosing|System.Func`1<System.Boolean>?|instance|get:public,set:public|index:()
 property|Goo.Window|Owner|Goo.Window?|instance|get:public,init:public|index:()
 property|Goo.Window|PixelScale|System.Double|instance|get:public|index:()
 property|Goo.Window|Preferences|Goo.PlatformPreferences|instance|get:public|index:()
@@ -3583,6 +3582,7 @@ type|Goo.WindowBackdrop|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.WindowCapabilities|enum|public|base:System.Enum|interfaces:|generic:
 type|Goo.WindowCapture|sealed-class|public|base:System.Object|interfaces:|generic:
 type|Goo.WindowClipboard|sealed-class|public|base:System.Object|interfaces:|generic:
+type|Goo.WindowClosingEvent|sealed-class|public|base:System.Object|interfaces:|generic:
 type|Goo.WindowDisplayId|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.WindowDisplayId>|generic:
 type|Goo.WindowDisplay|struct|public|base:System.ValueType|interfaces:System.IEquatable`1<Goo.WindowDisplay>|generic:
 type|Goo.WindowEdge|enum|public|base:System.Enum|interfaces:|generic:

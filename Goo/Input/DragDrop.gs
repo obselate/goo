@@ -127,7 +127,7 @@ public class DropTarget {
   public prop Formats IReadOnlyList[string] { get -> formats init -> formats = validateDropFormats(value) }
 
   /// Creates a target descriptor that lets ancestor targets handle a drag it rejects.
-  /// @param query callback that selects one allowed effect or None
+  /// @param query callback that returns an allowed effect or None. Copy and Move together use Move
   /// @param changed optional lifecycle callback
   public init(query((DragEvent) -> DragEffect), changed Action[DragEvent]? = nil) {
     ArgumentNullException.ThrowIfNull(query)
@@ -136,7 +136,7 @@ public class DropTarget {
   }
 
   /// Creates a target descriptor that can block rejected drops from ancestor targets.
-  /// @param query callback that selects one allowed effect or None
+  /// @param query callback that returns an allowed effect or None. Copy and Move together use Move
   /// @param changed optional lifecycle callback
   /// @param stopAncestorRouting prevents ancestor fallback after this target rejects a drag
   public init(query((DragEvent) -> DragEffect), changed Action[DragEvent]?, stopAncestorRouting bool) {
@@ -174,8 +174,10 @@ public class DropTarget {
   }
 }
 
-internal func acceptedDragEffect(v DragEffect, allowed DragEffect) DragEffect ->
-  (v == DragEffect.Copy || v == DragEffect.Move) && (int32(v) & int32(allowed)) != 0 ? v : DragEffect.None
+internal func acceptedDragEffect(v DragEffect, allowed DragEffect) DragEffect {
+  let both = v & allowed
+  return (both & DragEffect.Move) != DragEffect.None ? DragEffect.Move : both & DragEffect.Copy
+}
 
 internal class DragDropBinding {
   internal var Source DragSource?
@@ -242,8 +244,7 @@ internal shared class DragTargetRouting {
     effect = DragEffect.None
     targetPos = Point{}
     aborted = false
-    if path.Count == 0 || path[path.Count - 1].Current == nil
-      || !canReceiveInput(path[path.Count - 1].Current!!) { return nil }
+    if !cutDisabled(root, path, out _) { return nil }
     var start = 0
     for i in path.Count ... 0 {
       if path[i - 1].Current?.FocusScopeBoundary == true {

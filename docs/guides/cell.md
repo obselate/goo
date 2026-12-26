@@ -10,7 +10,7 @@ Derive stateful props-driven components from `Cell[TProps]` (`open class X : Cel
 
 Keep local state in ordinary fields on the `Cell`. UI element delegates use standard `Action`, `Action[T]`, `Func[Task]`, and `Func[KeyEvent, bool]` types and automatically rebuild the owning `Cell` after synchronous completion (or at first `await` and completion for `OnClickAsync` / `Button(Func[Task])` / `TextSpan.OnClickAsync`).
 
-- Every callback rebuilds the `Cell` that wrote it: element callbacks, `Mounted`, timers, posts, `RunBackground`, `Window.OnClosing`, navigation handlers, and the events of windows, input, popups, tray icons, documents, animations and `Application`.
+- Every callback rebuilds the `Cell` that wrote it: element callbacks, `Mounted`, timers, posts, `RunBackground`, `Window.Closing`, navigation handlers, and the events of windows, input, popups, tray icons, documents, animations and `Application`.
 - Callbacks that can run on every frame do not rebuild: `MetricsChanged`, `FramePresented`, and `onChange` of `Animate`. Questions that Goo can ask at any time do not rebuild either: `DropTarget.Query`, `CanGoBack`, and `CanGoForward`.
 - Call `SkipRebuild()` inside a callback when you intentionally did not mutate local UI state. In an async callback it covers the rest of the callback.
 - `Build` follows what it reads: a `Cell` rebuilds when a property of a `Window`, `WindowInput`, `PopupWindow` or `ElementHandle` that it read changes. `PointerPosition` and `PointerButtons` are snapshots.

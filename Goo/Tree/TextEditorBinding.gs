@@ -35,6 +35,7 @@ internal sealed class TextEditorBinding : IDisposable {
     controller.Changed = onControllerChanged
     controller.Submitted = onSubmitted
     controller.Intercept = onCommand
+    if let window = owner { controller.Run = command -> window.ExecuteEditor(node, command) }
     TextEditorLayerBindings.Register(this)
     SyncRichTextLayer(owner, richTextLayer, readOnly)
   }
@@ -73,6 +74,7 @@ internal sealed class TextEditorBinding : IDisposable {
     controller.Changed = nil
     controller.Submitted = nil
     controller.Intercept = nil
+    controller.Run = nil
     TextEditorLayerBindings.Unregister(this)
     RenderState.Dispose()
     controller.Detach(node)

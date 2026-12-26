@@ -140,9 +140,9 @@ internal shared class BehaviorRebuildSuite {
                 s.Win.MenuBar = []MenuItem{ MenuItem{ Id: "go", Text: "Go", Shortcut: MenuShortcut("g", KeyModifiers.Ctrl) } }
                 s.Win.MenuActivated += (_ string) -> { calls++ }
             }, s -> Check.True(s.Win.TryActivateMenuBarShortcut(Key.G, KeyModifiers.Ctrl))),
-            ("OnClosing", s -> { s.Win.OnClosing = () -> {
+            ("Closing", s -> { s.Win.Closing += (e WindowClosingEvent) -> {
                 calls++
-                return false
+                e.Cancel = true
             } }, s -> s.Win.RequestClose()),
             ("Anim.Completed", s -> {
                 anim = s.Probe.Value()
@@ -223,12 +223,11 @@ internal shared class BehaviorRebuildSuite {
                 } }
             })
             let last = builds
-            Check.Equal(1, stage.Rebuilds(() -> Check.False(editor.Execute(selectAll))), "Handled, rich text $rich")
+            Check.Equal(1, stage.Rebuilds(() -> Check.True(editor.Execute(selectAll))), "Handled, rich text $rich")
             Check.Equal(last, heard)
             handled = false
             Check.Equal(1, stage.Rebuilds(() -> Check.True(editor.Execute(selectAll))), "Not handled, rich text $rich")
             Check.Equal(last + 1, heard, "The handler of the last build, rich text $rich")
-            Check.Equal(rich ? "" : "text", editor.Copy(), "The rich text clipboard copies by itself")
         }
     }
 

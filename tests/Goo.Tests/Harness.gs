@@ -258,6 +258,7 @@ internal sealed class TestHost : EmbeddedWindowHost {
     internal var TextInputStops int32
     internal var LastImeArea(X int32, Y int32, W int32, H int32, Cursor int32)
     internal var ClipboardText string?
+    internal var ClipboardFails bool
     internal var ClipboardTransfer TransferData?
     internal var MockPickedFiles IReadOnlyList[PickedFile] = Array.Empty[PickedFile]()
     internal var AllowFilePicker bool
@@ -288,8 +289,8 @@ internal sealed class TestHost : EmbeddedWindowHost {
         Task.FromResult(ClipboardText)
 
     protected override func WriteClipboardTextAsync(value string, cancellationToken CancellationToken) Task[bool] {
-        ClipboardText = value
-        return Task.FromResult(true)
+        if !ClipboardFails { ClipboardText = value }
+        return Task.FromResult(!ClipboardFails)
     }
 
     protected override func ReadClipboardAsync(contentTypes IReadOnlyList[string], cancellationToken CancellationToken) Task[TransferData?] ->

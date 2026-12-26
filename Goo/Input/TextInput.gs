@@ -372,7 +372,7 @@ internal class TextInput {
     let sel = cur.Text.Substring(low, high - low)
     if !SetEditorSelection(root, start, end) || cur.FocusId != focus.Generation { return false }
     if let c = editorOf(n) {
-      if !c.Execute(TextCommand(sel.Length == 0 ? TextCommandKind.DeleteBackward : TextCommandKind.Insert, sel)) {
+      if !c.RunDefault(TextCommand(sel.Length == 0 ? TextCommandKind.DeleteBackward : TextCommandKind.Insert, sel)) {
         restoreSnap(root, cur)
         return false
       }
@@ -444,7 +444,7 @@ internal class TextInput {
       if !cmd.ExtendSelection && SelectableRange.IsMultiNode { SelectableRange.CollapseToFocused(n) }
       return SelectableText.Execute(n, cmd)
     }
-    if n.Kind == NodeKind.Entry && n.EditorReadOnly && !readOnlyCmd(cmd.Kind) { return false }
+    if n.EditorReadOnly && !readOnlyCmd(cmd.Kind) { return false }
     switch cmd.Kind {
       case TextCommandKind.CancelEdit {
         if n.Kind != NodeKind.Entry { return false }
@@ -462,35 +462,18 @@ internal class TextInput {
       case TextCommandKind.Insert { return HandleChar(root, cmd.Text ?? "") }
       case _ { }
     }
-    let isPaste = cmd.Kind == TextCommandKind.Paste || cmd.Kind == TextCommandKind.PastePlainText
-    if isPaste {
-      if let txt = cmd.Text && (txt == "" || !ClipboardTransfer.TextFits(txt)) { return false }
-      if n.Kind == NodeKind.Editor && (n.EditorReadOnly || n.EditorController?.RunsDefault(cmd) != true) {
-        return false
-      }
-      if cmd.Text == nil {
-        if let owner = resolver.Owner && host != nil {
-          let pending = owner.Clipboard.ReadTextAsync()
-          if pending.IsCompletedSuccessfully { cmd = TextCommand(cmd.Kind, pending.Result ?? "") }
-          else if !pending.IsCompleted {
-            applyAsyncPaste(owner, resolver, NodeMount(n), focus.Generation, cmd.Kind, pending)
-            return true
-          } else { return false }
-        } else { cmd = TextCommand(cmd.Kind, clipboardGet()) }
-        if cmd.Text == "" || !ClipboardTransfer.TextFits(cmd.Text ?? "") { return false }
-      }
-    }
-    if (n.Kind != NodeKind.Editor || !isPaste) && !FinishComposition(root) { return false }
-    if let c = editorOf(n) {
-      if n.EditorReadOnly && !readOnlyCmd(cmd.Kind) { return false }
-      if cmd.Kind == TextCommandKind.Copy || cmd.Kind == TextCommandKind.Cut {
-        let v = c.CopySelection(cmd)
-        return v == "" || (clipboardSet(v) && (cmd.Kind != TextCommandKind.Cut || c.ExecuteIntercepted(cmd)))
-      }
-      let ok = isPaste ? c.ExecuteIntercepted(cmd) : c.Execute(cmd)
+    let isPaste = isPasteCmd(cmd.Kind)
+    if n.Kind == NodeKind.Editor {
+      if !isPaste && !FinishComposition(root) { return false }
+      let ok = ExecuteEditor(resolver, n, cmd)
       if ok { poke(n) }
       return ok
     }
+    if isPaste {
+      guard let paste = withPasteText(resolver, n, cmd, out let later) else { return later }
+      cmd = paste
+    }
+    if !FinishComposition(root) { return false }
     if n.Kind != NodeKind.Entry { return false }
     if let h = n.EntryHistory { h.Typing = false }
     let before = editState(n)
@@ -540,15 +523,48 @@ internal class TextInput {
     return after
   }
 
+  // Runs a command of a mounted editor for the keyboard and for its controller.
+  internal func ExecuteEditor(resolver Resolver, n Node, cmd TextCommand) bool {
+    guard let c = n.EditorController && (!n.EditorReadOnly || readOnlyCmd(cmd.Kind)) else { return false }
+    if !c.RunsDefault(cmd) { return true }
+    if cmd.Kind == TextCommandKind.Copy || cmd.Kind == TextCommandKind.Cut {
+      let v = c.SelectedText()
+      return v == "" || clipboardSet(v) && c.ExecuteIntercepted(cmd)
+    }
+    if !isPasteCmd(cmd.Kind) { return c.ExecuteIntercepted(cmd) }
+    guard let paste = withPasteText(resolver, n, cmd, out let later) else { return later }
+    return c.ExecuteIntercepted(paste)
+  }
+
+  // Adds the clipboard text to a paste. Returns nil without text, or when the clipboard answers later.
+  private func withPasteText(resolver Resolver, n Node, cmd TextCommand, out later bool) TextCommand? {
+    later = false
+    var text = cmd.Text
+    if text == nil {
+      if let owner = resolver.Owner && host != nil {
+        let pending = owner.Clipboard.ReadTextAsync()
+        if !pending.IsCompleted {
+          later = true
+          applyAsyncPaste(owner, resolver, NodeMount(n), focus.FocusedNode() == n ? focus.Generation : -1L,
+            cmd.Kind, pending)
+          return nil
+        }
+        if pending.IsCompletedSuccessfully { text = pending.Result }
+      } else { text = clipboardGet() }
+    }
+    return if let v = text && v != "" && ClipboardTransfer.TextFits(v) { TextCommand(cmd.Kind, v) } else { nil }
+  }
+
   private async func applyAsyncPaste(owner Window, resolver Resolver, targetM NodeMount,
     gen int64, kind TextCommandKind, pending System.Threading.Tasks.Task[string?]) void {
     var pasted string?
     try { pasted = await pending.ConfigureAwait(false) } catch (_ Exception) { return }
     guard let v = pasted && v != "" && ClipboardTransfer.TextFits(v) else { return }
     owner.Post(() -> {
-      guard let live = targetM.Current && focus.FocusedNode() == live
-        && focus.Generation == gen && !live.EditorReadOnly else { return }
-      if ExecuteEditorCommand(owner.Tree, resolver, TextCommand(kind, v)) {
+      guard let live = targetM.Current && !live.EditorReadOnly
+        && (gen < 0L || focus.FocusedNode() == live && focus.Generation == gen) else { return }
+      let paste = TextCommand(kind, v)
+      if gen < 0L ? ExecuteEditor(resolver, live, paste) : ExecuteEditorCommand(owner.Tree, resolver, paste) {
         resolver.Flush()
         owner.InvalidatePlatformInput()
       }
@@ -574,8 +590,8 @@ internal class TextInput {
       return true
     }
     guard let c = editorOf(target) else { return false }
-    c.Execute(TextCommand(TextCommandKind.SelectAll))
-    return c.Execute(TextCommand(TextCommandKind.Insert, value))
+    c.RunDefault(TextCommand(TextCommandKind.SelectAll))
+    return c.RunDefault(TextCommand(TextCommandKind.Insert, value))
   }
 
   internal func AccessibilitySetSelection(target Node, start int32, len int32, caret int32) bool {
@@ -619,8 +635,9 @@ internal class TextInput {
       if n.Kind == NodeKind.Editor {
         res = n.EditorReadOnly
         if let c = n.EditorController && !n.EditorReadOnly {
+          let insert = TextCommand(TextCommandKind.Insert, value)
           res = c.Composition != nil ? c.CommitComposition(value)
-            : c.Execute(TextCommand(TextCommandKind.Insert, value))
+            : !c.RunsDefault(insert) || c.ExecuteIntercepted(insert)
           if res { poke(n) }
         }
       } else if n.Kind == NodeKind.Entry {
@@ -671,7 +688,7 @@ internal class TextInput {
     guard let n = focusedActive() else { return false }
     var canceled = false
     if let c = editorOf(n) && c.Composition != nil {
-      canceled = c.Execute(TextCommand(TextCommandKind.CancelComposition))
+      canceled = c.RunDefault(TextCommand(TextCommandKind.CancelComposition))
       if canceled { updateImeArea(n) }
     } else if n.Kind == NodeKind.Entry { canceled = cancelEntryComp(n) }
     if let cb = TextInputCallbacks.TextCompositionCancel(n) {
@@ -722,6 +739,9 @@ internal class TextInput {
   private func replaceEntryComp(before EditState, cur TextComposition, value string) EditState ->
     Edit.Insert(EditState{ Text: before.Text, Anchor: cur.Range.Start, Caret: cur.Range.Start + cur.Range.Length },
       value)
+
+  private func isPasteCmd(k TextCommandKind) bool ->
+    k == TextCommandKind.Paste || k == TextCommandKind.PastePlainText
 
   private func readOnlyCmd(k TextCommandKind) bool ->
     k == TextCommandKind.Copy || k == TextCommandKind.SelectAll || k == TextCommandKind.Submit
@@ -950,7 +970,7 @@ internal shared class TextEditorInputAdapter {
         let tgt = clicks >= 3 ? TextSelectionRanges.Line(c.Document, pos.Offset)
           : TextSelectionRanges.Word(c.Document, pos.Offset)
         c.Selection = TextSelectionRanges.Extend(origin ?? TextRange{}, tgt)
-      } else if !c.Execute(TextCommand(clicks >= 3 ? TextCommandKind.SelectLine : TextCommandKind.SelectWord,
+      } else if !c.RunDefault(TextCommand(clicks >= 3 ? TextCommandKind.SelectLine : TextCommandKind.SelectWord,
         extendSelection: ext, position: pos)) { return false }
     } else { c.Selection = TextSelection(ext ? c.Selection.Anchor : pos, pos) }
     n.BlinkT = 0.0

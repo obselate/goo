@@ -147,6 +147,7 @@ public partial class Window {
   }
 
   internal func SyncControlledEntry(n Node, value string) bool -> input.SyncControlledEntry(n, value)
+  internal func ExecuteEditor(n Node, command TextCommand) bool -> input.Text.ExecuteEditor(resolver, n, command)
   internal func RequireElementHandleThread(operation string) -> requireUiThread(operation)
 
   internal func CurrentWindowMetrics() WindowMetrics {
@@ -193,7 +194,7 @@ public partial class Window {
 
   internal func ActivateElement(n Node) bool {
     prepElement("ElementHandle.Activate")
-    return !IsInputBlocked && n.Kind == NodeKind.Button && markIf(hitActivate(node, n))
+    return !IsInputBlocked && markIf(hitActivate(node, n))
   }
 
   internal func BeginFocusScope(n Node, options FocusScopeOptions) FocusScope {
@@ -749,7 +750,7 @@ public partial class Window {
     if !mgr.Supports(id, request.Action) { return false }
     guard let target = mgr.NodeFor(id) else { return false }
     if request.Action != AccessibilityAction.ScrollIntoView && !canReceiveInput(target) { return false }
-    return markIf(mgr.InvokeDeclared(target, request) ?? switch request.Action {
+    return markIf(mgr.InvokeDeclared(target, request) || switch request.Action {
       case AccessibilityAction.Focus: FocusElement(target)
       case AccessibilityAction.Blur: BlurElement(target)
       case AccessibilityAction.ScrollIntoView: ScrollElementIntoView(target)

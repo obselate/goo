@@ -11,6 +11,8 @@ internal class InputSubDrag(src Node, data DragData, ptrId int64, dev PointerDev
   internal let PointerId int64 = ptrId
   internal let Device PointerDevice = dev
   internal let IsPointer bool = isPtr
+  internal var Source DragSource?
+  internal var Owner Cell?
   internal var ReqM NodeMount
   internal var TargetM NodeMount
   internal var Pos Vector2
@@ -124,6 +126,8 @@ internal partial class PointerInput {
     }
     let s = InputSubDrag(src, payload, isPtr ? current.Id : 0, isPtr ? current.Device : PointerDevice.Mouse, isPtr)
     dragSession = s
+    s.Source = desc
+    s.Owner = owner
     s.Pos = Vector2(x, y)
     s.Modifiers = mods
     if isPtr {
@@ -273,11 +277,12 @@ internal partial class PointerInput {
       }
       if !s.EndDelivered {
         s.EndDelivered = true
-        if let tree = root, let src = s.SourceM.Current,
-          let cb = DragDropMetadata.Source(src)?.End && containsPath(tree, src) {
+        let live = s.SourceM.Current
+        let source = live != nil ? DragDropMetadata.Source(live) : s.Source
+        if let cb = source?.End {
           err = inputSubTry(err, () -> CallbackDispatch.Invoke(cb, DragEndEvent{ Kind: kind, Effect: eff,
             SourceRemovalRequired: eff == DragEffect.Move && (s.NativeCompletion?.SourceRemovalRequired ?? true) },
-            CellOwnership.Within(tree, src)))
+            s.Owner))
         }
       }
     } finally {
@@ -412,7 +417,7 @@ internal partial class PointerInput {
 
   private func beginGestures(root Node?, resolver Resolver, x float32, y float32) {
     guard let tree = root && current.Device == PointerDevice.Touch && current.Cap.Target.Current == nil
-      && hitEnabledChain(tree, x, y, hitChain) else { return }
+      && hitEnabledChain(tree, x, y, hitChain, out let off) else { return }
     var group InputSubGroup?
     if let groups = gestureGroups {
       for g in groups {
@@ -427,7 +432,7 @@ internal partial class PointerInput {
       if let vals = contacts {
         for c in vals { if c != current && (c.Cap.Target.Current != nil || c.TouchPan?.Active == true) { return } }
       }
-      group = createGestureGroup(root, resolver)
+      group = createGestureGroup(root, resolver, off != nil)
       if let created = group { (gestureGroups ??= List[InputSubGroup]()).Add(created) }
     }
     guard let active = group else { return }
@@ -437,7 +442,7 @@ internal partial class PointerInput {
     }
   }
 
-  private func createGestureGroup(root Node?, resolver Resolver) InputSubGroup? {
+  private func createGestureGroup(root Node?, resolver Resolver, noTaps bool = false) InputSubGroup? {
     var group InputSubGroup?
     try {
       for i in hitChain.Count ... 0 {
@@ -445,7 +450,10 @@ internal partial class PointerInput {
         guard let owner = mount.Current else { continue }
         if let binding = GestureMetadata.Get(owner) {
           let g = group ??= InputSubGroup()
-          for r in binding.Values { g.Candidates.Add(InputSubCand(mount, binding, r.CreateSession())) }
+          for r in binding.Values {
+            if noTaps && r is DoubleTapGesture { continue }
+            g.Candidates.Add(InputSubCand(mount, binding, r.CreateSession()))
+          }
         }
         if inputSubStopBoundary(owner) { break }
       }
@@ -733,7 +741,7 @@ internal partial class PointerInput {
       }
       if CurrentPointerButtons() != PointerButtons.None || mouse.Cap.Target.Current != nil
         || dragSession != nil { return false }
-      guard let tree = root && hitEnabledChain(tree, e.X, e.Y, hitChain) else { return false }
+      guard let tree = root && hitEnabledChain(tree, e.X, e.Y, hitChain, out _) else { return false }
       guard let created = createGestureGroup(root, resolver) else { return false }
       created.Source = GestureSource.Trackpad
       nativePinch = created

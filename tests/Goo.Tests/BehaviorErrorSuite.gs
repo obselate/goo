@@ -153,14 +153,11 @@ internal shared class BehaviorErrorSuite {
                     return s.Answer(true)
                 }, () -> { }))
             }),
-            ErrorCase("OnClosing", (s ErrorStage) -> s.Probe.Win.RequestClose(), (s ErrorStage) -> {
-                var done = false
-                s.Probe.Win.OnClosing = () -> {
-                    if done || !s.Failing { return false }
-                    done = true
-                    return s.Answer(true)
-                }
-            }),
+            ErrorCase("Closing", (s ErrorStage) -> s.Probe.Win.RequestClose(),
+                (s ErrorStage) -> { s.Probe.Win.Closing += (e WindowClosingEvent) -> {
+                    s.Fail()
+                    e.Cancel = true
+                } }),
             ErrorCase("Window.After", (s ErrorStage) -> own(s, () -> {
                 let _ = s.Probe.Win.After(TimeSpan.Zero, () -> s.Fail())
             })),
