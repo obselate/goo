@@ -359,7 +359,7 @@ internal partial class Layout {
     let ov = state.Algorithm as Overlay
     let dk = ov == nil ? state.Algorithm as Dock : nil
     var (anyOff, lastVis) = (n.RetainedLayoutTransition?.HasSizeOffset == true, -1)
-    for i in 0 ... state.Children.Count {
+    for i in 0 ... state.Count {
       let cn = state.Children[i].Node
       if cn.Display == Display.None { continue }
       lastVis = i
@@ -374,23 +374,23 @@ internal partial class Layout {
     let (vw, vh) = (MathF.Max(0.0F, visual.W - inH), MathF.Max(0.0F, visual.H - inV))
     let rtl = n.LogicalLayout.Direction == Direction.RightToLeft
     var (rl, rt, rr, rb) = (0.0F, 0.0F, vw - tw, vh - th)
-    for i in 0 ... state.Children.Count {
-      let c = state.Children[i]
+    for i in 0 ... state.Count {
+      let c = state.Children[i].Node
       var (px, py) = (0.0F, 0.0F)
-      if canProj && c.Node.Display != Display.None {
-        let off = c.Node.RetainedLayoutTransition?.SizeOffset ?? Vector2.Zero
+      if canProj && c.Display != Display.None {
+        let off = c.RetainedLayoutTransition?.SizeOffset ?? Vector2.Zero
         if let overlay = ov {
-          LayoutTraits.TryGetNode(c.Node, Overlay.Placement, out var p)
+          LayoutTraits.TryGetNode(c, Overlay.Placement, out var p)
           let (ha, va) = (p.HorizontalAlign ?? overlay.HorizontalAlign, p.VerticalAlign ?? overlay.VerticalAlign)
-          let (target, margin) = (c.Node.LogicalLayout.Snapped, c.Node.LogicalLayout.Margin)
-          if Overlay.KeepsWidth(c.Node, ha, va) { px = ovDelta(ha, vw, tw, target.W + margin.Sum(true), off.X, rtl) }
+          let (target, margin) = (c.LogicalLayout.Snapped, c.LogicalLayout.Margin)
+          if Overlay.KeepsWidth(c, ha) { px = ovDelta(ha, vw, tw, target.W + margin.Sum(true), off.X, rtl) }
           py = ovDelta(va, vh, th, target.H + margin.Sum(false), off.Y, false)
         } else {
-          let edge = LayoutTraits.TryGetNode(c.Node, Dock.Edge, out var ex) ? ex
+          let edge = LayoutTraits.TryGetNode(c, Dock.Edge, out var ex) ? ex
             : (dk!!.LastChildFill && i == lastVis ? DockEdge.Fill : DockEdge.Start)
           let phys = Dock.PhysicalEdge(edge, rtl)
           let atRight = phys == DockEdge.Right || (rtl && phys != DockEdge.Left
-            && Overlay.KeepsWidth(c.Node, LayoutAlign.Stretch, phys == DockEdge.Fill ? LayoutAlign.Stretch : LayoutAlign.Start))
+            && Overlay.KeepsWidth(c, LayoutAlign.Stretch))
           px = atRight ? rr - off.X : rl
           py = phys == DockEdge.Bottom ? rb - off.Y : rt
           if phys == DockEdge.Top { rt += off.Y }
@@ -399,7 +399,7 @@ internal partial class Layout {
           else if phys == DockEdge.Right { rr -= off.X }
         }
       }
-      readRect(c.Node, visual.X, visual.Y, hidden: hidden, projectedX: px, projectedY: py, idealX: px, idealY: py)
+      readRect(c, visual.X, visual.Y, hidden: hidden, projectedX: px, projectedY: py, idealX: px, idealY: py)
     }
     for i in 0 ... n.Children.Count {
       let c = n.Children[i]

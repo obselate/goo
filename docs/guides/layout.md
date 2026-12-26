@@ -132,10 +132,11 @@ call `context.ArrangeChild(index, bounds)` exactly once for every child index,
 including hidden children. Bounds are margin boxes relative to the content origin;
 Goo subtracts child margins before arranging the child's border box. A child fills its
 bounds, but keeps its own `Width`, `Height`, minimum, maximum and `AspectRatio`, also when
-they are bigger than the bounds, as in `Grid`, `Dock` and `Overlay`. To align a child
-instead, pass `LayoutAlign` values: `context.ArrangeChild(index, bounds, LayoutAlign.Center,
-LayoutAlign.End)`. Percentages of a child refer to the size of its last `MeasureChild` in
-the same callback, or to its bounds without one. Normal relative
+they are bigger than the bounds, as in `Grid`, `Dock` and `Overlay`. To know that size
+first, measure the child with `LayoutConstraint.Exactly`. To align a child instead, measure it
+with `LayoutConstraint.AtMost` and arrange it at its measured size. Percentages of a child
+refer to the size of its last `MeasureChild` in the same callback, or to its bounds without
+one. Normal relative
 child offsets still apply. Custom layout owns track and gap policy. Portals and children with
 `PositionType.Absolute` do not participate. Goo places an absolute child from its
 insets, as in flex. Child indices follow declaration order without them. Scroll
@@ -164,7 +165,7 @@ class VerticalLayout : LayoutAlgorithm {
     var width = 0.0
     var height = 0.0
     for i in 0 ... context.ChildCount {
-      let child = context.MeasureChild(i, LayoutSize(available.Width, System.Double.PositiveInfinity))
+      let child = context.MeasureChild(i, LayoutConstraint.Exactly(available.Width), LayoutConstraint.Unbounded)
       width = System.Math.Max(width, child.Width)
       height += child.Height
     }
@@ -174,7 +175,7 @@ class VerticalLayout : LayoutAlgorithm {
   public func Arrange(context LayoutContext, finalSize LayoutSize) {
     var y = 0.0
     for i in 0 ... context.ChildCount {
-      let child = context.MeasureChild(i, LayoutSize(finalSize.Width, System.Double.PositiveInfinity))
+      let child = context.MeasureChild(i, LayoutConstraint.Exactly(finalSize.Width), LayoutConstraint.Unbounded)
       context.ArrangeChild(i, ElementRect{
         Y: y, Width: finalSize.Width, Height: child.Height,
       })
@@ -201,7 +202,7 @@ See [motion](motion.md#layout-bounds-simulations) for position simulations.
 | `ElementHandle.BorderBox` / `ContentBox` | Painted geometry in window logical coordinates (after scrolling, transforms, and device-pixel snapping). |
 | `ElementHandle.RawBorderBox` | Transformed layout border box in window logical coordinates before device-pixel snapping. |
 | `ElementHandle.ScrollOffset` / `ScrollRange` | Scroll position and legal scroll range inside the element's content box (origin at top-left of scrollable content). |
-| `bounds` of `LayoutContext.ArrangeChild` | Slot for the child margin box relative to the custom-layout container's content-box origin `(0, 0)`. |
+| `LayoutContext.ArrangeChild(index, bounds)` | Slot for the child margin box relative to the custom-layout container's content-box origin `(0, 0)`. |
 | `PointerEvent.WindowPosition` vs `Position` | Logical window coordinates vs element border-box local coordinates (inverse-transformed for rotated/scaled elements). |
 | `Portal.AnchorRect` vs `CollisionBounds` | `AnchorRect` is in the anchor's local border-box coordinates; `CollisionBounds` is in window logical coordinates. |
 

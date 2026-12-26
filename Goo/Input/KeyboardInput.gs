@@ -226,8 +226,8 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
     platformCode int32, repeat bool, editsText bool, gen int64) bool {
     guard let h = down ? InputCallbacks.KeyDown(n) : InputCallbacks.KeyUp(n) else { return false }
     let owner = CallbackDispatch.ResolveOwner(h, CellOwnership.ForCallback(n))
-    return CallbackDispatch.Ask(owner, () -> h(KeyEvent{ Key: key, PlatformCode: platformCode, Modifiers: mods,
-      Repeat: repeat, IsComposing: compActive, targetEditsText: editsText, Control: control, Generation: gen }))
+    return CallbackDispatch.Ask(owner, KeyEvent{ Key: key, PlatformCode: platformCode, Modifiers: mods,
+      Repeat: repeat, IsComposing: compActive, targetEditsText: editsText, Control: control, Generation: gen }, h)
   }
 
   private func canRepeat(down bool, focusGen int64, startM NodeMount, start Node) bool ->

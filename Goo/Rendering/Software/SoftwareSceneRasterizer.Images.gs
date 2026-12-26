@@ -56,12 +56,14 @@ private sealed partial class SoftwareRasterBand {
         let offsetY = value.SourceY * float32(baseLevel.Height) - box.Y
         let opaque = source.Opaque
         let unclipped = typeof(TClip) == typeof(SoftwareWithoutPathClip)
-        let copy = unclipped && opaque && texelDx == 1.0F && texelDy == 1.0F
+        let texelPerPixel = texelDx == 1.0F && texelDy == 1.0F
             && offsetX == MathF.Floor(offsetX) && offsetY == MathF.Floor(offsetY)
+        if texelPerPixel { source.Nearest = true }
+        let direct = unclipped && texelPerPixel
 
         let count = x1 - x0
         let nearest = source.Nearest
-        if !copy || clipCount != 0 {
+        if !direct || clipCount != 0 {
             if imageColumns.Length < count { imageColumns = [count]SoftwareImageColumn }
             if weight > 0.0F && nextImageColumns.Length < count { nextImageColumns = [count]SoftwareImageColumn }
             for x in x0 ... x1 {
@@ -82,15 +84,18 @@ private sealed partial class SoftwareRasterBand {
             start = Math.Clamp(start, x0, x1)
             end = Math.Clamp(end, start, x1)
             let row = pixels.Slice(RowOffset(y, x0), count)
-            if !copy || start != x0 || end != x1 {
+            if !direct || start != x0 || end != x1 {
                 let v = value.SourceY + (sy - box.Y) * dv
                 PrepareImageRow(ref source, v)
                 ImageSpan[TClip](row, x0, x0, start, y, in source, false)
                 ImageSpan[TClip](row, x0, end, x1, y, in source, false)
             }
-            if copy && end > start {
+            if direct && end > start {
                 let offset = (y + int32(offsetY)) * baseLevel.Width + start + int32(offsetX)
-                baseLevel.Pixels.AsSpan(offset, end - start).CopyTo(row.Slice(start - x0, end - start))
+                let texels = baseLevel.Pixels.AsSpan(offset, end - start)
+                let target = row.Slice(start - x0, end - start)
+                if opaque { texels.CopyTo(target) }
+                else { BlendTexels(target, texels, source.Opacity) }
             } else {
                 ImageSpan[TClip](row, x0, start, end, y, in source, unclipped)
             }
@@ -159,6 +164,15 @@ private sealed partial class SoftwareRasterBand {
                 color += ImageChannels(pixel) * Vector128.Create((255.0F - alpha) / 255.0F)
             }
             pixel = PackImageChannels(color)
+        }
+
+        @MethodImpl(MethodImplOptions.AggressiveOptimization)
+        private func BlendTexels(row Span[uint32], texels Span[uint32], opacity float32) {
+            let scale = Vector128.Create(opacity)
+            for i in 0 ... row.Length {
+                let color = ImageChannels(texels[i]) * scale
+                row[i] = PackImageChannels(color + ImageChannels(row[i]) * Vector128.Create((255.0F - color.GetElement(3)) / 255.0F))
+            }
         }
 
         private func ImageColumn(u float32, width int32, nearest bool) SoftwareImageColumn {

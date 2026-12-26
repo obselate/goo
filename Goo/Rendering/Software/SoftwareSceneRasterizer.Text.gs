@@ -307,8 +307,9 @@ private sealed partial class SoftwareRasterBand {
     x1 = Math.Min(x1, CeilPixel(clipRight))
     y1 = Math.Min(y1, CeilPixel(clipBottom))
     if x1 <= x0 || y1 <= y0 { return }
+    var full = typeof(TClip) == typeof(SoftwareWithoutPathClip)
+    for index in 0 ... clipCount { full = full && clipBoxes[index].Contains(x0, y0, x1, y1) }
     if let colors = mask.Colors {
-      let full = typeof(TClip) == typeof(SoftwareWithoutPathClip) && clipCount == 0
       for y in y0 ... y1 {
         let row = pixels.Slice(RowOffset(y, x0), x1 - x0)
         let offset = (y - top) * mask.Width - left
@@ -324,7 +325,7 @@ private sealed partial class SoftwareRasterBand {
       let row = pixels.Slice(RowOffset(y, x0), x1 - x0)
       let sy = float32(y) + 0.5F
       var x = x0
-      if typeof(TClip) == typeof(SoftwareWithoutPathClip) && clipCount == 0 && x1 - x0 >= 4 {
+      if full && x1 - x0 >= 4 {
         x += BlendGlyphVectors(row, mask.Pixels, rowOffset + x0, in glyph)
       }
       for column in x ... x1 {
@@ -332,7 +333,9 @@ private sealed partial class SoftwareRasterBand {
         if coverage <= 0.0F { continue }
         var clip = 1.0F
         if typeof(TClip) == typeof(SoftwareWithPathClip) { clip = PathClipCoverage(column, y) }
-        for index in 0 ... clipCount { clip *= clipBoxes[index].Coverage(float32(column) + 0.5F, sy) }
+        if !full {
+          for index in 0 ... clipCount { clip *= clipBoxes[index].Coverage(float32(column) + 0.5F, sy) }
+        }
         let alpha = coverage * (glyph.Contrast + 1.0F) / (coverage * glyph.Contrast + 1.0F)
         let gamma = glyph.GammaSlope * alpha + glyph.GammaOffset
         Blend(ref row[column - x0], glyph.Foreground * ((alpha + alpha * (1.0F - alpha) * gamma) * clip))

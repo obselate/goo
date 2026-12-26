@@ -34,8 +34,10 @@ internal partial class VulkanSceneCompiler {
   private var prevSwScroll SceneSubSwScrollSnap?
   private var nextSwScroll SceneSubSwScrollSnap?
 
+  private func HasShapePath(n Node) bool -> n.Kind == NodeKind.Shape && n.ShapePainterDraw == nil
+
   private func ShapePaintNeedsMask(n Node) bool ->
-    n.Kind == NodeKind.Shape && n.ShapePainterDraw == nil
+    HasShapePath(n)
       && (n.ShapeFillGradient != nil
         || (n.HasBackgroundImageState && BackgroundImageLayouts.Source(n) != nil))
 

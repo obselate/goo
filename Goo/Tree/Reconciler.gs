@@ -7,6 +7,7 @@ import System.Collections.Generic
 internal partial class Reconciler {
   shared {
     internal let MaximumTreeDepth int32 = 64
+    private let flowMask StyleMask = StyleMask{}.With(StyleField.FlexDirection).With(StyleField.FlexWrap)
     internal func CheckTreeDepth(depth int32) {
       if depth >= MaximumTreeDepth {
         throw InvalidOperationException(
@@ -111,9 +112,6 @@ internal partial class Reconciler {
       }
     }
   }
-  /// The Cell above a failed rebuild that took its error. It must rebuild in the same pass.
-  internal var ErrorTaker Cell?
-
   private func recordError(error Exception, cell Cell) {
     if !refEq(lastError, error) {
       lastError = error
@@ -140,9 +138,10 @@ internal partial class Reconciler {
   private func configureCell(cell Cell, decl Blob) {
     cell.BindContext(Context, Owner)
     cell.contextReader?.Begin()
+    let owner = decl.CallbackOwner
     let prev = ContextEnvironment.Enter(ContextEnvironment{ Window: Owner, Frame: cell.incomingContext,
-      Cell: cell, Reader: cell.contextReader, CallbackCell: decl.CallbackOwner })
-    cell.PropsOwner = decl.CallbackOwner
+      Cell: cell, Reader: cell.contextReader, CallbackCell: owner })
+    if !refEq(cell.PropsOwner, owner) { cell.PropsOwner = owner }
     try { decl.ApplyCellInput(cell) }
     catch (error Exception) {
       recordError(error, cell)
@@ -409,11 +408,9 @@ internal partial class Reconciler {
   /// A Row or Column has one own FlexDirection. Every other one is an error.
   private func validateFlow(b Element, entries StyleEntries?, own bool) {
     guard let values = entries else { return }
+    if styleMaskEmpty(values.FieldMask.And(flowMask)) { return }
     if b is Virtual list && list.IsList {
-      if styleMaskHas(values.FieldMask, StyleField.FlexDirection) || styleMaskHas(values.FieldMask, StyleField.FlexWrap) {
-        throw InvalidOperationException("Virtual.List takes its direction from axis. It has no FlexDirection or FlexWrap.")
-      }
-      return
+      throw InvalidOperationException("Virtual.List takes its direction from axis. It has no FlexDirection or FlexWrap.")
     }
     if !(b is Row || b is Column) || !styleMaskHas(values.FieldMask, StyleField.FlexDirection)
       || (own && !values.HasDuplicates) { return }
@@ -432,9 +429,12 @@ internal partial class Reconciler {
     applyStyleEntries(n, b, b.Entries(), focusable, initial, hitTestSelf, tabStop)
   }
 
-  private func stateEntries(b Element, s Style?, isShape bool) StyleEntries? {
-    var e = s?.Entries()
-    if isShape && e != nil { e = cast[Shape](b).FilterPaintEntries(e) }
+  private func stateEntries(b Element, s Style?, isShape bool) StyleEntries? ->
+    if let style = s { checkedEntries(b, style, isShape) } else { nil }
+
+  private func checkedEntries(b Element, s Style, isShape bool) StyleEntries? {
+    let e = s.Entries()
+    if isShape { cast[Shape](b).FilterPaintEntries(e) }
     validateFlow(b, e, false)
     return e
   }
@@ -1015,8 +1015,8 @@ internal partial class Reconciler {
       try { return rebuildMounted(n, cell, owner) }
       catch (error Exception) {
         // The Cells above do not rebuild now, so the error would not pass them.
-        ErrorTaker = cell.CellAbove?.CatchError(error, lastErrorSource!!)
-        if ErrorTaker == nil { rethrow }
+        guard let taker = cell.CellAbove?.CatchError(error, lastErrorSource!!) else { rethrow }
+        if let window = Owner { window.errorTaker = taker }
         return n
       }
     }

@@ -6,7 +6,7 @@ import System
 import System.Collections.Generic
 
 /// Gives each child the whole content box, as an app can write it.
-internal sealed class FillLayout(align LayoutAlign = LayoutAlign.Stretch) : LayoutAlgorithm {
+internal sealed class FillLayout : LayoutAlgorithm {
     public func Measure(context LayoutContext, available LayoutSize) LayoutSize {
         var (width, height) = (0.0, 0.0)
         for i in 0 ... context.ChildCount {
@@ -19,7 +19,7 @@ internal sealed class FillLayout(align LayoutAlign = LayoutAlign.Stretch) : Layo
 
     public func Arrange(context LayoutContext, finalSize LayoutSize) {
         for i in 0 ... context.ChildCount {
-            context.ArrangeChild(i, ElementRect(0, 0, finalSize.Width, finalSize.Height), align, align)
+            context.ArrangeChild(i, ElementRect(0, 0, finalSize.Width, finalSize.Height))
         }
     }
 }
@@ -47,6 +47,23 @@ internal sealed class WrapLayout : LayoutAlgorithm {
     }
 }
 
+/// Stacks its children, each as wide as the container. The layout guide shows the same layout.
+internal sealed class StackLayout : LayoutAlgorithm {
+    public func Measure(context LayoutContext, available LayoutSize) LayoutSize -> run(context, available.Width, false)
+    public func Arrange(context LayoutContext, finalSize LayoutSize) { let _ = run(context, finalSize.Width, true) }
+
+    private func run(context LayoutContext, width float64, arrange bool) LayoutSize {
+        var (widest, y) = (0.0, 0.0)
+        for i in 0 ... context.ChildCount {
+            let size = context.MeasureChild(i, LayoutConstraint.Exactly(width), LayoutConstraint.Unbounded)
+            if arrange { context.ArrangeChild(i, ElementRect(0, y, width, size.Height)) }
+            widest = Math.Max(widest, size.Width)
+            y += size.Height
+        }
+        return LayoutSize(widest, y)
+    }
+}
+
 /// Checks that children and containers follow the same rules in Grid, Dock, Overlay and custom layouts as in flex.
 internal shared class BehaviorCustomLayoutSuite {
     private let fr []GridTrack = []GridTrack{ GridTrack.Fr() }
@@ -62,6 +79,7 @@ internal shared class BehaviorCustomLayoutSuite {
         runner.Add("CustomLayout", "ChildKeepsItsAspectRatio", () -> TestRatio(), false)
         runner.Add("CustomLayout", "NeighborsShareTheirPixelEdge", () -> TestSnapping(), false)
         runner.Add("CustomLayout", "MeasuredSizeKeepsTheChildSize", () -> TestMeasuredSize(), false)
+        runner.Add("CustomLayout", "ExactlyKeepsTheChildSize", () -> TestExactly(), false)
         runner.Add("CustomLayout", "HiddenContainerShowsWholeText", () -> TestClip(), false)
         runner.Add("CustomLayout", "PercentagesUseTheSlot", () -> TestPercent(), false)
         runner.Add("CustomLayout", "StaticChildIsNoPositionedAncestor", () -> TestStatic(), false)
@@ -97,9 +115,7 @@ internal shared class BehaviorCustomLayoutSuite {
             Check.Equal(rect(-50, 0, 150, 100), place(layout, c -> { c.Width = 150 }, Direction.RightToLeft), "$name: right to left")
         }
         for (align, offset) in [](LayoutAlign, float64){ (LayoutAlign.Center, -25.0), (LayoutAlign.End, -50.0) } {
-            for layout in []LayoutAlgorithm{
-                Overlay(align, align), Grid(fr, fr){ .HorizontalAlign: align, .VerticalAlign: align }, FillLayout(align)
-            } {
+            for layout in []LayoutAlgorithm{ Overlay(align, align), Grid(fr, fr){ .HorizontalAlign: align, .VerticalAlign: align } } {
                 Check.Equal(rect(offset, offset, 150, 150), place(layout, c -> { size(c, 150, 150) }), "$align: a bigger child")
                 Check.Equal(rect(-2 * offset, -2 * offset, 0, 0), place(layout, c -> { }), "$align: an empty child")
             }
@@ -180,6 +196,37 @@ internal shared class BehaviorCustomLayoutSuite {
         Check.Equal(rect(0, 0, 100, 20), box(handle -> Row{ Width: 100, AlignItems: AlignItems.Start, Children: []Blob{
             Container{ Handle: handle, Layout: WrapLayout(), Children: items }
         } }), "A wrap layout can shrink to its widest child")
+    }
+
+    private func TestExactly() {
+        // Returns the box of an element below the child in a stack, so its Y is the height of the child.
+        let below = (set Action[Container]) -> box(handle -> {
+            let child = Container()
+            set(child)
+            return Column{ Width: 100, Children: []Blob{
+                Container{ Layout: StackLayout(), Children: []Blob{ child, Container{ Height: 10 } } }, Container{ Handle: handle, Height: 10 }
+            } }
+        }).Y
+        Check.Equal(110.0, below(c -> { c.AspectRatio = 1 }), "AspectRatio")
+        Check.Equal(30.0, below(c -> {
+            c.AspectRatio = 2
+            c.Width = 40
+        }), "AspectRatio and Width")
+        Check.Equal(60.0, below(c -> {
+            c.AspectRatio = 1
+            c.MaxWidth = 50
+        }), "AspectRatio and MaxWidth")
+        let text = Text{ Content: "one two three four five six", FontSize: 10 }
+        let lines = below(c -> { c.Children = []Blob{ Container{ Width: 40, Children: []Blob{ text } } } })
+        Check.Equal(lines, below(c -> {
+            c.Width = 40
+            c.Children = []Blob{ text }
+        }), "Text wraps at the Width of the child")
+        Check.Equal(rect(0, 0, 80, 10), box(handle -> Row{ Width: 100, Height: 10, Children: []Blob{
+            Container{ Handle: handle, Layout: StackLayout(), Children: []Blob{ Container{ Children: []Blob{ size(Container(), 80, 10) } } } },
+            Container{ Width: 60, FlexShrink: 0 }
+        } }), "The content is the minimum")
+        Check.Equal(LayoutConstraint.Unbounded, LayoutConstraint.Exactly(Double.PositiveInfinity), "Infinity")
     }
 
     private func TestClip() {

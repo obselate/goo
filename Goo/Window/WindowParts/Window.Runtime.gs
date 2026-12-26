@@ -504,7 +504,7 @@ public partial class Window {
   private func scheduleTimer(action Action, ms float64, repeating bool, owned bool = false) WindowTimer {
     if !acceptingPosts { return WindowTimer.Inactive() }
     requireUiThread("Window timer")
-    WinSubCheck(IsOpen, "Window timers require an open window")
+    WinSubCheck(isOpen, "Window timers require an open window")
     ArgumentNullException.ThrowIfNull(action, "action")
     WinSubRange(Double.IsFinite(ms) && ms >= 0.0 && !(repeating && ms == 0.0),
       repeating ? "interval" : "delay")
@@ -527,7 +527,7 @@ public partial class Window {
       if t.IsActive && t.DueTicks <= now { timerBatch.Add(t) }
     }
     if timerBatch.Count == 0 { return }
-    try { for i in 0 ... timerBatch.Count { if IsOpen { timerBatch[i].Fire(now) } } }
+    try { for i in 0 ... timerBatch.Count { if isOpen { timerBatch[i].Fire(now) } } }
     finally {
       timerBatch.Clear()
       var i = timers.Count
@@ -565,7 +565,7 @@ public partial class Window {
   public func Attach(externalHost EmbeddedWindowHost) Window {
     ArgumentNullException.ThrowIfNull(externalHost, "externalHost")
     requireUiThread("Window.Attach")
-    WinSubCheck(!IsOpen, "Window is already open")
+    WinSubCheck(!isOpen, "Window is already open")
     if popup == nil && (Owner != nil || Modal) {
       throw NotSupportedException("Embedded hosts own their native window relationships")
     }
@@ -664,7 +664,7 @@ public partial class Window {
   }
 
   internal func EmbeddedFrameDelay(suspended bool) float64 {
-    if !IsOpen { return Double.PositiveInfinity }
+    if !isOpen { return Double.PositiveInfinity }
     if hasImmediateService() || pendingMetrics || pendingRebuild != 0
       || pendingImageCompletion != 0 || pendingRetainedInvalidation != 0
       || (dirty && Root != nil) { return 0.0 }
@@ -677,7 +677,7 @@ public partial class Window {
 
   internal func OpenGpuSurfaceSessionResult() GpuSurfaceSessionResult {
     requireUiThread("GpuSurfaceSession.Open")
-    return !IsOpen ? GpuSurfaceSessionResult(GpuSurfaceStatus.Closed)
+    return !isOpen ? GpuSurfaceSessionResult(GpuSurfaceStatus.Closed)
       : (vkTarget?.OpenGpuSurfaceSession(this) ?? GpuSurfaceSessionResult(GpuSurfaceStatus.Unsupported))
   }
 
@@ -685,7 +685,7 @@ public partial class Window {
 
   internal func CreateOffscreenSessionResult() OffscreenRenderSessionResult {
     requireUiThread("Window.CreateOffscreenSession")
-    if !IsOpen || Closed.IsCancellationRequested {
+    if !isOpen || Closed.IsCancellationRequested {
       return OffscreenRenderSessionResult{ Status: OffscreenRenderStatus.NotReady, Error: "" }
     }
     let res = switch windowTarget {
@@ -765,7 +765,7 @@ public partial class Window {
     if cancellation.IsCancellationRequested || Closed.IsCancellationRequested {
       return offscreenResult(OffscreenRenderStatus.Cancelled)
     }
-    if !IsOpen { return offscreenResult(OffscreenRenderStatus.NotReady) }
+    if !isOpen { return offscreenResult(OffscreenRenderStatus.NotReady) }
     if windowTarget is SoftwareWindowTarget {
       return Task.FromResult(renderSoftwareOffscreen(root, options, cancellation, Closed, reusable, out _))
     }

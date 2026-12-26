@@ -89,7 +89,6 @@ private func cloneFlatEntries(src StyleEntries) StyleEntries {
 
 internal sealed class StyleBaseData {
   internal var BasedOn Style?
-  internal var ResetsBase bool
   internal var BaseEntries StyleEntries?
   internal var ComposedEntries StyleEntries?
   internal var BaseInteraction StyleInteractionData?
@@ -103,10 +102,10 @@ internal struct StyleStorage {
   internal var frozenOwner Type?
   internal var ownerObj object?
   internal var ownSharedEntries bool
+  internal var ResetsBase bool
 
   internal prop IsStyleFrozen bool { get -> frozenOwner != nil }
   internal prop BasedOn Style? { get -> baseData?.BasedOn }
-  internal prop ResetsBase bool { get -> baseData?.ResetsBase == true }
 
   internal prop StyleInteraction StyleInteractionData? {
     get {
@@ -192,13 +191,13 @@ internal struct StyleStorage {
 
   internal func SetBasedOn(style Style?, clones Dictionary[Style, Style]? = nil) {
     CheckMutable()
+    ResetsBase = style?.ResetsBase == true
     guard let src = style else {
       baseData = nil
       return
     }
     let bd = baseData ??= StyleBaseData()
     bd.BasedOn = src
-    bd.ResetsBase = src.ResetsBase
     bd.ComposedEntries = nil
     bd.ComposedInteraction = nil
     bd.BaseEntries = if let s = src.Entries() {
@@ -324,9 +323,7 @@ internal struct StyleStorage {
   internal func Push(f StyleField, a float32, b float32 = 0.0F, c float32 = 0.0F, d float32 = 0.0F) {
     AddEntry(StyleEntry{ Field: f, A: a, B: b, C: c, D: d })
   }
-  internal func PushLength(f StyleField, v Length, shorthand bool = false) {
-    AddEntry(packLengthEntry(f, v) with { Shorthand = shorthand })
-  }
+  internal func PushLength(f StyleField, v Length, shorthand bool = false) { AddEntry(packLengthEntry(f, v, shorthand)) }
   internal func PushFloat64(f StyleField, v float64) { AddEntry(float64StyleEntry(f, v)) }
   private func pushColor(f StyleField, v Color) { Push(f, v.R01, v.G01, v.B01, v.A01) }
   private func checkedScalar(f StyleField, v float64) float32 {
@@ -342,9 +339,10 @@ internal struct StyleStorage {
       RemoveField(f)
       return
     }
+    let gaps = f == StyleField.Gap && hasPart(StyleField.RowGap, StyleField.ColumnGap)
     pushCheckedLen(f, a, nil, nil, (m & 1) != 0, (m & 2) != 0, (m & 4) != 0)
     switch f {
-      case StyleField.Gap { partsLast(StyleField.RowGap, StyleField.ColumnGap) }
+      case StyleField.Gap { if gaps { partsLast(StyleField.RowGap, StyleField.ColumnGap) } }
       case StyleField.BorderRadius { partsLast(StyleField.BorderTopLeftRadius, StyleField.BorderBottomRightRadius) }
       case StyleField.Left, StyleField.Right { partsLast(StyleField.Start, StyleField.End) }
       case _ { }
@@ -378,7 +376,10 @@ internal struct StyleStorage {
     } else { RemoveField(f) }
   }
 
-  private func partsLast(first StyleField, last StyleField) { ownEntries?.PartsLast(first, last) }
+  private func hasPart(first StyleField, last StyleField) bool -> ownEntries?.HasAny(first, last) == true
+  private func partsLast(first StyleField, last StyleField) {
+    if hasPart(first, last) { ownEntries!!.PartsLast(first, last) }
+  }
   private func pushShorthand(f StyleField, a float32) { AddEntry(StyleEntry{ Field: f, A: a, Shorthand: true }) }
   private func removeShorthand(first StyleField, last StyleField) {
     if ownEntries != nil { ensureOwnEntries().RemoveShorthand(first, last) }
@@ -392,6 +393,7 @@ internal struct StyleStorage {
     CheckMutable()
     let (t, r, b) = (StyleField(int32(l) + 1), StyleField(int32(l) + 2), StyleField(int32(l) + 3))
     if let a = v {
+      let parts = hasPart(l, b)
       if a.Uniform && sh != StyleField.Width { pushCheckedLen(sh, a.UniformValue, name, nil, neg, pct, false) }
       else if a.Uniform && !edgeNames {
         for ord in int32(l) ... (int32(l) + 4) { pushCheckedLen(StyleField(ord), a.UniformValue, name, nil, neg, pct, false) }
@@ -401,7 +403,8 @@ internal struct StyleStorage {
         if a.Uniform || a.HasBottom { pushCheckedLen(b, a.Bottom, name, ".Bottom", neg, pct, false) }
         if a.Uniform || a.HasLeft { pushCheckedLen(l, a.Left, name, ".Left", neg, pct, false) }
       }
-      partsLast(l, b)
+      if parts { partsLast(l, b) }
+      if ownEntries?.HasLogical != true { return }
       let start = switch l {
         case StyleField.MarginLeft: StyleField.MarginStart
         case StyleField.PaddingLeft: StyleField.PaddingStart
@@ -490,9 +493,10 @@ internal struct StyleStorage {
   internal func SetScrollbarPair(v Scrollbar?) {
     CheckMutable()
     if let s = v {
+      let parts = hasPart(StyleField.ScrollbarX, StyleField.ScrollbarY)
       AddEntry(StyleEntry{ Field: StyleField.ScrollbarX, Payload: s, Shorthand: true })
       AddEntry(StyleEntry{ Field: StyleField.ScrollbarY, Payload: s, Shorthand: true })
-      partsLast(StyleField.ScrollbarX, StyleField.ScrollbarY)
+      if parts { partsLast(StyleField.ScrollbarX, StyleField.ScrollbarY) }
     } else { removeShorthand(StyleField.ScrollbarX, StyleField.ScrollbarY) }
   }
   internal func GetScrollbarPair() Scrollbar? ->
@@ -502,10 +506,13 @@ internal struct StyleStorage {
     CheckMutable()
     if let a = v {
       if !Double.IsFinite(a) || a < 0.0 { throw ArgumentOutOfRangeException("Flex") }
-      pushShorthand(StyleField.FlexGrow, checkedScalar(StyleField.FlexGrow, a))
-      AddEntry(StyleEntry{ Field: StyleField.FlexShrink, A: 1.0F, B: 1.0F, Shorthand: true })
-      AddEntry(StyleEntry{ Field: StyleField.FlexBasis, B: float32(int32(LengthUnit.Px)), Shorthand: true })
-      partsLast(StyleField.FlexGrow, StyleField.FlexBasis)
+      let grow = checkedScalar(StyleField.FlexGrow, a)
+      let list = ensureOwnEntries()
+      let parts = list.HasAny(StyleField.FlexGrow, StyleField.FlexBasis)
+      list.Add(StyleEntry{ Field: StyleField.FlexGrow, A: grow, Shorthand: true })
+      list.Add(StyleEntry{ Field: StyleField.FlexShrink, A: 1.0F, B: 1.0F, Shorthand: true })
+      list.Add(StyleEntry{ Field: StyleField.FlexBasis, B: float32(int32(LengthUnit.Px)), Shorthand: true })
+      if parts { list.PartsLast(StyleField.FlexGrow, StyleField.FlexBasis) }
     } else { removeShorthand(StyleField.FlexGrow, StyleField.FlexBasis) }
   }
 
@@ -519,9 +526,10 @@ internal struct StyleStorage {
     if let a = v {
       let ord = int32(a)
       if ord < 0 || ord > int32(Overflow.Scroll) { throw ArgumentOutOfRangeException("Overflow") }
+      let parts = hasPart(StyleField.OverflowX, StyleField.OverflowY)
       pushShorthand(StyleField.OverflowX, float32(ord))
       pushShorthand(StyleField.OverflowY, float32(ord))
-      partsLast(StyleField.OverflowX, StyleField.OverflowY)
+      if parts { partsLast(StyleField.OverflowX, StyleField.OverflowY) }
     } else { removeShorthand(StyleField.OverflowX, StyleField.OverflowY) }
   }
 
@@ -646,6 +654,11 @@ internal struct StyleStorage {
 
   /// Adds a length. name is the edge shorthand that writes it, or nil for a value set by its own name.
   private func pushCheckedLen(field StyleField, v Length, name string?, suffix string?, neg bool, pct bool, auto bool) {
+    // Every field takes these.
+    if v.Unit == LengthUnit.Px && v.Value >= 0.0F && v.IsFinite {
+      PushLength(field, v, name != nil)
+      return
+    }
     if v.Unit == LengthUnit.Unset {
       PushLength(field, field == StyleField.FontSize ? Length.Px(16) : v, name != nil)
       return
@@ -769,7 +782,7 @@ public open class Style {
 
     private func createNone() Style {
       let style = Style()
-      style.storage.baseData = StyleBaseData{ ResetsBase: true }
+      style.storage.ResetsBase = true
       style.FreezeStyle(typeof(Style))
       return style
     }

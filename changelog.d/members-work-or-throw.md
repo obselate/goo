@@ -2,7 +2,6 @@
 
 - A `Shape` with a draw function starts its `Painter` with the `Fill`, `Stroke` and `FillRule` of the `Shape`, and shows its `BoxShadow`. Before, it ignored them.
 - `Gap`, `RowGap` and `ColumnGap` work on `Virtual.List`.
-- `LayoutContext.ArrangeChild` takes a horizontal and a vertical `LayoutAlign`, so a custom layout can align a child as `Grid` and `Overlay` do.
 
 ## Changed
 
@@ -11,7 +10,7 @@
 - Breaking: an explicit `FlexShrink` lets a child with a `Width` or `Height` shrink down to its content. Before, the child kept its size.
 - Breaking: a child with `PositionType.Absolute` leaves the flow in `Grid`, `Dock`, `Overlay` and every custom layout. Before, it took a slot, and its insets only moved it.
 - Breaking: a child in `Grid`, `Dock` or `Overlay` keeps its `Width`, `Height`, minimum, maximum and `AspectRatio`, also when it is bigger than its slot. Before, a stretched child filled the slot, and the slot cut a bigger child.
-- Breaking: `LayoutContext.ArrangeChild` keeps the size that the child sets, as `Grid`, `Dock` and `Overlay` do. Before, it forced the child to the bounds. To force a size, remove it from the child or put the child in a `Container`.
+- Breaking: `LayoutContext.ArrangeChild` and `LayoutConstraint.Exactly` keep the size that the child sets, as `Grid`, `Dock` and `Overlay` do. Before, they forced the child to the given size. To force a size, remove it from the child or put the child in a `Container`.
 - Breaking: `LayoutContext.MeasureChild` returns the size that the child sets, also when it is bigger than the limit. Before, it returned the limit.
 - Breaking: a `Grid` with `Fr` tracks fits its content where the parent gives it no size. Before, it took all the space.
 - Breaking: a container with a `Layout` does not shrink below its content in a flex parent, as other containers. Set `MinWidth` or `MinHeight` to 0 to let it shrink.

@@ -77,31 +77,33 @@ public class Overlay : LayoutAlgorithm, IEquatable[Overlay] {
 
     internal func IsSet(len NodeLength) bool -> len.Unit != LengthUnit.Unset && len.Unit != LengthUnit.Auto
 
-    /// Reports whether the child fills its slot on this axis. An AspectRatio gives one axis its size from the other.
-    private func fills(n Node, hAlign LayoutAlign, vAlign LayoutAlign, h bool) bool {
-      if (h ? hAlign : vAlign) != LayoutAlign.Stretch || IsSet(h ? n.Width : n.Height) { return false }
-      return n.AspectRatio <= 0.0F || (h ? !IsSet(n.Height) : hAlign != LayoutAlign.Stretch && !IsSet(n.Width))
-    }
+    /// Reports whether the child can have another width than its slot.
+    internal func KeepsWidth(n Node, align LayoutAlign) bool ->
+      align != LayoutAlign.Stretch || IsSet(n.Width) || IsSet(n.MaxWidth) || n.AspectRatio > 0.0F && IsSet(n.Height)
 
-    /// Reports whether the child is exactly as big as its slot.
-    internal func Fills(n Node, hAlign LayoutAlign, vAlign LayoutAlign) bool ->
-      fills(n, hAlign, vAlign, true) && fills(n, hAlign, vAlign, false)
-        && !IsSet(n.MinWidth) && !IsSet(n.MaxWidth) && !IsSet(n.MinHeight) && !IsSet(n.MaxHeight)
-
-    internal func KeepsWidth(n Node, hAlign LayoutAlign, vAlign LayoutAlign) bool ->
-      IsSet(n.MaxWidth) || !fills(n, hAlign, vAlign, true)
-
-    internal func SlotConstraint(
-      n Node, hAlign LayoutAlign, vAlign LayoutAlign, h bool, size float64, exact bool = true) LayoutConstraint ->
-      exact && fills(n, hAlign, vAlign, h) ? LayoutConstraint.Exactly(size) : LayoutConstraint.AtMost(size)
+    internal func SlotConstraint(align LayoutAlign, size float64) LayoutConstraint ->
+      align == LayoutAlign.Stretch ? LayoutConstraint.Exactly(size) : LayoutConstraint.AtMost(size)
 
     /// Measures a child in a slot. The child fills only an axis whose size the container knows.
     internal func MeasureSlot(
       ctx LayoutContext, idx int32, sw float64, sh float64, hAlign LayoutAlign, vAlign LayoutAlign) LayoutSize {
       let (state, exact) = (ctx.State, FlexMeasureMode.Exactly)
-      let n = state.Children[idx].Node
-      return ctx.MeasureChild(idx, SlotConstraint(n, hAlign, vAlign, true, sw, state.WidthMode == exact),
-        SlotConstraint(n, hAlign, vAlign, false, sh, state.HeightMode == exact))
+      return ctx.MeasureChild(idx,
+        state.WidthMode == exact ? SlotConstraint(hAlign, sw) : LayoutConstraint.AtMost(sw),
+        state.HeightMode == exact ? SlotConstraint(vAlign, sh) : LayoutConstraint.AtMost(sh))
+    }
+
+    internal func ArrangeAligned(
+      ctx LayoutContext, idx int32, slot ElementRect, hAlign LayoutAlign, vAlign LayoutAlign, rtl bool) {
+      if hAlign == LayoutAlign.Stretch && vAlign == LayoutAlign.Stretch {
+        ctx.ArrangeChild(idx, slot)
+        return
+      }
+      let m = MeasureSlot(ctx, idx, slot.Width, slot.Height, hAlign, vAlign)
+      ctx.ArrangeChild(idx, ElementRect{
+        X: slot.X + AlignOffset(hAlign, slot.Width, m.Width, rtl), Y: slot.Y + AlignOffset(vAlign, slot.Height, m.Height, false),
+        Width: m.Width, Height: m.Height
+      })
     }
   }
 
@@ -146,14 +148,16 @@ public class Overlay : LayoutAlgorithm, IEquatable[Overlay] {
   /// @param context The bounded layout context for the current arrange pass.
   /// @param finalSize The resolved content size.
   func (LayoutAlgorithm) Arrange(context LayoutContext, finalSize LayoutSize) {
+    let rtl = context.Direction == Direction.RightToLeft
     for i in 0 ... context.ChildCount {
       if context.ChildDisplay(i) == Display.None {
         context.ArrangeChild(i, ElementRect{})
         continue
       }
       let p = context.GetChildTrait(i, Placement)
-      context.ArrangeChild(i, ElementRect{ Width: finalSize.Width, Height: finalSize.Height },
-        p.HorizontalAlign ?? horizontalAlign, p.VerticalAlign ?? verticalAlign)
+      ArrangeAligned(context, i, ElementRect{ Width: finalSize.Width, Height: finalSize.Height },
+        CheckAlign(p.HorizontalAlign ?? horizontalAlign, "OverlayPlacement"),
+        CheckAlign(p.VerticalAlign ?? verticalAlign, "OverlayPlacement"), rtl)
     }
   }
 

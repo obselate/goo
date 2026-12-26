@@ -219,7 +219,7 @@ public partial class Window {
       if !item.Enabled || item.Items.Count != 0 { continue }
       guard let s = item.Shortcut else { continue }
       if s.Modifiers == mods && NativeMenus.ShortcutKey(s.Key) == key {
-        menuActivated.Raise(h -> h(item.Id))
+        menuActivated.Raise(item.Id, (h, v) -> h(v))
         return true
       }
     }
@@ -228,7 +228,7 @@ public partial class Window {
 
   private func applyNativeMenuBar(snap NativeMenuSnapshot) {
     if !PlatOs.Win && !PlatOs.Mac { return }
-    nativeMenuBinding ??= MenuBinding(this, id -> menuActivated.Raise(h -> h(id)), PlatOs.Mac)
+    nativeMenuBinding ??= MenuBinding(this, id -> menuActivated.Raise(id, (h, v) -> h(v)), PlatOs.Mac)
     let _ = nativeMenuBinding!!.SetItems(snap)
   }
 

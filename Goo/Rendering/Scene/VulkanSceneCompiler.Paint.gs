@@ -285,6 +285,7 @@ internal partial class VulkanSceneCompiler {
 
   private func PaintBoxShadows(n Node, b ConservativeBounds, op float32, tr int32, insetOnly bool) {
     var i = boxShadowCount(n.BoxShadows) - 1
+    if i < 0 { return }
     let sup = CanShadow(n)
     while i >= 0 {
       let s = boxShadowAt(n.BoxShadows, i--)
@@ -476,7 +477,7 @@ internal partial class VulkanSceneCompiler {
     var res = n.Kind != NodeKind.Shape && HasRadius(n, b)
       && (n.BackgroundColor.A > 0.0F || n.BackgroundGradient != nil || HasBorder(n, b))
       ? b.Inflate(1.0F) : b
-    if n.Kind == NodeKind.Shape {
+    if HasShapePath(n) {
       res = ShapePaintedBounds(res, ShapeGeometry.Resolve(n, Rect{ X: b.X, Y: b.Y, W: b.Width, H: b.Height }))
     } else if n.SvgAlphabeticBaseline {
       let asc = n.FontSize.Unit == LengthUnit.Px && Single.IsFinite(n.FontSize.Value)

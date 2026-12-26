@@ -107,23 +107,45 @@ internal partial class FlexLayoutEngine {
     return res
   }
 
-  /// Gives a child of a custom layout its margin box in the content area of the parent.
+  /// Lets the own Width and Height of a child win over the size that a custom layout gives it.
+  /// An AspectRatio gives one axis from the other.
+  internal func KeepOwnSize(n Node, ref req FlexRequest) {
+    let (ownW, ownH, ratio) = (Overlay.IsSet(n.Width), Overlay.IsSet(n.Height), n.AspectRatio > 0.0F)
+    if !ownW && !ownH && !ratio { return }
+    let freeH = ratio && !ownH && (ownW || req.Width.Mode == FlexMeasureMode.Exactly)
+    let freeW = ratio && !ownW && !freeH && (ownH || req.Height.Mode == FlexMeasureMode.Exactly)
+    req.Width = relax(req.Width, ownW, freeW)
+    req.Height = relax(req.Height, ownH, freeH)
+  }
+
+  private func relax(c FlexConstraint, own bool, free bool) FlexConstraint ->
+    c.Mode == FlexMeasureMode.MinContent ? c : free ? FlexConstraint{}
+      : own && c.Mode == FlexMeasureMode.Exactly ? FlexConstraint.Cap(c.Size) : c
+
+  /// Places a child of a custom layout in its slot in the content area of the parent. A child at its measured size keeps that size.
   /// Without commit, only returns its text baseline in the content area, or NaN without text.
   internal func SolveCustomChild(
     parent Node, in c CustomLayoutChild, dir Direction, commit bool, frame uint64, state FlexThreadState) float32 {
-    let (child, bounds, ll) = (c.Node, c.Bounds, parent.LogicalLayout)
+    let child = c.Node
+    let measured = c.HasMeasured && c.Measured.Width == c.Bounds.Width && c.Measured.Height == c.Bounds.Height
     var req = FlexRequest{
-      OwnerWidth: float32(c.Basis?.Width ?? bounds.Width), OwnerHeight: float32(c.Basis?.Height ?? bounds.Height),
-      Direction: dir, Density: CustomLayouts.Density, Override: FlexOverride.AssignedBox, Baseline: !commit
+      OwnerWidth: float32(c.HasMeasured ? c.Basis.Width : c.Bounds.Width),
+      OwnerHeight: float32(c.HasMeasured ? c.Basis.Height : c.Bounds.Height),
+      Direction: dir, Density: CustomLayouts.Density,
+      Override: measured ? FlexOverride.AssignedBox : FlexOverride.None, Baseline: !commit
     }
     let m = ResolveMargins(child, in req)
-    req.Width = FlexConstraint.Exact(float32(bounds.Width) - m.Sum(true))
-    req.Height = FlexConstraint.Exact(float32(bounds.Height) - m.Sum(false))
+    let width = MathF.Max(0.0F, float32(c.Bounds.Width) - m.Sum(true))
+    req.Width = FlexConstraint.Exact(width)
+    req.Height = FlexConstraint.Exact(float32(c.Bounds.Height) - m.Sum(false))
+    if !measured { KeepOwnSize(child, ref req) }
     let res = Solve(child, ref req, commit, frame, state)
-    if !commit { return res.TextBaseline ? float32(bounds.Y) + m.Top + res.Baseline : Single.NaN }
+    if !commit { return res.TextBaseline ? float32(c.Bounds.Y) + m.Top + res.Baseline : Single.NaN }
+    let start = dir == Direction.RightToLeft ? width - res.Width : 0.0F
+    let ll = parent.LogicalLayout
     setRawPos(child,
-      ll.Border.Left + ll.Padding.Left + float32(bounds.X) + m.Left + RelativeOffset(child, true, req.OwnerWidth, dir),
-      ll.Border.Top + ll.Padding.Top + float32(bounds.Y) + m.Top + RelativeOffset(child, false, req.OwnerHeight, dir))
+      ll.Border.Left + ll.Padding.Left + float32(c.Bounds.X) + start + m.Left + RelativeOffset(child, true, req.OwnerWidth, dir),
+      ll.Border.Top + ll.Padding.Top + float32(c.Bounds.Y) + m.Top + RelativeOffset(child, false, req.OwnerHeight, dir))
     return Single.NaN
   }
 

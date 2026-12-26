@@ -11,7 +11,7 @@ public enum LayoutMeasureMode {
   Unbounded;
   /// Limits a child without its own size to the specified size. A Width, a Height or a minimum of the child can be bigger.
   AtMost;
-  /// Forces the child to exactly the specified size.
+  /// Lets the child fill the specified size. A child with its own Width, Height, minimum, maximum or AspectRatio keeps it.
   Exactly;
   /// Measures the child's minimum intrinsic content size.
   MinContent
@@ -63,10 +63,11 @@ public struct LayoutConstraint : IEquatable[LayoutConstraint] {
     public func AtMost(size float64) LayoutConstraint ->
       Double.IsPositiveInfinity(size) ? Unbounded : makeFinite(LayoutMeasureMode.AtMost, size)
 
-    /// Returns a constraint that forces the child to the exact finite, nonnegative size.
-    /// @param size Exact size in layout units.
+    /// Returns a constraint that lets the child fill the given finite, nonnegative size, as ArrangeChild does.
+    /// @param size Size in layout units, or positive infinity for Unbounded.
     /// @returns A LayoutConstraint for the axis.
-    public func Exactly(size float64) LayoutConstraint -> makeFinite(LayoutMeasureMode.Exactly, size)
+    public func Exactly(size float64) LayoutConstraint ->
+      Double.IsPositiveInfinity(size) ? Unbounded : makeFinite(LayoutMeasureMode.Exactly, size)
   }
 }
 
@@ -177,11 +178,6 @@ public class LayoutContext {
   /// Percentages of the child refer to its last measurement in this callback, or to the slot without one.
   /// @param index The zero-based child index, excluding Portals and absolutely positioned children.
   /// @param bounds The slot for the margin box of the child, with a finite, nonnegative size. Offsets may be negative.
-  /// @param horizontal The horizontal place of the child in the slot. A child without a Width fills the slot only with Stretch.
-  /// @param vertical The vertical place of the child in the slot. A child without a Height fills the slot only with Stretch.
-  /// @exception ArgumentOutOfRangeException Thrown for bounds that are not finite, a negative size or an undefined LayoutAlign.
-  public func ArrangeChild(
-    index int32, bounds ElementRect, horizontal LayoutAlign = LayoutAlign.Stretch, vertical LayoutAlign = LayoutAlign.Stretch) {
-    state.ArrangeChild(index, bounds, horizontal, vertical)
-  }
+  /// @exception ArgumentOutOfRangeException Thrown for bounds that are not finite or have a negative size.
+  public func ArrangeChild(index int32, bounds ElementRect) { state.ArrangeChild(index, bounds) }
 }

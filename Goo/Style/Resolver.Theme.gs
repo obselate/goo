@@ -57,7 +57,7 @@ internal partial class Resolver {
 
   internal func ApplySubtreeThemeChange(root Node,
     transition ((float64, float64, float64) -> Simulation)?) {
-    let anim = transition != nil && Owner?.Preferences.ReducedMotion != true && Motion.TimeScale > 0.0
+    let anim = transition != nil && Owner?.preferences.ReducedMotion != true && Motion.TimeScale > 0.0
     invalidateThemeNodes(root, true, !anim, anim ? ThemeSimulationDriver(transition!!) : nil, true)
   }
 

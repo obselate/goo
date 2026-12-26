@@ -98,7 +98,7 @@ internal partial class Resolver {
   internal func Flush() int64 {
     var visits = 0L
     flushing = true
-    flushTextScale = float32(Owner?.Preferences.TextScaleFactor ?? 1.0)
+    flushTextScale = float32(Owner?.preferences.TextScaleFactor ?? 1.0)
     try {
       while pendingCursor < pending.Count {
         if let node = pending[pendingCursor++].Current { visits += resolvePending(node) }
@@ -270,7 +270,7 @@ internal partial class Resolver {
         resetWord(n, gone.High, 64, lm, initF)
       }
       if let list = n.Transitions && list.Count > 0 {
-        let canKeep = !initF && !activeThemeCut && Owner?.Preferences.ReducedMotion != true
+        let canKeep = !initF && !activeThemeCut && Owner?.preferences.ReducedMotion != true
           && Motion.TimeScale > 0.0 && n.TransitionMs > 0.0
         var ti = list.Count
         while ti > 0 {
@@ -423,7 +423,7 @@ internal partial class Resolver {
   }
 
   private func canAnimate(n Node, f StyleField, cut bool, out drv ThemeSimulationDriver?) bool {
-    let ok = !cut && Owner?.Preferences.ReducedMotion != true && Motion.TimeScale > 0.0
+    let ok = !cut && Owner?.preferences.ReducedMotion != true && Motion.TimeScale > 0.0
     drv = ok ? activeThemeDriver : nil
     return ok && (drv != nil || (n.TransitionMs > 0.0 && n.TransitionSelection.Has(f)))
   }
@@ -571,7 +571,7 @@ internal partial class Resolver {
   internal func Advance(dt float64) {
     advancePass++
     advancePaintBindings()
-    let reduced = Owner?.Preferences.ReducedMotion == true
+    let reduced = Owner?.preferences.ReducedMotion == true
     var ni = Animating.Count
     while ni > 0 {
       ni--

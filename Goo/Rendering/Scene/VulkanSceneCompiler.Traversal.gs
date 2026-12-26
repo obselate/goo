@@ -349,8 +349,7 @@ internal partial class VulkanSceneCompiler {
     var ovChain = activeChain
     var (roundedOv, mixedOv) = (false, false)
     let selfMatchesOv = fx == nil && MatchesRoundedOverflow(n, b, tr, ctx)
-    let clipIsBox = SceneSubExactBounds(padB, b)
-    let coincidentOv = ovPF.HasRadius && clipIsBox && selfMatchesOv
+    let coincidentOv = ovPF.HasRadius && selfMatchesOv && SceneSubExactBounds(padB, b)
     if coincidentOv { roundedOv = true }
     else if ovPF.HasRadius {
       let rc = ResolveRoundedOverflowClip(n, b, padB, tr, activeChain)
@@ -376,7 +375,7 @@ internal partial class VulkanSceneCompiler {
     let reasons = (isoOp ? 1 : 0) | (isoBlend ? 2 : 0) | (fx != nil ? 4 : 0)
       | (n.BackdropBlur > 0.0F ? 8 : 0) | (roundedLayer ? (hasRepBd ? 32 : 16) : 0)
     if reasons != 0 { paintCache.Entries[slot].LayerReasonsBits = uint8(reasons) }
-    let bgInRounded = roundedLayer && clipIsBox
+    let bgInRounded = roundedLayer && SceneSubExactBounds(padB, b)
     let opaqueBg = n.BackgroundColor.A == uint8(255) && contentOp >= 1.0F
       && n.BackgroundGradient == nil && !n.HasBackgroundImageState
     let opaqueBordered = roundedLayer && !bgInRounded && n.Kind != NodeKind.Shape
@@ -416,7 +415,7 @@ internal partial class VulkanSceneCompiler {
         ovFadeEmitted = true
       }
     }
-    let shapeGeom = n.Kind == NodeKind.Shape
+    let shapeGeom = HasShapePath(n)
       ? ShapeGeometry.Resolve(n, Rect{ X: b.X, Y: b.Y, W: b.Width, H: b.Height }, PathDeviceScale(tr))
       : ResolvedShapeGeometry{ Path: VectorPath.Empty }
     var shapePaintClip = false
@@ -429,7 +428,7 @@ internal partial class VulkanSceneCompiler {
         shapePaintClip = true
       } else { MarkShapePaintUnsupported(n) }
     }
-    if n.ShapePainterDraw != nil {
+    if n.Kind == NodeKind.Shape && n.ShapePainterDraw != nil {
       SetClip(activeChain)
       PaintBoxShadows(n, b, contentOp, tr, false)
     }
@@ -446,7 +445,8 @@ internal partial class VulkanSceneCompiler {
       let pathDepthEx = activeChain > 0 && activeChain < frame.ClipChainCount
         && frame.ClipChains[activeChain].Depth >= MaxPathClipDepth
       if ovPF.BothAxes {
-        if ovPF.RectOk {
+        // The rounded clip of a picture has the same bounds.
+        if ovPF.RectOk && !(roundedOv && n.Kind == NodeKind.Image) {
           clipIdx = AddRC(padB, tr, ctx.RectClip)
           cs.Clips++
           childClipDepth++

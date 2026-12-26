@@ -131,7 +131,7 @@ internal class AccessibilityManager(owner Window) {
         guard let decl = AccessibilityMetadata.Value(target), let handler = decl.OnAction
             && Array.IndexOf(decl.RawActions, request.Action) >= 0 else { return nil }
         let owner = CallbackDispatch.ResolveOwner(handler, CellOwnership.ForCallback(target))
-        return CallbackDispatch.Ask(owner, () -> handler(request))
+        return CallbackDispatch.Ask(owner, request, handler)
     }
 
     // Returns true only when a failed delivery needs the next rendered UI update.
@@ -205,11 +205,9 @@ internal class AccessibilityManager(owner Window) {
         let decl = n.AccessibilityDeclaration
         let hid = isHidden(n, decl, inHid)
         if hid { return }
-        if decl?.Role != AccessibilityRole.None {
-            if let rels = decl?.Relationships {
-                for i in 0 ... 6 { for h in rels.RawSlot(i) { force(h) } }
-                if let active = rels.ActiveDescendant { force(active) }
-            }
+        if let rels = decl?.Relationships && decl!!.Role != AccessibilityRole.None {
+            for i in 0 ... 6 { for h in rels.RawSlot(i) { force(h) } }
+            if let active = rels.ActiveDescendant { force(active) }
         }
         for c in n.Children { collectForced(c, hid) }
     }
@@ -290,7 +288,7 @@ internal class AccessibilityManager(owner Window) {
         }
         let dis = inDis || n.Disabled
         if noText && n.Kind == NodeKind.Text && decl == nil { return }
-        let role = decl?.Role == AccessibilityRole.None ? AccessibilityRole.Auto : resolvedRole(n, decl)
+        let role = decl != nil && decl.Role == AccessibilityRole.None ? AccessibilityRole.Auto : resolvedRole(n, decl)
         if role == AccessibilityRole.Auto {
             appendChildren(n, target, dis, noText, state)
             return
@@ -308,7 +306,7 @@ internal class AccessibilityManager(owner Window) {
                 ? ElementRect{ X: float64(n.Rect.X - state.ScrollDx), Y: float64(n.Rect.Y - state.ScrollDy),
                     Width: float64(n.Rect.W), Height: float64(n.Rect.H) }
                 : ElementHandles.BorderBox(n)
-            var core = decl?.D ?? CoreSubA11yCore.Empty
+            var core = if let declared = decl { declared.D } else { CoreSubA11yCore.Empty }
             if let r = core.Range && r.Now == nil && r.Minimum == nil && r.Maximum == nil && r.Text == "" {
                 core.Range = nil
             }
@@ -440,7 +438,7 @@ internal class AccessibilityManager(owner Window) {
         let decl = n.AccessibilityDeclaration
         let hid = isHidden(n, decl, hidden)
         if hid { return }
-        if decl?.Role != AccessibilityRole.None && n.Kind == NodeKind.Text && n.Content != "" {
+        if (decl == nil || decl.Role != AccessibilityRole.None) && n.Kind == NodeKind.Text && n.Content != "" {
             if sb.Length > 0 { sb.Append(' ') }
             sb.Append(n.Content)
         }

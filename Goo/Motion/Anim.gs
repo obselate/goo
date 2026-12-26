@@ -408,13 +408,14 @@ public class Anim[T] {
   }
 
   private func report(value T) {
-    if let fn = onChg { CallbackDispatch.Guard(owner, () -> fn(value)) }
+    guard let fn = onChg else { return }
+    try { fn(value) } catch (err Exception) { if !CallbackDispatch.Take(err, owner) { rethrow } }
   }
 
   internal func completeInternal() {
     guard let reason = pending else { return }
     pending = nil
-    if !disposed { completed.Raise(h -> h(reason)) }
+    if !disposed { completed.Raise(reason, (h, v) -> h(v)) }
   }
 
   private func nowVal() float64 -> if let p = pump { infinite ? p.WallNow : p.Now } else { 0.0 }
