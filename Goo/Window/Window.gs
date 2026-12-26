@@ -409,8 +409,13 @@ public partial class Window {
     positionSet = true
     if field == v { return }
     field = v
-    SettingChanged()
+    syncPosition()
     host?.SetPosition(x, y)
+  }
+
+  private func syncPosition() {
+    tracked.X?.Sync(x)
+    tracked.Y?.Sync(y)
   }
 
   private func setBorder(isDec bool, v bool) {
@@ -568,9 +573,9 @@ public partial class Window {
   }
 
   /// Gets or sets the requested horizontal position.
-  public prop X int32 { get -> Follow(x) set(v) -> setPos("Window.X", ref x, v) }
+  public prop X int32 { get -> track(&tracked.X, x) set(v) -> setPos("Window.X", ref x, v) }
   /// Gets or sets the requested vertical position.
-  public prop Y int32 { get -> Follow(y) set(v) -> setPos("Window.Y", ref y, v) }
+  public prop Y int32 { get -> track(&tracked.Y, y) set(v) -> setPos("Window.Y", ref y, v) }
 
   /// Gets or sets the window state.
   public prop State WindowState {
@@ -884,5 +889,8 @@ public partial class Window {
       if inheritable(f) { resolver.PropagateDebugInheritance(n, f) }
       resolver.RecordDebugResolvedChange(f)
     }
+    // The styles and the parent can have changed during the override.
+    resolver.Invalidate(n, false)
+    resolver.InvalidateInherited(n, StyleFields.InheritableMask)
   }
 }

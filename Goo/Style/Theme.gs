@@ -240,13 +240,7 @@ public open class Theme : Style {
         tbl[i] = cloneOrMerge(tbl[i], s)
       }
     }
-    if let own = src.ownClasses && own.Removed.Count != 0 {
-      let dst = ownClasses ??= ThemeClassMap(this)
-      for key in own.Removed {
-        dst.Map.Remove(key)
-        dst.Removed.Add(key)
-      }
-    }
+    copyRemovedClassesFrom(src)
     if src.HasClasses {
       let dst = (ownClasses ??= ThemeClassMap(this)).Map
       for p in src.EffectiveClassMap() {
@@ -265,6 +259,17 @@ public open class Theme : Style {
     mergedSlots = nil
     mergedClasses = nil
     effectiveFonts = nil
+  }
+
+  private func copyRemovedClassesFrom(src Theme) {
+    if let bt = src.baseTheme { copyRemovedClassesFrom(bt) }
+    if let own = src.ownClasses && own.Removed.Count != 0 {
+      let dst = ownClasses ??= ThemeClassMap(this)
+      for key in own.Removed {
+        dst.Map.Remove(key)
+        dst.Removed.Add(key)
+      }
+    }
   }
 
   private func copyCustomDataFrom(src Theme) {

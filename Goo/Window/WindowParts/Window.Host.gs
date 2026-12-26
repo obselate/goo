@@ -286,6 +286,7 @@ public partial class Window {
       ownsReport = false
       x = native.X
       y = native.Y
+      syncPosition()
       native.TransferPost = Post
       native.NativeDragPost = postNativeDragStart
       finishHostOpen(native)
@@ -390,6 +391,7 @@ public partial class Window {
     native.Moved += (px, py) -> {
       x = px
       y = py
+      syncPosition()
     }
     native.FocusChanged += hasFocus -> {
       nativeFocused = hasFocus

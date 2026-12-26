@@ -67,6 +67,8 @@ private struct WinSubTracked {
   internal var Shaders WindowDependency[bool]?
   internal var State WindowDependency[WindowState]?
   internal var Focus WindowDependency[bool]?
+  internal var X WindowDependency[int32]?
+  internal var Y WindowDependency[int32]?
   internal var Size WindowDependency[LayoutSize]?
   internal var Metrics WindowDependency[WindowMetrics]?
   internal var Scale WindowDependency[float64]?

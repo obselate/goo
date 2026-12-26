@@ -813,7 +813,9 @@ internal shared class Checks {
     func IsUnsafeIl(l string) bool ->
         Rx(l, `^\[IL\]: Error \[(UnmanagedPointer|Unverifiable|ReturnPtrToStack)\]: `) ||
             Rx(l, `^\[IL\]: Error \[(ExpectedNumericType|PathStackUnexpected)\]: .+\[found address of '[^']+'\]`) ||
-            Rx(l, `^\[IL\]: Error \[(StackUnexpected|PathStackUnexpected|StackByRef)\]: .+\[(found|expected) Native Int\]`) ||
+            Rx(l, `^\[IL\]: Error \[(StackUnexpected|PathStackUnexpected)\]: .+\[found address of .+\]\[expected Native Int\]`) ||
+            Rx(l, `^\[IL\]: Error \[StackUnexpected\]: .+\[found Native Int\]\[expected (readonly )?address of .+\]`) ||
+            Rx(l, `^\[IL\]: Error \[StackByRef\]: .+\[found Native Int\] Expected ByRef on the stack`) ||
             Rx(l, `^\[IL\]: Error \[\]: .+\] ImportCalli not implemented$`)
 
     func VerifyIl(args[]string) {

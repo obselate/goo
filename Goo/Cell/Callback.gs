@@ -1,7 +1,7 @@
 package Goo
 
 import System
-import System.Linq
+import System.Collections.Generic
 import System.Runtime.ExceptionServices
 import System.Threading
 import System.Threading.Tasks
@@ -16,16 +16,36 @@ internal struct CellHandlers[T Delegate] {
 
   internal func Add(handler T?, fallback Cell? = nil) {
     guard let h = handler else { return }
-    let old = items ?? Array.Empty[CellHandler[T]]()
-    items = old.Append(CellHandler[T](h, CallbackDispatch.OwnerOf(h) ?? fallback)).ToArray()
+    let parts = h.GetInvocationList()
+    while true {
+      let old = items
+      let list = List[CellHandler[T]](old ?? Array.Empty[CellHandler[T]]())
+      for d in parts { list.Add(CellHandler[T](cast[T](d), CallbackDispatch.OwnerOf(d) ?? fallback)) }
+      if replace(old, list) { return }
+    }
   }
 
   internal func Remove(handler T?) {
-    guard let list = items else { return }
-    let index = Array.FindLastIndex(list, x -> Object.Equals(x.Call, handler))
-    if index < 0 { return }
-    items = list.Length == 1 ? nil : list.Where((_ CellHandler[T], i int32) -> i != index).ToArray()
+    guard let h = handler else { return }
+    let parts = h.GetInvocationList()
+    while let old = items {
+      var at = old.Length - parts.Length
+      while at >= 0 && !holds(old, at, parts) { at-- }
+      if at < 0 { return }
+      let list = List[CellHandler[T]](old)
+      list.RemoveRange(at, parts.Length)
+      if replace(old, list) { return }
+    }
   }
+
+  private func holds(list []CellHandler[T], at int32, parts []Delegate) bool {
+    for i in 0 ... parts.Length { if !Object.Equals(list[at + i].Call, parts[i]) { return false } }
+    return true
+  }
+
+  // A document can get and lose handlers on any thread.
+  private func replace(old []?CellHandler[T], list List[CellHandler[T]]) bool ->
+    Object.ReferenceEquals(Interlocked.CompareExchange(&items, list.Count == 0 ? nil : list.ToArray(), old), old)
 
   internal func Clear() { items = nil }
 

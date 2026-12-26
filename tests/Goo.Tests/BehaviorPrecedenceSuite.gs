@@ -4,6 +4,8 @@ import Goo
 import Goo.Embedding
 import System
 import System.Collections.Generic
+import System.Linq
+import System.Text.Json
 
 internal shared class BehaviorPrecedenceSuite {
     private let red Color = Color.Rgb(200, 0, 0)
@@ -24,6 +26,8 @@ internal shared class BehaviorPrecedenceSuite {
         runner.Add("Precedence", "ContextFallbackBeatsTheKeyDefault", () -> TestContextFallback(), false)
         runner.Add("Precedence", "CloseArgumentBeatsTheScopeOption", () -> TestFocusRestore(), false)
         runner.Add("Precedence", "WindowColorsBeatTheTheme", () -> TestWindowColors(), false)
+        runner.Add("Precedence", "ThemeVariantKeepsRemovedClasses", () -> TestRemovedClasses(), false)
+        runner.Add("Precedence", "DevToolsResetReturnsToTheStyle", () -> TestDevToolsReset(), false)
         runner.Add("Precedence", "PopupUsesTheThemeOfItsOwner", () -> TestPopupTheme(), false)
         runner.Add("Precedence", "SizeLimitsHaveNoOrder", () -> TestSizeLimits(), false)
     }
@@ -267,6 +271,45 @@ internal shared class BehaviorPrecedenceSuite {
         plain.Window!!.SetColors(own, own)
         plain.UpdatePreferences(PlatformPreferences{ Theme: SystemTheme.Dark })
         Check.Equal((own, own), (plain.Window!!.Background, plain.Window!!.Foreground))
+    }
+
+    private func TestRemovedClasses() {
+        let first = Theme{ }
+        first.Classes["badge"] = Style{ Color: red }
+        let second = Theme{ BasedOn: first }
+        Check.True(second.Classes.Remove("badge"))
+        for dark in []Theme{ second, Theme{ BasedOn: second } } {
+            using let host = HeadlessWindowHost(CounterCell(), 40, 40)
+            host.Window!!.Theme = Theme{ BasedOn: first, Dark: dark }
+            host.UpdatePreferences(PlatformPreferences{ Theme: SystemTheme.Dark })
+            Check.False(host.Window!!.EffectiveTheme!!.Classes.ContainsKey("badge"))
+        }
+    }
+
+    private func TestDevToolsReset() {
+        var (color, width) = (red, 10.0)
+        let root = NavTestCell(() -> Column{ Color: color, Children: []Blob{
+            Container{ Key: "child", Width: Length.Px(width) },
+        } })
+        using let host = HeadlessWindowHost(root, 100, 100)
+        using let session = host.Window!!.AttachDiagnostics()
+        host.RenderFrame()
+        let child = host.Window!!.Tree!!.Children[0]
+        let send = (command Func[JsonElement, string], property string, value string) -> {
+            let id = session.CaptureSnapshot(true).Added.Single(n -> n.Key == "child").Id
+            let _ = command(JsonSerializer.SerializeToElement(Dictionary[string, object]{
+                "nodeId": id, "property": property, "value": value }))
+            host.RenderFrame()
+        }
+        send(session.OverridePayload, "Color", "#0000FF")
+        send(session.OverridePayload, "Width", "50")
+        color = blue
+        width = 20.0
+        root.Refresh()
+        host.RenderFrame()
+        send(session.ResetPayload, "Color", "")
+        send(session.ResetPayload, "Width", "")
+        Check.Equal((blue, 20.0F), (child.Color, child.Width.Value))
     }
 
     private func TestPopupTheme() {

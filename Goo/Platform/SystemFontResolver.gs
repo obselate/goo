@@ -284,6 +284,7 @@ internal sealed class FileSystemFontResolver {
     }
 
     private func ReadAt(src FileStream, at int64, count int32) []uint8 {
+      if count > src.Length - at { throw EndOfStreamException() }
       let bytes = [count]uint8
       src.Position = at
       src.ReadExactly(bytes)

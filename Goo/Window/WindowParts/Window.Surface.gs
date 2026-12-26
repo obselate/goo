@@ -889,6 +889,7 @@ public partial class Window {
     if hasField(value.Fields, PfPos) && !OperatingSystem.IsLinux() {
       x = int32(Math.Round(value.NormalBounds.X))
       y = int32(Math.Round(value.NormalBounds.Y))
+      syncPosition()
       positionSet = true
       applied |= PfPos
     }

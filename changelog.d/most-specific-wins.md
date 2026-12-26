@@ -23,3 +23,8 @@
 - `AccessibilityName` and `AccessibilityRole` no longer get lost when `Accessibility` comes after them.
 - `FocusScope.Close(restoreFocus: true)` restores the focus when the scope was opened without `restoreFocus`.
 - A `TextEditor` with `RichTextLayer` keeps rich copy and paste when `OnCommand` changes.
+- A `Dark` or `HighContrast` theme leaves out the classes that a theme below it removed.
+- A reset in Goo DevTools shows the current style. Before, it showed the values from before the override.
+- `State.Post` for a state that only `Sized` reads runs on the window of that `Sized`. Before, any window could run it.
+- A held gamepad D-pad repeats on Android when it reports a hat axis.
+- A broken font collection no longer stops the font search on Windows with an exception.

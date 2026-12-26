@@ -4,6 +4,7 @@ import Goo
 import Goo.Embedding
 import System
 import System.Collections.Generic
+import System.Reflection
 import System.Threading
 import System.Threading.Tasks
 
@@ -85,6 +86,8 @@ internal sealed class RebuildStage : IDisposable {
 internal shared class BehaviorRebuildSuite {
     internal func Register(runner TestRunner) {
         runner.Add("Rebuild", "EventsRebuildTheCellThatAddedThem", () -> TestEvents(), false)
+        runner.Add("Rebuild", "HandlersAddAndRemoveLikeDelegates", () -> TestHandlerParts(), false)
+        runner.Add("Rebuild", "HandlersCanBeAddedOnAnyThread", () -> TestHandlerThreads(), false)
         runner.Add("Rebuild", "EditorCommandsRebuildTheCellOfTheEditor", () -> TestEditorCommand(), false)
         runner.Add("Rebuild", "TimersAndPostsRebuildTheCellThatWroteThem", () -> TestTimersAndPosts(), false)
         runner.Add("Rebuild", "PostedWorkStaysOnTheUiThreadAfterClose", () -> TestPostAfterClose(), false)
@@ -95,6 +98,7 @@ internal shared class BehaviorRebuildSuite {
         runner.Add("Rebuild", "CallbacksFindTheOuterCell", () -> TestOuterCell(), false)
         runner.Add("Rebuild", "SkipRebuildCoversItsCallbackOnly", () -> TestSkip(), false)
         runner.Add("Rebuild", "SkipRebuildCoversTheAsyncCallback", () -> TestSkipAsync(), false)
+        runner.Add("Rebuild", "SizedPostsToItsWindow", () -> TestSizedPost(), false)
         runner.Add("Rebuild", "BuildFollowsElementHandles", () -> TestHandleReads(), false)
         runner.Add("Rebuild", "BuildFollowsWindowValues", () -> TestWindowReads(), false)
         runner.Add("Rebuild", "MetricsChangedReportsChangesOnly", () -> TestMetricsChanged(), false)
@@ -164,6 +168,42 @@ internal shared class BehaviorRebuildSuite {
                 let _ = s.Win.RegisterNavigation(NavigationHandler(nil, () -> { calls++ }))
             }, s -> Check.True(s.Win.TryNavigateBack())),
         })
+    }
+
+    private func edit(doc TextDocument) { let _ = doc.Apply(TextChange(TextRange(0, 0), "b")) }
+
+    private func TestHandlerParts() {
+        let doc = TextDocument("a")
+        var calls = ""
+        let handler = (name string) -> cast[Action[TextDocumentChange]]((_ TextDocumentChange) -> { calls += name })
+        let (a, b, c) = (handler("a"), handler("b"), handler("c"))
+        let combine = (x Action[TextDocumentChange], y Action[TextDocumentChange]) ->
+            cast[Action[TextDocumentChange]](Delegate.Combine(x, y)!!)
+        doc.Changed += combine(a, b)
+        doc.Changed += c
+        doc.Changed -= combine(a, c)
+        edit(doc)
+        Check.Equal("abc", calls, "a and c are not next to each other")
+        doc.Changed -= a
+        doc.Changed -= combine(b, c)
+        edit(doc)
+        Check.Equal("abc", calls, "All parts are removed")
+    }
+
+    private func TestHandlerThreads() {
+        let doc = TextDocument("a")
+        var calls = 0
+        let kept = (_ TextDocumentChange) -> { calls++ }
+        let _ = Parallel.For(0, 4, (_ int32) -> {
+            for _ in 0 ... 500 {
+                doc.Changed += kept
+                let removed Action[TextDocumentChange] = (_ TextDocumentChange) -> { calls += 10000 }
+                doc.Changed += removed
+                doc.Changed -= removed
+            }
+        })
+        edit(doc)
+        Check.Equal(2000, calls)
     }
 
     private func TestEditorCommand() {
@@ -346,21 +386,35 @@ internal shared class BehaviorRebuildSuite {
     }
 
     private func TestSkipAsync() {
-        for (skip, expected) in [](bool, bool){ (false, true), (true, false) } {
+        for (skip, queued) in [](bool, bool){ (false, false), (true, false), (false, true), (true, true) } {
             using let stage = RebuildStage()
             let gate = TaskCompletionSource()
             var after = false
-            let start = () -> CallbackDispatch.InvokeAsync(async () -> {
+            let work Func[Task] = async () -> {
                 if skip { stage.Probe.Skip() }
                 await gate.Task
                 after = true
                 await Task.Yield()
-            }, stage.Probe)
-            let _ = stage.Rebuilds(start)
+            }
+            let start = () -> CallbackDispatch.InvokeAsync(work, stage.Probe)
+            let queue = () -> CallbackDispatch.Invoke(skipping(stage, () -> { let _ = Application.InvokeAsync(work) }), stage.Probe)
+            let before = stage.Rebuilds(queued ? queue : start)
             let count = stage.Rebuilds(() -> gate.SetResult())
             Check.True(after)
-            Check.Equal(expected, count > 0, "SkipRebuild before the await: $skip")
+            Check.Equal((!skip, !skip), (before > 0, count > 0), "SkipRebuild before the await: $skip, InvokeAsync: $queued")
         }
+    }
+
+    private func TestSizedPost() {
+        let state = State[int32](0)
+        var calls = 0
+        using let other = RebuildStage()
+        using let stage = RebuildStage(_ -> Sized((_ LayoutSize) -> Text(state.Value.ToString())))
+        state.Post(() -> { calls++ })
+        other.Settle()
+        Check.Equal(0, calls, "Another window does not run it")
+        stage.Settle()
+        Check.Equal(1, calls)
     }
 
     private func TestHandleReads() {
@@ -414,6 +468,18 @@ internal shared class BehaviorRebuildSuite {
         Check.Equal(1, stage.Rebuilds(() -> { stage.Win.Theme = next }), "EffectiveTheme")
         Check.True(Object.ReferenceEquals(next, theme))
         Check.True(visible)
+
+        var position = (0, 0)
+        using let moving = RebuildStage(p -> {
+            position = (p.Win.X, p.Win.Y)
+            return Container{ }
+        })
+        Check.Equal(1, moving.Rebuilds(() -> { moving.Win.X = 5 }), "X")
+        let bridge = moving.Host.Bridge!!
+        let moved = typeof(EmbeddedWindowBridge).GetField("Moved", BindingFlags.Instance | BindingFlags.NonPublic)!!
+            .GetValue(bridge) as Action[int32, int32]
+        Check.Equal(1, moving.Rebuilds(() -> moved!!(7, 9)), "The user moves the window")
+        Check.Equal((7, 9), position)
     }
 
     private func TestMetricsChanged() {
@@ -452,6 +518,12 @@ internal shared class BehaviorRebuildSuite {
         Check.False(anim.IsRunning, "The target is reached already")
         stage.Settle()
         Check.Equal((0, 0), (changes, completed))
+        let start = GC.GetAllocatedBytesForCurrentThread()
+        for _ in 0 ... 100 {
+            anim.Set(0.0)
+            anim.To(0.0)
+        }
+        Check.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - start, "Bytes for calls that change nothing")
 
         let spec = Motion.Tween(TimeSpan.FromMilliseconds(200.0), Easing.Linear)
         anim.To(1.0, spec)
