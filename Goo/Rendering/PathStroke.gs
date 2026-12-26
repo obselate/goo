@@ -66,12 +66,12 @@ internal sealed class PathStrokeCache {
   internal func Resolve(path VectorPath, mapping PathMapping, width float32, cap StrokeCap,
     join StrokeJoin, miterLimit float32, dashes DashPattern?, strokeStart float64,
     strokeEnd float64) VectorPath {
-    guard let data = path.payload else { return VectorPath.Empty }
+    guard let data = path.payload else { return VectorPath.None }
     if !mapping.Valid || !Single.IsFinite(mapping.ScaleX) || !Single.IsFinite(mapping.ScaleY)
       || mapping.ScaleX <= 0.0F || mapping.ScaleY <= 0.0F || !Single.IsFinite(width)
       || width <= 0.0F || !Single.IsFinite(miterLimit) || miterLimit < 0.0F
       || !Double.IsFinite(strokeStart) || !Double.IsFinite(strokeEnd)
-      || strokeStart < 0.0 || strokeEnd > 1.0 || strokeStart >= strokeEnd { return VectorPath.Empty }
+      || strokeStart < 0.0 || strokeEnd > 1.0 || strokeStart >= strokeEnd { return VectorPath.None }
     let key = PathStrokeKey(mapping.ScaleX, mapping.ScaleY, width, cap, join,
       miterLimit, strokeStart, strokeEnd)
     let (mutable, dRev) = (data.NormalizedOwner != nil, dashes?.Revision ?? 0uL)
@@ -84,7 +84,7 @@ internal sealed class PathStrokeCache {
       if let ex = hit && (!mutable || (ex.Key == key && sameDashes(ex.Dashes, dashes)))
         && ex.GeometryRevision == data.GeometryRevision && ex.DashRevision == dRev { return ex.Path }
       try {
-        if !buildStroke(path, data, key, dashes) { return VectorPath.Empty }
+        if !buildStroke(path, data, key, dashes) { return VectorPath.None }
         if let ex = hit {
           if mutable {
             ex.Key = key
@@ -102,7 +102,7 @@ internal sealed class PathStrokeCache {
           return ex.Path
         }
         let built = createOutputPath(path)
-        guard let owner = built.NormalizedOwner else { return VectorPath.Empty }
+        guard let owner = built.NormalizedOwner else { return VectorPath.None }
         let list = data.CachedStrokeEntries ??= List[PathStrokeEntry]()
         if !mutable && list.Count >= 8 { list.RemoveAt(0) }
         list.Add(PathStrokeEntry{ Key: key, Dashes: dashes, DashRevision: dRev,

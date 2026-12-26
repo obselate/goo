@@ -32,11 +32,11 @@ internal class InputSubTouchPt(id int64, x float32, y float32) {
   internal var Down bool = true
 }
 
-internal class InputSubCand(owner NodeMount, binding GestureBinding, session GestureSession) {
+internal class InputSubCand(owner NodeMount, binding GestureBinding, index int32) {
   internal let OwnerM NodeMount = owner
   internal let Binding GestureBinding = binding
-  internal let Session GestureSession = session
-    ?? throw InvalidOperationException("A gesture recognizer returned no session")
+  internal let Session GestureSession = binding.Values[index].CreateSession()
+  internal prop Recognizer GestureRecognizer { get -> Binding.Values[index] }
   internal let Input GestureInput = GestureInput()
   internal let Contacts List[int64] = List[int64]()
   internal var Decision GestureDecision
@@ -450,9 +450,9 @@ internal partial class PointerInput {
         guard let owner = mount.Current else { continue }
         if let binding = GestureMetadata.Get(owner) {
           let g = group ??= InputSubGroup()
-          for r in binding.Values {
-            if noTaps && r is DoubleTapGesture { continue }
-            g.Candidates.Add(InputSubCand(mount, binding, r.CreateSession()))
+          for index in 0 ... binding.Values.Count {
+            if noTaps && binding.Values[index] is DoubleTapGesture { continue }
+            g.Candidates.Add(InputSubCand(mount, binding, index))
           }
         }
         if inputSubStopBoundary(owner) { break }
@@ -497,7 +497,7 @@ internal partial class PointerInput {
   private func notifyGesture(root Node?, c InputSubCand, phase GesturePhase, reason GestureCancelReason) {
     if phase == GesturePhase.Completed || phase == GesturePhase.Canceled { c.Terminal = true }
     let owner = root != nil && c.OwnerM.Captured != nil ? CellOwnership.Within(root, c.OwnerM.Captured!!) : nil
-    c.Session.Notify(phase, reason, owner)
+    c.Session.Notify(c.Recognizer, phase, reason, owner)
   }
 
   private func cancelCand(root Node?, c InputSubCand, reason GestureCancelReason) ->

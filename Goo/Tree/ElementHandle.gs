@@ -118,6 +118,7 @@ public class ElementHandle {
   }
 
   /// Focuses this text control and selects UTF-16 offsets [start, end).
+  /// The selection grows to whole characters and ends with the text.
   /// An unmounted handle retains one request until its next mount and layout.
   /// @param start The selection anchor offset.
   /// @param end The active selection offset.
@@ -197,7 +198,7 @@ public class ElementHandle {
   }
 
   private func checkVirtualArgs(key string, alignment ScrollAlignment) {
-    if String.IsNullOrEmpty(key) { throw ArgumentException("Virtual item keys must be nonempty", "key") }
+    ArgumentNullException.ThrowIfNull(key)
     if alignment < ScrollAlignment.Start || alignment > ScrollAlignment.Nearest { throw ArgumentOutOfRangeException("alignment") }
   }
 
@@ -218,7 +219,7 @@ public class ElementHandle {
 
   /// Scrolls to an item and optionally corrects alignment while rows are measured.
   /// Unknown keys are held for at most three frames. A later scroll, user scroll or unmount cancels them.
-  /// @param key The nonempty stable item key.
+  /// @param key The stable item key.
   /// @param alignment The item's alignment in the viewport.
   /// @param settle Whether to correct the offset after measurement.
   /// @returns True when applied or stored, false for an unmounted or nonvirtual element.
@@ -259,9 +260,7 @@ public class ElementHandle {
   /// @param settle Whether to correct the offset after measurement.
   /// @returns False when the handle, collection, or key is unavailable.
   public func RestoreAnchor(anchor VirtualScrollAnchor, settle bool = true) bool {
-    if String.IsNullOrEmpty(anchor.Key) {
-      throw ArgumentException("Virtual item keys must be nonempty", "anchor")
-    }
+    if !anchor.HasKey { throw ArgumentException("The anchor has no item key", "anchor") }
     if !Double.IsFinite(anchor.Offset.X) || !Double.IsFinite(anchor.Offset.Y) {
       throw ArgumentOutOfRangeException("anchor")
     }

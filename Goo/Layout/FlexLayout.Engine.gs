@@ -20,6 +20,7 @@
 package Goo
 
 import System
+import System.Runtime.CompilerServices
 import System.Threading
 
 internal partial class FlexLayoutEngine {
@@ -111,11 +112,13 @@ internal partial class FlexLayoutEngine {
   /// An AspectRatio gives one axis from the other.
   internal func KeepOwnSize(n Node, ref req FlexRequest) {
     let (ownW, ownH, ratio) = (Overlay.IsSet(n.Width), Overlay.IsSet(n.Height), n.AspectRatio > 0.0F)
-    if !ownW && !ownH && !ratio { return }
-    let freeH = ratio && !ownH && (ownW || req.Width.Mode == FlexMeasureMode.Exactly)
-    let freeW = ratio && !ownW && !freeH && (ownH || req.Height.Mode == FlexMeasureMode.Exactly)
-    req.Width = relax(req.Width, ownW, freeW)
-    req.Height = relax(req.Height, ownH, freeH)
+    let autoW = n.MarginLeft.Unit == LengthUnit.Auto || n.MarginRight.Unit == LengthUnit.Auto
+    let autoH = n.MarginTop.Unit == LengthUnit.Auto || n.MarginBottom.Unit == LengthUnit.Auto
+    if !ownW && !ownH && !ratio && !autoW && !autoH { return }
+    let freeH = ratio && !ownH && (ownW || (req.Width.Mode == FlexMeasureMode.Exactly && !autoW))
+    let freeW = ratio && !ownW && !freeH && (ownH || (req.Height.Mode == FlexMeasureMode.Exactly && !autoH))
+    req.Width = relax(req.Width, ownW || autoW, freeW)
+    req.Height = relax(req.Height, ownH || autoH, freeH)
   }
 
   private func relax(c FlexConstraint, own bool, free bool) FlexConstraint ->
@@ -136,17 +139,26 @@ internal partial class FlexLayoutEngine {
     }
     let m = ResolveMargins(child, in req)
     let width = MathF.Max(0.0F, float32(c.Bounds.Width) - m.Sum(true))
+    let height = float32(c.Bounds.Height) - m.Sum(false)
     req.Width = FlexConstraint.Exact(width)
-    req.Height = FlexConstraint.Exact(float32(c.Bounds.Height) - m.Sum(false))
+    req.Height = FlexConstraint.Exact(height)
     if !measured { KeepOwnSize(child, ref req) }
     let res = Solve(child, ref req, commit, frame, state)
-    if !commit { return res.TextBaseline ? float32(c.Bounds.Y) + m.Top + res.Baseline : Single.NaN }
-    let start = dir == Direction.RightToLeft ? width - res.Width : 0.0F
+    let top = autoMargin(child.MarginTop, child.MarginBottom, height - res.Height, false)
+    if !commit { return res.TextBaseline ? float32(c.Bounds.Y) + m.Top + top + res.Baseline : Single.NaN }
+    let left = autoMargin(child.MarginLeft, child.MarginRight, width - res.Width, dir == Direction.RightToLeft)
     let ll = parent.LogicalLayout
     setRawPos(child,
-      ll.Border.Left + ll.Padding.Left + float32(c.Bounds.X) + start + m.Left + RelativeOffset(child, true, req.OwnerWidth, dir),
-      ll.Border.Top + ll.Padding.Top + float32(c.Bounds.Y) + m.Top + RelativeOffset(child, false, req.OwnerHeight, dir))
+      ll.Border.Left + ll.Padding.Left + float32(c.Bounds.X) + left + m.Left + RelativeOffset(child, true, req.OwnerWidth, dir),
+      ll.Border.Top + ll.Padding.Top + float32(c.Bounds.Y) + top + m.Top + RelativeOffset(child, false, req.OwnerHeight, dir))
     return Single.NaN
+  }
+
+  /// Returns the space before a child. Without automatic margins, the child is at the start or at the end.
+  @MethodImpl(MethodImplOptions.AggressiveInlining)
+  private func autoMargin(before NodeLength, after NodeLength, free float32, end bool) float32 {
+    if free <= 0.0F || (before.Unit != LengthUnit.Auto && after.Unit != LengthUnit.Auto) { return end ? free : 0.0F }
+    return before.Unit != LengthUnit.Auto ? 0.0F : after.Unit == LengthUnit.Auto ? free * 0.5F : free
   }
 
   private func Normalize(request FlexRequest) FlexRequest {

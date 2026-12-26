@@ -186,7 +186,7 @@ internal shared class BehaviorCoreSuite {
         runner.Add("Renderer", "EmbeddedHostHonorsRendererPreference", () -> TestEmbeddedRendererPreference(), false)
         runner.Add("Renderer", "EmbeddedHostWithoutSoftwareSurfaceFails", () -> TestEmbeddedWithoutSoftwareSurface(), false)
         runner.Add("Renderer", "EmbeddedHostCapturesItsWindow", () -> TestEmbeddedCapture(), false)
-        runner.Add("Regressions", "FontSizeAndCornerRadiiRejectUnsupportedUnits", () -> TestRejectedLengthUnits())
+        runner.Add("Regressions", "FontSizeRejectsUnsupportedUnits", () -> TestRejectedFontSizes())
         runner.Add("Regressions", "RenderCommandUsesWindowSize", () -> TestRenderCommandSize(), false)
         runner.Add("Regressions", "OffscreenRenderDrawsPortals", () -> TestOffscreenPortals(), false)
     }
@@ -316,11 +316,11 @@ internal shared class BehaviorCoreSuite {
         Check.Equal(2, dashed.Dashes!!.Count)
 
         let path = VectorPath.Parse("M 0 0 L 24 0 L 24 24 Z", 24, 24)
-        Check.NotEqual(VectorPath.Empty, path)
+        Check.NotEqual(VectorPath.None, path)
         Check.Equal(24.0, path.ViewBoxWidth)
         Check.Equal(24.0, path.ViewBoxHeight)
-        Check.NotEqual(VectorPath.Empty, VectorPath.Star(5, 0.4))
-        Check.NotEqual(VectorPath.Empty, VectorPath.Polygon(6))
+        Check.NotEqual(VectorPath.None, VectorPath.Star(5, 0.4))
+        Check.NotEqual(VectorPath.None, VectorPath.Polygon(6))
     }
 
     private func TestMotionAndEasing() {
@@ -550,9 +550,9 @@ internal shared class BehaviorCoreSuite {
         for (theme, build, painted) in [](Theme, () -> Button, bool){
             (themed, () -> Button{ }, true),
             (themed, () -> Button{ Style: Style.None }, false),
-            (themed, () -> Button{ Style: Style(Style.None) }, false),
+            (themed, () -> Button{ Style: Style{ BasedOn: Style.None } }, false),
             (themed, () -> Button{ Class: "flat" }, false),
-            (Theme{ BasedOn: themed, Button: Style(Style.None) }, () -> Button{ }, false),
+            (Theme{ BasedOn: themed, Button: Style{ BasedOn: Style.None } }, () -> Button{ }, false),
             (themed, () -> Button{ Style: Style.None, DefaultStyle: red }, true),
             (themed, () -> Button{ Class: "flat", DefaultStyle: red }, true),
             (Theme{ BasedOn: themed, Button: Style.None }, () -> Button{ DefaultStyle: red }, true)
@@ -577,7 +577,7 @@ internal shared class BehaviorCoreSuite {
         }.SetClass("flat", Style.None)
         for build in []() -> Container{
             () -> Container{ Style: Style.None },
-            () -> Container{ Style: Style(Style.None) },
+            () -> Container{ Style: Style{ BasedOn: Style.None } },
             () -> Container{ Class: "flat" }
         } {
             using let host = HeadlessWindowHost(LambdaCell(() -> Container{
@@ -690,7 +690,7 @@ internal shared class BehaviorCoreSuite {
             .SetMetric("pad", 12.0)
             .With(radiusKey, 8.0)
             .SetClass("card", baseStyle)
-        let childTheme = Theme(baseTheme)
+        let childTheme = Theme{ BasedOn: baseTheme }
             .SetColor("accent", Color.Rgb(255, 80, 120))
 
         Check.Equal(Color.Rgb(18, 22, 28), childTheme.GetColor("surface", Color.Rgb(0, 0, 0)))
@@ -980,9 +980,9 @@ internal shared class BehaviorCoreSuite {
         Check.True(drawCalls >= 2, "Shape.Draw must invoke both delegates")
     }
 
-    private func TestRejectedLengthUnits() {
-        let viewport = []Length{ Length.Percent(50), Length.Vw(5), Length.Vh(5), Length.Vmin(5), Length.Vmax(5) }
-        for bad in viewport {
+    private func TestRejectedFontSizes() {
+        let rejected = []Length{ Length.Percent(50), Length.Vw(5), Length.Vh(5), Length.Vmin(5), Length.Vmax(5) }
+        for bad in rejected {
             let _ = Check.Throws[ArgumentOutOfRangeException](() -> { let _ = Text{ FontSize: bad } }, "Text.FontSize $bad")
             let _ = Check.Throws[ArgumentOutOfRangeException](() -> { let _ = Style{ FontSize: bad } }, "Style.FontSize $bad")
         }
@@ -990,23 +990,6 @@ internal shared class BehaviorCoreSuite {
             Check.Equal(ok, Text{ FontSize: ok }.FontSize!!)
             Check.Equal(ok, Style{ FontSize: ok }.FontSize!!)
         }
-        for bad in viewport.Concat([]Length{ Length.Em(1), Length.Rem(1) }) {
-            let sets = []Action{
-                () -> { let _ = Container{ BorderRadius: bad } },
-                () -> { let _ = Container{ BorderTopLeftRadius: bad } },
-                () -> { let _ = Container{ BorderTopRightRadius: bad } },
-                () -> { let _ = Container{ BorderBottomLeftRadius: bad } },
-                () -> { let _ = Container{ BorderBottomRightRadius: bad } },
-                () -> { let _ = Style{ BorderTopLeftRadius: bad } },
-                () -> { let _ = Style{ BorderTopRightRadius: bad } },
-                () -> { let _ = Style{ BorderBottomLeftRadius: bad } },
-                () -> { let _ = Style{ BorderBottomRightRadius: bad } }
-            }
-            for i in 0 ... sets.Length {
-                let _ = Check.Throws[ArgumentOutOfRangeException](sets[i], "corner radius setter $i with $bad")
-            }
-        }
-        Check.Equal(Length.Px(6), Container{ BorderTopLeftRadius: Length.Px(6) }.BorderTopLeftRadius!!)
     }
 
     internal func TestOffscreenPortals() {

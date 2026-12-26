@@ -444,36 +444,31 @@ internal partial class Resolver {
       } else { deferLayoutTarget(n, e) }
       return
     }
-    let canAnim = canAnimate(n, f, cut, out var drv)
-    if isRelativeStyleLength(e) {
-      if canAnim && (f is StyleField.TransformTranslateX or StyleField.TransformTranslateY
-        or StyleField.TransformOriginX or StyleField.TransformOriginY) && LengthDeclarations.Get(n) is LengthNode st {
-        let target = entryLength(e)
-        for cur in st.Values {
-          if cur.Field != f || cur.Value.Unit != target.Unit { continue }
-          if let trs = n.Transitions {
-            for i in 0 ... trs.Count {
-              let tr = trs[i]
-              if tr.Field == f && tr.Payload is TransitionPair[Length] lv
-                && sameLength(lv.To, target) && Object.ReferenceEquals(tr.ThemeSim, drv) { return }
-            }
-          }
-          finishTransition(n, f)
-          if !sameLength(cur.Value, target) {
-            queueTransition(n, -1, makeTr(n, f, TransitionPair[Length](cur.Value, target), drv))
-          }
-          return
-        }
-      }
-      if LengthDeclarations.Set(n, e, this) {
-        recordResolvedChange(f)
-        pendingEffects = pendingEffects | ReconcileEffects.Layout
-      }
+    if (n.PaintBindings != nil && hasPaintBinding(n, f)) || !styleFieldApplies(n, f) {
       finishTransition(n, f)
       return
     }
-    if n.HasRelativeLengths && StyleFields.Kind(f) == FieldKind.KLength { LengthDeclarations.Set(n, e, this) }
-    if hasPaintBinding(n, f) || !styleFieldApplies(n, f) {
+    let canAnim = canAnimate(n, f, cut, out var drv)
+    let relative = isRelativeStyleLength(e)
+    if relative && canAnim && LengthDeclarations.Get(n) is LengthNode st {
+      let target = entryLength(e)
+      for cur in st.Values {
+        if cur.Field != f || cur.Value.Unit != target.Unit { continue }
+        if let trs = n.Transitions {
+          for i in 0 ... trs.Count {
+            let tr = trs[i]
+            if tr.Field == f && tr.Payload is TransitionPair[Length] lv
+              && sameLength(lv.To, target) && Object.ReferenceEquals(tr.ThemeSim, drv) { return }
+          }
+        }
+        finishTransition(n, f)
+        if !sameLength(cur.Value, target) {
+          queueTransition(n, -1, makeTr(n, f, TransitionPair[Length](cur.Value, target), drv))
+        }
+        return
+      }
+    }
+    if (relative || n.HasRelativeLengths) && declareLength(n, e) {
       finishTransition(n, f)
       return
     }
@@ -499,6 +494,19 @@ internal partial class Resolver {
       return
     }
     startOrRetarget(n, e, cur, drv)
+  }
+
+  /// Records a relative length for the next layout. Returns false for any other value and forgets the relative length of the field.
+  private func declareLength(n Node, e StyleEntry) bool {
+    if !isRelativeStyleLength(e) {
+      if n.HasRelativeLengths && StyleFields.Kind(e.Field) == FieldKind.KLength { LengthDeclarations.Set(n, e, this) }
+      return false
+    }
+    if LengthDeclarations.Set(n, e, this) {
+      recordResolvedChange(e.Field)
+      pendingEffects = pendingEffects | ReconcileEffects.Layout
+    }
+    return true
   }
 
   private func startOrRetarget(n Node, e StyleEntry, cur StyleEntry, drv ThemeSimulationDriver?) {
@@ -615,11 +623,8 @@ internal partial class Resolver {
         var paintStep = false
         if tr.Payload is TransitionPair[Length] lv {
           let val = lv.From.Value + (lv.To.Value - lv.From.Value) * float32(prog)
-          if LengthDeclarations.Set(n, packLengthEntry(tr.Field, Length{ Unit: lv.To.Unit, Value: val }),
-            this) {
-            recordResolvedChange(tr.Field)
-            pendingEffects = pendingEffects | ReconcileEffects.Layout
-          }
+          let _ = declareLength(n, packLengthEntry(tr.Field,
+            Length{ Unit: lv.To.Unit, Value: clamp ? clampOvershootField(tr.Field, val) : val }))
         } else if tr.Payload is ShadowTransitionValues sv {
           lerpBoxShadows(sv.From, sv.To, sv.Working, float32(cp))
           let next []?BoxShadow = done ? sv.Target : sv.Working
@@ -1151,6 +1156,6 @@ private func nodeHasDashOffsetBinding(n Node) bool {
   return false
 }
 
-private func isBorderCorner(f StyleField) bool -> f >= StyleField.BorderTopLeftRadius && f <= StyleField.BorderBottomRightRadius
+internal func isBorderCorner(f StyleField) bool -> f >= StyleField.BorderTopLeftRadius && f <= StyleField.BorderBottomRightRadius
 private func borderCornerBit(f StyleField) uint8 -> uint8(1 << (int32(f) - int32(StyleField.BorderTopLeftRadius)))
 private func hasBorderCorner(mask uint8, f StyleField) bool -> (mask & borderCornerBit(f)) != uint8(0)

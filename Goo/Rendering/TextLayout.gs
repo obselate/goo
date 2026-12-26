@@ -270,7 +270,7 @@ private func ellipsizeRichLine(n Node, line TextLine, displayStart int32, maxWid
     line.DisplayEnd, displayStart + content.Length - 1, dir == 2)
 }
 
-private func rootFontSize(n Node) float32 {
+internal func rootFontSize(n Node) float32 {
   var root = n
   while let parent = root.Parent { root = parent }
   return root.FontSize.Px * n.TextScaleFactor
@@ -296,9 +296,11 @@ private func shapedBytes(s ShapedText) int64 {
   return t
 }
 
-private func scratchLen(e StyleEntry, em float32, rem float32) float32 {
-  let lv = entryLength(e)
-  return lv.Unit == LengthUnit.Em ? lv.Value * em : (lv.Unit == LengthUnit.Rem ? lv.Value * rem : lv.PxValue)
+internal func inlineLength(e StyleEntry, em float32, rem float32) float32 -> switch LengthUnit(int32(e.B)) {
+  case LengthUnit.Em: e.A * em
+  case LengthUnit.Rem: e.A * rem
+  case LengthUnit.Px, LengthUnit.Unset: e.A
+  case _: throw ArgumentException("Inline text styles take lengths in pixels, em and rem", "style")
 }
 
 internal class TextLayouts {
@@ -695,13 +697,12 @@ internal class TextLayouts {
           case StyleField.FontFamily { target.FontFamily = entryText(e) ?? "" }
           case StyleField.Language { target.Language = entryText(e) ?? "" }
           case StyleField.FontSize {
-            let v = scratchLen(e, em, rem)
+            let v = inlineLength(e, em, rem)
             target.FontSize = Length.Px(float64(v))
             if v > 0.0F { em = v }
           }
           case StyleField.FontWeight { target.FontWeight = int32(e.A) }
           case StyleField.FontStyle { target.FontStyle = FontStyle(int32(e.A)) }
-          case StyleField.LetterSpacing { target.LetterSpacing = Length.Px(float64(scratchLen(e, em, rem))) }
           case StyleField.LineHeight { target.LineHeight = float64(e.A) }
           case StyleField.TextTransform { target.TextTransform = TextTransform(int32(e.A)) }
           case StyleField.Direction { target.Direction = Direction(int32(e.A)) }
@@ -711,13 +712,21 @@ internal class TextLayouts {
           case StyleField.TextMaxLines { target.TextMaxLines = int32(e.A) }
           case StyleField.Color { if e.A >= 0.0F { target.Color = Color.FromNormalized(e.A, e.B, e.C, e.D) } }
           case StyleField.TextDecoration { target.TextDecoration = TextDecoration(int32(e.A)) }
-          case StyleField.TextStrokeWidth { target.TextStrokeWidth = Length.Px(float64(scratchLen(e, em, rem))) }
           case StyleField.TextStrokeColor {
             if e.A >= 0.0F { target.TextStrokeColor = Color.FromNormalized(e.A, e.B, e.C, e.D) }
           }
           case StyleField.TextShadows { target.TextShadows = entryShadows(e) }
           case _ { }
         }
+      }
+      if !values.FieldMask.Has(StyleField.LetterSpacing) && !values.FieldMask.Has(StyleField.TextStrokeWidth) { return }
+      em *= target.TextScaleFactor
+      rem *= target.TextScaleFactor
+      cur = values.Cursor()
+      while cur.MoveNext() {
+        let e = cur.Current
+        if e.Field == StyleField.LetterSpacing { target.LetterSpacing = Length.Px(float64(inlineLength(e, em, rem))) }
+        else if e.Field == StyleField.TextStrokeWidth { target.TextStrokeWidth = Length.Px(float64(inlineLength(e, em, rem))) }
       }
     }
 

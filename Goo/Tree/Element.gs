@@ -7,7 +7,7 @@ import System.Threading.Tasks
 /// Base class for all styled, interactive UI elements in the Goo tree.
 public abstract class Element : Blob {
   internal var styleStorage StyleStorage
-  private var children IList[Blob]?
+  private var children OwnedChildren?
   internal var className string?
   internal var Interaction BlobInteractionData?
 
@@ -52,8 +52,8 @@ public abstract class Element : Blob {
   private func getPayload[T class](f StyleField) T? -> styleStorage.GetObj[T](f)
   private func setPayload(f StyleField, v object?, txt bool = false) { styleStorage.SetPayload(f, v, txt) }
   private func getEdges(g StyleField, l StyleField) Edges? -> styleStorage.GetEdges(g, l)
-  private func setEdges(v Edges?, g StyleField, l StyleField, n string, neg bool, pct bool, ins bool = false) {
-    styleStorage.SetEdgeGroup(v, g, l, n, neg, pct, ins)
+  private func setEdges(v Edges?, g StyleField, l StyleField, n string, m int32, ins bool = false) {
+    styleStorage.SetEdgeGroup(v, g, l, n, m, ins)
   }
   private prop styleInteraction StyleInteractionData? { get -> styleStorage.StyleInteraction }
 
@@ -99,25 +99,16 @@ public abstract class Element : Blob {
   internal func GetChildren() IList[Blob] -> children ??= OwnedChildren(this)
   internal func SetChildren(value IList[Blob]) {
     CheckMutable()
-    children = value.IsReadOnly ? OwnedChildren(this, GetType(), value) : value
+    children = OwnedChildren(this, value)
   }
   internal func SetChildrenSpan(source ReadOnlySpan[Blob]) {
-    if source.Length > 0 { children = OwnedChildren(this, GetType(), source) }
+    if source.Length > 0 { children = OwnedChildren(this, source) }
   }
-  internal func FreezeChildren() IList[Blob] {
-    if let owned = children as OwnedChildren && owned.Owner == this { return owned }
-    children = (children?.Count ?? 0) == 0 ? Blob.emptyChildren : OwnedChildren(nil, GetType(), children!!)
-    return children!!
-  }
-  internal func ChildCount() int32 -> children?.Count ?? 0
+  internal func FreezeChildren() OwnedChildren -> children ??= Blob.emptyChildren
+  internal func ChildCount() int32 -> children?.Size ?? 0
 
-  internal func GetChildEnumerator() ArraySegment[Blob].Enumerator {
-    guard let list = children else { return ArraySegment[Blob].Empty.GetEnumerator() }
-    if let owned = list as OwnedChildren { return owned.GetSegmentEnumerator() }
-    let copy = [list.Count]Blob
-    for i in 0 ... list.Count { copy[i] = list[i] }
-    return ArraySegment[Blob](copy).GetEnumerator()
-  }
+  internal func GetChildEnumerator() ArraySegment[Blob].Enumerator ->
+    children?.GetSegmentEnumerator() ?? ArraySegment[Blob].Empty.GetEnumerator()
 
   internal prop AuthoredHitTestSelf bool {
     get -> bit(1024)
@@ -136,7 +127,7 @@ public abstract class Element : Blob {
     styleStorage.FreezeStyle(owner, depth)
     Rare?.DefaultStyle?.FreezeStyle(owner, depth)
     if HasAccessibility { Interaction?.Accessibility?.Freeze(owner) }
-    var frozen IList[Blob]?
+    var frozen OwnedChildren?
     switch Kind {
       case BlobKind.Container, BlobKind.Button, BlobKind.Portal { frozen = FreezeChildren() }
       case BlobKind.Image {
@@ -339,19 +330,19 @@ public abstract class Element : Blob {
   /// Gets or sets padding in CSS top, right, bottom, left order.
   public prop Padding Edges? {
     get -> getEdges(StyleField.Padding, StyleField.PaddingLeft)
-    set -> setEdges(value, StyleField.Padding, StyleField.PaddingLeft, "Padding", false, true) }
+    set -> setEdges(value, StyleField.Padding, StyleField.PaddingLeft, "Padding", 2) }
   /// Gets or sets padding at the inline start edge.
   public prop PaddingStart Length? { get -> getLength(StyleField.PaddingStart) set -> setLength(StyleField.PaddingStart, value) }
   /// Gets or sets padding at the inline end edge.
   public prop PaddingEnd Length? { get -> getLength(StyleField.PaddingEnd) set -> setLength(StyleField.PaddingEnd, value) }
-  /// Gets or sets margins in CSS top, right, bottom, left order.
+  /// Gets or sets margins in CSS top, right, bottom, left order. Length.Auto takes the free space.
   public prop Margin Edges? {
     get -> getEdges(StyleField.Margin, StyleField.MarginLeft)
-    set -> setEdges(value, StyleField.Margin, StyleField.MarginLeft, "Margin", true, true) }
+    set -> setEdges(value, StyleField.Margin, StyleField.MarginLeft, "Margin", 7) }
   /// Gets or sets the margin at the inline start edge.
-  public prop MarginStart Length? { get -> getLength(StyleField.MarginStart) set -> setLength(StyleField.MarginStart, value, 3) }
+  public prop MarginStart Length? { get -> getLength(StyleField.MarginStart) set -> setLength(StyleField.MarginStart, value, 7) }
   /// Gets or sets the margin at the inline end edge.
-  public prop MarginEnd Length? { get -> getLength(StyleField.MarginEnd) set -> setLength(StyleField.MarginEnd, value, 3) }
+  public prop MarginEnd Length? { get -> getLength(StyleField.MarginEnd) set -> setLength(StyleField.MarginEnd, value, 7) }
   /// Gets or sets this item's cross-axis alignment.
   public prop AlignSelf AlignSelf? { get -> getEnum[AlignSelf](StyleField.AlignSelf) set -> setEnum(StyleField.AlignSelf, value, 5) }
   /// Gets or sets grow to this factor, shrink to 1, and basis to 0.
@@ -368,7 +359,7 @@ public abstract class Element : Blob {
   /// Gets or sets position offsets in CSS top, right, bottom, left order.
   public prop Inset Edges? {
     get -> getEdges(StyleField.Width, StyleField.Left)
-    set -> setEdges(value, StyleField.Width, StyleField.Left, "Inset", true, true, true) }
+    set -> setEdges(value, StyleField.Width, StyleField.Left, "Inset", 3, true) }
   /// Gets or sets the left position offset.
   public prop Left Length? { get -> getLength(StyleField.Left) set -> setLength(StyleField.Left, value, 3) }
   /// Gets or sets the inline start position offset.
@@ -400,7 +391,7 @@ public abstract class Element : Blob {
   /// Gets or sets linear alpha-fade widths at the inner edges of clipped or scrolled content.
   public prop OverflowFade Edges? {
     get -> getEdges(StyleField.Width, StyleField.OverflowFadeLeft)
-    set -> setEdges(value, StyleField.Width, StyleField.OverflowFadeLeft, "OverflowFade", false, true) }
+    set -> setEdges(value, StyleField.Width, StyleField.OverflowFadeLeft, "OverflowFade", 2) }
   /// Gets or sets the inherited system pointer cursor.
   public prop Cursor Cursor? { get -> getEnum[Cursor](StyleField.Cursor) set -> setEnum(StyleField.Cursor, value, 20) }
   /// Gets or sets the background color.
@@ -424,24 +415,24 @@ public abstract class Element : Blob {
   /// Gets or sets the fill rule used by ClipPath.
   public prop ClipPathFillRule FillRule? {
     get -> getEnum[FillRule](StyleField.ClipPathFillRule) set -> setEnum(StyleField.ClipPathFillRule, value, 1) }
-  /// Gets or sets the radius of all border corners.
-  public open prop BorderRadius Length? { get -> getLength(StyleField.BorderRadius) set -> setLength(StyleField.BorderRadius, value, 0) }
+  /// Gets or sets the radius of all border corners. A percentage uses the shorter side.
+  public open prop BorderRadius Length? { get -> getLength(StyleField.BorderRadius) set -> setLength(StyleField.BorderRadius, value) }
   /// Gets or sets the top-left border radius.
   public open prop BorderTopLeftRadius Length? {
-    get -> getLength(StyleField.BorderTopLeftRadius) set -> setLength(StyleField.BorderTopLeftRadius, value, 0) }
+    get -> getLength(StyleField.BorderTopLeftRadius) set -> setLength(StyleField.BorderTopLeftRadius, value) }
   /// Gets or sets the top-right border radius.
   public open prop BorderTopRightRadius Length? {
-    get -> getLength(StyleField.BorderTopRightRadius) set -> setLength(StyleField.BorderTopRightRadius, value, 0) }
+    get -> getLength(StyleField.BorderTopRightRadius) set -> setLength(StyleField.BorderTopRightRadius, value) }
   /// Gets or sets the bottom-left border radius.
   public open prop BorderBottomLeftRadius Length? {
-    get -> getLength(StyleField.BorderBottomLeftRadius) set -> setLength(StyleField.BorderBottomLeftRadius, value, 0) }
+    get -> getLength(StyleField.BorderBottomLeftRadius) set -> setLength(StyleField.BorderBottomLeftRadius, value) }
   /// Gets or sets the bottom-right border radius.
   public open prop BorderBottomRightRadius Length? {
-    get -> getLength(StyleField.BorderBottomRightRadius) set -> setLength(StyleField.BorderBottomRightRadius, value, 0) }
+    get -> getLength(StyleField.BorderBottomRightRadius) set -> setLength(StyleField.BorderBottomRightRadius, value) }
   /// Gets or sets box border widths in CSS top, right, bottom, left order.
   public open prop BorderWidth Edges? {
     get -> getEdges(StyleField.Width, StyleField.BorderLeftWidth)
-    set -> setEdges(value, StyleField.Width, StyleField.BorderLeftWidth, "BorderWidth", false, false) }
+    set -> setEdges(value, StyleField.Width, StyleField.BorderLeftWidth, "BorderWidth", 0) }
   /// Gets or sets the box border width at the inline start edge.
   public open prop BorderStartWidth Length? {
     get -> getLength(StyleField.BorderStartWidth) set -> setLength(StyleField.BorderStartWidth, value, 0) }
@@ -468,12 +459,12 @@ public abstract class Element : Blob {
   /// Gets or sets the signed offset of the box outline from the border edge.
   public open prop OutlineOffset Length? {
     get -> getLength(StyleField.OutlineOffset) set -> setLength(StyleField.OutlineOffset, value, 1) }
-  /// Gets or sets opacity from 0 through 1.
+  /// Gets or sets opacity from 0 through 1. A value outside is clamped.
   public prop Opacity float64? {
-    get -> getFloat(StyleField.Opacity) set -> styleStorage.SetClamp(StyleField.Opacity, value, 1.0) }
+    get -> getFloat(StyleField.Opacity) set -> styleStorage.SetOpacity(value) }
   /// Gets or sets the Gaussian backdrop blur radius from 0 through 64 pixels.
   public prop BackdropBlur float64? {
-    get -> getFloat(StyleField.BackdropBlur) set -> styleStorage.SetClamp(StyleField.BackdropBlur, value, 64.0) }
+    get -> getFloat(StyleField.BackdropBlur) set -> styleStorage.SetNonNegScalar(StyleField.BackdropBlur, value, 64.0) }
   /// Gets or sets how this element and its descendants composite with the backdrop.
   public prop BlendMode BlendMode? { get -> getEnum[BlendMode](StyleField.BlendMode) set -> setEnum(StyleField.BlendMode, value, 15) }
   /// Gets or sets a layout-neutral fragment shader over the element and its retained subtree.
@@ -550,7 +541,7 @@ public abstract class Element : Blob {
   /// Gets or sets the easing curve applied to transition progress.
   public prop TransitionEasing Easing? {
     get -> styleStorage.GetTransitionEasing() set -> styleStorage.SetTransitionEasing(value) }
-  /// Gets or sets the delay before a transition starts.
+  /// Gets or sets the delay before a transition starts. A negative delay starts it part of the way through.
   public prop TransitionDelay TimeSpan? {
     get -> styleStorage.GetTrMs(StyleInteractionData.FlagTransitionDelayMs) set -> styleStorage.SetTrMs(true, value, "TransitionDelay") }
   /// Gets or sets the style properties selected for transitions.

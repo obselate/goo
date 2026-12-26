@@ -47,6 +47,10 @@ public open class MotionConverter[T] {
 
 internal func motionFinite(value float64) bool -> Double.IsFinite(value)
 
+/// Keeps a value from 0 through 1, because a spring can overshoot.
+internal func clampedFraction(value float64, name string) float64 ->
+  Double.IsFinite(value) ? Math.Clamp(value, 0.0, 1.0) : throw ArgumentOutOfRangeException(name)
+
 internal func motionFiniteFloat32(value float64) bool ->
   Double.IsFinite(value) && !Single.IsInfinity(float32(value))
 

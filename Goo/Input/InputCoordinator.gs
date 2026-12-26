@@ -442,7 +442,7 @@ public class WindowInput {
     try { return action() } finally { owner.PlatformInputHost.finish() }
   }
 
-  /// Selects effective UTF-16 offsets, expanding ranges to whole grapheme clusters.
+  /// Selects effective UTF-16 offsets, expanding ranges to whole grapheme clusters. A selection ends with the text.
   /// Selection direction and composing ranges remain independent.
   public func SetSelection(start int32, end int32) bool ->
     exec(() -> input.SetEditorSelection(owner.Tree, start, end))

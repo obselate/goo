@@ -21,7 +21,7 @@ public struct BoxShadow : IEquatable[BoxShadow] {
     spread float64 = 0.0, inset bool = false) {
     this.offsetX = validateShadowPx("BoxShadow", offsetX, "offsetX")
     this.offsetY = validateShadowPx("BoxShadow", offsetY, "offsetY")
-    this.blur = normalizeShadowBlurPx("BoxShadow", blur)
+    this.blur = validateShadowBlurPx("BoxShadow", blur)
     this.spread = validateShadowPx("BoxShadow", spread, "spread")
     this.color = color
     this.inset = inset
@@ -35,7 +35,7 @@ public struct BoxShadow : IEquatable[BoxShadow] {
     get -> float64(offsetY) init -> offsetY = validateShadowPx("BoxShadow", value, "OffsetY") }
   /// Gets or initializes the non-negative blur radius in logical pixels.
   public prop Blur float64 {
-    get -> float64(blur) init -> blur = normalizeShadowBlurPx("BoxShadow", value) }
+    get -> float64(blur) init -> blur = validateShadowBlurPx("BoxShadow", value) }
   /// Gets or initializes the spread radius in logical pixels.
   public prop Spread float64 {
     get -> float64(spread) init -> spread = validateShadowPx("BoxShadow", value, "Spread") }
@@ -135,7 +135,7 @@ internal func validateShadowPx(typeName string, value float64, name string) floa
   return normShadowZero(packed)
 }
 
-internal func normalizeShadowBlurPx(typeName string, value float64) float32 {
-  let px = validateShadowPx(typeName, value, "Blur")
-  return px < 0.0F ? 0.0F : px
+internal func validateShadowBlurPx(typeName string, value float64) float32 {
+  if value < 0.0 { throw ArgumentOutOfRangeException("Blur", typeName + ".Blur must not be negative") }
+  return validateShadowPx(typeName, value, "Blur")
 }

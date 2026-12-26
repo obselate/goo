@@ -2,6 +2,7 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.ComponentModel
 import System.Runtime.CompilerServices
 
 internal sealed class StyleInteractionData {
@@ -33,19 +34,13 @@ internal sealed class StyleInteractionData {
   internal func Has(bit uint16) bool -> (Flags & bit) != uint16(0)
   internal func SetFlag(bit uint16, on bool) { Flags = on ? (Flags | bit) : (Flags & ~bit) }
 
-  internal func Clone(frozen bool, clones Dictionary[Style, Style]? = nil) StyleInteractionData -> StyleInteractionData{
-    HoverStyle: cloneStateStyle(HoverStyle, frozen, clones), ActiveStyle: cloneStateStyle(ActiveStyle, frozen, clones),
-    FocusStyle: cloneStateStyle(FocusStyle, frozen, clones), DisabledStyle: cloneStateStyle(DisabledStyle, frozen, clones),
-    Animated: Animated, TransitionMs: TransitionMs, TransitionDelayMs: TransitionDelayMs,
-    TransitionEasing: TransitionEasing, TransitionSelection: TransitionSelection,
-    LayoutTransition: LayoutTransition, Flags: Flags,
-  }
+  internal func Clone() StyleInteractionData -> cast[StyleInteractionData](MemberwiseClone())
 
-  private func overlayState(ref dst Style?, src Style?, bit uint16, sf uint16, clones Dictionary[Style, Style]? = nil) {
+  private func overlayState(ref dst Style?, src Style?, bit uint16, sf uint16) {
     if (sf & bit) != uint16(0) {
-      dst = if let s = src { mergeStateStyle(dst, s, clones) } else { nil }
+      dst = if let s = src { mergeStateStyle(dst, s) } else { nil }
       Flags = Flags | bit
-    } else if let s = src { dst = mergeStateStyle(dst, s, clones) }
+    } else if let s = src { dst = mergeStateStyle(dst, s) }
   }
 
   private func overlayVal[T any](ref dst T, src T, bit uint16, sf uint16) {
@@ -55,11 +50,11 @@ internal sealed class StyleInteractionData {
     }
   }
 
-  internal func OverlayFrom(src StyleInteractionData, clones Dictionary[Style, Style]? = nil) {
-    overlayState(ref HoverStyle, src.HoverStyle, StyleInteractionData.FlagHoverStyle, src.Flags, clones)
-    overlayState(ref ActiveStyle, src.ActiveStyle, StyleInteractionData.FlagActiveStyle, src.Flags, clones)
-    overlayState(ref FocusStyle, src.FocusStyle, StyleInteractionData.FlagFocusStyle, src.Flags, clones)
-    overlayState(ref DisabledStyle, src.DisabledStyle, StyleInteractionData.FlagDisabledStyle, src.Flags, clones)
+  internal func OverlayFrom(src StyleInteractionData) {
+    overlayState(ref HoverStyle, src.HoverStyle, StyleInteractionData.FlagHoverStyle, src.Flags)
+    overlayState(ref ActiveStyle, src.ActiveStyle, StyleInteractionData.FlagActiveStyle, src.Flags)
+    overlayState(ref FocusStyle, src.FocusStyle, StyleInteractionData.FlagFocusStyle, src.Flags)
+    overlayState(ref DisabledStyle, src.DisabledStyle, StyleInteractionData.FlagDisabledStyle, src.Flags)
     if src.Has(StyleInteractionData.FlagOwnAnimated) {
       Animated = src.Animated
       SetFlag(StyleInteractionData.FlagOwnAnimated, src.Animated != nil)
@@ -72,14 +67,6 @@ internal sealed class StyleInteractionData {
   }
 }
 
-private func cloneStateStyle(style Style?, frozen bool, clones Dictionary[Style, Style]? = nil) Style? {
-  guard let s = style else { return nil }
-  if frozen || s.IsStyleFrozen { return s }
-  if let seenMap = clones && seenMap.TryGetValue(s, out var existing) { return existing }
-  let activeClones = clones ?? Dictionary[Style, Style](ReferenceEqualityComparer.Instance)
-  return Style(s, activeClones)
-}
-
 private func cloneFlatEntries(src StyleEntries) StyleEntries {
   if src.Base == nil { return StyleEntries(src) }
   let flat = StyleEntries()
@@ -87,12 +74,11 @@ private func cloneFlatEntries(src StyleEntries) StyleEntries {
   return flat
 }
 
-internal sealed class StyleBaseData {
-  internal var BasedOn Style?
-  internal var BaseEntries StyleEntries?
-  internal var ComposedEntries StyleEntries?
-  internal var BaseInteraction StyleInteractionData?
-  internal var ComposedInteraction StyleInteractionData?
+internal sealed class StyleBaseData(basedOn Style) {
+  internal let BasedOn Style = basedOn
+  // Kept only when the style is frozen, because its base is frozen then too.
+  internal var Entries StyleEntries?
+  internal var Interaction StyleInteractionData?
 }
 
 internal struct StyleStorage {
@@ -102,37 +88,41 @@ internal struct StyleStorage {
   internal var frozenOwner Type?
   internal var ownerObj object?
   internal var ownSharedEntries bool
-  internal var ResetsBase bool
+  internal var resets bool
 
   internal prop IsStyleFrozen bool { get -> frozenOwner != nil }
   internal prop BasedOn Style? { get -> baseData?.BasedOn }
+  internal prop ResetsBase bool { get -> resets || (baseData != nil && baseData!!.BasedOn.ResetsBase) }
 
   internal prop StyleInteraction StyleInteractionData? {
     get {
-      guard let bd = baseData, let baseInter = bd.BaseInteraction else { return ownInteraction }
-      if ownInteraction == nil { return baseInter }
-      if let c = bd.ComposedInteraction { return c }
-      let m = baseInter.Clone(true)
-      m.OverlayFrom(ownInteraction!!)
-      bd.ComposedInteraction = m
-      return m
+      guard let bd = baseData else { return ownInteraction }
+      if let kept = bd.Interaction { return kept }
+      var all = bd.BasedOn.StyleInteraction
+      if let own = ownInteraction {
+        all = all?.Clone()
+        all?.OverlayFrom(own)
+        all ??= own
+      }
+      if frozenOwner != nil { bd.Interaction = all }
+      return all
     }
   }
 
   internal func Entries() StyleEntries? {
-    guard let bd = baseData, let baseList = bd.BaseEntries else { return ownEntries }
-    if ownEntries == nil { return baseList }
-    if let c = bd.ComposedEntries { return c }
-    let m = cloneFlatEntries(baseList)
-    m.AddRange(ownEntries!!)
-    bd.ComposedEntries = m
-    return m
+    guard let bd = baseData else { return ownEntries }
+    if let kept = bd.Entries { return kept }
+    var all = bd.BasedOn.Entries()
+    if let own = ownEntries {
+      if all != nil { all = cloneFlatEntries(all) }
+      all?.AddRange(own)
+      all ??= own
+    }
+    if frozenOwner != nil { bd.Entries = all }
+    return all
   }
 
-  private func ensureOwnInter() StyleInteractionData {
-    if let bd = baseData { bd.ComposedInteraction = nil }
-    return ownInteraction ??= StyleInteractionData()
-  }
+  private func ensureOwnInter() StyleInteractionData -> ownInteraction ??= StyleInteractionData()
 
   private func optInter(bit uint16, on bool) StyleInteractionData? {
     if !on && ownInteraction == nil { return nil }
@@ -144,14 +134,18 @@ internal struct StyleStorage {
   internal func FreezeStyle(owner Type, depth int32 = 0) {
     if frozenOwner != nil { return }
     frozenOwner = owner
-    if let i = StyleInteraction {
+    if let bd = baseData {
+      bd.BasedOn.FreezeStyle(owner, depth)
+      resets = ResetsBase
+    }
+    if let i = ownInteraction {
       i.HoverStyle?.FreezeStyle(owner, depth)
       i.ActiveStyle?.FreezeStyle(owner, depth)
       i.FocusStyle?.FreezeStyle(owner, depth)
       i.DisabledStyle?.FreezeStyle(owner, depth)
       i.Animated?.Freeze(owner)
     }
-    if let entries = Entries() && entries.HasScrollbar {
+    if let entries = ownEntries && entries.HasScrollbar {
       var c = entries.Cursor()
       while c.MoveNext() { if c.Current.Payload is Scrollbar sb { sb.Freeze(owner, depth) } }
     }
@@ -161,8 +155,7 @@ internal struct StyleStorage {
     if let frozen = frozenOwner {
       throw InvalidOperationException(frozen.Name + " modified after it was returned to Goo")
     }
-    if let s = ownerObj as Style? { s.onEntriesMutated() }
-    else if let el = ownerObj as Element? {
+    if let el = ownerObj as Element? {
       el.CheckMutable()
       el.onEntriesMutated()
     }
@@ -171,11 +164,9 @@ internal struct StyleStorage {
   internal func InitSharedEntries(sharedBase StyleEntries) {
     ownEntries = sharedBase
     ownSharedEntries = true
-    if let bd = baseData { bd.ComposedEntries = nil }
   }
 
   private func ensureOwnEntries() StyleEntries {
-    if let bd = baseData { bd.ComposedEntries = nil }
     if let cur = ownEntries {
       if !ownSharedEntries { return cur }
       let next = cloneFlatEntries(cur)
@@ -189,48 +180,23 @@ internal struct StyleStorage {
   internal func AddEntry(v StyleEntry) { ensureOwnEntries().Add(v) }
   internal func RemoveField(f StyleField) { if ownEntries != nil { ensureOwnEntries().RemoveField(f) } }
 
-  internal func SetBasedOn(style Style?, clones Dictionary[Style, Style]? = nil) {
+  internal func SetBasedOn(style Style?) {
     CheckMutable()
-    ResetsBase = style?.ResetsBase == true
-    guard let src = style else {
-      baseData = nil
-      return
+    for var s = style; s != nil; s = s!!.storage.BasedOn {
+      if Object.ReferenceEquals(s, ownerObj) { throw ArgumentException("A style cannot be based on itself", "BasedOn") }
     }
-    let bd = baseData ??= StyleBaseData()
-    bd.BasedOn = src
-    bd.ComposedEntries = nil
-    bd.ComposedInteraction = nil
-    bd.BaseEntries = if let s = src.Entries() {
-      if src.IsStyleFrozen { s } else {
-        let snap = StyleEntries()
-        snap.AddRange(s)
-        snap
-      }
-    } else { nil }
-    if let inter = src.StyleInteraction {
-      var activeClones = clones
-      if !src.IsStyleFrozen {
-        let resolvedClones = activeClones ?? Dictionary[Style, Style](ReferenceEqualityComparer.Instance)
-        activeClones = resolvedClones
-        if let selfStyle = ownerObj as Style? && !resolvedClones.ContainsKey(src) {
-          resolvedClones[src] = selfStyle
-        }
-      }
-      bd.BaseInteraction = inter.Clone(src.IsStyleFrozen, activeClones)
-    } else {
-      bd.BaseInteraction = nil
-    }
+    baseData = if let s = style { StyleBaseData(s) } else { nil }
   }
 
-  internal func AppendEntriesFrom(src Style, clones Dictionary[Style, Style]? = nil) {
+  internal func AppendEntriesFrom(src Style) {
     CheckMutable()
     if let s = src.Entries() { ensureOwnEntries().AddRange(s) }
-    if let i = src.StyleInteraction { ensureOwnInter().OverlayFrom(i, clones) }
+    if let i = src.StyleInteraction { ensureOwnInter().OverlayFrom(i) }
   }
 
   internal func TryGetLastEntry(field StyleField, out entry StyleEntry) bool {
     if let own = ownEntries && tryGetLastFromList(own, field, out entry) { return true }
-    if let bd = baseData, let b = bd.BaseEntries && tryGetLastFromList(b, field, out entry) { return true }
+    if let bd = baseData, let b = bd.BasedOn.Entries() && tryGetLastFromList(b, field, out entry) { return true }
     entry = StyleEntry{}
     return false
   }
@@ -333,6 +299,7 @@ internal struct StyleStorage {
   }
   private func pushScalar(f StyleField, v float64) { Push(f, checkedScalar(f, v)) }
 
+  /// Stores a length. m says which values the field takes besides pixels and relative units: 1 negative, 2 percent, 4 automatic.
   internal func SetLength(f StyleField, v Length?, m int32 = 2) {
     CheckMutable()
     guard let a = v else {
@@ -340,7 +307,7 @@ internal struct StyleStorage {
       return
     }
     let gaps = f == StyleField.Gap && hasPart(StyleField.RowGap, StyleField.ColumnGap)
-    pushCheckedLen(f, a, nil, nil, (m & 1) != 0, (m & 2) != 0, (m & 4) != 0)
+    pushCheckedLen(f, a, nil, nil, m)
     switch f {
       case StyleField.Gap { if gaps { partsLast(StyleField.RowGap, StyleField.ColumnGap) } }
       case StyleField.BorderRadius { partsLast(StyleField.BorderTopLeftRadius, StyleField.BorderBottomRightRadius) }
@@ -361,10 +328,10 @@ internal struct StyleStorage {
     CheckMutable()
     if let a = v { pushColor(f, a) } else { RemoveField(f) }
   }
-  internal func SetNonNegScalar(f StyleField, v float64?) {
+  internal func SetNonNegScalar(f StyleField, v float64?, max float64 = Double.PositiveInfinity) {
     CheckMutable()
     if let a = v {
-      if !Double.IsFinite(a) || a < 0.0 { throw ArgumentOutOfRangeException(f.ToString()) }
+      if !Double.IsFinite(a) || a < 0.0 || a > max { throw ArgumentOutOfRangeException(f.ToString()) }
       pushScalar(f, a)
     } else { RemoveField(f) }
   }
@@ -389,19 +356,19 @@ internal struct StyleStorage {
     for ord in int32(first) ... (int32(last) + 1) { RemoveField(StyleField(ord)) }
   }
 
-  internal func SetEdgeGroup(v Edges?, sh StyleField, l StyleField, name string, neg bool, pct bool, edgeNames bool = false) {
+  internal func SetEdgeGroup(v Edges?, sh StyleField, l StyleField, name string, m int32, edgeNames bool = false) {
     CheckMutable()
     let (t, r, b) = (StyleField(int32(l) + 1), StyleField(int32(l) + 2), StyleField(int32(l) + 3))
     if let a = v {
       let parts = hasPart(l, b)
-      if a.Uniform && sh != StyleField.Width { pushCheckedLen(sh, a.UniformValue, name, nil, neg, pct, false) }
+      if a.Uniform && sh != StyleField.Width { pushCheckedLen(sh, a.UniformValue, name, nil, m) }
       else if a.Uniform && !edgeNames {
-        for ord in int32(l) ... (int32(l) + 4) { pushCheckedLen(StyleField(ord), a.UniformValue, name, nil, neg, pct, false) }
+        for ord in int32(l) ... (int32(l) + 4) { pushCheckedLen(StyleField(ord), a.UniformValue, name, nil, m) }
       } else {
-        if a.Uniform || a.HasTop { pushCheckedLen(t, a.Top, name, ".Top", neg, pct, false) }
-        if a.Uniform || a.HasRight { pushCheckedLen(r, a.Right, name, ".Right", neg, pct, false) }
-        if a.Uniform || a.HasBottom { pushCheckedLen(b, a.Bottom, name, ".Bottom", neg, pct, false) }
-        if a.Uniform || a.HasLeft { pushCheckedLen(l, a.Left, name, ".Left", neg, pct, false) }
+        if a.Uniform || a.HasTop { pushCheckedLen(t, a.Top, name, ".Top", m) }
+        if a.Uniform || a.HasRight { pushCheckedLen(r, a.Right, name, ".Right", m) }
+        if a.Uniform || a.HasBottom { pushCheckedLen(b, a.Bottom, name, ".Bottom", m) }
+        if a.Uniform || a.HasLeft { pushCheckedLen(l, a.Left, name, ".Left", m) }
       }
       if parts { partsLast(l, b) }
       if ownEntries?.HasLogical != true { return }
@@ -538,20 +505,20 @@ internal struct StyleStorage {
     if !opt || p != nil { AddEntry(StyleEntry{ Field: f, Payload: p }) } else { RemoveField(f) }
   }
 
-  internal func SetClamp(f StyleField, v float64?, max float64) {
+  internal func SetOpacity(v float64?) {
     CheckMutable()
-    if let a = v {
-      if !motionFinite(a) { throw ArgumentOutOfRangeException(f.ToString()) }
-      pushScalar(f, Math.Clamp(a, 0.0, max))
-    } else { RemoveField(f) }
+    if let a = v { pushScalar(StyleField.Opacity, clampedFraction(a, "Opacity")) } else { RemoveField(StyleField.Opacity) }
   }
 
-  internal func SetF64(f StyleField, v float64?, max float64 = Double.PositiveInfinity) {
+  internal func SetTrim(f StyleField, v float64?) {
+    CheckMutable()
+    if let a = v { PushFloat64(f, clampedFraction(a, f.ToString())) } else { RemoveField(f) }
+  }
+
+  internal func SetF64(f StyleField, v float64?) {
     CheckMutable()
     if let a = v {
-      if !motionFiniteFloat32(a) || a < 0.0 || a > max {
-        throw ArgumentOutOfRangeException(f.ToString())
-      }
+      if !motionFiniteFloat32(a) || a < 0.0 { throw ArgumentOutOfRangeException(f.ToString()) }
       PushFloat64(f, a)
     } else { RemoveField(f) }
   }
@@ -612,9 +579,8 @@ internal struct StyleStorage {
     var packed = 0.0F
     if let span = v {
       let ms = span.TotalMilliseconds
-      if !motionFinite(ms) { throw ArgumentOutOfRangeException(name) }
-      let raw = float32(ms < 0.0 ? 0.0 : ms)
-      packed = Single.IsInfinity(raw) ? Single.MaxValue : raw
+      if ms < 0.0 && !delay { throw ArgumentOutOfRangeException(name) }
+      packed = float32(ms)
     }
     if let i = optInter(delay ? StyleInteractionData.FlagTransitionDelayMs : StyleInteractionData.FlagTransitionMs, v != nil) {
       if delay { i.TransitionDelayMs = packed } else { i.TransitionMs = packed }
@@ -653,7 +619,7 @@ internal struct StyleStorage {
   }
 
   /// Adds a length. name is the edge shorthand that writes it, or nil for a value set by its own name.
-  private func pushCheckedLen(field StyleField, v Length, name string?, suffix string?, neg bool, pct bool, auto bool) {
+  private func pushCheckedLen(field StyleField, v Length, name string?, suffix string?, m int32) {
     // Every field takes these.
     if v.Unit == LengthUnit.Px && v.Value >= 0.0F && v.IsFinite {
       PushLength(field, v, name != nil)
@@ -663,12 +629,13 @@ internal struct StyleStorage {
       PushLength(field, field == StyleField.FontSize ? Length.Px(16) : v, name != nil)
       return
     }
+    let neg = (m & 1) != 0
     let bad = !v.IsFinite
       || (v.IsIntrinsic
         ? ((field > StyleField.MaxHeight && field != StyleField.FlexBasis)
           || (v.Unit == LengthUnit.FitContent && !neg && v.Value < 0.0F))
-        : ((v.Unit == LengthUnit.Auto && !auto) || (v.Unit == LengthUnit.Percent && !pct)
-          || (v.IsRelative && !pct && (field != StyleField.FontSize || (v.Unit != LengthUnit.Em && v.Unit != LengthUnit.Rem)))
+        : ((v.Unit == LengthUnit.Auto && (m & 4) == 0) || (v.Unit == LengthUnit.Percent && (m & 2) == 0)
+          || (field == StyleField.FontSize && v.DependsOnContainer)
           || (!neg && v.HasMagnitude && v.Value < 0.0F)))
     if bad {
       let param = if let baseName = name { suffix != nil ? baseName + suffix : baseName } else { field.ToString() }
@@ -726,23 +693,16 @@ private func tryGetLastFromList(list StyleEntries, field StyleField, out entry S
   return false
 }
 
-internal func mergeStateStyle(existing Style?, incoming Style, clones Dictionary[Style, Style]? = nil) Style {
-  if let prior = existing && !incoming.ResetsBase {
-    let activeClones = clones ?? Dictionary[Style, Style](ReferenceEqualityComparer.Instance)
-    if activeClones.TryGetValue(incoming, out var seen) { return seen }
-    let m = Style(prior, activeClones)
-    activeClones[incoming] = m
-    m.storage.AppendEntriesFrom(incoming, activeClones)
-    return m
-  }
-  if incoming.IsStyleFrozen { return incoming }
-  if let seenMap = clones && seenMap.TryGetValue(incoming, out var seen) { return seen }
-  let activeClones = clones ?? Dictionary[Style, Style](ReferenceEqualityComparer.Instance)
-  return Style(incoming, activeClones)
+/// Returns a read-only mix of two styles, where the declarations of incoming win.
+internal func mergeStateStyle(existing Style?, incoming Style) Style {
+  if existing == nil || incoming.ResetsBase || Object.ReferenceEquals(existing, incoming) { return incoming }
+  let mix = existing.With(incoming)
+  mix.storage.frozenOwner = typeof(Style)
+  return mix
 }
 
 /// Collects ordered layout, paint, and text declarations.
-/// Use BasedOn to copy reusable declarations.
+/// Edits show in every element and style that uses it until Goo reads it. After that, an edit throws.
 public open class Style {
   internal var storage StyleStorage
 
@@ -756,12 +716,6 @@ public open class Style {
   internal open func FreezeStyle(owner Type, depth int32 = 0) { storage.FreezeStyle(owner, depth) }
   internal func CheckMutable() { storage.CheckMutable() }
   internal func Entries() StyleEntries? -> storage.Entries()
-  internal open func onEntriesMutated() { }
-  internal func initSharedEntries(sharedBase StyleEntries) { storage.InitSharedEntries(sharedBase) }
-  internal func addEntry(value StyleEntry) {
-    storage.AddEntry(value)
-    onEntriesMutated()
-  }
   internal func TryGetTextStyle(out props TextStyleProperties) bool -> storage.TryGetTextStyle(out props)
 
   private prop styleInteraction StyleInteractionData? { get -> storage.StyleInteraction }
@@ -782,7 +736,7 @@ public open class Style {
 
     private func createNone() Style {
       let style = Style()
-      style.storage.ResetsBase = true
+      style.storage.resets = true
       style.FreezeStyle(typeof(Style))
       return style
     }
@@ -791,25 +745,22 @@ public open class Style {
   /// Creates an empty style declaration sink.
   public init() { storage.ownerObj = this }
 
-  /// Creates a style initialized with copies of another style's declarations.
-  public init(basedOn Style) {
-    ArgumentNullException.ThrowIfNull(basedOn, "basedOn")
-    storage.ownerObj = this
-    BasedOn = basedOn
-  }
+  @Obsolete("Use Style{ BasedOn: style }.", true)
+  @EditorBrowsable(EditorBrowsableState.Never)
+  /// Obsolete. Use BasedOn instead. Without this constructor, Style(x) is a G# cast that returns x itself.
+  public init(basedOn Style) { throw NotSupportedException("Use Style{ BasedOn: style }.") }
 
-  internal init(basedOn Style, clones Dictionary[Style, Style]) {
-    storage.ownerObj = this
-    clones[basedOn] = this
-    storage.SetBasedOn(basedOn, clones)
-  }
-
-  /// Returns a new style with the declarations of another style on top of the declarations of this style.
-  /// Neither style changes. The new style accepts more declarations, which go on top of both.
+  /// Returns a new style that is based on this style, with a copy of the declarations of another style on top.
+  /// The new style accepts more declarations, which go on top of both.
   /// @param over The style on top. Null adds nothing and Style.None removes every declaration.
-  public func With(over Style?) Style -> Style(over != nil ? mergeStateStyle(this, over) : this)
+  public func With(over Style?) Style {
+    if over != nil && over.ResetsBase { return Style{ BasedOn: over } }
+    let result = Style{ BasedOn: this }
+    if over != nil { result.storage.AppendEntriesFrom(over) }
+    return result
+  }
 
-  /// Gets or sets the base style whose declarations apply beneath this style's own declarations.
+  /// Gets or sets the base style whose declarations apply beneath this style's own declarations. It is shared, not copied.
   public open prop BasedOn Style? { get -> storage.BasedOn set -> storage.SetBasedOn(value) }
   /// Gets or sets the preferred width.
   public prop Width Length? { get -> getLength(StyleField.Width) set -> setLength(StyleField.Width, value, 6) }
@@ -828,19 +779,19 @@ public open class Style {
   /// Gets or sets padding in CSS top, right, bottom, left order.
   public prop Padding Edges? {
     get -> storage.GetEdges(StyleField.Padding, StyleField.PaddingLeft)
-    set -> storage.SetEdgeGroup(value, StyleField.Padding, StyleField.PaddingLeft, "Padding", false, true) }
+    set -> storage.SetEdgeGroup(value, StyleField.Padding, StyleField.PaddingLeft, "Padding", 2) }
   /// Gets or sets padding at the inline start edge.
   public prop PaddingStart Length? { get -> getLength(StyleField.PaddingStart) set -> setLength(StyleField.PaddingStart, value) }
   /// Gets or sets padding at the inline end edge.
   public prop PaddingEnd Length? { get -> getLength(StyleField.PaddingEnd) set -> setLength(StyleField.PaddingEnd, value) }
-  /// Gets or sets margins in CSS top, right, bottom, left order.
+  /// Gets or sets margins in CSS top, right, bottom, left order. Length.Auto takes the free space.
   public prop Margin Edges? {
     get -> storage.GetEdges(StyleField.Margin, StyleField.MarginLeft)
-    set -> storage.SetEdgeGroup(value, StyleField.Margin, StyleField.MarginLeft, "Margin", true, true) }
+    set -> storage.SetEdgeGroup(value, StyleField.Margin, StyleField.MarginLeft, "Margin", 7) }
   /// Gets or sets the margin at the inline start edge.
-  public prop MarginStart Length? { get -> getLength(StyleField.MarginStart) set -> setLength(StyleField.MarginStart, value, 3) }
+  public prop MarginStart Length? { get -> getLength(StyleField.MarginStart) set -> setLength(StyleField.MarginStart, value, 7) }
   /// Gets or sets the margin at the inline end edge.
-  public prop MarginEnd Length? { get -> getLength(StyleField.MarginEnd) set -> setLength(StyleField.MarginEnd, value, 3) }
+  public prop MarginEnd Length? { get -> getLength(StyleField.MarginEnd) set -> setLength(StyleField.MarginEnd, value, 7) }
   /// Gets or sets the gap between rows and columns.
   public prop Gap Length? { get -> getLength(StyleField.Gap) set -> setLength(StyleField.Gap, value) }
   /// Gets or sets the gap between rows.
@@ -875,7 +826,7 @@ public open class Style {
   /// Gets or sets position offsets in CSS top, right, bottom, left order.
   public prop Inset Edges? {
     get -> storage.GetEdges(StyleField.Width, StyleField.Left)
-    set -> storage.SetEdgeGroup(value, StyleField.Width, StyleField.Left, "Inset", true, true, true) }
+    set -> storage.SetEdgeGroup(value, StyleField.Width, StyleField.Left, "Inset", 3, true) }
   /// Gets or sets the left position offset.
   public prop Left Length? { get -> getLength(StyleField.Left) set -> setLength(StyleField.Left, value, 3) }
   /// Gets or sets the inline start position offset.
@@ -905,7 +856,7 @@ public open class Style {
   /// Gets or sets linear alpha-fade widths at the inner edges of clipped or scrolled content.
   public prop OverflowFade Edges? {
     get -> storage.GetEdges(StyleField.Width, StyleField.OverflowFadeLeft)
-    set -> storage.SetEdgeGroup(value, StyleField.Width, StyleField.OverflowFadeLeft, "OverflowFade", false, true) }
+    set -> storage.SetEdgeGroup(value, StyleField.Width, StyleField.OverflowFadeLeft, "OverflowFade", 2) }
   /// Gets or sets scrollbar presentation on both axes.
   public prop Scrollbar Scrollbar? { get -> storage.GetScrollbarPair() set -> storage.SetScrollbarPair(value) }
   /// Gets or sets horizontal scrollbar presentation.
@@ -937,24 +888,24 @@ public open class Style {
   /// Gets or sets the fill rule used by ClipPath.
   public prop ClipPathFillRule FillRule? {
     get -> getEnum[FillRule](StyleField.ClipPathFillRule) set -> setEnum(StyleField.ClipPathFillRule, value, 1) }
-  /// Gets or sets the radius of all border corners.
-  public prop BorderRadius Length? { get -> getLength(StyleField.BorderRadius) set -> setLength(StyleField.BorderRadius, value, 0) }
+  /// Gets or sets the radius of all border corners. A percentage uses the shorter side.
+  public prop BorderRadius Length? { get -> getLength(StyleField.BorderRadius) set -> setLength(StyleField.BorderRadius, value) }
   /// Gets or sets the top-left border radius.
   public prop BorderTopLeftRadius Length? {
-    get -> getLength(StyleField.BorderTopLeftRadius) set -> setLength(StyleField.BorderTopLeftRadius, value, 0) }
+    get -> getLength(StyleField.BorderTopLeftRadius) set -> setLength(StyleField.BorderTopLeftRadius, value) }
   /// Gets or sets the top-right border radius.
   public prop BorderTopRightRadius Length? {
-    get -> getLength(StyleField.BorderTopRightRadius) set -> setLength(StyleField.BorderTopRightRadius, value, 0) }
+    get -> getLength(StyleField.BorderTopRightRadius) set -> setLength(StyleField.BorderTopRightRadius, value) }
   /// Gets or sets the bottom-left border radius.
   public prop BorderBottomLeftRadius Length? {
-    get -> getLength(StyleField.BorderBottomLeftRadius) set -> setLength(StyleField.BorderBottomLeftRadius, value, 0) }
+    get -> getLength(StyleField.BorderBottomLeftRadius) set -> setLength(StyleField.BorderBottomLeftRadius, value) }
   /// Gets or sets the bottom-right border radius.
   public prop BorderBottomRightRadius Length? {
-    get -> getLength(StyleField.BorderBottomRightRadius) set -> setLength(StyleField.BorderBottomRightRadius, value, 0) }
+    get -> getLength(StyleField.BorderBottomRightRadius) set -> setLength(StyleField.BorderBottomRightRadius, value) }
   /// Gets or sets box border widths in CSS top, right, bottom, left order.
   public prop BorderWidth Edges? {
     get -> storage.GetEdges(StyleField.Width, StyleField.BorderLeftWidth)
-    set -> storage.SetEdgeGroup(value, StyleField.Width, StyleField.BorderLeftWidth, "BorderWidth", false, false) }
+    set -> storage.SetEdgeGroup(value, StyleField.Width, StyleField.BorderLeftWidth, "BorderWidth", 0) }
   /// Gets or sets the box border width at the inline start edge.
   public prop BorderStartWidth Length? {
     get -> getLength(StyleField.BorderStartWidth) set -> setLength(StyleField.BorderStartWidth, value, 0) }
@@ -976,11 +927,11 @@ public open class Style {
   public prop OutlineColor Color? { get -> getColor(StyleField.OutlineColor) set -> setColor(StyleField.OutlineColor, value) }
   /// Gets or sets the signed offset of the box outline from the border edge.
   public prop OutlineOffset Length? { get -> getLength(StyleField.OutlineOffset) set -> setLength(StyleField.OutlineOffset, value, 1) }
-  /// Gets or sets opacity from 0 through 1.
-  public prop Opacity float64? { get -> getScalar(StyleField.Opacity) set -> storage.SetClamp(StyleField.Opacity, value, 1.0) }
+  /// Gets or sets opacity from 0 through 1. A value outside is clamped.
+  public prop Opacity float64? { get -> getScalar(StyleField.Opacity) set -> storage.SetOpacity(value) }
   /// Gets or sets the Gaussian backdrop blur radius from 0 through 64 pixels.
   public prop BackdropBlur float64? {
-    get -> getScalar(StyleField.BackdropBlur) set -> storage.SetClamp(StyleField.BackdropBlur, value, 64.0) }
+    get -> getScalar(StyleField.BackdropBlur) set -> storage.SetNonNegScalar(StyleField.BackdropBlur, value, 64.0) }
   /// Gets or sets how this element and its descendants composite with the backdrop.
   public prop BlendMode BlendMode? { get -> getEnum[BlendMode](StyleField.BlendMode) set -> setEnum(StyleField.BlendMode, value, 15) }
   /// Gets or sets a layout-neutral fragment shader over the element and its retained subtree.
@@ -1068,9 +1019,9 @@ public open class Style {
     get -> getFloat(StyleField.ShapeCornerRadius) set -> storage.SetF64(StyleField.ShapeCornerRadius, value) }
   /// Gets or sets the stroke start trim in [0, 1].
   public prop StrokeStart float64? {
-    get -> getFloat(StyleField.StrokeStart) set -> storage.SetF64(StyleField.StrokeStart, value, 1.0) }
+    get -> getFloat(StyleField.StrokeStart) set -> storage.SetTrim(StyleField.StrokeStart, value) }
   /// Gets or sets the stroke end trim in [0, 1].
-  public prop StrokeEnd float64? { get -> getFloat(StyleField.StrokeEnd) set -> storage.SetF64(StyleField.StrokeEnd, value, 1.0) }
+  public prop StrokeEnd float64? { get -> getFloat(StyleField.StrokeEnd) set -> storage.SetTrim(StyleField.StrokeEnd, value) }
   /// Gets or sets how Image content fits its destination box.
   public prop ImageFit ContentFit? { get -> getEnum[ContentFit](StyleField.ImageFit) set -> setEnum(StyleField.ImageFit, value, 3) }
   /// Gets or sets GPU/paint-only animations bound directly to this style without rebuilding.
@@ -1089,7 +1040,7 @@ public open class Style {
   /// Gets or sets the easing curve applied to transition progress.
   public prop TransitionEasing Easing? {
     get -> storage.GetTransitionEasing() set -> storage.SetTransitionEasing(value) }
-  /// Gets or sets the delay before a transition starts.
+  /// Gets or sets the delay before a transition starts. A negative delay starts it part of the way through.
   public prop TransitionDelay TimeSpan? {
     get -> storage.GetTrMs(StyleInteractionData.FlagTransitionDelayMs) set -> storage.SetTrMs(true, value, "TransitionDelay") }
   /// Gets or sets the style properties selected for transitions.

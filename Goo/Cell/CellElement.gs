@@ -11,14 +11,20 @@ internal open class CellElement : Blob {
   internal prop Factory Func[Cell]? { get; init; }
   internal prop Apply ((Cell) -> void)? { get; init; }
 
-  internal open override func CreateCell() Cell ->
-    (Factory ?? throw InvalidOperationException("Cell mount has no factory")).Invoke()
+  internal open override func CreateCell() Cell {
+    let cell = (Factory ?? throw InvalidOperationException("Cell mount has no factory")).Invoke()
+    if Key == nil && cell != nil && cell.GetType() != CellType {
+      let name = cell.GetType().Name
+      throw InvalidOperationException("Cell.Mount factory for ${CellType.Name} created a $name: "
+        + "give each class its own key, or mount $name by its own type.")
+    }
+    return cell
+  }
 
   internal open override func ApplyCellInput(cell Cell) -> Apply?.Invoke(cell)
 
   internal override func MatchesCell(old Cell) bool ->
-    !old.disposed && old.mountKey == Key
-      && (old.GetType() == CellType || (CellType.IsAssignableFrom(old.GetType()) && Key != nil))
+    !old.disposed && old.mountKey == Key && old.mountType == CellType
 }
 
 private func reqBlob(b Blob?) Blob -> b ?? throw InvalidOperationException("Cell.Scope builder returned nil.")

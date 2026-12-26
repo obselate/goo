@@ -417,7 +417,7 @@ internal partial class VulkanSceneCompiler {
     }
     let shapeGeom = HasShapePath(n)
       ? ShapeGeometry.Resolve(n, Rect{ X: b.X, Y: b.Y, W: b.Width, H: b.Height }, PathDeviceScale(tr))
-      : ResolvedShapeGeometry{ Path: VectorPath.Empty }
+      : ResolvedShapeGeometry{ Path: VectorPath.None }
     var shapePaintClip = false
     let nodeContentChain = n.Kind == NodeKind.Shape ? ovChain : activeChain
     var paintChain = nodeContentChain

@@ -139,7 +139,7 @@ public class TextPresentationLayer : IDisposable {
   internal func RecordFormatting(
     tx TextHistoryTransaction, styles IReadOnlyList[TextStyleRange], finalRoot TextPieceNode?
   ) {
-    formattingHistory.Add(tx, (styleSpans.ToArray(), validateStyles(styles, finalRoot, true, "styles")))
+    formattingHistory.Add(tx, (styleSpans.ToArray(), validateStyles(styles, finalRoot, "styles")))
     tx.FormattingLayer = WeakReference(this)
   }
 
@@ -152,11 +152,12 @@ public class TextPresentationLayer : IDisposable {
   /// Adds or updates a keyed style span.
   /// @param key The stable style-span key.
   /// @param textRange The source range to style.
-  /// @param style Inline text fields only. Paragraph and box fields are rejected.
+  /// @param style Inline text fields only. Paragraph and box fields are rejected. An edit after this call throws.
   public func SetStyle(key string, textRange TextRange, style Style) {
     validateKey(key)
     validateTextRange(Document.SnapshotRoot(), textRange)
-    validatePresentationStyle(style)
+    validateInlineStyle(style, "style")
+    style.FreezeStyle(typeof(TextPresentationLayer))
     styleHistory.Discard(key)
     formattingHistory.Clear()
     let (val, idx) = (TextStyleRange(key, textRange, style), styleIndex(key))
@@ -169,7 +170,7 @@ public class TextPresentationLayer : IDisposable {
   /// @param spans Ordered keyed inline styles. Later overlapping spans override earlier fields.
   public func ReplaceStyles(spans IReadOnlyList[TextStyleRange]) {
     ArgumentNullException.ThrowIfNull(spans)
-    let next = validateStyles(spans, Document.SnapshotRoot(), false, "spans")
+    let next = validateStyles(spans, Document.SnapshotRoot(), "spans")
     if styleSpans.Count == 0 && next.Length == 0 { return }
     styleHistory.Clear()
     formattingHistory.Clear()
@@ -272,7 +273,7 @@ public class TextPresentationLayer : IDisposable {
   }
 
   private func validateStyles(
-    spans IReadOnlyList[TextStyleRange], root TextPieceNode?, cloneStyle bool, paramName string
+    spans IReadOnlyList[TextStyleRange], root TextPieceNode?, paramName string
   ) []TextStyleRange {
     let (keys, next) = (HashSet[string](StringComparer.Ordinal), [spans.Count]TextStyleRange)
     for i in 0 ... next.Length {
@@ -281,9 +282,10 @@ public class TextPresentationLayer : IDisposable {
       validateKey(key)
       if !keys.Add(key) { throw ArgumentException("Style keys must be unique", paramName) }
       validateTextRange(root, span.Range)
-      validatePresentationStyle(span.Style)
-      next[i] = cloneStyle ? TextStyleRange(key, span.Range, Style{BasedOn: span.Style}) : span
+      validateInlineStyle(span.Style, paramName)
+      next[i] = span
     }
+    for span in next { span.Style.FreezeStyle(typeof(TextPresentationLayer)) }
     return next
   }
 
@@ -416,19 +418,22 @@ public class TextPresentationLayer : IDisposable {
   }
 }
 
-private func validatePresentationStyle(style Style) {
-  ArgumentNullException.ThrowIfNull(style)
+internal func validateInlineStyle(style Style, name string) {
+  ArgumentNullException.ThrowIfNull(style, name)
   guard let entries = style.Entries() else { return }
   var cursor = entries.Cursor()
   while cursor.MoveNext() {
     let e = cursor.Current
     if e.Payload is PaintBinding || !inlinePresentationStyleField(e.Field) {
-      throw ArgumentException("Text presentation styles support inline text fields only", "style")
+      throw ArgumentException("Inline text styles support inline text fields only", name)
+    }
+    if isRelativeStyleLength(e) && entryLength(e).DependsOnContainer {
+      throw ArgumentException("Inline text styles take lengths in pixels, em and rem", name)
     }
   }
 }
 
-internal func inlinePresentationStyleField(field StyleField) bool ->
+private func inlinePresentationStyleField(field StyleField) bool ->
   field is StyleField.Color or StyleField.BackgroundColor or StyleField.Language
     or StyleField.FontFamily or StyleField.FontSize or StyleField.FontStyle
     or StyleField.FontWeight or StyleField.LetterSpacing or StyleField.LineHeight

@@ -31,7 +31,7 @@ internal sealed class BlobRareData {
   internal var VectorViewport VectorViewport?
   internal var Ime TextIme?
   internal var DragDrop DragDropBinding?
-  internal var Gestures GestureBinding?
+  internal var Gestures IReadOnlyList[GestureRecognizer]?
   internal var PassiveTextRanges PassiveTextRangeBlob?
   internal var TextLinks []?TextLinkSpan
   internal var DefaultStyle Style?
@@ -168,6 +168,6 @@ public abstract class Blob {
   public prop Key string? { get -> authoredKey set -> setMut(&authoredKey, value) }
 
   shared {
-    internal let emptyChildren IList[Blob] = OwnedChildren(nil, typeof(Blob), Array.Empty[Blob](), 0)
+    internal let emptyChildren OwnedChildren = OwnedChildren(nil)
   }
 }

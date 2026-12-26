@@ -10,7 +10,7 @@ public data struct TextRange(Start int32, Length int32) {
 }
 
 /// Specifies one ordered Text Style over a Range in source UTF-16 offsets, with an optional stable Key.
-/// Later overlapping ranges override earlier fields. Use Text.TextTransform for transformations.
+/// Later overlapping ranges override earlier fields.
 public struct TextStyleRange : IEquatable[TextStyleRange] {
   /// Gets or initializes the optional stable style key used by TextPresentationLayer and RichTextFragment.
   public prop Key string? { get; init }
