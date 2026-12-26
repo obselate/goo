@@ -12,7 +12,7 @@ Replacing an adapter delivers the current retained tree to the replacement. A fa
 
 Use `ElementHandle` relationships only for mounted nodes in the same window. Hidden, flattened, detached, and foreign targets are omitted.
 
-Route neutral actions with `AccessibilityActionRequest(action)`. Use `SetValue`, `SetSelection`, and `Scroll` factories for payload actions. `Goo.Embedding.AccessibilityHost.PerformAction` checks the advertised capability before routing built-in or declared actions.
+Route neutral actions with `AccessibilityActionRequest(action)`. Use `SetValue`, `SetSelection`, and `Scroll` factories for payload actions. `Goo.Embedding.AccessibilityHost.PerformAction` checks the advertised capability before routing built-in or declared actions. `OnAction` runs first. When it returns `false`, the built-in action runs.
 
 Protected `TextEntry` nodes expose one bullet per extended grapheme cluster. Their value, selection, and caret use this masked semantic coordinate space. Copy and cut do not expose or remove protected text, while paste and `SetValue` remain available.
 

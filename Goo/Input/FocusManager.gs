@@ -348,6 +348,7 @@ internal class FocusManager {
   private var projectedM NodeMount
   private var restoreM NodeMount
   private var restoring bool
+  private let autoFocus List[NodeMount] = List[NodeMount]()
   private let control InputDispatchControl = InputDispatchControl()
   private var dispatchGen int64
   private var changeGen int64
@@ -368,9 +369,20 @@ internal class FocusManager {
   internal func CanFocus(n Node) bool -> !n.Retired && n.Focusable && canReceiveInput(n)
 
   internal func SetNativeFocus(value bool) {
-    if !value && InputPolicy.Mac { if let cur = focusedM.Current { restoreM = NodeMount(cur) } }
+    if !value { if let cur = focusedM.Current { restoreM = NodeMount(cur) } }
     nativeFocusAllowed = value
     Changed?.Invoke()
+  }
+
+  internal func RequestAutoFocus(n Node) { autoFocus.Add(NodeMount(n)) }
+
+  private func takeAutoFocus(scopeRoot Node) Node? {
+    var found Node?
+    for m in autoFocus {
+      if let t = m.Current && found == nil && CanFocus(t) && containsPath(scopeRoot, t) { found = t }
+    }
+    autoFocus.Clear()
+    return found
   }
 
   internal func AfterTreeUpdated(root Node?, resolver Resolver) {
@@ -387,7 +399,9 @@ internal class FocusManager {
         restoring = true
         try { SetFocus(resolver, t) } finally { restoring = false }
       }
-      if focusedM.Current == nil { if let t = findAutoFocus(scopeRoot) { SetFocus(resolver, t) } }
+      if autoFocus.Count > 0 {
+        if let t = takeAutoFocus(scopeRoot) && focusedM.Current == nil { SetFocus(resolver, t) }
+      }
     }
     RefreshProjection(resolver)
   }
@@ -395,14 +409,12 @@ internal class FocusManager {
   internal func SetFocus(resolver Resolver, target Node?) {
     let nextTarget = target != nil && CanFocus(target) ? target : nil
     let (prevM, prev) = (focusedM, focusedM.Captured)
+    if nextTarget != nil { nativeFocusAllowed = true }
+    if nativeFocusAllowed && !restoring { restoreM = NodeMount{} }
     if nextTarget == prev { return }
     let nextM = NodeMount(nextTarget)
     let gen = ++changeGen
     focusedM = nextM
-    if nextTarget != nil {
-      nativeFocusAllowed = true
-      if !restoring { restoreM = NodeMount{} }
-    }
     if let old = prev {
       old.Focused = false
       old.FocusVisible = false
@@ -571,12 +583,13 @@ internal class FocusManager {
     if let auto = findAutoFocus(root) { return auto }
     let order = List[Node]()
     collectFocusables(root, order)
+    let _ = order.Remove(root)
     return order.Count == 0 ? root : order[0]
   }
 
   private func collectFocusables(n Node, sink List[Node]) {
     if n.Retired || n.PaintInputHidden || n.Disabled { return }
-    if n.Focusable && n.TabStop && !n.FocusScopeBoundary { sink.Add(n) }
+    if n.Focusable && n.TabStop { sink.Add(n) }
     for child in n.Children { collectFocusables(child, sink) }
   }
 

@@ -406,6 +406,9 @@ internal shared class TextInputCallbacks {
 
   internal func BlobIme(b Blob) TextIme? -> b.Rare?.Ime
   internal func SetBlobIme(b Blob, v TextIme?) {
+    if v?.OnInput != nil && (b.Kind == BlobKind.TextEntry || b.Kind == BlobKind.TextEditor) {
+      throw InvalidOperationException("A ${b.GetType().Name} takes the text itself. Use OnChange instead of TextIme.OnInput.")
+    }
     if let next = v { b.EnsureRare().Ime = next } else if let rare = b.Rare { rare.Ime = nil }
   }
 

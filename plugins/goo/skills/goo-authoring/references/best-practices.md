@@ -274,7 +274,7 @@ Animate paint and transforms without a rebuild. Declare a field `private let ani
 | --- | --- |
 | Single-line text | `TextEntry(value, onChange)`, where the app holds the value, or `TextEntry()` with `DefaultValue`, where the field holds it |
 | Multiline text | `TextEditor(controller)`, or `TextEditor{ Controller: controller, AcceptsTab: false }` when Tab should move focus in forms |
-| Clickable action | `Button(onClick)`. It takes focus and handles Enter, KeypadEnter, Space, Select, and GamepadA. Escape cancels a held press. |
+| Clickable action | `Button(onClick)`. It takes focus and handles Enter, KeypadEnter, Space, Select, and GamepadA. Escape cancels a held press. Any other element with `OnClick` does the same when it has `Focusable: true`. |
 | Submit on Enter | `OnSubmit` of a single-line field. It reads the form `CanSubmit`. |
 | App shortcuts, for example Ctrl+S | `OnKeyDown` (`Func[KeyEvent, bool]?`) on the root element, with `event.Is(Key.S, KeyModifiers.Primary)`, returning `true` |
 | A modal dialog | `Portal` with `FocusScope: FocusScopeOptions(modal: true)`, a `Scrim` and `OnDismiss`. Remove the `Portal` to close it. |
@@ -286,15 +286,15 @@ Animate paint and transforms without a rebuild. Declare a field `private let ani
 - Never build a text input from `Text` or a `Container` with `OnKeyDown` or `OnTextInput`. It loses selection, clipboard, undo, IME and screen reader support.
 - Focus moves in tree order through enabled nodes with `TabStop`. There is no `TabIndex`. Order the tree as the user reads it. `Container`, `Row`, and `Column` also accept `FocusScope`.
 - Use `event.Is(key, modifiers, repeat)`, not a comparison with `event.Key`. It skips IME composition and unintended repeats.
-- Enter submits a single-line field and inserts a newline in an editable multiline editor. Tab and Shift+Tab indent and outdent there while `AcceptsTab` is true. Escape cancels a drag, then composition, then a single-line edit.
+- Enter submits a single-line field and inserts a newline in an editable multiline editor. Tab and Shift+Tab indent and outdent there while `AcceptsTab` is true. Escape cancels a drag, then composition. After that the parents get the key, so a dialog around a field can close on Escape.
 
 A key press runs in this order:
 
-1. `Escape` dismisses the topmost `Portal`, unless text is composing.
+1. `Escape` closes an open `PopupWindow`, also a tooltip, or else dismisses the topmost `Portal`, unless text is composing.
 2. `window.Input.PreviewKeyPressed` runs. Returning `true` consumes the key.
 3. `window.Input.KeyPressed` runs when no modal scope exists.
 4. `OnKeyDown` of the focused element runs, or of the root element when nothing has focus. Returning `true` marks the key as handled, suppresses text input, stops bubbling, and enables key repeat.
-5. Built-in `Button` and text editing keys run, unless `PreventDefault()` was called.
+5. The activation keys of an element with `OnClick` and the text editing keys run, unless `PreventDefault()` was called.
 6. `OnKeyDown` of each ancestor runs up to the `FocusScope` boundary, unless `StopPropagation()` was called.
 7. Tab traversal, directional focus, and Back and Forward run, unless `PreventDefault()` was called.
 8. A key that nothing handled can activate a `Window.MenuBar` shortcut when no modal scope exists.

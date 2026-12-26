@@ -73,7 +73,16 @@ public class TextEditor : Element {
   /// Gets or sets the placeholder shown for an empty document.
   public prop Placeholder string { get -> placeholder set -> setMut(&placeholder, value ?? "") }
   /// Gets or sets optional software keyboard and autofill hints.
-  public prop InputOptions TextInputOptions? { get -> inputOpts set -> setMut(&inputOpts, value) }
+  /// Throws ArgumentException for InputPurpose.Password, because a TextEditor cannot hide its text.
+  public prop InputOptions TextInputOptions? {
+    get -> inputOpts
+    set {
+      if value != nil && value.Purpose == InputPurpose.Password {
+        throw ArgumentException("A TextEditor cannot hide its text. Use a TextEntry for a password.", "value")
+      }
+      setMut(&inputOpts, value)
+    }
+  }
   /// Gets or sets whether logical line numbers are shown outside the document.
   public prop ShowLineNumbers bool { get -> showNums set -> setMut(&showNums, value) }
   /// Gets or sets the logical-line overscan used by viewport layout.

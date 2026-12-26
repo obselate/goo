@@ -127,9 +127,9 @@ internal class AccessibilityManager(owner Window) {
         return true
     }
 
-    internal func InvokeDeclared(target Node, request AccessibilityActionRequest) bool? {
+    internal func InvokeDeclared(target Node, request AccessibilityActionRequest) bool {
         guard let decl = AccessibilityMetadata.Value(target), let handler = decl.OnAction
-            && Array.IndexOf(decl.RawActions, request.Action) >= 0 else { return nil }
+            && Array.IndexOf(decl.RawActions, request.Action) >= 0 else { return false }
         let owner = CallbackDispatch.ResolveOwner(handler, CellOwnership.ForCallback(target))
         return CallbackDispatch.Ask(owner, request, handler)
     }

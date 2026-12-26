@@ -174,7 +174,7 @@ internal sealed class SizedNodeState : IDisposable {
 
 internal partial class Reconciler {
   private func reconcileSized(n Node, blob Sized, initial bool) {
-    applyStyle(n, blob, blob.Focusable, initial)
+    applyStyle(n, blob, blob.TakesFocus, initial)
     if initial || n.RetainedSizedState == nil {
       n.RetainedSizedState = SizedNodeState(blob, Context, Owner, expandingCell, RetainedInvalidated)
       return

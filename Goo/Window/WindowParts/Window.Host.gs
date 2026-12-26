@@ -368,7 +368,10 @@ public partial class Window {
     if let s = native as SdlHost? { s.CallbackContext = CallbackContext() }
     native.PreferencesChanged += applyPreferences
     native.PointerPressed += (_, _, _, _, _, _, _, _) -> DismissChildMenus(PopupDismissReason.OutsideInteraction)
-    native.KeyPressed += (key, _, _) -> { if key == Key.Escape || key == Key.BrowserBack { popup?.Dismiss(PopupDismissReason.Escape) } }
+    native.KeyPressed += (key, _, _) -> {
+      // With an open tooltip the key closes only the tooltip, in KeyboardInput.
+      if !HasChildPopup && key is Key.Escape or Key.BrowserBack { popup?.Dismiss(PopupDismissReason.Escape) }
+    }
     native.VisibilityChanged += observeVisibility
     observedOcclusion = WindowOcclusion.Unknown
     native.OcclusionChanged += v -> {
@@ -415,10 +418,9 @@ public partial class Window {
       let prev = pendingPopupFocus?.Target as Node?
       pendingPopupFocus = nil
       if let p = prev && !p.Retired && PopupOwnerOpen && !IsInputBlocked { FocusElement(p) }
-    } else {
-      input.FocusLost(node, resolver)
-      markDirtyAndRender()
-    }
+      pendingReconcileEffects |= EfInput
+    } else { input.FocusLost(node, resolver) }
+    markDirtyAndRender()
     RefreshPlatformInput()
     if !changed { return }
     (accessibility?.Adapter as NativeAccessibilityAdapter?)?.FocusChanged(focused)
@@ -432,7 +434,14 @@ public partial class Window {
     let s = Interlocked.CompareExchange(&closeRequested, 0, 1)
     if s == 2 { return true }
     if s != 1 { return false }
-    if let closing = onClosing && !CallbackDispatch.Ask(closingOwner, closing) { return false }
+    let e = WindowClosingEvent()
+    notifications.Closing.Raise(e, (h, v) -> {
+      try { h(v) } catch (err Exception) {
+        v.Cancel = true
+        rethrow
+      }
+    })
+    if e.Cancel { return false }
     Interlocked.Exchange(&closeRequested, 2)
     return true
   }
@@ -837,7 +846,7 @@ public partial class Window {
     if let e = err { ExceptionDispatchInfo.Capture(e).Throw() }
   }
 
-  /// Closes the window unconditionally on its UI thread, bypassing OnClosing.
+  /// Closes the window unconditionally on its UI thread, without the Closing event.
   public func Close() {
     requireUiThread("Window.Close")
     if embeddedHost == nil && scheduler.InLiveResize {

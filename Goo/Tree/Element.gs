@@ -222,12 +222,22 @@ public abstract class Element : Blob {
   public prop DefaultStyle Style? {
     get -> Rare?.DefaultStyle set { if let d = mutRare(value != nil) { d.DefaultStyle = value } } }
   /// Gets or sets whether this element can receive keyboard focus.
-  public prop Focusable bool { get -> bit(4) set -> mutBit(4, value) }
+  public prop Focusable bool {
+    get -> bit(4)
+    set {
+      mutBit(4, value)
+      blobState = blobState | 2048
+    }
+  }
+  internal prop HasAuthoredFocusable bool { get -> bit(2048) }
+  internal prop TakesFocus bool { get -> bit(4 | 16) && (bit(4) || !bit(2048)) }
   /// Gets or sets whether a focusable element participates in sequential Tab navigation. Defaults to true.
   public prop TabStop bool { get -> !bit(512) set -> mutBit(512, !value) }
   /// Gets or sets whether this element and its descendants reject input.
+  /// A parent still gets hover, pointer events, the wheel and drops over them, but no click.
   public prop Disabled bool { get -> bit(8) set -> mutBit(8, value) }
-  /// Gets or sets whether keyboard focus is requested after mounting while nothing else holds focus.
+  /// Gets or sets whether this element takes the keyboard focus once, when it mounts and nothing else has it.
+  /// Makes the element focusable unless Focusable is false.
   public prop AutoFocus bool { get -> bit(16) set -> mutBit(16, value) }
   internal func updateSparseInputState() { setBit(32, InputMetadata.HasState(this)) }
 
@@ -297,6 +307,7 @@ public abstract class Element : Blob {
   public prop OnBlur Action[FocusEvent]? {
     get -> InputCallbacks.BlobBlur(this) set -> mutateStyle(() -> InputCallbacks.SetBlobBlur(this, value)) }
   /// Gets or sets optional custom IME callbacks while this element has focus.
+  /// Throws InvalidOperationException for OnInput on a TextEntry or TextEditor, which use OnChange.
   public prop Ime TextIme? {
     get -> TextInputCallbacks.BlobIme(this) set -> mutateStyle(() -> TextInputCallbacks.SetBlobIme(this, value)) }
   /// Gets or sets the optional in-app drag source descriptor.

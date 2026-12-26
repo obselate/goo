@@ -67,7 +67,7 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
         suppressedTextKey = Key.Unknown
         compCommitPending = false
         if diagHook?.Invoke(e.Key, e.Modifiers) == true { return true }
-        if e.Key == Key.Escape && !compActive && Portals.Dismiss(root, PopupDismissReason.Escape) { return true }
+        if e.Key == Key.Escape && !compActive && resolver.Owner?.TryDismissTopOverlay() == true { return true }
         if resolver.Owner?.PreviewKeyPress(e.Key, e.Modifiers) == true { return true }
         let modalFree = root == nil || FocusScopes.ModalRoot(root) == nil
         if modalFree { resolver.Owner?.NotifyKeyPressed(e.Key, e.Modifiers) }
@@ -191,7 +191,7 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
   internal func StopKeyRepeat(key Key) { if key == heldKey { resetRepeat() } }
 
   internal func BeginPress(resolver Resolver, n Node) bool {
-    if n.Kind != NodeKind.Button || focus.FocusedNode() != n || !canReceiveInput(n) { return false }
+    if focus.FocusedNode() != n || !canReceiveInput(n) { return false }
     clearButtonPress(resolver)
     pressedBtnM = NodeMount(n)
     pressedKey = dispatchingKey
@@ -298,7 +298,13 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
   private func dispatchFocusedDefault(start Node, key Key, mods KeyModifiers, repeat bool, down bool,
     root Node?, resolver Resolver, text TextInput, pointer PointerInput) KeyboardDispatchResult {
     let isActivate = key == Key.Enter || key == Key.KeypadEnter || key == Key.Select || key == Key.GamepadA
-    if start.Kind == NodeKind.Button {
+    if start.Kind == NodeKind.Text && start.FocusedTextLink >= 0 && down && !compActive
+      && isActivate && mods == KeyModifiers.None {
+      if !repeat { TextLinks.Activate(start, start.FocusedTextLink) }
+      return kdr(true)
+    }
+    if (isActivate || key == Key.Space || key == Key.Escape)
+      && (start.Kind == NodeKind.Button || start.HasClickHandler && !inputSubIsTextKind(start)) {
       if down && !compActive {
         if mods == KeyModifiers.None && (isActivate || key == Key.Space) {
           if !repeat { if isActivate { hitActivate(root, start) } else { BeginPress(resolver, start) } }
@@ -312,12 +318,6 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
         EndPress(root, resolver, start, true)
         return kdr(true, false, false)
       }
-      return KeyboardDispatchResult{}
-    }
-    if start.Kind == NodeKind.Text && start.FocusedTextLink >= 0 && down && !compActive
-      && isActivate && mods == KeyModifiers.None {
-      if !repeat { TextLinks.Activate(start, start.FocusedTextLink) }
-      return kdr(true)
     }
     return down && (!compActive || key == Key.Escape) && (inputSubIsTextKind(start) || start.Selectable)
       ? dispatchTextDefault(start, key, mods, repeat, root, resolver, text, pointer)
@@ -342,12 +342,10 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
         return kdr(true)
       }
       if !target.Selectable && key == Key.Escape && !mods.HasShift {
-        if !repeat && !pointer.CancelDrag(root) && !text.HandleCompositionCancel(root) {
-          text.ExecuteEditorCommand(root, resolver, TextCommand(TextCommandKind.CancelEdit))
-        }
+        let used = !repeat && (pointer.CancelDrag(root) || text.HandleCompositionCancel(root)) || compActive
         compActive = false
         compCommitPending = false
-        return kdr(true)
+        return used ? kdr(true) : KeyboardDispatchResult{}
       }
       kind = switch key {
         case Key.Left: TextCommandKind.MoveLeft

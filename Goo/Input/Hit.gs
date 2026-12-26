@@ -188,6 +188,28 @@ internal func hitChainInto(n Node, x float32, y float32, sink List[NodeMount]) {
   let _ = hitWalk(n, x, y, sink, nil)
 }
 
+// Cuts the path at the first disabled node, which blocks only the click of the nodes above it.
+// Returns false when a disabled portal or a focus scope keeps all input.
+internal func cutDisabled(root Node, path List[NodeMount], out disabled Node?) bool {
+  disabled = nil
+  if path.Count == 0 { return true }
+  guard let top = path[path.Count - 1].Current && (!root.HasFocusScopes || FocusScopes.Allows(root, top)) else {
+    return false
+  }
+  for i in 0 ... path.Count {
+    guard let n = path[i].Current else { return false }
+    if !n.Disabled { continue }
+    for j in i ... path.Count {
+      guard let d = path[j].Current else { return false }
+      if d.FocusScopeBoundary || d.IsPortal { return false }
+    }
+    disabled = top
+    path.RemoveRange(i, path.Count - i)
+    break
+  }
+  return true
+}
+
 internal func hasActivation(n Node) bool -> n.HasClickHandler
 
 internal func hitActivate(root Node?, target Node) bool {
@@ -200,11 +222,14 @@ internal func hitActivate(root Node?, target Node) bool {
 
 internal func isInteractiveContent(n Node) bool -> n.HasClickHandler || n.Focusable
 
+private func takesPointer(t Text?) bool -> t != nil && (t.Selectable || t.LinkSpans != nil)
+
 internal func resolvedHitTestSelf(b Blob, focusable bool, entries StyleEntries?,
   hover StyleEntries?, active StyleEntries?) bool {
   guard let el = b as Element? else { return focusable }
   if el.HasAuthoredHitTestSelf { return el.AuthoredHitTestSelf }
   return focusable || hover != nil || active != nil
+    || el.HasAuthoredFocusable && takesPointer(el as Text?)
     || b.Kind == BlobKind.Button || b.Kind == BlobKind.TextEntry || b.Kind == BlobKind.TextEditor
     || (b.Kind == BlobKind.Container && (el.Rare?.ContainerDragsWindow ?? false))
     || el.OnClick != nil || el.OnClickAsync != nil || el.OnPointerDown != nil || el.OnPointerMove != nil

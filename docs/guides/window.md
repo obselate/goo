@@ -170,7 +170,7 @@ The background, border and other box styles of the owner's `Theme` do not paint 
 | `Open` | Call once per instance on the owner thread. Returns `bool`. Use parent-content layout units. `size: LayoutSize(width, height)` sets an explicit size. Nil measures the root once within `maximum` and the display work area. Size follows the owner's UiScale. |
 | Percent root axes | Measured percentages use the smaller of `maximum` and the display work area as their basis. The popup takes the resolved size, so 50% uses half that basis and 100% fills it. |
 | `PopupKind.Menu` | Receives input. Wayland needs the native button, key or touch event being handled, or a parent popup grab. |
-| `PopupKind.Tooltip` | Receives no input. It needs no grab. |
+| `PopupKind.Tooltip` | Receives no input. It needs no grab. Escape and Back in the owner close it first. |
 | `Metrics` | Actual logical and framebuffer sizes. Native display bounds can change placement and size. |
 | `UpdatePlacement` | Updates the parent-local anchor, size, maximum and placement and returns `bool`. An omitted value keeps its last value. A popup without a size measures its current root again. Wayland anchors must stay inside the parent. |
 | `Dismissed` | Runs once after descendants and pending GPU work close. The owner hide/close, Escape, outside input or focus loss dismisses the chain. |
@@ -208,8 +208,8 @@ child. Closing a modal restores the previous owner element's focus when it remai
 mounted and requests native owner activation.
 
 Once the owner accepts close, descendants close first and cannot veto it.
-Put save policy on the owner. A child `RequestClose` uses its own policy, and
-`Close()` closes unconditionally without invoking `OnClosing`.
+Put save policy on the owner. A child `RequestClose` raises its own `Closing` event, and
+`Close()` closes unconditionally without it.
 
 ## Native size constraints
 
@@ -435,11 +435,11 @@ Wayland has no direct unminimize request. Restore into a new window or request a
 
 ## Observe window notifications
 
-Subscribe to `StateChanged`, `FocusChanged`, `MetricsChanged`, `VisibilityChanged`, `OcclusionChanged`, `DisplayChanged`, `PreferencesChanged`, and `window.Input.KeyPressed` with `+=` on the window UI thread. Each event supports independent listeners. Each listener rebuilds the `Cell` that added it, except on `MetricsChanged`. Remove listeners with `-=` when their ownership ends.
+Subscribe to `Closing`, `StateChanged`, `FocusChanged`, `MetricsChanged`, `VisibilityChanged`, `OcclusionChanged`, `DisplayChanged`, `PreferencesChanged`, and `window.Input.KeyPressed` with `+=` on the window UI thread. Each event supports independent listeners. Each listener rebuilds the `Cell` that added it, except on `MetricsChanged`. Remove listeners with `-=` when their ownership ends.
 
 `DisplayChanged` runs when the window changes display, or when its display changes scale, position, mode, or usable bounds. `OcclusionChanged` reports `WindowOcclusion` on Wayland and macOS. `Occlusion` stays `Unknown` on other hosts.
 
-`OnClosing` is the single close-policy callback; returning `false` vetoes `RequestClose()`. Call unconditional `window.Close()` on the UI thread to bypass `OnClosing` after an async save or confirmation dialog completes.
+`Closing` runs when the user or `RequestClose()` asks to close the window. Every handler runs. Set `Cancel` on its `WindowClosingEvent` to keep the window open. An error in a handler also keeps it open. After an async save or confirmation dialog, call `window.Close()` on the UI thread, which closes without the event.
 
 `MetricsChanged` includes `UiScale` and runs when that scale changes.
 Raster selection uses `max(DisplayScaleX, DisplayScaleY) * UiScale`.

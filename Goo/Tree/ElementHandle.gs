@@ -154,8 +154,8 @@ public class ElementHandle {
     return run((o, n) -> o.BlurElement(n))
   }
 
-  /// Invokes this eligible mounted button's click callback and rebuilds its owning cell.
-  /// @returns False when unmounted, ineligible, or not a button with a click callback.
+  /// Clicks this element, as Enter and Space do on a focused element with OnClick.
+  /// @returns False when the element is unmounted, cannot take input, or has no OnClick.
   public func Activate() bool -> run((o, n) -> o.ActivateElement(n))
 
   private func scrollAbs(x float64?, y float64?, jump bool) bool {

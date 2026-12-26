@@ -18,6 +18,7 @@ internal partial class PointerInput {
   private let queue InputEventQueue
   private var hoverChain List[NodeMount] = List[NodeMount]()
   private var hoverOwners List[Cell?] = List[Cell?]()
+  private var hoverTopM NodeMount
   private var scratchHoverOwners List[Cell?] = List[Cell?]()
   private var hoverGen int64
   private var scratchChain List[NodeMount] = List[NodeMount]()
@@ -439,7 +440,8 @@ internal partial class PointerInput {
     guard let tree = root else { return false }
     var changed = false
     if allowHover {
-      hitEnabledChain(tree, x, y, scratchChain)
+      hitEnabledChain(tree, x, y, scratchChain, out let off)
+      hoverTopM = off == nil && scratchChain.Count > 0 ? scratchChain[scratchChain.Count - 1] : NodeMount(off)
       changed = !sameNodes(hoverChain, scratchChain)
       if changed { commitHoverRoute(resolver, x, y) }
       else {
@@ -512,11 +514,11 @@ internal partial class PointerInput {
     clearPressChain(resolver)
     current.ClkM = NodeMount{}
     current.ClearDragSel()
-    if !hitEnabledChain(tree, x, y, current.PressChain) { return false }
+    if !hitEnabledChain(tree, x, y, current.PressChain, out let off) { return false }
     for m in current.PressChain {
       guard let p = m.Current else { continue }
       p.PointerPressCount++
-      if !p.Pressed {
+      if off == nil && !p.Pressed {
         p.Pressed = true
         resolver.Invalidate(p, false)
       }
@@ -524,7 +526,7 @@ internal partial class PointerInput {
     if !semantic { return current.PressChain.Count > 0 }
     var target Node?
     for i in current.PressChain.Count ... 0 {
-      if let c = current.PressChain[i - 1].Current && c.Focusable {
+      if let c = current.PressChain[i - 1].Current && (c.Focusable || c.Selectable) {
         target = c
         break
       }
@@ -547,6 +549,7 @@ internal partial class PointerInput {
       return false
     }
     current.ClearClickTargets()
+    if off != nil { return current.PressChain.Count > 0 }
     for i in current.PressChain.Count ... 0 {
       guard let n = current.PressChain[i - 1].Current else { break }
       if hasActivation(n) {
@@ -555,15 +558,13 @@ internal partial class PointerInput {
       }
       if n.FocusScopeBoundary { break }
     }
-    if !chainDisabled(current.PressChain) {
-      for i in current.PressChain.Count ... 0 {
-        if let c = current.PressChain[i - 1].Current && c.TextLinks != nil {
-          let hitLink = TextLinks.HitTest(c, x, y)
-          if hitLink >= 0 {
-            current.LinkM = NodeMount(c)
-            current.PressedLinkIdx = hitLink
-            break
-          }
+    for i in current.PressChain.Count ... 0 {
+      if let c = current.PressChain[i - 1].Current && c.TextLinks != nil {
+        let hitLink = TextLinks.HitTest(c, x, y)
+        if hitLink >= 0 {
+          current.LinkM = NodeMount(c)
+          current.PressedLinkIdx = hitLink
+          break
         }
       }
     }
@@ -666,7 +667,7 @@ internal partial class PointerInput {
         linkNode = ln
         linkIdx = current.PressedLinkIdx
       } else if let pressed = current.ClkM.Current, let tree = root {
-        if hitEnabledChain(tree, x, y, scratchChain) && containsNode(scratchChain, pressed) {
+        if hitEnabledChain(tree, x, y, scratchChain, out _) && containsNode(scratchChain, pressed) {
           target = pressed
         }
         scratchChain.Clear()
@@ -907,13 +908,13 @@ internal partial class PointerInput {
 
   private func runPointerRoute(route List[NodeMount], kind PointerEventKind, x float32, y float32,
     dx float64, dy float64, button PointerButton, modifiers KeyModifiers,
-    transformed bool, cancelPositions List[Point]?) bool {
+    transformed bool, cancelPositions List[Point]?, fromDisabled bool = false) bool {
     let isCancel = cancelPositions != nil
     dispatchGen++
     let gen = dispatchGen
     control.Begin(gen, isCancel ? nil : current.Cap.Target.Current)
     let (contact, routeCount) = (current, route.Count)
-    var interactiveChild = false
+    var interactiveChild = fromDisabled
     try {
       for i in route.Count ... 0 {
         let mount = route[i - 1]
@@ -936,20 +937,25 @@ internal partial class PointerInput {
         control.SetCurrentTarget(gen, n)
         let cb = isCancel ? n.OnPointerCancel : kind == PointerEventKind.Press ? n.OnPointerDown
           : kind == PointerEventKind.Move ? n.OnPointerMove : n.OnPointerUp
+        let stopped = control.PropagationStopped
         if !isCancel && (current.PointerDrag != nil
           || kind == PointerEventKind.Press && n.OnPointerDrag != nil) {
           dispatchPointerDrag(n, ev, kind, route, i - 1, transformed)
         }
         try {
-          if let handler = cb { CallbackDispatch.Invoke(handler, ev, CellOwnership.InRoute(route, i - 1)) }
+          if let handler = cb && !stopped { CallbackDispatch.Invoke(handler, ev, CellOwnership.InRoute(route, i - 1)) }
         } finally { control.SetCurrentTarget(gen, nil) }
         if current != contact || route.Count != routeCount || mount.Current == nil
           || !route[i - 1].Equals(mount) {
           if !isCancel { current = contact }
           return true
         }
-        if control.PropagationStopped || n.FocusScopeBoundary { break }
+        if n.FocusScopeBoundary || control.PropagationStopped && kind != PointerEventKind.Press
+          && current.PointerDrag?.Started != false { break }
         interactiveChild = interactiveChild || isInteractiveContent(n)
+      }
+      if kind == PointerEventKind.Press && button == PointerButton.Primary && control.DefaultPrevented {
+        current.PointerDrag = nil
       }
       if !isCancel { applyCaptureRequests(button, route) }
       return control.DefaultPrevented
@@ -960,6 +966,7 @@ internal partial class PointerInput {
     dx float64, dy float64, button PointerButton, modifiers KeyModifiers, timeS float64 = 0.0) bool {
     guard let tree = root else { return false }
     var captured = false
+    var off Node?
     let pendingDrag = kind != PointerEventKind.Press && current.PointerDrag?.Started == false
     if (kind == PointerEventKind.Move || kind == PointerEventKind.Release)
       && current.Cap.Target.Current != nil {
@@ -974,7 +981,7 @@ internal partial class PointerInput {
         clearCapture(GestureCancelReason.OwnerUnavailable)
         return false
       }
-    } else if !hitEnabledChain(tree, x, y, scratchChain) {
+    } else if !hitEnabledChain(tree, x, y, scratchChain, out off) {
       if kind == PointerEventKind.Press { current.ResetClick() }
       return false
     }
@@ -986,13 +993,8 @@ internal partial class PointerInput {
     } else {
       if current.MovedPastClick(x, y) { current.LpM = NodeMount{} }
       if kind == PointerEventKind.Release && button == current.LastPressButton {
-        if captured || pendingDrag {
-          scratchChain.Clear()
-          hitChainInto(tree, x, y, scratchChain)
-        }
-        if chainDisabled(scratchChain) || clickSequenceTarget(scratchChain) != current.LpM.Current {
-          current.LpM = NodeMount{}
-        }
+        if captured || pendingDrag { hitEnabledChain(tree, x, y, scratchChain, out _) }
+        if clickSequenceTarget(scratchChain) != current.LpM.Current { current.LpM = NodeMount{} }
         if captured || pendingDrag { scratchChain.Clear() }
       }
     }
@@ -1002,7 +1004,7 @@ internal partial class PointerInput {
       let py = kind == PointerEventKind.Move ? y - float32(dy) : y
       if !mapRoute(route, x, y, px, py, routePos, routeDelta) { return false }
     }
-    try { return runPointerRoute(route, kind, x, y, dx, dy, button, modifiers, transformed, nil) }
+    try { return runPointerRoute(route, kind, x, y, dx, dy, button, modifiers, transformed, nil, off != nil) }
     finally { if !captured { scratchChain.Clear() } }
   }
 
@@ -1051,6 +1053,7 @@ internal partial class PointerInput {
   }
 
   private func clearHover(resolver Resolver) {
+    hoverTopM = NodeMount{}
     if hoverChain.Count == 0 { return }
     scratchChain.Clear()
     try {
@@ -1120,9 +1123,8 @@ internal partial class PointerInput {
 
   internal func CurrentCursor() Cursor {
     current = mouse
-    if hoverChain.Count == 0 { return Cursor.Default }
-    guard let top = hoverChain[hoverChain.Count - 1].Current else { return Cursor.Default }
-    return top.TextLinks != nil && TextLinks.HitTest(top, cursor.X, cursor.Y) >= 0
+    guard let top = hoverTopM.Current else { return Cursor.Default }
+    return top.TextLinks != nil && canReceiveInput(top) && TextLinks.HitTest(top, cursor.X, cursor.Y) >= 0
       ? Cursor.Pointer : top.Cursor
   }
 
@@ -1151,7 +1153,10 @@ internal partial class PointerInput {
   internal func HitInfo(root Node?, x float32, y float32) InputHitInfo {
     guard let tree = root else { return InputHitInfo{} }
     var info InputHitInfo
-    if !hitEnabledChain(tree, x, y, hitChain) { return info }
+    if !hitEnabledChain(tree, x, y, hitChain, out let off) || off != nil {
+      hitChain.Clear()
+      return info
+    }
     for m in hitChain {
       guard let c = m.Current else { continue }
       if c.IsPortal { info.DragsWindow = false }
@@ -1168,22 +1173,11 @@ internal partial class PointerInput {
     return info
   }
 
-  private func hitEnabledChain(root Node, x float32, y float32, chain List[NodeMount]) bool {
+  private func hitEnabledChain(root Node, x float32, y float32, chain List[NodeMount], out disabled Node?) bool {
     chain.Clear()
     hitChainInto(root, x, y, chain)
-    if !chainDisabled(chain) { return true }
+    if cutDisabled(root, chain, out disabled) { return true }
     chain.Clear()
-    return false
-  }
-
-  private func chainDisabled(chain List[NodeMount]) bool {
-    if chain.Count == 0 { return false }
-    guard let root = chain[0].Current, let target = chain[chain.Count - 1].Current else { return true }
-    if root.HasFocusScopes && !FocusScopes.Allows(root, target) { return true }
-    for m in chain {
-      guard let n = m.Current else { return true }
-      if n.Disabled { return true }
-    }
     return false
   }
 
@@ -1217,23 +1211,9 @@ internal partial class PointerInput {
   private func handleWheel(root Node?, x float32, y float32, dx float32, dy float32,
     modifiers KeyModifiers, precision WheelPrecision = WheelPrecision.PlatformDefault) bool {
     guard let tree = root else { return false }
-    scratchChain.Clear()
     try {
-      hitChainInto(tree, x, y, scratchChain)
-      if scratchChain.Count == 0 { return false }
-      guard let r0 = scratchChain[0].Current, let tgt = scratchChain[scratchChain.Count - 1].Current
-        && (!r0.HasFocusScopes || FocusScopes.Allows(r0, tgt)) else { return false }
-      for i in 0 ... scratchChain.Count {
-        guard let n = scratchChain[i].Current else { return false }
-        if !n.Disabled { continue }
-        for j in i ... scratchChain.Count {
-          guard let d = scratchChain[j].Current else { return false }
-          if d.FocusScopeBoundary || d.IsPortal { return false }
-        }
-        scratchChain.RemoveRange(i, scratchChain.Count - i)
-        break
-      }
-      if scratchChain.Count == 0 || dispatchWheel(scratchChain, x, y, dx, dy, modifiers) { return false }
+      if !hitEnabledChain(tree, x, y, scratchChain, out _) || scratchChain.Count == 0
+        || dispatchWheel(scratchChain, x, y, dx, dy, modifiers) { return false }
       let horiz = modifiers.HasShift && dx == 0.0F && dy != 0.0F
       return turnWheel(wheelTurnH, false, horiz ? -dy : dx, x, y, precision)
         | turnWheel(wheelTurnV, true, horiz ? 0.0F : -dy, x, y, precision)
@@ -1403,7 +1383,7 @@ internal partial class PointerInput {
   internal func PointerDragHits(root Node?, target Node?, position Point) bool {
     guard let tree = root, let el = target else { return false }
     try {
-      return hitEnabledChain(tree, float32(position.X), float32(position.Y), hitChain)
+      return hitEnabledChain(tree, float32(position.X), float32(position.Y), hitChain, out _)
         && containsNode(hitChain, el)
     } finally { hitChain.Clear() }
   }
@@ -1458,7 +1438,7 @@ internal partial class PointerInput {
   private func tryBeginScrollInteraction(root Node, resolver Resolver, x float32, y float32) bool {
     if current.Cap.Target.Current != nil { return false }
     try {
-      if !hitEnabledChain(root, x, y, scratchChain) { return false }
+      if !hitEnabledChain(root, x, y, scratchChain, out _) { return false }
       for i in scratchChain.Count ... 0 {
         guard let n = scratchChain[i - 1].Current && scrollNodePoint(n, x, y, out var pt) else { continue }
         if tryBeginScrollAxis(n, true, pt.X, pt.Y, resolver)
@@ -1533,8 +1513,7 @@ internal partial class PointerInput {
   }
 
   internal func ScrollbarAt(root Node, x float32, y float32) bool {
-    hitChain.Clear()
-    hitChainInto(root, x, y, hitChain)
+    hitEnabledChain(root, x, y, hitChain, out _)
     scrollbarsAt(x, y, hitChain, out var h, out var v)
     hitChain.Clear()
     return h != nil || v != nil
@@ -1544,7 +1523,6 @@ internal partial class PointerInput {
     out horizontal Node?, out vertical Node?) {
     horizontal = nil
     vertical = nil
-    if chainDisabled(chain) { return }
     for i in chain.Count ... 0 {
       guard let n = chain[i - 1].Current && scrollNodePoint(n, x, y, out var pt) else { continue }
       if vertical == nil && scrollThumb(n, true, out var vg) && vg.HitBounds.Contains(pt.X, pt.Y) {

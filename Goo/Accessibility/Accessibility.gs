@@ -327,7 +327,8 @@ public class Accessibility {
         get -> copyArr(actions)
         set -> setF(&actions, cloneActions(value))
     }
-    /// Gets the handler for advertised composed-control actions.
+    /// Gets the handler for the actions in Actions. Return true when it handled the action.
+    /// When it returns false, the built-in action of the element runs.
     public prop OnAction((AccessibilityActionRequest) -> bool)? {
         get -> onAction
         set -> setF(&onAction, value)

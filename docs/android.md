@@ -214,7 +214,7 @@ TextEntry{
 - Autofill replaces the focused value. This is not a multi-field autofill form.
 - Hints do not validate input.
 - Without options, entries request Done and multiline editors request None.
-- `InputPurpose.Password` masks TextEntry like `Password: true`. Use TextEntry for protected values.
+- `InputPurpose.Password` masks TextEntry like `Password: true`. Use TextEntry for protected values. A TextEditor throws for it.
 - Desktop ignores other keyboard and autofill hints.
 
 `GooView.DismissKeyboardOnSubmit` defaults to `true`. IME Done sends Submit and

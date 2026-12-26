@@ -158,12 +158,20 @@ public func (left WindowMetrics) operator == (right WindowMetrics) bool -> left.
 /// Reports whether two window metric snapshots differ.
 public func (left WindowMetrics) operator != (right WindowMetrics) bool -> !left.Equals(right)
 
+/// Describes a request to close a window.
+public class WindowClosingEvent {
+  internal init() { }
+  /// Gets or sets whether the window stays open. Every handler can read and change it.
+  public prop Cancel bool { get; set; }
+}
+
 internal struct WindowNotifications {
   internal var StateChanged CellHandlers[Action[WindowState]]
   internal var KeyPressed CellHandlers[Action[Key, KeyModifiers]]
   internal var InputActivity Action[WindowInputKind]?
   internal var PreviewKeyPressed CellHandlers[Func[Key, KeyModifiers, bool]]
   internal var FocusChanged CellHandlers[Action[bool]]
+  internal var Closing CellHandlers[Action[WindowClosingEvent]]
   internal var VisibilityChanged CellHandlers[Action[bool]]
   internal var OcclusionChanged CellHandlers[Action[WindowOcclusion]]
   internal var PreferencesChanged CellHandlers[Action[PlatformPreferences]]
@@ -300,8 +308,6 @@ public partial class Window {
   internal var isOpen bool
   private let settings StateDependency = StateDependency()
   private var notifications WindowNotifications
-  private var onClosing (() -> bool)?
-  private var closingOwner Cell?
 
   shared {
     @ThreadStatic private var currentWindow Window?
@@ -441,6 +447,7 @@ public partial class Window {
   internal prop DiagnosticsSession DevToolsSession? { get -> diagnosticsSession }
   internal prop PaintMotionPump MotionPump { get -> motionPump }
   internal prop ContainerFocusNodes HashSet[Node] { get -> input.ContainerFocusNodes }
+  internal func RequestAutoFocus(n Node) { input.Focus.RequestAutoFocus(n) }
   internal func LayerPromotionReasonsFor(node Node) VulkanLayerPromotionReasons ->
     vkTarget?.LayerPromotionReasons(node) ?? VulkanLayerPromotionReasons.None
   /// Gets the selected rendering device, or Unknown with an empty name before Open or when unavailable.
@@ -621,14 +628,12 @@ public partial class Window {
     add { wire("Window.InputActivity", ref notifications.InputActivity, value, true) }
     remove { wire("Window.InputActivity", ref notifications.InputActivity, value, false) }
   }
-  /// Gets or sets the close-request handler. Return false to veto closure.
-  /// OS termination bypasses this handler.
-  /// Accepted requests do not invoke the handler again while teardown finishes.
-  public prop OnClosing (() -> bool)? { get -> Follow(onClosing)
-    set(v) {
-      setField("Window.OnClosing", ref onClosing, v)
-      closingOwner = if let handler = v { CallbackDispatch.OwnerOf(handler) } else { nil }
-    }
+  /// Occurs when RequestClose or the user asks to close the window. Set Cancel to keep it open.
+  /// An error in a handler also keeps it open. Close and OS termination do not raise this event.
+  /// An accepted request does not raise it again while the window closes.
+  public event Closing Action[WindowClosingEvent] {
+    add { wire("Window.Closing", ref notifications.Closing, value, true) }
+    remove { wire("Window.Closing", ref notifications.Closing, value, false) }
   }
   /// Occurs after the native window focus state changes.
   public event FocusChanged Action[bool] {
