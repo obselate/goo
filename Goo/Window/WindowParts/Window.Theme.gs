@@ -119,7 +119,7 @@ private func clearOverlayInteraction(n Node) {
 public partial class Window {
   private var declaredTheme Theme?
   private var effectiveTheme Theme?
-  private var themeMode ThemeMode = ThemeMode.System
+  private var themeMode ThemeMode?
   private var themeTransition ((float64, float64, float64) -> Simulation)?
   private var themeTransitionOverlay ((ThemeTransitionFrame) -> Blob?)?
   private var themeColorParticle WinSubThemeParticle?
@@ -131,7 +131,10 @@ public partial class Window {
   /// Gets the window's resolved active theme, or nil when unthemed.
   public prop EffectiveTheme Theme? { get -> ui("Window.EffectiveTheme", track(&tracked.Theme, effectiveTheme)) }
   internal prop EffectiveThemeInternal Theme? { get -> effectiveTheme }
-  internal prop ThemeModeInternal ThemeMode { get -> themeMode }
+  internal prop ThemeModeInternal ThemeMode { get -> themeMode ?? Owner?.ThemeModeInternal ?? ThemeMode.System }
+  private prop SourceTheme Theme? { get -> declaredTheme ?? Owner?.SourceTheme }
+  // A popup is part of the surface of its owner, so the box styles of the owner's Theme do not paint its root.
+  internal prop TakesOnlyInheritedStyles bool { get -> popup != nil && declaredTheme == nil }
   internal prop PortalRoot Node { get -> portalRoot }
 
   internal func ConfigureNodeLayoutTransition(n Node, value LayoutTransition?) {
@@ -142,23 +145,31 @@ public partial class Window {
 
   internal func themeOverlayCapturePending() bool -> pendingOverlay.Active && capture.Owner == CapTheme
 
-  /// Gets or sets the window-wide cascading theme. Nil restores blank-slate defaults.
+  /// Gets or sets the window-wide cascading theme. Nil uses the Theme of the Owner, or blank-slate defaults without one.
+  /// It fills only the window colors, Backdrop and ContentUnderTitlebar that the application did not set.
   /// Changing this property uses ThemeTransition (and ThemeTransitionOverlay when set), or cuts immediately when nil.
   public prop Theme Theme? {
     get -> Follow(declaredTheme) set(v) -> SetTheme(v, themeTransition, themeTransitionOverlay)
   }
 
-  /// Gets or sets how this window resolves light and dark variants of Theme. Defaults to System.
+  /// Gets or sets how this window resolves light and dark variants of Theme. The default is the mode of the Owner, or System without one.
   public prop ThemeMode ThemeMode {
-    get -> Follow(themeMode)
+    get -> Follow(ThemeModeInternal)
     set(v) {
       requireUiThread("Window.ThemeMode")
       WinSubRange(Enum.IsDefined[ThemeMode](v), "value")
       if themeMode == v { return }
       themeMode = v
-      SettingChanged()
-      sdl?.SetFrameTheme(resolvedFrameTheme())
-      refreshThemeForPreferences()
+      themeModeChanged()
+    }
+  }
+
+  private func themeModeChanged() {
+    SettingChanged()
+    sdl?.SetFrameTheme(resolvedFrameTheme())
+    refreshThemeForPreferences()
+    if let children = family?.Children {
+      for child in children { if child.themeMode == nil { child.themeModeChanged() } }
     }
   }
 
@@ -179,34 +190,43 @@ public partial class Window {
 
   /// Applies a window theme using an explicit one-shot simulation override.
   /// Pass nil for transition to force an immediate cut.
-  /// @param theme The theme to apply, or nil to clear theming.
+  /// @param theme The theme to apply, or nil to use the Theme of the Owner or none.
   /// @param transition The simulation factory for this switch, or nil for an immediate cut.
   public func SetTheme(theme Theme?, transition ((float64, float64, float64) -> Simulation)?) ->
     SetTheme(theme, transition, transition != nil ? themeTransitionOverlay : nil)
 
   /// Applies a window theme using explicit one-shot simulation and custom overlay overrides.
   /// Pass nil for transition to force an immediate cut, or nil for overlay to interpolate styles in place.
-  /// @param theme The theme to apply, or nil to clear theming.
+  /// @param theme The theme to apply, or nil to use the Theme of the Owner or none.
   /// @param transition The simulation factory for this switch, or nil for an immediate cut.
   /// @param overlay The custom overlay builder for this switch, or nil for in-place style interpolation.
   public func SetTheme(theme Theme?, transition ((float64, float64, float64) -> Simulation)?,
     overlay ((ThemeTransitionFrame) -> Blob?)?) {
     requireUiThread("Window.SetTheme")
     theme?.FreezeStyle(typeof(Window))
-    if Object.ReferenceEquals(declaredTheme, theme)
-      && Object.ReferenceEquals(effectiveTheme, theme?.ResolveFor(this))
-      && !pendingOverlay.Active { return }
+    let changed = !Object.ReferenceEquals(declaredTheme, theme)
     declaredTheme = theme
+    if !changed && Object.ReferenceEquals(effectiveTheme, SourceTheme?.ResolveFor(this))
+      && !pendingOverlay.Active { return }
     SettingChanged()
-    applyThemeResolved(theme, transition, overlay, false)
+    applySourceTheme(transition, overlay)
+  }
+
+  private func applySourceTheme(transition ((float64, float64, float64) -> Simulation)?,
+    overlay ((ThemeTransitionFrame) -> Blob?)?) {
+    applyThemeResolved(SourceTheme, transition, overlay, false)
+    if let children = family?.Children {
+      for child in children {
+        if child.declaredTheme == nil { child.applySourceTheme(child.themeTransition, child.themeTransitionOverlay) }
+      }
+    }
   }
 
   internal func refreshThemeForPreferences() {
     themeVariantEpoch++
     Theme.ThemeVariantEpochKey.Set(this, themeVariantEpoch)
-    if declaredTheme != nil || node != nil {
-      applyThemeResolved(declaredTheme, themeTransition, themeTransitionOverlay, true)
-    }
+    let source = SourceTheme
+    if source != nil || node != nil { applyThemeResolved(source, themeTransition, themeTransitionOverlay, true) }
   }
 
   internal func RegisterThemeFonts(source Theme?) {
@@ -321,6 +341,9 @@ public partial class Window {
     applyThemeImmediateOrLerp(nextDeclared, transition, refreshSubtreesWhenUnchanged)
   }
 
+  private func applyThemeColors(themeBackground Color, themeForeground Color) ->
+    applyColors(ownBackground ? background : themeBackground, ownForeground ? foreground : themeForeground)
+
   private func applyThemeImmediateOrLerp(nextDeclared Theme?,
     transition ((float64, float64, float64) -> Simulation)?, refreshSubtreesWhenUnchanged bool) {
     let nextEff = nextDeclared?.ResolveFor(this)
@@ -333,24 +356,21 @@ public partial class Window {
     Theme.ThemeContextKey.Set(this, nextEff)
     RegisterThemeFonts(nextDeclared)
     if !Object.ReferenceEquals(nextEff, nextDeclared) { RegisterThemeFonts(nextEff) }
-    if let eff = nextEff {
-      if let under = eff.ContentUnderTitlebar { ContentUnderTitlebar = under }
-      if let fb = eff.BackdropFallbackColor { BackdropFallbackColor = fb }
-    }
-    let bd = popup != nil ? WindowBackdrop.Transparent : (nextEff?.Backdrop ?? WindowBackdrop.Opaque)
+    if !ownContentUnderTitlebar { applyContentUnderTitlebar(nextEff?.ContentUnderTitlebar ?? false) }
+    if !ownBackdropFallback { applyBackdropFallback(nextEff?.BackdropFallbackColor ?? Color.Black) }
+    let bd = ownBackdrop ? backdrop : (nextEff?.Backdrop ?? WindowBackdrop.Opaque)
     let canBlur = sdl != nil ? (sdl!!.Transparent && IsTransparent) : (!IsOpen || IsTransparent)
-    let fallbackOpaqueBg = (bd is WindowBackdrop.Blurred or WindowBackdrop.Mica) && !canBlur
-    let nextBd = fallbackOpaqueBg ? WindowBackdrop.Opaque : bd
-    if backdrop != nextBd { Backdrop = nextBd }
-    var targetBg = popup != nil ? Color.Transparent : (nextEff?.BackgroundColor ?? Color.White)
+    let fallbackOpaqueBg = !ownBackdrop && (bd is WindowBackdrop.Blurred or WindowBackdrop.Mica) && !canBlur
+    applyBackdrop(fallbackOpaqueBg ? WindowBackdrop.Opaque : bd)
+    var targetBg = nextEff?.BackgroundColor ?? Color.White
     let targetFg = nextEff?.Color ?? Color.Black
     if fallbackOpaqueBg {
-      targetBg = nextEff?.BackdropFallbackColor
+      targetBg = (ownBackdropFallback ? backdropFallbackColor : nextEff?.BackdropFallbackColor)
         ?? (targetBg.A < uint8(255) ? targetBg.WithOpacity(1.0) : targetBg)
     }
     if !canAnimateTheme(transition) {
       themeColorParticle?.Cancel()
-      SetColors(targetBg, targetFg)
+      applyThemeColors(targetBg, targetFg)
       if let rn = node {
         resolver.ApplyThemeChange(rn, true, nil)
         dirtyRender()
@@ -363,9 +383,9 @@ public partial class Window {
       let fromFg = foreground
       (themeColorParticle ??= WinSubThemeParticle(this)).Start(factory, motionPump, p -> {
         let t = float32(p)
-        SetColors(interpolateStyleColor(fromBg, targetBg, t), interpolateStyleColor(fromFg, targetFg, t))
+        applyThemeColors(interpolateStyleColor(fromBg, targetBg, t), interpolateStyleColor(fromFg, targetFg, t))
         return true
-      }, () -> SetColors(targetBg, targetFg), nil)
+      }, () -> applyThemeColors(targetBg, targetFg), nil)
     } else { themeColorParticle?.Cancel() }
     if let rn = node { resolver.ApplyThemeChange(rn, false, ThemeSimulationDriver(factory)) }
     dirtyRender()

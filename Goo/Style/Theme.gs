@@ -543,19 +543,18 @@ public open class Theme : Style {
   internal func ScopedScrollbarEntries() StyleEntries? {
     if scopedRootComputed { return scopedSb }
     scopedRootComputed = true
+    scopedSb = pick(isScrollbar)
+    return scopedSb
+  }
+
+  internal func InheritedEntries() StyleEntries? -> pick((f StyleField) -> inheritable(f) || isScrollbar(f))
+
+  private func pick(keep Func[StyleField, bool]) StyleEntries? {
     guard let list = Entries() else { return nil }
-    var sb StyleEntries? = nil
+    var found StyleEntries?
     var c = list.Cursor()
-    while c.MoveNext() {
-      let e = c.Current
-      if e.Field is StyleField.ScrollbarX or StyleField.ScrollbarY {
-        let t = sb ??= StyleEntries()
-        t.Add(e)
-        if e.Payload != nil { t.MarkScrollbar() }
-      }
-    }
-    scopedSb = sb
-    return sb
+    while c.MoveNext() { if keep(c.Current.Field) { (found ??= StyleEntries()).Add(c.Current) } }
+    return found
   }
 }
 
@@ -635,3 +634,5 @@ internal sealed class ThemeScopeProvider : Cell, IDisposable {
     } finally { ContextEnvironment.Current = prev }
   }
 }
+
+private func isScrollbar(f StyleField) bool -> f is StyleField.ScrollbarX or StyleField.ScrollbarY

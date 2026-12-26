@@ -84,10 +84,11 @@ Identity:
 
 Styles and themes:
 
-- Apply a shared style with `Element.Style`. Derive styles with `Style.BasedOn` and themes with `Theme.BasedOn`.
+- Apply a shared style with `Element.Style`. Derive styles with `Style.BasedOn` and themes with `Theme.BasedOn`. Put one style on top of another with `style.With(over)`.
+- The most specific value wins, in any order of lines. A part wins over its shorthand on the same element (`PaddingStart` over `Padding`). A higher layer wins over a lower one: element, `Style`, `BasedOn`, `Theme`.
 - Remove an inherited value with `Style.None`, `Length.None`, `Gradient.None`, `ImageSource.None`, `Shader.None`, `Paint.None` or `Stroke.None`. Null means not set. Replace an inherited style with a style based on `Style.None`.
-- Set `Window.Theme` for the app and `Theme.Scope` for a region. Read values with `Theme.Read()`. Use `Theme.Classes` for named styles and `ThemeKey[T]` for your own typed values.
-- `With` returns a new theme. If you ignore the result, the value stays unset and `Get` returns the type's default, such as `0`.
+- Set `Window.Theme` for the app and `Theme.Scope` for a region. Popups and owned windows use the theme of their owner. A window color that you set stays when the theme changes. Read values with `Theme.Read()`. Use `Theme.Classes` for named styles and `ThemeKey[T]` for your own typed values.
+- `Theme.With` returns a new theme. If you ignore the result, the value stays unset and `Get` returns the type's default, such as `0`.
 
 An app theme with typed values and all three variants. Pass `AppTheme.Create()` to `Window.Theme`, and read `AppTheme.Colors().Text` in `Build`:
 

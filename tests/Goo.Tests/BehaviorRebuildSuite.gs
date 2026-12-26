@@ -85,6 +85,7 @@ internal sealed class RebuildStage : IDisposable {
 internal shared class BehaviorRebuildSuite {
     internal func Register(runner TestRunner) {
         runner.Add("Rebuild", "EventsRebuildTheCellThatAddedThem", () -> TestEvents(), false)
+        runner.Add("Rebuild", "EditorCommandsRebuildTheCellOfTheEditor", () -> TestEditorCommand(), false)
         runner.Add("Rebuild", "TimersAndPostsRebuildTheCellThatWroteThem", () -> TestTimersAndPosts(), false)
         runner.Add("Rebuild", "PostedWorkStaysOnTheUiThreadAfterClose", () -> TestPostAfterClose(), false)
         runner.Add("Rebuild", "EveryFrameEventsDoNotRebuild", () -> TestFrameEvents(), false)
@@ -162,14 +163,34 @@ internal shared class BehaviorRebuildSuite {
             ("RegisterNavigation", s -> {
                 let _ = s.Win.RegisterNavigation(NavigationHandler(nil, () -> { calls++ }))
             }, s -> Check.True(s.Win.TryNavigateBack())),
-            ("OnCommand", s -> { editor.OnCommand = (_ TextCommand) -> {
-                calls++
-                return true
-            } }, _ -> editor.Execute(TextCommand(TextCommandKind.SelectAll))),
         })
     }
 
-    private let editor TextEditorController = TextEditorController(TextDocument("text"))
+    private func TestEditorCommand() {
+        let selectAll = TextCommand(TextCommandKind.SelectAll)
+        for rich in []bool{ false, true } {
+            let document = TextDocument("text")
+            let editor = TextEditorController(document)
+            let layer = rich ? TextPresentationLayer(document) : nil
+            var handled = true
+            var builds = 0
+            var heard = 0
+            using let stage = RebuildStage(_ -> {
+                let build = ++builds
+                return TextEditor(editor){ RichTextLayer = layer, OnCommand = (_ TextCommand) -> {
+                    heard = build
+                    return handled
+                } }
+            })
+            let last = builds
+            Check.Equal(1, stage.Rebuilds(() -> Check.False(editor.Execute(selectAll))), "Handled, rich text $rich")
+            Check.Equal(last, heard)
+            handled = false
+            Check.Equal(1, stage.Rebuilds(() -> Check.True(editor.Execute(selectAll))), "Not handled, rich text $rich")
+            Check.Equal(last + 1, heard, "The handler of the last build, rich text $rich")
+            Check.Equal(rich ? "" : "text", editor.Copy(), "The rich text clipboard copies by itself")
+        }
+    }
 
     private func TestTimersAndPosts() {
         var calls = 0

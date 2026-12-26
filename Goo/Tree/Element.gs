@@ -95,9 +95,6 @@ public abstract class Element : Blob {
   internal prop inputCallbacks InputCallbackSet? {
     get -> Interaction?.InputCallbacks
     set { if Interaction != nil || value != nil { EnsureInteraction().InputCallbacks = value } } }
-  internal prop accessibilityDeclaration Accessibility? {
-    get -> Interaction?.AccessibilityDeclaration
-    set { if Interaction != nil || value != nil { EnsureInteraction().AccessibilityDeclaration = value } } }
 
   internal func GetChildren() IList[Blob] -> children ??= OwnedChildren(this)
   internal func SetChildren(value IList[Blob]) {
@@ -138,7 +135,7 @@ public abstract class Element : Blob {
     let owner = GetType()
     styleStorage.FreezeStyle(owner, depth)
     Rare?.DefaultStyle?.FreezeStyle(owner, depth)
-    if HasAccessibility { Interaction?.AccessibilityDeclaration?.Freeze(owner) }
+    if HasAccessibility { Interaction?.Accessibility?.Freeze(owner) }
     var frozen IList[Blob]?
     switch Kind {
       case BlobKind.Container, BlobKind.Button, BlobKind.Portal { frozen = FreezeChildren() }
@@ -182,31 +179,35 @@ public abstract class Element : Blob {
 
   /// Gets or sets the platform-neutral accessibility declaration for this element.
   public prop Accessibility Accessibility? {
-    get -> AccessibilityMetadata.BlobValue(this)
+    get -> Interaction?.MergedAccessibility()
     set {
-      CheckMutable()
-      AccessibilityMetadata.SetBlobValue(this, value)
-      setBit(128, value != nil)
+      if let d = mutInter(value != nil) {
+        d.Accessibility = value
+        setBit(128, d.HasAccessibility)
+      }
     }
   }
 
-  /// Gets or sets the accessible name without replacing other accessibility fields.
+  /// Gets or sets the accessible name. It wins over the name in Accessibility. Empty means not set.
   public prop AccessibilityName string {
     get -> Accessibility?.Name ?? ""
     set {
-      CheckMutable()
-      if let d = Accessibility { Accessibility = d.CloneWithName(value) }
-      else if value != "" { Accessibility = Goo.Accessibility{ Name: value } }
+      let name = value ?? ""
+      if let d = mutInter(name != "") {
+        d.AccessibilityName = name
+        setBit(128, d.HasAccessibility)
+      }
     }
   }
 
-  /// Gets or sets the accessible role without replacing other accessibility fields.
+  /// Gets or sets the accessible role. It wins over the role in Accessibility. Auto means not set.
   public prop AccessibilityRole Goo.AccessibilityRole {
     get -> Accessibility?.Role ?? Goo.AccessibilityRole.Auto
     set {
-      CheckMutable()
-      if let d = Accessibility { Accessibility = d.CloneWithRole(value) }
-      else if value != Goo.AccessibilityRole.Auto { Accessibility = Goo.Accessibility{ Role: value } }
+      if let d = mutInter(value != Goo.AccessibilityRole.Auto) {
+        d.AccessibilityRole = value
+        setBit(128, d.HasAccessibility)
+      }
     }
   }
 

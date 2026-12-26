@@ -45,7 +45,7 @@ private func buildTransitionTable() []TPEntry {
   t[0] = TPEntry(TransitionProperty.All, allTransitionSelection(), uint8(0))
   for (tp, sf, n, g) in [](TransitionProperty, StyleField, int32, int32){
     (TransitionProperty.Width, StyleField.Width, 7, 0), (TransitionProperty.PaddingLeft, StyleField.PaddingLeft, 4, 11),
-    (TransitionProperty.MarginLeft, StyleField.MarginLeft, 4, 12), (TransitionProperty.Gap, StyleField.Gap, 3, 0),
+    (TransitionProperty.MarginLeft, StyleField.MarginLeft, 4, 12), (TransitionProperty.RowGap, StyleField.RowGap, 2, 0),
     (TransitionProperty.FlexGrow, StyleField.FlexGrow, 3, 0), (TransitionProperty.Left, StyleField.Left, 4, 0),
     (TransitionProperty.BorderRadius, StyleField.BorderRadius, 5, 0), (TransitionProperty.BorderLeftWidth, StyleField.BorderLeftWidth, 4, 13),
     (TransitionProperty.BorderLeftColor, StyleField.BorderLeftColor, 4, 14), (TransitionProperty.Opacity, StyleField.Opacity, 2, 0),
@@ -62,6 +62,7 @@ private func buildTransitionTable() []TPEntry {
   }
   t[int32(TransitionProperty.Padding)] = TPEntry(TransitionProperty.Padding, maskRange(StyleField.PaddingLeft, StyleField.PaddingBottom), uint8(1))
   t[int32(TransitionProperty.Margin)] = TPEntry(TransitionProperty.Margin, maskRange(StyleField.MarginLeft, StyleField.MarginBottom), uint8(2))
+  t[int32(TransitionProperty.Gap)] = TPEntry(TransitionProperty.Gap, maskRange(StyleField.RowGap, StyleField.ColumnGap), uint8(0))
   t[int32(TransitionProperty.BackgroundColor)] = TPEntry(
     TransitionProperty.BackgroundColor, StyleMask{}.With(StyleField.BackgroundColor).With(StyleField.ShapeFillColor), uint8(0))
   t[int32(TransitionProperty.BorderWidth)] = TPEntry(

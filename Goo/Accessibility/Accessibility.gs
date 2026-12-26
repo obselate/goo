@@ -338,18 +338,6 @@ public class Accessibility {
     /// Initializes a neutral semantic declaration.
     public init() { }
 
-    internal func CloneWithName(nextName string) Accessibility {
-        let copy = Accessibility{...this}
-        copy.D.Name = nextName ?? ""
-        return copy
-    }
-
-    internal func CloneWithRole(nextRole AccessibilityRole) Accessibility {
-        let copy = Accessibility{...this}
-        copy.D.Role = nextRole
-        return copy
-    }
-
     shared {
         /// Attaches accessibility relationships or required/invalid state onto a target element within content.
         public func Attach(content Blob, target ElementHandle? = nil,
@@ -739,14 +727,10 @@ internal shared class AccessibilityMetadata {
         return next
     }
 
-    internal func BlobValue(b Blob) Accessibility? -> (b as Element?)?.accessibilityDeclaration
-    internal func SetBlobValue(b Blob, value Accessibility?) {
-        if let el = b as Element? { el.accessibilityDeclaration = value }
-    }
     internal func Value(n Node) Accessibility? -> n.AccessibilityDeclaration
 
     internal func Sync(n Node, b Blob) bool {
-        let next = (b as Element?)?.accessibilityDeclaration
+        let next = (b as Element?)?.Accessibility
         next?.Validate()
         if let src = n.AccessibilityAttachmentSource {
             if !sameA11y(src.Value, next) {

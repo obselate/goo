@@ -33,7 +33,7 @@ public class Context[T any] {
   }
 
   private func readSlot(s ContextValue[T]?, fb T) T ->
-    if let f = s && f.HasValue { f.Value } else { hasDef ? defVal : fb }
+    if let f = s && f.HasValue { f.Value } else { fb }
 
   private func req(s ContextValue[T]?, win bool) T {
     if let f = s && f.HasValue { return f.Value }
@@ -58,12 +58,12 @@ public class Context[T any] {
   /// The dependent invalidates if a Scope or window value is later provided or changed.
   /// @returns The provided value, configured default, or default of T when absent.
   /// @exception InvalidOperationException when no owned build or virtual callback is active.
-  public func ReadOrDefault() T -> ReadOrDefault(default(T))
+  public func ReadOrDefault() T -> ReadOrDefault(defVal)
 
   /// Reads the nearest retained provider and records the current owner as a dependent, or returns fallback when absent.
   /// The dependent invalidates if a Scope or window value is later provided or changed.
-  /// @param fallback The value returned when no provider or configured default exists.
-  /// @returns The provided value, configured default, or fallback when absent.
+  /// @param fallback The value returned when no provider exists. It wins over the configured default.
+  /// @returns The provided value, or fallback when absent.
   /// @exception InvalidOperationException when no owned build or virtual callback is active.
   public func ReadOrDefault(fallback T) T -> readSlot(resolve(true), fallback)
 
@@ -87,12 +87,12 @@ public class Context[T any] {
   /// Reads only the window value without registering a dependency, or returns default(T) when absent.
   /// @param window The owner-thread window.
   /// @returns The window value, configured default, or default(T) when absent.
-  public func ReadOrDefault(window Window) T -> ReadOrDefault(window, default(T))
+  public func ReadOrDefault(window Window) T -> ReadOrDefault(window, defVal)
 
   /// Reads only the window value without registering a dependency, or returns fallback when absent.
   /// @param window The owner-thread window.
-  /// @param fallback The value returned when the window has no value and no default is configured.
-  /// @returns The window value, configured default, or fallback when absent.
+  /// @param fallback The value returned when the window has no value. It wins over the configured default.
+  /// @returns The window value, or fallback when absent.
   public func ReadOrDefault(window Window, fallback T) T -> readSlot(winSlot(window), fallback)
 
   /// Sets the window value and queues affected owners without synchronously building them.

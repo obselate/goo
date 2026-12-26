@@ -60,14 +60,16 @@ public class Overlay : LayoutAlgorithm, IEquatable[Overlay] {
       return align
     }
 
-    /// Attaches Overlay placement options to a child blob and returns that child for fluent composition.
+    /// Merges Overlay placement options onto a child blob and returns that child for fluent composition.
     public func Place[TBlob Blob](
-      child TBlob, horizontal LayoutAlign? = nil, vertical LayoutAlign? = nil, ignoreSize bool = false
+      child TBlob, horizontal LayoutAlign? = nil, vertical LayoutAlign? = nil, ignoreSize bool? = nil
     ) TBlob {
       if Object.ReferenceEquals(child, nil) { throw ArgumentNullException("child") }
       if let h = horizontal { CheckAlign(h, "horizontal") }
       if let v = vertical { CheckAlign(v, "vertical") }
-      return Placement.Set(child, OverlayPlacement(horizontal, vertical, ignoreSize))
+      let ex = Placement.Get(child)
+      return Placement.Set(child, OverlayPlacement(
+        horizontal ?? ex.HorizontalAlign, vertical ?? ex.VerticalAlign, ignoreSize ?? ex.IgnoreSize))
     }
 
     internal func AlignOffset(align LayoutAlign, avail float64, measured float64, rtl bool) float64 {

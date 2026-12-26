@@ -139,7 +139,7 @@ ctor|Goo.ImageDecodeOptions|public|(maxEncodedBytes:System.Int32,maxPixelsPerSid
 ctor|Goo.ImageSource|public|(width:System.Int32,height:System.Int32,pixels:System.Byte[])
 ctor|Goo.ImageSource|public|(width:System.Int32,height:System.Int32,pixels:System.ReadOnlySpan`1<System.Byte>)
 ctor|Goo.Image|public|()
-ctor|Goo.Image|public|(source:Goo.ImageSource,fit:Goo.ContentFit=Contain)
+ctor|Goo.Image|public|(source:Goo.ImageSource,fit:System.Nullable`1<Goo.ContentFit>=null)
 ctor|Goo.LayoutKey`1|public|()
 ctor|Goo.LayoutKey`1|public|(defaultValue:!0?)
 ctor|Goo.LayoutSize|public|(Width:System.Double,Height:System.Double)
@@ -1424,7 +1424,7 @@ method|Goo.FocusScopeOptions|Equals|virtual|public|generic:|(obj:System.Object?)
 method|Goo.FocusScopeOptions|GetHashCode|virtual|public|generic:|()->System.Int32
 method|Goo.FocusScopeOptions|op_Equality|static|public|generic:|(left:Goo.FocusScopeOptions,right:Goo.FocusScopeOptions)->System.Boolean
 method|Goo.FocusScopeOptions|op_Inequality|static|public|generic:|(left:Goo.FocusScopeOptions,right:Goo.FocusScopeOptions)->System.Boolean
-method|Goo.FocusScope|Close|instance|public|generic:|(restoreFocus:System.Boolean=true)->System.Void
+method|Goo.FocusScope|Close|instance|public|generic:|(restoreFocus:System.Nullable`1<System.Boolean>=null)->System.Void
 method|Goo.FocusScope|Dispose|instance|public|generic:|()->System.Void
 method|Goo.FontSource|Dispose|instance|public|generic:|()->System.Void
 method|Goo.FontSource|FromMemory|static|public|generic:|(family:System.String,bytes:System.ReadOnlySpan`1<System.Byte>,weight:System.Int32=400,italic:System.Boolean=false,faceIndex:System.Int32=0,variations:System.Collections.Generic.IReadOnlyList`1<Goo.FontVariation>?=null)->Goo.FontSource
@@ -1465,7 +1465,7 @@ method|Goo.Grid|Equals|instance|public|generic:|(other:Goo.Grid?)->System.Boolea
 method|Goo.Grid|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.Grid|GetHashCode|virtual|public|generic:|()->System.Int32
 method|Goo.Grid|Place|static|public|generic:TBlob[attrs:0,constraints:Goo.Blob]|(child:!!0,column:System.Nullable`1<System.Int32>=null,row:System.Nullable`1<System.Int32>=null,columnSpan:System.Nullable`1<System.Int32>=null,rowSpan:System.Nullable`1<System.Int32>=null,horizontal:System.Nullable`1<Goo.LayoutAlign>=null,vertical:System.Nullable`1<Goo.LayoutAlign>=null)->!!0
-method|Goo.Grid|Span|static|public|generic:TBlob[attrs:0,constraints:Goo.Blob]|(child:!!0,columns:System.Int32=1,rows:System.Int32=1)->!!0
+method|Goo.Grid|Span|static|public|generic:TBlob[attrs:0,constraints:Goo.Blob]|(child:!!0,columns:System.Nullable`1<System.Int32>=null,rows:System.Nullable`1<System.Int32>=null)->!!0
 method|Goo.Grid|op_Equality|static|public|generic:|(left:Goo.Grid?,right:Goo.Grid?)->System.Boolean
 method|Goo.Grid|op_Inequality|static|public|generic:|(left:Goo.Grid?,right:Goo.Grid?)->System.Boolean
 method|Goo.ImageDecodeOptions|Thumbnail|static|public|generic:|(width:System.Int32,height:System.Int32)->Goo.ImageDecodeOptions
@@ -1616,7 +1616,7 @@ method|Goo.OverlayPlacement|op_Inequality|static|public|generic:|(left:Goo.Overl
 method|Goo.Overlay|Equals|instance|public|generic:|(other:Goo.Overlay?)->System.Boolean
 method|Goo.Overlay|Equals|virtual|public|generic:|(obj:System.Object?)->System.Boolean
 method|Goo.Overlay|GetHashCode|virtual|public|generic:|()->System.Int32
-method|Goo.Overlay|Place|static|public|generic:TBlob[attrs:0,constraints:Goo.Blob]|(child:!!0,horizontal:System.Nullable`1<Goo.LayoutAlign>=null,vertical:System.Nullable`1<Goo.LayoutAlign>=null,ignoreSize:System.Boolean=false)->!!0
+method|Goo.Overlay|Place|static|public|generic:TBlob[attrs:0,constraints:Goo.Blob]|(child:!!0,horizontal:System.Nullable`1<Goo.LayoutAlign>=null,vertical:System.Nullable`1<Goo.LayoutAlign>=null,ignoreSize:System.Nullable`1<System.Boolean>=null)->!!0
 method|Goo.Overlay|op_Equality|static|public|generic:|(left:Goo.Overlay?,right:Goo.Overlay?)->System.Boolean
 method|Goo.Overlay|op_Inequality|static|public|generic:|(left:Goo.Overlay?,right:Goo.Overlay?)->System.Boolean
 method|Goo.PainterScope|Dispose|instance|public|generic:|()->System.Void
@@ -1774,6 +1774,7 @@ method|Goo.Stroke|GetHashCode|virtual|public|generic:|()->System.Int32
 method|Goo.Stroke|Solid|static|public|generic:|(paint:Goo.Paint,width:System.Double=1,cap:Goo.StrokeCap=Butt,join:Goo.StrokeJoin=Miter,miterLimit:System.Double=4,vectorEffect:Goo.VectorEffect=None)->Goo.Stroke
 method|Goo.Stroke|op_Equality|static|public|generic:|(left:Goo.Stroke,right:Goo.Stroke)->System.Boolean
 method|Goo.Stroke|op_Inequality|static|public|generic:|(left:Goo.Stroke,right:Goo.Stroke)->System.Boolean
+method|Goo.Style|With|instance|public|generic:|(over:Goo.Style?)->Goo.Style
 method|Goo.SvgSource|Load|static|public|generic:|(path:System.String)->Goo.SvgSource
 method|Goo.SvgSource|Load|static|public|generic:|(stream:System.IO.Stream)->Goo.SvgSource
 method|Goo.SvgSource|Parse|static|public|generic:|(source:System.String)->Goo.SvgSource
@@ -2969,7 +2970,6 @@ property|Goo.Style|MaxHeight|System.Nullable`1<Goo.Length>|instance|get:public,s
 property|Goo.Style|MaxWidth|System.Nullable`1<Goo.Length>|instance|get:public,set:public|index:()
 property|Goo.Style|MinHeight|System.Nullable`1<Goo.Length>|instance|get:public,set:public|index:()
 property|Goo.Style|MinWidth|System.Nullable`1<Goo.Length>|instance|get:public,set:public|index:()
-property|Goo.Style|MiterLimit|System.Nullable`1<System.Double>|instance|get:public,set:public|index:()
 property|Goo.Style|None|Goo.Style|static|get:public|index:()
 property|Goo.Style|Opacity|System.Nullable`1<System.Double>|instance|get:public,set:public|index:()
 property|Goo.Style|OutlineColor|System.Nullable`1<Goo.Color>|instance|get:public,set:public|index:()
@@ -3058,7 +3058,6 @@ property|Goo.TextEditorController|Composition|System.Nullable`1<Goo.TextComposit
 property|Goo.TextEditorController|Document|Goo.TextDocument|instance|get:public|index:()
 property|Goo.TextEditorController|IndentWidth|System.Int32|instance|get:public,set:public|index:()
 property|Goo.TextEditorController|IsFocused|System.Boolean|instance|get:public|index:()
-property|Goo.TextEditorController|OnCommand|System.Func`2<Goo.TextCommand,System.Boolean>?|instance|get:public,set:public|index:()
 property|Goo.TextEditorController|Overwrite|System.Boolean|instance|get:public,set:public|index:()
 property|Goo.TextEditorController|ScrollTargetX|System.Double|instance|get:public|index:()
 property|Goo.TextEditorController|ScrollTargetY|System.Double|instance|get:public|index:()
@@ -3073,6 +3072,7 @@ property|Goo.TextEditor|InputOptions|System.Nullable`1<Goo.TextInputOptions>|ins
 property|Goo.TextEditor|Layers|System.Collections.Generic.IReadOnlyList`1<Goo.TextPresentationLayer>|instance|get:public,set:public|index:()
 property|Goo.TextEditor|LineNumberColor|System.Nullable`1<Goo.Color>|instance|get:public,set:public|index:()
 property|Goo.TextEditor|OnChange|System.Action`1<Goo.TextDocumentChange>?|instance|get:public,set:public|index:()
+property|Goo.TextEditor|OnCommand|System.Func`2<Goo.TextCommand,System.Boolean>?|instance|get:public,set:public|index:()
 property|Goo.TextEditor|OnSubmit|System.Action?|instance|get:public,set:public|index:()
 property|Goo.TextEditor|OverscanLines|System.Int32|instance|get:public,set:public|index:()
 property|Goo.TextEditor|PlaceholderColor|System.Nullable`1<Goo.Color>|instance|get:public,set:public|index:()

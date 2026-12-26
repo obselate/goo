@@ -52,11 +52,10 @@ public class Image : Element {
   /// Initializes an image with contained fit mode.
   public init() : base(BlobKind.Image) { }
 
-  /// Initializes an image bound to the given source and fit mode.
-  public init(source ImageSource, fit ContentFit = ContentFit.Contain) : base(BlobKind.Image) {
+  /// Initializes an image bound to the given source. Without a fit, Style.ImageFit applies.
+  public init(source ImageSource, fit ContentFit? = nil) : base(BlobKind.Image) {
     if Object.ReferenceEquals(source, nil) { throw ArgumentNullException("source") }
-    if !Enum.IsDefined(fit) { throw ArgumentOutOfRangeException("fit") }
     src = source
-    addEntry(StyleEntry{ Field: StyleField.ImageFit, A: float32(int32(fit)) })
+    if let value = fit { Fit = value }
   }
 }

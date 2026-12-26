@@ -598,6 +598,7 @@ internal partial class Reconciler {
     }
     if n.ed != nil || t.OnChange != nil { n.ensureEditorState().OnChange = t.OnChange }
     if n.ed != nil || t.OnSubmit != nil { n.ensureEditorState().OnSubmit = t.OnSubmit }
+    if n.ed != nil || t.OnCommand != nil { n.ensureEditorState().OnCommand = t.OnCommand }
     if (eff & EC) != EN { TextEditorLayouts.Invalidate(n) }
     commitEffects(n, eff)
     let blobs = List[Blob]()

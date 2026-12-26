@@ -34,6 +34,7 @@ internal sealed class TextEditorBinding : IDisposable {
     document.Changed += onDocumentChanged
     controller.Changed = onControllerChanged
     controller.Submitted = onSubmitted
+    controller.Intercept = onCommand
     TextEditorLayerBindings.Register(this)
     SyncRichTextLayer(owner, richTextLayer, readOnly)
   }
@@ -48,7 +49,7 @@ internal sealed class TextEditorBinding : IDisposable {
     richClipboard = nil
     richLayer = layer
     if let win = owner, let active = layer {
-      let created = RichTextClipboard(win, controller, active)
+      let created = RichTextClipboard(win, controller, active, elementHandles)
       created.ReadOnly = readOnly
       richClipboard = created
     }
@@ -71,6 +72,7 @@ internal sealed class TextEditorBinding : IDisposable {
     document.Changed -= onDocumentChanged
     controller.Changed = nil
     controller.Submitted = nil
+    controller.Intercept = nil
     TextEditorLayerBindings.Unregister(this)
     RenderState.Dispose()
     controller.Detach(node)
@@ -85,6 +87,12 @@ internal sealed class TextEditorBinding : IDisposable {
   }
   private func onSubmitted() {
     if let cb = node.ed?.OnSubmit { CallbackDispatch.Invoke(cb, CellOwnership.ForCallback(node)) }
+  }
+  private func onCommand(command TextCommand) bool ->
+    if let clipboard = richClipboard { clipboard.Intercept(command) } else { elementHandles(command) }
+  private func elementHandles(command TextCommand) bool {
+    guard let cb = node.ed?.OnCommand else { return false }
+    return CallbackDispatch.Ask(CallbackDispatch.ResolveOwner(cb, CellOwnership.ForCallback(node)), () -> cb(command))
   }
 
   internal func LayerChanged(change TextPresentationLayerChange) {

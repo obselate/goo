@@ -1294,6 +1294,13 @@ internal shared class BehaviorCoreSuite {
                 window.UiScale = 3.0
                 window.UiScale = 1.0
                 verify(500, 400, "UiScale with both limits")
+                window.MinSize = LayoutSize(600, 150)
+                verify(600, 400, "MinSize over MaxSize")
+                window.Size = LayoutSize(900, 900)
+                verify(600, 400, "Size with MinSize over MaxSize")
+                window.MinSize = LayoutSize(200, 150)
+                window.Size = LayoutSize(900, 900)
+                verify(500, 400, "MaxSize after a smaller MinSize")
             } finally {
                 window.Close()
             }

@@ -22,7 +22,7 @@ internal class StyleFields {
     internal const FirstAuthoring int32 = 128
     private let canonical []StyleFieldInfo = createCanonical()
     private let authoring []StyleFieldInfo = decodeMeta(
-      "L48L48L4AL4AL4AL4AL4AL4AL4EL4EC2EC2E", FirstAuthoring)
+      "L48L48L48L4AL4AL4AL4AL4AL4AL4EL4EC2EC2E", FirstAuthoring)
     internal let InheritableFields []StyleField = selectFields(canonical, StyleFieldFlags.Inheritable)
     internal let InitialFields []StyleField = selectFields(canonical, StyleFieldFlags.Initialize)
     internal let InheritableMask StyleMask = buildFlagMask(canonical, StyleFieldFlags.Inheritable)
@@ -93,7 +93,7 @@ private func setVal(r []StyleFieldInfo, f StyleField, a float32, b float32 = 0.0
 
 private func createCanonical() []StyleFieldInfo {
   let r = decodeMeta(
-    "L4OL4OL4OL4OL4OL4OS4OL4OL4OL4OL4OL4OL4OL4OL4OL4OL4OL4OE4GE4G"
+    "L4OL4OL4OL4OL4OL4OS4OL4OL4OL4OL4OL4OL4OL4OL4OE00L4OL4OE4GE4G"
     + "E4GE4GE4GE4GS4OS4OL4OE4GL4OL4OL4OL4OE5GE5GE5GC2OL2OL2OL2OL2O"
     + "L2OL4SL4SL4SL4SC2SC2SC2SC2SS2OB2OC2PT4nL4vE4nS4vL4vS4vE2HG2O"
     + "E11E30E4nE4mE4nL28C28L28E3GE2HL38L38S38S38L38L38B29L3OC3OE4m"

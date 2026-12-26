@@ -329,10 +329,7 @@ public partial class Window {
   private func configureOpeningHost(native SdlHost) {
     contentScale = DisplayScale.ResolveContentScale(native.LogicalWidth, native.LogicalHeight,
       native.FramebufferWidth, native.FramebufferHeight, native.DisplayScale, native.PixelDensity)
-    if minSize.Width != 0.0 || minSize.Height != 0.0 { applyMinimumSize(minSize) }
-    if maxSize.Width != 0.0 || maxSize.Height != 0.0 {
-      native.SetMaximumSize(scaledSize(maxSize.Width), scaledSize(maxSize.Height))
-    }
+    if minSize != default(LayoutSize) || maxSize != default(LayoutSize) { applySizeLimits(minSize, maxSize) }
     if let windowIcon = icon && !(windowIcon is NoImage) { native.SetIcon(windowIcon) }
     if !focusable && hasCap(native, WindowCapabilities.Focusability) { native.SetFocusable(false) }
     if popup == nil && EffectiveTopmost && hasCap(native, WindowCapabilities.Topmost) { native.SetTopmost(true) }
