@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- FSharp.Core itself has code that does not suit a native program. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2104;IL3053</WarningsNotAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="kit.fs" />
+    <Compile Include="values.fs" />
+    <Compile Include="cells.fs" />
+    <Compile Include="styles.fs" />
+    <Compile Include="layouts.fs" />
+    <Compile Include="elements.fs" />
+    <Compile Include="painting.fs" />
+    <Compile Include="inputs.fs" />
+    <Compile Include="texts.fs" />
+    <Compile Include="motions.fs" />
+    <Compile Include="access.fs" />
+    <Compile Include="windows.fs" />
+    <Compile Include="members.fs" />
+    <Compile Include="details.fs" />
+    <Compile Include="trees.fs" />
+    <Compile Include="editing.fs" />
+    <Compile Include="formats.fs" />
+    <Compile Include="pixels.fs" />
+    <Compile Include="ways.fs" />
+    <Compile Include="limits.fs" />
+    <Compile Include="performance.fs" />
+    <Compile Include="fsharp.fs" />
+  </ItemGroup>
+</Project>

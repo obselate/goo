@@ -1,0 +1,7 @@
+<Project>
+  <Import Project="../../../Goo/Goo.targets" Condition="'$(GooVersion)' == ''" />
+  <Target Name="CopyGooStaticLibraries" BeforeTargets="IlcCompile" Condition="'$(GooVersion)' == '' and '$(GooLinuxTextStaticRoot)' != ''">
+    <Copy SourceFiles="$(GooLinuxSdlStaticPath);$(GooLinuxTextStaticRoot)/libgoo-harfbuzz.a;$(GooLinuxTextStaticRoot)/libgoo-harfbuzz-gpu.a"
+          DestinationFolder="$(GooNativeAotStaticRoot)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

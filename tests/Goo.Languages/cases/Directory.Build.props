@@ -1,0 +1,16 @@
+<Project>
+  <Import Project="$(MSBuildThisFileDirectory)../../../Directory.Build.props" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <ArtifactsPath>$(MSBuildThisFileDirectory)../artifacts</ArtifactsPath>
+    <GooNativeAotStaticRoot>$(ArtifactsPath)/native</GooNativeAotStaticRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../../../Goo/Goo.gsproj" Condition="'$(GooVersion)' == ''" />
+    <PackageReference Include="Goo" Version="$(GooVersion)" Condition="'$(GooVersion)' != ''" />
+  </ItemGroup>
+</Project>
