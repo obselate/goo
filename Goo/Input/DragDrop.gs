@@ -262,7 +262,7 @@ internal shared class DragTargetRouting {
       let owner = CellOwnership.Within(root, target)
       var queried DragEffect
       let prevCtx = owner?.BeginCallback()
-      try { queried = desc.Query(ev) }
+      try { CallbackDispatch.Guard(CallbackDispatch.ResolveOwner(desc.Query, owner), () -> { queried = desc.Query(ev) }) }
       finally {
         owner?.EndCallback(prevCtx)
         onQueryDone?.Invoke()

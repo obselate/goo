@@ -105,6 +105,9 @@ internal sealed class VirtualNodeState {
   private var ctxLineage uint64
   internal var Owner Window?
   internal var DeclaringCell Cell?
+  /// The rows failed and a Cell took the error. They stay as they are until the Virtual is built again.
+  internal var Failed bool
+  internal prop Writer Cell? { get -> CallbackOwner ?? DeclaringCell }
   internal var CallbackOwner Cell?
   private var ctxReader ContextReader?
   private var stateReads StateReadScope?
@@ -298,6 +301,7 @@ internal sealed class VirtualNodeState {
 
   internal func Prepare(n Node, source VirtualSource, items bool) IList[Blob] {
     Cancel()
+    Failed = false
     pd.Source = source
     ctxReader?.BeginState()
     let prevCtx = enterContext(true)
@@ -321,7 +325,7 @@ internal sealed class VirtualNodeState {
   }
 
   internal func NeedsRefresh(n Node) bool {
-    guard let state = current else { return false }
+    guard let state = Failed ? nil : current else { return false }
     let prev = viewport.Bind(n)
     let prevCtx = enterContext()
     ctxReader?.Begin()
@@ -332,9 +336,11 @@ internal sealed class VirtualNodeState {
       if !req && !setl && !sc.Waiting { sc.Key = nil }
       if !ctxDirty && !req && !setl && !anch { ctxReader?.Commit(true) }
       return ctxDirty || req || setl || anch
-    } catch (_ Exception) {
+    } catch (error Exception) {
       ctxReader?.Cancel()
-      rethrow
+      Failed = Writer?.CatchError(error, Writer!!) != nil
+      if !Failed { rethrow }
+      return false
     } finally {
       viewport.Bind(prev)
       ContextEnvironment.Current = prevCtx
@@ -756,9 +762,11 @@ internal class Virtualization {
         state.Commit()
         rec.MarkEffects(ReconcileEffects.Layout | ReconcileEffects.Paint)
         return true
-      } catch (_ Exception) {
+      } catch (error Exception) {
         state.Cancel()
-        rethrow
+        state.Failed = rec.CatchContentError(n, state.Writer, error)
+        if !state.Failed { rethrow }
+        return false
       } finally { rec.Context = prevCtx }
     }
 

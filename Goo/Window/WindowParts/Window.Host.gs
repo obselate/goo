@@ -93,7 +93,7 @@ public partial class Window {
     Post(() -> {
       if IsOpen {
         notifications.PresentationAccepted?.Invoke(receipt)
-        notifications.FramePresented?.Invoke()
+        notifications.FramePresented.RaiseFrame(h -> h())
       }
     })
   }
@@ -107,7 +107,7 @@ public partial class Window {
       sdl?.UncloakPresentedWindow()
       let receipt = WindowPresentationAccepted{ FrameIndex: acceptedFrameIndex, AcceptedTicks: ticks }
       completePresentationWaiters(receipt)
-      if notifications.PresentationAccepted != nil || notifications.FramePresented != nil {
+      if notifications.PresentationAccepted != nil || !notifications.FramePresented.IsEmpty {
         postPresentationAccepted(receipt)
       }
     }
@@ -1013,7 +1013,7 @@ public partial class Window {
     }
     let res = pending.GetAwaiter().GetResult()
     let cap = res.Capture ?? throw InvalidOperationException(
-      "Offscreen render: ${res.Status}" + (String.IsNullOrEmpty(res.Error) ? "" : ": " + res.Error))
+      "Offscreen render: ${res.Status}" + (res.Error == nil ? "" : ": " + res.Error.Message), res.Error)
     if RendererSelection.Software { Console.WriteLine("[goo.software] skipped=${session.SkippedDraws}") }
     Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!!)
     cap.SavePng(output)

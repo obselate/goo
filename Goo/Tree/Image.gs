@@ -7,6 +7,7 @@ public class Image : Element {
   private var src ImageSource?
   private var placeholder Blob?
   private var fallback Blob?
+  private var onLoadFailed Action[Exception]?
   private var keepPrev bool
   private var ppu float64 = 1.0
 
@@ -30,6 +31,10 @@ public class Image : Element {
 
   /// Gets or sets content shown inside the image box when its source fails.
   public prop Fallback Blob? { get -> fallback set -> setMut(&fallback, value) }
+
+  /// Gets or sets the callback that gets the exception when the loader of an ImageSource.FromAsync source fails.
+  /// Fallback shows, and the error does not go to OnError.
+  public prop OnLoadFailed Action[Exception]? { get -> onLoadFailed set -> setMut(&onLoadFailed, value) }
 
   /// Gets or sets whether to keep the previous image and its intrinsic size while a new source loads. Default false.
   public prop KeepPreviousWhilePending bool { get -> keepPrev set -> setMut(&keepPrev, value) }

@@ -193,7 +193,8 @@ RunBackground((token CancellationToken) -> {
 
 Errors:
 
-- Uncaught exceptions in `Build`, `Mounted`, `OnClickAsync`, `DispatchAsync`, `Run`, and `RunBackground` go to `OnError(error, source)` on the Cell itself, then to its nearest ancestor that overrides it. Return a fallback Blob, and call `Retry()` to clear the error.
+- Every uncaught exception in the code of a Cell goes to `OnError(error, source)` on the Cell itself, then to the Cells above it. That covers `Build`, every callback, event and timer, `Virtual` rows and `Sized`. Return a fallback Blob, and call `Retry()` to clear the error. Return `nil` to pass the exception on. Do not wrap callbacks in `try` only to keep the app alive.
+- `Application.InvokeAsync` and `RenderAsync` put the exception in their `Task`. A failed `ImageSource.FromAsync` loader goes to `Image.OnLoadFailed`.
 - An unhandled exception in a free `go` child stops the process. A child inside `scope` reports its failure through the scope.
 
 `go` and `scope` in G#:

@@ -213,10 +213,11 @@ internal partial class Reconciler {
       state.Dirty = false
       state.DirtyCause = LayoutCause.None
       return true
-    } catch (_ Exception) {
+    } catch (error Exception) {
       state.ContextReads.Cancel()
-      state.Dirty = true
-      rethrow
+      state.Dirty = !CatchContentError(node, state.CallbackOwner, error)
+      if state.Dirty { rethrow }
+      return false
     } finally { Context = previousContext }
   }
 }

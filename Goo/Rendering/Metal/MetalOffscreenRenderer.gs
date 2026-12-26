@@ -91,7 +91,8 @@ internal unsafe sealed class MetalOffscreenRenderer : IOffscreenBackend {
         for _ in 0 ... 2 {
           let cmdBuf = MetalAbi.SendPtr(ctx.CommandQueue, MetalSelectors.CommandBuffer)
           if cmdBuf == nint(0) {
-            return Task.FromResult(OffscreenRenderResult(OffscreenRenderStatus.Failed, nil, "MTLCommandQueue.commandBuffer returned null"))
+            return Task.FromResult(OffscreenRenderResult(OffscreenRenderStatus.Failed, nil,
+              InvalidOperationException("MTLCommandQueue.commandBuffer returned null")))
           }
           rendered = sceneRenderer.CompileAndEncode(
             cmdBuf, targetTexture, slot, page.Tree, page.PortalRoot, options.Background, w, h, scale)
@@ -114,7 +115,8 @@ internal unsafe sealed class MetalOffscreenRenderer : IOffscreenBackend {
           if rendered && !sceneRenderer.NeedsRedraw { break }
         }
         if !rendered {
-          return Task.FromResult(OffscreenRenderResult(OffscreenRenderStatus.Failed, nil, "Metal offscreen render deferred"))
+          return Task.FromResult(OffscreenRenderResult(OffscreenRenderStatus.Failed, nil,
+            InvalidOperationException("Metal offscreen render deferred")))
         }
         let tightRow = w * 4
         let totalBytes = tightRow * h
@@ -127,7 +129,7 @@ internal unsafe sealed class MetalOffscreenRenderer : IOffscreenBackend {
         return Task.FromResult(OffscreenRenderResult(OffscreenRenderStatus.Success, WindowCapture(result, reusable)))
       } finally { MetalAbi.PopAutoreleasePool(pool) }
     } catch (e Exception) {
-      return Task.FromResult(OffscreenRenderResult(OffscreenRenderStatus.Failed, nil, e.Message))
+      return Task.FromResult(OffscreenRenderResult(OffscreenRenderStatus.Failed, nil, e))
     } finally {
       busy = false
       try { page.Close() } catch (_ Exception) { }

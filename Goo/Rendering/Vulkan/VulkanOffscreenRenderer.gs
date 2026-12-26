@@ -68,8 +68,8 @@ internal unsafe sealed class VulkanOffscreenRenderer : IOffscreenBackend, IVulka
       ? default(RenderingDeviceInfo) : runtime!!.Runtime.Facts.ToRenderingDeviceInfo()
   }
 
-  private func StatusResult(status OffscreenRenderStatus, error string = "") OffscreenRenderResult ->
-    OffscreenRenderResult{ Status: status, Error: error }
+  private func StatusResult(status OffscreenRenderStatus) OffscreenRenderResult ->
+    OffscreenRenderResult{ Status: status }
   private func IsCancelled() bool -> Interlocked.CompareExchange(ref pageCancelled, 0, 0) != 0
   private func ErrorStatus(r VkResult) OffscreenRenderStatus ->
     r == VkConstants.VK_ERROR_DEVICE_LOST ? OffscreenRenderStatus.DeviceLost : OffscreenRenderStatus.Failed
@@ -163,8 +163,8 @@ internal unsafe sealed class VulkanOffscreenRenderer : IOffscreenBackend, IVulka
     catch (_ VulkanOperationBudgetException) { FinishPage(OffscreenRenderStatus.BudgetExceeded) }
     catch (e InvalidOperationException) {
       FinishPage(active.Runtime.DeviceLost
-        ? OffscreenRenderStatus.DeviceLost : OffscreenRenderStatus.Failed, e.Message)
-    } catch (e Exception) { FinishPage(OffscreenRenderStatus.Failed, e.Message) }
+        ? OffscreenRenderStatus.DeviceLost : OffscreenRenderStatus.Failed, e)
+    } catch (e Exception) { FinishPage(OffscreenRenderStatus.Failed, e) }
     finally { pageBytesRemaining = active.Runtime.MemoryAllocator.EndOperationLimit() }
     wakeCallback?.Invoke()
   }
@@ -297,7 +297,7 @@ internal unsafe sealed class VulkanOffscreenRenderer : IOffscreenBackend, IVulka
       VulkanReadbackRegion{ Width: uint32(pageOptions.PixelWidth), Height: uint32(pageOptions.PixelHeight) },
       scaleX, scaleY, req.Result?.OwnedPixels ?? pagePixels)
     if sub != VkConstants.VK_SUCCESS {
-      FinishPage(ErrorStatus(sub), "Offscreen readback submission failed with Vulkan result $sub")
+      FinishPage(ErrorStatus(sub), InvalidOperationException("Offscreen readback submission failed with Vulkan result $sub"))
     }
   }
 
@@ -306,7 +306,7 @@ internal unsafe sealed class VulkanOffscreenRenderer : IOffscreenBackend, IVulka
     let r = req.PollCompletion()
     if r == VkConstants.VK_NOT_READY { return }
     if r != VkConstants.VK_SUCCESS {
-      FinishPage(ErrorStatus(r), "Offscreen readback completion failed with Vulkan result $r")
+      FinishPage(ErrorStatus(r), InvalidOperationException("Offscreen readback completion failed with Vulkan result $r"))
       return
     }
     if IsCancelled() {
@@ -322,7 +322,7 @@ internal unsafe sealed class VulkanOffscreenRenderer : IOffscreenBackend, IVulka
     }
   }
 
-  private func FinishPage(status OffscreenRenderStatus, errorMessage string = "") {
+  private func FinishPage(status OffscreenRenderStatus, error Exception? = nil) {
     let completion = pageCompletion
     let capture = status == OffscreenRenderStatus.Success && pooledReadback?.Result != nil
       ? WindowCapture(pooledReadback!!.Result!!) : nil
@@ -342,7 +342,7 @@ internal unsafe sealed class VulkanOffscreenRenderer : IOffscreenBackend, IVulka
     }
     try { pageWindow?.Close() } catch (e Exception) { completion?.TrySetException(e) }
     pageWindow = nil
-    completion?.TrySetResult(OffscreenRenderResult{ Status: status, Capture: capture, Error: errorMessage })
+    completion?.TrySetResult(OffscreenRenderResult{ Status: status, Capture: capture, Error: error })
   }
 
   private func ReleaseTargetPair(deviceLost bool) {

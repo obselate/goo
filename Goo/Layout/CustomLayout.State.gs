@@ -18,6 +18,8 @@ internal class CustomLayoutState {
   private var calls int32
   private var version int64 = 1L
   private var arrangedVersion int64
+  /// The version for which the algorithm failed and a Cell took the error.
+  private var failedVersion int64
   private var arrangedW float32 = -1.0F
   private var arrangedH float32 = -1.0F
   private var arrangedDensity float32
@@ -151,12 +153,22 @@ internal class CustomLayoutState {
   internal func Measure(
     available LayoutSize, state FlexThreadState, frame uint64, direction Direction = Direction.Auto) LayoutSize {
     SyncChildren()
+    if failedVersion == version { return LayoutSize(0.0, 0.0) }
     begin(false, available, direction != Direction.Auto ? direction : inheritedDir(), state, frame)
     try {
       let res = Algorithm.Measure(context, available)
       CustomLayouts.ValidateSize(res, false)
       return LayoutSize(Math.Min(res.Width, available.Width), Math.Min(res.Height, available.Height))
+    } catch (error Exception) {
+      if !catchError(error) { rethrow }
+      return LayoutSize(0.0, 0.0)
     } finally { end() }
+  }
+
+  private func catchError(error Exception) bool {
+    if !CellOwnership.CatchError(Node, error) { return false }
+    failedVersion = version
+    return true
   }
 
   internal func ResolveLength(value Length, axis LayoutAxis) float64? {
@@ -257,6 +269,7 @@ internal class CustomLayoutState {
     let ll = Node.LogicalLayout
     let w = MathF.Max(0.0F, ll.Snapped.W - ll.Border.Sum(true) - ll.Padding.Sum(true))
     let h = MathF.Max(0.0F, ll.Snapped.H - ll.Border.Sum(false) - ll.Padding.Sum(false))
+    if failedVersion == version { return }
     if arrangedVersion == version && arrangedW == w && arrangedH == h && arrangedDensity == ll.Density { return }
     let dir = ll.Valid ? ll.Direction : inheritedDir()
     begin(true, LayoutSize(float64(w), float64(h)), dir, state, frame)
@@ -283,7 +296,8 @@ internal class CustomLayoutState {
       arrangedH = h
       arrangedDensity = ll.Density
       arrangedVersion = version
-    } finally { end() }
+    } catch (error Exception) { if !catchError(error) { rethrow } }
+    finally { end() }
   }
 }
 

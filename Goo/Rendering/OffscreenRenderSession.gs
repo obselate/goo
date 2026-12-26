@@ -2,6 +2,7 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Runtime.ExceptionServices
 import System.Runtime.InteropServices
 import System.Threading
 import System.Threading.Tasks
@@ -73,7 +74,7 @@ private func requireUnattached(root Cell) {
       "The Cell is attached to a window. Offscreen rendering requires an unattached Cell.")
   }
 }
-private func offErr(s OffscreenRenderStatus, e string = "") OffscreenRenderResult ->
+private func offErr(s OffscreenRenderStatus, e Exception? = nil) OffscreenRenderResult ->
   OffscreenRenderResult(s, nil, e)
 
 /// Specifies Size in layout units, PixelWidth, PixelHeight, Background, MaxBytes, and Settle convergence.
@@ -146,7 +147,7 @@ public func (left OffscreenRenderOptions) operator == (right OffscreenRenderOpti
 public func (left OffscreenRenderOptions) operator != (right OffscreenRenderOptions) bool -> !left.Equals(right)
 
 internal data struct OffscreenRenderResult(Status OffscreenRenderStatus,
-  Capture WindowCapture?, Error string = "") {
+  Capture WindowCapture?, Error Exception? = nil) {
   internal prop IsSuccess bool { get -> Status == OffscreenRenderStatus.Success }
 }
 
@@ -182,7 +183,7 @@ internal func renderSoftwareOffscreen(root Cell, options OffscreenRenderOptions,
     return OffscreenRenderResult(OffscreenRenderStatus.Success,
       WindowCapture(SoftwareReadbackResult(uint32(options.PixelWidth), uint32(options.PixelHeight), data),
         reusable))
-  } catch (e Exception) { return offErr(OffscreenRenderStatus.Failed, e.Message) }
+  } catch (e Exception) { return offErr(OffscreenRenderStatus.Failed, e) }
   finally { page.Close() }
 }
 
@@ -228,6 +229,7 @@ public class OffscreenRenderSession : IDisposable {
     public func Open(window Window) OffscreenRenderSession? ->
       (window ?? throw ArgumentNullException("window")).CreateOffscreenSession()
     /// Renders a fresh, unattached cell using an open window's renderer without resizing or presenting that window.
+    /// @returns The image, or nil when the render is cancelled or unavailable. An error that no OnError takes fails the task.
     public func RenderAsync(window Window, root Cell, options OffscreenRenderOptions,
       cancellation CancellationToken = default(CancellationToken),
       reusable WindowCapture? = nil) Task[WindowCapture?] ->
@@ -257,11 +259,13 @@ public class OffscreenRenderSession : IDisposable {
     internal func CreateSoftware(closed CancellationToken) OffscreenRenderSessionResult ->
       OffscreenRenderSessionResult(OffscreenRenderStatus.Success, OffscreenRenderSession(nil, closed))
 
-    internal func UnwrapCapture(task Task[OffscreenRenderResult]) Task[WindowCapture?] ->
-      task.IsCompletedSuccessfully ? Task.FromResult[WindowCapture?](task.Result.Capture) : unwrapAsync(task)
-
-    private async func unwrapAsync(task Task[OffscreenRenderResult]) Task[WindowCapture?] ->
-      (await task.ConfigureAwait(false)).Capture
+    internal async func UnwrapCapture(task Task[OffscreenRenderResult]) Task[WindowCapture?] {
+      let result = await task.ConfigureAwait(false)
+      if let error = result.Error && result.Status == OffscreenRenderStatus.Failed {
+        ExceptionDispatchInfo.Capture(error).Throw()
+      }
+      return result.Capture
+    }
   }
 
   internal init(renderer IOffscreenBackend?, closed CancellationToken) {
@@ -279,6 +283,7 @@ public class OffscreenRenderSession : IDisposable {
   }
 
   /// Renders a fresh page at the logical-to-pixel render scale, including fractional scales.
+  /// @returns The image, or nil when the render is cancelled or unavailable. An error that no OnError takes fails the task.
   public func RenderAsync(root Cell, options OffscreenRenderOptions,
     cancellation CancellationToken = default(CancellationToken),
     reusable WindowCapture? = nil) Task[WindowCapture?] ->

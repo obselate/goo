@@ -160,15 +160,23 @@ internal sealed class WindowNavigationStack(owner Window) {
         entries.Clear()
     }
 
-    private func canBack(h NavigationHandler) bool -> h.OnBack != nil && (h.CanGoBack == nil || h.CanGoBack.Invoke())
+    private func canBack(reg NavigationRegistration) bool ->
+        reg.Handler.OnBack != nil && allowed(reg, reg.Handler.CanGoBack)
 
-    private func canForward(h NavigationHandler) bool ->
-    h.OnForward != nil && (h.CanGoForward == nil || h.CanGoForward.Invoke())
+    private func canForward(reg NavigationRegistration) bool ->
+        reg.Handler.OnForward != nil && allowed(reg, reg.Handler.CanGoForward)
+
+    private func allowed(reg NavigationRegistration, ask Func[bool]?) bool {
+        guard let fn = ask else { return true }
+        var answer = false
+        CallbackDispatch.Guard(CallbackDispatch.ResolveOwner(fn, reg.CellOwner), () -> { answer = fn() })
+        return answer
+    }
 
     private func findTopBack() NavigationRegistration? {
         for i in entries.Count ... 0 {
             let reg = entries[i - 1]
-            if reg.IsActive && canBack(reg.Handler) {
+            if reg.IsActive && canBack(reg) {
                 return reg
             }
         }
@@ -178,7 +186,7 @@ internal sealed class WindowNavigationStack(owner Window) {
     private func findTopForward() NavigationRegistration? {
         for i in entries.Count ... 0 {
             let reg = entries[i - 1]
-            if reg.IsActive && canForward(reg.Handler) {
+            if reg.IsActive && canForward(reg) {
                 return reg
             }
         }
@@ -193,7 +201,7 @@ internal sealed class WindowNavigationStack(owner Window) {
     }
 
     internal func NotifyBackProgress(progress BackGestureProgress) {
-        if activeBackGesture?.IsActive != true || !canBack(activeBackGesture!!.Handler) {
+        if activeBackGesture?.IsActive != true || !canBack(activeBackGesture!!) {
             activeBackGesture = findTopBack()
         }
         if let reg = activeBackGesture, let cb = reg.Handler.OnBackProgress {
@@ -216,7 +224,7 @@ internal sealed class WindowNavigationStack(owner Window) {
     internal func TryInvokeBack() bool {
         let started = activeBackGesture
         activeBackGesture = nil
-        let target = if let s = started && s.IsActive && canBack(s.Handler) {
+        let target = if let s = started && s.IsActive && canBack(s) {
             s
         } else {
             findTopBack()

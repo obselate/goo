@@ -98,7 +98,8 @@ internal class ShapeGeometry {
       guard let draw = n.ShapePainterDraw else { return nil }
       let c = paddedRect(n, bounds, 0.0F)
       let painter = n.ShapePainter ??= Painter()
-      painter.EnsureRecorded(n, draw, MathF.Max(0.0F, c.W), MathF.Max(0.0F, c.H), c.X, c.Y, n.ScenePaintVersion)
+      try { painter.EnsureRecorded(n, draw, MathF.Max(0.0F, c.W), MathF.Max(0.0F, c.H), c.X, c.Y, n.ScenePaintVersion) }
+      catch (error Exception) { if !CellOwnership.CatchError(n, error) { rethrow } }
       return painter
     }
 

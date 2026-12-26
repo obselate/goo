@@ -4,7 +4,7 @@ import System
 import System.Collections.Generic
 
 internal sealed class ElementMetricSubscription {
-  internal var Callbacks Action[ElementMetrics]?
+  internal var Callbacks CellHandlers[Action[ElementMetrics]]
   internal var Last ElementMetrics
   internal var HasLast bool
   internal var Registration ElementMetricRegistration?
@@ -23,7 +23,7 @@ internal sealed class ElementMetricSubscription {
   internal var VisibleAnchor WindowDependency[VirtualScrollAnchor?]?
   internal var IsScrollSettling WindowDependency[bool]?
 
-  internal prop Wanted bool { get -> Callbacks != nil || Reads != 0 }
+  internal prop Wanted bool { get -> !Callbacks.IsEmpty || Reads != 0 }
 
   internal func Followed[T any]() WindowDependency[T] ->
     WindowDependency[T]((has bool) -> { Reads += has ? 1 : -1 })
@@ -51,7 +51,7 @@ internal sealed class ElementMetricRegistration(handle ElementHandle) {
 }
 
 internal sealed class WindowMetricSubscription {
-  internal var Callbacks Action[WindowMetrics]?
+  internal var Callbacks CellHandlers[Action[WindowMetrics]]
   internal var Last WindowMetrics
   internal var HasLast bool
   internal var Reported WindowMetrics
@@ -64,18 +64,18 @@ internal sealed class WindowMetricSubscription {
 }
 
 internal shared class MetricSubscriptions {
-  private func deliver[T any](ref hasLast bool, ref last T, next T, cb Action[T]?) {
+  private func deliver[T any](ref hasLast bool, ref last T, next T, handlers CellHandlers[Action[T]]) {
     if hasLast && EqualityComparer[T].Default.Equals(last, next) { return }
     last = next
     hasLast = true
-    cb?.Invoke(next)
+    handlers.RaiseFrame(h -> h(next))
   }
 
   internal func AddElement(handle ElementHandle, callback Action[ElementMetrics]) {
     if callback == nil { return }
     handle.AttachedWindow()?.RequireElementHandleThread("ElementHandle.MetricsChanged")
     let st = handle.metricState ??= ElementMetricSubscription()
-    st.Callbacks += callback
+    st.Callbacks.Add(callback)
     if let owner = handle.AttachedWindow() {
       if !st.HasLast && handle.AttachedAt != owner.MetricFlushes {
         st.Last = captureElement(handle)
@@ -96,8 +96,8 @@ internal shared class MetricSubscriptions {
     if callback == nil { return }
     handle.AttachedWindow()?.RequireElementHandleThread("ElementHandle.MetricsChanged")
     guard let st = handle.metricState else { return }
-    st.Callbacks -= callback
-    if st.Callbacks != nil { return }
+    st.Callbacks.Remove(callback)
+    if !st.Callbacks.IsEmpty { return }
     st.HasLast = false
     if st.Reads != 0 { return }
     if let reg = st.Registration {
@@ -131,7 +131,7 @@ internal shared class MetricSubscriptions {
     if callback == nil { return }
     owner.RequireElementHandleThread("Window.MetricsChanged")
     let st = owner.metricState ??= WindowMetricSubscription()
-    st.Callbacks += callback
+    st.Callbacks.Add(callback)
     if st.HasLast { return }
     if owner.MetricFlushes != 0 {
       st.Last = owner.CurrentWindowMetrics()
@@ -146,8 +146,8 @@ internal shared class MetricSubscriptions {
     if callback == nil { return }
     owner.RequireElementHandleThread("Window.MetricsChanged")
     guard let st = owner.metricState else { return }
-    st.Callbacks -= callback
-    if st.Callbacks != nil { return }
+    st.Callbacks.Remove(callback)
+    if !st.Callbacks.IsEmpty { return }
     st.HasLast = false
     st.WindowPending = false
     if st.Elements?.Count == 0 { owner.metricState = nil }
@@ -155,7 +155,7 @@ internal shared class MetricSubscriptions {
 
   internal func MarkWindowDirty(owner Window) {
     guard let st = owner.metricState else { return }
-    if st.Callbacks == nil { return }
+    if st.Callbacks.IsEmpty { return }
     st.WindowPending = true
     owner.wakeHost()
   }
@@ -188,7 +188,7 @@ internal shared class MetricSubscriptions {
     st.ElementsDelivering = true
     var done = false
     try {
-      if winPending && st.Callbacks != nil {
+      if winPending && !st.Callbacks.IsEmpty {
         deliver(ref st.HasLast, ref st.Last, owner.CurrentWindowMetrics(), st.Callbacks)
       }
       for i in 0 ... elemCount {
@@ -200,7 +200,7 @@ internal shared class MetricSubscriptions {
           continue
         }
         es.SyncReads(h)
-        if elemPending && es.Callbacks != nil {
+        if elemPending && !es.Callbacks.IsEmpty {
           deliver(ref es.HasLast, ref es.Last, captureElement(h), es.Callbacks)
         }
       }

@@ -4,7 +4,6 @@ import System
 import System.Collections.Generic
 import System.IO
 import System.Linq
-import System.Security
 import System.Text
 import System.Xml
 import System.Xml.Linq
@@ -532,14 +531,8 @@ internal partial class SvgParser {
     }
 
     internal func LoadFile(path string) VectorAsset {
-      if blank(path) { throw SvgParseException("empty path") }
-      try {
-        using let s = File.OpenRead(path)
-        return LoadStream(s, path)
-      } catch (e Exception) when e is IOException || e is UnauthorizedAccessException
-        || e is ArgumentException || e is NotSupportedException || e is SecurityException {
-        throw SvgParseException("cannot read '$path': ${e.Message}", e)
-      }
+      using let s = File.OpenRead(path)
+      return LoadStream(s, path)
     }
 
     internal func ParseText(text string?) VectorAsset {
@@ -557,10 +550,7 @@ internal partial class SvgParser {
         let b = BoundedInput.ReadAll(stream, MaxInputBytes, "SVG input")
         return parseXml(() -> XmlReader.Create(MemoryStream(b, writable: false), xmlSettings(), src), src)
       } catch (SvgParseException) { rethrow }
-        catch (e Exception) when e is IOException || e is InvalidDataException
-          || e is UnauthorizedAccessException || e is ObjectDisposedException || e is NotSupportedException {
-        throw SvgParseException("cannot read '$src': ${e.Message}", e)
-      }
+        catch (e InvalidDataException) { throw SvgParseException("cannot read '$src': ${e.Message}", e) }
     }
 
     private func parseXml(openReader () -> XmlReader, sourceName string) VectorAsset {

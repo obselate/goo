@@ -22,7 +22,7 @@ Shape((p Painter, size LayoutSize) -> {
 
 `Svg` fits the document within its layout bounds according to `ContentFit` (`Contain` by default). Strokes, clips, and nested transforms scale with the document (`Shape` and `Painter` strokes are in logical pixels instead), and `currentColor` inherits the element's `Color`.
 
-Input is limited to 16 MiB, including forward-only streams. `SvgSource.Load(Stream)` reads from the current position and leaves the stream open. XML depth limits are separate.
+Input is limited to 16 MiB, including forward-only streams. `SvgSource.Load(Stream)` reads from the current position and leaves the stream open. A file that cannot be read throws an `IOException`, and wrong content throws `SvgParseException`. XML depth limits are separate.
 
 The supported subset includes paths, basic shapes, groups, `<defs>`, `<symbol>`, `<use>`, nested `<svg>`, inline CSS `style` attributes and length units (`px`, `em`, `pt`, `pc`, `mm`, `cm`, `in`, `%`), affine transforms, opacity, solid paints, `currentColor`, linear and radial gradients (including `objectBoundingBox`), strokes, dashes, user-space and `objectBoundingBox` `clipPath`, `<text>`, and `<tspan>`, and controlled transform, opacity, color, stroke, and compatible-topology path morph animation. Root SVG documents must provide a positive `viewBox`, or positive `width` and `height` when no viewBox exists. Put gradients and `clipPath` inside `<defs>`. SMIL animations need `fill="freeze"` and must begin at 0.
 

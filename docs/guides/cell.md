@@ -55,4 +55,9 @@ Use `Post(action)` from any thread to update the `Cell` on its UI thread (or `Ap
 
 Start Cell-bound cancellable async work with `Run(async (token CancellationToken) -> { ... }, latest: "load")` or off-thread CPU work with `RunBackground((token CancellationToken) -> { ... }, latest: "parse")`. G# needs the parameter type here. You can also pass `Lifetime` or `Latest("load")` to custom async operations.
 
-Override `protected override func OnError(error Exception, source Cell) Blob?` to turn any `Cell` into an error boundary. Uncaught exceptions from `Build`, `Mounted`, `OnClickAsync`, `DispatchAsync`, `Run`, and `RunBackground` go to the `OnError` of the failing `Cell`, then to its ancestors until one returns a `Blob`. Return a fallback `Blob` tree and call `Retry()` to clear the error and rebuild the subtree.
+Override `protected override func OnError(error Exception, source Cell) Blob?` to turn any `Cell` into an error boundary. Every uncaught exception in the code of a `Cell` goes to its own `OnError`, then to the `Cell`s above it until one returns a `Blob`: exceptions of `Build`, of every callback, event and timer, and of builders such as `Virtual` rows and `Sized`. `OnError` runs once for each exception. Return a fallback `Blob` tree and call `Retry()` to clear the error and rebuild the subtree. Return `nil` to pass the exception on.
+
+- An exception that no `Cell` takes leaves `Run`.
+- A callback that fails gives the default answer. For example, a key is not handled, a drag does not start and the window stays open.
+- An exception of a `Cell` inside the fallback goes to the next `Cell` above.
+- `Application.InvokeAsync` keeps its exception in the `Task`. An image that fails to load goes to `Image.OnLoadFailed`. A cancelled task is not an error.

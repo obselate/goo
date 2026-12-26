@@ -61,10 +61,13 @@ internal sealed class AsyncImageSource : ImageSource {
 
   private async func run(cts CancellationTokenSource) Task {
     var (img, ret) = (cast[ImageSource?](nil), cast[ImageSource?](nil))
+    var error Exception?
     try {
       img = await load(cts.Token).ConfigureAwait(false)
-      if img != nil && !cts.IsCancellationRequested { ret = img.RetainSource() }
-    } catch (_ Exception) {
+        ?? throw InvalidOperationException("The image loader returned nil.")
+      if !cts.IsCancellationRequested { ret = img.RetainSource() }
+    } catch (e Exception) {
+      error = e
       img?.Dispose()
       img = nil
     }
@@ -85,7 +88,7 @@ internal sealed class AsyncImageSource : ImageSource {
     }
     ret?.Dispose()
     img?.Dispose()
-    try { for l in waiting { if let loaded = done { l.Complete(loaded) } else { l.Fail() } } }
+    try { for l in waiting { if let loaded = done { l.Complete(loaded) } else { l.Fail(error) } } }
     finally { done?.Dispose() }
   }
 

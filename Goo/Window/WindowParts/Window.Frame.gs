@@ -540,13 +540,15 @@ public partial class Window {
     }
     var next = 0
     try {
-      for i in 0 ... fiberBatch.Count {
+      for var i = 0; i < fiberBatch.Count; i++ {
         next = i + 1
         let f = fiberBatch[i].Cell
         guard let m = f.MountedNode() && !m.Retired && m.Fiber == f && f.HasDirtyFor(rec.CauseFilter) else {
           continue
         }
         let repl = rec.RebuildFiber(m, f)
+        if let top = rec.ErrorTaker?.MountedNode()?.Fiber { fiberBatch.Add(WinSubDirtyFiber(top, 0, fiberBatch.Count)) }
+        rec.ErrorTaker = nil
         if m == repl { continue }
         if let parent = m.Parent {
           let idx = parent.Children.IndexOf(m)
@@ -721,10 +723,17 @@ public partial class Window {
         let imgDecl = !isGpu ? ImageLayouts.Binding(n)?.Declaration : nil
         if gpuDecl?.Fallback != nil || imgDecl?.Placeholder != nil || imgDecl?.Fallback != nil {
           let rec = makeReconciler(false, nil, n.Context)
-          if isGpu { rec.RefreshGpuSurfaceContent(n, gpuDecl!!) }
-          else { rec.RefreshImageContent(n, imgDecl!!) }
+          try {
+            if isGpu { rec.RefreshGpuSurfaceContent(n, gpuDecl!!) }
+            else { rec.RefreshImageContent(n, imgDecl!!) }
+          } catch (error Exception) {
+            if !rec.CatchContentError(n, CellOwnership.ForCallback(n), error) { rethrow }
+          }
           effects |= rec.Effects
           if hasEffect(rec.Effects, EfStruct) { layout.MarkStructureDirty() }
+        }
+        if let failed = imgDecl?.OnLoadFailed, let error = ImageLayouts.Lease(n)?.Error {
+          Post(() -> CallbackDispatch.Invoke(failed, error, CellOwnership.ForCallback(n)))
         }
       }
     } catch (_ Exception) {

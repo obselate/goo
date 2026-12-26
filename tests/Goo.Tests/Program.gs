@@ -62,6 +62,7 @@ func Main(args[]string) int32 {
             BehaviorWheelSuite.Register(runner)
             BehaviorTextPaintSuite.Register(runner)
             BehaviorRebuildSuite.Register(runner)
+            BehaviorErrorSuite.Register(runner)
         }
         if mode == "all" || mode == "goldens" {
             GoldenSuite.RegisterSoftwareGoldens(runner, updateGoldens)

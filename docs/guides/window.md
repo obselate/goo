@@ -332,7 +332,7 @@ class RenderPageButton : Cell, IDisposable {
 
 Mount `RenderPageButton(window)` in the window's tree. Goo disposes it on unmount
 or window close, releasing the session on the UI thread.
-Standalone `OffscreenRenderSession.Create()` sessions auto-service themselves inside `RenderAsync`, and window-created sessions (`OffscreenRenderSession.Open(window)`) complete in the window loop. Create, render and dispose on the same thread. `RenderAsync` returns `Task[WindowCapture?]` (`nil` when cancelled or unavailable).
+Standalone `OffscreenRenderSession.Create()` sessions auto-service themselves inside `RenderAsync`, and window-created sessions (`OffscreenRenderSession.Open(window)`) complete in the window loop. Create, render and dispose on the same thread. `RenderAsync` returns `Task[WindowCapture?]` (`nil` when cancelled or unavailable). An exception of your code that no `OnError` takes fails the task.
 Closing the owner cancels pending pages. `window.Closed` is a cancellation token for owner-bound services.
 
 ## Render an app without a display
