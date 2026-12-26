@@ -390,10 +390,10 @@ internal partial class SvgParser {
       : VectorAssetAnimation.MatrixTransform(F32(t.A), F32(t.C), F32(t.B), F32(t.D), F32(t.E), F32(t.F))
     let st = VectorNodeStyle{
       Key: "node-${n.Index}", Fill: n.Fill, Stroke: n.Stroke, Transform: xf, Opacity: n.Opacity,
-      ClipPath: n.ClipPath?.ToVectorPath(0.0, 0.0, vbW, vbH) ?? VectorPath.Empty,
+      ClipPath: n.ClipPath?.ToVectorPath(0.0, 0.0, vbW, vbH) ?? VectorPath.None,
       FillRule: n.FillRule, ClipPathFillRule: n.ClipRule
     }
-    return VectorNode(n.PathData?.ToVectorPath(0.0, 0.0, vbW, vbH) ?? VectorPath.Empty,
+    return VectorNode(n.PathData?.ToVectorPath(0.0, 0.0, vbW, vbH) ?? VectorPath.None,
       st, kids, n.LocalColor, n.Text, trustedChildren: true)
   }
 

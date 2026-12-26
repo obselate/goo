@@ -129,14 +129,13 @@ internal sealed class PaintBinding(field StyleField, slot int32, handle MotionPa
       let c = cast[Anim[Color]](src).RawValue
       return StyleEntry{ Field: f, A: c.R01, B: c.G01, C: c.B01, D: c.A01 }
     }
-    let px = if slot == 9 {
+    if slot == 9 {
       let p = cast[Anim[Point]](src).RawValue
-      float32(f == StyleField.TransformTranslateX ? p.X : p.Y)
-    } else {
-      let l = cast[Anim[Length]](src).RawValue
-      l.Unit == LengthUnit.Px && (slot == 26 || l.Value > 0.0F) ? l.Value : 0.0F
+      return StyleEntry{ Field: f, A: float32(f == StyleField.TransformTranslateX ? p.X : p.Y), B: float32(int32(LengthUnit.Px)) }
     }
-    return StyleEntry{ Field: f, A: px, B: float32(int32(LengthUnit.Px)) }
+    let l = cast[Anim[Length]](src).RawValue
+    let takes = l.HasMagnitude && !l.IsIntrinsic && (l.Unit != LengthUnit.Percent || slot == 23) && (l.Value > 0.0F || slot == 26)
+    return packLengthEntry(f, takes ? l : Length.Px(0))
   }
 }
 
@@ -242,7 +241,8 @@ internal partial class Resolver {
       else if b.Handle.RequestsFrame() {
         let f = styleFieldForNode(n, b.Field)
         finishTransition(n, f)
-        if writeDirectWithInvalidation(n, b.Read(f), PaintResourceInvalidated, Owner) {
+        let value = b.Read(f)
+        if !declareLength(n, value) && writeDirectWithInvalidation(n, value, PaintResourceInvalidated, Owner) {
           recordResolvedChange(f)
           if inheritable(f) { propagateInherited(n, f) }
         }

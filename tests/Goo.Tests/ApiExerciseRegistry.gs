@@ -711,7 +711,7 @@ internal shared class ApiExerciseRegistry {
         if rawType == typeof(VectorPath) {
             if m.Name == "Parse" {
                 let p = VectorPath.Parse("M 0 0 L 8 8 Z".AsSpan())
-                Check.NotEqual(VectorPath.Empty, p)
+                Check.NotEqual(VectorPath.None, p)
             } else if m.Name == "TryParse" {
                 var parsed = default(VectorPath)
                 Check.True(VectorPath.TryParse("M 0 0 L 4 4 Z".AsSpan(), out parsed))

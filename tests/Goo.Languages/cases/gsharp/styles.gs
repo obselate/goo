@@ -123,7 +123,7 @@ shared class Styles {
             let b = ElementHandle{}
             let c = ElementHandle{}
             let theme = Theme{ Button: Style{ Width: 50, Height: 20, Padding: 9 } }
-            return Themed(theme, () -> Column{ AlignItems: AlignItems.Start, Button{ Handle: a }, Button{ Handle: b, Style: Style.None }, Button{ Handle: c, Style: Style(Style.None){ Width = 30, Height = 5 } } }, a, b, c)
+            return Themed(theme, () -> Column{ AlignItems: AlignItems.Start, Button{ Handle: a }, Button{ Handle: b, Style: Style.None }, Button{ Handle: c, Style: Style{ BasedOn: Style.None, Width: 30, Height: 5 } } }, a, b, c)
         }),
         ("text-color-passes-down", () -> Colors(() -> Container{ Color: Red, Container(Ink()) }, 5, 5)),
         ("background-stays", () -> Colors(() -> Container{ BackgroundColor: Red, Width: 100, Height: 100, Container{ Width: 20, Height: 20, Position: PositionType.Absolute, Left: 200 } }, 5, 5, 205, 5)),
@@ -225,7 +225,7 @@ shared class Styles {
         ("fixed-direction", () -> Join(Error(() -> Show(() -> Row{ Style: Style{ FlexDirection: FlexDirection.Column } })), Error(() -> Show(() -> Column{ HoverStyle: Style{ FlexDirection: FlexDirection.Row } })))),
         ("members-a-kind-cannot-use", () -> Join(Error(() -> Show(() -> Shape{ Style: Style{ BackgroundColor: Red } })), Error(() -> Show(() -> Shape{ Style: Style{ BorderRadius: 5 } })), Error(() -> Show(() -> Text("a"){ Style = Style{ ImageFit: ContentFit.Cover } })))),
         ("numbers-out-of-range", () -> Join(
-            Container{ Opacity: 2 }.Opacity, Container{ Opacity: -1 }.Opacity, Container{ BackdropBlur: 900 }.BackdropBlur,
+            Container{ Opacity: 2 }.Opacity, Container{ Opacity: -1 }.Opacity, Error(() -> Container{ BackdropBlur: 900 }),
             Error(() -> Container{ FlexGrow: -1 }), Error(() -> Container{ Width: float64.NaN }), Error(() -> Container{ AspectRatio: 0 }), Error(() -> Container{ FontWeight: 0 }))),
         ("units-out-of-place", () -> Join(
             Error(() -> Container{ FontSize: Length.Percent(50) }), Error(() -> Container{ BorderWidth: Length.Em(1) }), Error(() -> Container{ OutlineOffset: Length.Vw(1) }),

@@ -126,7 +126,7 @@ internal sealed class SvgPathData {
   }
 
   internal func ToVectorPath(x float64, y float64, w float64, h float64) VectorPath ->
-    Contours.Count == 0 ? VectorPath.Empty
+    Contours.Count == 0 ? VectorPath.None
       : VectorPath.CreateNormalizedTrusted(Quadratics.ToArray(), Contours.ToArray(), x, y, w, h, nil, HasClosed)
 
   shared {

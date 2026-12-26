@@ -36,7 +36,7 @@ public struct LayoutTransition : IEquatable[LayoutTransition] {
   public init() { }
 
   /// Initializes a timed layout transition from a TimeSpan.
-  public init(duration TimeSpan, easing Easing = Easing.EaseOut) {
+  public init(duration TimeSpan, easing Easing = Easing.Linear) {
     Duration = duration
     Easing = easing
   }

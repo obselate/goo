@@ -40,7 +40,7 @@ internal class TextAnalysis {
 }
 
 internal sealed data class PassiveTextRangeBlob(Ranges []TextStyleRange)
-internal sealed data class PassiveTextPresentation(Content string, Transform TextTransform,
+internal sealed data class PassiveTextPresentation(Content string,
   Ranges []TextStyleRange, DisplayRanges []TextStyleRange, Signature uint64)
 internal data struct PassiveTextPresentationChange(Changed bool, FlowChanged bool)
 
@@ -71,24 +71,45 @@ internal class PassiveTextPresentations {
       if ranges == nil || ranges.Length == 0 {
         guard let prior = n.PassiveTextPresentation else { return PassiveTextPresentationChange{} }
         n.PassiveTextPresentation = nil
+        forgetTransforms(n, prior.Ranges)
         return PassiveTextPresentationChange(true, rangesAffectFlow(prior.Ranges))
       }
-      if let cur = n.PassiveTextPresentation && cur.Content == content
-        && cur.Transform == n.TextTransform && sameRanges(cur.Ranges, ranges) {
+      if let cur = n.PassiveTextPresentation && cur.Content == content && sameRanges(cur.Ranges, ranges) {
         return PassiveTextPresentationChange{}
       }
-      validateRanges(content, ranges)
+      validateRanges(ranges)
       let display = [ranges.Length]TextStyleRange
       for i in 0 ... ranges.Length {
         let r = ranges[i].Range
-        let s = TextLayouts.transformText(content.Substring(0, r.Start), n.TextTransform).Length
-        let e = TextLayouts.transformText(content.Substring(0, r.Start + r.Length), n.TextTransform).Length
-        display[i] = TextStyleRange{ Range: TextRange{ Start: s, Length: e - s }, Style: ranges[i].Style }
+        let start = Math.Min(r.Start, content.Length)
+        display[i] = TextStyleRange(TextRange(start, Math.Min(r.Length, content.Length - start)), ranges[i].Style)
       }
-      let oldFlow = n.PassiveTextPresentation != nil && rangesAffectFlow(n.PassiveTextPresentation!!.Ranges)
-      n.PassiveTextPresentation = PassiveTextPresentation(content, n.TextTransform,
-        ranges.AsSpan().ToArray(), display, computeSignature(display))
-      return PassiveTextPresentationChange(true, rangesAffectFlow(ranges) || oldFlow)
+      var flow = rangesAffectFlow(ranges)
+      if let prior = n.PassiveTextPresentation {
+        flow = flow || rangesAffectFlow(prior.Ranges)
+        forgetTransforms(n, prior.Ranges)
+      }
+      forgetTransforms(n, display)
+      n.PassiveTextPresentation = PassiveTextPresentation(content, ranges.AsSpan().ToArray(), display, computeSignature(display))
+      return PassiveTextPresentationChange(true, flow)
+    }
+
+    /// Returns the content with the transform of the node and of its ranges. A transform keeps the length.
+    internal func Transformed(n Node) string {
+      var text = TextLayouts.transformText(n.Content, n.TextTransform)
+      guard let ranges = Read(n) else { return text }
+      for r in ranges {
+        if let transform = r.Style.TextTransform {
+          text = text.Substring(0, r.Range.Start)
+            + TextLayouts.transformText(n.Content.Substring(r.Range.Start, r.Range.Length), transform)
+            + text.Substring(r.Range.End)
+        }
+      }
+      return text
+    }
+
+    private func forgetTransforms(n Node, ranges []TextStyleRange) {
+      for r in ranges { if r.Style.TextTransform != nil { TextAnalyses.Remove(n) } }
     }
 
     internal func Read(n Node) []?TextStyleRange -> n.PassiveTextPresentation?.DisplayRanges
@@ -133,24 +154,10 @@ internal class PassiveTextPresentations {
       return c == 0uL ? 1uL : c
     }
 
-    private func validateRanges(content string, ranges []TextStyleRange) {
+    private func validateRanges(ranges []TextStyleRange) {
       for v in ranges {
-        let r = v.Range
-        if r.Start < 0 || r.Length < 0 || r.Start > content.Length - r.Length {
-          throw ArgumentOutOfRangeException("StyleRanges")
-        }
-        let style = v.Style
-        guard let entries = style.Entries() else { continue }
-        var cur = entries.Cursor()
-        while cur.MoveNext() {
-          let f = cur.Current.Field
-          if f == StyleField.TextTransform {
-            throw ArgumentException("Text style ranges do not support TextTransform", "StyleRanges")
-          }
-          if cur.Current.Payload is PaintBinding || !inlinePresentationStyleField(f) {
-            throw ArgumentException("Text style ranges support inline text fields only", "StyleRanges")
-          }
-        }
+        if v.Range.Start < 0 || v.Range.Length < 0 { throw ArgumentOutOfRangeException("StyleRanges") }
+        validateInlineStyle(v.Style, "StyleRanges")
       }
     }
 
@@ -277,10 +284,11 @@ internal class TextResolvedStyles {
     internal func AffectsWidth(l TextResolvedStyle, r TextResolvedStyle) bool ->
       l.Language != r.Language || l.FontFamily != r.FontFamily || l.FontSize != r.FontSize
         || l.FontWeight != r.FontWeight || l.FontStyle != r.FontStyle || l.LetterSpacing != r.LetterSpacing
-        || l.Direction != r.Direction || l.Transform != r.Transform
+        || l.Direction != r.Direction
 
     internal func Apply(r TextResolvedStyle, style Style, n Node) {
       let parentFont = r.FontSize
+      var relative = false
       guard let entries = style.Entries() else { return }
       var cur = entries.Cursor()
       while cur.MoveNext() {
@@ -291,27 +299,35 @@ internal class TextResolvedStyles {
           case StyleField.Language { r.Language = entryText(e) ?? r.Language }
           case StyleField.FontFamily { r.FontFamily = entryText(e) ?? r.FontFamily }
           case StyleField.FontSize {
-            if LengthUnit(int32(e.B)) == LengthUnit.Px { r.FontSize = e.A * r.TextScaleFactor }
-            else if isRelativeStyleLength(e) {
-              let lv = entryLength(e)
-              var root = n
-              while let p = root.Parent { root = p }
-              r.FontSize = lv.Unit == LengthUnit.Em ? lv.Value * parentFont
-                : (lv.Unit == LengthUnit.Rem ? lv.Value * root.FontSize.Px : lv.Value) * r.TextScaleFactor
-            }
+            r.FontSize = isRelativeStyleLength(e) ? inlineLength(e, parentFont, rootFontSize(n)) : e.A * r.TextScaleFactor
           }
           case StyleField.FontWeight { r.FontWeight = float64(e.A) }
           case StyleField.FontStyle { r.FontStyle = FontStyle(int32(e.A)) }
-          case StyleField.LetterSpacing { if LengthUnit(int32(e.B)) == LengthUnit.Px { r.LetterSpacing = e.A } }
+          case StyleField.LetterSpacing {
+            r.LetterSpacing = e.A
+            relative = relative || isRelativeStyleLength(e)
+          }
           case StyleField.LineHeight { r.LineHeight = e.A }
           case StyleField.TextDecoration { r.Decoration = TextDecoration(int32(e.A)) }
-          case StyleField.TextStrokeWidth { if LengthUnit(int32(e.B)) == LengthUnit.Px { r.StrokeWidth = e.A } }
+          case StyleField.TextStrokeWidth {
+            r.StrokeWidth = e.A
+            relative = relative || isRelativeStyleLength(e)
+          }
           case StyleField.TextStrokeColor { r.StrokeColor = Color.FromNormalized(e.A, e.B, e.C, e.D) }
           case StyleField.TextShadows { r.Shadows = entryShadows(e) }
           case StyleField.Direction { r.Direction = Direction(int32(e.A)) }
           case StyleField.TextTransform { r.Transform = TextTransform(int32(e.A)) }
           case _ { }
         }
+      }
+      if !relative { return }
+      // An em refers to the final font size, which can come after it.
+      let rem = rootFontSize(n)
+      cur = entries.Cursor()
+      while cur.MoveNext() {
+        let e = cur.Current
+        if e.Field == StyleField.LetterSpacing { r.LetterSpacing = inlineLength(e, r.FontSize, rem) }
+        else if e.Field == StyleField.TextStrokeWidth { r.StrokeWidth = inlineLength(e, r.FontSize, rem) }
       }
     }
   }
@@ -389,7 +405,7 @@ internal class TextAnalyses {
     internal func ShapeEntry(n Node, text string) ShapedText -> TextLineShaper.Entry(n, text)
 
     private func buildInto(r TextAnalysis, n Node, fk RenderSubFontKey) TextAnalysis {
-      let d = TextLayouts.transformText(n.Content, n.TextTransform)
+      let d = PassiveTextPresentations.Transformed(n)
       r.Source = n.Content
       r.Display = d
       r.Transform = n.TextTransform

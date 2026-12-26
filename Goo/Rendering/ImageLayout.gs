@@ -60,8 +60,9 @@ internal class SceneImage {
       var (src0, srcS) = (Vector2.Zero, Vector2.One)
       if fit == ContentFit.None {
         let sz = Vector2.Min(img, dsz)
-        b = ConservativeBounds{ X: dest.X, Y: dest.Y, Width: sz.X, Height: sz.Y }
+        b = ConservativeBounds{ X: dest.X + (dsz.X - sz.X) * 0.5F, Y: dest.Y + (dsz.Y - sz.Y) * 0.5F, Width: sz.X, Height: sz.Y }
         srcS = sz / img
+        src0 = (Vector2.One - srcS) * 0.5F
       } else if fit == ContentFit.Contain {
         let f = img * MathF.Min(dsz.X / img.X, dsz.Y / img.Y)
         b = ConservativeBounds{ X: dest.X + (dsz.X - f.X) * 0.5F, Y: dest.Y + (dsz.Y - f.Y) * 0.5F,

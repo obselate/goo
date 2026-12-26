@@ -132,7 +132,7 @@ Module Members
             Dim a, b, c, d, f As New Style()
             Dim e = New Container With {.DefaultStyle = f, .Style = f, .HoverStyle = a, .ActiveStyle = b, .FocusStyle = c, .DisabledStyle = d, .Class = "x y"}
             Dim s = New Style With {.HoverStyle = a, .ActiveStyle = b, .FocusStyle = c, .DisabledStyle = d}
-            Return Join(e.DefaultStyle Is f, e.Style Is f, e.HoverStyle Is a, e.ActiveStyle Is b, e.FocusStyle Is c, e.DisabledStyle Is d, e.Class, s.HoverStyle Is a, s.ActiveStyle Is b, s.FocusStyle Is c, s.DisabledStyle Is d, New Style(a).BasedOn Is a)
+            Return Join(e.DefaultStyle Is f, e.Style Is f, e.HoverStyle Is a, e.ActiveStyle Is b, e.FocusStyle Is c, e.DisabledStyle Is d, e.Class, s.HoverStyle Is a, s.ActiveStyle Is b, s.FocusStyle Is c, s.DisabledStyle Is d, New Style With {.BasedOn = a}.BasedOn Is a)
         End Function),
         ("editor-colors-and-scrollbars-are-kept", Function()
             Dim one, two, three As New Scrollbar()

@@ -25,7 +25,7 @@ internal data struct PathStrokeStyle(Width float32, Cap StrokeCap, Join StrokeJo
 internal class ShapeStrokeHitSource {
   internal var Curves []PathQuadratic = []PathQuadratic{}
   internal var Owner VectorPathNormalizedOwner?
-  internal var Path VectorPath = VectorPath.Empty
+  internal var Path VectorPath = VectorPath.None
   internal var Revision uint64
   internal var Matrix Affine2D
 
@@ -68,7 +68,7 @@ internal class ShapeGeometry {
       let content = paddedRect(n, bounds, inset)
       let mapping = PathGeometry.Map(n.ShapePath, n.ShapeFit, content.X, content.Y, content.W, content.H)
       let rounded = mapping.Valid
-        ? PathRoundedCache.Shared.Resolve(n.ShapePath, mapping, n.ShapeCornerRadius) : VectorPath.Empty
+        ? PathRoundedCache.Shared.Resolve(n.ShapePath, mapping, n.ShapeCornerRadius) : VectorPath.None
       let path = mapping.Valid && deviceScale > 0.0F
         ? PathGeometry.ForDrawing(rounded,
           deviceScale * MathF.Max(MathF.Abs(mapping.ScaleX), MathF.Abs(mapping.ScaleY))) : rounded
@@ -92,7 +92,7 @@ internal class ShapeGeometry {
 
     internal func Stroke(n Node, g ResolvedShapeGeometry) VectorPath ->
       n.ShapeVectorEffect == VectorEffect.NonScalingStroke || !g.StrokeVisible || g.Path.CommandCount == 0
-        ? VectorPath.Empty : PathStrokeCache.Shared.Resolve(g.Path, g.Mapping, g.StrokeWidth,
+        ? VectorPath.None : PathStrokeCache.Shared.Resolve(g.Path, g.Mapping, g.StrokeWidth,
           n.ShapeStrokeCap, n.ShapeStrokeJoin, float32(n.MiterLimit), n.Dashes, n.StrokeStart, n.StrokeEnd)
 
     internal func EnsurePainter(n Node, bounds Rect) Painter? {

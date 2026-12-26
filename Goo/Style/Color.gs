@@ -130,18 +130,19 @@ public data struct Color(R uint8, G uint8, B uint8, A uint8 = uint8(255)) : ISpa
 
     /// Creates a color from OKLCH perceptual coordinates.
     /// @param lightness Perceptual lightness from 0 through 1.
-    /// @param chroma Perceptual chroma (non-negative).
+    /// @param chroma Perceptual chroma. A negative value counts as 0.
     /// @param hue Hue angle in degrees.
     /// @param alpha Alpha from 0 through 1.
     /// @returns The converted sRGB color, clamped to gamut.
     public func Oklch(lightness float64, chroma float64, hue float64, alpha float64 = 1.0) Color {
       chkFinite(lightness, "lightness")
-      if !Double.IsFinite(chroma) || chroma < 0.0 { throw ArgumentOutOfRangeException("chroma") }
+      chkFinite(chroma, "chroma")
       chkFinite(hue, "hue")
       let aVal = normAlpha(alpha)
       let rad = hue * (Math.PI / 180.0)
-      let a = chroma * Math.Cos(rad)
-      let b = chroma * Math.Sin(rad)
+      let c = Math.Max(0.0, chroma)
+      let a = c * Math.Cos(rad)
+      let b = c * Math.Sin(rad)
       let l = cube(lightness + 0.3963377774 * a + 0.2158037573 * b)
       let m = cube(lightness - 0.1055613458 * a - 0.0638541728 * b)
       let s = cube(lightness - 0.0894841775 * a - 1.2914855480 * b)

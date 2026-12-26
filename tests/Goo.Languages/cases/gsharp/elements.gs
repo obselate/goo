@@ -185,7 +185,7 @@ shared class Elements {
                 Show(() -> Container{ Width: 100, Height: 100, OverflowY: Overflow.Scroll, Scrollbar: bar, Container{ Handle: row, Height: 500, FlexShrink: 0 } })
                 return N(row.BorderBox.Width)
             }
-            return Join(width(Scrollbar.Default), width(Scrollbar.Hidden), width(Scrollbar{ ReserveSpace: true, Thickness: 20 }))
+            return Join(width(Scrollbar()), width(Scrollbar.Hidden), width(Scrollbar{ ReserveSpace: true, Thickness: 20 }))
         }),
         ("scrollbar-is-visible", () -> {
             let make = (visibility ScrollbarVisibility) -> Container{ Width: 100, Height: 100, OverflowY: Overflow.Scroll, Scrollbar: Scrollbar{ Visibility: visibility, Thickness: 20, Inset: 0, ThumbColor: Color.Rgb(255, 0, 0), TrackColor: Color.Rgb(0, 0, 255) }, Container{ Height: 500, FlexShrink: 0 } }

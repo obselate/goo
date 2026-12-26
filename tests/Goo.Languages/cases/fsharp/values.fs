@@ -85,7 +85,7 @@ let cases : (string * (unit -> string)) list = [
         Join(Error(fun () -> VectorPath.Parse "M0 0 L"), fst (VectorPath.TryParse "M0 0 X"), fst (VectorPath.TryParse(null: string)), fst (VectorPath.TryParse "M0 0 H5 V5 Z"))
     "path-shapes", fun () ->
         Join(N(VectorPath.Rect(20.0, 10.0).ViewBoxWidth), N(VectorPath.Circle().ViewBoxWidth / VectorPath.Circle().ViewBoxHeight), Error(fun () -> VectorPath.Polygon 2),
-            Error(fun () -> VectorPath.Star 1), VectorPath.Empty = VectorPath())
+            Error(fun () -> VectorPath.Star 1), VectorPath.None = VectorPath())
     "text-ranges", fun () ->
         let range = TextRange(3, 4)
         let position = TextPosition.op_Implicit 5
@@ -108,7 +108,7 @@ let cases : (string * (unit -> string)) list = [
     "scrollbar-presets", fun () ->
         let bar = Scrollbar(Scrollbar.Always, Thickness = 20.0)
         Join(Scrollbar.Always.Visibility, Scrollbar.Hidden.Visibility, Scrollbar.Gutter.ReserveSpace, bar.Visibility, N bar.Thickness,
-            Scrollbar.Default = Scrollbar(Scrollbar.Default), Error(fun () -> Scrollbar.Default.Thickness <- 5.0))
+            Scrollbar() = Scrollbar(Scrollbar()), Error(fun () -> Scrollbar.Always.Thickness <- 5.0))
     "key-modifiers", fun () ->
         let both = KeyModifiers.Ctrl ||| KeyModifiers.Shift
         Join(both.HasCtrl, both.HasShift, both.HasAlt, both.HasFlag KeyModifiers.Shift, (both &&& KeyModifiers.Shift) = KeyModifiers.Shift,

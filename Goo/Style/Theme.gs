@@ -3,6 +3,7 @@ package Goo
 import System
 import System.Collections
 import System.Collections.Generic
+import System.ComponentModel
 import System.Threading
 
 /// Identifies a typed token stored on a Theme independently of other keys of the same type.
@@ -61,7 +62,6 @@ internal sealed class ThemeClassMap(owner Theme) : IDictionary[string, Style] {
       val(key, value)
       Map[key] = value
       Removed.Remove(key)
-      owner.InvalidateMergedClasses()
     }
   }
 
@@ -69,14 +69,12 @@ internal sealed class ThemeClassMap(owner Theme) : IDictionary[string, Style] {
     val(key, value)
     Map.Add(key, value)
     Removed.Remove(key)
-    owner.InvalidateMergedClasses()
   }
   public func Add(item KeyValuePair[string, Style]) { Add(item.Key, item.Value) }
   public func Clear() {
     owner.CheckMutable()
     Removed.UnionWith(eff().Keys)
     Map.Clear()
-    owner.InvalidateMergedClasses()
   }
   public func Contains(item KeyValuePair[string, Style]) bool ->
     eff().TryGetValue(item.Key, out var cur) && Object.ReferenceEquals(cur, item.Value)
@@ -89,7 +87,6 @@ internal sealed class ThemeClassMap(owner Theme) : IDictionary[string, Style] {
     if !ContainsKey(key) { return false }
     Map.Remove(key)
     Removed.Add(key)
-    owner.InvalidateMergedClasses()
     return true
   }
   public func Remove(item KeyValuePair[string, Style]) bool -> Contains(item) && Remove(item.Key)
@@ -97,15 +94,6 @@ internal sealed class ThemeClassMap(owner Theme) : IDictionary[string, Style] {
   public func GetEnumerator() IEnumerator[KeyValuePair[string, Style]] -> eff().GetEnumerator()
   func (IEnumerable) GetEnumerator() IEnumerator -> eff().GetEnumerator()
 }
-
-private func mergeTS(ex Style?, inc Style, freeze bool) Style {
-  let r = ex == nil || Object.ReferenceEquals(ex, inc) ? inc : mergeStateStyle(ex, inc)
-  if freeze { r.FreezeStyle(typeof(Theme)) }
-  return r
-}
-
-private func cloneOrMerge(ex Style?, inc Style) Style ->
-  mergeStateStyle(Object.ReferenceEquals(ex, inc) ? nil : ex, inc)
 
 private func copyDict[K, V](src Dictionary[K, V]?, dst Dictionary[K, V]) {
   if let s = src { for p in s { dst[p.Key] = p.Value } }
@@ -159,7 +147,6 @@ public open class Theme : Style {
   private var resolvedHighContrast Theme?
   private var resolvedDarkHC Theme?
   private var fonts []?FontSource
-  private var effectiveFonts []?FontSource
   private var customColors Dictionary[string, Color]?
   private var customMetrics Dictionary[string, float64]?
   private var customTokens Dictionary[int32, object?]?
@@ -172,29 +159,10 @@ public open class Theme : Style {
   /// Creates an empty theme.
   public init() : base() { }
 
-  /// Creates a theme initialized by deep-merging declarations, primitive slots, and classes from another theme.
-  /// @param basedOn The base theme to inherit from.
-  public init(basedOn Theme) : base() {
-    ArgumentNullException.ThrowIfNull(basedOn, "basedOn")
-    BasedOn = basedOn
-  }
-
-  internal override func onEntriesMutated() {
-    scopedSb = nil
-    scopedRootComputed = false
-    clearResolved()
-  }
-
-  internal func InvalidateMergedClasses() {
-    mergedClasses = nil
-    clearResolved()
-  }
-
-  private func clearResolved() {
-    resolvedDark = nil
-    resolvedHighContrast = nil
-    resolvedDarkHC = nil
-  }
+  @Obsolete("Use Theme{ BasedOn: theme }.", true)
+  @EditorBrowsable(EditorBrowsableState.Never)
+  /// Obsolete. Use BasedOn instead. Without this constructor, Theme(x) is a G# cast that returns x itself.
+  public init(basedOn Theme) : base() { throw NotSupportedException("Use Theme{ BasedOn: theme }.") }
 
   private func setMut[T any](ref s T, v T) {
     CheckMutable()
@@ -204,61 +172,33 @@ public open class Theme : Style {
   internal override func FreezeStyle(owner Type, depth int32 = 0) {
     if IsStyleFrozen { return }
     base.FreezeStyle(owner, depth)
-    baseTheme?.FreezeStyle(owner, depth)
     freezeArr(ownSlots, owner, depth)
-    freezeArr(mergedSlots, owner, depth)
     freezeDict(ownClasses?.Map, owner, depth)
-    freezeDict(mergedClasses, owner, depth)
     dark?.FreezeStyle(owner, depth)
     highContrast?.FreezeStyle(owner, depth)
   }
 
   /// Gets or sets the base Style or Theme whose declarations, slots, classes, and tokens apply beneath this theme's own values.
+  /// It is shared, not copied.
   public override prop BasedOn Style? {
     get -> base.BasedOn
     set {
-      CheckMutable()
       base.BasedOn = value
-      mergedSlots = nil
-      mergedClasses = nil
-      effectiveFonts = nil
-      baseTheme = if let src = value as Theme? {
-        if src.IsStyleFrozen { src } else {
-          let copy = Theme()
-          copy.storage.AppendEntriesFrom(src)
-          copy.copyOverlayFrom(src, true)
-          copy
-        }
-      } else { nil }
+      baseTheme = value as Theme?
     }
   }
 
-  private func copyOverlayFrom(src Theme, includeVariants bool) {
+  private func copyOverlayFrom(src Theme) {
     for i in 0 ... SlotCount {
-      if let s = src.slot(BlobKind(i)) {
-        let tbl = ownSlots ??= [SlotCount]Style?
-        tbl[i] = cloneOrMerge(tbl[i], s)
-      }
+      if let s = src.slot(BlobKind(i)) { (ownSlots ??= [SlotCount]Style?)[i] = s }
     }
     copyRemovedClassesFrom(src)
-    if src.HasClasses {
-      let dst = (ownClasses ??= ThemeClassMap(this)).Map
-      for p in src.EffectiveClassMap() {
-        dst[p.Key] = cloneOrMerge(dst.TryGetValue(p.Key, out var ex) ? ex : nil, p.Value)
-      }
-    }
+    if src.HasClasses { copyDict(src.EffectiveClassMap(), (ownClasses ??= ThemeClassMap(this)).Map) }
     copyCustomDataFrom(src)
-    if let sf = src.RawFonts { fonts = concatFonts(fonts ?? Array.Empty[FontSource](), sf) }
-    if includeVariants {
-      if let d = src.Dark { dark = d }
-      if let hc = src.HighContrast { highContrast = hc }
-    }
+    fonts = src.RawFonts
     if let v = src.Backdrop { backdrop = v }
     if let v = src.BackdropFallbackColor { backdropFallback = v }
     if let v = src.ContentUnderTitlebar { contentUnderTitlebar = v }
-    mergedSlots = nil
-    mergedClasses = nil
-    effectiveFonts = nil
   }
 
   private func copyRemovedClassesFrom(src Theme) {
@@ -290,14 +230,13 @@ public open class Theme : Style {
     guard let baseSlot = baseTheme?.slot(kind) else { return own }
     if own == nil { return baseSlot }
     if let cache = mergedSlots && cache[idx] != nil { return cache[idx] }
-    let merged = mergeTS(baseSlot, own, IsStyleFrozen)
-    (mergedSlots ??= [SlotCount]Style?)[idx] = merged
+    let merged = mergeStateStyle(baseSlot, own)
+    if IsStyleFrozen { (mergedSlots ??= [SlotCount]Style?)[idx] = merged }
     return merged
   }
 
   private func setS(kind BlobKind, value Style?) {
     CheckMutable()
-    mergedSlots = nil
     (ownSlots ??= [SlotCount]Style?)[int32(kind)] = value
   }
 
@@ -309,10 +248,10 @@ public open class Theme : Style {
     if let own = ownClasses {
       for key in own.Removed { comb.Remove(key) }
       for p in own.Map {
-        comb[p.Key] = mergeTS(comb.TryGetValue(p.Key, out var ex) ? ex : nil, p.Value, IsStyleFrozen)
+        comb[p.Key] = mergeStateStyle(comb.TryGetValue(p.Key, out var ex) ? ex : nil, p.Value)
       }
     }
-    mergedClasses = comb
+    if IsStyleFrozen { mergedClasses = comb }
     return comb
   }
 
@@ -369,7 +308,6 @@ public open class Theme : Style {
     get -> if let r = RawFonts { Array.AsReadOnly[FontSource](r) } else { nil }
     set {
       CheckMutable()
-      effectiveFonts = nil
       if let list = value {
         let copy = [list.Count]FontSource
         for i in 0 ... list.Count {
@@ -414,7 +352,7 @@ public open class Theme : Style {
   /// @returns A new derived Theme carrying the updated token.
   public func With[T any](key ThemeKey[T], value T) Theme {
     ArgumentNullException.ThrowIfNull(key, "key")
-    let derived = Theme(this)
+    let derived = Theme{ BasedOn: this }
     (derived.customTokens ??= Dictionary[int32, object?]())[key.Id] = value
     return derived
   }
@@ -494,16 +432,16 @@ public open class Theme : Style {
   internal prop RawFonts []?FontSource {
     get {
       let bf = baseTheme?.RawFonts
-      return bf == nil ? fonts : (fonts == nil ? bf : (effectiveFonts ??= concatFonts(bf, fonts!!)))
+      return bf == nil ? fonts : (fonts == nil ? bf : concatFonts(bf, fonts!!))
     }
   }
 
   private func materialize(ref s Theme?, baseT Theme, overlay Theme) Theme {
     let cache = IsStyleFrozen && overlay.IsStyleFrozen
     if cache && s != nil { return s }
-    let merged = Theme(baseT)
+    let merged = Theme{ BasedOn: baseT }
     merged.storage.AppendEntriesFrom(overlay)
-    merged.copyOverlayFrom(overlay, false)
+    merged.copyOverlayFrom(overlay)
     if cache {
       merged.FreezeStyle(typeof(Theme))
       s = merged
@@ -546,9 +484,10 @@ public open class Theme : Style {
   }
 
   internal func ScopedScrollbarEntries() StyleEntries? {
-    if scopedRootComputed { return scopedSb }
-    scopedRootComputed = true
-    scopedSb = pick(isScrollbar)
+    if !scopedRootComputed || !IsStyleFrozen {
+      scopedRootComputed = true
+      scopedSb = pick(isScrollbar)
+    }
     return scopedSb
   }
 

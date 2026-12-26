@@ -176,7 +176,7 @@ Module Details
         ("gestures-carry", Function() Join(
             LastEvent(Function(log) New PanGesture(Sub(e) log.Add($"{e.Phase}:{At(e.Position)}:{At(e.WindowPosition)}:{At(e.Delta)}")), (1, 150), (1, 160)),
             LastEvent(Function(log) New TransformGesture(Sub(e) log.Add($"{e.Phase}:{At(e.Center)}:{At(e.WindowCenter)}:{At(e.Translation)}")), (1, 60), (2, 240)))),
-        ("gesture-that-is-replaced", Function()
+        ("gesture-made-in-build", Function()
             Dim log = New List(Of String)
             Dim host = Show(Function() New Container With {.Width = 200, .Height = 200, .Gestures = {New PanGesture(Sub(e) log.Add($"{e.Phase}:{e.Reason}"))}})
             host.Input.PointerPress(1, PointerDevice.Touch, 10, 10, PointerButton.Primary, KeyModifiers.None, 1)
@@ -184,6 +184,7 @@ Module Details
                 host.Input.PointerMove(1, PointerDevice.Touch, x, 10, KeyModifiers.None, 1)
                 host.RenderFrame()
             Next
+            host.Input.PointerRelease(1, PointerDevice.Touch, 140, 10, PointerButton.Primary, KeyModifiers.None, 0)
             Return String.Join(" ", log)
         End Function),
         ("event-models", Function()
@@ -254,7 +255,7 @@ Module Details
             Dim font = FontSource.FromPath("Test", $"{Assets}/VendSans-VariableFont_wght.ttf")
             Dim theme = New Theme With {.Container = a, .Button = b, .Text = a, .TextEntry = b, .TextEditor = a, .Shape = b, .Svg = a, .Image = b, .Virtual = a, .Portal = b, .GpuSurface = a, .Dark = dark, .HighContrast = dark, .Fonts = {font}, .Backdrop = WindowBackdrop.Mica, .BackdropFallbackColor = Red, .ContentUnderTitlebar = True}
             theme.SetClass("x", a)
-            Return Join(theme.Container Is a, theme.Button Is b, theme.Text Is a, theme.TextEntry Is b, theme.TextEditor Is a, theme.Shape Is b, theme.Svg Is a, theme.Image Is b, theme.Virtual Is a, theme.Portal Is b, theme.GpuSurface Is a, theme.Dark Is dark, theme.HighContrast Is dark, theme.Fonts.Single().Family, theme.Backdrop, theme.BackdropFallbackColor = Red, theme.ContentUnderTitlebar, theme.Classes("x") Is a, New Theme(theme).BasedOn Is theme)
+            Return Join(theme.Container Is a, theme.Button Is b, theme.Text Is a, theme.TextEntry Is b, theme.TextEditor Is a, theme.Shape Is b, theme.Svg Is a, theme.Image Is b, theme.Virtual Is a, theme.Portal Is b, theme.GpuSurface Is a, theme.Dark Is dark, theme.HighContrast Is dark, theme.Fonts.Single().Family, theme.Backdrop, theme.BackdropFallbackColor = Red, theme.ContentUnderTitlebar, theme.Classes("x") Is a, New Theme With {.BasedOn = theme}.BasedOn Is theme)
         End Function),
         ("theme-change-with-an-overlay", Function()
             Dim log = New List(Of String)

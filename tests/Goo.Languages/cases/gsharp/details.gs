@@ -162,7 +162,7 @@ shared class Details {
             return Join(last(log -> PanGesture(e -> log.Add("${e.Phase}:${At(e.Position)}:${At(e.WindowPosition)}:${At(e.Delta)}")), (1, 150), (1, 160)),
                 last(log -> TransformGesture(e -> log.Add("${e.Phase}:${At(e.Center)}:${At(e.WindowCenter)}:${At(e.Translation)}")), (1, 60), (2, 240)))
         }),
-        ("gesture-that-is-replaced", () -> {
+        ("gesture-made-in-build", () -> {
             let log = List[string]{}
             let host = Show(() -> Container{ Width: 200, Height: 200, Gestures: []GestureRecognizer{ PanGesture(e -> log.Add("${e.Phase}:${e.Reason}")) } })
             host.Input.PointerPress(1, PointerDevice.Touch, 10, 10, PointerButton.Primary, KeyModifiers.None, 1)
@@ -170,6 +170,7 @@ shared class Details {
                 host.Input.PointerMove(1, PointerDevice.Touch, x, 10, KeyModifiers.None, 1)
                 host.RenderFrame()
             }
+            host.Input.PointerRelease(1, PointerDevice.Touch, 140, 10, PointerButton.Primary, KeyModifiers.None, 0)
             return string.Join(" ", log)
         }),
         ("event-models", () -> {
@@ -243,7 +244,7 @@ shared class Details {
             let font = FontSource.FromPath("Test", "$Assets/VendSans-VariableFont_wght.ttf")
             let theme = Theme{ Container: a, Button: b, Text: a, TextEntry: b, TextEditor: a, Shape: b, Svg: a, Image: b, Virtual: a, Portal: b, GpuSurface: a, Dark: dark, HighContrast: dark, Fonts: []FontSource{ font }, Backdrop: WindowBackdrop.Mica, BackdropFallbackColor: Red, ContentUnderTitlebar: true }
             theme.SetClass("x", a)
-            return Join(theme.Container == a, theme.Button == b, theme.Text == a, theme.TextEntry == b, theme.TextEditor == a, theme.Shape == b, theme.Svg == a, theme.Image == b, theme.Virtual == a, theme.Portal == b, theme.GpuSurface == a, theme.Dark == dark, theme.HighContrast == dark, theme.Fonts!!.Single().Family, theme.Backdrop, theme.BackdropFallbackColor == Red, theme.ContentUnderTitlebar, theme.Classes["x"] == a, Theme(theme).BasedOn == theme)
+            return Join(theme.Container == a, theme.Button == b, theme.Text == a, theme.TextEntry == b, theme.TextEditor == a, theme.Shape == b, theme.Svg == a, theme.Image == b, theme.Virtual == a, theme.Portal == b, theme.GpuSurface == a, theme.Dark == dark, theme.HighContrast == dark, theme.Fonts!!.Single().Family, theme.Backdrop, theme.BackdropFallbackColor == Red, theme.ContentUnderTitlebar, theme.Classes["x"] == a, Theme{ BasedOn: theme }.BasedOn == theme)
         }),
         ("theme-change-with-an-overlay", () -> {
             let log = List[string]{}

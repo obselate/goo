@@ -561,7 +561,7 @@ let cases : (string * (unit -> string)) list = [
         Join(sum.Count, sum[0], sum[1], (MotionVelocity.Uniform 1).Add(MotionVelocity.Uniform 2).Value)
     "keys-of-a-theme-and-a-layout", fun () ->
         let plain, given, named = ThemeKey<int>(), ThemeKey<int> 4, ThemeKey<int>("size", 5)
-        let theme = Theme(Theme().With(given, 7))
+        let theme = Theme(BasedOn = Theme().With(given, 7))
         let key = LayoutKey<string>()
         let child = key.Set(Container(), "x")
         Join(plain.Default, given.Default, named.Name, named.Default, theme.Get given, theme.Get(plain, 9), theme.Has plain, not (isNull theme.BasedOn), isNull key.Default, key.Get child, key.Has child)

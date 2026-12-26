@@ -106,7 +106,7 @@ Module Styles
             Dim theme = New Theme With {.Button = New Style With {.Width = 50, .Height = 20, .Padding = 9}}
             Return Themed(theme, Function() New Column(
                 New Button With {.Handle = a}, New Button With {.Handle = b, .Style = Style.None},
-                New Button With {.Handle = c, .Style = New Style(Style.None) With {.Width = 30, .Height = 5}}) With {.AlignItems = AlignItems.Start}, a, b, c)
+                New Button With {.Handle = c, .Style = New Style With {.BasedOn = Style.None, .Width = 30, .Height = 5}}) With {.AlignItems = AlignItems.Start}, a, b, c)
         End Function),
         ("text-color-passes-down", Function() Colors(Function() New Container(New Container(Ink())) With {.Color = Red}, 5, 5)),
         ("background-stays", Function() Colors(Function() New Container(New Container With {.Width = 20, .Height = 20, .Position = PositionType.Absolute, .Left = 200}) With {.BackgroundColor = Red, .Width = 100, .Height = 100}, 5, 5, 205, 5)),
@@ -202,7 +202,7 @@ Module Styles
         ("fixed-direction", Function() Join(ErrorOf(Sub() Show(Function() New Row With {.Style = New Style With {.FlexDirection = FlexDirection.Column}})), ErrorOf(Sub() Show(Function() New Column With {.HoverStyle = New Style With {.FlexDirection = FlexDirection.Row}})))),
         ("members-a-kind-cannot-use", Function() Join(ErrorOf(Sub() Show(Function() New Shape With {.Style = New Style With {.BackgroundColor = Red}})), ErrorOf(Sub() Show(Function() New Shape With {.Style = New Style With {.BorderRadius = 5}})), ErrorOf(Sub() Show(Function() New Text("a") With {.Style = New Style With {.ImageFit = ContentFit.Cover}})))),
         ("numbers-out-of-range", Function() Join(
-            New Container With {.Opacity = 2}.Opacity, New Container With {.Opacity = -1}.Opacity, New Container With {.BackdropBlur = 900}.BackdropBlur,
+            New Container With {.Opacity = 2}.Opacity, New Container With {.Opacity = -1}.Opacity, ErrorOf(Function() New Container With {.BackdropBlur = 900}),
             ErrorOf(Function() New Container With {.FlexGrow = -1}), ErrorOf(Function() New Container With {.Width = Double.NaN}), ErrorOf(Function() New Container With {.AspectRatio = 0}), ErrorOf(Function() New Container With {.FontWeight = 0}))),
         ("units-out-of-place", Function() Join(
             ErrorOf(Function() New Container With {.FontSize = Length.Percent(50)}), ErrorOf(Function() New Container With {.BorderWidth = Length.Em(1)}), ErrorOf(Function() New Container With {.OutlineOffset = Length.Vw(1)}),

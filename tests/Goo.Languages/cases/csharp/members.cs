@@ -137,7 +137,7 @@ static class Members
             Style a = new(), b = new(), c = new(), d = new(), f = new();
             var e = new Container { DefaultStyle = f, Style = f, HoverStyle = a, ActiveStyle = b, FocusStyle = c, DisabledStyle = d, Class = "x y" };
             var s = new Style { HoverStyle = a, ActiveStyle = b, FocusStyle = c, DisabledStyle = d };
-            return Join(e.DefaultStyle == f, e.Style == f, e.HoverStyle == a, e.ActiveStyle == b, e.FocusStyle == c, e.DisabledStyle == d, e.Class, s.HoverStyle == a, s.ActiveStyle == b, s.FocusStyle == c, s.DisabledStyle == d, new Style(a).BasedOn == a);
+            return Join(e.DefaultStyle == f, e.Style == f, e.HoverStyle == a, e.ActiveStyle == b, e.FocusStyle == c, e.DisabledStyle == d, e.Class, s.HoverStyle == a, s.ActiveStyle == b, s.FocusStyle == c, s.DisabledStyle == d, new Style { BasedOn = a }.BasedOn == a);
         }),
         ("editor-colors-and-scrollbars-are-kept", () =>
         {

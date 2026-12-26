@@ -192,7 +192,7 @@ let cases : (string * (unit -> string)) list = [
             let row = ElementHandle()
             Show(fun () -> Container(Container(Handle = row, Height = 500, FlexShrink = 0), Width = 100, Height = 100, OverflowY = Overflow.Scroll, Scrollbar = bar)) |> ignore
             N row.BorderBox.Width
-        Join(width Scrollbar.Default, width Scrollbar.Hidden, width (Scrollbar(ReserveSpace = true, Thickness = 20)))
+        Join(width (Scrollbar()), width Scrollbar.Hidden, width (Scrollbar(ReserveSpace = true, Thickness = 20)))
     "scrollbar-is-visible", fun () ->
         let make visibility () : Blob =
             let bar = Scrollbar(Visibility = visibility, Thickness = 20, Inset = 0, ThumbColor = Color.Rgb(255, 0, 0), TrackColor = Color.Rgb(0, 0, 255))

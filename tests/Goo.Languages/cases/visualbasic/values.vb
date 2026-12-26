@@ -65,7 +65,7 @@ Module Values
             Return Join(N(tight.ViewBoxX), N(tight.ViewBoxY), N(tight.ViewBoxWidth), N(tight.ViewBoxHeight), N(framed.ViewBoxX), N(framed.ViewBoxWidth), N(VectorPath.Parse("M0 0 H1 V1", New ElementRect(-5, 0, 10, 10)).ViewBoxX))
         End Function),
         ("path-bad-text", Function() Join(ErrorOf(Sub() VectorPath.Parse("M0 0 L")), VectorPath.TryParse("M0 0 X", Nothing), VectorPath.TryParse(Nothing, Nothing), VectorPath.TryParse("M0 0 H5 V5 Z", Nothing))),
-        ("path-shapes", Function() Join(N(VectorPath.Rect(20, 10).ViewBoxWidth), N(VectorPath.Circle().ViewBoxWidth / VectorPath.Circle().ViewBoxHeight), ErrorOf(Sub() VectorPath.Polygon(2)), ErrorOf(Sub() VectorPath.Star(1)), VectorPath.Empty = Nothing)),
+        ("path-shapes", Function() Join(N(VectorPath.Rect(20, 10).ViewBoxWidth), N(VectorPath.Circle().ViewBoxWidth / VectorPath.Circle().ViewBoxHeight), ErrorOf(Sub() VectorPath.Polygon(2)), ErrorOf(Sub() VectorPath.Star(1)), VectorPath.None = Nothing)),
         ("text-ranges", Function()
             Dim range = New TextRange(3, 4)
             Dim position As TextPosition = 5
@@ -85,7 +85,7 @@ Module Values
         End Function),
         ("scrollbar-presets", Function()
             Dim bar = New Scrollbar(Scrollbar.Always) With {.Thickness = 20}
-            Return Join(Scrollbar.Always.Visibility, Scrollbar.Hidden.Visibility, Scrollbar.Gutter.ReserveSpace, bar.Visibility, N(bar.Thickness), Scrollbar.Default = New Scrollbar(Scrollbar.Default), ErrorOf(Sub() Scrollbar.Default.Thickness = 5))
+            Return Join(Scrollbar.Always.Visibility, Scrollbar.Hidden.Visibility, Scrollbar.Gutter.ReserveSpace, bar.Visibility, N(bar.Thickness), New Scrollbar() = New Scrollbar(New Scrollbar()), ErrorOf(Sub() Scrollbar.Always.Thickness = 5))
         End Function),
         ("key-modifiers", Function()
             Dim both = KeyModifiers.Ctrl Or KeyModifiers.Shift

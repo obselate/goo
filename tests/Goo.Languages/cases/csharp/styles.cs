@@ -113,7 +113,7 @@ static class Styles
         {
             ElementHandle a = new(), b = new(), c = new();
             var theme = new Theme { Button = new Style { Width = 50, Height = 20, Padding = 9 } };
-            return Themed(theme, () => new Column(new Button { Handle = a }, new Button { Handle = b, Style = Style.None }, new Button { Handle = c, Style = new Style(Style.None) { Width = 30, Height = 5 } }) { AlignItems = AlignItems.Start }, a, b, c);
+            return Themed(theme, () => new Column(new Button { Handle = a }, new Button { Handle = b, Style = Style.None }, new Button { Handle = c, Style = new Style { BasedOn = Style.None, Width = 30, Height = 5 } }) { AlignItems = AlignItems.Start }, a, b, c);
         }),
         ("text-color-passes-down", () => Colors(() => new Container(new Container(Ink())) { Color = Red }, 5, 5)),
         ("background-stays", () => Colors(() => new Container(new Container { Width = 20, Height = 20, Position = PositionType.Absolute, Left = 200 }) { BackgroundColor = Red, Width = 100, Height = 100 }, 5, 5, 205, 5)),
@@ -215,7 +215,7 @@ static class Styles
         ("fixed-direction", () => Join(Error(() => Show(() => new Row { Style = new Style { FlexDirection = FlexDirection.Column } })), Error(() => Show(() => new Column { HoverStyle = new Style { FlexDirection = FlexDirection.Row } })))),
         ("members-a-kind-cannot-use", () => Join(Error(() => Show(() => new Shape { Style = new Style { BackgroundColor = Red } })), Error(() => Show(() => new Shape { Style = new Style { BorderRadius = 5 } })), Error(() => Show(() => new Text("a") { Style = new Style { ImageFit = ContentFit.Cover } })))),
         ("numbers-out-of-range", () => Join(
-            new Container { Opacity = 2 }.Opacity, new Container { Opacity = -1 }.Opacity, new Container { BackdropBlur = 900 }.BackdropBlur,
+            new Container { Opacity = 2 }.Opacity, new Container { Opacity = -1 }.Opacity, Error(() => new Container { BackdropBlur = 900 }),
             Error(() => new Container { FlexGrow = -1 }), Error(() => new Container { Width = double.NaN }), Error(() => new Container { AspectRatio = 0 }), Error(() => new Container { FontWeight = 0 }))),
         ("units-out-of-place", () => Join(
             Error(() => new Container { FontSize = Length.Percent(50) }), Error(() => new Container { BorderWidth = Length.Em(1) }), Error(() => new Container { OutlineOffset = Length.Vw(1) }),

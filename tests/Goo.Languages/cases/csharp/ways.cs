@@ -379,7 +379,7 @@ static class Ways
             var plain = new ThemeKey<int>();
             var given = new ThemeKey<int>(4);
             var named = new ThemeKey<int>("size", 5);
-            var theme = new Theme(new Theme().With(given, 7));
+            var theme = new Theme { BasedOn = new Theme().With(given, 7) };
             var key = new LayoutKey<string>();
             var child = key.Set(new Container(), "x");
             return Join(plain.Default, given.Default, named.Name, named.Default, theme.Get(given), theme.Get(plain, 9), theme.Has(plain), theme.BasedOn is not null, key.Default is null, key.Get(child), key.Has(child));

@@ -88,13 +88,13 @@ public class Shape : Element {
   /// Gets or sets the normalized start of the stroked path (0 to 1).
   public prop StrokeStart float64? {
     get -> styleStorage.GetFloat64(StyleField.StrokeStart)
-    set -> setTrim(StyleField.StrokeStart, value, "StrokeStart")
+    set -> styleStorage.SetTrim(StyleField.StrokeStart, value)
   }
 
   /// Gets or sets the normalized end of the stroked path (0 to 1).
   public prop StrokeEnd float64? {
     get -> styleStorage.GetFloat64(StyleField.StrokeEnd)
-    set -> setTrim(StyleField.StrokeEnd, value, "StrokeEnd")
+    set -> styleStorage.SetTrim(StyleField.StrokeEnd, value)
   }
 
   internal prop StrokeInset bool { get; init }
@@ -103,15 +103,6 @@ public class Shape : Element {
     CheckMutable()
     if !valid { throw ArgumentOutOfRangeException(name) }
     addEntry(StyleEntry{Field: field, A: float32(raw)})
-  }
-
-  private func setTrim(field StyleField, value float64?, name string) {
-    CheckMutable()
-    if let v = value {
-      if !motionFiniteFloat32(v) || v < 0.0 || v > 1.0 { throw ArgumentOutOfRangeException(name) }
-      styleStorage.PushFloat64(field, v)
-    } else { styleStorage.RemoveField(field) }
-    onEntriesMutated()
   }
 
   private func no() InvalidOperationException ->
@@ -230,7 +221,7 @@ public class Shape : Element {
   }
 
   /// Creates an empty shape with default paint options.
-  public convenience init() { init(VectorPath.Empty) }
+  public convenience init() { init(VectorPath.None) }
 
   /// Creates a shape rendered by a custom Painter callback in resolved layout coordinates.
   public init(draw Action[Painter, LayoutSize]) : base(BlobKind.Shape) {

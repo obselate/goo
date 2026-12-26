@@ -755,7 +755,7 @@ internal class Node {
     alpha >= 1.0F ? Color : Color.FromNormalized(Color.R01, Color.G01, Color.B01, Color.A01 * alpha)
 
   internal prop ShapePath VectorPath {
-    get -> if let x = sh { x.Path } else { VectorPath.Empty } set -> ensureShapeState().Path = value }
+    get -> if let x = sh { x.Path } else { VectorPath.None } set -> ensureShapeState().Path = value }
   internal prop ShapeFit ContentFit {
     get -> if let x = sh { x.Fit } else { ContentFit.Contain } set -> ensureShapeState().Fit = value }
   internal prop ShapeFillRule FillRule {

@@ -477,7 +477,7 @@ function Outlined($outlinedValues) { [Shape](Changed @{ Path = [VectorPath]::Rec
     }
     'keys-of-a-theme-and-a-layout' = {
         $plain, $given, $named = [ThemeKey[int]]::new(), [ThemeKey[int]]::new(4), [ThemeKey[int]]::new('size', 5)
-        $theme = [Theme]::new([Theme]::new().With($given, 7))
+        $theme = [Theme]@{ BasedOn = [Theme]::new().With($given, 7) }
         $key = [LayoutKey[string]]::new()
         $child = $key.Set([Container]::new(), 'x')
         $plain.Default, $given.Default, $named.Name, $named.Default, $theme.Get($given), $theme.Get($plain, 9), $theme.Has($plain), ($null -ne $theme.BasedOn), ($null -eq $key.Default), $key.Get($child), $key.Has($child)

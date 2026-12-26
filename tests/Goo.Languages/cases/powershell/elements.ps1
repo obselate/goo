@@ -207,7 +207,7 @@ function Menu($menuPlace, $menuValues = @{}, $buttonLeft = 100, $buttonTop = 100
         N $inner.ScrollRange.X $inner.ScrollRange.Y
     }
     'scrollbar-takes-space' = {
-        foreach ($bar in [Scrollbar]::Default, [Scrollbar]::Hidden, [Scrollbar]@{ ReserveSpace = $true; Thickness = 20 }) {
+        foreach ($bar in [Scrollbar]::new(), [Scrollbar]::Hidden, [Scrollbar]@{ ReserveSpace = $true; Thickness = 20 }) {
             $row = [ElementHandle]::new()
             $null = Show { Nest ([Container]@{ Width = 100; Height = 100; OverflowY = 'Scroll'; Scrollbar = $bar }) ([Container]@{ Handle = $row; Height = 500; FlexShrink = 0 }) }
             N $row.BorderBox.Width

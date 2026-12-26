@@ -36,7 +36,8 @@ public class Scrollbar : IEquatable[Scrollbar] {
   private var s ScrollbarState = ScrollbarState{
     Visibility: ScrollbarVisibility.Auto, Thickness: 6.0, Inset: 2.0,
     HitThickness: 12.0, MinThumbLength: 24.0, ThumbColor: Color.Rgba(128, 128, 128, 115),
-    TrackColor: Color.Transparent, HideDelay: TimeSpan.FromMilliseconds(1000.0),
+    ThumbHoverColor: Color.Rgba(128, 128, 128, 175), ThumbActiveColor: Color.Rgba(128, 128, 128, 220),
+    TrackColor: Color.Transparent, TrackHoverColor: Color.Rgba(128, 128, 128, 30), HideDelay: TimeSpan.FromMilliseconds(1000.0),
     FadeDuration: TimeSpan.FromMilliseconds(250.0),
   }
 
@@ -133,26 +134,17 @@ public class Scrollbar : IEquatable[Scrollbar] {
   internal func sameState(other Scrollbar) bool -> s == other.s
 
   shared {
-    private let defaultPreset Scrollbar = preset(ScrollbarVisibility.Auto, false, 6.0, nil, 2.0, true)
-    private let hiddenPreset Scrollbar = preset(ScrollbarVisibility.Hidden, false, 6.0, nil, 2.0, false)
-    private let alwaysPreset Scrollbar = preset(ScrollbarVisibility.Always, false, 6.0, nil, 2.0, true)
-    private let gutterPreset Scrollbar = preset(ScrollbarVisibility.Always, true, 10.0, 6.0, 0.0, true)
+    internal let Default Scrollbar = preset(Scrollbar())
+    private let hiddenPreset Scrollbar = preset(Scrollbar{ Visibility: ScrollbarVisibility.Hidden })
+    private let alwaysPreset Scrollbar = preset(Scrollbar{ Visibility: ScrollbarVisibility.Always })
+    private let gutterPreset Scrollbar = preset(Scrollbar{
+      Visibility: ScrollbarVisibility.Always, ReserveSpace: true, Thickness: 10, ThumbThickness: 6, Inset: 0 })
 
-    private func preset(vis ScrollbarVisibility, res bool, thick float64, thumb float64?, ins float64, hover bool) Scrollbar {
-      let s = Scrollbar{
-        Visibility: vis, ReserveSpace: res, Thickness: thick, ThumbThickness: thumb, Inset: ins,
-      }
-      if hover {
-        s.ThumbHoverColor = Color.Rgba(128, 128, 128, 175)
-        s.ThumbActiveColor = Color.Rgba(128, 128, 128, 220)
-        s.TrackHoverColor = Color.Rgba(128, 128, 128, 30)
-      }
+    private func preset(s Scrollbar) Scrollbar {
       s.Freeze(typeof(Scrollbar), 0)
       return s
     }
 
-    /// Gets the default auto-hiding overlay scrollbar.
-    public prop Default Scrollbar { get -> defaultPreset }
     /// Gets a hidden scrollbar preset.
     public prop Hidden Scrollbar { get -> hiddenPreset }
     /// Gets an always-visible overlay scrollbar preset.

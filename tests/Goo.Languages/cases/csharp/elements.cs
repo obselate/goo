@@ -185,7 +185,7 @@ static class Elements
         ("scrollbar-takes-space", () =>
         {
             string Width(Scrollbar bar) { var row = new ElementHandle(); Show(() => new Container(new Container { Handle = row, Height = 500, FlexShrink = 0 }) { Width = 100, Height = 100, OverflowY = Overflow.Scroll, Scrollbar = bar }); return N(row.BorderBox.Width); }
-            return Join(Width(Scrollbar.Default), Width(Scrollbar.Hidden), Width(new Scrollbar { ReserveSpace = true, Thickness = 20 }));
+            return Join(Width(new Scrollbar()), Width(Scrollbar.Hidden), Width(new Scrollbar { ReserveSpace = true, Thickness = 20 }));
         }),
         ("scrollbar-is-visible", () =>
         {

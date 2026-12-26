@@ -198,7 +198,7 @@ let cases : (string * (unit -> string)) list = [
         let pan = PanGesture(fun e -> log.Add $"{e.Phase}:{at e.Position}:{at e.WindowPosition}:{at e.Delta}")
         let transform = TransformGesture(fun e -> log.Add $"{e.Phase}:{at e.Center}:{at e.WindowCenter}:{at e.Translation}")
         Join(last pan [ 1L, 150.0; 1L, 160.0 ], last transform [ 1L, 60.0; 2L, 240.0 ])
-    "gesture-that-is-replaced", fun () ->
+    "gesture-made-in-build", fun () ->
         let log = List<string>()
         let pan () : GestureRecognizer = PanGesture(fun e -> log.Add $"{e.Phase}:{e.Reason}")
         let host = Show(fun () -> Container(Width = 200, Height = 200, Gestures = [| pan () |]))
@@ -206,6 +206,7 @@ let cases : (string * (unit -> string)) list = [
         for x in [ 60; 100; 140 ] do
             host.Input.PointerMove(1, PointerDevice.Touch, x, 10, KeyModifiers.None, 1f)
             host.RenderFrame()
+        host.Input.PointerRelease(1, PointerDevice.Touch, 140, 10, PointerButton.Primary, KeyModifiers.None, 0f)
         String.Join(" ", log)
     "event-models", fun () ->
         let back = BackGestureProgress(0.5, BackSwipeEdge.Left, 1, 2)
@@ -286,7 +287,7 @@ let cases : (string * (unit -> string)) list = [
         theme.SetClass("x", a) |> ignore
         Join((theme.Container = a), (theme.Button = b), (theme.Text = a), (theme.TextEntry = b), (theme.TextEditor = a), (theme.Shape = b), (theme.Svg = a), (theme.Image = b), (theme.Virtual = a), (theme.Portal = b),
             (theme.GpuSurface = a), (theme.Dark = dark), (theme.HighContrast = dark), (Seq.exactlyOne theme.Fonts).Family, theme.Backdrop, (theme.BackdropFallbackColor = Nullable red), theme.ContentUnderTitlebar,
-            (theme.Classes["x"] = a), (Theme(theme).BasedOn = theme))
+            (theme.Classes["x"] = a), (Theme(BasedOn = theme).BasedOn = theme))
     "theme-change-with-an-overlay", fun () ->
         let log = List<string>()
         let host = Show(fun () -> Container(Flex = 1))

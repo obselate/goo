@@ -105,7 +105,7 @@ let cases : (string * (unit -> string)) list = [
     "style-none", fun () ->
         let a, b, c = ElementHandle(), ElementHandle(), ElementHandle()
         let theme = Theme(Button = Style(Width = 50, Height = 20, Padding = 9))
-        let build () : Blob = Column(Button(Handle = a), Button(Handle = b, Style = Style.None), Button(Handle = c, Style = Style(Style.None, Width = 30, Height = 5)), AlignItems = AlignItems.Start)
+        let build () : Blob = Column(Button(Handle = a), Button(Handle = b, Style = Style.None), Button(Handle = c, Style = Style(BasedOn = Style.None, Width = 30, Height = 5)), AlignItems = AlignItems.Start)
         themed theme build [ a; b; c ]
     "text-color-passes-down", fun () -> Colors [ 5, 5 ] (fun () -> Container(Container(ink 0), Color = red))
     "background-stays", fun () ->
@@ -198,7 +198,7 @@ let cases : (string * (unit -> string)) list = [
         Join(Error(fun () -> Show(fun () -> Shape(Style = Style(BackgroundColor = red)))), Error(fun () -> Show(fun () -> Shape(Style = Style(BorderRadius = 5)))),
             Error(fun () -> Show(fun () -> Text("a", Style = Style(ImageFit = ContentFit.Cover)))))
     "numbers-out-of-range", fun () ->
-        Join(Container(Opacity = 2).Opacity, Container(Opacity = -1).Opacity, Container(BackdropBlur = 900).BackdropBlur,
+        Join(Container(Opacity = 2).Opacity, Container(Opacity = -1).Opacity, Error(fun () -> Container(BackdropBlur = 900)),
             Error(fun () -> Container(FlexGrow = -1)), Error(fun () -> Container(Width = nan)), Error(fun () -> Container(AspectRatio = 0)), Error(fun () -> Container(FontWeight = 0)))
     "units-out-of-place", fun () ->
         Join(Error(fun () -> Container(FontSize = Length.Percent 50)), Error(fun () -> Container(BorderWidth = Length.Em 1)), Error(fun () -> Container(OutlineOffset = Length.Vw 1)),

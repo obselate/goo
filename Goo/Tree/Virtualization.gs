@@ -565,10 +565,10 @@ internal sealed class VirtualNodeState {
     let key = item.Key
     let cellName = DeclaringCell?.GetType().Name ?? "<no Cell>"
     let stateName = pending?.GetType().Name
-    if String.IsNullOrEmpty(key) {
+    if !item.HasKey {
       throw InvalidOperationException(
         "Missing virtual item key in ${cellName}.Build, ${stateName}.Realize item ${item.Index}: " +
-        "assign a stable nonempty key to every VirtualItem (Goo best practices rule 10).")
+        "assign a stable key to every VirtualItem (Goo best practices rule 10).")
     }
     var compType Type? = if let c = item.Content {
       c.Kind == BlobKind.Cell ? c.DeclaredCellType : c.GetType()

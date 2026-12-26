@@ -165,7 +165,7 @@ function Channels($channelContent, $channelValues) {
         $states = @{ HoverStyle = $a; ActiveStyle = $b; FocusStyle = $c; DisabledStyle = $d }
         $e, $s = [Container]($states + @{ DefaultStyle = $f; Style = $f; Class = 'x y' }), [Style] $states
         ($e.DefaultStyle -eq $f), ($e.Style -eq $f), ($e.HoverStyle -eq $a), ($e.ActiveStyle -eq $b), ($e.FocusStyle -eq $c), ($e.DisabledStyle -eq $d), $e.Class
-        ($s.HoverStyle -eq $a), ($s.ActiveStyle -eq $b), ($s.FocusStyle -eq $c), ($s.DisabledStyle -eq $d), ([Style]::new($a).BasedOn -eq $a)
+        ($s.HoverStyle -eq $a), ($s.ActiveStyle -eq $b), ($s.FocusStyle -eq $c), ($s.DisabledStyle -eq $d), (([Style]@{ BasedOn = $a }).BasedOn -eq $a)
     }
     'editor-colors-and-scrollbars-are-kept' = {
         $bars = @{ Scrollbar = [Scrollbar]::new(); ScrollbarX = [Scrollbar]::new(); ScrollbarY = [Scrollbar]::new() }

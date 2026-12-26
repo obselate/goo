@@ -72,8 +72,8 @@ In `Build`:
 
 What Goo owns after you return it:
 
-- A Blob, its state styles, `Theme`, `Scrollbar`, `AnimatedStyle`, and `TextSpan.Style` freeze when Goo receives them. Later changes throw.
-- `Element.Style` copies its `Style`, so later changes to that `Style` do not reach the element.
+- A Blob, its styles and what they are based on, `Theme`, `Scrollbar`, `AnimatedStyle`, and `TextSpan.Style` freeze when Goo receives them. Later changes throw.
+- An assigned `Children` list is read once.
 - Returning the same Blob does not refresh it. Return a new one.
 - Pass immutable collections in `Props`. A list that changes in place still compares as equal, so the child does not rebuild.
 
@@ -225,6 +225,8 @@ Errors:
 | Fade at the edges of a scroller | `OverflowFade` with `Edges` |
 
 - Create lengths with `Length.Px`, `Percent`, `Em`, `Rem`, `Vw`, `Vh`, `Vmin`, `Vmax`, `Auto`, `MinContent`, `MaxContent`, and `Length.FitContent(Length.Px(n))`. Numbers convert to pixels.
+- Every length takes every unit, except: no percentages for border, outline and text stroke widths, `OutlineOffset`, `LetterSpacing` and `FontSize`, and no viewport units for `FontSize` and inline text.
+- `Margin: Length.Auto` takes the free space in every layout.
 - `+` and `-` work only on lengths of the same unit. Use flex, padding, margin, or `Grid` tracks to combine units.
 - `Sized` has no intrinsic size. Size it directly, for example `Sized((size LayoutSize) -> Text("${size.Width}")){ .Flex: 1 }`. Prefer flex and `Grid` when they are enough.
 
@@ -308,13 +310,12 @@ See the [input guide](https://github.com/obselate/goo/blob/main/docs/guides/inpu
 | Data | Use |
 | --- | --- |
 | Small fixed set, or a small bounded list that you measured | A plain `for` loop |
-| Large or unbounded list | `Virtual.List(count, itemExtent, renderItem)`. `itemExtent` is a number, or a function of the index. `Gap` adds space between the rows. |
-| Large list whose rows are Cells that move or change identity | `Virtual(source)` with item keys from your data. See [A virtual list](https://github.com/obselate/goo/blob/main/docs/tutorials/a-virtual-list.md). |
+| Large or unbounded list | `Virtual.List(count, itemExtent, renderItem)`. `itemExtent` is a number, or a function of the index. `Gap` adds space between the rows. A `Key` on a row identifies it, so its state follows it. |
 | 2D surface or custom placement | `Virtual(source)` with a custom `VirtualSource` and `VirtualState` |
-| Scrollbar styling | `ScrollbarX` and `ScrollbarY` with `Scrollbar.Default`, `Scrollbar.Always`, `Scrollbar.Gutter`, `Scrollbar.Hidden`, or a `Scrollbar` with `Thickness`, `ThumbColor`, and `ReserveSpace` |
+| Scrollbar styling | `ScrollbarX` and `ScrollbarY` with `Scrollbar.Always`, `Scrollbar.Gutter`, `Scrollbar.Hidden`, or a `Scrollbar` with `Thickness`, `ThumbColor`, and `ReserveSpace` |
 
 - Give the virtual element itself a bounded height: `.Flex: 1` in a sized parent, or a fixed `Height`. A wrapper with `Flex: 1` is not enough: the list inside it gets height 0 and draws nothing. Do not put it inside a container that scrolls as a whole.
-- `Virtual.List` keys rows by index. A row that sets its own `Key` throws `InvalidOperationException`.
+- A row of `Virtual.List` without a `Key` is identified by its index.
 - Off-screen rows unmount. Keep row state (expanded, selected, edits) in the owner, keyed by ID.
 - Keep row builders small. Do not sort or format in them.
 - Cap logs and history. Update virtual state incrementally instead of rebuilding every row.
@@ -322,7 +323,7 @@ See the [input guide](https://github.com/obselate/goo/blob/main/docs/guides/inpu
 
 In a custom source:
 
-- Every `VirtualItem.Key` is nonempty and unique per `Realize`. Use a stable domain ID, never the index.
+- Every `VirtualItem.Key` is unique per `Realize`. Use a stable domain ID, never the index.
 - `VirtualItem.Content.Key` is `nil` or the same as `VirtualItem.Key`. A different key throws `InvalidOperationException`.
 - `VirtualItem.Index` and `VirtualOutput.ItemCount` are not negative.
 

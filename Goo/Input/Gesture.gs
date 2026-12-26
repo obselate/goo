@@ -75,29 +75,25 @@ internal class GestureInput {
 public open class GestureRecognizer {
   internal init() { }
   internal open func CreateSession() GestureSession;
+  /// Reports whether a running session can go on with the other recognizer.
+  internal open func Matches(other GestureRecognizer) bool -> GetType() == other.GetType()
 }
 
 internal open class GestureSession {
   internal init() { }
   internal open func Evaluate(input GestureInput) GestureDecision;
   internal open func NextDeadlineSeconds() float64 -> Double.PositiveInfinity
-  internal open func Notify(phase GesturePhase, reason GestureCancelReason, owner Cell?);
+  internal open func Notify(by GestureRecognizer, phase GesturePhase, reason GestureCancelReason, owner Cell?);
 }
 
-internal class GestureBinding {
-  internal let Values IReadOnlyList[GestureRecognizer]
+/// The recognizers of one node. A rebuild that only brings new callbacks keeps the running sessions.
+internal class GestureBinding(values IReadOnlyList[GestureRecognizer]) {
+  internal var Values IReadOnlyList[GestureRecognizer] = values
 
-  internal init(values IReadOnlyList[GestureRecognizer]) {
-    let copied = [values.Count]GestureRecognizer
-    for i in 0 ... values.Count {
-      copied[i] = values[i] ?? throw ArgumentException("Gesture recognizers cannot contain nil", "values")
-    }
-    Values = Array.AsReadOnly[GestureRecognizer](copied)
-  }
-
-  internal func Matches(other GestureBinding?) bool {
-    if other == nil || Values.Count != other.Values.Count { return false }
-    for i in 0 ... Values.Count { if !Object.ReferenceEquals(Values[i], other.Values[i]) { return false } }
+  internal func TryUpdate(next IReadOnlyList[GestureRecognizer]?) bool {
+    if next == nil || Values.Count != next.Count { return false }
+    for i in 0 ... next.Count { if !Values[i].Matches(next[i]) { return false } }
+    Values = next
     return true
   }
 }
@@ -109,18 +105,25 @@ internal shared class GestureMetadata {
     InputCallbacks.PruneNodeCallbacks(n, st)
   }
 
-  internal func Get(b Blob) IReadOnlyList[GestureRecognizer]? -> b.Rare?.Gestures?.Values
+  internal func Get(b Blob) IReadOnlyList[GestureRecognizer]? -> b.Rare?.Gestures
   internal func Get(n Node) GestureBinding? -> n.InputCallbacksState?.Gestures
 
   internal func Set(b Blob, values IReadOnlyList[GestureRecognizer]?) {
-    if let v = values && v.Count > 0 { b.EnsureRare().Gestures = GestureBinding(v) }
-    else if let rare = b.Rare { rare.Gestures = nil }
+    if values == nil || values.Count == 0 {
+      if let rare = b.Rare { rare.Gestures = nil }
+      return
+    }
+    let copied = [values.Count]GestureRecognizer
+    for i in 0 ... values.Count {
+      copied[i] = values[i] ?? throw ArgumentException("Gesture recognizers cannot contain nil", "values")
+    }
+    b.EnsureRare().Gestures = Array.AsReadOnly[GestureRecognizer](copied)
   }
 
   internal func Sync(n Node, b Blob) bool {
     let (before, after) = (Get(n), b.Rare?.Gestures)
-    if (before == nil && after == nil) || before?.Matches(after) == true { return false }
-    if let next = after { InputCallbacks.EnsureNodeCallbacks(n).Gestures = next } else { Remove(n) }
+    if (before == nil && after == nil) || before?.TryUpdate(after) == true { return false }
+    if let next = after { InputCallbacks.EnsureNodeCallbacks(n).Gestures = GestureBinding(next) } else { Remove(n) }
     return true
   }
 }
@@ -295,7 +298,8 @@ public class PanGesture : GestureRecognizer {
     Axis = axis
   }
 
-  internal override func CreateSession() GestureSession -> InputSubPanSession(this)
+  internal override func CreateSession() GestureSession -> InputSubPanSession(Axis)
+  internal override func Matches(other GestureRecognizer) bool -> other is PanGesture pan && pan.Axis == Axis
 }
 
 /// Recognizes centroid pan, two-contact pinch and rotation as one exclusive interaction.
@@ -308,7 +312,7 @@ public class TransformGesture : GestureRecognizer {
     Changed = changed
   }
 
-  internal override func CreateSession() GestureSession -> InputSubTransformSession(this)
+  internal override func CreateSession() GestureSession -> InputSubTransformSession()
 }
 
 /// Recognizes a stationary direct-touch hold, then retains ownership until release or cancellation.
@@ -334,7 +338,9 @@ public class LongPressGesture : GestureRecognizer {
     DurationSeconds = seconds
   }
 
-  internal override func CreateSession() GestureSession -> InputSubLongPressSession(this)
+  internal override func CreateSession() GestureSession -> InputSubLongPressSession(DurationSeconds)
+  internal override func Matches(other GestureRecognizer) bool ->
+    other is LongPressGesture press && press.DurationSeconds == DurationSeconds
 }
 
 /// Recognizes two completed direct-touch taps within 400 milliseconds and four logical units.
@@ -348,7 +354,7 @@ public class DoubleTapGesture : GestureRecognizer {
     Recognized = recognized
   }
 
-  internal override func CreateSession() GestureSession -> InputSubDoubleTapSession(this)
+  internal override func CreateSession() GestureSession -> InputSubDoubleTapSession()
 }
 
 private open class InputSubTouchSession : GestureSession {
@@ -367,7 +373,7 @@ private open class InputSubTouchSession : GestureSession {
   }
 }
 
-private class InputSubPanSession(owner PanGesture) : InputSubTouchSession {
+private class InputSubPanSession(axis PanAxis) : InputSubTouchSession {
   private var winOrigin Point
   private var prev Point
   private var translation Point
@@ -391,23 +397,23 @@ private class InputSubPanSession(owner PanGesture) : InputSubTouchSession {
     if active { return GestureDecision.Accept }
     let (dx, dy) = (Math.Abs(pointer.WindowPosition.X - winOrigin.X),
       Math.Abs(pointer.WindowPosition.Y - winOrigin.Y))
-    if owner.Axis == PanAxis.Both {
+    if axis == PanAxis.Both {
       return dx * dx + dy * dy >= 64.0 ? GestureDecision.Accept : GestureDecision.Pending
     }
-    let (primary, cross) = owner.Axis == PanAxis.Horizontal ? (dx, dy) : (dy, dx)
+    let (primary, cross) = axis == PanAxis.Horizontal ? (dx, dy) : (dy, dx)
     return cross >= 8.0 && cross > primary ? GestureDecision.Reject
       : primary >= 8.0 ? GestureDecision.Accept : GestureDecision.Pending
   }
 
-  internal override func Notify(phase GesturePhase, reason GestureCancelReason, cbOwner Cell?) {
+  internal override func Notify(by GestureRecognizer, phase GesturePhase, reason GestureCancelReason, cbOwner Cell?) {
     if beginNotify(phase) {
-      CallbackDispatch.Invoke(owner.Changed, PanGestureEvent(phase, pointer.Position,
+      CallbackDispatch.Invoke(cast[PanGesture](by).Changed, PanGestureEvent(phase, pointer.Position,
         pointer.WindowPosition, translation, delta, reason), cbOwner)
     }
   }
 }
 
-private class InputSubTransformSession(owner TransformGesture) : InputSubTouchSession {
+private class InputSubTransformSession() : InputSubTouchSession {
   private var center Point
   private var winCenter Point
   private var winOrigin Point
@@ -467,15 +473,15 @@ private class InputSubTransformSession(owner TransformGesture) : InputSubTouchSe
       ? GestureDecision.Accept : GestureDecision.Pending
   }
 
-  internal override func Notify(phase GesturePhase, reason GestureCancelReason, cbOwner Cell?) {
+  internal override func Notify(by GestureRecognizer, phase GesturePhase, reason GestureCancelReason, cbOwner Cell?) {
     if beginNotify(phase) {
-      CallbackDispatch.Invoke(owner.Changed, TransformGestureEvent(phase, source, center, winCenter,
+      CallbackDispatch.Invoke(cast[TransformGesture](by).Changed, TransformGestureEvent(phase, source, center, winCenter,
         translation, scale, source == GestureSource.Trackpad ? nil : rotation, reason), cbOwner)
     }
   }
 }
 
-private class InputSubLongPressSession(owner LongPressGesture) : InputSubTouchSession {
+private class InputSubLongPressSession(duration float64) : InputSubTouchSession {
   internal override func Evaluate(input GestureInput) GestureDecision {
     if input.PointerCount != 1 { return GestureDecision.Reject }
     pointer = input.PointerAt(0)
@@ -483,7 +489,7 @@ private class InputSubLongPressSession(owner LongPressGesture) : InputSubTouchSe
     if active { return GestureDecision.Accept }
     if input.Kind == GestureInputKind.Down {
       origin = pointer.WindowPosition
-      deadline = input.TimeSeconds + owner.DurationSeconds
+      deadline = input.TimeSeconds + duration
     }
     if distSq(pointer.WindowPosition, origin) >= 64.0 { return GestureDecision.Reject }
     if input.Kind == GestureInputKind.Deadline && input.TimeSeconds >= deadline {
@@ -493,15 +499,15 @@ private class InputSubLongPressSession(owner LongPressGesture) : InputSubTouchSe
     return GestureDecision.Pending
   }
 
-  internal override func Notify(phase GesturePhase, reason GestureCancelReason, cbOwner Cell?) {
+  internal override func Notify(by GestureRecognizer, phase GesturePhase, reason GestureCancelReason, cbOwner Cell?) {
     if beginNotify(phase) {
-      CallbackDispatch.Invoke(owner.Changed,
+      CallbackDispatch.Invoke(cast[LongPressGesture](by).Changed,
         PressGestureEvent(phase, pointer.Position, pointer.WindowPosition, reason), cbOwner)
     }
   }
 }
 
-private class InputSubDoubleTapSession(owner DoubleTapGesture) : InputSubTouchSession {
+private class InputSubDoubleTapSession() : InputSubTouchSession {
   private var taps int32
   private var second bool
 
@@ -523,9 +529,9 @@ private class InputSubDoubleTapSession(owner DoubleTapGesture) : InputSubTouchSe
     return GestureDecision.Pending
   }
 
-  internal override func Notify(phase GesturePhase, reason GestureCancelReason, cbOwner Cell?) {
+  internal override func Notify(by GestureRecognizer, phase GesturePhase, reason GestureCancelReason, cbOwner Cell?) {
     if phase == GesturePhase.Completed {
-      CallbackDispatch.Invoke(owner.Recognized,
+      CallbackDispatch.Invoke(cast[DoubleTapGesture](by).Recognized,
         TapGestureEvent(pointer.Position, pointer.WindowPosition), cbOwner)
     }
     let _ = beginNotify(phase)

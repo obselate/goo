@@ -109,8 +109,7 @@ function Themed($windowTheme, $themedContent) {
     'style-none' = {
         $a, $b, $c = Handles 3
         $theme = [Theme]@{ Button = [Style]@{ Width = 50; Height = 20; Padding = 9 } }
-        $style = [Style]::new([Style]::None)
-        $style.Width, $style.Height = 30, 5
+        $style = [Style]@{ BasedOn = [Style]::None; Width = 30; Height = 5 }
         Themed $theme { Nest ([Column]@{ AlignItems = 'Start' }) ([Button]@{ Handle = $a }) ([Button]@{ Handle = $b; Style = [Style]::None }) ([Button]@{ Handle = $c; Style = $style }) } $a $b $c
     }
     'text-color-passes-down' = { Colors { Nest ([Container]@{ Color = $red }) ([Container]::new((Ink))) } 5 5 }
@@ -219,7 +218,8 @@ function Themed($windowTheme, $themedContent) {
         Error { Show { [Text]@{ Content = 'a'; Style = [Style]@{ ImageFit = 'Cover' } } } }
     }
     'numbers-out-of-range' = {
-        ([Container]@{ Opacity = 2 }).Opacity, ([Container]@{ Opacity = -1 }).Opacity, ([Container]@{ BackdropBlur = 900 }).BackdropBlur
+        ([Container]@{ Opacity = 2 }).Opacity, ([Container]@{ Opacity = -1 }).Opacity
+        Error { [Container]@{ BackdropBlur = 900 } }
         Error { [Container]@{ FlexGrow = -1 } }
         Error { [Container]@{ Width = [double]::NaN } }
         Error { [Container]@{ AspectRatio = 0 } }

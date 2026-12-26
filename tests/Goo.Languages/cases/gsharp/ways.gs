@@ -534,7 +534,7 @@ shared class Ways {
             let plain = ThemeKey[int32]{}
             let given = ThemeKey[int32](4)
             let named = ThemeKey[int32]("size", 5)
-            let theme = Theme(Theme{}.With(given, 7))
+            let theme = Theme{ BasedOn: Theme{}.With(given, 7) }
             let key = LayoutKey[string]{}
             let child = key.Set(Container{}, "x")
             return Join(plain.Default, given.Default, named.Name, named.Default, theme.Get(given), theme.Get(plain, 9), theme.Has(plain), theme.BasedOn != nil, key.Default == nil, key.Get(child), key.Has(child))

@@ -14,12 +14,12 @@ public struct GradientStop : IEquatable[GradientStop] {
   /// @param offset The stop position from 0 through 1.
   /// @param color The stop color.
   public init(offset float64, color Color) {
-    this.offset = checkedStopOffset(offset, "offset")
+    this.offset = clampedFraction(offset, "offset")
     this.color = color
   }
 
   /// Gets the stop position from 0 through 1.
-  public prop Offset float64 { get -> offset init -> offset = checkedStopOffset(value, "Offset") }
+  public prop Offset float64 { get -> offset init -> offset = clampedFraction(value, "Offset") }
   /// Gets the stop color.
   public prop Color Color { get -> color init -> color = value }
 
@@ -176,8 +176,8 @@ public class RadialGradient : Gradient, IEquatable[RadialGradient] {
   internal prop ContentHashForCache int32 { get -> contentHash }
 
   private func setup(cx float64, cy float64, r float64, s []GradientStop) {
-    centerX = checkedStopOffset(cx, "centerX")
-    centerY = checkedStopOffset(cy, "centerY")
+    centerX = checkedCenter(cx, "centerX")
+    centerY = checkedCenter(cy, "centerY")
     radius = validateGradientRadius(r)
     initStops(2, centerX, centerY, radius, s)
   }
@@ -244,7 +244,7 @@ public func (left RadialGradient?) operator == (right RadialGradient?) bool -> s
 /// Reports whether two radial gradients differ.
 public func (left RadialGradient?) operator != (right RadialGradient?) bool -> !sameGradient(left, right)
 
-private func checkedStopOffset(v float64, name string) float64 ->
+private func checkedCenter(v float64, name string) float64 ->
   !Double.IsFinite(v) || v < 0.0 || v > 1.0 ? throw ArgumentOutOfRangeException(name) : v
 
 internal func cloneGradientStops(stops []GradientStop) []GradientStop {

@@ -84,7 +84,11 @@ internal class LengthDeclarations {
         list.RemoveAt(found)
         if list.Count == 0 { detach(node, state) }
       } else if found >= 0 {
-        if sameLength(list[found].Value, nextVal) { return false }
+        if sameLength(list[found].Value, nextVal) {
+          // BorderRadius has just written its own value to every corner.
+          if isBorderCorner(entry.Field) { list[found].Pixels = Single.NaN }
+          return isBorderCorner(entry.Field)
+        }
         list[found].Value = nextVal
         list[found].Pixels = Single.NaN
       } else { list.Add(ResolvedLength{Field: entry.Field, Value: nextVal}) }
@@ -158,7 +162,7 @@ internal partial class Layout {
           let packed = StyleEntry{Field: e.Field, A: px, B: float32(int32(fit ? LengthUnit.FitContent : LengthUnit.Px))}
           let wrote = writeDirectWithInvalidation(n, packed, nil, state.Resolver.Owner)
           if fit { FlexLayoutEngine.Invalidate(n) }
-          else if wrote && isFont { state.Resolver.propagateInherited(n, StyleField.FontSize) }
+          else if wrote && inheritable(e.Field) { state.Resolver.propagateInherited(n, e.Field) }
         }
       }
     }

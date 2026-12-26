@@ -176,7 +176,7 @@ Module Elements
                 Show(Function() New Container(New Container With {.Handle = row, .Height = 500, .FlexShrink = 0}) With {.Width = 100, .Height = 100, .OverflowY = Overflow.Scroll, .Scrollbar = bar})
                 Return N(row.BorderBox.Width)
             End Function
-            Return Join(rowWidth(Scrollbar.Default), rowWidth(Scrollbar.Hidden), rowWidth(New Scrollbar With {.ReserveSpace = True, .Thickness = 20}))
+            Return Join(rowWidth(New Scrollbar()), rowWidth(Scrollbar.Hidden), rowWidth(New Scrollbar With {.ReserveSpace = True, .Thickness = 20}))
         End Function),
         ("scrollbar-is-visible", Function()
             Dim make = Function(visibility As ScrollbarVisibility) New Container(New Container With {.Height = 500, .FlexShrink = 0}) With {

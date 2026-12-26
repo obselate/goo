@@ -122,7 +122,7 @@ using namespace Goo
         N $tight.ViewBoxX $tight.ViewBoxY $tight.ViewBoxWidth $tight.ViewBoxHeight $framed.ViewBoxX $framed.ViewBoxWidth ([VectorPath]::Parse('M0 0 H1 V1', [ElementRect]::new(-5, 0, 10, 10)).ViewBoxX)
     }
     'path-bad-text' = {
-        $path = [VectorPath]::Empty
+        $path = [VectorPath]::None
         Error { [VectorPath]::Parse('M0 0 L') }
         [VectorPath]::TryParse('M0 0 X', [ref] $path), [VectorPath]::TryParse([NullString]::Value, [ref] $path), [VectorPath]::TryParse('M0 0 H5 V5 Z', [ref] $path)
     }
@@ -131,7 +131,7 @@ using namespace Goo
         N ([VectorPath]::Rect(20, 10).ViewBoxWidth) ($circle.ViewBoxWidth / $circle.ViewBoxHeight)
         Error { [VectorPath]::Polygon(2) }
         Error { [VectorPath]::Star(1) }
-        [VectorPath]::Empty -eq [VectorPath]::new()
+        [VectorPath]::None -eq [VectorPath]::new()
     }
     'text-ranges' = {
         $range = [TextRange]::new(3, 4)
@@ -162,8 +162,8 @@ using namespace Goo
     'scrollbar-presets' = {
         $bar = [Scrollbar]::new([Scrollbar]::Always)
         $bar.Thickness = 20
-        [Scrollbar]::Always.Visibility, [Scrollbar]::Hidden.Visibility, [Scrollbar]::Gutter.ReserveSpace, $bar.Visibility, (N $bar.Thickness), ([Scrollbar]::Default -eq [Scrollbar]::new([Scrollbar]::Default))
-        Error { [Scrollbar]::Default.Thickness = 5 }
+        [Scrollbar]::Always.Visibility, [Scrollbar]::Hidden.Visibility, [Scrollbar]::Gutter.ReserveSpace, $bar.Visibility, (N $bar.Thickness), ([Scrollbar]::new() -eq [Scrollbar]::new([Scrollbar]::new()))
+        Error { [Scrollbar]::Always.Thickness = 5 }
     }
     'key-modifiers' = {
         $both = [KeyModifiers]::Ctrl -bor [KeyModifiers]::Shift

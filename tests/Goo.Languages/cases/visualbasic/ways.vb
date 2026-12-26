@@ -481,7 +481,7 @@ Module Ways
             Dim plain = New ThemeKey(Of Integer)()
             Dim given = New ThemeKey(Of Integer)(4)
             Dim named = New ThemeKey(Of Integer)("size", 5)
-            Dim theme = New Theme(New Theme().With(given, 7))
+            Dim theme = New Theme With {.BasedOn = New Theme().With(given, 7)}
             Dim key = New LayoutKey(Of String)()
             Dim child = key.Set(New Container(), "x")
             Return Join(plain.Default, given.Default, named.Name, named.Default, theme.Get(given), theme.Get(plain, 9), theme.Has(plain), theme.BasedOn IsNot Nothing, key.Default Is Nothing, key.Get(child), key.Has(child))

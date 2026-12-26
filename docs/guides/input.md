@@ -350,7 +350,7 @@ let surface = Container{Gestures: []GestureRecognizer{pan}}
 surface.Handle = ElementHandle()
 ```
 
-Keep each built-in `GestureRecognizer` instance (`PanGesture`, `TransformGesture`, `LongPressGesture`, `DoubleTapGesture`) stable across rebuilds. Core manages one session per owner and interaction.
+You can create the recognizers (`PanGesture`, `TransformGesture`, `LongPressGesture`, `DoubleTapGesture`) in `Build`. A running gesture goes on with the callback of the newest `Build`, while the type, the place in the list and the settings of its recognizer stay the same. Core manages one session per owner and interaction.
 
 | Rule | Behavior |
 | --- | --- |

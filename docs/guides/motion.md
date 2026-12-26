@@ -58,7 +58,7 @@ Use core `Goo` (`Application.Run(AnimatedPanel(), "Motion")`).
 
 ## Layout bounds simulations
 
-`LayoutTransition(TimeSpan, easing)` interpolates application changes to computed x, y, width and height.
+`LayoutTransition(TimeSpan, easing)` interpolates application changes to computed x, y, width and height. Without an easing, it is linear.
 Set `SimulationFactory` to supply a `Simulation` for each changed axis.
 The factory receives the starting offset, target offset and incoming velocity.
 An application retarget keeps the displayed bounds and passes sampled velocity to the replacement.

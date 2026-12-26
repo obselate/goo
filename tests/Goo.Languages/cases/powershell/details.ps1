@@ -218,7 +218,7 @@ function LastReport($reported, $fingerMoves) {
         LastReport ([PanGesture]::new({ param($e) $log.Add("$($e.Phase):$(At $e.Position):$(At $e.WindowPosition):$(At $e.Delta)") })) ((1, 150), (1, 160))
         LastReport ([TransformGesture]::new({ param($e) $log.Add("$($e.Phase):$(At $e.Center):$(At $e.WindowCenter):$(At $e.Translation)") })) ((1, 60), (2, 240))
     }
-    'gesture-that-is-replaced' = {
+    'gesture-made-in-build' = {
         $log = [List[string]]::new()
         $window = Show { , [Container]@{ Width = 200; Height = 200; Gestures = [GestureRecognizer[]] [PanGesture]::new({ param($e) $log.Add("$($e.Phase):$($e.Reason)") }) } }
         Touch $window 1 10 10
@@ -226,6 +226,7 @@ function LastReport($reported, $fingerMoves) {
             TouchMove $window 1 $x 10
             $window.RenderFrame()
         }
+        TouchEnd $window 1 140 10
         $log
     }
     'event-models' = {
@@ -310,7 +311,7 @@ function LastReport($reported, $fingerMoves) {
         $theme.Fonts, $theme.Backdrop, $theme.BackdropFallbackColor, $theme.ContentUnderTitlebar = [FontSource[]] [FontSource]::FromPath('Test', "$assets/VendSans-VariableFont_wght.ttf"), 'Mica', $red, $true
         $null = $theme.SetClass('x', $a)
         foreach ($name in $values.Keys) { $theme.$name -eq $values[$name] }
-        $theme.Fonts[0].Family, $theme.Backdrop, ($theme.BackdropFallbackColor -eq $red), $theme.ContentUnderTitlebar, ($theme.Classes['x'] -eq $a), ([Theme]::new($theme).BasedOn -eq $theme)
+        $theme.Fonts[0].Family, $theme.Backdrop, ($theme.BackdropFallbackColor -eq $red), $theme.ContentUnderTitlebar, ($theme.Classes['x'] -eq $a), (([Theme]@{ BasedOn = $theme }).BasedOn -eq $theme)
     }
     'theme-change-with-an-overlay' = {
         $log = [List[string]]::new()

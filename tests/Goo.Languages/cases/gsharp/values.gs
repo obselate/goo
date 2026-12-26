@@ -58,7 +58,7 @@ shared class Values {
             return Join(N(tight.ViewBoxX), N(tight.ViewBoxY), N(tight.ViewBoxWidth), N(tight.ViewBoxHeight), N(framed.ViewBoxX), N(framed.ViewBoxWidth), N(VectorPath.Parse("M0 0 H1 V1", ElementRect(-5, 0, 10, 10)).ViewBoxX))
         }),
         ("path-bad-text", () -> Join(Error(() -> VectorPath.Parse("M0 0 L")), VectorPath.TryParse("M0 0 X", out _), VectorPath.TryParse(nil, out _), VectorPath.TryParse("M0 0 H5 V5 Z", out _))),
-        ("path-shapes", () -> Join(N(VectorPath.Rect(20, 10).ViewBoxWidth), N(VectorPath.Circle().ViewBoxWidth / VectorPath.Circle().ViewBoxHeight), Error(() -> VectorPath.Polygon(2)), Error(() -> VectorPath.Star(1)), VectorPath.Empty == default)),
+        ("path-shapes", () -> Join(N(VectorPath.Rect(20, 10).ViewBoxWidth), N(VectorPath.Circle().ViewBoxWidth / VectorPath.Circle().ViewBoxHeight), Error(() -> VectorPath.Polygon(2)), Error(() -> VectorPath.Star(1)), VectorPath.None == default)),
         ("text-ranges", () -> {
             let text = TextRange(3, 4)
             let position TextPosition = 5
@@ -78,7 +78,7 @@ shared class Values {
         }),
         ("scrollbar-presets", () -> {
             let bar = Scrollbar(Scrollbar.Always){ Thickness = 20 }
-            return Join(Scrollbar.Always.Visibility, Scrollbar.Hidden.Visibility, Scrollbar.Gutter.ReserveSpace, bar.Visibility, N(bar.Thickness), Scrollbar.Default == Scrollbar(Scrollbar.Default), Error(() -> { Scrollbar.Default.Thickness = 5 }))
+            return Join(Scrollbar.Always.Visibility, Scrollbar.Hidden.Visibility, Scrollbar.Gutter.ReserveSpace, bar.Visibility, N(bar.Thickness), Scrollbar() == Scrollbar(Scrollbar()), Error(() -> { Scrollbar.Always.Thickness = 5 }))
         }),
         ("key-modifiers", () -> {
             let both = KeyModifiers.Ctrl | KeyModifiers.Shift

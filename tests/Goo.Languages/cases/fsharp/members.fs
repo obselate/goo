@@ -203,7 +203,7 @@ let cases : (string * (unit -> string)) list = [
         let e = Container(DefaultStyle = f, Style = f, HoverStyle = a, ActiveStyle = b, FocusStyle = c, DisabledStyle = d, Class = "x y")
         let s = Style(HoverStyle = a, ActiveStyle = b, FocusStyle = c, DisabledStyle = d)
         Join((e.DefaultStyle = f), (e.Style = f), (e.HoverStyle = a), (e.ActiveStyle = b), (e.FocusStyle = c), (e.DisabledStyle = d), e.Class, (s.HoverStyle = a), (s.ActiveStyle = b), (s.FocusStyle = c),
-            (s.DisabledStyle = d), (Style(a).BasedOn = a))
+            (s.DisabledStyle = d), (Style(BasedOn = a).BasedOn = a))
     "editor-colors-and-scrollbars-are-kept", fun () ->
         let one, two, three = Scrollbar(), Scrollbar(), Scrollbar()
         let s =
