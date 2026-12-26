@@ -45,7 +45,7 @@ internal sealed class StrokedPathCell(path VectorPath, line VectorPath) : Cell {
         shape.Top = Length.Px(top)
         shape.Width = Length.Px(60)
         shape.Height = Length.Px(40)
-        shape.Fit = ContentFit.Fill
+        if shape.Draw == nil { shape.Fit = ContentFit.Fill }
         return shape
     }
 
@@ -155,7 +155,7 @@ internal shared class BehaviorHeadlessSuite {
         Check.Throws[ArgumentOutOfRangeException](() -> { let _ = Open(HeadlessCell{}, 10, 10, Double.NaN) })
     }
 
-    private func Pixel(capture WindowCapture, x int32, y int32) Color {
+    internal func Pixel(capture WindowCapture, x int32, y int32) Color {
         let i = (y * capture.Width + x) * 4
         return Color.Rgb(capture.Pixels[i], capture.Pixels[i + 1], capture.Pixels[i + 2])
     }
@@ -192,7 +192,7 @@ internal shared class BehaviorHeadlessSuite {
     }
 
     // Renders 100x100 on the renderer the test run selected. HeadlessWindowHost always draws on the CPU.
-    private func Render(cell Cell) WindowCapture {
+    internal func Render(cell Cell) WindowCapture {
         using let session = Check.NotNull(OffscreenRenderSession.Create())
         Check.Equal(Application.Renderer == RendererPreference.Software, RendererSelection.Software)
         let task = session.RenderAsync(cell, OffscreenRenderOptions(LayoutSize(100, 100), 1.0, Color.White))

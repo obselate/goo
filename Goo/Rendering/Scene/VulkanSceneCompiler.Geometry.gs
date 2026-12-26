@@ -143,19 +143,22 @@ internal partial class VulkanSceneCompiler {
     return PublishPathClip(parentChain, depth, key, enc, b, m, clip.Fit, uint32(clip.FillRule), tr)
   }
 
-  private func PadRadii(n Node, b ConservativeBounds, ins ConservativeBounds)
+  private func PadRadii(n Node, b ConservativeBounds, ins ConservativeBounds, content bool = false)
     (float32, float32, float32, float32) -> (
-    PaddingEdgeRadius(n, n.BorderTopLeftRadius, n.BorderRadius, b, ins, true, true),
-    PaddingEdgeRadius(n, n.BorderTopRightRadius, n.BorderRadius, b, ins, false, true),
-    PaddingEdgeRadius(n, n.BorderBottomRightRadius, n.BorderRadius, b, ins, false, false),
-    PaddingEdgeRadius(n, n.BorderBottomLeftRadius, n.BorderRadius, b, ins, true, false)
+    InnerRadius(n, n.BorderTopLeftRadius, n.BorderRadius, b, ins, true, true, content),
+    InnerRadius(n, n.BorderTopRightRadius, n.BorderRadius, b, ins, false, true, content),
+    InnerRadius(n, n.BorderBottomRightRadius, n.BorderRadius, b, ins, false, false, content),
+    InnerRadius(n, n.BorderBottomLeftRadius, n.BorderRadius, b, ins, true, false, content)
   )
+
+  private func OverflowRadii(n Node, b ConservativeBounds, ins ConservativeBounds)
+    (float32, float32, float32, float32) -> PadRadii(n, b, ins, n.Kind == NodeKind.Image)
 
   private func MatchesRoundedOverflow(n Node, b ConservativeBounds, trIdx int32, ctx SceneSubCtx) bool {
     guard let owner = ctx.OvOwner else { return false }
     if b.IsEmpty || !HasRadius(n, b) { return false }
     let ob = NodeBounds(owner)
-    let cb = PadB(owner, ob)
+    let cb = OverflowB(owner, ob)
     if cb.IsEmpty { return false }
     let t = FrameTr(trIdx)
     let ct = FrameTr(ctx.OvTr)
@@ -164,7 +167,7 @@ internal partial class VulkanSceneCompiler {
       || t.A * b.X + t.C * b.Y + t.TX != ct.A * cb.X + ct.C * cb.Y + ct.TX
       || t.B * b.X + t.D * b.Y + t.TY != ct.B * cb.X + ct.D * cb.Y + ct.TY { return false }
     let (tl, tr, br, bl) = Radii(n, b)
-    let (ctl, ctr, cbr, cbl) = PadRadii(owner, ob, cb)
+    let (ctl, ctr, cbr, cbl) = OverflowRadii(owner, ob, cb)
     return tl / b.Width == ctl / cb.Width && tl / b.Height == ctl / cb.Height
       && tr / b.Width == ctr / cb.Width && tr / b.Height == ctr / cb.Height
       && br / b.Width == cbr / cb.Width && br / b.Height == cbr / cb.Height
@@ -271,7 +274,7 @@ internal partial class VulkanSceneCompiler {
       h.U(maskBit)
       return AppendZeroPathClip(parentChain, h.V)
     }
-    let (r0, r1, r2, r3) = borderBox ? Radii(n, b) : PadRadii(n, b, cb)
+    let (r0, r1, r2, r3) = borderBox ? Radii(n, b) : OverflowRadii(n, b, cb)
     return PublishAnalyticClip(parentChain, depth, AnalyticClipKey(sid, cb, r0, r1, r2, r3, tr),
       cb, r0, r1, r2, r3, tr, false)
   }
@@ -710,8 +713,9 @@ internal partial class VulkanSceneCompiler {
     SceneSubClipBounds(a, b)
 
   private func OvClip(n Node, b ConservativeBounds, parentClipDepth int32) SceneSubOvClip {
-    let cx = n.OverflowX != Overflow.Visible
-    let cy = n.OverflowY != Overflow.Visible
+    let roundImage = n.Kind == NodeKind.Image && HasRadius(n, b)
+    let cx = n.OverflowX != Overflow.Visible || roundImage
+    let cy = n.OverflowY != Overflow.Visible || roundImage
     let both = cx && cy
     let ex = parentClipDepth >= MaxRectClipDepth
     return SceneSubOvClip(cx, cy, both, both && HasRadius(n, b), ex, both && !ex)

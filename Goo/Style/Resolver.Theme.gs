@@ -252,8 +252,10 @@ internal partial class Resolver {
 }
 
 internal func styleFieldAppliesCascade(n Node, f StyleField) bool ->
-  styleFieldApplies(n, f) && (n.Kind != NodeKind.Shape
-    || !(f is StyleField.BackgroundColor or StyleField.BackgroundGradient or StyleField.BackgroundImageSource))
+  n.Kind != NodeKind.Shape || shapeTakesField(f)
+
+internal func shapeTakesField(f StyleField) bool -> !StyleFields.Has(f, StyleFieldFlags.ShapeExcluded)
+  && !(f is StyleField.BackgroundColor or StyleField.BackgroundGradient or StyleField.BackgroundImageSource)
 
 internal func defaultStyleEntryFor(n Node, f StyleField) StyleEntry {
   if n.DeclaredBlobKind == BlobKind.Button || n.Kind == NodeKind.Button {

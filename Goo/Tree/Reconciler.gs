@@ -406,11 +406,18 @@ internal partial class Reconciler {
     }
   }
 
-  private func validateFlexDirection(entries StyleEntries?, allowed int32) {
+  /// A Row or Column has one own FlexDirection. Every other one is an error.
+  private func validateFlow(b Element, entries StyleEntries?, own bool) {
     guard let values = entries else { return }
-    if !styleMaskHas(values.FieldMask, StyleField.FlexDirection)
-      || (allowed == 1 && !values.HasDuplicates) { return }
-    var rem = allowed
+    if b is Virtual list && list.IsList {
+      if styleMaskHas(values.FieldMask, StyleField.FlexDirection) || styleMaskHas(values.FieldMask, StyleField.FlexWrap) {
+        throw InvalidOperationException("Virtual.List takes its direction from axis. It has no FlexDirection or FlexWrap.")
+      }
+      return
+    }
+    if !(b is Row || b is Column) || !styleMaskHas(values.FieldMask, StyleField.FlexDirection)
+      || (own && !values.HasDuplicates) { return }
+    var rem = own ? 1 : 0
     var cursor = values.Cursor()
     while cursor.MoveNext() {
       if cursor.Current.Field == StyleField.FlexDirection {
@@ -425,10 +432,10 @@ internal partial class Reconciler {
     applyStyleEntries(n, b, b.Entries(), focusable, initial, hitTestSelf, tabStop)
   }
 
-  private func stateEntries(b Element, s Style?, isShape bool, fixedDir bool) StyleEntries? {
+  private func stateEntries(b Element, s Style?, isShape bool) StyleEntries? {
     var e = s?.Entries()
     if isShape && e != nil { e = cast[Shape](b).FilterPaintEntries(e) }
-    if fixedDir { validateFlexDirection(e, 0) }
+    validateFlow(b, e, false)
     return e
   }
 
@@ -448,12 +455,12 @@ internal partial class Reconciler {
     let kindCh = !initial && n.DeclaredBlobKind != b.Kind
     n.DeclaredBlobKind = b.Kind
     let si = b.StyleInteraction
-    let (isShape, fixedDir) = (b.Kind == BlobKind.Shape, b is Row || b is Column)
-    if fixedDir { validateFlexDirection(entries, 1) }
-    let hover = stateEntries(b, si?.HoverStyle, isShape, fixedDir)
-    let active = stateEntries(b, si?.ActiveStyle, isShape, fixedDir)
-    let focus = stateEntries(b, si?.FocusStyle, isShape, fixedDir)
-    let disabled = stateEntries(b, si?.DisabledStyle, isShape, fixedDir)
+    let isShape = b.Kind == BlobKind.Shape
+    validateFlow(b, entries, true)
+    let hover = stateEntries(b, si?.HoverStyle, isShape)
+    let active = stateEntries(b, si?.ActiveStyle, isShape)
+    let focus = stateEntries(b, si?.FocusStyle, isShape)
+    let disabled = stateEntries(b, si?.DisabledStyle, isShape)
     let (nextClass, nextDef) = (b.className, b.Rare?.DefaultStyle)
     var dirty = initial || kindCh || n.ClassName != nextClass
       || !refEq(n.DefaultStyle, nextDef) || !refEq(n.InlineInteraction, si)
@@ -1024,9 +1031,6 @@ internal partial class Reconciler {
   private func applyShape(n Node, s Shape, initial bool) {
     if let start = s.StrokeStart && start > (s.StrokeEnd ?? 1.0) {
       throw ArgumentOutOfRangeException("StrokeStart")
-    }
-    if s.Stroke?.Paint.Gradient != nil {
-      throw NotSupportedException("Gradient Shape strokes are not supported")
     }
     applyStyleEntries(n, s, s.PaintEntries(), s.Focusable, initial)
     var eff = EN

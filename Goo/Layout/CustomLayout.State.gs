@@ -45,18 +45,20 @@ internal class CustomLayoutState {
     FlexLayoutEngine.Invalidate(Node)
   }
 
+  private func participates(n Node) bool -> !n.IsPortal && n.Position != PositionType.Absolute
+
   internal func SyncChildren() {
     let nc = Node.Children
     var slot = 0
     for i in 0 ... nc.Count {
       let c = nc[i]
-      if c.IsPortal { continue }
+      if !participates(c) { continue }
       if slot < Children.Count && Children[slot].Node == c {
         slot++
         continue
       }
       Children.RemoveRange(slot, Children.Count - slot)
-      for j in i ... nc.Count { if !nc[j].IsPortal { Children.Add(CustomLayoutChild(nc[j])) } }
+      for j in i ... nc.Count { if participates(nc[j]) { Children.Add(CustomLayoutChild(nc[j])) } }
       version++
       return
     }

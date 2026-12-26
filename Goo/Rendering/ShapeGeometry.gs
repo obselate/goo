@@ -1,6 +1,7 @@
 package Goo
 
 import System
+import System.Collections.Generic
 import System.Threading
 
 internal func resolveEdgePadding(n Node, edge PhysicalEdge, percentBasis float32) float32 {
@@ -103,12 +104,51 @@ internal class ShapeGeometry {
       return painter
     }
 
-    internal func HitTest(n Node, x float32, y float32) bool {
+    internal func PainterTransform(
+      cmd PainterDrawCommand, w float32, h float32, cx float32, cy float32) PrimitiveTransform {
+      var m = TransformGeometry.Affine(cmd.TransformValue, w, h)
+      let (ox, oy) = (cx + cmd.OriginX, cy + cmd.OriginY)
+      m.TX += ox - m.A * ox - m.C * oy
+      m.TY += oy - m.B * ox - m.D * oy
+      return m
+    }
+
+    internal func HitTest(n Node, windowX float32, windowY float32) bool {
+      var (x, y) = (windowX, windowY)
       if n.ShapePainterDraw != nil {
         guard let painter = EnsurePainter(n, n.Rect) else { return false }
         let cx = n.Rect.X + resolveEdgePadding(n, PhysicalEdge.Left, n.Rect.W)
         let cy = n.Rect.Y + resolveEdgePadding(n, PhysicalEdge.Top, n.Rect.W)
+        // The point and whether every open clip contains it, for each open clip or transform.
+        var outer Stack[(float32, float32, bool)]? = nil
+        var inside = true
         for cmd in painter.Commands {
+          switch cmd.Kind {
+            case PainterCommandKind.TransformBegin, PainterCommandKind.ClipRectBegin, PainterCommandKind.ClipPathBegin {
+              (outer ??= Stack[(float32, float32, bool)]()).Push((x, y, inside))
+              if cmd.Kind == PainterCommandKind.TransformBegin {
+                let p = TransformGeometry.Invert(PainterTransform(cmd, n.Rect.W, n.Rect.H, cx, cy), x, y)
+                x = p.X
+                y = p.Y
+                inside = inside && p.Valid
+              } else if cmd.Kind == PainterCommandKind.ClipRectBegin {
+                inside = inside && inBounds(cmd, x - cx, y - cy)
+              } else { inside = inside && PathGeometry.For(cmd.Path).Contains(x - cx, y - cy, cmd.FillRule) }
+              continue
+            }
+            case PainterCommandKind.TransformEnd, PainterCommandKind.ClipEnd {
+              let (px, py, was) = outer!!.Pop()
+              x = px
+              y = py
+              inside = was
+              continue
+            }
+            case _ { if !inside { continue } }
+          }
+          if cmd.Kind == PainterCommandKind.Text || cmd.Kind == PainterCommandKind.Image {
+            if inBounds(cmd, x - cx, y - cy) { return true }
+            continue
+          }
           if cmd.Kind == PainterCommandKind.Box {
             let bx = cx + cmd.BoundsX
             let by = cy + cmd.BoundsY
@@ -191,6 +231,10 @@ internal class ShapeGeometry {
       let outPath = Stroke(n, g)
       return outPath.CommandCount != 0 && PathGeometry.For(outPath).Contains(lx, ly, FillRule.NonZero)
     }
+
+    private func inBounds(cmd PainterDrawCommand, x float32, y float32) bool ->
+      pointInRoundedBox(x, y, cmd.BoundsX, cmd.BoundsY, cmd.BoundsW, cmd.BoundsH,
+        MathF.Min(cmd.ClipRadius, MathF.Min(cmd.BoundsW, cmd.BoundsH) * 0.5F))
 
     private func pointInRoundedBox(
       px float32, py float32, x float32, y float32, w float32, h float32, r float32) bool {

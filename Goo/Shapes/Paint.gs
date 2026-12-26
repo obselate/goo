@@ -202,12 +202,14 @@ public struct Stroke : IEquatable[Stroke] {
   internal prop InternalDashes DashPattern? { get -> dashes }
 
   /// Creates an immutable solid or dashed stroke.
+  /// @exception ArgumentException Thrown when paint is a gradient.
   public init(
     paint Paint, width float64 = 1.0, cap StrokeCap = StrokeCap.Butt,
     join StrokeJoin = StrokeJoin.Miter, miterLimit float64 = 4.0,
     vectorEffect VectorEffect = VectorEffect.None,
     dashes IReadOnlyList[float64]? = nil, dashOffset float64 = 0.0
   ) {
+    if paint.Gradient != nil { throw ArgumentException("A stroke cannot have a gradient.", "paint") }
     if !Double.IsFinite(width) || width < 0.0 { throw ArgumentOutOfRangeException("width") }
     if !Enum.IsDefined(cap) { throw ArgumentOutOfRangeException("cap") }
     if !Enum.IsDefined(join) { throw ArgumentOutOfRangeException("join") }

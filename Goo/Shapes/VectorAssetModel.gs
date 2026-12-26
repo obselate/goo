@@ -171,12 +171,9 @@ internal sealed class VectorAssetDocument {
         }
       }
       if n.Fill != nil { PaintCount++ }
-      if let s = n.Stroke {
+      if n.Stroke != nil {
         PaintCount++
         StrokeCount++
-        if s.Paint.Gradient != nil {
-          throw NotSupportedException("Gradient vector strokes are not supported")
-        }
       }
       if n.ClipPath.CommandCount != 0 { ClipCount++ }
     }

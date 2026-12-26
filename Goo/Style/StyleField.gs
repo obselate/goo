@@ -195,8 +195,7 @@ internal class StyleEntries {
   internal func AddStroke(v Stroke) {
     let cur = v.Paint.IsCurrentColor
     let c = cur ? Color.Transparent : v.Paint.Color
-    let bits = int32(v.Cap) | (int32(v.Join) << 2) | (int32(v.VectorEffect) << 4)
-      | (cur ? 32 : 0) | (v.Paint.Gradient != nil ? 64 : 0)
+    let bits = int32(v.Cap) | (int32(v.Join) << 2) | (int32(v.VectorEffect) << 4) | (cur ? 32 : 0)
     Add(packLengthEntry(StyleField.ShapeStrokeWidth, Length.Px(v.Width)))
     Add(StyleEntry{ Field: StyleField.ShapeStrokeColor, A: c.R01, B: c.G01, C: c.B01, D: c.A01 })
     Add(float64StyleEntry(StyleField.MiterLimit, v.MiterLimit))

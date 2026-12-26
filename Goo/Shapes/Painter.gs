@@ -87,10 +87,10 @@ public class Painter {
   internal func TextNodeAt(index int32) Node -> texts[index]
   internal func ImageBindingAt(index int32) ImageSourceBinding -> imgs[index]
 
-  /// Gets or sets the active fill paint for subsequent draw calls.
+  /// Gets or sets the active fill paint for subsequent draw calls. Starts as the Fill of the Shape.
   public prop Fill Paint? { get -> fill; set -> setState(&fill, value) }
 
-  /// Gets or sets the active stroke for subsequent draw calls.
+  /// Gets or sets the active stroke for subsequent draw calls. Starts as the Stroke of the Shape.
   public prop Stroke Stroke? { get -> stroke; set -> setState(&stroke, value) }
 
   /// Gets or sets the active opacity multiplier from 0 through 1 for subsequent draw calls.
@@ -102,7 +102,7 @@ public class Painter {
     }
   }
 
-  /// Gets or sets the active fill rule for subsequent draw calls.
+  /// Gets or sets the active fill rule for subsequent draw calls. Starts as the FillRule of the Shape.
   public prop FillRule FillRule {
     get -> fillRule
     set {
@@ -124,6 +124,7 @@ public class Painter {
     fkey = key
     ownerNode = node
     resetFrame()
+    startPaint(node)
     if width > 0.0F && height > 0.0F {
       try {
         draw(this, LayoutSize(float64(width), float64(height)))
@@ -240,7 +241,7 @@ public class Painter {
     if width <= 0.0 || height <= 0.0 { return }
     if fill == nil && stroke == nil { return }
     let canBox = if let st = stroke {
-      st.InternalDashes == nil && st.VectorEffect == VectorEffect.None && st.Paint.Gradient == nil
+      st.InternalDashes == nil && st.VectorEffect == VectorEffect.None
         && (st.Join == StrokeJoin.Miter || radius > 0.0)
     } else { true }
     if canBox {
@@ -275,7 +276,7 @@ public class Painter {
     if radius <= 0.0 { return }
     if fill == nil && stroke == nil { return }
     let canBox = if let st = stroke {
-      st.InternalDashes == nil && st.VectorEffect == VectorEffect.None && st.Paint.Gradient == nil
+      st.InternalDashes == nil && st.VectorEffect == VectorEffect.None
     } else { true }
     if canBox {
       let d = radius * 2.0
@@ -606,6 +607,18 @@ public class Painter {
     stroke = nil
     opacity = 1.0
     fillRule = FillRule.NonZero
+  }
+
+  private func startPaint(n Node) {
+    let color = n.EffectiveShapeFillColor()
+    if let gradient = n.ShapeFillGradient { fill = Paint(gradient) }
+    else if color.A > uint8(0) { fill = Paint(color) }
+    let line = n.EffectiveShapeStrokeColor()
+    if n.ShapeStrokeWidth.PxValue > 0.0F && line.A > uint8(0) {
+      stroke = Stroke(Paint(line), float64(n.ShapeStrokeWidth.PxValue), n.ShapeStrokeCap, n.ShapeStrokeJoin,
+        float64(n.MiterLimit), n.ShapeVectorEffect, n.Dashes?.Intervals, n.Dashes?.Offset ?? 0.0)
+    }
+    fillRule = n.ShapeFillRule
   }
 
   private func trimTexts(keep int32) {

@@ -83,7 +83,7 @@ public interface LayoutAlgorithm {
   /// @param available The maximum content size, with positive infinity on an unbounded axis.
   /// @returns A finite, nonnegative desired content size, clamped by the parent constraints.
   func Measure(context LayoutContext, available LayoutSize) LayoutSize;
-  /// Places every non-Portal child in the final content area. Indices follow Container.Children order with Portals excluded.
+  /// Places every child of the flow in the final content area. Indices follow Container.Children order without Portals and absolutely positioned children.
   /// @param context The retained children available only during this callback.
   /// @param finalSize The finite content size after the surrounding layout resolves the container.
   func Arrange(context LayoutContext, finalSize LayoutSize);
@@ -92,6 +92,7 @@ public interface LayoutAlgorithm {
 /// Selects how a child aligns within its allocated layout slot on one axis.
 public enum LayoutAlign {
   /// Stretches the child to fill the available slot dimension.
+  /// A child with a Width, Height or maximum keeps that size at the start edge of the slot.
   Stretch;
   /// Aligns the child to the start edge of the slot (mirrored horizontally in right-to-left layouts).
   Start;
@@ -114,7 +115,7 @@ public class LayoutContext {
   private let state CustomLayoutState
   internal init(state CustomLayoutState) { this.state = state }
   internal prop State CustomLayoutState { get -> state }
-  /// Gets the number of retained direct children, excluding Portals. Access outside a layout callback throws.
+  /// Gets the number of retained direct children, excluding Portals and absolutely positioned children. Access outside a layout callback throws.
   public prop ChildCount int32{ get -> state.ChildCount() }
   /// Gets the effective reading direction of the container during the current callback.
   public prop Direction Goo.Direction { get -> state.EffectiveDirection() }
@@ -129,36 +130,36 @@ public class LayoutContext {
   /// Gets or creates a retained per-node scratch buffer owned by this custom layout instance.
   public func Scratch[T class init()]() T -> state.GetScratch[T]()
   /// Gets the Display mode of a retained child. Access outside a layout callback throws.
-  /// @param index The zero-based child index, excluding Portals.
+  /// @param index The zero-based child index, excluding Portals and absolutely positioned children.
   /// @returns The child's Display value.
   public func ChildDisplay(index int32) Display -> state.ChildDisplay(index)
   /// Reports whether a retained child explicitly declared a typed layout trait.
   /// @typeparam T The trait value type.
-  /// @param index The zero-based child index, excluding Portals.
+  /// @param index The zero-based child index, excluding Portals and absolutely positioned children.
   /// @param key The trait key.
   /// @returns True when the child declared the trait.
   public func HasChildTrait[T any](index int32, key LayoutKey[T]) bool ->
     state.TryGetChildTrait(index, key, out _)
   /// Reads a typed layout trait attached to a retained child, or returns the key's default value when absent.
   /// @typeparam T The trait value type.
-  /// @param index The zero-based child index, excluding Portals.
+  /// @param index The zero-based child index, excluding Portals and absolutely positioned children.
   /// @param key The trait key.
   /// @returns The attached trait value or the key default.
   public func GetChildTrait[T any](index int32, key LayoutKey[T]) T -> state.ChildTrait(index, key)
   /// Measures a retained child subtree without rebuilding it. Root margins are included in the returned size.
-  /// @param index The zero-based child index, excluding Portals.
+  /// @param index The zero-based child index, excluding Portals and absolutely positioned children.
   /// @param available Maximum width and height; positive infinity means unconstrained.
   /// @returns The child's desired margin-box size under these constraints.
   public func MeasureChild(index int32, available LayoutSize) LayoutSize -> state.MeasureChild(index, available)
   /// Measures a retained child subtree with explicit per-axis constraints. Root margins are included in the returned size.
-  /// @param index The zero-based child index, excluding Portals.
+  /// @param index The zero-based child index, excluding Portals and absolutely positioned children.
   /// @param width Horizontal measurement constraint.
   /// @param height Vertical measurement constraint.
   /// @returns The child's desired margin-box size under these constraints.
   public func MeasureChild(index int32, width LayoutConstraint, height LayoutConstraint) LayoutSize ->
     state.MeasureChild(index, width, height)
   /// Measures a retained child subtree and returns its first text baseline offset from its margin box top, when available.
-  /// @param index The zero-based child index, excluding Portals.
+  /// @param index The zero-based child index, excluding Portals and absolutely positioned children.
   /// @param width Horizontal measurement constraint.
   /// @param height Vertical measurement constraint.
   /// @returns Baseline offset from margin-box top, or nil when the child has no text baseline.
@@ -171,7 +172,7 @@ public class LayoutContext {
   /// @returns Layout units, or nil for automatic or intrinsic values, or a nonzero percentage part without a finite basis.
   public func ResolveLength(value Length, axis LayoutAxis) float64? -> state.ResolveLength(value, axis)
   /// Places a child margin box relative to the container's content origin. Every non-Portal child must be placed exactly once per arrange callback.
-  /// @param index The zero-based child index, excluding Portals.
+  /// @param index The zero-based child index, excluding Portals and absolutely positioned children.
   /// @param bounds A finite, nonnegative-size margin box; offsets may be negative.
   public func ArrangeChild(index int32, bounds ElementRect) { state.ArrangeChild(index, bounds) }
 }

@@ -37,6 +37,8 @@ public class Shape : Element {
   public prop Path VectorPath { get -> path; set -> setMut(&path, value) }
 
   /// Gets or sets the custom multi-shape Painter callback evaluated in resolved layout coordinates.
+  /// The Painter starts with Fill, Stroke and FillRule. BoxShadow follows the box of the element.
+  /// Fit, CornerRadius, StrokeStart and StrokeEnd need a Path and throw InvalidOperationException here.
   public prop Draw Action[Painter, LayoutSize]? { get -> draw; set -> setMut(&draw, value) }
 
   /// Gets or sets the geometry fit. Cover clips, Fill stretches, and None preserves view-box units.
@@ -56,7 +58,7 @@ public class Shape : Element {
     }
   }
 
-  /// Gets or sets the complete stroke paint and options. Gradient strokes are not supported.
+  /// Gets or sets the complete stroke paint and options.
   public prop Stroke Stroke? {
     get -> stroke
     set {
@@ -113,7 +115,7 @@ public class Shape : Element {
   }
 
   private func no() InvalidOperationException ->
-    InvalidOperationException("Shape paint moved to Fill and Stroke")
+    InvalidOperationException("A Shape has no box background or border. Use Fill, Stroke and CornerRadius.")
 
   /// Obsolete. Use Fill and Stroke instead.
   @Obsolete("Shape paint moved to Fill and Stroke.", true)
@@ -216,12 +218,13 @@ public class Shape : Element {
     guard let entries = source else { return nil }
     var cursor = entries.Cursor()
     while cursor.MoveNext() {
-      if cursor.Current.Field is StyleField.BackgroundColor or StyleField.BackgroundGradient
-        or StyleField.BackgroundImageSource or StyleField.BorderLeftWidth or StyleField.BorderTopWidth
-        or StyleField.BorderRightWidth or StyleField.BorderBottomWidth or StyleField.BorderLeftColor
-        or StyleField.BorderTopColor or StyleField.BorderRightColor or StyleField.BorderBottomColor
-        or StyleField.BorderStartWidth or StyleField.BorderEndWidth or StyleField.BorderStartColor
-        or StyleField.BorderEndColor { throw no() }
+      let field = cursor.Current.Field
+      if !shapeTakesField(field) { throw no() }
+      if draw != nil && field is StyleField.ShapeFit or StyleField.ShapeCornerRadius
+        or StyleField.StrokeStart or StyleField.StrokeEnd {
+        throw InvalidOperationException(
+          "Fit, CornerRadius, StrokeStart and StrokeEnd need a Path. A Shape with a Draw callback has none.")
+      }
     }
     return source
   }

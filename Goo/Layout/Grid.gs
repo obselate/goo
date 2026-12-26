@@ -666,7 +666,7 @@ public class Grid : LayoutAlgorithm, IEquatable[Grid] {
         let ac = allMinContent(in tracks, sizes, start, span) ? LayoutConstraint.MinContent : LayoutConstraint.Unbounded
         let wc = if isCol { ac } else {
           let cw = spanExtent(sc.ColSizes, sc.ColOffsets, it.Column, it.ColumnSpan, colGap, collapse)
-          it.HAlign == LayoutAlign.Stretch ? LayoutConstraint.Exactly(cw) : LayoutConstraint.AtMost(cw)
+          Overlay.SlotConstraint(ctx.State.Children[it.ChildIndex].Node, it.HAlign, true, cw)
         }
         let m = ctx.MeasureChild(it.ChildIndex, wc, isCol ? LayoutConstraint.Unbounded : ac)
         growSpan(in tracks, sizes, start, span, isCol ? m.Width : m.Height, gap, !finite)

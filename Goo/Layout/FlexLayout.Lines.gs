@@ -87,7 +87,9 @@ internal partial class FlexLayoutEngine {
       && child.OverflowX == Overflow.Visible && child.OverflowY == Overflow.Visible
       && !(h && child.Kind == NodeKind.Text && child.TextTrimming != TextTrimming.None) {
       let prefCap = MathF.Min(pref, maxV)
-      if !chromeAutomaticMinimum && mainMin.Unit == LengthUnit.Unset && Known(pref) { policyMin = prefCap }
+      if !chromeAutomaticMinimum && mainMin.Unit == LengthUnit.Unset && !child.HasFlexShrink && Known(pref) {
+        policyMin = prefCap
+      }
       if !Known(pref) || basis < prefCap || policyMin < prefCap && child.FlexShrink != 0.0F {
         var content = dec
         if child.HasCustomLayout && Known(pref) { content = pref }

@@ -357,7 +357,7 @@ public partial class Window {
     RegisterThemeFonts(nextDeclared)
     if !Object.ReferenceEquals(nextEff, nextDeclared) { RegisterThemeFonts(nextEff) }
     if !ownContentUnderTitlebar { applyContentUnderTitlebar(nextEff?.ContentUnderTitlebar ?? false) }
-    if !ownBackdropFallback { applyBackdropFallback(nextEff?.BackdropFallbackColor ?? Color.Black) }
+    if !ownBackdropFallback { applyBackdropFallback(nextEff?.BackdropFallbackColor) }
     let bd = ownBackdrop ? backdrop : (nextEff?.Backdrop ?? WindowBackdrop.Opaque)
     let canBlur = sdl != nil ? (sdl!!.Transparent && IsTransparent) : (!IsOpen || IsTransparent)
     let fallbackOpaqueBg = !ownBackdrop && (bd is WindowBackdrop.Blurred or WindowBackdrop.Mica) && !canBlur
@@ -365,8 +365,7 @@ public partial class Window {
     var targetBg = nextEff?.BackgroundColor ?? Color.White
     let targetFg = nextEff?.Color ?? Color.Black
     if fallbackOpaqueBg {
-      targetBg = (ownBackdropFallback ? backdropFallbackColor : nextEff?.BackdropFallbackColor)
-        ?? (targetBg.A < uint8(255) ? targetBg.WithOpacity(1.0) : targetBg)
+      targetBg = backdropFallbackColor ?? targetBg.WithOpacity(1.0)
     }
     if !canAnimateTheme(transition) {
       themeColorParticle?.Cancel()

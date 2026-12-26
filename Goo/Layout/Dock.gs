@@ -160,15 +160,19 @@ public class Dock : LayoutAlgorithm, IEquatable[Dock] {
       let phys = PhysicalEdge(edge, rtl)
       let vert = phys == DockEdge.Top || phys == DockEdge.Bottom
       let lead = phys == DockEdge.Top || phys == DockEdge.Left
+      let n = context.State.Children[i].Node
       let m = context.MeasureChild(i,
-        vert ? LayoutConstraint.Exactly(remW) : LayoutConstraint.AtMost(remW), vert ? LayoutConstraint.AtMost(remH) : LayoutConstraint.Exactly(remH))
+        Overlay.SlotConstraint(n, vert ? LayoutAlign.Stretch : LayoutAlign.Start, true, remW),
+        Overlay.SlotConstraint(n, vert ? LayoutAlign.Start : LayoutAlign.Stretch, false, remH))
       let rem = vert ? remH : remW
       let len = Math.Min(vert ? m.Height : m.Width, rem)
       let g = (remEdges > 0 || hasFill) ? (vert ? context.RowGap : context.ColumnGap) : 0.0
       let step = Math.Min(rem, len + g)
-      context.ArrangeChild(i, vert
-        ? ElementRect{ X: remX, Y: lead ? remY : remY + remH - len, Width: remW, Height: len }
-        : ElementRect{ X: lead ? remX : remX + remW - len, Y: remY, Width: len, Height: remH })
+      let w = !vert ? len : (Overlay.KeepsSize(n, true) ? Math.Min(m.Width, remW) : remW)
+      let h = vert ? len : (Overlay.KeepsSize(n, false) ? Math.Min(m.Height, remH) : remH)
+      context.ArrangeChild(i, ElementRect{
+        X: (vert ? !rtl : lead) ? remX : remX + remW - w, Y: !vert || lead ? remY : remY + remH - h, Width: w, Height: h
+      })
       if vert {
         if lead { remY += step }
         remH = Math.Max(0.0, remH - step)
@@ -178,10 +182,9 @@ public class Dock : LayoutAlgorithm, IEquatable[Dock] {
       }
     }
     if hasFill {
-      let fill = ElementRect{ X: remX, Y: remY, Width: remW, Height: remH }
       for i in 0 ... count {
         if context.ChildDisplay(i) != Display.None && effectiveEdge(context, i, lastVis) == DockEdge.Fill {
-          context.ArrangeChild(i, fill)
+          Overlay.ArrangeAligned(context, i, remX, remY, remW, remH, LayoutAlign.Stretch, LayoutAlign.Stretch, rtl)
         }
       }
     }

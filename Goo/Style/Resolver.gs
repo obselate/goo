@@ -843,6 +843,12 @@ private func ioNF(n Node, s int32, m int32, w bool, ref e StyleEntry) bool ->
 private func ioBit(n Node, bit int32, w bool, ref e StyleEntry) bool ->
   w ? n.SetNodeBit(bit, int32(e.A) == 1) : setA(ref e, float32((n.nodeState & bit) != 0 ? 1 : 0))
 
+private func ioShrink(n Node, w bool, ref e StyleEntry) bool {
+  if !w { return setE(ref e, StyleEntry{ Field: e.Field, A: n.FlexShrink, B: n.HasFlexShrink ? 0.0F : 1.0F }) }
+  let changed = n.SetLayoutField(26, 1u, e.B < 1.0F ? 1 : 0)
+  return setV(ref n.FlexShrink, e.A) || changed
+}
+
 private func ioShadP(n Node, box bool, w bool, ref e StyleEntry) bool {
   let cur = box ? n.BoxShadows : n.TextShadows
   if !w { return setP(ref e, cur) }
@@ -935,9 +941,6 @@ private func ioStrokeMeta(n Node, w bool, ref e StyleEntry) bool {
   let curAlpha = n.ShapeStrokeUseCurrentColor ? n.ShapeStrokeCurrentColorAlpha : 1.0F
   if !w { return setE(ref e, StyleEntry{ Field: e.Field, A: float32(curBits), B: curAlpha, C: 1.0F }) }
   let bits = int32(e.A)
-  if (bits & 64) != 0 && n.Kind == NodeKind.Shape {
-    throw NotSupportedException("Gradient Shape strokes are not supported")
-  }
   let cur = (bits & 32) != 0
   let alpha = cur ? e.B : 1.0F
   if (bits & 63) == curBits && curAlpha == alpha { return false }
@@ -1084,7 +1087,7 @@ private func visitField(n Node, w bool, ref e StyleEntry, inv Action?, owner Win
     case StyleField.AlignSelf: ioLF(n, 10, 7u, w, ref e)
     case StyleField.AlignContent: ioLF(n, 13, 7u, w, ref e)
     case StyleField.FlexGrow: ioF(ref n.FlexGrow, w, ref e)
-    case StyleField.FlexShrink: ioF(ref n.FlexShrink, w, ref e)
+    case StyleField.FlexShrink: ioShrink(n, w, ref e)
     case StyleField.FlexBasis: ioL(ref n.FlexBasis, w, ref e)
     case StyleField.Position: ioLF(n, 16, 3u, w, ref e)
     case StyleField.Left: ioL(ref n.Left, w, ref e)

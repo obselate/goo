@@ -11,7 +11,7 @@ Container{
 - `FlexShrink` defaults to 1. Set it to 0 to disable shrinking.
 - An explicit `MinWidth` or `MinHeight` sets the axis minimum.
 - Without an explicit minimum, `Scroll` or `Hidden` overflow permits zero.
-- Otherwise, an authored axis size is the minimum. Without one, content sets it.
+- Otherwise, an authored axis size is the minimum, unless you set `FlexShrink`. Without an authored size, content sets it.
 - Wrapping Text stops shrinking at its widest word. `MinWidth: 0` permits narrower text and word breaks.
 - Use flexible regions inside a sized parent. Scroll content that cannot fit.
 
@@ -30,6 +30,8 @@ Text{Content: "Flexible", Flex: 1, MinWidth: 0}
 - `Flex: n` sets grow n, shrink 1, and basis 0. It does not change the automatic minimum. `FlexGrow`, `FlexShrink` and `FlexBasis` on the same element win over it.
 - Alignment enums (`AlignItems`, `AlignSelf`, `AlignContent`, `JustifyContent`) use `Start` and `End`.
 - `Inset` accepts `Edges` in top, right, bottom, left order (`Edges.Horizontal(v)`, `Edges.Vertical(v)`, `Edges.Only(...)`). A uniform length sets every edge. `Top`, `Right`, `Bottom`, `Left`, `Start` and `End` on the same element win over it.
+- `PositionType.Absolute` takes a child out of the flow in every layout. The other children and the size of the parent ignore it.
+- A stretched child in `Grid`, `Dock` or `Overlay` that has a `Width`, a `Height` or a maximum keeps that size at the start of its slot.
 - Built-in layout helpers include `Grid` (`Grid.AutoFill`, `Grid.AutoFit`, `GridTrack.Repeat`), `Dock` (`Dock.Place`), and `Overlay` (`Overlay.Center`), and custom layout traits use `LayoutKey[T].Set`/`Has`/`Get`/`Clear`.
 
 ## Relative and intrinsic lengths
@@ -125,14 +127,15 @@ size, and representable by the renderer's 32-bit logical coordinates.
 `context.MeasureChild(index, available)` asks the existing child subtree for its
 desired margin-box size. It handles wrapping text, images, nested flex layouts, and
 nested custom panels. It does not reconcile or remount children. During `Arrange`,
-call `context.ArrangeChild(index, bounds)` exactly once for every direct non-Portal child,
+call `context.ArrangeChild(index, bounds)` exactly once for every child index,
 including hidden children. Bounds are margin boxes relative to the content origin;
 Goo subtracts child margins before arranging the child's border box. The algorithm
 controls final width/height even when the child has an authored size or size limit;
 those declarations participate in measurement. Normal relative child offsets still
-apply. Custom layout owns track/gap and out-of-flow policy. Portals use their own
-layout and do not participate. Child indices follow declaration order with Portals
-excluded. Scroll extents and layout transitions include custom placements.
+apply. Custom layout owns track and gap policy. Portals and children with
+`PositionType.Absolute` do not participate. Goo places an absolute child from its
+insets, as in flex. Child indices follow declaration order without them. Scroll
+extents and layout transitions include custom placements.
 
 Arranged bounds and cached sizes remain unrounded. Absolute child rectangles snap
 to `Window.PixelScale`. Density changes rearrange children. Positive sizes and

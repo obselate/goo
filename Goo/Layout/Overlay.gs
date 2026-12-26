@@ -78,20 +78,34 @@ public class Overlay : LayoutAlgorithm, IEquatable[Overlay] {
         : eff == LayoutAlign.End ? Math.Max(0.0, avail - measured) : 0.0
     }
 
+    private func isSet(len NodeLength) bool -> len.Unit != LengthUnit.Unset && len.Unit != LengthUnit.Auto
+
+    /// Reports whether a size or a maximum size of the child stops it from filling a stretched slot.
+    internal func KeepsSize(n Node, h bool) bool -> isSet(h ? n.Width : n.Height) || isSet(h ? n.MaxWidth : n.MaxHeight)
+
+    internal func SlotAlign(n Node, align LayoutAlign, h bool) LayoutAlign ->
+      align == LayoutAlign.Stretch && KeepsSize(n, h) ? LayoutAlign.Start : align
+
+    internal func SlotConstraint(n Node, align LayoutAlign, h bool, size float64) LayoutConstraint ->
+      align == LayoutAlign.Stretch && !isSet(h ? n.Width : n.Height)
+        ? LayoutConstraint.Exactly(size) : LayoutConstraint.AtMost(size)
+
     internal func ArrangeAligned(
       ctx LayoutContext, idx int32, sx float64, sy float64, sw float64, sh float64,
       hAlign LayoutAlign, vAlign LayoutAlign, rtl bool) {
-      let (hs, vs) = (hAlign == LayoutAlign.Stretch, vAlign == LayoutAlign.Stretch)
+      let n = ctx.State.Children[idx].Node
+      let (ha, va) = (SlotAlign(n, hAlign, true), SlotAlign(n, vAlign, false))
+      let (hs, vs) = (ha == LayoutAlign.Stretch, va == LayoutAlign.Stretch)
       if hs && vs {
         ctx.ArrangeChild(idx, ElementRect{ X: sx, Y: sy, Width: sw, Height: sh })
         return
       }
-      let m = ctx.MeasureChild(idx, hs ? LayoutConstraint.Exactly(sw) : LayoutConstraint.AtMost(sw), vs ? LayoutConstraint.Exactly(sh) : LayoutConstraint.AtMost(sh))
+      let m = ctx.MeasureChild(idx, SlotConstraint(n, hAlign, true, sw), SlotConstraint(n, vAlign, false, sh))
       let w = hs ? sw : Math.Min(m.Width, sw)
       let h = vs ? sh : Math.Min(m.Height, sh)
       ctx.ArrangeChild(idx, ElementRect{
-        X: sx + AlignOffset(hAlign, sw, w, rtl),
-        Y: sy + AlignOffset(vAlign, sh, h, false), Width: w, Height: h
+        X: sx + AlignOffset(ha, sw, w, rtl),
+        Y: sy + AlignOffset(va, sh, h, false), Width: w, Height: h
       })
     }
   }

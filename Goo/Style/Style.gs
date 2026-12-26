@@ -503,7 +503,7 @@ internal struct StyleStorage {
     if let a = v {
       if !Double.IsFinite(a) || a < 0.0 { throw ArgumentOutOfRangeException("Flex") }
       pushShorthand(StyleField.FlexGrow, checkedScalar(StyleField.FlexGrow, a))
-      pushShorthand(StyleField.FlexShrink, 1.0F)
+      AddEntry(StyleEntry{ Field: StyleField.FlexShrink, A: 1.0F, B: 1.0F, Shorthand: true })
       AddEntry(StyleEntry{ Field: StyleField.FlexBasis, B: float32(int32(LengthUnit.Px)), Shorthand: true })
       partsLast(StyleField.FlexGrow, StyleField.FlexBasis)
     } else { removeShorthand(StyleField.FlexGrow, StyleField.FlexBasis) }

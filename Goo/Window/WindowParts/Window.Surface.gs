@@ -260,7 +260,7 @@ public partial class Window {
   private const PfPos = WindowPlacementFields.Position
   private const PfState = WindowPlacementFields.State
   private var backdrop WindowBackdrop
-  private var backdropFallbackColor Color = Color.Black
+  private var backdropFallbackColor Color?
   private var contentUnderTitlebar bool
   private var initiallyVisible bool = true
   private var focusable bool = true
@@ -373,10 +373,10 @@ public partial class Window {
   }
 
   /// Gets or sets the opaque window background used when requested blur is unavailable.
-  /// Defaults to black. Foreground content is rendered over this color normally.
+  /// Defaults to Background without its transparency. Foreground content is rendered over this color normally.
   /// A color set here stays when the Theme changes.
   public prop BackdropFallbackColor Color {
-    get -> Follow(backdropFallbackColor)
+    get -> Follow(backdropFallbackColor ?? Background.WithOpacity(1.0))
     set(v) {
       requireUiThread("Window.BackdropFallbackColor")
       WinSubArg(v.A == uint8(255), "value", "Backdrop fallback must be opaque")
@@ -384,7 +384,7 @@ public partial class Window {
       applyBackdropFallback(v)
     }
   }
-  private func applyBackdropFallback(v Color) {
+  private func applyBackdropFallback(v Color?) {
     if backdropFallbackColor == v { return }
     backdropFallbackColor = v
     SettingChanged()
@@ -393,7 +393,7 @@ public partial class Window {
 
   private prop RenderBackground Color {
     get -> (backdrop is WindowBackdrop.Blurred or WindowBackdrop.Mica) && !BackdropAvailable
-      ? backdropFallbackColor
+      ? BackdropFallbackColor
       : (backdrop == WindowBackdrop.Opaque && IsTransparent && Background.A < uint8(255)
         ? Background.WithOpacity(1.0) : Background)
   }

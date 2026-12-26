@@ -249,8 +249,10 @@ internal partial class FlexLayoutEngine {
     let leaf = IsMeasured(n)
     if leaf || n.Children.Count == 0 || n.SolverMode == LayoutSolverMode.Sized {
       if leaf && (n.HasCustomLayout || n.Children.Count > 0) { FinalizeMeasuredChildren(n, density, frame, state) }
-      markFinalized(n, false)
-      return
+      if !n.HasCustomLayout {
+        markFinalized(n, false)
+        return
+      }
     }
     let bdr = ll.Border
     let block = root || n.Position != PositionType.Static
@@ -263,7 +265,7 @@ internal partial class FlexLayoutEngine {
     var hasAbs = false
     for i in 0 ... n.Children.Count {
       let child = n.Children[i]
-      if child.IsPortal { continue }
+      if child.IsPortal || (n.HasCustomLayout && child.Position != PositionType.Absolute) { continue }
       if child.Display == Display.None {
         Hide(child, frame)
         continue
