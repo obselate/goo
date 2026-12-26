@@ -205,7 +205,7 @@ internal class DiagnosticTreeState {
             lt(n.Width), lt(n.Height), lt(n.MinWidth), lt(n.MinHeight), lt(n.MaxWidth), lt(n.MaxHeight), "",
             lt(n.PaddingLeft), lt(n.PaddingTop), lt(n.PaddingRight), lt(n.PaddingBottom), "",
             lt(n.MarginLeft), lt(n.MarginTop), lt(n.MarginRight), lt(n.MarginBottom),
-            lt(n.Gap), lt(n.RowGap), lt(n.ColumnGap), lt(n.FlexBasis),
+            lt(n.RowGap) == lt(n.ColumnGap) ? lt(n.RowGap) : "", lt(n.RowGap), lt(n.ColumnGap), lt(n.FlexBasis),
             lt(n.Left), lt(n.Top), lt(n.Right), lt(n.Bottom),
         }
         let enums = []string{

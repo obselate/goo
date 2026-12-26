@@ -100,7 +100,7 @@ internal partial class Resolver {
       }
     }
     if let theme = Owner?.EffectiveThemeInternal {
-      isThemeRoot = n.Parent == nil && !n.IsPortal
+      isThemeRoot = n.Parent == nil && !n.IsPortal && Owner?.TakesOnlyInheritedStyles != true
       return theme
     }
     return nil
@@ -112,6 +112,7 @@ internal partial class Resolver {
     if let def = n.DefaultStyle { addCascadeStyle(def) }
     guard let t = theme else { return }
     if isRoot { addCascadeStyle(t) }
+    else if n.Parent == nil && !n.IsPortal { if let e = t.InheritedEntries() { layers[0].Add(e) } }
     else if (n.Kind == NodeKind.Container || n.Kind == NodeKind.Editor)
       && t.ScopedScrollbarEntries() is StyleEntries sb { layers[0].Add(sb) }
   }
@@ -268,7 +269,7 @@ internal func defaultStyleEntryFor(n Node, f StyleField) StyleEntry {
 internal func clampOvershootField(f StyleField, value float32) float32 {
   if f == StyleField.Opacity { return Math.Clamp(value, 0.0F, 1.0F) }
   if f == StyleField.BackdropBlur { return Math.Clamp(value, 0.0F, 64.0F) }
-  let nonNeg = f <= StyleField.PaddingBottom || (f >= StyleField.Gap && f <= StyleField.ColumnGap)
+  let nonNeg = f <= StyleField.PaddingBottom || f == StyleField.RowGap || f == StyleField.ColumnGap
     || (f >= StyleField.FlexGrow && f <= StyleField.FlexBasis) || (f >= StyleField.BorderRadius && f <= StyleField.BorderBottomWidth)
     || (f >= StyleField.OverflowFadeLeft && f <= StyleField.OverflowFadeBottom)
     || f is StyleField.FontSize or StyleField.FontWeight or StyleField.LineHeight

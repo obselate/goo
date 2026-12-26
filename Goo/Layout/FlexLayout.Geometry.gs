@@ -171,11 +171,8 @@ internal partial class FlexLayoutEngine {
     }
   }
 
-  internal func Gap(n Node, horiz bool, basis float32) float32 {
-    let len = horiz ? n.ColumnGap : n.RowGap
-    let v = LengthValue(len, basis)
-    return MathF.Max(0.0F, Zero(len.Unit == LengthUnit.Unset && !Known(v) ? LengthValue(n.Gap, basis) : v))
-  }
+  internal func Gap(n Node, horiz bool, basis float32) float32 ->
+    MathF.Max(0.0F, Zero(LengthValue(horiz ? n.ColumnGap : n.RowGap, basis)))
 
   internal func RelativeOffset(n Node, horiz bool, owner float32, dir Direction) float32 {
     if n.Position == PositionType.Static { return 0.0F }

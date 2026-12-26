@@ -278,11 +278,11 @@ public class VirtualViewport {
   /// Gets the resolved gap between rows.
   public prop RowGap float64 {
     get { let n = bound()
-      return float64(virtualGap(n.RowGap, n.Gap, BoxGeometry.ViewportWidth(n))) } }
+      return float64(virtualGap(n.RowGap, BoxGeometry.ViewportWidth(n))) } }
   /// Gets the resolved gap between columns.
   public prop ColumnGap float64 {
     get { let n = bound()
-      return float64(virtualGap(n.ColumnGap, n.Gap, BoxGeometry.ViewportWidth(n))) } }
+      return float64(virtualGap(n.ColumnGap, BoxGeometry.ViewportWidth(n))) } }
   /// Gets the authored flex direction.
   public prop Direction FlexDirection { get -> bound().FlexDirection }
   /// Gets the authored flex wrap.

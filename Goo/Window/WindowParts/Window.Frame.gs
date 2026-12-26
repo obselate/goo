@@ -68,6 +68,7 @@ public partial class Window {
 
   private func prepare() {
     applyRequestedSize()
+    if !IsOpen && Owner != nil { applyThemeResolved(SourceTheme, nil, nil, false) }
     if Title == "" {
       if defaultTitle == nil {
         using let p = Process.GetCurrentProcess()

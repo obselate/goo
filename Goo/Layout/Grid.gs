@@ -361,7 +361,7 @@ public class Grid : LayoutAlgorithm, IEquatable[Grid] {
     }
 
     /// Merges column and row spans onto a child blob while preserving existing placement and returns it.
-    public func Span[TBlob Blob](child TBlob, columns int32 = 1, rows int32 = 1) TBlob ->
+    public func Span[TBlob Blob](child TBlob, columns int32? = nil, rows int32? = nil) TBlob ->
       Place(child, columnSpan: columns, rowSpan: rows)
 
     /// Updates cell alignment on a child blob while preserving existing placement coordinates and spans.

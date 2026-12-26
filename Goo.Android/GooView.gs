@@ -907,7 +907,7 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             hatX = nextX
             if nextX != 0 {
                 let newKey = nextX < 0 ? Key.Left : Key.Right
-                handled = Input.DispatchKeyPress(newKey, mods, 0, false, false) || handled
+                handled = Input.DispatchKeyPress(newKey, mods) || handled
             }
         }
         if nextY != hatY {
@@ -918,7 +918,7 @@ class GooView : SurfaceView, ISurfaceHolderCallback {
             hatY = nextY
             if nextY != 0 {
                 let newKey = nextY < 0 ? Key.Up : Key.Down
-                handled = Input.DispatchKeyPress(newKey, mods, 0, false, false) || handled
+                handled = Input.DispatchKeyPress(newKey, mods) || handled
             }
         }
         return handled

@@ -162,6 +162,9 @@ Keep the `PopupWindow` in a field while it is open. Disposing it dismisses the p
 A popup hosts a new Cell root outside its owner's bounds. Portal and widgets
 Menu keep their current in-window behavior.
 
+A popup uses the `Theme` and `ThemeMode` of its owner when it sets none, and follows their changes.
+The background, border and other box styles of the owner's `Theme` do not paint the root of the popup.
+
 | Operation | Contract |
 | --- | --- |
 | `Open` | Call once per instance on the owner thread. Returns `bool`. Use parent-content layout units. `size: LayoutSize(width, height)` sets an explicit size. Nil measures the root once within `maximum` and the display work area. Size follows the owner's UiScale. |
@@ -185,6 +188,7 @@ Set `Owner` and optional `Modal: true` before `Open`. The owner must already be
 open on the same UI thread. Both windows must use desktop hosts; embedded
 viewports explicitly reject these relationships. Self-ownership and cycles are
 rejected before native creation. Existing independent windows remain the default.
+An owned window uses the `Theme`, `ThemeMode` and `UiScale` of its owner when it sets none.
 
 ```gsharp
 let owner = Window{Title: "Main", Size: LayoutSize(800, 600), Root: MainCell{}}.Open()
@@ -212,10 +216,9 @@ Put save policy on the owner. A child `RequestClose` uses its own policy, and
 `Window.Size`, `MinSize` and `MaxSize` use layout units.
 Goo multiplies them by `UiScale` and rounds once at the native boundary.
 `Window.Metrics` (`WindowMetrics`) reports `NativeWidth`, `NativeHeight`, `FramebufferWidth`, `FramebufferHeight`, `DisplayScaleX`, `DisplayScaleY`, and `UiScale`. Reactive `Window.SafeAreaInsets` and `Window.KeyboardInsets` report inset `Edges`.
-Zero removes a limit. Values must be nonnegative, and a nonzero maximum must be
-at least its corresponding minimum. An invalid assignment leaves the old value.
-Set these properties before `Open` or on the window's owner UI thread afterward.
-When moving a bounded interval, widen or clear the old bound before crossing it.
+Zero removes a limit. Values must be finite and nonnegative. An invalid assignment leaves the old value.
+Set these properties in any order, before `Open` or on the window's owner UI thread afterward.
+A minimum wins over a smaller maximum.
 
 `Open` clamps the requested initial size. Later `Size` requests are also
 clamped. Changing native limits asks SDL to resize an out-of-range client area.

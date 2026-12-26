@@ -83,6 +83,7 @@ public open class Cell {
   private var ownedTimers List[WindowTimer]?
   private var callbackGeneration int64
   private var callbackContext WindowCallbackContext?
+  private var skipContext WindowCallbackContext?
   private var callbackDepth int32
   private var caughtError Exception?
   private var caughtSource Cell?
@@ -239,6 +240,12 @@ public open class Cell {
     skipCallbackRebuild = true
     if let context = SynchronizationContext.Current as WindowCallbackContext? && context.Owner == this {
       if let operation = context.Operation { operation.SkipRebuild = true }
+      else {
+        // An await in this callback captures the context.
+        let skipping = skipContext ??= WindowCallbackContext(context.Window, this, nil,
+          CallbackOperation{ SkipRebuild: true })
+        SynchronizationContext.SetSynchronizationContext(skipping.ForHost(context))
+      }
     }
   }
 
@@ -412,7 +419,10 @@ public open class Cell {
     if incomingContext == frame && incomingContextVersion == ver && contextWindow == window { return }
     incomingContext = frame
     incomingContextVersion = ver
-    if contextWindow != window { callbackContext = nil }
+    if contextWindow != window {
+      callbackContext = nil
+      skipContext = nil
+    }
     lock gate { contextWindow = window }
     outgoingContext = contextReader?.Provider ?? frame
     if let r = contextReader {
@@ -520,6 +530,7 @@ public open class Cell {
       mountType = nil
       contextWindow = nil
       callbackContext = nil
+      skipContext = nil
     }
     if let err = CancelOwnedWork() { error.Data["Goo.Cell.CancellationError"] = err }
   }
@@ -594,6 +605,7 @@ public open class Cell {
       disposed = true
       contextWindow = nil
       callbackContext = nil
+      skipContext = nil
       motionPump = nil
       mountedNode = nil
       mountedOwner = nil

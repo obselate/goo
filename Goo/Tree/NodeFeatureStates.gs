@@ -106,6 +106,7 @@ internal class NodeEditorState {
   internal var Overscan int32
   internal var OnChange Action[TextDocumentChange]?
   internal var OnSubmit Action?
+  internal var OnCommand Func[TextCommand, bool]?
   internal var SlotRange TextRange
   internal var SlotKey string = ""
   internal var SlotBlock bool

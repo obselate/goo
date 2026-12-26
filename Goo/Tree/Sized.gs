@@ -118,6 +118,7 @@ internal sealed class SizedNodeState : IDisposable {
     CallbackOwner = blob.CallbackOwner ?? declaring
     this.invalidated = invalidated
     Reads = StateReadScope(Invalidate)
+    Reads.Window = owner
     ContextReads = ContextReader{ Window: owner, Frame: frame, Invalidated: Invalidate }
     let _ = Interlocked.Increment(ref activeCount)
   }

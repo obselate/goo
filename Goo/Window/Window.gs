@@ -274,6 +274,12 @@ public partial class Window {
   private var background Color = Color.White
   private var foreground Color = Color.Black
   private var foregroundPending bool
+  // These values were set by the application, so a Theme does not replace them.
+  private var ownBackground bool
+  private var ownForeground bool
+  private var ownBackdrop bool
+  private var ownBackdropFallback bool
+  private var ownContentUnderTitlebar bool
   private var root Cell?
   private var icon ImageSource?
   private var width int32
@@ -403,8 +409,13 @@ public partial class Window {
     positionSet = true
     if field == v { return }
     field = v
-    SettingChanged()
+    syncPosition()
     host?.SetPosition(x, y)
+  }
+
+  private func syncPosition() {
+    tracked.X?.Sync(x)
+    tracked.Y?.Sync(y)
   }
 
   private func setBorder(isDec bool, v bool) {
@@ -438,18 +449,40 @@ public partial class Window {
   public prop SupportsShaders bool {
     get -> track(&tracked.Shaders, windowTarget?.SupportsShaders ?? false)
   }
-  /// Gets or sets the window clear color. The default is white.
-  public prop Background Color { get -> Follow(background) set(v) -> SetColors(v, foreground) }
-  /// Gets or sets the inherited root text color. The default is black.
-  public prop Foreground Color { get -> Follow(foreground) set(v) -> SetColors(background, v) }
+  /// Gets or sets the window clear color. A color set here stays when the Theme changes.
+  /// The default is the background color of the Theme, or white.
+  public prop Background Color {
+    get -> Follow(background)
+    set(v) {
+      requireUiThread("Window.Background")
+      ownBackground = true
+      applyColors(v, foreground)
+    }
+  }
+  /// Gets or sets the inherited root text color. A color set here stays when the Theme changes.
+  /// The default is the text color of the Theme, or black.
+  public prop Foreground Color {
+    get -> Follow(foreground)
+    set(v) {
+      requireUiThread("Window.Foreground")
+      ownForeground = true
+      applyColors(background, v)
+    }
+  }
 
-  /// Sets the clear and inherited root text colors together on the owner thread.
+  /// Sets the clear and inherited root text colors together on the owner thread. Both stay when the Theme changes.
   /// Explicit element colors take precedence over the inherited foreground.
   /// @param background The window clear color.
   /// @param foreground The inherited root text color.
   /// @exception InvalidOperationException when called off the owner thread after Open or Attach.
   public func SetColors(background Color, foreground Color) {
     requireUiThread("Window.SetColors")
+    ownBackground = true
+    ownForeground = true
+    applyColors(background, foreground)
+  }
+
+  private func applyColors(background Color, foreground Color) {
     if this.background == background && this.foreground == foreground { return }
     if this.foreground != foreground && node != nil { foregroundPending = true }
     this.background = background
@@ -540,9 +573,9 @@ public partial class Window {
   }
 
   /// Gets or sets the requested horizontal position.
-  public prop X int32 { get -> Follow(x) set(v) -> setPos("Window.X", ref x, v) }
+  public prop X int32 { get -> track(&tracked.X, x) set(v) -> setPos("Window.X", ref x, v) }
   /// Gets or sets the requested vertical position.
-  public prop Y int32 { get -> Follow(y) set(v) -> setPos("Window.Y", ref y, v) }
+  public prop Y int32 { get -> track(&tracked.Y, y) set(v) -> setPos("Window.Y", ref y, v) }
 
   /// Gets or sets the window state.
   public prop State WindowState {
@@ -856,5 +889,8 @@ public partial class Window {
       if inheritable(f) { resolver.PropagateDebugInheritance(n, f) }
       resolver.RecordDebugResolvedChange(f)
     }
+    // The styles and the parent can have changed during the override.
+    resolver.Invalidate(n, false)
+    resolver.InvalidateInherited(n, StyleFields.InheritableMask)
   }
 }

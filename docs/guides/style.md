@@ -9,7 +9,13 @@ Interpolation uses premultiplied encoded sRGB, including stop alpha and element 
 
 Apply a reusable `Style` to an element through `Element.Style` (`Container{ Style: CardStyle, BackgroundColor: selectedColor }`). Declarations on the element override declarations from `Element.Style`.
 
-To derive one `Style` or `Theme` from another, use `Style.BasedOn` or `Theme.BasedOn` (order-independent). The destination keeps the source's declarations as they are at that moment. Later changes to the source do not reach it.
+To derive one `Style` or `Theme` from another, use `Style.BasedOn` or `Theme.BasedOn` (order-independent). The destination keeps the source's declarations as they are at that moment. Later changes to the source do not reach it. `style.With(over)` returns a new style with the declarations of `over` on top. `nil` adds nothing.
+
+The most specific value wins, in any order of lines:
+
+- On one element or style, a part wins over its shorthand: `PaddingStart` over `Padding`, `RowGap` over `Gap`, `FlexGrow` over `Flex`, `OverflowX` over `Overflow`. `Start` and `End` win over `Left` and `Right`.
+- Between layers, the higher layer wins, also with a shorthand over a part or `BackgroundColor` over `BackgroundGradient`: the element, its `Style`, the `BasedOn` of that style, the `Theme`.
+- `nil` removes only the value of that property. The other declarations of the element stay.
 
 `Theme` inherits `Style` and supplies a window-wide or subtree-scoped style cascade (`Window.Theme`, `Window.ThemeMode`, `Window.ThemeTransition`, `Theme.Dark`, `Theme.HighContrast`, `Theme.Read()`, `Theme.Scope(theme, build)`). Configure per-element default styles (`Theme.Button`, `Theme.Container`, `Theme.Text`, `Theme.TextEntry`, `Theme.TextEditor`, `Theme.Shape`, `Theme.Svg`, `Theme.Image`, `Theme.Portal`, `Theme.Virtual`, `Theme.GpuSurface`), named classes (`Theme.SetClass("primary", style)` + `Element.Class`), typed custom tokens (`ThemeKey[T]` with `With`, `Get`, `Has`; `With` returns a new theme and leaves the original unchanged) and untyped tokens (`SetColor`/`GetColor`/`SetMetric`/`GetMetric`), plus element-level `Element.DefaultStyle`.
 
@@ -27,7 +33,7 @@ Shape{ Path: icon, Fill: Paint.None, Stroke: Stroke.None }
 
 Use `HoverStyle`, `ActiveStyle`, `FocusStyle`, and `DisabledStyle` for interaction states, `OverflowFade` for scroll-edge fades, and `TextTrimming.Fade` for overflowing `NoWrap` or `TextMaxLines` text. Parse color strings with `Color.Parse("#fff")` or `Color.TryParse(text, out var color)`.
 
-`AccessibilityName` and `AccessibilityRole` change one field without replacing the other accessibility fields. A later `Accessibility` declaration replaces the whole declaration.
+`AccessibilityName` and `AccessibilityRole` change one field without replacing the other accessibility fields. They win over `Accessibility` in any order.
 
 ## Font lookup and fallback chains
 
@@ -80,7 +86,7 @@ Container{
 | Text shadow stacks | `TextShadow`. Counts must match, including transparent shadows. Otherwise the stack changes at once. An empty stack clears it. |
 | Background gradients | `BackgroundGradient`. Gradient type and stop count must match. Geometry, stop positions and colors interpolate. Other changes, including `Gradient.None`, are discrete. |
 | Backdrop blur radius | `BackdropBlur` |
-| Shape geometry and paint | `ShapeCornerRadius`, `StrokeStart`, `StrokeEnd`, `MiterLimit`. `BackgroundColor` and `BackgroundGradient` select `Fill`. `BorderColor` and `BorderWidth` select `Stroke`. |
+| Shape geometry and paint | `ShapeCornerRadius`, `StrokeStart`, `StrokeEnd`, `MiterLimit` (set it in `Stroke`). `BackgroundColor` and `BackgroundGradient` select `Fill`. `BorderColor` and `BorderWidth` select `Stroke`. |
 | Dash pattern | `DashOffset`, `DashIntervals`. Intervals interpolate pairwise when normalized counts match. Other interval changes are discrete. Offset is independent. |
 | Control and overlay paint | `CaretColor`, `SelectionColor`, `PlaceholderColor`, `LineNumberColor`, `CurrentLineColor`, `Scrim`. `OverflowFade` has no selector and transitions only with `All`. `SelectionColor` applies to `TextEditor`, `TextEntry`, and selectable `Text`. |
 

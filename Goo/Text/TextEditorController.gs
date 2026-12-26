@@ -137,8 +137,6 @@ public class TextEditorController : IDisposable {
   private var scrollY float64
   private var focused bool
   private var overwrite bool
-  private var onCommand Func[TextCommand, bool]?
-  private var commandOwner Cell?
   private var useTabs bool = true
   private var indentW int32 = 4
   private var tabW int32 = 4
@@ -152,6 +150,8 @@ public class TextEditorController : IDisposable {
 
   internal var Changed Action?
   internal var Submitted Action?
+  // Reports whether the mounted editor handled the command.
+  internal var Intercept Func[TextCommand, bool]?
   internal var ScrollRequest TextEditorScrollRequest?
 
   /// Creates a controller owning a new document initialized with initialText.
@@ -204,27 +204,15 @@ public class TextEditorController : IDisposable {
   public prop IndentWidth int32 { get -> indentW; set(v) -> setPos(&indentW, v, "IndentWidth") }
   /// Gets or sets the number of columns between displayed tab stops.
   public prop TabWidth int32 { get -> tabW; set(v) -> setPos(&tabW, v, "TabWidth") }
-  /// Gets or sets the interceptor called before every semantic command.
-  /// Return true to handle the command and skip default behavior, or false to run default handling.
-  public prop OnCommand Func[TextCommand, bool]? {
-    get -> onCommand
-    set(v) {
-      onCommand = v
-      commandOwner = if let handler = v { CallbackDispatch.OwnerOf(handler) } else { nil }
-    }
-  }
 
   /// Dispatches and performs a semantic text-editor command. MoveLeft and MoveRight use visual
   /// order while mounted and logical document order otherwise. Text edits snap the caret downstream
-  /// to a grapheme boundary.
+  /// to a grapheme boundary. The OnCommand callback of the mounted TextEditor runs first.
   /// @param command The command to dispatch.
   /// @returns True when default handling ran.
   public func Execute(command TextCommand) bool -> beginCmd(command) && ExecuteIntercepted(command)
 
-  internal func RunsDefault(command TextCommand) bool {
-    guard let handler = onCommand else { return true }
-    return !CallbackDispatch.Ask(commandOwner, () -> handler(command))
-  }
+  internal func RunsDefault(command TextCommand) bool -> Intercept?(command) != true
 
   internal func ExecuteIntercepted(command TextCommand) bool -> switch command.Kind {
     case TextCommandKind.Insert: insert(command.Text ?? "", TextCommandKind.Insert)

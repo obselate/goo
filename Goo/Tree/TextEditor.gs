@@ -12,6 +12,7 @@ public class TextEditor : Element {
   private var showNums bool
   private var onChange Action[TextDocumentChange]?
   private var onSubmit Action?
+  private var onCommand Func[TextCommand, bool]?
   private var controller TextEditorController?
   private var layers []TextPresentationLayer = Array.Empty[TextPresentationLayer]()
   private var richLayer TextPresentationLayer?
@@ -88,6 +89,9 @@ public class TextEditor : Element {
   public prop OnChange Action[TextDocumentChange]? { get -> onChange set -> setMut(&onChange, value) }
   /// Gets or sets the callback invoked by an accepted submit command.
   public prop OnSubmit Action? { get -> onSubmit set -> setMut(&onSubmit, value) }
+  /// Gets or sets the callback that runs before every command of the editor and its controller.
+  /// Return true to handle the command and skip the default behavior, or false to run it.
+  public prop OnCommand Func[TextCommand, bool]? { get -> onCommand set -> setMut(&onCommand, value) }
 
   /// Gets or sets the selection highlight color for text elements.
   public prop SelectionColor Color? { get -> getColor(StyleField.SelectionColor) set -> setColor(StyleField.SelectionColor, value) }

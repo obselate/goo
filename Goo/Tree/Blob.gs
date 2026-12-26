@@ -51,7 +51,21 @@ internal sealed class BlobInteractionData {
   internal var PointerDragAxis LayoutAxis?
   internal var OnWheel Action[WheelEvent]?
   internal var InputCallbacks InputCallbackSet?
-  internal var AccessibilityDeclaration Accessibility?
+  internal var Accessibility Accessibility?
+  internal var AccessibilityName string = ""
+  internal var AccessibilityRole AccessibilityRole
+
+  internal prop HasAccessibility bool {
+    get -> Accessibility != nil || AccessibilityName != "" || AccessibilityRole != AccessibilityRole.Auto
+  }
+  /// Gets the declaration with the name and role shortcuts on top.
+  internal func MergedAccessibility() Accessibility? {
+    if AccessibilityName == "" && AccessibilityRole == AccessibilityRole.Auto { return Accessibility }
+    let merged = if let declared = Accessibility { Goo.Accessibility{...declared} } else { Goo.Accessibility() }
+    if AccessibilityName != "" { merged.D.Name = AccessibilityName }
+    if AccessibilityRole != AccessibilityRole.Auto { merged.D.Role = AccessibilityRole }
+    return merged
+  }
 
   internal prop PointerMask int32 {
     get -> (OnClick != nil ? 1 : 0) | (OnClickAsync != nil ? 2 : 0) | (OnPointerDown != nil ? 4 : 0)

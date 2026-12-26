@@ -633,7 +633,7 @@ internal class DiagnosticOverrideStore {
             CoreSubDiagOvSpec("Margin", 0, []StyleField{
                 StyleField.MarginLeft, StyleField.MarginTop,
                 StyleField.MarginRight, StyleField.MarginBottom }),
-            sp("Gap", 0, StyleField.Gap),
+            CoreSubDiagOvSpec("Gap", 0, []StyleField{ StyleField.RowGap, StyleField.ColumnGap }),
             sp("BorderRadius", 0, StyleField.BorderRadius),
             sp("FontSize", 0, StyleField.FontSize),
         }

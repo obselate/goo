@@ -27,9 +27,9 @@ Text{Content: "Flexible", Flex: 1, MinWidth: 0}
 
 - `Row` and `Column` fix the main axis and have no `FlexDirection` property. A `Style` or state style that sets `FlexDirection` throws at mount.
 - Use `Container{Flex: 1}` (or parent `JustifyContent.SpaceBetween`) for flexible space between siblings.
-- `Flex: n` sets grow n, shrink 1, and basis 0. It does not change the automatic minimum. Later flex declarations override each part.
+- `Flex: n` sets grow n, shrink 1, and basis 0. It does not change the automatic minimum. `FlexGrow`, `FlexShrink` and `FlexBasis` on the same element win over it.
 - Alignment enums (`AlignItems`, `AlignSelf`, `AlignContent`, `JustifyContent`) use `Start` and `End`.
-- `Inset` accepts `Edges` in top, right, bottom, left order (`Edges.Horizontal(v)`, `Edges.Vertical(v)`, `Edges.Only(...)`). A uniform length sets every edge. Later offsets override individual edges.
+- `Inset` accepts `Edges` in top, right, bottom, left order (`Edges.Horizontal(v)`, `Edges.Vertical(v)`, `Edges.Only(...)`). A uniform length sets every edge. `Top`, `Right`, `Bottom`, `Left`, `Start` and `End` on the same element win over it.
 - Built-in layout helpers include `Grid` (`Grid.AutoFill`, `Grid.AutoFit`, `GridTrack.Repeat`), `Dock` (`Dock.Place`), and `Overlay` (`Overlay.Center`), and custom layout traits use `LayoutKey[T].Set`/`Has`/`Get`/`Clear`.
 
 ## Relative and intrinsic lengths

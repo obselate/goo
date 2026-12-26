@@ -103,7 +103,7 @@ after an asynchronous continuation. The exception of a failing callback goes to
 focus cleanup, and its input event is not replayed.
 `PlatformInput.KeyRelease(key, modifiers)` preserves modifiers still held on release.
 
-Use `window.Input.Execute(TextCommand)` for focused text actions and clipboard access. `Paste` without `Text` reads the clipboard. Supplied paste text keeps `Paste` command interception and its separate undo group. `CancelEdit` restores a TextEntry's value from when it gained focus, reports the change, and blurs it. `CancelComposition` remains a separate action. A TextEditor controller accepts document commands directly.
+Use `window.Input.Execute(TextCommand)` for focused text actions and clipboard access. `Paste` without `Text` reads the clipboard. Supplied paste text keeps `Paste` command interception and its separate undo group. `CancelEdit` restores a TextEntry's value from when it gained focus, reports the change, and blurs it. `CancelComposition` remains a separate action. A TextEditor controller accepts document commands directly. `TextEditor.OnCommand` runs before each command of the editor and its controller. Return `true` to skip the default behavior.
 
 `SelectWord` and `SelectLine` act at the caret, or at an explicit `TextCommand.Position`.
 They work through `window.Input.Execute` for either text primitive and through

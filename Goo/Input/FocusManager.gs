@@ -57,8 +57,8 @@ public class FocusScope : IDisposable {
   public prop IsActive bool { get -> stack != nil }
   /// Closes this scope using its configured focus restoration policy.
   public func Dispose() { stack?.Remove(this) }
-  /// Closes this scope, optionally overriding focus restoration.
-  public func Close(restoreFocus bool = true) { stack?.Remove(this, restoreFocus) }
+  /// Closes this scope. A restoreFocus value wins over the configured policy.
+  public func Close(restoreFocus bool? = nil) { stack?.Remove(this, restoreFocus) }
   internal func Closed() { stack = nil }
   internal func Update(options FocusScopeOptions) { stack?.Update(this, options) }
 }
@@ -174,11 +174,11 @@ internal class FocusScopeStack(owner Window) {
     owner.FocusScopeChanged()
   }
 
-  internal func Remove(reg FocusScope, restoreFocus bool = true) {
+  internal func Remove(reg FocusScope, restoreFocus bool? = nil) {
     owner.RequireElementHandleThread("FocusScope.Dispose")
     let i = indexOf(reg)
     if i < 0 { return }
-    entries[i].Restore = entries[i].Restore && restoreFocus
+    if let restore = restoreFocus { entries[i].Restore = restore }
     removeAt(i)
     owner.FocusScopeChanged()
   }

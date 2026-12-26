@@ -11,8 +11,7 @@ internal class RichTextClipboard : IDisposable {
   private let owner Window
   private let controller TextEditorController
   private let layer TextPresentationLayer
-  private let previous Func[TextCommand, bool]?
-  private let interceptor Func[TextCommand, bool]
+  private let elementHandles Func[TextCommand, bool]
   private let threadId int32 = Environment.CurrentManagedThreadId
   private let lifetime CancellationTokenSource = CancellationTokenSource()
   private var readOnly bool
@@ -22,7 +21,8 @@ internal class RichTextClipboard : IDisposable {
   private var checking bool
   private var interceptAllowed bool
 
-  init(owner Window, controller TextEditorController, layer TextPresentationLayer) {
+  init(owner Window, controller TextEditorController, layer TextPresentationLayer,
+    elementHandles Func[TextCommand, bool]) {
     ArgumentNullException.ThrowIfNull(owner, paramName: "owner")
     ArgumentNullException.ThrowIfNull(controller, paramName: "controller")
     ArgumentNullException.ThrowIfNull(layer, paramName: "layer")
@@ -32,9 +32,7 @@ internal class RichTextClipboard : IDisposable {
     this.owner = owner
     this.controller = controller
     this.layer = layer
-    previous = controller.OnCommand
-    interceptor = intercept
-    controller.OnCommand = interceptor
+    this.elementHandles = elementHandles
   }
 
   prop ReadOnly bool {
@@ -65,12 +63,11 @@ internal class RichTextClipboard : IDisposable {
     disposed = true
     lifetime.Cancel()
     lifetime.Dispose()
-    if controller.OnCommand == interceptor { controller.OnCommand = previous }
   }
 
-  private func intercept(command TextCommand) bool {
+  internal func Intercept(command TextCommand) bool {
     if applying { return false }
-    let cancelled = previous?(command) ?? false
+    let cancelled = elementHandles(command)
     if checking {
       interceptAllowed = !cancelled
       return true

@@ -46,6 +46,7 @@ public class Anim[T] {
   private let work []float64
   private let notified []float64
   private let velDims []float64
+  private var compared []?float64
   private let onChg Action[T]?
   private let dep StateDependency = StateDependency()
   internal let Handle MotionParticle
@@ -150,10 +151,11 @@ public class Anim[T] {
   private func start(target T) -> retarget(target, MotionVelocity{}, false, true, nil, nil)
 
   private func isEqual(a T, b T) bool {
-    let (x, y) = ([sims.Length]float64, [sims.Length]float64)
-    conv.Read(a, Span[float64](x))
-    conv.Read(b, Span[float64](y))
-    return ReadOnlySpan[float64](x).SequenceEqual(y)
+    let n = sims.Length
+    let both = Span[float64](compared ??= [n * 2]float64)
+    conv.Read(a, both.Slice(0, n))
+    conv.Read(b, both.Slice(n))
+    return both.Slice(0, n).SequenceEqual(both.Slice(n))
   }
 
   /// Animates toward target with one shared or one-per-dimension specification.
@@ -251,7 +253,13 @@ public class Anim[T] {
   /// Snaps to value, stops all scalar simulations, and notifies the owner.
   /// Does nothing when the animation rests at an equal value.
   /// @param value value to set
-  public func Set(value T) -> applySnap(value, true)
+  public func Set(value T) {
+    if disposed { return }
+    if Cell.IsBuilding {
+      throw InvalidOperationException("Anim.Set cannot be called during Build: use Snap during Build.")
+    }
+    if running || !isEqual(value, cur) { applySnap(value, true) }
+  }
 
   /// Snaps to value and stops all scalar simulations without invalidating the
   /// owner. Safe during Build; the build in progress reads the new value.
@@ -259,11 +267,6 @@ public class Anim[T] {
   public func Snap(value T) -> applySnap(value, false)
 
   private func applySnap(value T, notify bool) {
-    if disposed { return }
-    if notify && Cell.IsBuilding {
-      throw InvalidOperationException("Anim.Set cannot be called during Build: use Snap during Build.")
-    }
-    if notify && !running && isEqual(value, cur) { return }
     mutate(() -> {
       conv.Read(value, Span[float64](velDims))
       if notify { dep.Changed() }

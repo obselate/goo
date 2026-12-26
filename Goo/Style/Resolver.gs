@@ -35,6 +35,8 @@ internal partial class Resolver {
     private func newStylePass() int64 -> Interlocked.Increment(&nextStylePass)
     private let marginEdges []StyleField = []StyleField{ StyleField.MarginLeft, StyleField.MarginTop, StyleField.MarginRight, StyleField.MarginBottom }
     private let paddingEdges []StyleField = []StyleField{ StyleField.PaddingLeft, StyleField.PaddingTop, StyleField.PaddingRight, StyleField.PaddingBottom }
+    private let gapAxes []StyleField = []StyleField{ StyleField.RowGap, StyleField.ColumnGap }
+    private let gradientMask StyleMask = StyleMask{}.With(StyleField.BackgroundGradient)
     private let logicalLeft []StyleField = []StyleField{
       StyleField.MarginLeft, StyleField.PaddingLeft, StyleField.Left, StyleField.BorderLeftWidth, StyleField.BorderLeftColor }
   }
@@ -310,9 +312,20 @@ internal partial class Resolver {
   private func fieldApplies(n Node, f StyleField, skipShape bool) bool ->
     skipShape ? styleFieldAppliesCascade(n, f) : styleFieldApplies(n, f)
 
-  private func boxEdges(f StyleField) []?StyleField -> f == StyleField.Margin ? marginEdges : (f == StyleField.Padding ? paddingEdges : nil)
+  private func shorthandFields(f StyleField) []?StyleField -> switch f {
+    case StyleField.Padding: paddingEdges
+    case StyleField.Margin: marginEdges
+    case StyleField.Gap: gapAxes
+    case _: nil
+  }
 
+  // A background color also hides the gradient of the layers below it.
   internal func fieldsMask(n Node, entries StyleEntries?, skipShape bool = false) StyleMask {
+    let m = declaredMask(n, entries, skipShape)
+    return entries?.HasBackgroundColor == true ? m.With(StyleField.BackgroundGradient) : m
+  }
+
+  private func declaredMask(n Node, entries StyleEntries?, skipShape bool) StyleMask {
     guard let list = entries else { return StyleMask{} }
     if !list.HasLogical && !list.HasPaintBindings && n.Kind != NodeKind.Shape { return list.FieldMask }
     var m = StyleMask{}
@@ -320,9 +333,8 @@ internal partial class Resolver {
     while c.MoveNext() {
       let f = c.Current.Field
       if c.Current.Payload is PaintBinding || !fieldApplies(n, f, skipShape) { continue }
-      if f == StyleField.Margin || f == StyleField.Padding {
-        m.Low = m.Low | (uint64(15) << int32(f == StyleField.Margin ? StyleField.MarginLeft : StyleField.PaddingLeft))
-      } else { m = m.With(styleFieldForNode(n, f)) }
+      if f >= StyleField.Padding && f <= StyleField.Gap { m.Low = m.Low | shorthandBits(f) }
+      else { m = m.With(styleFieldForNode(n, f)) }
     }
     return m
   }
@@ -336,7 +348,7 @@ internal partial class Resolver {
       while c.MoveNext() {
         let f = c.Current.Field
         if c.Current.Payload is PaintBinding || !fieldApplies(n, f, skipShape) { continue }
-        if let edges = boxEdges(f) { for edge in edges { layerWinners[int32(edge)] = c.Index } }
+        if let edges = shorthandFields(f) { for edge in edges { layerWinners[int32(edge)] = c.Index } }
         else { layerWinners[int32(styleFieldForNode(n, f))] = c.Index }
       }
     }
@@ -351,7 +363,7 @@ internal partial class Resolver {
         m = m.With(StyleField.Direction)
         continue
       }
-      if let edges = boxEdges(e.Field) {
+      if let edges = shorthandFields(e.Field) {
         for f in edges {
           if !simple && layerWinners[int32(f)] != i { continue }
           m = m.With(f)
@@ -371,7 +383,7 @@ internal partial class Resolver {
       else if isBorderCorner(e.Field) { n.BorderCornerMask = n.BorderCornerMask | borderCornerBit(e.Field) }
       writeField(n, e, initF || (logical && remap))
     }
-    return m
+    return list.HidesGradient ? m.Sub(gradientMask) : m
   }
 
   internal func styleFieldForNode(n Node, f StyleField) StyleField {
@@ -1063,7 +1075,6 @@ private func visitField(n Node, w bool, ref e StyleEntry, inv Action?, owner Win
     case StyleField.MarginTop: ioL(ref n.MarginTop, w, ref e)
     case StyleField.MarginRight: ioL(ref n.MarginRight, w, ref e)
     case StyleField.MarginBottom: ioL(ref n.MarginBottom, w, ref e)
-    case StyleField.Gap: ioL(ref n.Gap, w, ref e)
     case StyleField.RowGap: ioL(ref n.RowGap, w, ref e)
     case StyleField.ColumnGap: ioL(ref n.ColumnGap, w, ref e)
     case StyleField.FlexDirection: ioLF(n, 0, 3u, w, ref e)
@@ -1082,7 +1093,7 @@ private func visitField(n Node, w bool, ref e StyleEntry, inv Action?, owner Win
     case StyleField.Bottom: ioL(ref n.Bottom, w, ref e)
     case StyleField.Display: uc(n, ioBit(n, 1, w, ref e))
     case StyleField.Visibility: ioBit(n, 2, w, ref e)
-    case StyleField.Reserved95, StyleField.Reserved96: false
+    case StyleField.Reserved15, StyleField.Reserved95, StyleField.Reserved96: false
     case StyleField.ScrollbarX: ioScrollbar(n, true, w, ref e)
     case StyleField.ScrollbarY: ioScrollbar(n, false, w, ref e)
     case StyleField.BorderStyle: ioSF(n, 8, 3, w, ref e)

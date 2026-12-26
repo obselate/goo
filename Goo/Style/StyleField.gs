@@ -5,12 +5,12 @@ import System.Collections.Generic
 
 // Canonical fields occupy 0..123 (< 128) so every stored Node field fits in a 128-bit StyleMask.
 // Width..MaxHeight stay at 0..5 to preserve intrinsic-length eligibility checks.
-// Authoring-only shorthands and logical RTL/LTR opcodes occupy 128..139 and are remapped before Node masks.
+// Authoring-only shorthands and logical RTL/LTR opcodes occupy 128..140 and are remapped before Node masks.
 internal enum StyleField {
   Width = 0; Height = 1; MinWidth = 2; MinHeight = 3; MaxWidth = 4; MaxHeight = 5; AspectRatio = 6;
   PaddingLeft = 7; PaddingTop = 8; PaddingRight = 9; PaddingBottom = 10;
   MarginLeft = 11; MarginTop = 12; MarginRight = 13; MarginBottom = 14;
-  Gap = 15; RowGap = 16; ColumnGap = 17;
+  Reserved15 = 15; RowGap = 16; ColumnGap = 17;
   FlexDirection = 18; FlexWrap = 19; JustifyContent = 20; AlignItems = 21; AlignSelf = 22; AlignContent = 23;
   FlexGrow = 24; FlexShrink = 25; FlexBasis = 26;
   Position = 27; Left = 28; Top = 29; Right = 30; Bottom = 31;
@@ -43,12 +43,12 @@ internal enum StyleField {
   ShapeFit = 119; ShapeFillRule = 120; ShapeUseCurrentColor = 121; ShapeStrokeMeta = 122;
   ImageFit = 123;
   // Authoring-only opcodes (>= 128, never stored directly in StyleMask)
-  Padding = 128; Margin = 129;
-  MarginStart = 130; MarginEnd = 131;
-  PaddingStart = 132; PaddingEnd = 133;
-  Start = 134; End = 135;
-  BorderStartWidth = 136; BorderEndWidth = 137;
-  BorderStartColor = 138; BorderEndColor = 139
+  Padding = 128; Margin = 129; Gap = 130;
+  MarginStart = 131; MarginEnd = 132;
+  PaddingStart = 133; PaddingEnd = 134;
+  Start = 135; End = 136;
+  BorderStartWidth = 137; BorderEndWidth = 138;
+  BorderStartColor = 139; BorderEndColor = 140
 }
 
 internal data struct StyleMask {
@@ -77,6 +77,13 @@ private func maskOrd(field StyleField) int32 {
   return ord
 }
 
+/// Gets the fields that a shorthand opcode sets.
+internal func shorthandBits(field StyleField) uint64 -> switch field {
+  case StyleField.Padding: uint64(15) << int32(StyleField.PaddingLeft)
+  case StyleField.Margin: uint64(15) << int32(StyleField.MarginLeft)
+  case _: uint64(3) << int32(StyleField.RowGap)
+}
+
 internal func styleMaskWith(m StyleMask, field StyleField) StyleMask -> m.With(field)
 internal func styleMaskHas(m StyleMask, field StyleField) bool -> m.Has(field)
 internal func styleMaskEmpty(m StyleMask) bool -> m.IsEmpty
@@ -88,6 +95,8 @@ internal data struct StyleEntry {
   internal var C float32
   internal var D float32
   internal var Payload object?
+  /// Reports whether a shorthand such as Inset or Flex wrote this value.
+  internal var Shorthand bool
 }
 
 internal data struct StyleEntryCursor {
@@ -128,7 +137,9 @@ internal class StyleEntries {
   internal prop HasLogical bool { get -> flag(uint8(8)) }
   internal prop HasDuplicates bool { get -> flag(uint8(16)) }
   internal prop HasShorthand bool { get -> flag(uint8(32)) }
-  internal func MarkScrollbar() { flags = flags | uint8(1) }
+  internal prop HasBackgroundColor bool { get -> fieldMask.Has(StyleField.BackgroundColor) || flag(uint8(64)) }
+  /// Reports whether the background color of this list replaces a gradient from below it.
+  internal prop HidesGradient bool { get -> HasBackgroundColor && !fieldMask.Has(StyleField.BackgroundGradient) }
 
   internal init() { }
 
@@ -154,14 +165,14 @@ internal class StyleEntries {
   internal func Add(value StyleEntry) {
     let ord = int32(value.Field)
     if value.Field == StyleField.Direction { flags = flags | uint8(2) }
-    if value.Payload is PaintBinding { flags = flags | uint8(4) }
+    if value.Payload is Scrollbar { flags = flags | uint8(1) }
+    if value.Payload is PaintBinding { flags = flags | uint8(value.Field == StyleField.BackgroundColor ? 68 : 4) }
     else if ord >= int32(StyleField.MarginStart) { flags = flags | uint8(8) }
-    else if value.Field == StyleField.Margin || value.Field == StyleField.Padding {
+    else if ord >= int32(StyleField.Padding) {
       flags = flags | uint8(32)
-      let b = value.Field == StyleField.Margin ? StyleField.MarginLeft : StyleField.PaddingLeft
-      addBits(ref fieldMask.Low, uint64(15) << int32(b))
+      addBits(ref fieldMask.Low, shorthandBits(value.Field))
     } else if ord < 64 { addBits(ref fieldMask.Low, uint64(1) << ord) }
-    else if ord < 128 { addBits(ref fieldMask.High, uint64(1) << (ord - 64)) }
+    else { addBits(ref fieldMask.High, uint64(1) << (ord - 64)) }
     switch localCount {
       case 0 { s0 = value }
       case 1 { s1 = value }
@@ -195,7 +206,7 @@ internal class StyleEntries {
   }
 
   internal func AddRange(values StyleEntries) {
-    if values.HasScrollbar { MarkScrollbar() }
+    if values.HidesGradient && fieldMask.Has(StyleField.BackgroundGradient) { RemoveField(StyleField.BackgroundGradient) }
     var c = values.Cursor()
     while c.MoveNext() { Add(c.Current) }
   }
@@ -233,7 +244,40 @@ internal class StyleEntries {
     for i in 0 ... kept.Count { Add(kept[i]) }
   }
 
-  internal func RemoveField(field StyleField) { keepIf(e -> e.Field != field || e.Payload is PaintBinding) }
+  /// Removes a value that was set by its own name. A value from a shorthand stays.
+  internal func RemoveField(field StyleField) {
+    keepIf(e -> e.Field != field || e.Shorthand || e.Payload is PaintBinding)
+  }
+  /// Removes what a shorthand wrote to a range of fields. Parts that were set by their own name stay.
+  internal func RemoveShorthand(first StyleField, last StyleField) {
+    keepIf(e -> !e.Shorthand || e.Field < first || e.Field > last)
+  }
+
+  /// Moves the parts from first to last behind the values set after them.
+  /// The last entry of a field wins, so a part beats its shorthand in any order.
+  internal func PartsLast(first StyleField, last StyleField) {
+    const Corners = uint64(15) << int32(StyleField.BorderTopLeftRadius)
+    let possible = if first >= StyleField.MarginStart { HasLogical }
+      else if first == StyleField.BorderTopLeftRadius { (fieldMask.Low & Corners) != uint64(0) }
+      else { HasDuplicates }
+    if !possible { return }
+    var c = Cursor()
+    while c.MoveNext() {
+      if isPart(c.Current, first, last) {
+        moveToEnd(first, last)
+        return
+      }
+    }
+  }
+  private func isPart(e StyleEntry, first StyleField, last StyleField) bool ->
+    !e.Shorthand && e.Field >= first && e.Field <= last
+  private func moveToEnd(first StyleField, last StyleField) {
+    let moved = List[StyleEntry]()
+    var c = Cursor()
+    while c.MoveNext() { if isPart(c.Current, first, last) { moved.Add(c.Current) } }
+    keepIf(e -> !isPart(e, first, last))
+    for e in moved { Add(e) }
+  }
   internal func RemovePaintBinding(field StyleField) {
     if HasPaintBindings { keepIf(e -> e.Field != field || !(e.Payload is PaintBinding)) }
   }

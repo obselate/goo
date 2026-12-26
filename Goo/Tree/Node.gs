@@ -132,7 +132,6 @@ internal class Node {
   internal var MarginTop NodeLength
   internal var MarginRight NodeLength
   internal var MarginBottom NodeLength
-  internal var Gap NodeLength
   internal var RowGap NodeLength
   internal var ColumnGap NodeLength
   internal var FlexGrow float32

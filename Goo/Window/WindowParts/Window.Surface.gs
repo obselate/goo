@@ -280,18 +280,26 @@ public partial class Window {
   private var preferences PlatformPreferences
 
   internal func resolvedFrameTheme() SystemTheme? ->
-    if themeMode == ThemeMode.Light { SystemTheme.Light }
-    else if themeMode == ThemeMode.Dark { SystemTheme.Dark } else { nil }
+    switch ThemeModeInternal {
+      case ThemeMode.Light: SystemTheme.Light
+      case ThemeMode.Dark: SystemTheme.Dark
+      case _: nil
+    }
 
   /// Gets or sets whether macOS content extends under the transparent titlebar. Defaults to false.
-  /// Keeps native window controls. Other platforms ignore it.
+  /// Keeps native window controls. Other platforms ignore it. A value set here stays when the Theme changes.
   public prop ContentUnderTitlebar bool {
     get -> Follow(contentUnderTitlebar)
     set(v) {
-      if !setUi("Window.ContentUnderTitlebar", ref contentUnderTitlebar, v) { return }
-      sdl?.SetContentUnderTitlebar(v)
-      requestRender()
+      requireUiThread("Window.ContentUnderTitlebar")
+      ownContentUnderTitlebar = true
+      applyContentUnderTitlebar(v)
     }
+  }
+  private func applyContentUnderTitlebar(v bool) {
+    if !setUi("Window.ContentUnderTitlebar", ref contentUnderTitlebar, v) { return }
+    sdl?.SetContentUnderTitlebar(v)
+    requestRender()
   }
 
   /// Gets the macOS window controls' bounds in top-left window logical pixels, including titlebar height.
@@ -339,17 +347,22 @@ public partial class Window {
 
   /// Gets or sets the window surface compositing mode. Transparent, Blurred, and Mica request per-pixel alpha at Open.
   /// Native policy controls blur appearance. Unsupported hosts or opaque surfaces fall back to BackdropFallbackColor.
+  /// A mode set here stays when the Theme changes.
   public prop Backdrop WindowBackdrop {
     get -> Follow(backdrop)
     set(v) {
       requireUiThread("Window.Backdrop")
       WinSubRange(Enum.IsDefined[WindowBackdrop](v), "value")
-      if backdrop == v { return }
-      if let s = sdl { applyHostBackdrop(s, v) }
-      backdrop = v
-      SettingChanged()
-      requestRender()
+      ownBackdrop = true
+      applyBackdrop(v)
     }
+  }
+  private func applyBackdrop(v WindowBackdrop) {
+    if backdrop == v { return }
+    if let s = sdl { applyHostBackdrop(s, v) }
+    backdrop = v
+    SettingChanged()
+    requestRender()
   }
 
   /// Reports whether the open native host accepts blur and advertises support.
@@ -361,16 +374,21 @@ public partial class Window {
 
   /// Gets or sets the opaque window background used when requested blur is unavailable.
   /// Defaults to black. Foreground content is rendered over this color normally.
+  /// A color set here stays when the Theme changes.
   public prop BackdropFallbackColor Color {
     get -> Follow(backdropFallbackColor)
     set(v) {
       requireUiThread("Window.BackdropFallbackColor")
       WinSubArg(v.A == uint8(255), "value", "Backdrop fallback must be opaque")
-      if backdropFallbackColor == v { return }
-      backdropFallbackColor = v
-      SettingChanged()
-      requestRender()
+      ownBackdropFallback = true
+      applyBackdropFallback(v)
     }
+  }
+  private func applyBackdropFallback(v Color) {
+    if backdropFallbackColor == v { return }
+    backdropFallbackColor = v
+    SettingChanged()
+    requestRender()
   }
 
   private prop RenderBackground Color {
@@ -641,25 +659,20 @@ public partial class Window {
 
   private func setSizeLimit(op string, v LayoutSize, isMin bool) {
     requireUiThread(op)
-    let other = isMin ? maxSize : minSize
-    validateSizeLimit(v.Width, other.Width, isMin)
-    validateSizeLimit(v.Height, other.Height, isMin)
+    WinSubRange(validSizeLimit(v.Width) && validSizeLimit(v.Height), "value", "Size limits must be finite and nonnegative")
     if (isMin ? minSize : maxSize) == v { return }
-    if isMin {
-      applyMinimumSize(v)
-      minSize = v
-    } else {
-      host?.SetMaximumSize(scaledSize(v.Width), scaledSize(v.Height))
-      maxSize = v
-    }
+    if isMin { applySizeLimits(v, maxSize) } else { applyMaximumSize(minSize, v) }
+    if isMin { minSize = v } else { maxSize = v }
     SettingChanged()
   }
 
+  private func validSizeLimit(v float64) bool -> Double.IsFinite(v) && v >= 0.0
+
   /// Gets or sets the client minimum size in layout units. Zero removes an axis limit.
-  /// Each axis must be finite, nonnegative and no greater than its nonzero maximum. Embedded hosts are unsupported.
+  /// Each axis must be finite and nonnegative. A minimum wins over a smaller maximum. Embedded hosts are unsupported.
   public prop MinSize LayoutSize { get -> Follow(minSize) set(v) -> setSizeLimit("Window.MinSize", v, true) }
   /// Gets or sets the client maximum size in layout units. Zero removes an axis limit.
-  /// Each axis must be finite, nonnegative and no smaller than its minimum. Embedded hosts are unsupported.
+  /// Each axis must be finite and nonnegative. A larger minimum wins over a maximum. Embedded hosts are unsupported.
   public prop MaxSize LayoutSize { get -> Follow(maxSize) set(v) -> setSizeLimit("Window.MaxSize", v, false) }
   /// Measures the selected root axes once before the first map, within MaxSize and the display work area and at least MinSize.
   /// A root axis with a percentage or viewport-relative part keeps Size on that axis.
@@ -667,10 +680,25 @@ public partial class Window {
   /// Ignored on embedded and Android hosts, which control the client size.
   public prop SizeToContent SizeToContent { get; init; }
 
-  private func validateSizeLimit(v float64, other float64, isMin bool) ->
-    WinSubRange(Double.IsFinite(v) && v >= 0.0 && !(isMin && other != 0.0 && v > other)
-      && !(!isMin && v != 0.0 && v < other), "value",
-      "Size limits must be finite and nonnegative with minimum <= nonzero maximum")
+  // The minimum wins over a smaller maximum. Zero means no maximum.
+  private func maximumSize(min LayoutSize, max LayoutSize) LayoutSize -> LayoutSize(
+    max.Width == 0.0 ? 0.0 : Math.Max(max.Width, min.Width), max.Height == 0.0 ? 0.0 : Math.Max(max.Height, min.Height))
+
+  private func applyMaximumSize(min LayoutSize, max LayoutSize) {
+    let limit = maximumSize(min, max)
+    host?.SetMaximumSize(scaledSize(limit.Width), scaledSize(limit.Height))
+  }
+
+  private func applySizeLimits(min LayoutSize, max LayoutSize) {
+    if max == default(LayoutSize) {
+      applyMinimumSize(min)
+      return
+    }
+    // The new minimum can exceed the old maximum.
+    host?.SetMaximumSize(0, 0)
+    applyMinimumSize(min)
+    applyMaximumSize(min, max)
+  }
 
   private func applyMinimumSize(s LayoutSize) {
     nativeMinWidth = scaledSize(s.Width)
@@ -682,8 +710,9 @@ public partial class Window {
     if embeddedHost == nil { applyMinimumSize(minSize) }
     width = Math.Max(width, nativeMinWidth)
     height = Math.Max(height, nativeMinHeight)
-    if maxSize.Width != 0.0 { width = Math.Min(width, scaledSize(maxSize.Width)) }
-    if maxSize.Height != 0.0 { height = Math.Min(height, scaledSize(maxSize.Height)) }
+    let limit = maximumSize(minSize, maxSize)
+    if limit.Width != 0.0 { width = Math.Min(width, scaledSize(limit.Width)) }
+    if limit.Height != 0.0 { height = Math.Min(height, scaledSize(limit.Height)) }
   }
 
   private func measureInitialContent() {
@@ -691,9 +720,10 @@ public partial class Window {
     guard let native = host else { return }
     let d = native.GetCurrentDisplay()
     let area = d?.UsableBounds ?? d?.Bounds
+    let limit = maximumSize(minSize, maxSize)
     let cap = (lim float64, av float64?) ->
       Math.Min(lim != 0.0 ? lim : Double.PositiveInfinity, (av ?? Double.PositiveInfinity) / NativeScale)
-    Size = MeasureContentSize(LayoutSize(cap(maxSize.Width, area?.Width), cap(maxSize.Height, area?.Height)),
+    Size = MeasureContentSize(LayoutSize(cap(limit.Width, area?.Width), cap(limit.Height, area?.Height)),
       SizeToContent == SizeToContent.Width || SizeToContent == SizeToContent.Both,
       SizeToContent == SizeToContent.Height || SizeToContent == SizeToContent.Both)
     native.RefreshMetricsIfChanged()
@@ -767,8 +797,9 @@ public partial class Window {
       b = ElementRect{ X: b.X, Y: b.Y, Width: cap.NormalBounds.Width, Height: cap.NormalBounds.Height }
     }
     let sc = NativeScale
-    let w = hasSz ? clampPlacementSize(b.Width, minSize.Width, maxSize.Width, area.Width, sc) : b.Width
-    let h = hasSz ? clampPlacementSize(b.Height, minSize.Height, maxSize.Height, area.Height, sc) : b.Height
+    let limit = maximumSize(minSize, maxSize)
+    let w = hasSz ? clampPlacementSize(b.Width, minSize.Width, limit.Width, area.Width, sc) : b.Width
+    let h = hasSz ? clampPlacementSize(b.Height, minSize.Height, limit.Height, area.Height, sc) : b.Height
     var (px, py) = (b.X, b.Y)
     if hasPos {
       if saved.DisplayBounds.Width > 0.0 && saved.DisplayBounds.Height > 0.0 {
@@ -858,6 +889,7 @@ public partial class Window {
     if hasField(value.Fields, PfPos) && !OperatingSystem.IsLinux() {
       x = int32(Math.Round(value.NormalBounds.X))
       y = int32(Math.Round(value.NormalBounds.Y))
+      syncPosition()
       positionSet = true
       applied |= PfPos
     }
@@ -1013,10 +1045,7 @@ public partial class Window {
     MetricSubscriptions.MarkWindowDirty(this)
     MetricSubscriptions.MarkElementsDirty(this)
     if embeddedHost == nil {
-      // The new minimum can exceed the old maximum.
-      host?.SetMaximumSize(0, 0)
-      applyMinimumSize(minSize)
-      host?.SetMaximumSize(scaledSize(maxSize.Width), scaledSize(maxSize.Height))
+      applySizeLimits(minSize, maxSize)
       if push { pushSize() }
     }
     if let children = family?.Children {

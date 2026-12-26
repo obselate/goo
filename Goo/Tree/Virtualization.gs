@@ -713,12 +713,9 @@ internal func virtualWrapper(key string, child Blob, placement VirtualPlacement)
     child,
   }
 
-internal func virtualGap(specific Length, fallback Length, basis float32) float32 {
-  let active = specific.HasMagnitude ? specific : fallback
-  return active.HasMagnitude
-    ? (active.IsPercent ? basis * float32(active.Magnitude) / 100.0F : float32(active.Magnitude))
-    : 0.0F
-}
+internal func virtualGap(gap Length, basis float32) float32 ->
+  !gap.HasMagnitude ? 0.0F
+    : (gap.IsPercent ? basis * float32(gap.Magnitude) / 100.0F : float32(gap.Magnitude))
 
 internal func sameVirtualSize(l VirtualPlacement, r VirtualPlacement) bool ->
   l.W == r.W && l.H == r.H && l.HasW == r.HasW && l.HasH == r.HasH

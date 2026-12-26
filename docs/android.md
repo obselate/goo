@@ -233,7 +233,7 @@ and volume keys) pass through to Android on both key-down and key-up. Unmapped k
 still deliver `Key.Unknown` with `KeyEvent.PlatformCode` set to the native Android
 `Keycode`. TV remote OK (`DpadCenter`) maps to `Key.Select`, gamepad buttons map to
 `Key.GamepadA` through `Key.GamepadThumbRight`, gamepad D-pad hats
-(`Axis.HatX`/`Axis.HatY`) map to arrow keys, and mouse side buttons map to
+(`Axis.HatX`/`Axis.HatY`) map to arrow keys that repeat while held, and mouse side buttons map to
 `PointerButton.Back` and `PointerButton.Forward`. Set
 `window.Input.DirectionalFocus = true` (or `Element.FocusNavigation` on a subtree) to
 move focus spatially with remote and gamepad D-pad arrows. Each key-down commits

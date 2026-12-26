@@ -240,13 +240,7 @@ public open class Theme : Style {
         tbl[i] = cloneOrMerge(tbl[i], s)
       }
     }
-    if let own = src.ownClasses && own.Removed.Count != 0 {
-      let dst = ownClasses ??= ThemeClassMap(this)
-      for key in own.Removed {
-        dst.Map.Remove(key)
-        dst.Removed.Add(key)
-      }
-    }
+    copyRemovedClassesFrom(src)
     if src.HasClasses {
       let dst = (ownClasses ??= ThemeClassMap(this)).Map
       for p in src.EffectiveClassMap() {
@@ -265,6 +259,17 @@ public open class Theme : Style {
     mergedSlots = nil
     mergedClasses = nil
     effectiveFonts = nil
+  }
+
+  private func copyRemovedClassesFrom(src Theme) {
+    if let bt = src.baseTheme { copyRemovedClassesFrom(bt) }
+    if let own = src.ownClasses && own.Removed.Count != 0 {
+      let dst = ownClasses ??= ThemeClassMap(this)
+      for key in own.Removed {
+        dst.Map.Remove(key)
+        dst.Removed.Add(key)
+      }
+    }
   }
 
   private func copyCustomDataFrom(src Theme) {
@@ -543,19 +548,18 @@ public open class Theme : Style {
   internal func ScopedScrollbarEntries() StyleEntries? {
     if scopedRootComputed { return scopedSb }
     scopedRootComputed = true
+    scopedSb = pick(isScrollbar)
+    return scopedSb
+  }
+
+  internal func InheritedEntries() StyleEntries? -> pick((f StyleField) -> inheritable(f) || isScrollbar(f))
+
+  private func pick(keep Func[StyleField, bool]) StyleEntries? {
     guard let list = Entries() else { return nil }
-    var sb StyleEntries? = nil
+    var found StyleEntries?
     var c = list.Cursor()
-    while c.MoveNext() {
-      let e = c.Current
-      if e.Field is StyleField.ScrollbarX or StyleField.ScrollbarY {
-        let t = sb ??= StyleEntries()
-        t.Add(e)
-        if e.Payload != nil { t.MarkScrollbar() }
-      }
-    }
-    scopedSb = sb
-    return sb
+    while c.MoveNext() { if keep(c.Current.Field) { (found ??= StyleEntries()).Add(c.Current) } }
+    return found
   }
 }
 
@@ -635,3 +639,5 @@ internal sealed class ThemeScopeProvider : Cell, IDisposable {
     } finally { ContextEnvironment.Current = prev }
   }
 }
+
+private func isScrollbar(f StyleField) bool -> f is StyleField.ScrollbarX or StyleField.ScrollbarY
