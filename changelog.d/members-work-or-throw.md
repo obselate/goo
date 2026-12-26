@@ -30,3 +30,4 @@
 - A container with a `Layout` lines up on its first text with `AlignItems.Baseline`, and shows its whole text with `Overflow.Hidden`.
 - Percentages in the `Margin`, `Padding` and offsets of a child in `Grid`, `Dock` or `Overlay` refer to its slot. Before, they referred to the size of the child.
 - An absolute element in a `Static` child of a `Grid`, `Dock`, `Overlay` or custom layout uses the next positioned ancestor. Before, it used the static child.
+- An element that fails while it mounts releases its image and its other resources. Before, an `Image` whose load and `Fallback` both failed could build the `Fallback` again and throw past `OnError`.

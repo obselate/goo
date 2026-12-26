@@ -286,11 +286,13 @@ internal partial class Reconciler {
       else if b.Kind == BlobKind.VirtualRetained {
         throw InvalidOperationException("Retained virtual item cannot be mounted")
       } else if let kind = nodeKindFor(b.Kind) {
-        reconcileElement(Node{ Kind: kind, Key: b.Key, IsPortal: b.Kind == BlobKind.Portal },
-          cast[Element](b), true)
+        Node{ Kind: kind, Key: b.Key, IsPortal: b.Kind == BlobKind.Portal }
       } else { throw NotSupportedException("Reconciler.Mount: unhandled Blob kind " + b.GetType().Name) }
     try {
-      if b.Kind != BlobKind.Cell { reconcileSparseState(res, b) }
+      if b.Kind != BlobKind.Cell {
+        reconcileElement(res, cast[Element](b), true)
+        reconcileSparseState(res, b)
+      }
       recordRetainedBlob(res, b)
     } catch (_ Exception) {
       NodeLifecycle.DisposeTree(res)
@@ -382,26 +384,21 @@ internal partial class Reconciler {
   private func mountChildren(n Node, children IList[Blob]) {
     let count = children.Count
     if count == 0 { return }
-    try {
-      let virtualRows = FrameRecorder.Current != nil && Virtualization.State(n) != nil
-      if count == 1 && !virtualRows {
-        checkHandlePresent(children[0])
-        let m = Mount(children[0])
-        m.Parent = n
-        n.AddChild(m)
-        return
-      }
-      validateChildren(children, keyedScratch(), expandingCell)
-      let dest = n.EnsureChildren(count)
-      for i in 0 ... count {
-        let m = Mount(children[i])
-        m.Parent = n
-        dest.Add(m)
-        if virtualRows { FrameWorkCounters.VirtualMounts++ }
-      }
-    } catch (_ Exception) {
-      NodeLifecycle.DisposeTree(n)
-      rethrow
+    let virtualRows = FrameRecorder.Current != nil && Virtualization.State(n) != nil
+    if count == 1 && !virtualRows {
+      checkHandlePresent(children[0])
+      let m = Mount(children[0])
+      m.Parent = n
+      n.AddChild(m)
+      return
+    }
+    validateChildren(children, keyedScratch(), expandingCell)
+    let dest = n.EnsureChildren(count)
+    for i in 0 ... count {
+      let m = Mount(children[i])
+      m.Parent = n
+      dest.Add(m)
+      if virtualRows { FrameWorkCounters.VirtualMounts++ }
     }
   }
 

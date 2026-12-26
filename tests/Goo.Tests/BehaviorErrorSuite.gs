@@ -204,15 +204,25 @@ internal shared class BehaviorErrorSuite {
             sized.Height = Length.Px(50)
             return sized
         }),
-        ErrorCase("Image.Fallback", (s ErrorStage) -> s.Refresh(), Content: (s ErrorStage) -> s.Failing
-            ? cast[Blob](Image{ Source: broken, Fallback: Cell.Mount[LambdaCell](() -> LambdaCell(() -> s.Answer(Container{ }))) })
-            : Container{ }),
+        ErrorCase("Image.Fallback", (s ErrorStage) -> s.Refresh(), Content: (s ErrorStage) -> failedImage(s, broken)),
+        ErrorCase("Image.Fallback at mount", (s ErrorStage) -> s.Refresh(), Content: (s ErrorStage) -> failedImage(s, disposed())),
         ErrorCase("Draw", (s ErrorStage) -> s.Refresh(), Content: (s ErrorStage) -> Shape{ Width: Length.Px(20), Height: Length.Px(20),
             Draw: (_ Painter, _ LayoutSize) -> s.Fail() }),
         ErrorCase("Measure", (s ErrorStage) -> s.Refresh(), Content: (s ErrorStage) -> Container{ Layout: FailingLayout(() -> s.Failing, false),
             Children: []Blob{ Container{ } } }),
         ErrorCase("Arrange", (s ErrorStage) -> s.Refresh(), Content: (s ErrorStage) -> Container{ Layout: FailingLayout(() -> s.Failing, true),
             Children: []Blob{ Container{ } } }),
+    }
+
+    private func failedImage(s ErrorStage, source ImageSource) Blob -> s.Failing
+        ? cast[Blob](Image{ Source: source, Fallback: Cell.Mount[LambdaCell](() -> LambdaCell(() -> s.Answer(Container{ }))) })
+        : Container{ }
+
+    /// Fails before the image mounts.
+    private func disposed() ImageSource {
+        let source = ImageSource(1, 1, [4]uint8)
+        source.Dispose()
+        return source
     }
 
     private let broken ImageSource = ImageSource.FromAsync(async (_ CancellationToken) -> {
