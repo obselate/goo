@@ -151,6 +151,22 @@ internal class TextInput {
   }
 
   shared {
+    /// Returns the text of an entry: a line break or a tab becomes a space, other control characters go away.
+    internal func SingleLine(value string?) string? {
+      if value == nil || !value.AsSpan().ContainsAnyInRange('\0', '\u001F') && !value.Contains('\u007F') { return value }
+      let sb = StringBuilder()
+      var sep = false
+      for c in value {
+        if c == '\r' || c == '\n' || c == '\t' { sep = true }
+        if c >= 32 && c != 127 {
+          if sep && sb.Length > 0 { sb.Append(' ') }
+          sep = false
+          sb.Append(c)
+        }
+      }
+      return sb.ToString()
+    }
+
     internal func ReplaceEntryValue(n Node, value string) bool {
       if n.Buffer == value { return false }
       n.EntryHistory = nil
@@ -188,9 +204,10 @@ internal class TextInput {
   private func snapBounds(text string, s int32, e int32, out lo int32, out hi int32) bool {
     lo = 0
     hi = 0
-    if s < 0 || e < 0 || s > text.Length || e > text.Length { return false }
-    lo = textBound(text, Math.Min(s, e), false)
-    hi = textBound(text, Math.Max(s, e), s != e)
+    if s < 0 || e < 0 { return false }
+    let (first, last) = (Math.Min(Math.Min(s, e), text.Length), Math.Min(Math.Max(s, e), text.Length))
+    lo = textBound(text, first, false)
+    hi = textBound(text, last, first != last)
     return true
   }
 
@@ -502,7 +519,7 @@ internal class TextInput {
       case TextCommandKind.MoveDocumentStart: Edit.Home(before, ext)
       case TextCommandKind.MoveDocumentEnd: Edit.End(before, ext)
       case TextCommandKind.SelectAll, TextCommandKind.SelectLine: Edit.SelectAll(before)
-      case TextCommandKind.Paste, TextCommandKind.PastePlainText: Edit.Insert(before, sanitize(cmd.Text ?? ""))
+      case TextCommandKind.Paste, TextCommandKind.PastePlainText: Edit.Insert(before, SingleLine(cmd.Text) ?? "")
       case TextCommandKind.Cut: !n.Password && clipboardSet(Edit.Selected(before)) ? Edit.Insert(before, "") : nil
       case TextCommandKind.SelectWord: selectEntryWord(before, cmd)
       case _: nil
@@ -643,7 +660,7 @@ internal class TextInput {
       } else if n.Kind == NodeKind.Entry {
         if n.EditorReadOnly { res = true }
         else {
-          let clean = sanitize(value)
+          let clean = SingleLine(value)!!
           if let cur = entryComp {
             let before = entryCompBefore
             cancelEntryComp(n)
@@ -698,7 +715,7 @@ internal class TextInput {
   }
 
   private func updateEntryComp(n Node, v TextCompositionEvent) bool {
-    let clean = sanitize(v.Text)
+    let clean = SingleLine(v.Text)!!
     let cs = Math.Min(v.SelectionStart, clean.Length)
     let sel = normalizeComp(clean, cs, Math.Min(v.SelectionLength, clean.Length - cs))
     if entryComp == nil { entryCompBefore = editState(n) }
@@ -934,20 +951,6 @@ internal class TextInput {
     let (l, t) = (Math.Floor(a.X * s), Math.Floor(a.Y * s))
     native.SetImeArea(int32(l), int32(t), Math.Max(1, int32(Math.Ceiling((a.X + a.Width) * s) - l)),
       Math.Max(1, int32(Math.Ceiling((a.Y + a.Height) * s) - t)), 0)
-  }
-
-  private func sanitize(value string) string {
-    let sb = StringBuilder()
-    var sep = false
-    for c in value {
-      if c == '\r' || c == '\n' || c == '\t' { sep = true }
-      if c >= 32 && c != 127 {
-        if sep && sb.Length > 0 { sb.Append(' ') }
-        sep = false
-        sb.Append(c)
-      }
-    }
-    return sb.ToString()
   }
 }
 

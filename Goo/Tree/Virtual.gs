@@ -97,12 +97,13 @@ public struct VirtualScrollAnchor : IEquatable[VirtualScrollAnchor] {
 
   /// Initializes a scroll anchor with key and viewport offset.
   public init(key string, offset Point) {
-    this.key = key ?? ""
+    this.key = key
     Offset = offset
   }
 
   /// Gets or initializes the stable item key.
-  public prop Key string { get -> key ?? "" init -> key = value ?? "" }
+  public prop Key string { get -> key ?? "" init -> key = value }
+  internal prop HasKey bool { get -> key != nil }
   /// Gets or initializes the item's position relative to the viewport origin.
   public prop Offset Point { get; init }
 
@@ -194,7 +195,7 @@ public struct VirtualItem : IEquatable[VirtualItem] {
     if index < 0 { throw ArgumentOutOfRangeException("index") }
     if !Single.IsFinite(float32(x)) { throw ArgumentOutOfRangeException("x") }
     if !Single.IsFinite(float32(y)) { throw ArgumentOutOfRangeException("y") }
-    this.key = key ?? ""
+    this.key = key
     this.index = index
     this.x = x
     this.y = y
@@ -203,8 +204,9 @@ public struct VirtualItem : IEquatable[VirtualItem] {
     Height = height
   }
 
-  /// Gets or initializes the stable, nonempty key, unique among the items of one Realize call.
-  public prop Key string { get -> key ?? "" init -> key = value ?? "" }
+  /// Gets or initializes the stable key, unique among the items of one Realize call.
+  public prop Key string { get -> key ?? "" init -> key = value }
+  internal prop HasKey bool { get -> key != nil }
   /// Gets or initializes the zero-based position of the item in the whole collection.
   public prop Index int32 { get -> index
     init { if value < 0 { throw ArgumentOutOfRangeException("Index") }
@@ -386,7 +388,7 @@ internal sealed class CoreSubTreeVirtualListSource : VirtualSource {
   internal let Offsets []?float64
 
   internal init(count int32, itemExtent float64, renderItem Func[int32, Blob], axis LayoutAxis) {
-    if !Double.IsFinite(itemExtent) || itemExtent <= 0.0 { throw ArgumentOutOfRangeException("itemExtent") }
+    if !Double.IsFinite(itemExtent) || itemExtent < 0.0 { throw ArgumentOutOfRangeException("itemExtent") }
     checkVirtualListArgs(count, renderItem, axis)
     Count = count
     FixedExtent = itemExtent
@@ -432,10 +434,12 @@ internal sealed class CoreSubTreeVirtualListState : VirtualState {
   private var cGap float64
   private var pGap float64
   private var dirty bool = true
+  private let keys List[string] = List[string]()
 
   internal init(source CoreSubTreeVirtualListSource) { active = source }
   internal func Update(source CoreSubTreeVirtualListSource) {
     active = source
+    keys.Clear()
     dirty = true
   }
 
@@ -467,10 +471,12 @@ internal sealed class CoreSubTreeVirtualListState : VirtualState {
       last = -1
       return
     }
+    // Rows without a size and a gap all sit at the start.
+    let stride = active.FixedExtent + gap > 0.0 ? active.FixedExtent + gap : Double.PositiveInfinity
     let rawFirst = if let off = active.Offsets { findIndex(off, gap, scroll) }
-      else { int32(Math.Floor(scroll / (active.FixedExtent + gap))) }
+      else { int32(Math.Floor(scroll / stride)) }
     let rawLast = if let off = active.Offsets { findIndex(off, gap, scroll + viewMain) }
-      else { int32(Math.Ceiling((scroll + viewMain) / (active.FixedExtent + gap))) }
+      else { int32(Math.Ceiling((scroll + viewMain) / stride)) }
     first = Math.Clamp(rawFirst - Overscan, 0, active.Count - 1)
     last = Math.Clamp(rawLast + Overscan, 0, active.Count - 1)
   }
@@ -483,6 +489,7 @@ internal sealed class CoreSubTreeVirtualListState : VirtualState {
 
   public override func Realize(viewport VirtualViewport, output VirtualOutput) {
     computeRange(viewport, out pFirst, out pLast, out pCross, out pGap)
+    keys.Clear()
     let vert = active.Axis == LayoutAxis.Vertical
     let off = active.Offsets
     let totalMain = active.Count == 0 ? 0.0 : position(active.Count, pGap) - pGap
@@ -494,14 +501,26 @@ internal sealed class CoreSubTreeVirtualListState : VirtualState {
       let pos = position(i, pGap)
       let ext = if let arr = off { arr[i + 1] - arr[i] } else { active.FixedExtent }
       let blob = active.RenderItem(i)
+      let key = blob?.Key ?? i.ToString()
+      keys.Add(key)
       output.Add(vert
-        ? VirtualItem(i.ToString(), i, 0.0, pos, blob, crossOpt, ext)
-        : VirtualItem(i.ToString(), i, pos, 0.0, blob, ext, crossOpt))
+        ? VirtualItem(key, i, 0.0, pos, blob, crossOpt, ext)
+        : VirtualItem(key, i, pos, 0.0, blob, ext, crossOpt))
     }
   }
 
+  // The key of a row that is not mounted is only known after its render.
+  private func indexOf(key string) int32 {
+    let mounted = keys.IndexOf(key)
+    if mounted >= 0 { return pFirst + mounted }
+    if Int32.TryParse(key, out var idx) && idx >= 0 && idx < active.Count && active.RenderItem(idx)?.Key == nil { return idx }
+    for i in 0 ... active.Count { if active.RenderItem(i)?.Key == key { return i } }
+    return -1
+  }
+
   public override func OffsetOf(viewport VirtualViewport, key string) Point? {
-    if !Int32.TryParse(key, out var idx) || idx < 0 || idx >= active.Count { return nil }
+    let idx = indexOf(key)
+    if idx < 0 { return nil }
     let pos = position(idx, gapOf(viewport))
     return active.Axis == LayoutAxis.Vertical ? Point{ X: 0.0, Y: pos } : Point{ X: pos, Y: 0.0 }
   }

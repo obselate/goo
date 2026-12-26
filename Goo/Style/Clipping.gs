@@ -42,7 +42,7 @@ internal class ClipPaths {
 
     internal func Get(n Node) ClipPathValue? ->
       n.HasClipPath && n.RareStyle?.Clip is ClipPathValue v && v.Path.CommandCount != 0 ? v : nil
-    internal func Path(n Node) VectorPath -> Get(n)?.Path ?? VectorPath.Empty
+    internal func Path(n Node) VectorPath -> Get(n)?.Path ?? VectorPath.None
     internal func Fit(n Node) ContentFit -> n.RareStyle?.Clip?.Fit ?? ContentFit.Fill
     internal func FillRule(n Node) FillRule -> n.RareStyle?.Clip?.FillRule ?? FillRule.NonZero
 
@@ -95,7 +95,7 @@ internal class ClipPaths {
 }
 
 internal class ClipPathValue {
-  internal var Path VectorPath = VectorPath.Empty
+  internal var Path VectorPath = VectorPath.None
   internal var Fit ContentFit = ContentFit.Fill
   internal var FillRule FillRule
 }

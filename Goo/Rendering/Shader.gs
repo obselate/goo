@@ -378,12 +378,11 @@ public class Shader {
         let ex = Assembly.GetExecutingAssembly()
         if ShaderProgram.HasEmbeddedResource(ex, can) { return ShaderProgram.LoadFromAssembly(ex, can) }
       }
-      if assembly == nil && File.Exists(name) { return loadFile(name) }
-      throw FileNotFoundException("Compiled Goo shader resource was not found: " + name, name)
+      throw FileNotFoundException("The shader '$name' is not embedded in the assembly. Load a file with Shader.FromFile.", name)
     }
   }
 
-  /// Creates a retained shader by project-relative name from embedded assembly resources or disk.
+  /// Creates a retained shader from the compiled shader that is embedded in an assembly under a project-relative name.
   public convenience init(name string, assembly Assembly? = nil) { init(resolveProgram(name, assembly)) }
 
   private init() { dataChanged = () -> { } }

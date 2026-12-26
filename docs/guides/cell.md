@@ -41,7 +41,7 @@ Cell.Mount[PageProps, Page](props, () -> Page(service), "page")
 
 For a small isolated reactive subtree without defining a full `Cell` class, use `Cell.Scope(() -> ...)` or `Cell.Scope(value, v -> ...)`.
 
-A mounted `Cell` is retained by declared `TCell` and sibling key. Factories run only for a new mount. Rebuilding the parent, replacing the delegate, or changing captured values does not recreate the `Cell`. Change the key for a new instance. Goo owns and disposes the `Cell` on removal. Each factory invocation must return a fresh, unmounted, undisposed instance.
+A mounted `Cell` is retained by declared `TCell` and sibling key. Factories run only for a new mount. Rebuilding the parent, replacing the delegate, or changing captured values does not recreate the `Cell`. Change the key for a new instance. A factory that creates a subclass of `TCell` throws without a key. Goo owns and disposes the `Cell` on removal. Each factory invocation must return a fresh, unmounted, undisposed instance.
 
 See the [C#](../csharp.md), [F#](../fsharp.md), [Visual Basic](../visual-basic.md), and [PowerShell](../powershell.md) guides for language-specific syntax.
 

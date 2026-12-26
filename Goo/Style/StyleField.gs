@@ -308,7 +308,7 @@ internal func packLengthEntry(f StyleField, v Length, shorthand bool = false) St
 internal func entryText(e StyleEntry) string? -> e.Payload as string?
 internal func entryShadows(e StyleEntry) []?BoxShadow -> e.Payload as []?BoxShadow
 internal func entryPath(e StyleEntry) VectorPath ->
-  if let data = e.Payload as VectorPathData? { VectorPath{ payload: data } } else { VectorPath.Empty }
+  if let data = e.Payload as VectorPathData? { VectorPath{ payload: data } } else { VectorPath.None }
 
 internal func float64StyleEntry(field StyleField, value float64) StyleEntry {
   let bits = BitConverter.DoubleToInt64Bits(value)

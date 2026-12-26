@@ -205,14 +205,14 @@ public struct VectorPath : IEquatable[VectorPath], ISpanParsable[VectorPath] {
 
     /// Tries to parse SVG path data using its tight geometry bounds as the view box.
     /// @param data The SVG path commands.
-    /// @param result The parsed path on success, or Empty on failure.
+    /// @param result The parsed path on success, or None on failure.
     /// @returns True when data parsed as a valid path, otherwise false.
     public func TryParse(data string?, out result VectorPath) bool ->
       tryParse(data, s -> Parse(s), out result)
 
     /// Tries to parse SVG path data from a character span using its tight geometry bounds as the view box.
     /// @param data The SVG path commands.
-    /// @param result The parsed path on success, or Empty on failure.
+    /// @param result The parsed path on success, or None on failure.
     /// @returns True when data parsed as a valid path, otherwise false.
     public func TryParse(data ReadOnlySpan[char], out result VectorPath) bool ->
       TryParse(data.ToString(), out result)
@@ -221,13 +221,13 @@ public struct VectorPath : IEquatable[VectorPath], ISpanParsable[VectorPath] {
     /// @param data The SVG path commands.
     /// @param width The positive finite view-box width.
     /// @param height The positive finite view-box height.
-    /// @param result The parsed path on success, or Empty on failure.
+    /// @param result The parsed path on success, or None on failure.
     /// @returns True when data and view box are valid, otherwise false.
     public func TryParse(data string?, width float64, height float64, out result VectorPath) bool ->
       tryParse(data, s -> Parse(s, width, height), out result)
 
     private func tryParse(data string?, parse (string) -> VectorPath, out result VectorPath) bool {
-      result = Empty
+      result = None
       if data == nil { return false }
       try {
         result = parse(data)
@@ -406,8 +406,8 @@ public struct VectorPath : IEquatable[VectorPath], ISpanParsable[VectorPath] {
       chk(Double.IsFinite(x) && Double.IsFinite(y) && Double.IsFinite(w)
         && Double.IsFinite(h) && w > 0.0 && h > 0.0, "viewBox")
 
-    /// Gets an empty path with a unit view box.
-    public prop Empty VectorPath { get -> VectorPath{} }
+    /// Gets the path without a contour. As a clip it does not clip. A Shape with it draws nothing.
+    public prop None VectorPath { get -> VectorPath{} }
   }
 }
 

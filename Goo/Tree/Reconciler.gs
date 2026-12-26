@@ -458,13 +458,13 @@ internal partial class Reconciler {
     let active = stateEntries(b, si?.ActiveStyle, isShape)
     let focus = stateEntries(b, si?.FocusStyle, isShape)
     let disabled = stateEntries(b, si?.DisabledStyle, isShape)
-    let (nextClass, nextDef) = (b.className, b.Rare?.DefaultStyle)
+    let (nextClass, nextDef, nextResets) = (b.className, b.Rare?.DefaultStyle, b.styleStorage.resets)
     var dirty = initial || kindCh || n.ClassName != nextClass
       || !refEq(n.DefaultStyle, nextDef) || !refEq(n.InlineInteraction, si)
-      || n.StyleResetsBase != b.styleStorage.ResetsBase
+      || n.StyleResetsBase != nextResets
     n.ClassName = nextClass
     n.DefaultStyle = nextDef
-    n.StyleResetsBase = b.styleStorage.ResetsBase
+    n.StyleResetsBase = nextResets
     n.InlineInteraction = si
     let nextDis = b.Disabled
     let nextFoc = focusable && !nextDis
@@ -637,17 +637,18 @@ internal partial class Reconciler {
     if ch(n.Placeholder, t.Placeholder, EP, &eff) { n.Placeholder = t.Placeholder }
     n.OnChange = t.OnChange
     n.OnSubmit = t.OnSubmit
-    if let ctrl = t.Value && n.Focused {
+    let value = t.Value == n.Buffer ? t.Value : TextInput.SingleLine(t.Value)
+    if let ctrl = value && n.Focused {
       let synced = if let o = Owner { o.SyncControlledEntry(n, ctrl) }
         else { TextInput.ReplaceEntryValue(n, ctrl) }
       if synced { eff = eff | EC | EP }
-    } else if t.Value != nil || initial {
-      let txt = t.Value ?? t.DefaultValue ?? ""
+    } else if value != nil || initial {
+      let txt = value ?? TextInput.SingleLine(t.DefaultValue) ?? ""
       if n.Buffer != txt {
         n.EntryHistory = nil
         n.Buffer = txt
-        n.Caret = t.Value != nil ? Math.Min(n.Caret, txt.Length) : txt.Length
-        n.Anchor = t.Value != nil ? Math.Min(n.Anchor, txt.Length) : txt.Length
+        n.Caret = value != nil ? Math.Min(n.Caret, txt.Length) : txt.Length
+        n.Anchor = value != nil ? Math.Min(n.Anchor, txt.Length) : txt.Length
         eff = eff | EC | EP
       }
     }
@@ -872,7 +873,7 @@ internal partial class Reconciler {
           "Cell.Mount factory for ${e.DeclaredCellType.Name} returned nil: " +
           "return a fresh Cell instance from the factory.")
       }
-      created.ClaimMount(created.GetType())
+      created.ClaimMount(e.DeclaredCellType)
       fresh = created
     } finally { ContextEnvironment.Current = prevEnv }
     fresh.mountKey = e.Key
@@ -1041,8 +1042,8 @@ internal partial class Reconciler {
       let painter = n.ShapePainter ?? Painter()
       n.ShapePainter = painter
       painter.BindOwner(Owner, RetainedInvalidated)
-      if !n.ShapePath.Equals(VectorPath.Empty) {
-        n.ShapePath = VectorPath.Empty
+      if !n.ShapePath.Equals(VectorPath.None) {
+        n.ShapePath = VectorPath.None
         FlexLayoutEngine.Invalidate(n)
         eff = eff | EL
       }

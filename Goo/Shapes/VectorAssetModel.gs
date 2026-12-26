@@ -65,7 +65,7 @@ internal class VectorNode {
     init(path, style, []VectorNode{})
   }
   internal convenience init(children []VectorNode) {
-    init(VectorPath.Empty, default(VectorNodeStyle), children)
+    init(VectorPath.None, default(VectorNodeStyle), children)
   }
 
   internal init(
@@ -207,7 +207,7 @@ private func prepNode(
 }
 
 private func normPath(path VectorPath, vw float64, vh float64) VectorPath {
-  if path.CommandCount == 0 { return VectorPath.Empty }
+  if path.CommandCount == 0 { return VectorPath.None }
   if let p = path.payload, let qs = p.NormalizedQuadratics, let cs = p.NormalizedContours
     && p.CurveSource == nil && p.NormalizedOwner == nil {
     return path.ViewBoxX == 0.0 && path.ViewBoxY == 0.0 && path.ViewBoxWidth == vw && path.ViewBoxHeight == vh

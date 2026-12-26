@@ -23,8 +23,9 @@ public class RichTextFragment {
         throw ArgumentException("Styles require unique keys and non-null declarations.", nameof(styles))
       }
       RichInput.ValidateRange(text, span.Range)
-      copy[i] = TextStyleRange(key, span.Range, Style{BasedOn: span.Style})
+      copy[i] = span
     }
+    for span in copy { span.Style.FreezeStyle(typeof(RichTextFragment)) }
     Text = text
     Styles = Array.AsReadOnly(copy)
   }

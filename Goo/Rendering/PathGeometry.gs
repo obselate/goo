@@ -537,11 +537,11 @@ internal sealed class PathRoundedCache {
 
   internal func Resolve(path VectorPath, mapping PathMapping, radius float64) VectorPath {
     if radius <= 0.0 { return path }
-    guard let data = path.payload else { return VectorPath.Empty }
+    guard let data = path.payload else { return VectorPath.None }
     if data.NormalizedOwner != nil { return path }
     if !mapping.Valid || !Single.IsFinite(mapping.ScaleX) || !Single.IsFinite(mapping.ScaleY)
       || mapping.ScaleX <= 0.0F || mapping.ScaleY <= 0.0F
-      || !Double.IsFinite(radius) || radius > float64(Single.MaxValue) { return VectorPath.Empty }
+      || !Double.IsFinite(radius) || radius > float64(Single.MaxValue) { return VectorPath.None }
     lock (gate) {
       if let ex = data.CachedRoundedEntries {
         for v in ex {
@@ -570,11 +570,11 @@ internal sealed class PathRoundedCache {
     let src = data.Commands
     var start int32 = 0
     while start < src.Length {
-      if src[start].Kind != VectorPathCommandKind.MoveTo { return VectorPath.Empty }
+      if src[start].Kind != VectorPathCommandKind.MoveTo { return VectorPath.None }
       var end = start + 1
       while end < src.Length && src[end].Kind != VectorPathCommandKind.MoveTo { end++ }
       let closed = end > start + 1 && src[end - 1].Kind == VectorPathCommandKind.Close
-      if !buildContour(src, start, closed ? end - 2 : end - 1, closed) { return VectorPath.Empty }
+      if !buildContour(src, start, closed ? end - 2 : end - 1, closed) { return VectorPath.None }
       start = end
     }
     return VectorPath.Create(outCmds.ToArray(), path.ViewBoxX, path.ViewBoxY,

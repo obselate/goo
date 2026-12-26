@@ -142,7 +142,7 @@ sealed class TaskList : Cell
 | State plus data from a parent | `Cell[TProps]`, and `PropsChanged(previous)` for values derived from props |
 | State that several Cells share | `State[T]`, `Cell.Observe(vm)`, or `Cell.ObserveCollection(items)` |
 | A small region that rebuilds alone | `Cell.Scope(() -> ...)` |
-| A long list | `Virtual.List(count, itemExtent, renderItem)`. Rows are identified by index. For rows that keep an identity, see [Virtualization](references/best-practices.md#virtualization). |
+| A long list | `Virtual.List(count, itemExtent, renderItem)`. Give a row a `Key` from your data, so that its state follows it. See [Virtualization](references/best-practices.md#virtualization). |
 
 Mount a Cell with `Cell.Mount[MyCell](key)`, or `Cell.Mount[MyCell](() -> MyCell(dep), key)` when it needs constructor arguments. With props, use `Cell.Mount[Props, MyCell](props, key)` or `Cell.Mount[Props, MyCell](props, () -> MyCell(dep), key)`. Drop a `View` directly into the children.
 

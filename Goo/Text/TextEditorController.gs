@@ -187,7 +187,7 @@ public class TextEditorController : IDisposable {
 
   /// Gets the document edited by this controller.
   public prop Document TextDocument { get; }
-  /// Gets or sets the current selection.
+  /// Gets or sets the current selection. It grows to whole characters and ends with the document.
   public prop Selection TextSelection { get -> sel; set(v) -> setSel(v, true) }
   internal prop DesiredHorizontalPosition float64? { get; private set }
   /// Gets the horizontal scroll target in logical pixels.
@@ -512,7 +512,7 @@ public class TextEditorController : IDisposable {
   }
 
   private func selectUnit(command TextCommand, line bool) bool {
-    let pos = normalizePos(command.Position ?? sel.Active)
+    let pos = normalizePos(command.Position ?? sel.Active, false)
     let r = line ? TextSelectionRanges.Line(Document, pos.Offset)
       : TextSelectionRanges.Word(Document, pos.Offset)
     setSel(TextSelectionRanges.Extend(command.ExtendSelection ? TextRange(sel.Anchor.Offset, 0) : r, r), true)
@@ -625,7 +625,8 @@ public class TextEditorController : IDisposable {
   }
 
   private func setSel(value TextSelection, breakGroup bool, keepDesired bool = false) {
-    let next = TextSelection(normalizePos(value.Anchor), normalizePos(value.Active))
+    let (anchor, active) = (value.Anchor.Offset, value.Active.Offset)
+    let next = TextSelection(normalizePos(value.Anchor, anchor > active), normalizePos(value.Active, active > anchor))
     if sel == next { return }
     sel = next
     if !keepDesired { DesiredHorizontalPosition = nil }
@@ -633,14 +634,11 @@ public class TextEditorController : IDisposable {
     notify(breakGroup)
   }
 
-  private func normalizePos(pos TextPosition) TextPosition {
+  private func normalizePos(pos TextPosition, forward bool) TextPosition {
     if pos.Affinity is not (TextAffinity.Downstream or TextAffinity.Upstream) {
       throw ArgumentOutOfRangeException("position")
     }
-    if !isDocBoundary(pos.Offset) {
-      throw ArgumentException("Position must be at a grapheme boundary", "position")
-    }
-    return pos
+    return TextPosition(snapOffset(Math.Min(pos.Offset, Document.Length), forward), pos.Affinity)
   }
 
   private func onDocChanged(change TextDocumentChange) {
@@ -680,11 +678,13 @@ public class TextEditorController : IDisposable {
   private func selRange() TextRange ->
     TextRange(Math.Min(sel.Anchor.Offset, sel.Active.Offset), Math.Abs(sel.Anchor.Offset - sel.Active.Offset))
 
-  internal func SnapPosition(pos TextPosition) TextPosition {
-    let split = isSplitSurrogate(docText(), pos.Offset)
-    if !split && isDocBoundary(pos.Offset) { return pos }
-    let up = pos.Affinity == TextAffinity.Upstream
-    return TextPosition(stepElem(pos.Offset + (split ? (up ? 1 : -1) : 0), !up), pos.Affinity)
+  internal func SnapPosition(pos TextPosition) TextPosition ->
+    TextPosition(snapOffset(pos.Offset, pos.Affinity != TextAffinity.Upstream), pos.Affinity)
+
+  private func snapOffset(offset int32, forward bool) int32 {
+    let split = isSplitSurrogate(docText(), offset)
+    if !split && isDocBoundary(offset) { return offset }
+    return stepElem(offset + (split ? (forward ? -1 : 1) : 0), forward)
   }
 
   private func overwriteRange(text string) TextRange {

@@ -96,10 +96,7 @@ public class Painter {
   /// Gets or sets the active opacity multiplier from 0 through 1 for subsequent draw calls.
   public prop Opacity float64 {
     get -> opacity
-    set {
-      check(Double.IsFinite(value) && value >= 0.0 && value <= 1.0, "Opacity")
-      setState(&opacity, value)
-    }
+    set -> setState(&opacity, clampedFraction(value, "Opacity"))
   }
 
   /// Gets or sets the active fill rule for subsequent draw calls. Starts as the FillRule of the Shape.

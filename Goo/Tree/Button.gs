@@ -16,7 +16,7 @@ public class Button : Element, IEnumerable[Blob] {
   public prop MaximizesWindow bool { get -> maximizesWindow set -> setMut(&maximizesWindow, value) }
   /// Gets or sets the optional retained measure/arrange policy. Nil uses flex layout.
   public prop Layout LayoutAlgorithm? { get -> elLayout set -> elLayout = value }
-  /// Gets or sets the mutable child list. Read-only lists supplied during initialization are copied.
+  /// Gets or sets the child list. An assigned list is read once.
   public prop Children IList[Blob] { get -> GetChildren() set -> SetChildren(value) }
 
   /// Gets or sets the gap between rows and columns.

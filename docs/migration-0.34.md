@@ -116,7 +116,7 @@ public sealed class SummaryView(State<int> total, ProfileVm vm, ObservableCollec
         var list = Cell.ObserveCollection(tags);
         var accent = Color.TryParse("#2563eb", out var c) ? c : Color.White;
         var pad = Length.TryParse("12px", out var len) ? len : Length.Px(8);
-        var icon = VectorPath.TryParse("M 0 0 L 12 12", out var path) ? path : VectorPath.Empty;
+        var icon = VectorPath.TryParse("M 0 0 L 12 12", out var path) ? path : VectorPath.None;
         return new Column(
             new Text($"{profile.Name}: {total.Value} ({list.Count})") { Color = accent },
             Cell.Mount<CounterProps, CounterCell>(new CounterProps(2, () => total.Value += 2), "counter")

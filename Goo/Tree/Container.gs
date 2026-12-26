@@ -9,7 +9,7 @@ import System.Runtime.CompilerServices
 public class Container : Element, IEnumerable[Blob] {
   internal override func coreBlob() { }
 
-  /// Gets or sets the mutable child list. Read-only lists supplied during initialization are copied.
+  /// Gets or sets the child list. An assigned list is read once.
   public prop Children IList[Blob] { get -> GetChildren() set -> SetChildren(value) }
   /// Gets or sets the optional retained measure/arrange policy. Nil uses flex layout.
   public prop Layout LayoutAlgorithm? { get -> elLayout set -> elLayout = value }
@@ -71,19 +71,13 @@ public class Container : Element, IEnumerable[Blob] {
 
 internal sealed class OwnedChildren : IList[Blob] {
   private let owner Blob?
-  private let ownerType Type
   internal var Items []Blob = Array.Empty[Blob]()
   internal var Size int32
-  internal prop Owner Blob? { get -> owner }
 
-  internal init(owner Blob) {
-    this.owner = owner
-    ownerType = owner.GetType()
-  }
+  internal init(owner Blob?) { this.owner = owner }
 
-  internal init(owner Blob?, ownerType Type, source IList[Blob]) {
+  internal init(owner Blob, source IList[Blob]) {
     this.owner = owner
-    this.ownerType = ownerType
     let n = source.Count
     if n > 0 {
       Items = [n]Blob
@@ -92,22 +86,14 @@ internal sealed class OwnedChildren : IList[Blob] {
     }
   }
 
-  internal init(owner Blob?, ownerType Type, source ReadOnlySpan[Blob]) {
+  internal init(owner Blob, source ReadOnlySpan[Blob]) {
     this.owner = owner
-    this.ownerType = ownerType
     let n = source.Length
     if n > 0 {
       Items = [n]Blob
       source.CopyTo(Items.AsSpan())
       Size = n
     }
-  }
-
-  internal init(owner Blob?, ownerType Type, items []Blob, size int32) {
-    this.owner = owner
-    this.ownerType = ownerType
-    Items = items
-    Size = size
   }
 
   internal func GetSegmentEnumerator() ArraySegment[Blob].Enumerator ->
@@ -118,7 +104,7 @@ internal sealed class OwnedChildren : IList[Blob] {
       cur.CheckMutable()
       return
     }
-    throw InvalidOperationException(ownerType.Name + " modified after it was returned to Goo")
+    throw InvalidOperationException("Blob modified after it was returned to Goo")
   }
 
   private func checkBounds(index int32, allowEnd bool = false) {

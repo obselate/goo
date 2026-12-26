@@ -16,7 +16,7 @@ let content = Container{
 - Start with a member when mixing properties and children. Use `Text("Hello")` for plain text.
 - `Container{...source}` projects members. Use `Container(){...rows,}` to enumerate only children.
 - After a constructor or factory call, unmarked `key: value` calls `Add(key, value)`.
-- `Children: existingList` assigns the list. A spread copies its contents.
+- `Children: existingList` and a spread read the list once. Later changes to the list do not reach the element.
 
 `Blob` is the closed base type for all view nodes. `abstract class Element : Blob` carries layout, style, input, and accessibility properties, and concrete elements (`Container`, `Row`, `Column`, `Button`, `Text`, `TextEntry`, `TextEditor`, `Image`, `GpuSurface`, `Shape`, `Svg`, `Portal`, `Virtual`, `Sized`) are sealed. Use `Cell.Scope(() -> ...)` for inline reactive subtrees without defining a new `Cell` subclass.
 
@@ -146,9 +146,9 @@ accessibility modal flag. Use `AccessibilityRole` and `AccessibilityName` on the
 
 ## Virtualize large collections
 
-Use `Virtual.List(count, itemExtent, renderItem, axis)` for a one-dimensional list. `itemExtent` is one fixed size or a function of the item index. For other layouts, write a `VirtualSource`.
+Use `Virtual.List(count, itemExtent, renderItem, axis)` for a one-dimensional list. `itemExtent` is one fixed size or a function of the item index. The `Key` of a row identifies it, so its state follows it when rows move. A row without a `Key` is identified by its index. For other layouts, write a `VirtualSource`.
 
-`Virtual(source)` (`Virtual{Source: source}`) is a scrolling element that mounts only the items its `VirtualSource` places. Style scrollbars directly with `ScrollbarX` and `ScrollbarY` (`Scrollbar.Default`, `Scrollbar.Always`, `Scrollbar.Gutter`, `Scrollbar.Hidden`, or `Scrollbar{ Thickness: ..., ThumbColor: ..., ReserveSpace: ... }`).
+`Virtual(source)` (`Virtual{Source: source}`) is a scrolling element that mounts only the items its `VirtualSource` places. Style scrollbars directly with `ScrollbarX` and `ScrollbarY` (`Scrollbar.Always`, `Scrollbar.Gutter`, `Scrollbar.Hidden`, or `Scrollbar{ Thickness: ..., ThumbColor: ..., ReserveSpace: ... }`).
 
 A policy has two parts:
 
@@ -170,7 +170,7 @@ Items use content coordinates. The origin is the start of the content box at scr
 
 | `VirtualItem` member | Meaning |
 |---|---|
-| `Key` | Stable, nonempty, and unique in one result. |
+| `Key` | Stable and unique in one result. |
 | `Index` | Non-negative position in the whole collection. Goo reports it as `PositionInSet`. |
 | `X`, `Y` | Content coordinates. |
 | `Width`, `Height` | Nil (omitted) takes the size from the content. A set value must be finite and nonnegative. |
@@ -206,6 +206,7 @@ for normal builds and embeds them for single-file or NativeAOT builds.
 
 `.slang` files inside the project compile and embed automatically. Load them with
 `Shader("Shaders/background.slang")` (or `Shader("Shaders/background.slang", assembly)` in libraries).
+`Shader.FromFile(path)` loads a compiled file.
 
 See [image loading and ownership](../images.md) for loading, decoding, buffer
 transfer, provider lifetime and memory-pressure behavior.
@@ -238,7 +239,7 @@ if let anchor = saved { viewport.RestoreAnchor(anchor) }
 
 `ScrollTo(y: 0.0)` and `JumpTo(y: 0.0)` keep the horizontal offset. `ScrollToEnd()` animates both scrollable axes to their range ends. `IsAtEndX` and `IsAtEndY` on a handle or metrics snapshot are true when the range is zero or the offset is within one device pixel of its end.
 
-`handle.SelectText(start, end)` focuses a text control and selects UTF-16 offsets `[start, end)`. Before mount, it retains one request until the next mount and layout. A later request replaces it. Unmount clears it. A mounted non-text control returns false.
+`handle.SelectText(start, end)` focuses a text control and selects UTF-16 offsets `[start, end)`. The selection ends with the text. Before mount, it retains one request until the next mount and layout. A later request replaces it. Unmount clears it. A mounted non-text control returns false.
 
 `ScrollbarVisibility.Auto` shows the built-in thumb during hover and wheel, programmatic, or drag scrolling, and then fades it. `Always` keeps it visible and draggable without idle frames. `Hidden` hides only the built-in thumb.
 

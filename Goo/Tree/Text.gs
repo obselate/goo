@@ -104,7 +104,7 @@ public class Text : Element {
   public prop SelectionColor Color? { get -> getColor(StyleField.SelectionColor) set -> setColor(StyleField.SelectionColor, value) }
 
   /// Gets or sets ordered passive inline styles in UTF-16 source offsets.
-  /// A cluster uses the style at its logical start. Later ranges override earlier fields.
+  /// A cluster uses the style at its logical start. Later ranges override earlier fields. A range ends with the text.
   /// Goo freezes each range Style when this Text is returned from Build.
   public prop StyleRanges IReadOnlyList[TextStyleRange] {
     get -> PassiveTextRangeBlobs.Read(this)

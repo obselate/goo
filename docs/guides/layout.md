@@ -56,7 +56,10 @@ Container{Width: Length.FitContent(Length.Px(520))}
 | `Padding`, `PaddingStart`, `PaddingEnd`, `Margin`, `MarginStart`, `MarginEnd`, `Gap`, `RowGap`, `ColumnGap` | All scalar units, including each `Edges` component |
 | `Inset`, `Left`, `Start`, `Top`, `Right`, `End`, `Bottom`, `TransformOriginX`, `TransformOriginY` | All scalar units |
 | `FontSize` | `Px`, `Em`, and `Rem` only |
-| `BorderRadius`, `BorderTopLeftRadius`, `BorderTopRightRadius`, `BorderBottomLeftRadius`, `BorderBottomRightRadius`, `BorderWidth`, `BorderStartWidth`, `BorderEndWidth`, `OutlineWidth`, `OutlineOffset`, `TextStrokeWidth`, `LetterSpacing` | None. Use layout units |
+| `BorderRadius`, `BorderTopLeftRadius`, `BorderTopRightRadius`, `BorderBottomLeftRadius`, `BorderBottomRightRadius` | All scalar units. A percentage uses the shorter side of the element |
+| `BorderWidth`, `BorderStartWidth`, `BorderEndWidth`, `OutlineWidth`, `OutlineOffset`, `TextStrokeWidth`, `LetterSpacing` | All of them, but no percentages |
+
+An `AnimatedStyle` takes the same units. Inline text styles (`TextSpan`, `StyleRanges`, editor layers) take `Px`, `Em` and `Rem`.
 
 ## Padding and margin
 
@@ -68,6 +71,9 @@ explicitly clear the other sides.
 
 `PaddingStart`, `PaddingEnd`, `MarginStart`, and `MarginEnd` remain available for
 direction-aware edges.
+
+`Length.Auto` as a margin takes the free space on that side, in every layout.
+`Margin: Length.Auto` centers an element.
 
 ```gsharp
 Container{ Padding: 8, Margin: Edges(4, 12) }

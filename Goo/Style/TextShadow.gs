@@ -17,7 +17,7 @@ public struct TextShadow : IEquatable[TextShadow] {
   public init(offsetX float64, offsetY float64, blur float64, color Color) {
     this.offsetX = validateShadowPx("TextShadow", offsetX, "offsetX")
     this.offsetY = validateShadowPx("TextShadow", offsetY, "offsetY")
-    this.blur = normalizeShadowBlurPx("TextShadow", blur)
+    this.blur = validateShadowBlurPx("TextShadow", blur)
     this.color = color
   }
 
@@ -29,7 +29,7 @@ public struct TextShadow : IEquatable[TextShadow] {
     get -> float64(offsetY) init -> offsetY = validateShadowPx("TextShadow", value, "OffsetY") }
   /// Gets or initializes the non-negative blur radius in logical pixels.
   public prop Blur float64 {
-    get -> float64(blur) init -> blur = normalizeShadowBlurPx("TextShadow", value) }
+    get -> float64(blur) init -> blur = validateShadowBlurPx("TextShadow", value) }
   /// Gets or initializes the shadow color.
   public prop Color Color { get -> color init -> color = value }
 
