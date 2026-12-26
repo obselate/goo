@@ -22,6 +22,7 @@ internal shared class BehaviorPrecedenceSuite {
         runner.Add("Precedence", "ImageWithoutFitUsesTheStyle", () -> TestImageFit(), false)
         runner.Add("Precedence", "StyleWithPutsTheOtherStyleOnTop", () -> TestStyleWith(), false)
         runner.Add("Precedence", "AccessibilityShortcutWinsInAnyOrder", () -> TestAccessibility(), false)
+        runner.Add("Precedence", "AccessibilityShortcutFollowsRebuilds", () -> TestAccessibilityRebuild(), false)
         runner.Add("Precedence", "PlacementChangesOnlyWhatIsPassed", () -> TestPlacement(), false)
         runner.Add("Precedence", "ContextFallbackBeatsTheKeyDefault", () -> TestContextFallback(), false)
         runner.Add("Precedence", "CloseArgumentBeatsTheScopeOption", () -> TestFocusRestore(), false)
@@ -194,6 +195,28 @@ internal shared class BehaviorPrecedenceSuite {
         let shared = full()
         let _ = Container{ Accessibility: shared, AccessibilityName: "a" }
         Check.Equal("full", shared.Name)
+    }
+
+    private func TestAccessibilityRebuild() {
+        let builds = []Func[Element]{
+            () -> Container{ AccessibilityName: "a" },
+            () -> Container{ AccessibilityName: "b" },
+            () -> Container{ AccessibilityName: "b", AccessibilityRole: AccessibilityRole.List },
+            () -> Container{ AccessibilityName: "b", Accessibility: Accessibility{ Name: "full", Description: "text" } },
+            () -> Container{ AccessibilityName: "b", Accessibility: Accessibility{ Name: "full", Hidden: true } },
+            () -> Container{ Accessibility: Accessibility{ Name: "full" } },
+            () -> Container{ },
+        }
+        let step = State[int32](0)
+        using let host = HeadlessWindowHost(LambdaCell(() -> builds[step.Value]()), 100, 100)
+        let seen = List[string]()
+        for i in 0 ... builds.Length {
+            step.Set(i)
+            host.RenderFrame()
+            let value = host.Window!!.Tree!!.AccessibilityDeclaration
+            seen.Add("${value?.Name} ${value?.Role} ${value?.Description} ${value?.Hidden}")
+        }
+        Check.Equal("a Auto  False|b Auto  False|b List  False|b Auto text False|b Auto  True|full Auto  False|   ", String.Join("|", seen))
     }
 
     private func TestPlacement() {

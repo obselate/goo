@@ -68,7 +68,7 @@ internal shared class MetricSubscriptions {
     if hasLast && EqualityComparer[T].Default.Equals(last, next) { return }
     last = next
     hasLast = true
-    handlers.RaiseFrame(h -> h(next))
+    handlers.RaiseFrame(next, (h, value) -> h(value))
   }
 
   internal func AddElement(handle ElementHandle, callback Action[ElementMetrics]) {

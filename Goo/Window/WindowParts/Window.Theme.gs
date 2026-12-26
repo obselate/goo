@@ -83,7 +83,7 @@ private sealed class WinSubThemeParticle(owner Window) : MotionParticle {
     }
     let scale = Motion.TimeScale
     let elapsed = secondsToTimeSpan(Math.Max(0.0, (now - startTime) * scale))
-    if owner.Preferences.ReducedMotion == true || scale <= 0.0 || s.Done(elapsed) {
+    if owner.preferences.ReducedMotion == true || scale <= 0.0 || s.Done(elapsed) {
       finish(true)
       return false
     }
@@ -357,16 +357,15 @@ public partial class Window {
     RegisterThemeFonts(nextDeclared)
     if !Object.ReferenceEquals(nextEff, nextDeclared) { RegisterThemeFonts(nextEff) }
     if !ownContentUnderTitlebar { applyContentUnderTitlebar(nextEff?.ContentUnderTitlebar ?? false) }
-    if !ownBackdropFallback { applyBackdropFallback(nextEff?.BackdropFallbackColor ?? Color.Black) }
+    if !ownBackdropFallback { applyBackdropFallback(nextEff?.BackdropFallbackColor) }
     let bd = ownBackdrop ? backdrop : (nextEff?.Backdrop ?? WindowBackdrop.Opaque)
-    let canBlur = sdl != nil ? (sdl!!.Transparent && IsTransparent) : (!IsOpen || IsTransparent)
+    let canBlur = sdl != nil ? (sdl!!.Transparent && IsTransparent) : (!isOpen || IsTransparent)
     let fallbackOpaqueBg = !ownBackdrop && (bd is WindowBackdrop.Blurred or WindowBackdrop.Mica) && !canBlur
     applyBackdrop(fallbackOpaqueBg ? WindowBackdrop.Opaque : bd)
     var targetBg = nextEff?.BackgroundColor ?? Color.White
     let targetFg = nextEff?.Color ?? Color.Black
     if fallbackOpaqueBg {
-      targetBg = (ownBackdropFallback ? backdropFallbackColor : nextEff?.BackdropFallbackColor)
-        ?? (targetBg.A < uint8(255) ? targetBg.WithOpacity(1.0) : targetBg)
+      targetBg = backdropFallbackColor ?? targetBg.WithOpacity(1.0)
     }
     if !canAnimateTheme(transition) {
       themeColorParticle?.Cancel()

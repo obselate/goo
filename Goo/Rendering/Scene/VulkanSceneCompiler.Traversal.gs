@@ -115,7 +115,9 @@ internal partial class VulkanSceneCompiler {
       let cy = n.OverflowY != Overflow.Visible
       if n.Kind == NodeKind.Text || n.Kind == NodeKind.Entry || n.Kind == NodeKind.Editor
         || n.Kind == NodeKind.Shape || n.HasClipPath || n.HasOverflowFade || cx != cy
-        || (cx && cy && HasRadius(n, b)) { h.U(ctx.NoScKey) }
+        || (((cx && cy) || n.Kind == NodeKind.Image || n.HasBackgroundImageState) && HasRadius(n, b)) {
+        h.U(ctx.NoScKey)
+      }
     }
     if n.HasOverflowFade && (n.OverflowX == Overflow.Scroll || n.OverflowY == Overflow.Scroll) {
       let pad = PadB(n, b)
@@ -342,12 +344,12 @@ internal partial class VulkanSceneCompiler {
         ex.PathClips++
       } else { MarkPathClipUnsupported(n) }
     }
-    let padB = PadB(n, b)
+    let padB = OverflowB(n, b)
     let sbB = ScrollbarViewportBounds(n, padB)
     var ovChain = activeChain
     var (roundedOv, mixedOv) = (false, false)
     let selfMatchesOv = fx == nil && MatchesRoundedOverflow(n, b, tr, ctx)
-    let coincidentOv = ovPF.HasRadius && !hasBorder && selfMatchesOv
+    let coincidentOv = ovPF.HasRadius && selfMatchesOv && SceneSubExactBounds(padB, b)
     if coincidentOv { roundedOv = true }
     else if ovPF.HasRadius {
       let rc = ResolveRoundedOverflowClip(n, b, padB, tr, activeChain)
@@ -373,7 +375,7 @@ internal partial class VulkanSceneCompiler {
     let reasons = (isoOp ? 1 : 0) | (isoBlend ? 2 : 0) | (fx != nil ? 4 : 0)
       | (n.BackdropBlur > 0.0F ? 8 : 0) | (roundedLayer ? (hasRepBd ? 32 : 16) : 0)
     if reasons != 0 { paintCache.Entries[slot].LayerReasonsBits = uint8(reasons) }
-    let bgInRounded = roundedLayer && !hasBorder
+    let bgInRounded = roundedLayer && SceneSubExactBounds(padB, b)
     let opaqueBg = n.BackgroundColor.A == uint8(255) && contentOp >= 1.0F
       && n.BackgroundGradient == nil && !n.HasBackgroundImageState
     let opaqueBordered = roundedLayer && !bgInRounded && n.Kind != NodeKind.Shape
@@ -413,7 +415,7 @@ internal partial class VulkanSceneCompiler {
         ovFadeEmitted = true
       }
     }
-    let shapeGeom = n.Kind == NodeKind.Shape
+    let shapeGeom = HasShapePath(n)
       ? ShapeGeometry.Resolve(n, Rect{ X: b.X, Y: b.Y, W: b.Width, H: b.Height }, PathDeviceScale(tr))
       : ResolvedShapeGeometry{ Path: VectorPath.Empty }
     var shapePaintClip = false
@@ -425,6 +427,10 @@ internal partial class VulkanSceneCompiler {
         paintChain = sc
         shapePaintClip = true
       } else { MarkShapePaintUnsupported(n) }
+    }
+    if n.Kind == NodeKind.Shape && n.ShapePainterDraw != nil {
+      SetClip(activeChain)
+      PaintBoxShadows(n, b, contentOp, tr, false)
     }
     SetClip(paintChain)
     if n.Kind != NodeKind.Shape && (!roundedLayer || bgInRounded) {
@@ -439,7 +445,8 @@ internal partial class VulkanSceneCompiler {
       let pathDepthEx = activeChain > 0 && activeChain < frame.ClipChainCount
         && frame.ClipChains[activeChain].Depth >= MaxPathClipDepth
       if ovPF.BothAxes {
-        if ovPF.RectOk {
+        // The rounded clip of a picture has the same bounds.
+        if ovPF.RectOk && !(roundedOv && n.Kind == NodeKind.Image) {
           clipIdx = AddRC(padB, tr, ctx.RectClip)
           cs.Clips++
           childClipDepth++

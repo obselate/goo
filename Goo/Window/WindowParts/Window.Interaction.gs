@@ -214,7 +214,7 @@ public partial class Window {
 
   internal func SetTextInputArea(n Node, area ElementRect) bool {
     prepElement("ElementHandle.SetTextInputArea")
-    if !IsOpen || n.Retired || input.FocusedNode() != n
+    if !isOpen || n.Retired || input.FocusedNode() != n
       || n.Kind == NodeKind.Entry || n.Kind == NodeKind.Editor
       || !TextInputCallbacks.HasNodeCallbacks(n) { return false }
     guard let native = host else { return false }
@@ -428,7 +428,7 @@ public partial class Window {
   }
 
   internal prop NativePopupPlacement PortalPlacement { get -> popupPlacement }
-  internal prop PopupOwnerOpen bool { get -> IsOpen && !NativeOwnerClosing }
+  internal prop PopupOwnerOpen bool { get -> isOpen && !NativeOwnerClosing }
   internal prop PopupFocusedNode Node? { get -> input.FocusedNode() }
   internal func CanOpenPopup() bool -> PopupOwnerOpen && IsVisible && !IsInputBlocked && !HasChildPopup
     && (EmbeddedPopupFactory != nil || (embeddedHost == nil && host is SdlHost))
@@ -436,7 +436,7 @@ public partial class Window {
   internal prop HasChildPopup bool {
     get {
       guard let children = family?.Children else { return false }
-      for c in children { if c.popup != nil && c.IsOpen { return true } }
+      for c in children { if c.popup != nil && c.isOpen { return true } }
       return false
     }
   }
@@ -528,7 +528,7 @@ public partial class Window {
   private func popupChainFocused() bool {
     if IsFocused || sdl?.HasPopupKeyboardFocus == true { return true }
     guard let children = family?.Children else { return false }
-    for c in children { if c.popup != nil && c.IsOpen && c.popupChainFocused() { return true } }
+    for c in children { if c.popup != nil && c.isOpen && c.popupChainFocused() { return true } }
     return false
   }
 
@@ -542,20 +542,20 @@ public partial class Window {
   }
 
   internal prop NativeOwnerClosing bool {
-    get -> nativeModalClosePending || !IsOpen || hostClosing || family?.Closing == true || closeState != 0
+    get -> nativeModalClosePending || !isOpen || hostClosing || family?.Closing == true || closeState != 0
   }
   internal func RequireNativeServiceThread() -> requireUiThread("Native window service")
 
   internal func BorrowNativeWindow() nint {
     RequireNativeServiceThread()
-    WinSubCheck(IsOpen, "A native service requires an open owner")
+    WinSubCheck(isOpen, "A native service requires an open owner")
     return sdl?.WindowHandle ?? 0
   }
 
   internal func BeginNativeModal(out status NativeModalStatus) NativeModalLease? {
     status = NativeModalStatus.OwnerClosed
     RequireNativeServiceThread()
-    WinSubCheck(IsOpen, "A native service requires an open owner")
+    WinSubCheck(isOpen, "A native service requires an open owner")
     if NativeOwnerClosing { return nil }
     var root = this
     while let p = root.Owner { root = p }
@@ -596,7 +596,7 @@ public partial class Window {
     }
     RefreshPlatformInput()
     accessibility?.MarkDirty()
-    if IsOpen && IsVisible && IsFocused && !IsInputBlocked {
+    if isOpen && IsVisible && IsFocused && !IsInputBlocked {
       if let focused = prev?.Target as Node? && !focused.Retired { FocusElement(focused) }
       requestRender()
     }
@@ -712,7 +712,7 @@ public partial class Window {
       requireUiThread("Window.AccessibilityAdapter")
       if accessibility?.Adapter == v { return }
       if let next = v as NativeAccessibilityAdapter? {
-        WinSubCheck(!IsOpen, "Assign native accessibility before Window.Open")
+        WinSubCheck(!isOpen, "Assign native accessibility before Window.Open")
         next.CheckOwner(this)
       }
       (accessibility?.Adapter as NativeAccessibilityAdapter?)?.Detach()
@@ -805,8 +805,10 @@ public partial class Window {
     wire("WindowInput.PreviewKeyPressed", ref notifications.PreviewKeyPressed, v, true)
   internal func RemovePreviewKeyPressed(v Func[Key, KeyModifiers, bool]) ->
     wire("WindowInput.PreviewKeyPressed", ref notifications.PreviewKeyPressed, v, false)
-  internal func NotifyKeyPressed(k Key, m KeyModifiers) -> notifications.KeyPressed.Raise(h -> h(k, m))
-  internal func PreviewKeyPress(k Key, m KeyModifiers) bool -> notifications.PreviewKeyPressed.Any(h -> h(k, m))
+  internal func NotifyKeyPressed(k Key, m KeyModifiers) ->
+    notifications.KeyPressed.Raise((k, m), (h, key) -> h(key.Item1, key.Item2))
+  internal func PreviewKeyPress(k Key, m KeyModifiers) bool ->
+    notifications.PreviewKeyPressed.Any((k, m), (h, key) -> h(key.Item1, key.Item2))
   internal func NotifyInputActivity(kind WindowInputKind) -> notifications.InputActivity?.Invoke(kind)
 
   internal func RefreshPlatformInput() {

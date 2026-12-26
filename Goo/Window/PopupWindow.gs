@@ -214,7 +214,7 @@ public partial class PopupWindow : IDisposable {
     if !announced { return }
     announced = false
     if kind == PopupKind.Menu { owner.RestorePopupInput(focus) }
-    dismissed.Raise(h -> h(reason))
+    dismissed.Raise(reason, (h, v) -> h(v))
   }
 
   shared {

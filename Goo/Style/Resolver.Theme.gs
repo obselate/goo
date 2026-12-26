@@ -57,7 +57,7 @@ internal partial class Resolver {
 
   internal func ApplySubtreeThemeChange(root Node,
     transition ((float64, float64, float64) -> Simulation)?) {
-    let anim = transition != nil && Owner?.Preferences.ReducedMotion != true && Motion.TimeScale > 0.0
+    let anim = transition != nil && Owner?.preferences.ReducedMotion != true && Motion.TimeScale > 0.0
     invalidateThemeNodes(root, true, !anim, anim ? ThemeSimulationDriver(transition!!) : nil, true)
   }
 
@@ -252,8 +252,10 @@ internal partial class Resolver {
 }
 
 internal func styleFieldAppliesCascade(n Node, f StyleField) bool ->
-  styleFieldApplies(n, f) && (n.Kind != NodeKind.Shape
-    || !(f is StyleField.BackgroundColor or StyleField.BackgroundGradient or StyleField.BackgroundImageSource))
+  n.Kind != NodeKind.Shape || shapeTakesField(f)
+
+internal func shapeTakesField(f StyleField) bool -> !StyleFields.Has(f, StyleFieldFlags.ShapeExcluded)
+  && !(f is StyleField.BackgroundColor or StyleField.BackgroundGradient or StyleField.BackgroundImageSource)
 
 internal func defaultStyleEntryFor(n Node, f StyleField) StyleEntry {
   if n.DeclaredBlobKind == BlobKind.Button || n.Kind == NodeKind.Button {

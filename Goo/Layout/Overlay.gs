@@ -72,26 +72,37 @@ public class Overlay : LayoutAlgorithm, IEquatable[Overlay] {
         horizontal ?? ex.HorizontalAlign, vertical ?? ex.VerticalAlign, ignoreSize ?? ex.IgnoreSize))
     }
 
-    internal func AlignOffset(align LayoutAlign, avail float64, measured float64, rtl bool) float64 {
-      let eff = rtl && align == LayoutAlign.Start ? LayoutAlign.End : rtl && align == LayoutAlign.End ? LayoutAlign.Start : align
-      return eff == LayoutAlign.Center ? Math.Max(0.0, (avail - measured) * 0.5)
-        : eff == LayoutAlign.End ? Math.Max(0.0, avail - measured) : 0.0
+    internal func AlignOffset(align LayoutAlign, avail float64, size float64, rtl bool) float64 ->
+      align == LayoutAlign.Center ? (avail - size) * 0.5 : (align == LayoutAlign.End) != rtl ? avail - size : 0.0
+
+    internal func IsSet(len NodeLength) bool -> len.Unit != LengthUnit.Unset && len.Unit != LengthUnit.Auto
+
+    /// Reports whether the child can have another width than its slot.
+    internal func KeepsWidth(n Node, align LayoutAlign) bool ->
+      align != LayoutAlign.Stretch || IsSet(n.Width) || IsSet(n.MaxWidth) || n.AspectRatio > 0.0F && IsSet(n.Height)
+
+    internal func SlotConstraint(align LayoutAlign, size float64) LayoutConstraint ->
+      align == LayoutAlign.Stretch ? LayoutConstraint.Exactly(size) : LayoutConstraint.AtMost(size)
+
+    /// Measures a child in a slot. The child fills only an axis whose size the container knows.
+    internal func MeasureSlot(
+      ctx LayoutContext, idx int32, sw float64, sh float64, hAlign LayoutAlign, vAlign LayoutAlign) LayoutSize {
+      let (state, exact) = (ctx.State, FlexMeasureMode.Exactly)
+      return ctx.MeasureChild(idx,
+        state.WidthMode == exact ? SlotConstraint(hAlign, sw) : LayoutConstraint.AtMost(sw),
+        state.HeightMode == exact ? SlotConstraint(vAlign, sh) : LayoutConstraint.AtMost(sh))
     }
 
     internal func ArrangeAligned(
-      ctx LayoutContext, idx int32, sx float64, sy float64, sw float64, sh float64,
-      hAlign LayoutAlign, vAlign LayoutAlign, rtl bool) {
-      let (hs, vs) = (hAlign == LayoutAlign.Stretch, vAlign == LayoutAlign.Stretch)
-      if hs && vs {
-        ctx.ArrangeChild(idx, ElementRect{ X: sx, Y: sy, Width: sw, Height: sh })
+      ctx LayoutContext, idx int32, slot ElementRect, hAlign LayoutAlign, vAlign LayoutAlign, rtl bool) {
+      if hAlign == LayoutAlign.Stretch && vAlign == LayoutAlign.Stretch {
+        ctx.ArrangeChild(idx, slot)
         return
       }
-      let m = ctx.MeasureChild(idx, hs ? LayoutConstraint.Exactly(sw) : LayoutConstraint.AtMost(sw), vs ? LayoutConstraint.Exactly(sh) : LayoutConstraint.AtMost(sh))
-      let w = hs ? sw : Math.Min(m.Width, sw)
-      let h = vs ? sh : Math.Min(m.Height, sh)
+      let m = MeasureSlot(ctx, idx, slot.Width, slot.Height, hAlign, vAlign)
       ctx.ArrangeChild(idx, ElementRect{
-        X: sx + AlignOffset(hAlign, sw, w, rtl),
-        Y: sy + AlignOffset(vAlign, sh, h, false), Width: w, Height: h
+        X: slot.X + AlignOffset(hAlign, slot.Width, m.Width, rtl), Y: slot.Y + AlignOffset(vAlign, slot.Height, m.Height, false),
+        Width: m.Width, Height: m.Height
       })
     }
   }
@@ -122,10 +133,11 @@ public class Overlay : LayoutAlgorithm, IEquatable[Overlay] {
 
   func (LayoutAlgorithm) Measure(context LayoutContext, available LayoutSize) LayoutSize {
     var (maxW, maxH) = (0.0, 0.0)
-    let (wc, hc) = (LayoutConstraint.AtMost(available.Width), LayoutConstraint.AtMost(available.Height))
     for i in 0 ... context.ChildCount {
-      if context.ChildDisplay(i) == Display.None || context.GetChildTrait(i, Placement).IgnoreSize { continue }
-      let m = context.MeasureChild(i, wc, hc)
+      let p = context.GetChildTrait(i, Placement)
+      if context.ChildDisplay(i) == Display.None || p.IgnoreSize { continue }
+      let m = MeasureSlot(context, i, available.Width, available.Height,
+        p.HorizontalAlign ?? horizontalAlign, p.VerticalAlign ?? verticalAlign)
       maxW = Math.Max(maxW, m.Width)
       maxH = Math.Max(maxH, m.Height)
     }
@@ -143,7 +155,7 @@ public class Overlay : LayoutAlgorithm, IEquatable[Overlay] {
         continue
       }
       let p = context.GetChildTrait(i, Placement)
-      ArrangeAligned(context, i, 0.0, 0.0, finalSize.Width, finalSize.Height,
+      ArrangeAligned(context, i, ElementRect{ Width: finalSize.Width, Height: finalSize.Height },
         CheckAlign(p.HorizontalAlign ?? horizontalAlign, "OverlayPlacement"),
         CheckAlign(p.VerticalAlign ?? verticalAlign, "OverlayPlacement"), rtl)
     }

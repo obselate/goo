@@ -11,7 +11,7 @@ Container{
 - `FlexShrink` defaults to 1. Set it to 0 to disable shrinking.
 - An explicit `MinWidth` or `MinHeight` sets the axis minimum.
 - Without an explicit minimum, `Scroll` or `Hidden` overflow permits zero.
-- Otherwise, an authored axis size is the minimum. Without one, content sets it.
+- Otherwise, an authored axis size is the minimum, unless you set `FlexShrink`. Without an authored size, content sets it.
 - Wrapping Text stops shrinking at its widest word. `MinWidth: 0` permits narrower text and word breaks.
 - Use flexible regions inside a sized parent. Scroll content that cannot fit.
 
@@ -30,6 +30,9 @@ Text{Content: "Flexible", Flex: 1, MinWidth: 0}
 - `Flex: n` sets grow n, shrink 1, and basis 0. It does not change the automatic minimum. `FlexGrow`, `FlexShrink` and `FlexBasis` on the same element win over it.
 - Alignment enums (`AlignItems`, `AlignSelf`, `AlignContent`, `JustifyContent`) use `Start` and `End`.
 - `Inset` accepts `Edges` in top, right, bottom, left order (`Edges.Horizontal(v)`, `Edges.Vertical(v)`, `Edges.Only(...)`). A uniform length sets every edge. `Top`, `Right`, `Bottom`, `Left`, `Start` and `End` on the same element win over it.
+- `PositionType.Absolute` takes a child out of the flow in every layout. The other children and the size of the parent ignore it.
+- A stretched child in `Grid`, `Dock` or `Overlay` that has a `Width`, a `Height`, a maximum or a bigger minimum keeps that size at the start of its slot, also when it is bigger than the slot. With an `AspectRatio` it fills one axis, and the ratio gives the other.
+- A `Grid` with `Fr` tracks fits its content where the parent gives it no size, for example in a `Column` with `AlignItems.Start`.
 - Built-in layout helpers include `Grid` (`Grid.AutoFill`, `Grid.AutoFit`, `GridTrack.Repeat`), `Dock` (`Dock.Place`), and `Overlay` (`Overlay.Center`), and custom layout traits use `LayoutKey[T].Set`/`Has`/`Get`/`Clear`.
 
 ## Relative and intrinsic lengths
@@ -125,14 +128,22 @@ size, and representable by the renderer's 32-bit logical coordinates.
 `context.MeasureChild(index, available)` asks the existing child subtree for its
 desired margin-box size. It handles wrapping text, images, nested flex layouts, and
 nested custom panels. It does not reconcile or remount children. During `Arrange`,
-call `context.ArrangeChild(index, bounds)` exactly once for every direct non-Portal child,
+call `context.ArrangeChild(index, bounds)` exactly once for every child index,
 including hidden children. Bounds are margin boxes relative to the content origin;
-Goo subtracts child margins before arranging the child's border box. The algorithm
-controls final width/height even when the child has an authored size or size limit;
-those declarations participate in measurement. Normal relative child offsets still
-apply. Custom layout owns track/gap and out-of-flow policy. Portals use their own
-layout and do not participate. Child indices follow declaration order with Portals
-excluded. Scroll extents and layout transitions include custom placements.
+Goo subtracts child margins before arranging the child's border box. A child fills its
+bounds, but keeps its own `Width`, `Height`, minimum, maximum and `AspectRatio`, also when
+they are bigger than the bounds, as in `Grid`, `Dock` and `Overlay`. To know that size
+first, measure the child with `LayoutConstraint.Exactly`. To align a child instead, measure it
+with `LayoutConstraint.AtMost` and arrange it at its measured size. Percentages of a child
+refer to the size of its last `MeasureChild` in the same callback, or to its bounds without
+one. Normal relative
+child offsets still apply. Custom layout owns track and gap policy. Portals and children with
+`PositionType.Absolute` do not participate. Goo places an absolute child from its
+insets, as in flex. Child indices follow declaration order without them. Scroll
+extents and layout transitions include custom placements. On an axis that scrolls,
+`finalSize` is at least the measured content. A container with a layout does not shrink
+below its content in a flex parent: Goo measures it with a width of 0, and `MeasureChild`
+then returns the smallest width of each child.
 
 Arranged bounds and cached sizes remain unrounded. Absolute child rectangles snap
 to `Window.PixelScale`. Density changes rearrange children. Positive sizes and
@@ -154,7 +165,7 @@ class VerticalLayout : LayoutAlgorithm {
     var width = 0.0
     var height = 0.0
     for i in 0 ... context.ChildCount {
-      let child = context.MeasureChild(i, LayoutSize(available.Width, System.Double.PositiveInfinity))
+      let child = context.MeasureChild(i, LayoutConstraint.Exactly(available.Width), LayoutConstraint.Unbounded)
       width = System.Math.Max(width, child.Width)
       height += child.Height
     }
@@ -164,7 +175,7 @@ class VerticalLayout : LayoutAlgorithm {
   public func Arrange(context LayoutContext, finalSize LayoutSize) {
     var y = 0.0
     for i in 0 ... context.ChildCount {
-      let child = context.MeasureChild(i, LayoutSize(finalSize.Width, System.Double.PositiveInfinity))
+      let child = context.MeasureChild(i, LayoutConstraint.Exactly(finalSize.Width), LayoutConstraint.Unbounded)
       context.ArrangeChild(i, ElementRect{
         Y: y, Width: finalSize.Width, Height: child.Height,
       })
@@ -191,7 +202,7 @@ See [motion](motion.md#layout-bounds-simulations) for position simulations.
 | `ElementHandle.BorderBox` / `ContentBox` | Painted geometry in window logical coordinates (after scrolling, transforms, and device-pixel snapping). |
 | `ElementHandle.RawBorderBox` | Transformed layout border box in window logical coordinates before device-pixel snapping. |
 | `ElementHandle.ScrollOffset` / `ScrollRange` | Scroll position and legal scroll range inside the element's content box (origin at top-left of scrollable content). |
-| `LayoutContext.ArrangeChild(index, bounds)` | Child margin box relative to the custom-layout container's content-box origin `(0, 0)`. |
+| `LayoutContext.ArrangeChild(index, bounds)` | Slot for the child margin box relative to the custom-layout container's content-box origin `(0, 0)`. |
 | `PointerEvent.WindowPosition` vs `Position` | Logical window coordinates vs element border-box local coordinates (inverse-transformed for rotated/scaled elements). |
 | `Portal.AnchorRect` vs `CollisionBounds` | `AnchorRect` is in the anchor's local border-box coordinates; `CollisionBounds` is in window logical coordinates. |
 

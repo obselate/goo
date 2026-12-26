@@ -204,7 +204,7 @@ internal struct GridResolvedItem {
 internal data struct GridSolveCache(
   Valid bool = false, Version int64 = 0L, Frame uint64 = 0uL, Available LayoutSize = default(LayoutSize),
   Desired LayoutSize = default(LayoutSize), ColGap float64 = 0.0, RowGap float64 = 0.0,
-  ItemCount int32 = 0, CollapseEmptyCols bool = false)
+  ItemCount int32 = 0, CollapseEmptyCols bool = false, NeedsHeight bool = false)
 
 internal sealed class GridScratch {
   internal const MaxOccupancyCells int64 = 16777216L
@@ -447,7 +447,7 @@ public class Grid : LayoutAlgorithm, IEquatable[Grid] {
     if !isCol { return GridTrackList(rows, autoRows) }
     if autoRepeatMode == uint8(0) { return GridTrackList(columns, autoColumns) }
     let rep = Double.IsFinite(availW)
-      ? Math.Max(1, int32(Math.Floor((availW + colGap) / (autoMinColumnWidth + colGap)))) : 1
+      ? Math.Max(1, int32(Math.Floor((availW + colGap + Epsilon) / (autoMinColumnWidth + colGap)))) : 1
     return GridTrackList(columns, autoColumns, rep, autoRepeatTrack)
   }
 
@@ -663,10 +663,11 @@ public class Grid : LayoutAlgorithm, IEquatable[Grid] {
         let it = sc.Items[sc.Order[oi]]
         let (start, span) = isCol ? (it.Column, it.ColumnSpan) : (it.Row, it.RowSpan)
         if finite && hasUnit(in tracks, start, span, GridUnit.Fraction) { continue }
-        let ac = allMinContent(in tracks, sizes, start, span) ? LayoutConstraint.MinContent : LayoutConstraint.Unbounded
+        let ac = isCol && ctx.State.WidthMode == FlexMeasureMode.MinContent || allMinContent(in tracks, sizes, start, span)
+          ? LayoutConstraint.MinContent : LayoutConstraint.Unbounded
         let wc = if isCol { ac } else {
           let cw = spanExtent(sc.ColSizes, sc.ColOffsets, it.Column, it.ColumnSpan, colGap, collapse)
-          it.HAlign == LayoutAlign.Stretch ? LayoutConstraint.Exactly(cw) : LayoutConstraint.AtMost(cw)
+          Overlay.SlotConstraint(it.HAlign, cw)
         }
         let m = ctx.MeasureChild(it.ChildIndex, wc, isCol ? LayoutConstraint.Unbounded : ac)
         growSpan(in tracks, sizes, start, span, isCol ? m.Width : m.Height, gap, !finite)
@@ -756,22 +757,40 @@ public class Grid : LayoutAlgorithm, IEquatable[Grid] {
       : useOff ? offsets[start + count - 1] - offsets[start] + sizes[start + count - 1]
       : spanSize(sizes, start, count, gap)
 
-  private func solveLayout(ctx LayoutContext, sc GridScratch, avail LayoutSize, save bool) GridSolveCache {
+  /// Sizes the tracks to the content where that fits and the container has no size of its own.
+  /// There a fraction does not take all the space, and avail becomes infinite.
+  private func fitTracks(
+    isCol bool, ctx LayoutContext, sc GridScratch, in tracks GridTrackList,
+    itemCount int32, count int32, ref avail float64, gap float64, colGap float64, collapse bool) float64 {
+    let mode = isCol ? ctx.State.WidthMode : ctx.State.HeightMode
+    let minimum = mode == FlexMeasureMode.MinContent
+    if minimum || mode == FlexMeasureMode.AtMost && hasUnit(in tracks, 0, count, GridUnit.Fraction) {
+      let size = resolveTracks(isCol, ctx, sc, in tracks, itemCount, count, Double.PositiveInfinity, gap, colGap, collapse)
+      if minimum || size <= avail {
+        avail = Double.PositiveInfinity
+        return size
+      }
+    }
+    return resolveTracks(isCol, ctx, sc, in tracks, itemCount, count, avail, gap, colGap, collapse)
+  }
+
+  private func solveLayout(ctx LayoutContext, sc GridScratch, avail LayoutSize) GridSolveCache {
     let (cg, rg, col) = (ctx.ColumnGap, ctx.RowGap, autoRepeatMode == uint8(2))
     let (ct, rt) = (buildTracks(true, avail.Width, cg), buildTracks(false, avail.Height, rg))
     placeItems(ctx, sc, ct.ExplicitCount, rt.ExplicitCount, out var ic, out var cc, out var rc)
-    let tw = resolveTracks(true, ctx, sc, in ct, ic, cc, avail.Width, cg, cg, col)
-    let th = resolveTracks(false, ctx, sc, in rt, ic, rc, avail.Height, rg, cg, col)
-    let s = GridSolveCache(save && Double.IsFinite(avail.Width) && Double.IsFinite(avail.Height),
-      ctx.State.Version, ctx.State.ActiveFrame, avail, LayoutSize(tw, th), cg, rg, ic, col)
-    if save { sc.Cache = s }
-    return s
+    var (w, h) = (avail.Width, avail.Height)
+    let tw = fitTracks(true, ctx, sc, in ct, ic, cc, ref w, cg, cg, col)
+    let th = fitTracks(false, ctx, sc, in rt, ic, rc, ref h, rg, cg, col)
+    let needsHeight = hasUnit(in rt, 0, rc, GridUnit.Fraction)
+    sc.Cache = GridSolveCache(!ctx.State.Partial && Double.IsFinite(w) && (Double.IsFinite(h) || !needsHeight),
+      ctx.State.Version, ctx.State.ActiveFrame, avail, LayoutSize(tw, th), cg, rg, ic, col, needsHeight)
+    return sc.Cache
   }
 
   func (LayoutAlgorithm) Measure(context LayoutContext, available LayoutSize) LayoutSize ->
     context.ChildCount == 0 && columns.Length == 0 && rows.Length == 0
       && autoRepeatMode != uint8(1) ? LayoutSize{}
-      : solveLayout(context, context.Scratch[GridScratch](), available, true).Desired
+      : solveLayout(context, context.Scratch[GridScratch](), available).Desired
 
   func (LayoutAlgorithm) Arrange(context LayoutContext, finalSize LayoutSize) {
     if context.ChildCount == 0 { return }
@@ -780,8 +799,11 @@ public class Grid : LayoutAlgorithm, IEquatable[Grid] {
     let rg = context.RowGap
     var s = sc.Cache
     if !(s.Valid && s.Version == context.Version && s.Frame == context.State.ActiveFrame
-      && s.Available.Width == finalSize.Width && s.Available.Height == finalSize.Height
-      && s.ColGap == cg && s.RowGap == rg) { s = solveLayout(context, sc, finalSize, false) }
+      && s.Available.Width == finalSize.Width && (!s.NeedsHeight || s.Available.Height == finalSize.Height)
+      && s.ColGap == cg && s.RowGap == rg) {
+      s = solveLayout(context, sc, finalSize)
+      context.State.ForgetMeasurements()
+    }
     if s.ItemCount == 0 { return }
     let rtl = context.Direction == Direction.RightToLeft
     let mirrorW = rtl ? Math.Max(finalSize.Width, s.Desired.Width) : 0.0
@@ -790,8 +812,9 @@ public class Grid : LayoutAlgorithm, IEquatable[Grid] {
       let cw = spanExtent(sc.ColSizes, sc.ColOffsets, it.Column, it.ColumnSpan, cg, s.CollapseEmptyCols)
       let ch = spanExtent(sc.RowSizes, sc.RowOffsets, it.Row, it.RowSpan, rg, false)
       let rx = sc.ColOffsets[it.Column]
-      Overlay.ArrangeAligned(context, it.ChildIndex, rtl ? mirrorW - rx - cw : rx, sc.RowOffsets[it.Row],
-        cw, ch, it.HAlign, it.VAlign, rtl)
+      Overlay.ArrangeAligned(context, it.ChildIndex, ElementRect{
+        X: rtl ? mirrorW - rx - cw : rx, Y: sc.RowOffsets[it.Row], Width: cw, Height: ch
+      }, it.HAlign, it.VAlign, rtl)
     }
   }
 

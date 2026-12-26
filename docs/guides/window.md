@@ -32,7 +32,7 @@ let window = Window{
 }
 ```
 
-`Mica` uses the wallpaper-tinted Mica material on Windows and the window background material on macOS. Wayland treats it as `Blurred`. `BackdropAvailable` reports native acceptance, not a guarantee of visible blur. Unsupported hosts use `BackdropFallbackColor`. Native appearance remains subject to system policy. For blur of Goo content within the window, use `Style.Shader` or `Style.BackdropBlur`.
+`Mica` uses the wallpaper-tinted Mica material on Windows and the window background material on macOS. Wayland treats it as `Blurred`. `BackdropAvailable` reports native acceptance, not a guarantee of visible blur. Unsupported hosts use `BackdropFallbackColor`, or `Background` without its transparency when you set none. Native appearance remains subject to system policy. For blur of Goo content within the window, use `Style.Shader` or `Style.BackdropBlur`.
 
 ## Process application activation
 

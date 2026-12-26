@@ -92,7 +92,7 @@ internal sealed class TextEditorBinding : IDisposable {
     if let clipboard = richClipboard { clipboard.Intercept(command) } else { elementHandles(command) }
   private func elementHandles(command TextCommand) bool {
     guard let cb = node.ed?.OnCommand else { return false }
-    return CallbackDispatch.Ask(CallbackDispatch.ResolveOwner(cb, CellOwnership.ForCallback(node)), () -> cb(command))
+    return CallbackDispatch.Ask(CallbackDispatch.ResolveOwner(cb, CellOwnership.ForCallback(node)), command, cb)
   }
 
   internal func LayerChanged(change TextPresentationLayerChange) {

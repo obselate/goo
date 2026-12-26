@@ -56,14 +56,14 @@ internal sealed class WindowScheduler {
     var hasLive bool
     lock gate {
       hasLive = windows.Count != 0
-      for w in windows { if w.IsOpen { w.RequestClose() } }
+      for w in windows { if w.isOpen { w.RequestClose() } }
     }
     if hasLive { Run() }
   }
 
   internal func WakeForApplicationActivation() {
     var target Window? = nil
-    lock gate { for w in windows { if w.IsOpen && target == nil { target = w } } }
+    lock gate { for w in windows { if w.isOpen && target == nil { target = w } } }
     if let w = target { w.wakeHost() }
     else if !OperatingSystem.IsBrowser() && !OperatingSystem.IsAndroid() { SdlRuntime.Wake() }
   }
@@ -125,10 +125,10 @@ internal sealed class WindowScheduler {
   }
 
   private func isSchedulable(w Window) bool ->
-    w.IsOpen && !w.ExternallyDriven && (!InLiveResize || !w.SchedulerClosingOrRequested())
+    w.isOpen && !w.ExternallyDriven && (!InLiveResize || !w.SchedulerClosingOrRequested())
 
   private func shouldPropagate(w Window, f VulkanTerminalFailure) bool ->
-    w.IsOpen && Object.ReferenceEquals(w.GraphicsFailure, f)
+    w.isOpen && Object.ReferenceEquals(w.GraphicsFailure, f)
       && (f.Propagate || w.SoftwareSurface == nil) && !w.SchedulerClosingOrRequested()
 
   private func runSafe(ref err Exception?, action Action) {
@@ -147,7 +147,7 @@ internal sealed class WindowScheduler {
     var hasSoftware = false
     lock gate {
       for w in windows {
-        if w.IsOpen && Object.ReferenceEquals(w.GraphicsFailure, f) {
+        if w.isOpen && Object.ReferenceEquals(w.GraphicsFailure, f) {
           affected.Add(w)
           hasSoftware = hasSoftware || w.SoftwareSurface != nil
         }
@@ -164,7 +164,7 @@ internal sealed class WindowScheduler {
     try {
       if allSwitched {
         for w in affected {
-          if !w.IsOpen || w.SchedulerClosing() { allSwitched = false }
+          if !w.isOpen || w.SchedulerClosing() { allSwitched = false }
           else if let reason = w.SwitchToSoftwareRenderer() {
             handoffErr ??= reason
             allSwitched = false
@@ -178,7 +178,7 @@ internal sealed class WindowScheduler {
         GraphicsUnavailableEventArgs(reason, affected.AsReadOnly(), RendererSelection.Software, allSwitched)))
       if canFallBack {
         for w in affected {
-          if w.SoftwareSurface != nil && w.IsOpen && Object.ReferenceEquals(w.GraphicsFailure, f) {
+          if w.SoftwareSurface != nil && w.isOpen && Object.ReferenceEquals(w.GraphicsFailure, f) {
             runSafe(ref cbErr, w.CloseAfterGraphicsFailure)
           }
         }
@@ -225,7 +225,7 @@ internal sealed class WindowScheduler {
         if quitting {
           Application.BeginDispatcherShutdown()
           TrayIcon.DisposeAll()
-          for w in snap { if w.IsOpen && !w.ExternallyDriven { w.RequestClose() } }
+          for w in snap { if w.isOpen && !w.ExternallyDriven { w.RequestClose() } }
         }
         var (hasOpen, hasVisible, hasPending) = (false, false, false)
         let now = nowTicks()
@@ -233,7 +233,7 @@ internal sealed class WindowScheduler {
         var waitMs = quitting || hasAppWork || (nativeStarts?.Count ?? 0) > 0
           || VulkanDeviceRecoveryCoordinator.PendingFailure != nil ? 0 : DefaultWaitMs
         for w in snap {
-          if !w.IsOpen || w.ExternallyDriven { continue }
+          if !w.isOpen || w.ExternallyDriven { continue }
           hasOpen = true
           hasVisible = hasVisible || w.IsVisible
           hasPending = hasPending || w.hasPendingRunWork()

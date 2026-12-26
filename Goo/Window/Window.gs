@@ -242,6 +242,8 @@ public partial class Window {
   private let deferredCells List[WinSubDirtyCell] = List[WinSubDirtyCell]()
   private let cellBatch List[WinSubDirtyCell] = List[WinSubDirtyCell]()
   private let fiberBatch List[WinSubDirtyFiber] = List[WinSubDirtyFiber]()
+  /// The Cell above a failed rebuild that took its error. It must rebuild in the same pass.
+  internal var errorTaker Cell?
   private let childDiffScratch ChildDiffScratch = ChildDiffScratch()
   private var cellTransactionActive bool
   private var renderDirty bool = true
@@ -295,7 +297,7 @@ public partial class Window {
   private var pendingPostedActions int32
   private var acceptingPosts bool = true
   private var uiThreadBound bool
-  private var isOpen bool
+  internal var isOpen bool
   private let settings StateDependency = StateDependency()
   private var notifications WindowNotifications
   private var onClosing (() -> bool)?
@@ -325,7 +327,7 @@ public partial class Window {
   }
 
   private prop sdl SdlHost? { get -> host as SdlHost? }
-  private prop openHost WindowHost? { get -> IsOpen && host?.IsClosing != true ? host : nil }
+  private prop openHost WindowHost? { get -> isOpen && host?.IsClosing != true ? host : nil }
   private prop openSdl SdlHost? { get -> openHost as SdlHost? }
   private prop vkTarget VulkanWindowTarget? { get -> windowTarget as VulkanWindowTarget? }
   private prop swTarget SoftwareWindowTarget? { get -> windowTarget as SoftwareWindowTarget? }
@@ -378,7 +380,7 @@ public partial class Window {
 
   private func requireBeforeOpen(op string, msg string) {
     requireUiThread(op)
-    WinSubCheck(!IsOpen && host == nil, msg)
+    WinSubCheck(!isOpen && host == nil, msg)
   }
 
   private func wire[T class](op string, ref slot T?, h T?, add bool) {
@@ -711,7 +713,7 @@ public partial class Window {
   public func CaptureAsync(cancellation CancellationToken = default(CancellationToken),
     reusable WindowCapture? = nil) Task[WindowCapture?] {
     requireUiThread("Window.CaptureAsync")
-    if cancellation.IsCancellationRequested || Closed.IsCancellationRequested || !IsOpen
+    if cancellation.IsCancellationRequested || Closed.IsCancellationRequested || !isOpen
       || capture.Owner != CapNone || capture.Completion != nil
       || requestCaptureInternal(reusable) != CapReqOk { return Task.FromResult[WindowCapture?](nil) }
     let tcs = TaskCompletionSource[WindowCapture?](TaskCreationOptions.RunContinuationsAsynchronously)
@@ -742,7 +744,7 @@ public partial class Window {
 
   internal func requestCaptureInternal(reusable WindowCapture?) WindowReadbackRequestStatus {
     requireUiThread("Window.CaptureAsync")
-    if !IsOpen { return CapReqNotReady }
+    if !isOpen { return CapReqNotReady }
     if GraphicsFailure?.SharedRuntime == true { return CapReqLost }
     guard let target = windowTarget else { return CapReqNotReady }
     if capture.Owner != CapNone { return CapReqBusy }

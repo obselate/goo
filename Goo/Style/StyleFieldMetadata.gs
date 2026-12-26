@@ -94,10 +94,10 @@ private func setVal(r []StyleFieldInfo, f StyleField, a float32, b float32 = 0.0
 private func createCanonical() []StyleFieldInfo {
   let r = decodeMeta(
     "L4OL4OL4OL4OL4OL4OS4OL4OL4OL4OL4OL4OL4OL4OL4OE00L4OL4OE4GE4G"
-    + "E4GE4GE4GE4GS4OS4OL4OE4GL4OL4OL4OL4OE5GE5GE5GC2OL2OL2OL2OL2O"
-    + "L2OL4SL4SL4SL4SC2SC2SC2SC2SS2OB2OC2PT4nL4vE4nS4vL4vS4vE2HG2O"
+    + "E4GE4GE4GE4GS4OS4OL4OE4GL4OL4OL4OL4OE5GE5GE5GC2OL2SL2SL2SL2S"
+    + "L2SL4SL4SL4SL4SC2SC2SC2SC2SS2OB2OC2PT4nL4vE4nS4vL4vS4vE2HG2O"
     + "E11E30E4nE4mE4nL28C28L28E3GE2HL38L38S38S38L38L38B29L3OC3OE4m"
-    + "L29C29E4nE20P30E30E2GE2GS38S38S38S38I20E30H2GE00E00R5GR5GT4n"
+    + "L29C29E4nE24P30E30E2KE2GS38S38S38S38I20E30H2GE00E00R5GR5GT4n"
     + "S2OF38F38F38F38F38D38C29C29C2OG2OL2OL2OL2OL2OC29C29C29C28E30"
     + "E30E20E30E40", 0)
   let (px, pct) = (float32(int32(LengthUnit.Px)), float32(int32(LengthUnit.Percent)))
@@ -107,9 +107,11 @@ private func createCanonical() []StyleFieldInfo {
     StyleField.OverflowFadeRight, StyleField.OverflowFadeBottom,
   } { setVal(r, f, 0.0F, px) }
   for f in []StyleField{
-    StyleField.FlexShrink, StyleField.Opacity, StyleField.TransformScale, StyleField.TransformScaleX, StyleField.TransformScaleY,
+    StyleField.Opacity, StyleField.TransformScale, StyleField.TransformScaleX, StyleField.TransformScaleY,
   } { setVal(r, f, 1.0F) }
   for f in []StyleField{ StyleField.CaretColor, StyleField.PlaceholderColor, StyleField.Scrim } { setVal(r, f, -1.0F) }
+  // B: 1 marks a shrink factor that nobody set.
+  setVal(r, StyleField.FlexShrink, 1.0F, 1.0F)
   setVal(r, StyleField.Color, 0.0F, 0.0F, 0.0F, 1.0F)
   setDef(r, StyleField.FontFamily, StyleEntry{ Field: StyleField.FontFamily, Payload: "" })
   setDef(r, StyleField.Language, StyleEntry{ Field: StyleField.Language, Payload: "" })

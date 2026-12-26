@@ -512,7 +512,7 @@ public open class Theme : Style {
   }
 
   internal func ResolveVariant(mode ThemeMode, platform SystemTheme?, hcPref bool) Theme {
-    let wantDark = mode == ThemeMode.Dark || (mode == ThemeMode.System && platform == SystemTheme.Dark)
+    let wantDark = mode == ThemeMode.Dark || (mode == ThemeMode.System && (platform ?? SystemTheme.Light) == SystemTheme.Dark)
     if !wantDark && !hcPref { return this }
     let hc = hcPref ? HighContrast : nil
     if let darkVar = wantDark ? Dark : nil {

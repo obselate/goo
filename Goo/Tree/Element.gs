@@ -194,7 +194,7 @@ public abstract class Element : Blob {
     set {
       let name = value ?? ""
       if let d = mutInter(name != "") {
-        d.AccessibilityName = name
+        d.EnsureAccessibilityParts().Name = name
         setBit(128, d.HasAccessibility)
       }
     }
@@ -205,7 +205,7 @@ public abstract class Element : Blob {
     get -> Accessibility?.Role ?? Goo.AccessibilityRole.Auto
     set {
       if let d = mutInter(value != Goo.AccessibilityRole.Auto) {
-        d.AccessibilityRole = value
+        d.EnsureAccessibilityParts().Role = value
         setBit(128, d.HasAccessibility)
       }
     }

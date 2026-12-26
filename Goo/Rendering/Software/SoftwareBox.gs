@@ -79,6 +79,14 @@ internal struct SoftwareBox {
     end = int32(MathF.Floor(Right - (ScaleX > 0.0F ? right : left) - 0.5F)) + 1
   }
 
+  /// Reports whether these pixels all have full coverage. The box is convex, so the first and last row decide.
+  internal func Contains(x0 int32, y0 int32, x1 int32, y1 int32) bool {
+    Interior(float32(y0) + 0.5F, out var start, out var end)
+    if x0 < start || x1 > end { return false }
+    Interior(float32(y1) - 0.5F, out start, out end)
+    return x0 >= start && x1 <= end
+  }
+
   internal func Coverage(screenX float32, screenY float32) float32 {
     let x = (screenX - X) / ScaleX
     let y = (screenY - Y) / ScaleY
@@ -125,8 +133,10 @@ internal struct SoftwareBox {
 
     private func Saturate(value float32) float32 -> Math.Clamp(value, 0.0F, 1.0F)
 
-    private func CornerCut(x float32, y float32, r float32, ex float32, ey float32) float32 {
-      if r <= 0.0F || x + r + ex <= 0.0F || y + r + ey <= 0.0F { return 0.0F }
+    private func CornerCut(x float32, y float32, r float32, ex float32, ey float32) float32 ->
+      x + r + ex <= 0.0F || y + r + ey <= 0.0F ? 0.0F : CornerArea(x, y, r, ex, ey)
+
+    private func CornerArea(x float32, y float32, r float32, ex float32, ey float32) float32 {
       let x0 = Math.Clamp(x + r - ex, 0.0F, r)
       let x1 = Math.Clamp(x + r + ex, 0.0F, r)
       let y0 = Math.Clamp(y + r - ey, 0.0F, r)

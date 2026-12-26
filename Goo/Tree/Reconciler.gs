@@ -7,6 +7,7 @@ import System.Collections.Generic
 internal partial class Reconciler {
   shared {
     internal let MaximumTreeDepth int32 = 64
+    private let flowMask StyleMask = StyleMask{}.With(StyleField.FlexDirection).With(StyleField.FlexWrap)
     internal func CheckTreeDepth(depth int32) {
       if depth >= MaximumTreeDepth {
         throw InvalidOperationException(
@@ -111,9 +112,6 @@ internal partial class Reconciler {
       }
     }
   }
-  /// The Cell above a failed rebuild that took its error. It must rebuild in the same pass.
-  internal var ErrorTaker Cell?
-
   private func recordError(error Exception, cell Cell) {
     if !refEq(lastError, error) {
       lastError = error
@@ -140,9 +138,10 @@ internal partial class Reconciler {
   private func configureCell(cell Cell, decl Blob) {
     cell.BindContext(Context, Owner)
     cell.contextReader?.Begin()
+    let owner = decl.CallbackOwner
     let prev = ContextEnvironment.Enter(ContextEnvironment{ Window: Owner, Frame: cell.incomingContext,
-      Cell: cell, Reader: cell.contextReader, CallbackCell: decl.CallbackOwner })
-    cell.PropsOwner = decl.CallbackOwner
+      Cell: cell, Reader: cell.contextReader, CallbackCell: owner })
+    if !refEq(cell.PropsOwner, owner) { cell.PropsOwner = owner }
     try { decl.ApplyCellInput(cell) }
     catch (error Exception) {
       recordError(error, cell)
@@ -287,11 +286,13 @@ internal partial class Reconciler {
       else if b.Kind == BlobKind.VirtualRetained {
         throw InvalidOperationException("Retained virtual item cannot be mounted")
       } else if let kind = nodeKindFor(b.Kind) {
-        reconcileElement(Node{ Kind: kind, Key: b.Key, IsPortal: b.Kind == BlobKind.Portal },
-          cast[Element](b), true)
+        Node{ Kind: kind, Key: b.Key, IsPortal: b.Kind == BlobKind.Portal }
       } else { throw NotSupportedException("Reconciler.Mount: unhandled Blob kind " + b.GetType().Name) }
     try {
-      if b.Kind != BlobKind.Cell { reconcileSparseState(res, b) }
+      if b.Kind != BlobKind.Cell {
+        reconcileElement(res, cast[Element](b), true)
+        reconcileSparseState(res, b)
+      }
       recordRetainedBlob(res, b)
     } catch (_ Exception) {
       NodeLifecycle.DisposeTree(res)
@@ -383,34 +384,34 @@ internal partial class Reconciler {
   private func mountChildren(n Node, children IList[Blob]) {
     let count = children.Count
     if count == 0 { return }
-    try {
-      let virtualRows = FrameRecorder.Current != nil && Virtualization.State(n) != nil
-      if count == 1 && !virtualRows {
-        checkHandlePresent(children[0])
-        let m = Mount(children[0])
-        m.Parent = n
-        n.AddChild(m)
-        return
-      }
-      validateChildren(children, keyedScratch(), expandingCell)
-      let dest = n.EnsureChildren(count)
-      for i in 0 ... count {
-        let m = Mount(children[i])
-        m.Parent = n
-        dest.Add(m)
-        if virtualRows { FrameWorkCounters.VirtualMounts++ }
-      }
-    } catch (_ Exception) {
-      NodeLifecycle.DisposeTree(n)
-      rethrow
+    let virtualRows = FrameRecorder.Current != nil && Virtualization.State(n) != nil
+    if count == 1 && !virtualRows {
+      checkHandlePresent(children[0])
+      let m = Mount(children[0])
+      m.Parent = n
+      n.AddChild(m)
+      return
+    }
+    validateChildren(children, keyedScratch(), expandingCell)
+    let dest = n.EnsureChildren(count)
+    for i in 0 ... count {
+      let m = Mount(children[i])
+      m.Parent = n
+      dest.Add(m)
+      if virtualRows { FrameWorkCounters.VirtualMounts++ }
     }
   }
 
-  private func validateFlexDirection(entries StyleEntries?, allowed int32) {
+  /// A Row or Column has one own FlexDirection. Every other one is an error.
+  private func validateFlow(b Element, entries StyleEntries?, own bool) {
     guard let values = entries else { return }
-    if !styleMaskHas(values.FieldMask, StyleField.FlexDirection)
-      || (allowed == 1 && !values.HasDuplicates) { return }
-    var rem = allowed
+    if styleMaskEmpty(values.FieldMask.And(flowMask)) { return }
+    if b is Virtual list && list.IsList {
+      throw InvalidOperationException("Virtual.List takes its direction from axis. It has no FlexDirection or FlexWrap.")
+    }
+    if !(b is Row || b is Column) || !styleMaskHas(values.FieldMask, StyleField.FlexDirection)
+      || (own && !values.HasDuplicates) { return }
+    var rem = own ? 1 : 0
     var cursor = values.Cursor()
     while cursor.MoveNext() {
       if cursor.Current.Field == StyleField.FlexDirection {
@@ -425,10 +426,13 @@ internal partial class Reconciler {
     applyStyleEntries(n, b, b.Entries(), focusable, initial, hitTestSelf, tabStop)
   }
 
-  private func stateEntries(b Element, s Style?, isShape bool, fixedDir bool) StyleEntries? {
-    var e = s?.Entries()
-    if isShape && e != nil { e = cast[Shape](b).FilterPaintEntries(e) }
-    if fixedDir { validateFlexDirection(e, 0) }
+  private func stateEntries(b Element, s Style?, isShape bool) StyleEntries? ->
+    if let style = s { checkedEntries(b, style, isShape) } else { nil }
+
+  private func checkedEntries(b Element, s Style, isShape bool) StyleEntries? {
+    let e = s.Entries()
+    if isShape { cast[Shape](b).FilterPaintEntries(e) }
+    validateFlow(b, e, false)
     return e
   }
 
@@ -448,12 +452,12 @@ internal partial class Reconciler {
     let kindCh = !initial && n.DeclaredBlobKind != b.Kind
     n.DeclaredBlobKind = b.Kind
     let si = b.StyleInteraction
-    let (isShape, fixedDir) = (b.Kind == BlobKind.Shape, b is Row || b is Column)
-    if fixedDir { validateFlexDirection(entries, 1) }
-    let hover = stateEntries(b, si?.HoverStyle, isShape, fixedDir)
-    let active = stateEntries(b, si?.ActiveStyle, isShape, fixedDir)
-    let focus = stateEntries(b, si?.FocusStyle, isShape, fixedDir)
-    let disabled = stateEntries(b, si?.DisabledStyle, isShape, fixedDir)
+    let isShape = b.Kind == BlobKind.Shape
+    validateFlow(b, entries, true)
+    let hover = stateEntries(b, si?.HoverStyle, isShape)
+    let active = stateEntries(b, si?.ActiveStyle, isShape)
+    let focus = stateEntries(b, si?.FocusStyle, isShape)
+    let disabled = stateEntries(b, si?.DisabledStyle, isShape)
     let (nextClass, nextDef) = (b.className, b.Rare?.DefaultStyle)
     var dirty = initial || kindCh || n.ClassName != nextClass
       || !refEq(n.DefaultStyle, nextDef) || !refEq(n.InlineInteraction, si)
@@ -1008,8 +1012,8 @@ internal partial class Reconciler {
       try { return rebuildMounted(n, cell, owner) }
       catch (error Exception) {
         // The Cells above do not rebuild now, so the error would not pass them.
-        ErrorTaker = cell.CellAbove?.CatchError(error, lastErrorSource!!)
-        if ErrorTaker == nil { rethrow }
+        guard let taker = cell.CellAbove?.CatchError(error, lastErrorSource!!) else { rethrow }
+        if let window = Owner { window.errorTaker = taker }
         return n
       }
     }
@@ -1024,9 +1028,6 @@ internal partial class Reconciler {
   private func applyShape(n Node, s Shape, initial bool) {
     if let start = s.StrokeStart && start > (s.StrokeEnd ?? 1.0) {
       throw ArgumentOutOfRangeException("StrokeStart")
-    }
-    if s.Stroke?.Paint.Gradient != nil {
-      throw NotSupportedException("Gradient Shape strokes are not supported")
     }
     applyStyleEntries(n, s, s.PaintEntries(), s.Focusable, initial)
     var eff = EN

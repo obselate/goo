@@ -45,7 +45,7 @@ public partial class Window {
   private var hostState WinSubHostState
 
   internal func RebuildAllCells() {
-    if nativeClosed || (!IsOpen && node == nil) { return }
+    if nativeClosed || (!isOpen && node == nil) { return }
     hostState.HotReloadPending = true
     using let _ = WinSubOriginScope(LayoutCause.Environment)
     Root?.RequestHotReloadRebuild()
@@ -91,9 +91,9 @@ public partial class Window {
 
   private func postPresentationAccepted(receipt WindowPresentationAccepted) {
     Post(() -> {
-      if IsOpen {
+      if isOpen {
         notifications.PresentationAccepted?.Invoke(receipt)
-        notifications.FramePresented.RaiseFrame(h -> h())
+        notifications.FramePresented.RaiseFrame(this, (h, _) -> h())
       }
     })
   }
@@ -102,7 +102,7 @@ public partial class Window {
     windowTarget = target
     profiler.Sink = target.ProfileSink
     let cb Action[int64] = ticks -> {
-      if !IsOpen { return }
+      if !isOpen { return }
       acceptedFrameIndex++
       sdl?.UncloakPresentedWindow()
       let receipt = WindowPresentationAccepted{ FrameIndex: acceptedFrameIndex, AcceptedTicks: ticks }
@@ -217,7 +217,7 @@ public partial class Window {
     }
     requireUiThread("Window.Open")
     WinSubCheck(!callbackClosing, "A closed Window cannot be reopened. Create a new Window.")
-    if IsOpen {
+    if isOpen {
       attachDiagnosticsIfEnabled()
       return this
     }
@@ -372,7 +372,7 @@ public partial class Window {
     native.VisibilityChanged += observeVisibility
     observedOcclusion = WindowOcclusion.Unknown
     native.OcclusionChanged += v -> {
-      if setUi("Window.OcclusionChanged", ref observedOcclusion, v) { notifications.OcclusionChanged.Raise(h -> h(v)) }
+      if setUi("Window.OcclusionChanged", ref observedOcclusion, v) { notifications.OcclusionChanged.Raise(v, (h, v) -> h(v)) }
     }
     native.MetricsChanged += queueNativeMetrics
     native.DisplayChanged += () -> {
@@ -386,7 +386,7 @@ public partial class Window {
       observeVisibility()
       if nativeFocused && IsVisible && !IsFocused { handleFocusChanged(true) }
       requestRender()
-      notifications.StateChanged.Raise(h -> h(State))
+      notifications.StateChanged.Raise(State, (h, v) -> h(v))
     }
     native.Moved += (px, py) -> {
       x = px
@@ -422,7 +422,7 @@ public partial class Window {
     RefreshPlatformInput()
     if !changed { return }
     (accessibility?.Adapter as NativeAccessibilityAdapter?)?.FocusChanged(focused)
-    notifications.FocusChanged.Raise(h -> h(focused))
+    notifications.FocusChanged.Raise(focused, (h, v) -> h(v))
   }
 
   /// Queues an idempotent close request. This is safe from any thread.
@@ -495,10 +495,10 @@ public partial class Window {
       }
       if waitForEvents { native.PollEvents() }
       Close()
-      if IsOpen && waitForEvents { native.WaitEvents(1) }
+      if isOpen && waitForEvents { native.WaitEvents(1) }
       return
     }
-    if !IsOpen { return }
+    if !isOpen { return }
     if ImageSource.DisposeEpoch != hostState.ImageDisposeEpoch {
       hostState.ImageDisposeEpoch = ImageSource.DisposeEpoch
       requestRender()
@@ -523,10 +523,10 @@ public partial class Window {
           return
         }
       } else {
-        if IsOpen && !native.IsClosing && drainCloseRequest() { native.BeginClose() }
-        if native.IsClosing || !IsOpen {
+        if isOpen && !native.IsClosing && drainCloseRequest() { native.BeginClose() }
+        if native.IsClosing || !isOpen {
           endFrame = true
-          if IsOpen { Close() }
+          if isOpen { Close() }
           return
         }
       }
@@ -535,14 +535,14 @@ public partial class Window {
       (native as SdlHost?)?.ApplyPendingMinimize()
       consumeNativeMetrics()
       endFrame = true
-      if !IsOpen || GraphicsFailure != nil { return }
+      if !isOpen || GraphicsFailure != nil { return }
       native.ClearPendingEvents()
       profiler.Record(FrameProfileStage.Events, eventsPt)
       eventsRecorded = true
       drainPostedActions()
       drainTimers(nowTicks())
       if nextOffscreenDeadlineSeconds() <= 0.0 { serviceOffscreenSessions() }
-      if !IsOpen { return }
+      if !isOpen { return }
       let inPt = profiler.Start()
       let inputChanged = if IsInputBlocked {
         input.Reset(node, resolver)
@@ -568,7 +568,7 @@ public partial class Window {
         UpdateTree(dt, allowFrame ? Math.Min(effSimDt, 1.0 / 30.0) : 0.0,
           windowTarget == nil || (allowFrame && !queuePending))
       }
-      if !IsOpen { return }
+      if !isOpen { return }
       RefreshPlatformInput()
       profiler.Record(FrameProfileStage.Tree, treePt)
       native.SetCursor(resolvePointerCursor())
@@ -583,7 +583,7 @@ public partial class Window {
       if advanceCapture() {
         if capture.Owner == CapTheme { completePendingThemeOverlayCapture() }
         else { completePendingCaptureAsync() }
-        if !IsOpen { return }
+        if !isOpen { return }
       }
       if GraphicsFailure != nil { return }
       let capOk = !themeOverlayCapturePending()
@@ -592,7 +592,7 @@ public partial class Window {
       let needFrame = capOk && renderDirty
       if allowFrame && needFrame && windowTarget != nil && !queuePending {
         FlushDeferredVirtualization()
-        if !IsOpen || !submitFrame(native, pumpTicks, ref rendered) { return }
+        if !isOpen || !submitFrame(native, pumpTicks, ref rendered) { return }
       } else if (allowFrame && !needFrame) || capDemand { native.MarkFrame(nowTicks()) }
       deferred = queuePending || (!allowFrame && needFrame)
     } catch (_ Exception) {
@@ -707,7 +707,7 @@ public partial class Window {
       && (pendingMetrics || renderDirty || windowTarget?.NeedsRender == true) && !queuePending)
     if service || SchedulerTimedServiceDue(now) || frameDue { SchedulerPump(now, frameDue) }
     if VulkanDeviceRecoveryCoordinator.PendingFailure != nil
-      || (IsOpen && GraphicsFailure != nil && !SchedulerClosingOrRequested()) { return true }
+      || (isOpen && GraphicsFailure != nil && !SchedulerClosingOrRequested()) { return true }
     if forceFrame && hadMetrics && frameDue && IsVisible && hasPendingQueueWork() {
       DrainLiveResizeQueue(32, false)
     }
@@ -797,9 +797,9 @@ public partial class Window {
 
   internal func CloseAfterRun() {
     let dl = nowTicks() + (CloseDrainMs / 1000.0 + 1.0) * ticksSec()
-    while IsOpen && nowTicks() < dl {
+    while isOpen && nowTicks() < dl {
       Close()
-      if IsOpen { host?.WaitEvents(queuePending ? 250 : 1) }
+      if isOpen { host?.WaitEvents(queuePending ? 250 : 1) }
     }
   }
 

@@ -193,7 +193,7 @@ internal class MotionPump {
 
 internal func motionNodeVisible(node Node?, window Window?) bool {
   guard let n = node, let host = window else { return true }
-  if n.Retired || (host.IsOpen && !host.IsVisible) { return false }
+  if n.Retired || (host.isOpen && !host.IsVisible) { return false }
   var cur Node? = n
   while let a = cur {
     if a.PaintInputHidden { return false }

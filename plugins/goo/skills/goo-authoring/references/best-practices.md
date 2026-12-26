@@ -232,7 +232,9 @@ Errors:
 
 - Presets are `Shape.Circle()`, `Shape.Ring()`, `Shape.Arc(0, 90)`, `Shape.Rect()`, and `Shape.FromPath(...)`. Draw several shapes with `Shape((p Painter, size LayoutSize) -> ...)`.
 - Set `Fill` (a `Paint`: `Paint.CurrentColor`, a color, or a gradient), `Stroke` (`Stroke.Solid` or `Stroke.Dashed`), `CornerRadius`, `StrokeStart`, and `StrokeEnd`.
-- `Background*` and `Border*` properties on a `Shape` do not compile.
+- `Background*` and `Border*` properties on a `Shape` do not compile. In its `Style`, they throw.
+- The `Painter` of a draw function starts with the `Fill` and `Stroke` of the `Shape`. `Fit`, `CornerRadius`, `StrokeStart` and `StrokeEnd` need a path and throw there.
+- A stroke has one color. A gradient in a `Stroke` throws.
 - Render SVG files with `Svg(source, ContentFit.Contain)`.
 
 `Button` centers its children. For a left-aligned row, put a `Column` with `Width: Length.Percent(100)` inside it.
@@ -306,7 +308,7 @@ See the [input guide](https://github.com/obselate/goo/blob/main/docs/guides/inpu
 | Data | Use |
 | --- | --- |
 | Small fixed set, or a small bounded list that you measured | A plain `for` loop |
-| Large or unbounded list | `Virtual.List(count, itemExtent, renderItem)`. `itemExtent` is a number, or a function of the index. |
+| Large or unbounded list | `Virtual.List(count, itemExtent, renderItem)`. `itemExtent` is a number, or a function of the index. `Gap` adds space between the rows. |
 | Large list whose rows are Cells that move or change identity | `Virtual(source)` with item keys from your data. See [A virtual list](https://github.com/obselate/goo/blob/main/docs/tutorials/a-virtual-list.md). |
 | 2D surface or custom placement | `Virtual(source)` with a custom `VirtualSource` and `VirtualState` |
 | Scrollbar styling | `ScrollbarX` and `ScrollbarY` with `Scrollbar.Default`, `Scrollbar.Always`, `Scrollbar.Gutter`, `Scrollbar.Hidden`, or a `Scrollbar` with `Thickness`, `ThumbColor`, and `ReserveSpace` |

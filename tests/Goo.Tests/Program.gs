@@ -49,6 +49,7 @@ func Main(args[]string) int32 {
         BehaviorCoreSuite.RegisterNativeWindows(runner)
         runner.Add("Regressions", "OffscreenRenderDrawsPortals", () -> BehaviorCoreSuite.TestOffscreenPortals(), false)
         BehaviorHeadlessSuite.RegisterShapes(runner)
+        BehaviorElementSuite.RegisterPainting(runner)
     } else {
         if mode == "all" || mode == "api" {
             ApiContractSuite.Register(runner, updateApi)
@@ -64,6 +65,8 @@ func Main(args[]string) int32 {
             BehaviorRebuildSuite.Register(runner)
             BehaviorErrorSuite.Register(runner)
             BehaviorPrecedenceSuite.Register(runner)
+            BehaviorElementSuite.Register(runner)
+            BehaviorCustomLayoutSuite.Register(runner)
         }
         if mode == "all" || mode == "goldens" {
             GoldenSuite.RegisterSoftwareGoldens(runner, updateGoldens)

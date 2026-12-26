@@ -2,7 +2,6 @@ package Goo
 
 import System
 import System.Collections.Generic
-import System.Text
 import System.Threading
 
 internal enum TextDocumentMutationKind { Normal; Undo; Redo }
@@ -131,7 +130,8 @@ public class TextDocument {
   /// Applies one replacement against the current document version.
   /// @param change The replacement to apply.
   /// @returns The committed change description.
-  public func Apply(change TextChange) TextDocumentChange -> ApplyTransaction([]TextChange{change})
+  public func Apply(change TextChange) TextDocumentChange ->
+    applyTransaction([]TextChange{change}, true, nil, TextDocumentMutationKind.Normal, nil)
 
   /// Applies ordered, non-overlapping replacements against the current version.
   /// @param changes The replacements, interpreted against the pre-edit snapshot.
@@ -153,7 +153,7 @@ public class TextDocument {
   private func copyList(changes IReadOnlyList[TextChange]) []TextChange {
     ArgumentNullException.ThrowIfNull(changes)
     let copy = [changes.Count]TextChange
-    for i in 0 ... changes.Count { copy[i] = changes[i] }
+    for i in 0 ... copy.Length { copy[i] = changes[i] }
     return copy
   }
 
@@ -219,22 +219,24 @@ public class TextDocument {
     }
     let (before, beforeVersion) = (root.Text, version)
     let inv = transaction == nil ? [changes.Length]TextChange : nil
-    let sb = StringBuilder(before.Length + totalDelta)
-    var (pos, delta) = (0, 0)
+    let text = [before.Length + totalDelta]char
+    var (pos, end, delta) = (0, 0, 0)
     for i in 0 ... changes.Length {
       let c = changes[i]
-      if c.Range.Start > pos { sb.Append(before, pos, c.Range.Start - pos) }
-      sb.Append(c.InsertedText)
+      let (kept, added) = (c.Range.Start - pos, c.InsertedText.Length)
+      if kept > 0 { before.CopyTo(pos, text, end, kept) }
+      if added > 0 { c.InsertedText.CopyTo(0, text, end + kept, added) }
+      end += kept + added
       if inv != nil {
-        inv[i] = TextChange(TextRange(c.Range.Start + delta, c.InsertedText.Length),
+        inv[i] = TextChange(TextRange(c.Range.Start + delta, added),
           c.Range.Length == 0 ? "" : before.Substring(c.Range.Start, c.Range.Length))
-        delta += c.InsertedText.Length - c.Range.Length
+        delta += added - c.Range.Length
       }
       pos = c.Range.End
     }
-    if pos < before.Length { sb.Append(before, pos, before.Length - pos) }
+    if pos < before.Length { before.CopyTo(pos, text, end, before.Length - pos) }
     let tx = transaction ?? TextHistoryTransaction(changes, inv!!)
-    let nextRoot = noOp ? root : TextPieceNode(sb.ToString())
+    let nextRoot = noOp ? root : TextPieceNode(String(text))
     if let fmt = layer { fmt.RecordFormatting(tx, styles!!, nextRoot) }
     root = nextRoot
     version++
@@ -248,7 +250,7 @@ public class TextDocument {
     }
     try {
       Committed?(committed)
-      changed.Raise(h -> h(committed))
+      changed.Raise(committed, (h, v) -> h(v))
     } finally { CurrentMutation = prevMutation }
     return committed
   }

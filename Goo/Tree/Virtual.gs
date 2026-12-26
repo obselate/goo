@@ -7,6 +7,7 @@ import System.Collections.Generic
 /// Overriding the list role or clearing Accessibility forwards item position to content.
 public class Virtual : Element {
   private var source VirtualSource?
+  internal prop IsList bool { get -> source is CoreSubTreeVirtualListSource }
 
   internal override func coreBlob() { }
 
@@ -21,9 +22,11 @@ public class Virtual : Element {
   public prop RowGap Length? { get -> elRowGap set -> elRowGap = value }
   /// Gets or sets the gap between columns.
   public prop ColumnGap Length? { get -> elColGap set -> elColGap = value }
-  /// Gets or sets the main-axis direction.
+  /// Gets or sets the main-axis direction that a source reads from VirtualViewport.
+  /// Virtual.List takes its direction from axis and throws InvalidOperationException.
   public prop FlexDirection FlexDirection? { get -> elFlexDir set -> elFlexDir = value }
-  /// Gets or sets whether items wrap onto multiple lines.
+  /// Gets or sets the item wrapping that a source reads from VirtualViewport.
+  /// Virtual.List does not wrap and throws InvalidOperationException.
   public prop FlexWrap FlexWrap? { get -> elFlexWrap set -> elFlexWrap = value }
   /// Gets or sets scrollbar presentation on both axes.
   public prop Scrollbar Scrollbar? { get -> elScroll set -> elScroll = value }
@@ -426,6 +429,8 @@ internal sealed class CoreSubTreeVirtualListState : VirtualState {
   private var pFirst int32 = -1
   private var pLast int32 = -1
   private var pCross float64 = -1.0
+  private var cGap float64
+  private var pGap float64
   private var dirty bool = true
 
   internal init(source CoreSubTreeVirtualListSource) { active = source }
@@ -434,17 +439,25 @@ internal sealed class CoreSubTreeVirtualListState : VirtualState {
     dirty = true
   }
 
-  private func findIndex(offsets []float64, offset float64) int32 {
+  private func gapOf(viewport VirtualViewport) float64 ->
+    active.Axis == LayoutAxis.Vertical ? viewport.RowGap : viewport.ColumnGap
+
+  private func position(index int32, gap float64) float64 ->
+    (if let arr = active.Offsets { arr[index] } else { float64(index) * active.FixedExtent }) + float64(index) * gap
+
+  private func findIndex(offsets []float64, gap float64, offset float64) int32 {
     var lo = 0
     var hi = active.Count
     while lo < hi {
       let mid = lo + ((hi - lo) >> 1)
-      if offsets[mid + 1] <= offset { lo = mid + 1 } else { hi = mid }
+      if offsets[mid + 1] + float64(mid + 1) * gap <= offset { lo = mid + 1 } else { hi = mid }
     }
     return Math.Clamp(lo, 0, active.Count - 1)
   }
 
-  private func computeRange(viewport VirtualViewport, out first int32, out last int32, out cross float64) {
+  private func computeRange(
+    viewport VirtualViewport, out first int32, out last int32, out cross float64, out gap float64) {
+    gap = gapOf(viewport)
     let vert = active.Axis == LayoutAxis.Vertical
     let scroll = Math.Max(0.0, vert ? viewport.ScrollOffset.Y : viewport.ScrollOffset.X)
     let viewMain = Math.Max(0.0, vert ? viewport.Size.Height : viewport.Size.Width)
@@ -454,32 +467,32 @@ internal sealed class CoreSubTreeVirtualListState : VirtualState {
       last = -1
       return
     }
-    let rawFirst = if let off = active.Offsets { findIndex(off, scroll) }
-      else { int32(Math.Floor(scroll / active.FixedExtent)) }
-    let rawLast = if let off = active.Offsets { findIndex(off, scroll + viewMain) }
-      else { int32(Math.Ceiling((scroll + viewMain) / active.FixedExtent)) }
+    let rawFirst = if let off = active.Offsets { findIndex(off, gap, scroll) }
+      else { int32(Math.Floor(scroll / (active.FixedExtent + gap))) }
+    let rawLast = if let off = active.Offsets { findIndex(off, gap, scroll + viewMain) }
+      else { int32(Math.Ceiling((scroll + viewMain) / (active.FixedExtent + gap))) }
     first = Math.Clamp(rawFirst - Overscan, 0, active.Count - 1)
     last = Math.Clamp(rawLast + Overscan, 0, active.Count - 1)
   }
 
   public override func NeedsRealize(viewport VirtualViewport) bool {
     if dirty { return true }
-    computeRange(viewport, out var first, out var last, out var cross)
-    return first != cFirst || last != cLast || cross != cCross
+    computeRange(viewport, out var first, out var last, out var cross, out var gap)
+    return first != cFirst || last != cLast || cross != cCross || gap != cGap
   }
 
   public override func Realize(viewport VirtualViewport, output VirtualOutput) {
-    computeRange(viewport, out pFirst, out pLast, out pCross)
+    computeRange(viewport, out pFirst, out pLast, out pCross, out pGap)
     let vert = active.Axis == LayoutAxis.Vertical
     let off = active.Offsets
-    let totalMain = if let arr = off { arr[active.Count] } else { float64(active.Count) * active.FixedExtent }
+    let totalMain = active.Count == 0 ? 0.0 : position(active.Count, pGap) - pGap
     output.ItemCount = active.Count
     output.ContentSize = vert ? LayoutSize(pCross, totalMain) : LayoutSize(totalMain, pCross)
     if pLast < pFirst { return }
     let crossOpt float64? = pCross > 0.0 ? pCross : nil
     for i in pFirst ... (pLast + 1) {
-      let pos = if let arr = off { arr[i] } else { float64(i) * active.FixedExtent }
-      let ext = if let arr = off { arr[i + 1] - pos } else { active.FixedExtent }
+      let pos = position(i, pGap)
+      let ext = if let arr = off { arr[i + 1] - arr[i] } else { active.FixedExtent }
       let blob = active.RenderItem(i)
       output.Add(vert
         ? VirtualItem(i.ToString(), i, 0.0, pos, blob, crossOpt, ext)
@@ -489,7 +502,7 @@ internal sealed class CoreSubTreeVirtualListState : VirtualState {
 
   public override func OffsetOf(viewport VirtualViewport, key string) Point? {
     if !Int32.TryParse(key, out var idx) || idx < 0 || idx >= active.Count { return nil }
-    let pos = if let arr = active.Offsets { arr[idx] } else { float64(idx) * active.FixedExtent }
+    let pos = position(idx, gapOf(viewport))
     return active.Axis == LayoutAxis.Vertical ? Point{ X: 0.0, Y: pos } : Point{ X: pos, Y: 0.0 }
   }
 
@@ -497,6 +510,7 @@ internal sealed class CoreSubTreeVirtualListState : VirtualState {
     cFirst = pFirst
     cLast = pLast
     cCross = pCross
+    cGap = pGap
     dirty = false
   }
 }

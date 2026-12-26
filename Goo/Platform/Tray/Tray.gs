@@ -120,7 +120,7 @@ public class TrayIcon : IDisposable {
   internal func SetStatus(value TrayStatus) {
     if status == value { return }
     status = value
-    statusChanged.Raise(h -> h(value))
+    statusChanged.Raise(value, (h, v) -> h(v))
   }
 
   internal func PostStatus(value TrayStatus) {
@@ -139,7 +139,7 @@ public class TrayIcon : IDisposable {
   internal func PostActivation(nativeToken string? = nil) ->
     PostWithToken(nativeToken, () -> activated.Raise(h -> h()))
   internal func PostCommand(itemId string, nativeToken string? = nil) ->
-    PostWithToken(nativeToken, () -> commandActivated.Raise(h -> h(itemId)))
+    PostWithToken(nativeToken, () -> commandActivated.Raise(itemId, (h, v) -> h(v)))
 
   shared {
     private let activeIcons List[TrayIcon] = List[TrayIcon]()

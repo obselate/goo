@@ -39,6 +39,25 @@ internal sealed class BlobRareData {
   internal var ContainerFocusScope FocusScopeOptions?
 }
 
+/// Holds an Accessibility with the AccessibilityName and AccessibilityRole of the same element.
+internal sealed class AccessibilityParts {
+  internal var Declared Accessibility?
+  internal var Name string = ""
+  internal var Role AccessibilityRole
+
+  internal prop IsSet bool { get -> Name != "" || Role != AccessibilityRole.Auto }
+  internal prop Base Accessibility { get -> Declared ?? AccessibilityMetadata.Empty }
+  /// Gets the values of Declared with Name and Role on top.
+  internal prop Core CoreSubA11yCore {
+    get {
+      var core = Base.D
+      if Name != "" { core.Name = Name }
+      if Role != AccessibilityRole.Auto { core.Role = Role }
+      return core
+    }
+  }
+}
+
 internal sealed class BlobInteractionData {
   internal var OnClick Action?
   internal var OnClickAsync Func[Task]?
@@ -51,20 +70,35 @@ internal sealed class BlobInteractionData {
   internal var PointerDragAxis LayoutAxis?
   internal var OnWheel Action[WheelEvent]?
   internal var InputCallbacks InputCallbackSet?
-  internal var Accessibility Accessibility?
-  internal var AccessibilityName string = ""
-  internal var AccessibilityRole AccessibilityRole
+  /// An Accessibility, or AccessibilityParts after AccessibilityName or AccessibilityRole was set.
+  private var accessibility object?
+
+  internal prop Accessibility Accessibility? {
+    get -> accessibility is AccessibilityParts parts ? parts.Declared : accessibility as Accessibility?
+    set { if accessibility is AccessibilityParts parts { parts.Declared = value } else { accessibility = value } }
+  }
+  internal func EnsureAccessibilityParts() AccessibilityParts {
+    if accessibility is AccessibilityParts parts { return parts }
+    let made = AccessibilityParts{ Declared: accessibility as Accessibility? }
+    accessibility = made
+    return made
+  }
 
   internal prop HasAccessibility bool {
-    get -> Accessibility != nil || AccessibilityName != "" || AccessibilityRole != AccessibilityRole.Auto
+    get -> accessibility is AccessibilityParts parts
+      ? parts.Declared != nil || parts.IsSet : accessibility != nil
   }
   /// Gets the declaration with the name and role shortcuts on top.
   internal func MergedAccessibility() Accessibility? {
-    if AccessibilityName == "" && AccessibilityRole == AccessibilityRole.Auto { return Accessibility }
-    let merged = if let declared = Accessibility { Goo.Accessibility{...declared} } else { Goo.Accessibility() }
-    if AccessibilityName != "" { merged.D.Name = AccessibilityName }
-    if AccessibilityRole != AccessibilityRole.Auto { merged.D.Role = AccessibilityRole }
+    guard let parts = accessibility as AccessibilityParts? && parts.IsSet else { return Accessibility }
+    let merged = if let declared = parts.Declared { Goo.Accessibility{...declared} } else { Goo.Accessibility() }
+    merged.D = parts.Core
     return merged
+  }
+  /// Reports whether MergedAccessibility would equal current, without making it.
+  internal func MergesTo(current Accessibility?) bool {
+    guard let parts = accessibility as AccessibilityParts? && parts.IsSet && current != nil else { return false }
+    return current.D.Equals(parts.Core) && sameA11yRest(current, parts.Base)
   }
 
   internal prop PointerMask int32 {

@@ -68,7 +68,7 @@ public partial class Window {
 
   private func prepare() {
     applyRequestedSize()
-    if !IsOpen && Owner != nil { applyThemeResolved(SourceTheme, nil, nil, false) }
+    if !isOpen && Owner != nil { applyThemeResolved(SourceTheme, nil, nil, false) }
     if Title == "" {
       if defaultTitle == nil {
         using let p = Process.GetCurrentProcess()
@@ -253,7 +253,7 @@ public partial class Window {
         let scrollers = layout.ScrollNodes(n)
         if scrollers.Count > 0 {
           let dtf = float32(simDt)
-          let inst = Preferences.ReducedMotion == true || !smoothScrolling
+          let inst = preferences.ReducedMotion == true || !smoothScrolling
           let k = inst ? 1.0F : 1.0F - MathF.Exp(-dtf * 20.0F)
           var moved = false
           for si in 0 ... scrollers.Count {
@@ -548,8 +548,8 @@ public partial class Window {
           continue
         }
         let repl = rec.RebuildFiber(m, f)
-        if let top = rec.ErrorTaker?.MountedNode()?.Fiber { fiberBatch.Add(WinSubDirtyFiber(top, 0, fiberBatch.Count)) }
-        rec.ErrorTaker = nil
+        if let top = errorTaker?.MountedNode()?.Fiber { fiberBatch.Add(WinSubDirtyFiber(top, 0, fiberBatch.Count)) }
+        errorTaker = nil
         if m == repl { continue }
         if let parent = m.Parent {
           let idx = parent.Children.IndexOf(m)

@@ -51,19 +51,32 @@ internal struct CellHandlers[T Delegate] {
 
   internal func Raise(call Action[T]) {
     guard let list = items else { return }
-    for h in list { CallbackDispatch.Run(h.Owner, () -> call(h.Call)) }
+    for h in list { CallbackDispatch.Run(h.Owner, h.Call, call) }
+  }
+  internal func Raise[V any](value V, call Action[T, V]) {
+    guard let list = items else { return }
+    for h in list {
+      if h.Owner == nil { call(h.Call, value) }
+      else { CallbackDispatch.Run(h.Owner, (h.Call, value, call), (e (T, V, Action[T, V])) -> e.Item3(e.Item1, e.Item2)) }
+    }
   }
 
   /// Raises an event that can fire on every frame. It rebuilds no Cell.
-  internal func RaiseFrame(call Action[T]) {
+  internal func RaiseFrame[V any](value V, call Action[T, V]) {
     guard let list = items else { return }
-    for h in list { CallbackDispatch.Guard(h.Owner, () -> call(h.Call)) }
+    for h in list {
+      try { call(h.Call, value) } catch (err Exception) { if !CallbackDispatch.Take(err, h.Owner) { rethrow } }
+    }
   }
 
   /// Stops at the first handler that returns true.
-  internal func Any(call Func[T, bool]) bool {
+  internal func Any[V any](value V, call Func[T, V, bool]) bool {
     guard let list = items else { return false }
-    for h in list { if CallbackDispatch.Ask(h.Owner, () -> call(h.Call)) { return true } }
+    for h in list {
+      if CallbackDispatch.Ask(h.Owner, (h.Call, value, call), (e (T, V, Func[T, V, bool])) -> e.Item3(e.Item1, e.Item2)) {
+        return true
+      }
+    }
     return false
   }
 }
@@ -87,9 +100,7 @@ internal shared class CallbackDispatch {
     let owner = OwnerOf(code)
     return () -> {
       guard let cell = owner else { return work() }
-      var result T
-      runScoped(cell, () -> { result = work() })
-      return result
+      return runScoped(cell, work, (w Func[T]) -> w())
     }
   }
 
@@ -108,40 +119,54 @@ internal shared class CallbackDispatch {
   }
 
   /// Runs a callback and rebuilds its Cell. An error that no Cell takes leaves this call.
-  internal func Run(owner Cell?, call Action) {
-    guard let cell = owner else {
-      call()
-      return
-    }
+  internal func Run(owner Cell?, call Action) { Run(owner, call, (c Action) -> c()) }
+
+  internal func Run[T any](owner Cell?, value T, call Action[T]) {
+    let _ = Ask(owner, (value, call), (p (T, Action[T])) -> {
+      p.Item2(p.Item1)
+      return true
+    })
+  }
+
+  /// Runs a callback like Run and returns its answer.
+  internal func Ask[T any, R any](owner Cell?, value T, call Func[T, R]) R {
+    guard let cell = owner else { return call(value) }
     Cell.refusedError = nil
     // A document can change off the UI thread.
     if let window = cell.ContextWindow && !window.OwnsCurrentThread {
-      runOffThread(window, cell, call)
-      return
+      return askOffThread(window, cell, value, call)
     }
-    try { runScoped(cell, call) } catch (err Exception) { if !Catch(err, cell) { rethrow } }
+    var result R
+    try { result = runScoped(cell, value, call) } catch (err Exception) { if !Catch(err, cell) { rethrow } }
+    return result
   }
+  internal func Ask[R any](owner Cell?, call Func[R]) R -> Ask(owner, call, (c Func[R]) -> c())
 
-  private func runOffThread(window Window, cell Cell, call Action) {
+  private func askOffThread[T any, R any](window Window, cell Cell, value T, call Func[T, R]) R {
+    var result R
     try {
-      call()
+      result = call(value)
       window.Post(cell.RebuildFromState)
     } catch (err Exception) { if !window.Post(() -> DispatchErr(err, cell)) { rethrow } }
+    return result
   }
 
-  private func runScoped(cell Cell, call Action) {
+  private func runScoped[T any, R any](cell Cell, value T, call Func[T, R]) R {
     let prev = cell.BeginCallbackScope()
     var ok = false
     try {
-      call()
+      let result = call(value)
       ok = true
+      return result
     } finally { cell.EndCallbackScope(prev, ok) }
   }
 
   /// Runs a callback that does not rebuild its Cell.
   internal func Guard(owner Cell?, call Action) {
-    try { call() } catch (err Exception) { if owner?.CatchError(err, owner!!, true) == nil { rethrow } }
+    try { call() } catch (err Exception) { if !Take(err, owner) { rethrow } }
   }
+
+  internal func Take(error Exception, owner Cell?) bool -> owner?.CatchError(error, owner!!, true) != nil
 
   /// Sends an error of a callback to the nearest OnError. Returns false when no Cell takes it.
   internal func Catch(error Exception, owner Cell) bool {
@@ -150,15 +175,9 @@ internal shared class CallbackDispatch {
     return true
   }
 
-  internal func Ask[T any](owner Cell?, call Func[T]) T {
-    var result T
-    Run(owner, () -> { result = call() })
-    return result
-  }
-
   internal func Invoke(cb Action?, fb Cell?) { if let h = cb { Run(ResolveOwner(h, fb), h) } }
   internal func Invoke[T any](cb Action[T]?, v T, fb Cell?) {
-    if let h = cb { Run(ResolveOwner(h, fb), () -> h(v)) }
+    if let h = cb { Run(ResolveOwner(h, fb), v, h) }
   }
   internal func Invoke[T1 any, T2 any](cb Action[T1, T2]?, a T1, b T2, fb Cell?) {
     if let h = cb { Run(ResolveOwner(h, fb), () -> h(a, b)) }

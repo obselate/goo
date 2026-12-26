@@ -75,9 +75,12 @@ internal struct FlexRequest {
 internal data struct FlexKey(
   Width float32 = 0.0F, Height float32 = 0.0F, OwnerWidth float32 = 0.0F,
   OwnerHeight float32 = 0.0F, Density float32 = 0.0F, Flags int32 = 0) {
+  /// Compares the bits, because an unknown size is NaN.
   internal func Matches(in o FlexKey) bool -> Flags == o.Flags && Density == o.Density
-    && Width.Equals(o.Width) && Height.Equals(o.Height)
-    && OwnerWidth.Equals(o.OwnerWidth) && OwnerHeight.Equals(o.OwnerHeight)
+    && same(Width, o.Width) && same(Height, o.Height)
+    && same(OwnerWidth, o.OwnerWidth) && same(OwnerHeight, o.OwnerHeight)
+
+  private func same(a float32, b float32) bool -> BitConverter.SingleToInt32Bits(a) == BitConverter.SingleToInt32Bits(b)
 }
 
 internal struct FlexSize {
@@ -182,12 +185,11 @@ internal sealed class FlexMeasureCache {
     size = FlexSize{}
     let i = activeIndex(node, engineId)
     if i < 0 { return false }
-    let b = buckets[i]
-    let c = int32(b.Count)
-    return (c > 0 && matchSlot(in b.P0, in key, ref size))
-      || (c > 1 && matchSlot(in b.P1, in key, ref size))
-      || (c > 2 && matchSlot(in b.P2, in key, ref size))
-      || (c > 3 && matchSlot(in b.P3, in key, ref size))
+    let c = int32(buckets[i].Count)
+    return (c > 0 && matchSlot(in buckets[i].P0, in key, ref size))
+      || (c > 1 && matchSlot(in buckets[i].P1, in key, ref size))
+      || (c > 2 && matchSlot(in buckets[i].P2, in key, ref size))
+      || (c > 3 && matchSlot(in buckets[i].P3, in key, ref size))
   }
 
   internal func Store(node Node, engineId uint32, in key FlexKey, size FlexSize) {

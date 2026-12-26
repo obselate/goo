@@ -2,6 +2,7 @@ package Goo
 
 import System
 import System.Collections.Generic
+import System.Runtime.CompilerServices
 
 // Canonical fields occupy 0..123 (< 128) so every stored Node field fits in a 128-bit StyleMask.
 // Width..MaxHeight stay at 0..5 to preserve intrinsic-length eligibility checks.
@@ -59,23 +60,27 @@ internal data struct StyleMask {
   internal func Or(b StyleMask) StyleMask -> StyleMask{ Low: Low | b.Low, High: High | b.High }
   internal func And(b StyleMask) StyleMask -> StyleMask{ Low: Low & b.Low, High: High & b.High }
   internal func Sub(b StyleMask) StyleMask -> StyleMask{ Low: Low & ~b.Low, High: High & ~b.High }
+  @MethodImpl(MethodImplOptions.AggressiveInlining)
   internal func With(field StyleField) StyleMask {
     let o = maskOrd(field)
     return o < 64
       ? StyleMask{ Low: Low | (uint64(1) << o), High: High }
       : StyleMask{ Low: Low, High: High | (uint64(1) << (o - 64)) }
   }
+  @MethodImpl(MethodImplOptions.AggressiveInlining)
   internal func Has(field StyleField) bool {
     let o = maskOrd(field)
     return ((o < 64 ? Low : High) & (uint64(1) << (o & 63))) != uint64(0)
   }
 }
 
+@MethodImpl(MethodImplOptions.AggressiveInlining)
 private func maskOrd(field StyleField) int32 {
-  let ord = int32(field)
-  if ord < 0 || ord >= 128 { throw ArgumentOutOfRangeException("field") }
-  return ord
+  if uint32(field) >= uint32(128) { throwNotStored() }
+  return int32(field)
 }
+
+private func throwNotStored() { throw ArgumentOutOfRangeException("field") }
 
 /// Gets the fields that a shorthand opcode sets.
 internal func shorthandBits(field StyleField) uint64 -> switch field {
@@ -125,19 +130,19 @@ internal class StyleEntries {
   internal var Base StyleEntries?
   private var fieldMask StyleMask
   private var localCount int32
-  private var flags uint8
+  private var flags uint16
 
-  private func flag(bit uint8) bool -> (flags & bit) != uint8(0)
+  private func flag(bit uint16) bool -> (flags & bit) != uint16(0)
   internal prop LocalCount int32 { get -> localCount }
   internal prop Count int32 { get -> (Base?.localCount ?? 0) + localCount }
   internal prop FieldMask StyleMask { get -> fieldMask }
-  internal prop HasScrollbar bool { get -> flag(uint8(1)) }
-  internal prop HasDirection bool { get -> flag(uint8(2)) }
-  internal prop HasPaintBindings bool { get -> flag(uint8(4)) }
-  internal prop HasLogical bool { get -> flag(uint8(8)) }
-  internal prop HasDuplicates bool { get -> flag(uint8(16)) }
-  internal prop HasShorthand bool { get -> flag(uint8(32)) }
-  internal prop HasBackgroundColor bool { get -> fieldMask.Has(StyleField.BackgroundColor) || flag(uint8(64)) }
+  internal prop HasScrollbar bool { get -> flag(uint16(1)) }
+  internal prop HasDirection bool { get -> flag(uint16(2)) }
+  internal prop HasPaintBindings bool { get -> flag(uint16(4)) }
+  internal prop HasLogical bool { get -> flag(uint16(8)) }
+  internal prop HasDuplicates bool { get -> flag(uint16(16)) }
+  internal prop HasShorthand bool { get -> flag(uint16(32)) }
+  internal prop HasBackgroundColor bool { get -> fieldMask.Has(StyleField.BackgroundColor) || flag(uint16(64)) }
   /// Reports whether the background color of this list replaces a gradient from below it.
   internal prop HidesGradient bool { get -> HasBackgroundColor && !fieldMask.Has(StyleField.BackgroundGradient) }
 
@@ -157,22 +162,37 @@ internal class StyleEntries {
     flags = frozenBase.flags
   }
 
+  /// Gets the flag of a logical pair, such as PaddingStart and PaddingEnd.
+  private func logicalBit(field StyleField) uint16 ->
+    uint16(128 << ((int32(field) - int32(StyleField.MarginStart)) >> 1))
+
+  /// Reports whether a field from first to last can have a value.
+  @MethodImpl(MethodImplOptions.AggressiveInlining)
+  internal func HasAny(first StyleField, last StyleField) bool {
+    if first >= StyleField.MarginStart { return flag(logicalBit(first)) }
+    let bits = (uint64(2) << (int32(last) - int32(first))) - uint64(1)
+    let mask = int32(first) < 64 ? fieldMask.Low : fieldMask.High
+    return ((mask >> (int32(first) & 63)) & bits) != uint64(0)
+  }
+
   private func addBits(ref slot uint64, bits uint64) {
-    if (slot & bits) != uint64(0) { flags = flags | uint8(16) }
+    if (slot & bits) != uint64(0) { flags = flags | uint16(16) }
     slot = slot | bits
   }
 
   internal func Add(value StyleEntry) {
     let ord = int32(value.Field)
-    if value.Field == StyleField.Direction { flags = flags | uint8(2) }
-    if value.Payload is Scrollbar { flags = flags | uint8(1) }
-    if value.Payload is PaintBinding { flags = flags | uint8(value.Field == StyleField.BackgroundColor ? 68 : 4) }
-    else if ord >= int32(StyleField.MarginStart) { flags = flags | uint8(8) }
-    else if ord >= int32(StyleField.Padding) {
-      flags = flags | uint8(32)
+    if value.Payload is PaintBinding { flags = flags | uint16(value.Field == StyleField.BackgroundColor ? 68 : 4) }
+    else if ord < 64 { addBits(ref fieldMask.Low, uint64(1) << ord) }
+    else if ord < 128 {
+      addBits(ref fieldMask.High, uint64(1) << (ord - 64))
+      if value.Field == StyleField.Direction { flags = flags | uint16(2) }
+      else if value.Payload is Scrollbar { flags = flags | uint16(1) }
+    } else if ord >= int32(StyleField.MarginStart) { flags = flags | uint16(8) | logicalBit(value.Field) }
+    else {
+      flags = flags | uint16(32)
       addBits(ref fieldMask.Low, shorthandBits(value.Field))
-    } else if ord < 64 { addBits(ref fieldMask.Low, uint64(1) << ord) }
-    else { addBits(ref fieldMask.High, uint64(1) << (ord - 64)) }
+    }
     switch localCount {
       case 0 { s0 = value }
       case 1 { s1 = value }
@@ -195,8 +215,7 @@ internal class StyleEntries {
   internal func AddStroke(v Stroke) {
     let cur = v.Paint.IsCurrentColor
     let c = cur ? Color.Transparent : v.Paint.Color
-    let bits = int32(v.Cap) | (int32(v.Join) << 2) | (int32(v.VectorEffect) << 4)
-      | (cur ? 32 : 0) | (v.Paint.Gradient != nil ? 64 : 0)
+    let bits = int32(v.Cap) | (int32(v.Join) << 2) | (int32(v.VectorEffect) << 4) | (cur ? 32 : 0)
     Add(packLengthEntry(StyleField.ShapeStrokeWidth, Length.Px(v.Width)))
     Add(StyleEntry{ Field: StyleField.ShapeStrokeColor, A: c.R01, B: c.G01, C: c.B01, D: c.A01 })
     Add(float64StyleEntry(StyleField.MiterLimit, v.MiterLimit))
@@ -240,7 +259,7 @@ internal class StyleEntries {
     Base = nil
     localCount = 0
     fieldMask = StyleMask{}
-    flags = uint8(0)
+    flags = uint16(0)
     for i in 0 ... kept.Count { Add(kept[i]) }
   }
 
@@ -256,11 +275,6 @@ internal class StyleEntries {
   /// Moves the parts from first to last behind the values set after them.
   /// The last entry of a field wins, so a part beats its shorthand in any order.
   internal func PartsLast(first StyleField, last StyleField) {
-    const Corners = uint64(15) << int32(StyleField.BorderTopLeftRadius)
-    let possible = if first >= StyleField.MarginStart { HasLogical }
-      else if first == StyleField.BorderTopLeftRadius { (fieldMask.Low & Corners) != uint64(0) }
-      else { HasDuplicates }
-    if !possible { return }
     var c = Cursor()
     while c.MoveNext() {
       if isPart(c.Current, first, last) {
@@ -289,7 +303,8 @@ internal class StyleEntries {
 internal func isRelativeStyleLength(e StyleEntry) bool ->
   StyleFields.Kind(e.Field) == FieldKind.KLength && int32(e.B) >= int32(LengthUnit.Em)
 internal func entryLength(e StyleEntry) Length -> Length{ Unit: LengthUnit(int32(e.B)), Value: e.A }
-internal func packLengthEntry(f StyleField, v Length) StyleEntry -> StyleEntry{ Field: f, A: v.Value, B: float32(int32(v.Unit)) }
+internal func packLengthEntry(f StyleField, v Length, shorthand bool = false) StyleEntry ->
+  StyleEntry{ Field: f, A: v.Value, B: float32(int32(v.Unit)), Shorthand: shorthand }
 internal func entryText(e StyleEntry) string? -> e.Payload as string?
 internal func entryShadows(e StyleEntry) []?BoxShadow -> e.Payload as []?BoxShadow
 internal func entryPath(e StyleEntry) VectorPath ->

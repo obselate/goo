@@ -77,12 +77,20 @@ public class Text : Element {
 
   private var content string = ""
   private var selectable bool
+  private var rangesFromSpans bool
   internal var SvgTextMode uint8
 
   internal override func coreBlob() { }
 
-  /// Gets or sets the displayed text.
-  public prop Content string { get -> content set -> setMut(&content, value ?? "") }
+  /// Gets or sets the displayed text. New text drops the styles and the links of the spans.
+  public prop Content string {
+    get -> content
+    set {
+      setMut(&content, value ?? "")
+      if rangesFromSpans { StyleRanges = []TextStyleRange{} }
+      if let rare = Rare { rare.TextLinks = nil }
+    }
+  }
   /// Gets or sets whether the text supports selection and copy without editing or a caret.
   public prop Selectable bool { get -> selectable set -> setMut(&selectable, value) }
 
@@ -103,6 +111,7 @@ public class Text : Element {
     set {
       CheckMutable()
       PassiveTextRangeBlobs.Write(this, value)
+      rangesFromSpans = false
     }
   }
 
@@ -171,7 +180,10 @@ public class Text : Element {
       }
       offset += text.Length
     }
-    if let styleArr = ranges { StyleRanges = styleArr }
+    if let styleArr = ranges {
+      StyleRanges = styleArr
+      rangesFromSpans = true
+    }
     if let linkArr = links { EnsureRare().TextLinks = linkArr }
   }
 }

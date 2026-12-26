@@ -154,7 +154,16 @@ internal partial class VulkanSceneCompiler {
     if paintOuterShadow { PaintBoxShadows(n, b, op, tr, false) }
     if let g = n.BackgroundGradient { PaintGradient(n, g, b, op, tr, clipOwnsOuter) }
     else { PaintSolid(n.BackgroundColor, n, b, op, tr, clipOwnsOuter) }
-    imageScene?.Emit(frame, b, BackgroundImageLayouts.Binding(n), n.BackgroundImageFit, op, tr)
+    if n.HasBackgroundImageState && BackgroundImageLayouts.Source(n) != nil {
+      let chain = frame.ActiveClipChainId
+      if !clipOwnsOuter && HasRadius(n, b) {
+        let round = ResolveRoundedOverflowClip(n, b, b, tr, chain, true)
+        if round >= 0 { SetClip(round) }
+        else { MarkUnsupported(n, SceneSubUField.BorderRadius, SceneSubUPrim.RectClipRounded) }
+      }
+      imageScene?.Emit(frame, b, BackgroundImageLayouts.Binding(n), n.BackgroundImageFit, op, tr)
+      SetClip(chain)
+    }
     if n.Kind != NodeKind.Image { PaintBoxShadows(n, b, op, tr, true) }
   }
 
@@ -170,6 +179,7 @@ internal partial class VulkanSceneCompiler {
     if n.Kind == NodeKind.Shape {
       if n.ShapePainterDraw != nil {
         textComplete = PaintPainterShape(n, b, op, tr, shapeParentChain)
+        PaintBoxShadows(n, b, op, tr, true)
         return
       }
       let outline = ShapeGeometry.Stroke(n, shapeGeom)
@@ -180,9 +190,10 @@ internal partial class VulkanSceneCompiler {
     SetClip(contentChain)
     if n.Kind == NodeKind.Image {
       if let img = imageScene {
+        let picture = OverflowB(n, b)
         if n.HasGpuSurfaceState {
-          img.EmitGpuSurface(frame, b, GpuSurfaceLayouts.Binding(n), n.ImageFit, op, tr)
-        } else { img.Emit(frame, b, ImageLayouts.Binding(n), n.ImageFit, op, tr) }
+          img.EmitGpuSurface(frame, picture, GpuSurfaceLayouts.Binding(n), n.ImageFit, op, tr)
+        } else { img.Emit(frame, picture, ImageLayouts.Binding(n), n.ImageFit, op, tr) }
       }
     } else if n.Kind == NodeKind.Text {
       if let ts = textScene {
@@ -274,6 +285,7 @@ internal partial class VulkanSceneCompiler {
 
   private func PaintBoxShadows(n Node, b ConservativeBounds, op float32, tr int32, insetOnly bool) {
     var i = boxShadowCount(n.BoxShadows) - 1
+    if i < 0 { return }
     let sup = CanShadow(n)
     while i >= 0 {
       let s = boxShadowAt(n.BoxShadows, i--)
@@ -349,6 +361,11 @@ internal partial class VulkanSceneCompiler {
     return w <= 0.0F || h <= 0.0F ? ConservativeBounds{} : SceneSubRect(b.X + l, b.Y + t, w, h)
   }
 
+  // Clips overflow. A picture stays inside its padding, as in CSS.
+  private func OverflowB(n Node, b ConservativeBounds) ConservativeBounds -> n.Kind == NodeKind.Image
+    ? SceneSubRect(BoxGeometry.ContentLeft(n), BoxGeometry.ContentTop(n),
+      BoxGeometry.ContentWidth(n), BoxGeometry.ContentHeight(n)) : PadB(n, b)
+
   private func ScrollbarViewportBounds(n Node, pad ConservativeBounds) ConservativeBounds {
     let (v, h) = (verticalScrollbarGutter(n), horizontalScrollbarGutter(n))
     if v <= 0.0F && h <= 0.0F { return ConservativeBounds{} }
@@ -359,12 +376,13 @@ internal partial class VulkanSceneCompiler {
         ? BoxGeometry.ContentTop(n) - BoxGeometry.PaddingEdgeTop(n) + scrollViewportHeight(n) : pad.Height))
   }
 
-  private func PaddingEdgeRadius(
-    n Node, v Length, fb Length, b ConservativeBounds, ins ConservativeBounds, l bool, t bool) float32 ->
-    Math.Clamp(Radius(v, fb, b) - MathF.Max(
-      BoxGeometry.BorderWidth(n, l ? PhysicalEdge.Left : PhysicalEdge.Right),
-      BoxGeometry.BorderWidth(n, t ? PhysicalEdge.Top : PhysicalEdge.Bottom)),
-      0.0F, MathF.Min(ins.Width, ins.Height) * 0.5F)
+  private func InnerRadius(
+    n Node, v Length, fb Length, b ConservativeBounds, ins ConservativeBounds, l bool, t bool, content bool) float32 {
+    let (x, y) = (l ? PhysicalEdge.Left : PhysicalEdge.Right, t ? PhysicalEdge.Top : PhysicalEdge.Bottom)
+    let inset = content ? MathF.Max(BoxGeometry.Inset(n, x), BoxGeometry.Inset(n, y))
+      : MathF.Max(BoxGeometry.BorderWidth(n, x), BoxGeometry.BorderWidth(n, y))
+    return Math.Clamp(Radius(v, fb, b) - inset, 0.0F, MathF.Min(ins.Width, ins.Height) * 0.5F)
+  }
 
   private func PaintOutline(n Node, b ConservativeBounds, op float32, tr int32, inset bool = false) {
     var ring = inset ? b : OutlineBounds(n, b)
@@ -429,7 +447,7 @@ internal partial class VulkanSceneCompiler {
   }
 
   private func OutlineBounds(n Node, b ConservativeBounds) ConservativeBounds {
-    if n.Kind == NodeKind.Shape || !n.HasOutlineState || b.IsEmpty || n.OutlineColor.A <= 0.0F {
+    if !n.HasOutlineState || b.IsEmpty || n.OutlineColor.A <= 0.0F {
       return ConservativeBounds{}
     }
     let w = SnapDensity(n, n.OutlineWidth.PxValue, true)
@@ -459,7 +477,7 @@ internal partial class VulkanSceneCompiler {
     var res = n.Kind != NodeKind.Shape && HasRadius(n, b)
       && (n.BackgroundColor.A > 0.0F || n.BackgroundGradient != nil || HasBorder(n, b))
       ? b.Inflate(1.0F) : b
-    if n.Kind == NodeKind.Shape {
+    if HasShapePath(n) {
       res = ShapePaintedBounds(res, ShapeGeometry.Resolve(n, Rect{ X: b.X, Y: b.Y, W: b.Width, H: b.Height }))
     } else if n.SvgAlphabeticBaseline {
       let asc = n.FontSize.Unit == LengthUnit.Px && Single.IsFinite(n.FontSize.Value)
@@ -659,20 +677,6 @@ internal partial class VulkanSceneCompiler {
     return frame.AddTransform(rec)
   }
 
-  private func BuildAffineFromTransform(t Transform, refW float32, refH float32) PrimitiveTransform {
-    let rad = (t.Rotate % 360.0) * Math.PI / 180.0
-    let (cosR, sinR) = (float32(Math.Cos(rad)), float32(Math.Sin(rad)))
-    let tanX = t.SkewX == 0.0 ? 0.0F : float32(Math.Tan((t.SkewX % 360.0) * Math.PI / 180.0))
-    let tanY = t.SkewY == 0.0 ? 0.0F : float32(Math.Tan((t.SkewY % 360.0) * Math.PI / 180.0))
-    let (sx, sy) = (float32(t.Scale * t.ScaleX), float32(t.Scale * t.ScaleY))
-    return PrimitiveTransform{
-      A: (cosR - sinR * tanY) * sx, B: (sinR + cosR * tanY) * sx,
-      C: (cosR * tanX - sinR) * sy, D: (sinR * tanX + cosR) * sy,
-      TX: t.TranslateX.Unit == LengthUnit.Percent ? t.TranslateX.Value * 0.01F * refW : t.TranslateX.PxValue,
-      TY: t.TranslateY.Unit == LengthUnit.Percent ? t.TranslateY.Value * 0.01F * refH : t.TranslateY.PxValue,
-    }
-  }
-
   private func ResolveVectorColor(paint Paint, cur Color) Color ->
     !paint.IsCurrentColor ? paint.Color : paint.Color.A01 >= 1.0F ? cur
       : Color.FromNormalized(cur.R01, cur.G01, cur.B01, cur.A01 * paint.Color.A01)
@@ -778,12 +782,8 @@ internal partial class VulkanSceneCompiler {
         }
         case PainterCommandKind.TransformBegin {
           (trStack ??= List[int32](4)).Add(activeTr)
-          var m = BuildAffineFromTransform(cmd.TransformValue, b.Width, b.Height)
-          let ox = cx + cmd.OriginX
-          let oy = cy + cmd.OriginY
-          m.TX += ox - m.A * ox - m.C * oy
-          m.TY += oy - m.B * ox - m.D * oy
-          activeTr = PushPainterTransform(ToTrRec(m, activeTr))
+          activeTr = PushPainterTransform(ToTrRec(
+            ShapeGeometry.PainterTransform(cmd, b.Width, b.Height, cx, cy), activeTr))
         }
         case PainterCommandKind.TransformEnd { activeTr = PopStack(trStack, activeTr) }
         case PainterCommandKind.Text {
@@ -994,7 +994,7 @@ internal partial class VulkanSceneCompiler {
     for ci in first ... first + doc.ChildCounts[nodeIdx] {
       let ct = player?.EffectiveTransform(ci, doc.Nodes[ci].Transform) ?? doc.Nodes[ci].Transform
       let childW = IsIdentityVectorTransform(ct) ? worldTr
-        : MulTr(worldTr, BuildAffineFromTransform(ct, svgBox.Width, svgBox.Height))
+        : MulTr(worldTr, TransformGeometry.Affine(ct, svgBox.Width, svgBox.Height))
       ComputeVectorSubtreeWorldBounds(asset, doc, player, ci, depth + 1, svgBox, childW, ref acc)
     }
   }
@@ -1013,7 +1013,7 @@ internal partial class VulkanSceneCompiler {
     let localCol = v.LocalColor ?? inhCol
     let localTr = player?.EffectiveTransform(nodeIdx, v.Transform) ?? v.Transform
     let activeTr = IsIdentityVectorTransform(localTr) ? parentTr
-      : PushPainterTransform(ToTrRec(BuildAffineFromTransform(localTr, svgBox.Width, svgBox.Height), parentTr))
+      : PushPainterTransform(ToTrRec(TransformGeometry.Affine(localTr, svgBox.Width, svgBox.Height), parentTr))
     SetTr(activeTr)
     var draws = 0
     if localOp < 1.0F { CountVectorDraws(asset, doc, player, nodeIdx, depth, ref draws) }

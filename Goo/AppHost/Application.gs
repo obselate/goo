@@ -546,7 +546,7 @@ public shared class Application {
     private var graphicsUnavailable CellHandlers[Action[GraphicsUnavailableEventArgs]]
 
     internal func NotifyGraphicsUnavailable(args GraphicsUnavailableEventArgs) {
-        graphicsUnavailable.Raise(h -> h(args))
+        graphicsUnavailable.Raise(args, (h, v) -> h(v))
     }
 
     private func enqueueLocked(owned ApplicationActivation) {
@@ -634,7 +634,7 @@ public shared class Application {
                     Volatile.Write(ref pendingActivationCount, pendingActivations.Count)
                 }
                 CurrentActivationToken = value.NativeActivationToken
-                try { applicationActivated.Raise(h -> h(value)) }
+                try { applicationActivated.Raise(value, (h, v) -> h(v)) }
                 finally { CurrentActivationToken = nil }
             }
         } finally { deliveringActivation = false }

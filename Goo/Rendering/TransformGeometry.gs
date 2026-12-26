@@ -133,6 +133,24 @@ internal class TransformGeometry {
         ? TransformPoint{} : TransformPoint(true, rx, ry)
     }
 
+    internal func Affine(t Transform, refW float32, refH float32) PrimitiveTransform {
+      let rad = (t.Rotate % 360.0) * Math.PI / 180.0
+      let (cosR, sinR) = (float32(Math.Cos(rad)), float32(Math.Sin(rad)))
+      let tanX = t.SkewX == 0.0 ? 0.0F : float32(Math.Tan((t.SkewX % 360.0) * Math.PI / 180.0))
+      let tanY = t.SkewY == 0.0 ? 0.0F : float32(Math.Tan((t.SkewY % 360.0) * Math.PI / 180.0))
+      let (sx, sy) = (float32(t.Scale * t.ScaleX), float32(t.Scale * t.ScaleY))
+      return PrimitiveTransform{
+        A: (cosR - sinR * tanY) * sx, B: (sinR + cosR * tanY) * sx,
+        C: (cosR * tanX - sinR) * sy, D: (sinR * tanX + cosR) * sy,
+        TX: t.TranslateX.Unit == LengthUnit.Percent ? t.TranslateX.Value * 0.01F * refW : t.TranslateX.PxValue,
+        TY: t.TranslateY.Unit == LengthUnit.Percent ? t.TranslateY.Value * 0.01F * refH : t.TranslateY.PxValue,
+      }
+    }
+
+    /// Maps a point from outside a transform to inside it.
+    internal func Invert(m PrimitiveTransform, x float32, y float32) TransformPoint ->
+      invertLinear(Affine2D{ A: m.A, B: m.B, C: m.C, D: m.D }, x - m.TX, y - m.TY, true)
+
     internal func ContentPoint(n Node, x float32, y float32, verticalOnly bool = false) TransformPoint ->
       ContentPoint(n, x, y, verticalOnly ? 0.0F : n.PlacedScrollX, n.PlacedScrollY)
 

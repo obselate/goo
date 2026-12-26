@@ -477,7 +477,7 @@ internal class FocusManager {
         n.BumpScenePaintVersion()
       }
       let immediateScroll = resolver.Owner?.SmoothScrollingInternal == false
-        || resolver.Owner?.Preferences.ReducedMotion == true
+        || resolver.Owner?.preferences.ReducedMotion == true
       let _ = ScrollState.IntoView(n, immediate: immediateScroll)
     }
     return changeGen != before

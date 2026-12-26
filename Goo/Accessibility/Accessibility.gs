@@ -659,6 +659,7 @@ internal class CoreSubA11yTree : AccessibilityTree {
 internal shared class AccessibilityMetadata {
     internal let EmptyHandles []ElementHandle = []ElementHandle{}
     internal let EmptyActions []AccessibilityAction = []AccessibilityAction{}
+    internal let Empty Accessibility = Accessibility()
     internal let EmptyIds []AccessibilityId = []AccessibilityId{}
     internal let EmptyNodes []AccessibilityNode = []AccessibilityNode{}
     internal let EmptyRels CoreSubA11yRelIds = CoreSubA11yRelIds()
@@ -729,8 +730,11 @@ internal shared class AccessibilityMetadata {
 
     internal func Value(n Node) Accessibility? -> n.AccessibilityDeclaration
 
-    internal func Sync(n Node, b Blob) bool {
-        let next = (b as Element?)?.Accessibility
+    internal func Sync(n Node, el Element) bool {
+        if n.AccessibilityAttachmentSource == nil && el.Interaction?.MergesTo(n.AccessibilityDeclaration) == true {
+            return false
+        }
+        let next = el.Accessibility
         next?.Validate()
         if let src = n.AccessibilityAttachmentSource {
             if !sameA11y(src.Value, next) {
@@ -918,8 +922,11 @@ private func checkFrozen(frozen Type?) {
 
 private func sameA11y(l Accessibility?, r Accessibility?) bool ->
     l == nil || r == nil ? l == r
-        : l.D.Equals(r.D) && l.Hidden == r.Hidden && sameArray(l.RawActions, r.RawActions)
-            && l.OnAction == r.OnAction && sameRels(l.Relationships, r.Relationships)
+        : l.D.Equals(r.D) && sameA11yRest(l, r)
+
+internal func sameA11yRest(l Accessibility, r Accessibility) bool ->
+    l.Hidden == r.Hidden && sameArray(l.RawActions, r.RawActions)
+        && l.OnAction == r.OnAction && sameRels(l.Relationships, r.Relationships)
 
 private func sameRels(l AccessibilityRelationships?, r AccessibilityRelationships?) bool {
     if l == nil || r == nil { return l == r }
@@ -936,7 +943,7 @@ private func cloneHandles(values IReadOnlyList[ElementHandle]?, name string) []E
 }
 
 private func cloneActions(values IReadOnlyList[AccessibilityAction]?) []AccessibilityAction {
-    guard let src = values else { return AccessibilityMetadata.EmptyActions }
+    guard let src = values && src.Count != 0 else { return AccessibilityMetadata.EmptyActions }
     let res = [src.Count]AccessibilityAction
     for i in 0 ... src.Count {
         checkEnum(int32(src[i]), int32(AccessibilityAction.ScrollIntoView), "Action")

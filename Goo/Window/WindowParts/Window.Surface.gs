@@ -260,7 +260,7 @@ public partial class Window {
   private const PfPos = WindowPlacementFields.Position
   private const PfState = WindowPlacementFields.State
   private var backdrop WindowBackdrop
-  private var backdropFallbackColor Color = Color.Black
+  private var backdropFallbackColor Color?
   private var contentUnderTitlebar bool
   private var initiallyVisible bool = true
   private var focusable bool = true
@@ -277,7 +277,7 @@ public partial class Window {
   private var uiScale float64 = 1.0
   private var uiScaleSet bool
   private var contentScale float64 = 1.0
-  private var preferences PlatformPreferences
+  internal var preferences PlatformPreferences
 
   internal func resolvedFrameTheme() SystemTheme? ->
     switch ThemeModeInternal {
@@ -373,10 +373,10 @@ public partial class Window {
   }
 
   /// Gets or sets the opaque window background used when requested blur is unavailable.
-  /// Defaults to black. Foreground content is rendered over this color normally.
+  /// Defaults to Background without its transparency. Foreground content is rendered over this color normally.
   /// A color set here stays when the Theme changes.
   public prop BackdropFallbackColor Color {
-    get -> Follow(backdropFallbackColor)
+    get -> Follow(backdropFallbackColor ?? Background.WithOpacity(1.0))
     set(v) {
       requireUiThread("Window.BackdropFallbackColor")
       WinSubArg(v.A == uint8(255), "value", "Backdrop fallback must be opaque")
@@ -384,7 +384,7 @@ public partial class Window {
       applyBackdropFallback(v)
     }
   }
-  private func applyBackdropFallback(v Color) {
+  private func applyBackdropFallback(v Color?) {
     if backdropFallbackColor == v { return }
     backdropFallbackColor = v
     SettingChanged()
@@ -393,7 +393,7 @@ public partial class Window {
 
   private prop RenderBackground Color {
     get -> (backdrop is WindowBackdrop.Blurred or WindowBackdrop.Mica) && !BackdropAvailable
-      ? backdropFallbackColor
+      ? BackdropFallbackColor
       : (backdrop == WindowBackdrop.Opaque && IsTransparent && Background.A < uint8(255)
         ? Background.WithOpacity(1.0) : Background)
   }
@@ -433,7 +433,7 @@ public partial class Window {
       if let n = host && hasCap(n, WindowCapabilities.Focusability) { n.SetFocusable(v) }
       focusable = v
       SettingChanged()
-      if !v && IsOpen { handleFocusChanged(false) }
+      if !v && isOpen { handleFocusChanged(false) }
     }
   }
 
@@ -542,7 +542,7 @@ public partial class Window {
       mgr.RequestDelivery()
       mgr.Publish(node)
     }
-    notifications.VisibilityChanged.Raise(h -> h(visible))
+    notifications.VisibilityChanged.Raise(visible, (h, v) -> h(v))
   }
 
   /// Requests restoration of a minimized window, raising, and keyboard activation.
@@ -553,7 +553,7 @@ public partial class Window {
   /// @returns True when the host accepted the activation request.
   public func RequestActivation() bool {
     requireUiThread("Window.RequestActivation")
-    if !IsOpen || !focusable || family?.Dialog != nil { return false }
+    if !isOpen || !focusable || family?.Dialog != nil { return false }
     if let child = family?.BlockingChild { return child.RequestActivation() }
     guard let n = openHost else { return false }
     return finishShow(n.RequestActivation())
@@ -627,9 +627,9 @@ public partial class Window {
       let child = pending[pending.Length - 1 - i]
       runCleanup(ref st.CloseError, () -> {
         child.popup?.Dismiss(PopupDismissReason.OwnerClosed)
-        if child.IsOpen { child.Close() }
+        if child.isOpen { child.Close() }
       })
-      if child.IsOpen {
+      if child.isOpen {
         done = false
         if child.popup != nil { break }
       }
@@ -784,7 +784,7 @@ public partial class Window {
   /// @exception InvalidOperationException when called off the window's bound owner thread.
   public func RestorePlacement(saved WindowPlacement) bool {
     requireUiThread("Window.RestorePlacement")
-    if !saved.IsValid() || !IsOpen { return false }
+    if !saved.IsValid() || !isOpen { return false }
     let displays = GetDisplays()
     if displays.Count == 0 { return false }
     let disp = matchPlacementDisplay(displays, saved)
@@ -990,7 +990,7 @@ public partial class Window {
 
   private func beginInteraction(name string, edge WindowHitResult) WindowOperationResult {
     requireUiThread(name)
-    guard let n = sdl else { return IsOpen ? WindowOperationResult.Unsupported : WindowOperationResult.Closed }
+    guard let n = sdl else { return isOpen ? WindowOperationResult.Unsupported : WindowOperationResult.Closed }
     return n.IsClosing ? WindowOperationResult.Closed
       : (state == WindowState.Normal ? n.BeginInteraction(edge) : WindowOperationResult.Unsupported)
   }
@@ -1000,7 +1000,7 @@ public partial class Window {
       || px >= float64(host?.LogicalWidth ?? width) || py >= float64(host?.LogicalHeight ?? height)
       || hitTest(int32(px), int32(py)) != WindowHitResult.Draggable { return false }
     let pos = Point{ X: px / NativeScale, Y: py / NativeScale }
-    try { return titlebarDoubleClicked.Any(h -> h(pos)) } catch (error Exception) {
+    try { return titlebarDoubleClicked.Any(pos, (h, v) -> h(v)) } catch (error Exception) {
       Post(() -> ExceptionDispatchInfo.Capture(error).Throw())
       return true
     }
@@ -1093,6 +1093,6 @@ public partial class Window {
     if prev.Theme != value.Theme || (prev.HighContrast == true) != (value.HighContrast == true) {
       refreshThemeForPreferences()
     }
-    notifications.PreferencesChanged.Raise(h -> h(value))
+    notifications.PreferencesChanged.Raise(value, (h, v) -> h(v))
   }
 }

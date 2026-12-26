@@ -477,6 +477,7 @@ internal class Node {
     }
   }
   internal prop SolverMode LayoutSolverMode { get -> LayoutSolverMode(getLayoutField(23, 3u)) set -> setLayoutField(23, 3u, int32(value)) }
+  internal prop HasFlexShrink bool { get -> lBit(1u << 26) }
   internal prop SvgAlphabeticBaseline bool { get -> lBit(1u << 25) set -> sLBit(1u << 25, value) }
   internal prop HasVectorState bool { get -> lBit(1u << 30) set -> sLBit(1u << 30, value) }
   internal prop SvgTextLayout bool { get -> lBit(1u << 31) set -> sLBit(1u << 31, value) }

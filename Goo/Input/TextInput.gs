@@ -128,7 +128,7 @@ internal class TextInput {
   }
 
   private func blinkingCaret() Node? {
-    if let w = owner && w.IsOpen && !w.IsFocused { return nil }
+    if let w = owner && w.isOpen && !w.IsFocused { return nil }
     guard let f = focusedActive() && inputSubIsTextKind(f) && f.Opacity > 0.0F else { return nil }
     return (f.Kind == NodeKind.Editor ? f.EditorCaretColor : f.EntryCaretColor).A > 0.0F ? f : nil
   }
