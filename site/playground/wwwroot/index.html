@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Playground | Goo</title>
+<link rel="icon" href="../goo_light_icon.svg">
+<style>
+* { box-sizing:border-box }
+:root { color-scheme:dark }
+body { margin:0; background:#090b10; color:#eceded; font:16px system-ui,sans-serif }
+header, nav, .bar, header a { display:flex; align-items:center; gap:22px }
+header { padding:0 4vw; height:76px; border-bottom:1px solid #232834 }
+header a:first-child { gap:8px; margin-right:auto }
+a { color:inherit; text-decoration:none }
+a:hover { color:#81b7ff }
+main { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:22px; padding:3vh 4vw; height:calc(100dvh - 76px) }
+section { display:flex; flex-direction:column; min-height:0; border:1px solid #2a3140; border-radius:16px; overflow:hidden; background:#10141b }
+.bar { background:#161b25; height:58px; flex:none; padding:0 18px; gap:14px }
+strong { margin-right:auto; font-weight:600 }
+button, label { font:500 14px system-ui; color:inherit; background:none; border:none; cursor:pointer }
+input { accent-color:#81b7ff }
+button:hover { color:#81b7ff }
+#run { background:#eceded; color:#090b10; border-radius:8px; padding:8px 16px }
+#run:disabled { opacity:.5 }
+select { margin-right:auto; font:600 15px system-ui; color:#edf1fa; border:1px solid #364050; border-radius:8px; padding:6px 36px 6px 12px; cursor:pointer; appearance:none;
+    background:#10141b url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%23eceded' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 12px center }
+select:hover, select:focus-visible { border-color:#81b7ff }
+#editor,canvas { width:100%; flex:1; min-height:0; height:0; border:none; outline:none }
+canvas { touch-action:none }
+#native { width:100%; max-width:calc((94dvh - 136px) * 600 / 460); align-self:center; cursor:pointer }
+[hidden] { display:none }
+#editor .cm-editor { height:100%; background:#10141b; font:15px/1.6 ui-monospace,monospace }
+#editor .cm-gutters { background:#10141b; color:#7f8da5; border:none }
+#editor .cm-content { padding:16px 4px }
+#editor .cm-scroller { overflow:auto; line-height:1.6 }
+#editor .cm-focused { outline:1px solid #478ad1; outline-offset:-1px }
+output { display:flex; align-items:center; gap:9px; font-size:14px; color:#a9c6ee }
+output[aria-busy=true]::before { content:""; width:14px; height:14px; border:2px solid #364050; border-top-color:#eceded; border-right-color:#81b7ff; border-radius:50% }
+@media (prefers-reduced-motion:no-preference) {
+    output[aria-busy=true]::before { animation:spin .75s linear infinite }
+}
+@keyframes spin { to { transform:rotate(1turn) } }
+pre { padding:16px; color:#ffb499; white-space:pre-wrap; margin:0; max-height:30%; overflow:auto }
+pre:empty { display:none }
+@media(max-width:850px){ main{grid-template-columns:1fr; grid-template-rows:11fr 9fr; gap:12px} header,nav{gap:12px} header{font-size:14px} .bar{gap:6px;padding:0 10px} }
+</style>
+
+<header>
+<a href="../" aria-label="Goo"><img width="33" src="../goo_light_icon.svg" alt=""><img width="64" src="../goo_light_type.svg" alt="Goo"></a>
+<nav><a href="../docs/">Docs</a><a href="../examples/">Examples</a><a href="../api/">API</a><a href="https://github.com/obselate/goo">GitHub</a></nav>
+</header>
+<main>
+<section>
+<div class="bar"><select aria-label="Language">
+<option value="csharp">C#</option>
+<option value="fsharp">F#</option>
+<option value="gsharp">G#</option>
+<option value="visual-basic">Visual Basic</option>
+<option value="powershell">PowerShell</option>
+</select><label><input type="checkbox" checked> Live</label><button id="reset">Reset</button><button id="run" disabled>Run</button></div>
+<div id="editor"></div>
+<pre role="alert"></pre>
+</section>
+<section>
+<div class="bar"><strong>Goo preview</strong><output aria-busy="true">Loading compiler…</output></div>
+<img id="native" hidden alt="Interactive PowerShell window">
+<canvas id="goo" aria-label="Interactive Goo preview"></canvas>
+</section>
+</main>
+<script type="module" src="main.js"></script>
+</html>

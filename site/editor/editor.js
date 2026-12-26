@@ -1,0 +1,25 @@
+import { basicSetup } from 'codemirror'
+import { EditorView, keymap } from '@codemirror/view'
+import { EditorState, Prec } from '@codemirror/state'
+import { StreamLanguage } from '@codemirror/language'
+import { oneDark } from '@codemirror/theme-one-dark'
+import { modes } from './modes.js'
+
+export function createEditor(parent, onChange, run) {
+    const view = new EditorView({ parent })
+    return {
+        show(language, source) {
+            view.setState(EditorState.create({
+                doc: source,
+                extensions: [
+                    basicSetup, oneDark, StreamLanguage.define(modes[language]),
+                    EditorView.lineWrapping,
+                    EditorView.contentAttributes.of({'aria-label': 'Goo source'}),
+                    EditorView.updateListener.of(update => { if (update.docChanged) onChange() }),
+                    Prec.high(keymap.of([{key:'Mod-Enter', run() { run(); return true }}]))
+                ]
+            }))
+        },
+        get source() { return view.state.doc.toString() }
+    }
+}
