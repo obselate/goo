@@ -58,7 +58,7 @@ public class Container : Element, IEnumerable[Blob] {
   /// Initializes a container with ordered children.
   /// @param children The ordered child blobs.
   public init(children ...Blob) : base(BlobKind.Container) {
-    if !Object.ReferenceEquals(children, nil) { SetChildrenSpan(children.AsSpan()) }
+    SetChildrenSpan(ReadOnlySpan[Blob](children))
   }
 
   /// Adds a child to the end of the ordered child collection.

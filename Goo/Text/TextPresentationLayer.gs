@@ -56,21 +56,17 @@ private sealed class HistoryMap {
     return nil
   }
 
-  internal func RecordDelete(
+  internal func Record(
     mutation TextDocumentMutation?, key string, orig TextRange, index int32 = 0,
     proj TextPresentationProjection? = nil
   ) {
-    guard let cur = mutation else { return }
-    if cur.Kind == TextDocumentMutationKind.Redo {
-      if let e = Find(cur.Transaction, key) { e.Active = false }
-    } else if cur.Kind == TextDocumentMutationKind.Normal {
-      Discard(key)
-      if !byTx.TryGetValue(cur.Transaction, out var list) {
-        list = List[HistoryEntry]()
-        byTx.Add(cur.Transaction, list)
-      }
-      list.Add(HistoryEntry(key, orig, index, proj))
+    guard let cur = mutation && cur.Kind != TextDocumentMutationKind.Undo else { return }
+    if !byTx.TryGetValue(cur.Transaction, out var list) {
+      list = List[HistoryEntry]()
+      byTx.Add(cur.Transaction, list)
     }
+    list.RemoveAll(e -> e.Key == key)
+    list.Add(HistoryEntry(key, orig, index, proj))
   }
 
   internal func Discard(key string) {
@@ -346,7 +342,7 @@ public class TextPresentationLayer : IDisposable {
         if isSlot(p.Kind) { slotChanged = true }
         p.Rebase(rebaseTextRange(p.Range, change.Changes))
         projections.RemoveAt(i)
-        projHistory.RecordDelete(mutation, p.Key, orig, i, p)
+        projHistory.Record(mutation, p.Key, orig, i, p)
         changed = true
       } else {
         let next = rebaseNonExpanding(p.Range, change.Changes)
@@ -399,8 +395,8 @@ public class TextPresentationLayer : IDisposable {
           continue
         }
       }
+      if deletionTouches(span.Range, change.Changes) { styleHistory.Record(mutation, key, span.Range) }
       let next = if textRangeFullyDeleted(span.Range, change.Changes) {
-        styleHistory.RecordDelete(mutation, key, span.Range)
         TextRange(
           rebaseTextPosition(TextPosition(span.Range.Start, TextAffinity.Upstream), change.Changes).Offset, 0)
       } else {
@@ -453,6 +449,11 @@ private func rebaseNonExpanding(r TextRange, changes IReadOnlyList[TextChange]) 
   let s = rebaseTextPosition(TextPosition(r.Start, TextAffinity.Downstream), changes)
   let e = rebaseTextPosition(TextPosition(r.End, TextAffinity.Upstream), changes)
   return TextRange(s.Offset, Math.Max(0, e.Offset - s.Offset))
+}
+
+private func deletionTouches(r TextRange, changes IReadOnlyList[TextChange]) bool {
+  for c in changes { if c.Range.Length != 0 && c.Range.Start <= r.End && c.Range.End >= r.Start { return true } }
+  return false
 }
 
 private func rangeUnion(a TextRange, b TextRange) TextRange {

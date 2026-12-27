@@ -134,6 +134,7 @@ internal sealed class SoftwareWindowTarget : WindowRenderTarget {
 
         text.BeginCompile(uint64.MaxValue, dpi.Y)
         let result = compiler.Compile(root, portalRoot, background, float32(width) / dpi.X, float32(height) / dpi.Y, overlay)
+        captureCompiler?.ResetCache()
         images.CollectDisposed()
         textDeferred = text.ResourceDeferred
         if textDeferred {

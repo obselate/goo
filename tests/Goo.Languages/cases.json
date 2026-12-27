@@ -780,12 +780,7 @@
     "line-of-2-million-characters": "#1187",
     "grid-of-70000-children": "#1194",
     "grid-with-a-far-row": "#1194",
-    "svg-of-1000-paths": "#1195",
-    "picture-after-a-change": "Not reported:",
-    "scroll-area-with-end-margin": "Not reported:",
-    "undo-gives-a-style-its-range-back": "Not reported:",
-    "keys-while-composing": "Not reported:",
-    "children-from-an-array-of-texts": "Not reported:"
+    "svg-of-1000-paths": "#1195"
   },
   "performance": {
     "idle-frame": 20000,

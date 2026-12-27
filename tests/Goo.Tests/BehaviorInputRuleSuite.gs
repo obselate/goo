@@ -17,6 +17,7 @@ internal shared class BehaviorInputRuleSuite {
         runner.Add("Input", "FocusableFalseWorksOnEveryElement", () -> TestNotFocusable(), false)
         runner.Add("Input", "FocusScopeRootsShareOneTabRule", () -> TestScopeTab(), false)
         runner.Add("Input", "EscapeLeavesATextFieldAlone", () -> TestEscape(), false)
+        runner.Add("Input", "KeysReportACompositionOfTheHost", () -> TestHostComposition(), false)
         runner.Add("Input", "DisabledChildBlocksOnlyTheClick", () -> TestDisabledChild(), false)
         runner.Add("Input", "DisabledChildLeavesTouchScrolling", () -> TestDisabledTouchScroll(), false)
         runner.Add("Input", "DisabledChildBlocksOnlyTheDoubleTap", () -> TestDisabledGestures(), false)
@@ -289,6 +290,33 @@ internal shared class BehaviorInputRuleSuite {
             host.Pump()
             press(host, Key.Escape)
             Check.Equal(1, escapes, "Escape cancels the composition of the $name first")
+        }
+    }
+
+    private func TestHostComposition() {
+        for field in []Element{
+            TextEntry(), TextEditor(TextEditorController()),
+            Container{ Focusable: true, Ime: TextIme((_ string) -> { }) }
+        } {
+            let seen = List[string]()
+            field.AutoFocus = true
+            using let host = TestHost()
+            host.Mount(LambdaCell(() -> Column{
+                OnKeyDown: (e KeyEvent) -> {
+                    seen.Add("${e.IsComposing}:${e.Is(Key.F5)}")
+                    return false
+                },
+                Children: []Blob{ field }
+            }))
+            press(host, Key.F5)
+            host.Input.SetComposition("x", 1, 0)
+            press(host, Key.F5)
+            host.Input.CommitText("y")
+            press(host, Key.F5)
+            host.Input.SetComposition("x", 1, 0)
+            host.Input.CancelComposition()
+            press(host, Key.F5)
+            Check.Equal("False:True True:False False:True False:True", String.Join(" ", seen), field.GetType().Name)
         }
     }
 
