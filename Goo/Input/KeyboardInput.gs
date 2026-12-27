@@ -67,7 +67,8 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
         suppressedTextKey = Key.Unknown
         compCommitPending = false
         if diagHook?.Invoke(e.Key, e.Modifiers) == true { return true }
-        if e.Key == Key.Escape && !compActive && resolver.Owner?.TryDismissTopOverlay() == true { return true }
+        if e.Key == Key.Escape && !compActive && !text.IsComposing
+          && resolver.Owner?.TryDismissTopOverlay() == true { return true }
         if resolver.Owner?.PreviewKeyPress(e.Key, e.Modifiers) == true { return true }
         let modalFree = root == nil || FocusScopes.ModalRoot(root) == nil
         if modalFree { resolver.Owner?.NotifyKeyPressed(e.Key, e.Modifiers) }
@@ -223,11 +224,12 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
   private func kdr(h bool, r bool = false, s bool = true) KeyboardDispatchResult -> KeyboardDispatchResult(h, r, s)
 
   private func invokeKeyHandler(n Node, down bool, key Key, mods KeyModifiers,
-    platformCode int32, repeat bool, editsText bool, gen int64) bool {
+    platformCode int32, repeat bool, editsText bool, gen int64, text TextInput) bool {
     guard let h = down ? InputCallbacks.KeyDown(n) : InputCallbacks.KeyUp(n) else { return false }
     let owner = CallbackDispatch.ResolveOwner(h, CellOwnership.ForCallback(n))
     return CallbackDispatch.Ask(owner, KeyEvent{ Key: key, PlatformCode: platformCode, Modifiers: mods,
-      Repeat: repeat, IsComposing: compActive, targetEditsText: editsText, Control: control, Generation: gen }, h)
+      Repeat: repeat, IsComposing: compActive || text.IsComposing, targetEditsText: editsText,
+      Control: control, Generation: gen }, h)
   }
 
   private func canRepeat(down bool, focusGen int64, startM NodeMount, start Node) bool ->
@@ -244,7 +246,7 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
     dispatchingKey = down ? key : Key.Unknown
     try {
       let focusGen = focus.Generation
-      if invokeKeyHandler(start, down, key, mods, platformCode, repeat, editsText, gen) {
+      if invokeKeyHandler(start, down, key, mods, platformCode, repeat, editsText, gen, text) {
         return kdr(true, canRepeat(down, focusGen, startM, start), down)
       }
       if startM.Current == nil { return KeyboardDispatchResult{} }
@@ -257,7 +259,7 @@ internal class KeyboardInput(focus FocusManager, queue InputEventQueue) {
         var cur = start.Parent
         while let n = cur {
           let m = NodeMount(n)
-          if invokeKeyHandler(n, down, key, mods, platformCode, repeat, editsText, gen) {
+          if invokeKeyHandler(n, down, key, mods, platformCode, repeat, editsText, gen, text) {
             return kdr(true, canRepeat(down, focusGen, startM, start), down)
           }
           if m.Current == nil { return KeyboardDispatchResult{} }

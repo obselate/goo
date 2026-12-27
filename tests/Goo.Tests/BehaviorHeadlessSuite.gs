@@ -96,6 +96,7 @@ internal shared class BehaviorHeadlessSuite {
         runner.Add("Headless", "ClicksAndPicturesFollowScale", () -> TestScale(), false)
         runner.Add("Headless", "FailedStartReleasesTheWindow", () -> TestFailedStart(), false)
         runner.Add("Headless", "StrokeWidthIsInPixelsForEveryPath", () -> TestStrokeWidth(), false)
+        runner.Add("Headless", "EveryCaptureShowsTheCurrentPicture", () -> TestSecondCapture(), false)
         RegisterShapes(runner)
     }
 
@@ -139,6 +140,19 @@ internal shared class BehaviorHeadlessSuite {
         Check.Throws[InvalidOperationException](() -> host.Click(AccessibilityRole.Button, "Clipped"))
         Check.Throws[InvalidOperationException](() -> host.TypeText("no field has focus"))
         Check.Equal(1, cell.Clicks)
+    }
+
+    private func TestSecondCapture() {
+        var color = Color.Rgb(200, 0, 0)
+        let cell = NavTestCell(() -> Container(Container(
+            Container{ Width: 10, Height: 10 }, Container{ Width: 10, Height: 10 }){
+            .Width: 100, .Height: 100, .BackgroundColor: color }))
+        using let host = Open(cell, 100, 100)
+        Check.Equal(color, Pixel(host.Capture(), 50, 50), "First picture")
+        color = Color.Rgb(0, 0, 200)
+        cell.Refresh()
+        host.RenderFrame()
+        Check.Equal(color, Pixel(host.Capture(), 50, 50), "Picture after a change")
     }
 
     private func TestScale() {

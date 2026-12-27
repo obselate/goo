@@ -60,7 +60,7 @@ public class Row : Element, IEnumerable[Blob] {
   /// @param children The ordered child blobs.
   public init(children ...Blob) : base(BlobKind.Container) {
     initSharedEntries(Row.defaultEntries)
-    if !Object.ReferenceEquals(children, nil) { SetChildrenSpan(children.AsSpan()) }
+    SetChildrenSpan(ReadOnlySpan[Blob](children))
   }
 
   /// Adds a child to the end of the ordered child collection.

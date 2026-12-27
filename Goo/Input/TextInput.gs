@@ -13,6 +13,7 @@ internal class TextInput {
   private var clipFallback string = ""
   private var entryComp TextComposition?
   private var entryCompBefore EditState
+  private var clientComposing bool
   internal let SelectableRange SelectableRangeState = SelectableRangeState()
   internal var UiScale float32 = 1.0F
   internal var PreservingPassiveSelection bool
@@ -43,6 +44,10 @@ internal class TextInput {
     if inputSubIsTextKind(n) { updateImeArea(n) }
   }
 
+  internal prop IsComposing bool { get ->
+    if let n = focusedActive() { clientComposing || !String.IsNullOrEmpty(compositionOf(n)?.Text) } else { false }
+  }
+
   internal func SetClipboardFallback(v string) -> clipFallback = v
   internal func RefreshInputArea(n Node) { if focus.FocusedNode() == n { updateImeArea(n) } }
 
@@ -55,6 +60,8 @@ internal class TextInput {
   private func focusedActive() Node? ->
     if let n = focus.FocusedNode() && canReceiveInput(n) { n } else { nil }
   private func editState(n Node) EditState -> EditState{ Text: n.Buffer, Caret: n.Caret, Anchor: n.Anchor }
+  private func compositionOf(n Node) TextComposition? ->
+    editorOf(n)?.Composition ?? (n.Kind == NodeKind.Entry ? entryComp : nil)
   private func editorOf(n Node) TextEditorController? -> n.Kind == NodeKind.Editor ? n.EditorController : nil
 
   private func setEntrySel(n Node, anchor int32, caret int32, aAff TextAffinity, cAff TextAffinity) {
@@ -90,6 +97,7 @@ internal class TextInput {
       if n.Selectable { SelectableText.Set(n, 0, 0) }
     }
     if let h = n.EntryHistory { h.Typing = false }
+    clientComposing = false
     cancelEntryComp(n)
     editorOf(n)?.Blur()
   }
@@ -404,7 +412,7 @@ internal class TextInput {
 
   private func deleteAroundComp(root Node?, n Node, snap FocusedEditorSnapshot,
     start int32, low int32, high int32, end int32) bool {
-    guard let cur = editorOf(n)?.Composition ?? (n.Kind == NodeKind.Entry ? entryComp : nil) else { return false }
+    guard let cur = compositionOf(n) else { return false }
     let docCh = List[TextChange]()
     if start < low { docCh.Add(TextChange(TextRange(start, low - start), "")) }
     if high < end { docCh.Add(TextChange(TextRange(high - cur.Text.Length + cur.Range.Length, end - high), "")) }
@@ -674,6 +682,7 @@ internal class TextInput {
         }
       }
     }
+    clientComposing = false
     if let cb = TextInputCallbacks.TextInput(n) {
       CallbackDispatch.Invoke(cb, value, CellOwnership.ForCallback(n))
     }
@@ -688,6 +697,7 @@ internal class TextInput {
       updated = c.UpdateComposition(comp.Text, comp.SelectionStart, comp.SelectionLength)
       if updated { poke(n) }
     } else if n.Kind == NodeKind.Entry && !n.EditorReadOnly { updated = updateEntryComp(n, comp) }
+    clientComposing = !inputSubIsTextKind(n) && comp.Text.Length != 0
     if let cb = TextInputCallbacks.TextComposition(n) {
       CallbackDispatch.Invoke(cb, comp, CellOwnership.ForCallback(n))
     }
@@ -708,6 +718,7 @@ internal class TextInput {
       canceled = c.RunDefault(TextCommand(TextCommandKind.CancelComposition))
       if canceled { updateImeArea(n) }
     } else if n.Kind == NodeKind.Entry { canceled = cancelEntryComp(n) }
+    clientComposing = false
     if let cb = TextInputCallbacks.TextCompositionCancel(n) {
       CallbackDispatch.Invoke(cb, CellOwnership.ForCallback(n))
     }
