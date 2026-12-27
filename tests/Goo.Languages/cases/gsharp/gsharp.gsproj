@@ -1,0 +1,5 @@
+<Project Sdk="Gsharp.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="*.gs" />
+  </ItemGroup>
+</Project>
