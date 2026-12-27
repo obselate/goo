@@ -116,7 +116,7 @@ static class Motions
             var page = new Page(() => new Text(N(anim.Value)));
             anim = page.Move(1.0);
             var host = Show(page);
-            anim.Set(5);
+            anim.Snap(5);
             host.RenderFrame();
             return Shown(host);
         }),
@@ -136,7 +136,7 @@ static class Motions
             var page = new Page(() => new Container { Width = 50, Height = 50, BackgroundColor = Color.White, Animated = new AnimatedStyle { BackgroundColor = anim } });
             anim = page.Move(Color.White);
             var host = Show(page);
-            anim.Set(Color.Rgb(255, 0, 0));
+            anim.Snap(Color.Rgb(255, 0, 0));
             host.RenderFrame();
             return Join(Pixel(host.Capture(), 10, 10), page.Builds);
         }),
@@ -149,12 +149,12 @@ static class Motions
             (move, scale, turn) = (page.Move(new Point()), page.Move(1.0), page.Move(0.0));
             var host = Show(page);
             string At() { host.RenderFrame(); return Box(box); }
-            move.Set(new Point(100, 50));
+            move.Snap(new Point(100, 50));
             var moved = At();
-            scale.Set(2);
+            scale.Snap(2);
             var scaled = At();
-            scale.Set(1);
-            turn.Set(90);
+            scale.Snap(1);
+            turn.Snap(90);
             return Join(moved, scaled, At());
         }),
         ("anim-of-other-paint", () =>
@@ -168,13 +168,13 @@ static class Motions
                 new Shape(VectorPath.Rect(), Color.Black) { Width = 50, Height = 50, Animated = new AnimatedStyle { Fill = fill } }) { Width = 400, Height = 300, BackgroundColor = Color.White });
             (border, fill, radius, opacity) = (page.Move(Color.Black), page.Move(Color.Black), page.Move(Length.Px(0)), page.Move(1.0));
             var host = Show(page);
-            border.Set(Color.Rgb(255, 0, 0));
-            fill.Set(Color.Rgb(0, 255, 0));
-            radius.Set(50);
-            opacity.Set(0);
+            border.Snap(Color.Rgb(255, 0, 0));
+            fill.Snap(Color.Rgb(0, 255, 0));
+            radius.Snap(50);
+            opacity.Snap(0);
             host.RenderFrame();
             var hidden = host.Capture();
-            opacity.Set(1);
+            opacity.Snap(1);
             host.RenderFrame();
             var picture = host.Capture();
             return Join(Pixel(picture, 5, 50), Pixel(hidden, 50, 150), Pixel(picture, 50, 150), Pixel(picture, 3, 103), Pixel(picture, 25, 225));

@@ -527,7 +527,7 @@ internal shared class DiagnosticEndpointDiscovery {
         lock gate {
             Directory.CreateDirectory(root)
             setUnixMode(root, UnixFileMode(448))
-            let winJson = "[" + DiagnosticJson.Obj([]object?{ "id", ep.WindowId, "title", window.Title }) + "]"
+            let winJson = "[" + DiagnosticJson.Obj([]object?{ "id", ep.WindowId, "title", window.title }) + "]"
             let json = DiagnosticJson.Obj([]object?{
                 "pid", ep.ProcessId, "process", ep.ProcessName, "protocol", ep.Protocol,
                 "version", ep.Version, "transport", ep.Transport, "pipe", ep.PipeName,

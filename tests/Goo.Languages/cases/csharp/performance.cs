@@ -123,7 +123,7 @@ static class Performance
             turn = page.Move(0.0);
             var host = Show(page);
             var angle = 0;
-            return () => { turn.Set(angle++ % 360); host.RenderFrame(); };
+            return () => { turn.Snap(angle++ % 360); host.RenderFrame(); };
         }),
         ("change-the-theme", () =>
         {

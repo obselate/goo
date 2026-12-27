@@ -83,6 +83,7 @@ internal sealed class OwnedChildren : IList[Blob] {
       Items = [n]Blob
       source.CopyTo(Items, 0)
       Size = n
+      checkItems()
     }
   }
 
@@ -93,8 +94,14 @@ internal sealed class OwnedChildren : IList[Blob] {
       Items = [n]Blob
       source.CopyTo(Items.AsSpan())
       Size = n
+      checkItems()
     }
   }
+
+  private func checkItems() { for i in 0 ... Size { if Object.ReferenceEquals(Items[i], nil) { failItem(i) } } }
+  private func checkItem(item Blob, index int32) { if Object.ReferenceEquals(item, nil) { failItem(index) } }
+  private func failItem(index int32) ->
+    throw ArgumentNullException("children", "Child $index is null: leave it out or use an empty Container.")
 
   internal func GetSegmentEnumerator() ArraySegment[Blob].Enumerator ->
     Size == 0 ? ArraySegment[Blob].Empty.GetEnumerator() : ArraySegment[Blob](Items, 0, Size).GetEnumerator()
@@ -127,10 +134,12 @@ internal sealed class OwnedChildren : IList[Blob] {
       return Items[index] }
     set { checkMutable()
       checkBounds(index)
+      checkItem(value, index)
       Items[index] = value } }
 
   public func Add(item Blob) {
     checkMutable()
+    checkItem(item, Size)
     ensureCapacity(Size + 1)
     Items[Size] = item
     Size++
@@ -147,6 +156,7 @@ internal sealed class OwnedChildren : IList[Blob] {
   public func Insert(index int32, item Blob) {
     checkMutable()
     checkBounds(index, true)
+    checkItem(item, index)
     ensureCapacity(Size + 1)
     if index < Size { Array.Copy(Items, index, Items, index + 1, Size - index) }
     Items[index] = item

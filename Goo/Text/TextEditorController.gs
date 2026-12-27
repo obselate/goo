@@ -187,7 +187,7 @@ public class TextEditorController : IDisposable {
 
   /// Gets the document edited by this controller.
   public prop Document TextDocument { get; }
-  /// Gets or sets the current selection. It grows to whole characters and ends with the document.
+  /// Gets or sets the current selection. It grows to whole characters. It starts and ends with the document.
   public prop Selection TextSelection { get -> sel; set(v) -> setSel(v, true) }
   internal prop DesiredHorizontalPosition float64? { get; private set }
   /// Gets the horizontal scroll target in logical pixels.
@@ -327,13 +327,14 @@ public class TextEditorController : IDisposable {
   }
 
   /// Requests a logical scroll target. The mounted editor retains the request until lines near the target are measured, then clamps against the measured extent.
-  /// @param x The non-negative horizontal target.
-  /// @param y The non-negative vertical target.
+  /// @param x The finite horizontal target. A negative value is the start.
+  /// @param y The finite vertical target. A negative value is the start.
   public func ScrollTo(x float64, y float64) {
-    if !Double.IsFinite(x) || x < 0.0 { throw ArgumentOutOfRangeException("x") }
-    if !Double.IsFinite(y) || y < 0.0 { throw ArgumentOutOfRangeException("y") }
-    ScrollRequest = TextEditorScrollRequest{X: x, Y: y}
-    SetScrollTarget(x, y)
+    if !Double.IsFinite(x) { throw ArgumentOutOfRangeException("x") }
+    if !Double.IsFinite(y) { throw ArgumentOutOfRangeException("y") }
+    let (left, top) = (Math.Max(0.0, x), Math.Max(0.0, y))
+    ScrollRequest = TextEditorScrollRequest{X: left, Y: top}
+    SetScrollTarget(left, top)
   }
 
   internal func SetScrollTarget(x float64, y float64) {
@@ -638,7 +639,7 @@ public class TextEditorController : IDisposable {
     if pos.Affinity is not (TextAffinity.Downstream or TextAffinity.Upstream) {
       throw ArgumentOutOfRangeException("position")
     }
-    return TextPosition(snapOffset(Math.Min(pos.Offset, Document.Length), forward), pos.Affinity)
+    return TextPosition(snapOffset(Math.Clamp(pos.Offset, 0, Document.Length), forward), pos.Affinity)
   }
 
   private func onDocChanged(change TextDocumentChange) {

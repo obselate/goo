@@ -249,14 +249,15 @@ public shared class Application {
     }
 
     internal func BeginDispatcherShutdown() { clearDispatcher(true, false) }
-    internal func EndDispatcherSession() { clearDispatcher(false, true) }
+    internal func EndDispatcherSession() { clearDispatcher(true, true) }
 
     /// Queues an action on the application's UI thread. Rebuilds the Cell whose callback posted it.
     /// To change the fields of a Cell from a background thread, use Cell.Post, because Goo cannot see which Cell posts there.
     /// @param action The action to run on the UI thread.
-    /// @returns True when the action was accepted into the queue.
+    /// @returns False when the application has ended, so the action does not run.
     public func Post(action Action) bool {
         ArgumentNullException.ThrowIfNull(action)
+        Cell.RejectInBuild("Application.Post")
         return PostUnowned(CallbackDispatch.Bind(action))
     }
 
@@ -296,7 +297,12 @@ public shared class Application {
         return invokeAsync(CallbackDispatch.BindTask(action, action), cancellationToken)
     }
 
-    private async func invokeAsync[T any](action Func[T], cancellationToken CancellationToken) Task[T] {
+    private func invokeAsync[T any](action Func[T], cancellationToken CancellationToken) Task[T] {
+        Cell.RejectInBuild("Application.InvokeAsync")
+        return dispatchAsync(action, cancellationToken)
+    }
+
+    private async func dispatchAsync[T any](action Func[T], cancellationToken CancellationToken) Task[T] {
         let tok = shutdownToken()
         let tcs = TaskCompletionSource[T](TaskCreationOptions.RunContinuationsAsynchronously)
         using let r1 = cancellationToken.Register(() -> { tcs.TrySetCanceled(cancellationToken) })
@@ -326,12 +332,11 @@ public shared class Application {
     /// @param action The async function to run on the UI thread.
     /// @param cancellationToken Cancels dispatch or the wait for its work.
     /// @returns The result after the async function completes.
-    public async func InvokeAsync[T any](action Func[Task[T]],
+    public func InvokeAsync[T any](action Func[Task[T]],
         cancellationToken CancellationToken = default(CancellationToken)) Task[T] {
         ArgumentNullException.ThrowIfNull(action)
-        let close = shutdownToken()
-        let work = await InvokeAsync[Task[T]](action, cancellationToken).ConfigureAwait(false)
-        return await work.WaitAsync(cancellationToken).WaitAsync(close).ConfigureAwait(false)
+        return TaskExtensions.Unwrap(InvokeAsync[Task[T]](action, cancellationToken))
+            .WaitAsync(cancellationToken).WaitAsync(shutdownToken())
     }
 
     /// Requests an orderly shutdown of the application event loop, closing open windows and tray icons.

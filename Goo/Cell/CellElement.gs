@@ -27,7 +27,8 @@ internal open class CellElement : Blob {
     !old.disposed && old.mountKey == Key && old.mountType == CellType
 }
 
-private func reqBlob(b Blob?) Blob -> b ?? throw InvalidOperationException("Cell.Scope builder returned nil.")
+private func reqBlob(b Blob?) Blob -> b ?? throw InvalidOperationException(
+  "The builder of Cell.Scope returned null: return an empty Container to show nothing.")
 
 internal sealed class ScopeCell(builder Func[Blob]) : Cell {
   internal var Builder Func[Blob] = builder

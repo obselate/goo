@@ -407,7 +407,7 @@ Module Ways
             Dim picture = New DynamicImageSource(Fill(Red, 3, 2), True)
             Dim before = Join(picture.Width, picture.Height, picture.HasImage, picture.IsDisposed)
             picture.Dispose()
-            Return Join(before, picture.IsDisposed, ErrorOf(Sub() picture.Publish(1, 1, New Byte(3) {})))
+            Return Join(before, picture.IsDisposed, picture.Publish(1, 1, New Byte(3) {}))
         End Function),
         ("editor-by-setter", Function()
             Dim document = New TextDocument("abc")
@@ -484,7 +484,7 @@ Module Ways
             Dim theme = New Theme With {.BasedOn = New Theme().With(given, 7)}
             Dim key = New LayoutKey(Of String)()
             Dim child = key.Set(New Container(), "x")
-            Return Join(plain.Default, given.Default, named.Name, named.Default, theme.Get(given), theme.Get(plain, 9), theme.Has(plain), theme.BasedOn IsNot Nothing, key.Default Is Nothing, key.Get(child), key.Has(child))
+            Return Join(ErrorOf(Sub() plain.Default.ToString()), given.Default, named.Name, named.Default, theme.Get(given), theme.Get(plain, 9), theme.Has(plain), theme.BasedOn IsNot Nothing, ErrorOf(Sub() key.Default.ToString()), key.Get(child), key.Has(child))
         End Function),
         ("errors-carry-their-cause", Function()
             Dim cause = New Exception("a")

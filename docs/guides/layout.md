@@ -215,5 +215,6 @@ See [motion](motion.md#layout-bounds-simulations) for position simulations.
 ## Scroll large content
 
 - Positions use float32. Placement drifts beyond 16,777,216 pixels of content.
+- Scroll calls on an unmounted `ElementHandle` wait for the next mount and layout. A negative position is 0.
 - `JumpTo` is immediate. `ScrollTo` animates containers and is immediate in text editors.
 - `ElementHandle.ScrollToItem(key)` jumps to a virtual row.

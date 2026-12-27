@@ -564,11 +564,9 @@ internal sealed class VirtualNodeState {
   internal func Add(item VirtualItem) {
     let key = item.Key
     let cellName = DeclaringCell?.GetType().Name ?? "<no Cell>"
-    let stateName = pending?.GetType().Name
     if !item.HasKey {
       throw InvalidOperationException(
-        "Missing virtual item key in ${cellName}.Build, ${stateName}.Realize item ${item.Index}: " +
-        "assign a stable key to every VirtualItem (Goo best practices rule 10).")
+        "Missing key in ${cellName}.Build item ${item.Index}: assign a stable unique key to each VirtualItem.")
     }
     var compType Type? = if let c = item.Content {
       c.Kind == BlobKind.Cell ? c.DeclaredCellType : c.GetType()
@@ -576,8 +574,8 @@ internal sealed class VirtualNodeState {
     if next.ContainsKey(key) {
       let ct = compType?.Name ?? next[key].ComponentType?.Name ?? "retained content"
       throw InvalidOperationException(
-        "Duplicate virtual item key '$key' in ${cellName}.Build, ${stateName}.Realize item " +
-        "${item.Index} ($ct): assign a stable unique key to each VirtualItem (Goo best practices rule 10).")
+        "Duplicate key '$key' in ${cellName}.Build item ${item.Index} ($ct): " +
+        "assign a stable unique key to each VirtualItem.")
     }
     if !Double.IsFinite(item.X) || !Double.IsFinite(item.Y) {
       throw InvalidOperationException("Virtual item position must be finite")
@@ -601,7 +599,7 @@ internal sealed class VirtualNodeState {
     } else {
       if item.Content == nil {
         throw InvalidOperationException(
-          "Virtual item '$key' at index ${item.Index} in ${stateName}.Realize has no mounted content: " +
+          "Virtual item '$key' at index ${item.Index} in ${cellName}.Build has no mounted content: " +
           "supply Content when the key is first realized.")
       }
       marker = VirtualRetainedBlob(key)

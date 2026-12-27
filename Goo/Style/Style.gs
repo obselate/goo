@@ -34,6 +34,14 @@ internal sealed class StyleInteractionData {
   internal func Has(bit uint16) bool -> (Flags & bit) != uint16(0)
   internal func SetFlag(bit uint16, on bool) { Flags = on ? (Flags | bit) : (Flags & ~bit) }
 
+  internal prop HasStateMotion bool {
+    get -> hasMotion(HoverStyle) || hasMotion(ActiveStyle) || hasMotion(FocusStyle) || hasMotion(DisabledStyle)
+  }
+  private func hasMotion(state Style?) bool {
+    const Motion uint16 = FlagTransitionMs | FlagTransitionDelayMs | FlagTransitionEasing | FlagTransitionSelection | FlagLayoutTransition
+    return state?.StyleInteraction?.Has(Motion) == true
+  }
+
   internal func Clone() StyleInteractionData -> cast[StyleInteractionData](MemberwiseClone())
 
   private func overlayState(ref dst Style?, src Style?, bit uint16, sf uint16) {

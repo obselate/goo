@@ -169,10 +169,10 @@ function Themed($windowTheme, $themedContent) {
         $window.Window.Theme -eq $window.Window.EffectiveTheme
     }
     'theme-keys' = {
-        $size, $empty = [ThemeKey[int]]::new('size', 4), [ThemeKey[int]]::new('empty')
+        $size, $empty = [ThemeKey[int]]::new('size', 4), [ThemeKey[int]]::new()
         $theme = [Theme]::new()
         $changed = $theme.With($size, 9)
-        $theme.Get($size), $changed.Get($size), $theme.Has($size), $changed.Has($size), $theme.Get($size, 7), $theme.Get($empty), $size.Name, $size.Default
+        $theme.Get($size), $changed.Get($size), $theme.Has($size), $changed.Has($size), $theme.Get($size, 7), (Error { $theme.Get($empty) }), $size.Name, $size.Default
     }
     'theme-colors-and-metrics' = {
         $theme = [Theme]::new().SetColor('ink', $red).SetMetric('gap', 3)
@@ -182,7 +182,7 @@ function Themed($windowTheme, $themedContent) {
     'theme-read' = {
         $gap = [ThemeKey[int]]::new('gap', 1)
         $window = Show { [Theme]::Scope([Theme]::new().With($gap, 5), { [Text]::new([Theme]::Read().Get($gap)) }) }
-        (Shown $window), ($null -eq [Theme]::Read())
+        (Shown $window), (Error { [Theme]::Read() })
     }
     'theme-based-on-another' = {
         $a = [ElementHandle]::new()

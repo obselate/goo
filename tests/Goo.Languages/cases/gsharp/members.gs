@@ -15,7 +15,7 @@ private func Channel[T](from T, to T, style Func[Anim[T], AnimatedStyle], build 
         let page = Page(() -> Container{ Width: 200, Height: 200, BackgroundColor: Color.White, AlignItems: AlignItems.Start, build(style(anim)) })
         anim = page.Move(from)
         let host = Show(page, 200, 200)
-        anim.Set(value)
+        anim.Snap(value)
         host.RenderFrame()
         return host.Capture().Pixels
     }

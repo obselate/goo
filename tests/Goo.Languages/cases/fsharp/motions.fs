@@ -106,7 +106,7 @@ let cases : (string * (unit -> string)) list = [
         let rec page: Page = Page(fun () -> Text(N anim.Value))
         and anim: Anim<float> = page.Move 1.0
         let host = ShowCell page
-        anim.Set 5
+        anim.Snap 5
         host.RenderFrame()
         Shown host
     "anim-stops-with-its-cell", fun () ->
@@ -121,7 +121,7 @@ let cases : (string * (unit -> string)) list = [
         let rec page: Page = Page(fun () -> Container(Width = 50, Height = 50, BackgroundColor = Color.White, Animated = AnimatedStyle(BackgroundColor = anim)))
         and anim: Anim<Color> = page.Move Color.White
         let host = ShowCell page
-        anim.Set(Color.Rgb(255, 0, 0))
+        anim.Snap(Color.Rgb(255, 0, 0))
         host.RenderFrame()
         Join(Pixel(host.Capture(), 10, 10), page.Builds)
     "anim-of-the-transform", fun () ->
@@ -135,12 +135,12 @@ let cases : (string * (unit -> string)) list = [
         let at () =
             host.RenderFrame()
             Box box
-        move.Set(Point(100, 50))
+        move.Snap(Point(100, 50))
         let moved = at ()
-        scale.Set 2
+        scale.Snap 2
         let scaled = at ()
-        scale.Set 1
-        turn.Set 90
+        scale.Snap 1
+        turn.Snap 90
         Join(moved, scaled, at ())
     "anim-of-other-paint", fun () ->
         let rec page: Page =
@@ -157,13 +157,13 @@ let cases : (string * (unit -> string)) list = [
         and radius: Anim<Length> = page.Move(Length.Px 0)
         and opacity: Anim<float> = page.Move 1.0
         let host = ShowCell page
-        border.Set(Color.Rgb(255, 0, 0))
-        fill.Set(Color.Rgb(0, 255, 0))
-        radius.Set 50
-        opacity.Set 0
+        border.Snap(Color.Rgb(255, 0, 0))
+        fill.Snap(Color.Rgb(0, 255, 0))
+        radius.Snap 50
+        opacity.Snap 0
         host.RenderFrame()
         let hidden = host.Capture()
-        opacity.Set 1
+        opacity.Snap 1
         host.RenderFrame()
         let picture = host.Capture()
         Join(Pixel(picture, 5, 50), Pixel(hidden, 50, 150), Pixel(picture, 50, 150), Pixel(picture, 3, 103), Pixel(picture, 25, 225))

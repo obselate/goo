@@ -150,6 +150,7 @@ public class TextPresentationLayer : IDisposable {
   /// @param textRange The source range to style.
   /// @param style Inline text fields only. Paragraph and box fields are rejected. An edit after this call throws.
   public func SetStyle(key string, textRange TextRange, style Style) {
+    ensureLive()
     validateKey(key)
     validateTextRange(Document.SnapshotRoot(), textRange)
     validateInlineStyle(style, "style")
@@ -165,6 +166,7 @@ public class TextPresentationLayer : IDisposable {
   /// Replaces every style span in this layer without changing its projections.
   /// @param spans Ordered keyed inline styles. Later overlapping spans override earlier fields.
   public func ReplaceStyles(spans IReadOnlyList[TextStyleRange]) {
+    ensureLive()
     ArgumentNullException.ThrowIfNull(spans)
     let next = validateStyles(spans, Document.SnapshotRoot(), "spans")
     if styleSpans.Count == 0 && next.Length == 0 { return }
@@ -179,6 +181,7 @@ public class TextPresentationLayer : IDisposable {
   /// @param key The style-span key.
   /// @returns True when a span was removed.
   public func RemoveStyle(key string) bool {
+    ensureLive()
     formattingHistory.Clear()
     return removeItems(key, true, false)
   }
@@ -223,6 +226,7 @@ public class TextPresentationLayer : IDisposable {
   public func Remove(key string) bool -> removeItems(key, true, true)
 
   private func removeItems(key string, remStyle bool, remProj bool) bool {
+    ensureLive()
     let (si, pi) = (remStyle ? styleIndex(key) : -1, remProj ? projectionIndex(key) : -1)
     if remProj { projHistory.Discard(key) }
     if remStyle { styleHistory.Discard(key) }
@@ -240,6 +244,7 @@ public class TextPresentationLayer : IDisposable {
 
   /// Removes every style span and atomic projection from this layer.
   public func Clear() {
+    ensureLive()
     clearHistories()
     if styleSpans.Count == 0 && projections.Count == 0 { return }
     let slotChanged = projections.Exists(p -> isSlot(p.Kind))
@@ -288,6 +293,7 @@ public class TextPresentationLayer : IDisposable {
   private func setProjection(
     key string, kind TextProjectionKind, r TextRange, text string, content Blob?
   ) {
+    ensureLive()
     validateKey(key)
     validateTextRange(Document.SnapshotRoot(), r)
     if r.Length == 0 {

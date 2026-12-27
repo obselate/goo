@@ -28,7 +28,7 @@ public partial class Window {
   internal func BeginProfileCapWait(now float64) {
     if !profiler.Active { return }
     profiler.CapWaitStart = FrameProfilePoint{}
-    if !isOpen || ExternallyDriven || !IsVisible || !hasDemand() || FramePacing == WindowFramePacing.Uncapped
+    if !isOpen || ExternallyDriven || !Showing || !hasDemand() || FramePacing == WindowFramePacing.Uncapped
       || queuePending || host?.SchedulerPacingAvailable != true || SchedulerFrameDue(now) { return }
     profiler.CapWaitStart = profiler.Start()
   }

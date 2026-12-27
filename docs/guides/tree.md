@@ -38,7 +38,7 @@ TextEditor(controller){.Layers: layers}
 - `Text` concatenates spans. Plain strings use inherited style. Each `TextSpan` with a `Style` adds one UTF-16 `TextStyleRange` (including optional inline `BackgroundColor`).
 - `Content` and `StyleRanges` remain available for indexed styles.
 - `Selectable` supports single-element and cross-element pointer drag selection (`window.Input.SelectedText`), word and line selection, Shift plus movement, Select All, and Copy. Off-viewport selected virtual rows are retained automatically during selection. It adds focus and accessibility selection, with no caret, editing, or IME.
-- Set `TextEditor.Controller` and `Virtual.Source` before mounting. Missing values compile but throw `InvalidOperationException` at mount. Editor layers must use the controller's document.
+- Set `Virtual.Source` before mounting. Without it, the mount throws `InvalidOperationException`. A `TextEditor` without a `Controller` makes its own. Editor layers must use the controller's document.
 - Ellipsis text has automatic minimum width zero. An explicit `MinWidth` still wins.
 
 ## Present content above the normal tree
@@ -80,7 +80,7 @@ Portal{Anchor: trigger,
 ```
 
 Nil values use the whole anchor and viewport. Collision bounds also cap the Portal's
-size. Both properties have no effect without `Anchor`.
+size. `Placement`, both properties and `HideWhenAnchorClipped` throw without `Anchor`.
 
 Set `HideWhenAnchorClipped: true` to hide a popup when its anchor rectangle scrolls
 fully outside its ancestor clips. It stays mounted and keeps keyboard focus, text
@@ -133,8 +133,8 @@ overflow, and paint styles to the Portal itself when the overlay needs those
 semantics. Goo does not infer an anchor from the declaration parent.
 
 Set `FocusScope: FocusScopeOptions(modal: true)` for a modal overlay. After its
-first layout, `InitialFocus`, then `AutoFocus`, then the first tab stop receives
-focus. An empty scope focuses the Portal. Closing restores eligible prior focus
+first layout, `InitialFocus`, then `AutoFocus`, then the first tab stop that can take
+focus gets it. An empty scope focuses the Portal. Closing restores eligible prior focus
 unless `RestoreFocus` is false or focus has moved outside.
 
 `OnDismiss` receives `PopupDismissReason.Escape` outside text composition and

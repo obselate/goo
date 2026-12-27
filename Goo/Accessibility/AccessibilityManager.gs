@@ -166,8 +166,8 @@ internal class AccessibilityManager(owner Window) {
     private func rebuild(root Node?) bool {
         changed = false
         epoch++
-        winW = owner.Size.Width
-        winH = owner.Size.Height
+        winW = owner.CurrentSize.Width
+        winH = owner.CurrentSize.Height
         scopes = root == nil ? nil : FocusScopes.ModalStack(root)
         forced.Clear()
         if AccessibilityMetadata.HasRelationships { if let r = root { collectForced(r, false) } }

@@ -234,12 +234,8 @@ Clicks use `Application.Activated` with `Kind == ApplicationActivationKind.Notif
 
 ```gsharp
 func RunSaved(saved WindowPlacement) {
-    let window = Window{InitiallyVisible: false, Root: AppCell{}}.Open()
-    if !window.RestorePlacement(saved) {
-        window.Close()
-        return
-    }
-    window.Show()
+    let window = Window{Root: AppCell{}}
+    let _ = window.RestorePlacement(saved)
     Application.Run(window)
 }
 ```

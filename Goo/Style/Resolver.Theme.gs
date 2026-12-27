@@ -171,7 +171,30 @@ internal partial class Resolver {
     if inter.Has(uint16(256)) { lt = inter.LayoutTransition }
   }
 
-  private func resolveCascadeMotionAndHitTest(n Node) {
+  private func stateStyle(inter StyleInteractionData?, state int32) Style? -> switch state {
+    case 1: inter?.HoverStyle
+    case 2: inter?.FocusStyle
+    case 3: inter?.ActiveStyle
+    case _: inter?.DisabledStyle
+  }
+
+  private func overlayStateMotion(n Node, state int32, ref lt LayoutTransition?) {
+    let inline = stateStyle(n.InlineInteraction, state)
+    var i = cascadeStyles.Count
+    if inline?.ResetsBase != true {
+      while i > 0 {
+        i--
+        if stateStyle(cascadeStyles[i].StyleInteraction, state)?.ResetsBase == true { break }
+      }
+    }
+    while i < cascadeStyles.Count {
+      if let inter = stateStyle(cascadeStyles[i].StyleInteraction, state)?.StyleInteraction { overlayMotion(n, inter, ref lt) }
+      i++
+    }
+    if let inter = inline?.StyleInteraction { overlayMotion(n, inter, ref lt) }
+  }
+
+  private func resolveMotionAndHitTest(n Node) {
     n.TransitionMs = 0.0
     n.TransitionDelayMs = 0.0
     n.TransitionEasing = Easing.Linear
@@ -186,6 +209,12 @@ internal partial class Resolver {
       if !hit && inputStyleRequiresHitTest(s.Entries()) { hit = true }
     }
     if let inline = n.InlineInteraction { overlayMotion(n, inline, ref lt) }
+    if n.Disabled { overlayStateMotion(n, 4, ref lt) }
+    else {
+      if n.Hovered { overlayStateMotion(n, 1, ref lt) }
+      if n.FocusVisible { overlayStateMotion(n, 2, ref lt) }
+      if n.Pressed { overlayStateMotion(n, 3, ref lt) }
+    }
     Owner?.ConfigureNodeLayoutTransition(n, lt)
     if !n.HasExplicitHitTestSelf {
       let next = n.InlineHitTestSelf || hit

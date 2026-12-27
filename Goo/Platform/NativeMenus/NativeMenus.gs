@@ -273,7 +273,7 @@ internal shared class NativeMenus {
     owner.RequireNativeServiceThread()
     if !Double.IsFinite(point.X) || !Double.IsFinite(point.Y) { throw ArgumentOutOfRangeException("point") }
     let snap = NativeMenuSnapshot(items ?? Array.Empty[MenuItem]())
-    if !owner.IsOpen { return Task.FromResult(Res(NativeMenuStatus.OwnerClosed)) }
+    if !owner.isOpen { return Task.FromResult(Res(NativeMenuStatus.OwnerClosed)) }
     if PlatOs.Droid {
       return owner.NativeContextMenu?.Invoke(owner, point, snap)
         ?? Task.FromResult(Res(NativeMenuStatus.Unsupported))
@@ -296,7 +296,7 @@ internal shared class NativeMenus {
       finally {
         let closed = lease.IsOwnerClosing
         lease.Dispose()
-        tcs.TrySetResult(closed || !owner.IsOpen ? Res(NativeMenuStatus.OwnerClosed) : res)
+        tcs.TrySetResult(closed || !owner.isOpen ? Res(NativeMenuStatus.OwnerClosed) : res)
       }
     }
     lease.Closing = launch
@@ -413,7 +413,7 @@ internal unsafe shared class WindowsMenuBridge {
     Res(NativeMenuStatus.Failed, err: Win32Exception(Marshal.GetLastPInvokeError()).Message)
 
   internal func Install(b MenuBinding, snap NativeMenuSnapshot) NativeMenuResult {
-    if b.Closed || !b.Owner.IsOpen { return Res(NativeMenuStatus.OwnerClosed) }
+    if b.Closed || !b.Owner.isOpen { return Res(NativeMenuStatus.OwnerClosed) }
     if b.Tracking { return Res(NativeMenuStatus.Busy) }
     if snap.Actions.Count > int16.MaxValue { return Res(NativeMenuStatus.Unsupported) }
     let handle = WinApi.SdlWin(b.Owner.BorrowNativeWindow())
@@ -723,7 +723,7 @@ internal unsafe shared class MacMenuBridge {
   }
 
   internal func Install(b MenuBinding, snap NativeMenuSnapshot) NativeMenuResult {
-    if b.Closed || !b.Owner.IsOpen { return Res(NativeMenuStatus.OwnerClosed) }
+    if b.Closed || !b.Owner.isOpen { return Res(NativeMenuStatus.OwnerClosed) }
     if tracking != 0 { return Res(NativeMenuStatus.Busy) }
     let handle = WinApi.SdlMac(b.Owner.BorrowNativeWindow())
     if handle == nint(0) { return Res(NativeMenuStatus.Unsupported) }
@@ -934,7 +934,7 @@ internal unsafe shared class MacMenuBridge {
       let bounds = ObjC.Rect(view, "bounds")
       let dy = ObjC.B(view, "isFlipped") ? 0.0 : bounds.Height
       var wp = ObjC.ConvPt(view, ObjC.Sel("convertPoint:toView:"), MacPt(bounds.X, bounds.Y + dy), nint(0))
-      wp = MacPt(wp.X + float64(pt.X * owner.UiScale), wp.Y - float64(pt.Y * owner.UiScale))
+      wp = MacPt(wp.X + float64(pt.X * owner.EffectiveUiScale), wp.Y - float64(pt.Y * owner.EffectiveUiScale))
       let loc = ObjC.ConvPt(view, ObjC.Sel("convertPoint:fromView:"), wp, nint(0))
       lease.Closing = () -> { ObjC.M(b.Menu, "cancelTracking") }
       ObjC.Popup(b.Menu, ObjC.Sel("popUpMenuPositioningItem:atLocation:inView:"), nint(0), loc, view)

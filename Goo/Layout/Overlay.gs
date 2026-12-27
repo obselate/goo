@@ -44,7 +44,7 @@ public class Overlay : LayoutAlgorithm, IEquatable[Overlay] {
   shared {
     private let defaultOverlay Overlay = Overlay()
     private let centerOverlay Overlay = Overlay(LayoutAlign.Center, LayoutAlign.Center)
-    private let placementKey LayoutKey[OverlayPlacement] = LayoutKey[OverlayPlacement]()
+    private let placementKey LayoutKey[OverlayPlacement] = LayoutKey[OverlayPlacement](OverlayPlacement{})
 
     /// Gets a shared Overlay instance with default Stretch alignment on both axes.
     public prop Default Overlay { get -> defaultOverlay }

@@ -86,9 +86,9 @@ public struct KeyEvent {
   public func Is(key Key, modifiers KeyModifiers = default(KeyModifiers), repeat bool = false) bool ->
     !IsComposing && (repeat || !Repeat) && Key == key && Modifiers == modifiers
   /// Stops this event before the next ancestor callback.
-  public func StopPropagation() { Control?.Stop(Generation) }
+  public func StopPropagation() { Control?.Stop(Generation, "KeyEvent.StopPropagation") }
   /// Prevents built-in default handling and direct committed text without stopping ancestor callbacks.
-  public func PreventDefault() { Control?.Prevent(Generation) }
+  public func PreventDefault() { Control?.Prevent(Generation, "KeyEvent.PreventDefault") }
 }
 
 /// Describes a non-cancelable focus lifecycle callback.
@@ -96,7 +96,7 @@ public struct FocusEvent {
   internal prop Control InputDispatchControl? { get; init; }
   internal prop Generation int64 { get; init; }
   /// Stops this lifecycle event before the next ancestor callback. Focus has already changed.
-  public func StopPropagation() { Control?.Stop(Generation) }
+  public func StopPropagation() { Control?.Stop(Generation, "FocusEvent.StopPropagation") }
 }
 
 /// Describes transient IME composition Text and its selected UTF-16 SelectionStart and SelectionLength.

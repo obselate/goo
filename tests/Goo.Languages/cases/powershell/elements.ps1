@@ -386,7 +386,7 @@ function Menu($menuPlace, $menuValues = @{}, $buttonLeft = 100, $buttonTop = 100
         $window = Show { [Image]@{ Source = $source; Width = 50; Height = 50 } }
         $source.HasImage
         foreach ($pixel in [byte[]](255, 0, 0, 255), [byte[]](0, 255, 0, 255)) {
-            $source.Publish(1, 1, $pixel)
+            $null = $source.Publish(1, 1, $pixel)
             $window.RenderFrame()
             Pixel $window.Capture() 25 25
         }

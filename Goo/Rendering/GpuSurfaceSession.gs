@@ -766,7 +766,7 @@ public partial class GpuSurfaceSession : IDisposable {
       try { Invalidated?.Invoke() } catch (e Exception) { callbackError ??= e }
     }
     let err = takeError()
-    if let e = err && window.IsOpen
+    if let e = err && window.isOpen
       && window.Post(() -> { ExceptionDispatchInfo.Capture(e).Throw() }) { return nil }
     return err
   }

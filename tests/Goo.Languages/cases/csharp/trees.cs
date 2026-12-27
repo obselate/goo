@@ -170,7 +170,7 @@ static class Trees
             ElementHandle below = new(), first = new(), second = new();
             var open = new State<bool>(true);
             var host = Show(() => new Container(new Button { Handle = below, Width = 50, Height = 50, OnClick = () => log.Add("below") },
-                open.Value ? new Portal(new Button { Handle = first, Width = 20, Height = 20 }, new Button { Handle = second, Width = 20, Height = 20 }) { Placement = PortalPlacement.Bottom, FocusScope = new FocusScopeOptions(true), OnDismiss = reason => log.Add($"{reason}") } : new Container()));
+                open.Value ? new Portal(new Button { Handle = first, Width = 20, Height = 20 }, new Button { Handle = second, Width = 20, Height = 20 }) { FocusScope = new FocusScopeOptions(true), OnDismiss = reason => log.Add($"{reason}") } : new Container()));
             Frames(host, 2);
             var start = Join(first.IsFocused, below.Focus());
             Press(host, Key.Tab);

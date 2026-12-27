@@ -160,7 +160,7 @@ internal class NativeAccessibilityAdapter : AccessibilityAdapter, IDisposable {
                 native = akSubNew(k, h, actAddr, d, actionAddr, d)
             }
             if native == nint(0) { throw InvalidOperationException("AccessKit could not create adapter") }
-            FocusChanged(win.IsFocused)
+            FocusChanged(win.isFocused)
         } catch (_ Exception) {
             Unbind()
             rethrow
@@ -203,7 +203,7 @@ internal class NativeAccessibilityAdapter : AccessibilityAdapter, IDisposable {
 
     private func Encode(all bool) nint {
         let m = owner?.CurrentWindowMetrics() ?? WindowMetrics{}
-        let ui = float64(owner?.UiScale ?? 1.0F)
+        let ui = float64(owner?.EffectiveUiScale ?? 1.0F)
         let sx = (platform == 2 && m.DisplayScaleX > 0.0 ? m.DisplayScaleX : 1.0) * ui
         let sy = (platform == 2 && m.DisplayScaleY > 0.0 ? m.DisplayScaleY : 1.0) * ui
         let complete = all || sx != scaleX || sy != scaleY
@@ -213,8 +213,8 @@ internal class NativeAccessibilityAdapter : AccessibilityAdapter, IDisposable {
         let upd = akNewU64("tree_update_with_focus", 1uL)
         try {
             let curRoot = tree?.Root
-            let nextRoot = CoreSubA11yRoot(curRoot?.Id.Value ?? -1, owner?.Title ?? "Goo",
-                owner?.NativeLogicalWidth ?? 0, owner?.NativeLogicalHeight ?? 0, owner?.IsVisible == true)
+            let nextRoot = CoreSubA11yRoot(curRoot?.Id.Value ?? -1, owner?.title ?? "Goo",
+                owner?.NativeLogicalWidth ?? 0, owner?.NativeLogicalHeight ?? 0, owner?.Showing == true)
             if complete || rootState != nextRoot {
                 let root = withNode(WindowRole, (r) -> {
                     akStr(r, "node_set_label", nextRoot.Title)

@@ -235,7 +235,7 @@ internal sealed class WindowScheduler {
         for w in snap {
           if !w.isOpen || w.ExternallyDriven { continue }
           hasOpen = true
-          hasVisible = hasVisible || w.IsVisible
+          hasVisible = hasVisible || w.Showing
           hasPending = hasPending || w.hasPendingRunWork()
           waitMs = Math.Min(waitMs, w.SchedulerWaitMs(now))
         }

@@ -166,7 +166,7 @@ internal partial class Reconciler {
     let start = profStart()
     var ok = false
     try {
-      let res = if let a = cell as AccessibilityAttachmentCell { a.RenderAttachment() } else { cell.Render() }
+      let res = if let a = cell as AccessibilityAttachmentCell { a.BuildOutput() } else { cell.Render() }
       res.Freeze()
       ok = true
       return res
@@ -585,7 +585,7 @@ internal partial class Reconciler {
       n.EditorBinding?.SyncRichTextLayer(Owner, t.RichTextLayer, t.ReadOnly)
     } else {
       validateEditorLayerOverlaps(layers)
-      n.EditorBinding = TextEditorBinding(n, t.Controller, layers, t.ReadOnly,
+      n.EditorBinding = TextEditorBinding(n, t.Controller, t, layers, t.ReadOnly,
         RetainedInvalidated, Owner, t.RichTextLayer)
       eff = EC | EL | EP | EI
     }
@@ -877,12 +877,20 @@ internal partial class Reconciler {
       fresh = created
     } finally { ContextEnvironment.Current = prevEnv }
     fresh.mountKey = e.Key
+    // A new Cell gets new elements, so it does not take over the text, focus and scroll position of the old ones.
+    let replaced = recyclingRow ? nil : existing
+    let handle = if let n = replaced { ElementHandles.Detach(n) } else { nil }
     try {
       prepareCellInput(fresh, e)
-      let res = rebuildMounted(existing, fresh, owner)
+      let res = rebuildMounted(replaced == nil ? existing : nil, fresh, owner)
+      if let n = replaced && owner != nil {
+        n.Fiber = nil
+        NodeLifecycle.DisposeTree(n)
+      }
       prior?.DisposeMounted()
       return res
     } catch (_ Exception) {
+      if let h = handle { ElementHandles.Bind(replaced!!, h, Owner) }
       fresh.DisposeMounted()
       rethrow
     }
@@ -1157,6 +1165,10 @@ internal partial class Reconciler {
 
   private func applyPortal(n Node, p Portal, initial bool, hitTestSelf bool = false) {
     if !validPortalPlacement(p.Placement) { throw ArgumentOutOfRangeException("Placement") }
+    if p.Anchor == nil && p.NeedsAnchor {
+      throw InvalidOperationException(
+        "Portal.Placement, AnchorRect, CollisionBounds and HideWhenAnchorClipped need an anchor: set Portal.Anchor.")
+    }
     checkPortalRect(p.AnchorRect, "AnchorRect")
     checkPortalRect(p.CollisionBounds, "CollisionBounds")
     cfgLayout(n, p.Layout)
@@ -1235,7 +1247,7 @@ internal partial class Reconciler {
       case BlobKind.Svg: n.Kind == NodeKind.Container && n.HasVectorState
       case BlobKind.Text: n.Kind == NodeKind.Text
       case BlobKind.TextEntry: n.Kind == NodeKind.Entry
-      case BlobKind.TextEditor: n.Kind == NodeKind.Editor && n.EditorController == cast[TextEditor](b).Controller
+      case BlobKind.TextEditor: n.Kind == NodeKind.Editor && cast[TextEditor](b).CanKeep(n.EditorBinding)
       case BlobKind.Shape: n.Kind == NodeKind.Shape
       case BlobKind.Image: n.Kind == NodeKind.Image && !n.HasGpuSurfaceState
       case BlobKind.GpuSurface: n.Kind == NodeKind.Image && n.HasGpuSurfaceState
@@ -1447,7 +1459,7 @@ internal func validateChildren(blobs IList[Blob], scratch ChildDiffScratch, pare
         hasKeys = true
         if !scratch.IncomingKeys.Add(key) {
           let ct = blob.Kind == BlobKind.Cell ? blob.DeclaredCellType : blob.GetType()
-          throw NotSupportedException(
+          throw InvalidOperationException(
             "Duplicate key '$key' in ${pName}.Build child $i (${ct.Name}): " +
             "assign a stable unique key to each sibling.")
         }

@@ -199,9 +199,9 @@ Application.Run(owner)
 
 `Owner` and `Modal` cannot change while open. One direct modal child may be open
 per owner; use that modal window as the owner of another nested dialog. A modeless
-child does not block its owner. While a modal child is open, queued native input
-for the owner is discarded, `ElementHandle.Focus` and accessibility actions return
-false, and activation requests forward to the active modal child.
+child does not block its owner. While a modal child is open, native and `PlatformInput`
+input for the owner is discarded, `ElementHandle.Focus`, the methods of `window.Input`
+and accessibility actions return false, and activation requests forward to the active modal child.
 
 SDL establishes the native parent and modal relationship before showing the
 child. Closing a modal restores the previous owner element's focus when it remains
@@ -430,7 +430,7 @@ Capture after native configure to observe the result.
 Geometry uses SDL screen units, not framebuffer pixels. Display names, bounds and scale are matching hints.
 Do not persist `WindowDisplayId`, native handles, macOS Spaces or Windows snap groups.
 The app owns its serializer and settings file. NativeAOT serializers need generated metadata.
-Use `window.RestorePlacement(saved) -> bool` to match current displays and clamp usable bounds and size limits.
+Use `window.RestorePlacement(saved) -> bool` to match current displays and clamp usable bounds and size limits. Before `Open` it waits for the window, and a `Size`, `X`, `Y`, `State` or `ApplyPlacement` that you set after it wins.
 Wayland has no direct unminimize request. Restore into a new window or request activation through the app's normal activation route.
 
 ## Observe window notifications
@@ -446,9 +446,9 @@ Raster selection uses `max(DisplayScaleX, DisplayScaleY) * UiScale`.
 
 ## Post and await UI work
 
-Call `Application.Post(action)` (or `Cell.Post(action)` inside a `Cell`, or `State[T].Post(mutation)`) from any thread to marshal work onto the UI thread in FIFO order. `Application.Post` and `Cell.Post` return `false` when the dispatcher or `Cell` is no longer accepting work.
+Call `Application.Post(action)` (or `Cell.Post(action)` inside a `Cell`, or `State[T].Post(mutation)`) from any thread to marshal work onto the UI thread in FIFO order. All three return `false` when the application has ended or the `Cell` is unmounted, and throw during `Build`.
 
-Use `Application.InvokeAsync(action, token)` from any thread to await UI-thread dispatch and capture return values or exceptions. When the last window closes or `Application.Quit()` runs, pending `InvokeAsync` waiters are cancelled.
+Use `Application.InvokeAsync(action, token)` from any thread to await UI-thread dispatch and capture return values or exceptions. When the last window closes or `Application.Quit()` runs, pending and later `InvokeAsync` waiters are cancelled.
 
 ```gsharp
 async func Load() Task {
@@ -461,7 +461,7 @@ In `OnClickAsync`, `Button(Func[Task])`, `TextSpan.OnClickAsync`, `Cell.Dispatch
 
 ## Schedule window timers
 
-Call `After(TimeSpan, action)` for one callback or `Every(TimeSpan, action)` for repeated callbacks (on `Cell` or `Window`). Both return a `WindowTimer`. The window must be open, and scheduling and `Dispose` must run on its UI thread. A delay can be `TimeSpan.Zero`. An interval must be positive.
+Call `After(TimeSpan, action)` for one callback or `Every(TimeSpan, action)` for repeated callbacks (on `Cell` or `Window`). Both return a `WindowTimer`. The window must be open, and scheduling and `Dispose` must run on its UI thread. In the constructor of a `Cell` they start at the mount. During `Build` they throw. A delay can be `TimeSpan.Zero`. An interval must be positive.
 
 Timers use the window event loop, so callbacks can update UI state directly. The window wakes for the next deadline while idle. Each pump fires due timers once. An overdue interval skips missed periods instead of calling the callback in a burst.
 

@@ -523,7 +523,7 @@ static class Cells
             Show(() => box);
             return Join(Error(() => box.Width = 5), Error(() => box.Children.Add(new Text("a"))));
         }),
-        ("null-from-the-build", () => Join(Error(() => Show(() => null!)) == "NullReferenceException", Error(() => Show(() => new Column(new Text("a"), null!))) == "NullReferenceException")),
+        ("null-from-the-build", () => Join(Error(() => Show(() => null!)), Error(() => Show(() => new Column(new Text("a"), null!))))),
     ];
 }
 

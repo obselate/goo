@@ -51,7 +51,9 @@ See the [C#](../csharp.md), [F#](../fsharp.md), [Visual Basic](../visual-basic.m
 
 Override `Mounted()` for work that needs mounted handles and the first layout. It runs once before paint. Override `Unmounting()` for cleanup before elements are removed. `Lifetime` is cancelled after that hook returns, then Goo calls `IDisposable.Dispose` when implemented.
 
-Use `Post(action)` from any thread to update the `Cell` on its UI thread (or `Application.Post` / `Application.InvokeAsync` outside a `Cell`). Use `After(TimeSpan, action)` or `Every(TimeSpan, action)` on the UI thread for owned timers. Pending actions and timers stop at unmount or close. Scheduling with `Post`, `After`, `Every`, `Run`, `RunBackground`, or `Animate` during `Build` throws.
+Use `Post(action)` from any thread to update the `Cell` on its UI thread (or `Application.Post` / `Application.InvokeAsync` outside a `Cell`). Use `After(TimeSpan, action)` or `Every(TimeSpan, action)` on the UI thread for owned timers. Pending actions and timers stop at unmount or close. In the constructor of a `Cell`, `Post`, `After`, `Every`, `Run` and `RunBackground` wait for the mount.
+
+`Build` only reads. A call there that starts or changes something throws: these methods, `Animate`, `Rebuild`, `Retry`, `Application.Post`, `Application.InvokeAsync`, `State` writes and posts, `Context.Set` and `Context.Clear`, window timers, and a change of an observed object. Call them in an event, in `Mounted` or in `PropsChanged`.
 
 Start Cell-bound cancellable async work with `Run(async (token CancellationToken) -> { ... }, latest: "load")` or off-thread CPU work with `RunBackground((token CancellationToken) -> { ... }, latest: "parse")`. G# needs the parameter type here. You can also pass `Lifetime` or `Latest("load")` to custom async operations.
 

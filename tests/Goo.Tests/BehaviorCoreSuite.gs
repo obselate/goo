@@ -1224,6 +1224,7 @@ internal shared class BehaviorCoreSuite {
     internal func RegisterNativeWindows(runner TestRunner) {
         if OperatingSystem.IsWindows() {
             runner.Add("NativeWindows", "FramelessWindowKeepsSizeAcrossLimits", () -> TestFramelessSizeLimits(), false)
+            runner.Add("NativeWindows", "PlacementRestoredBeforeOpenWaits", () -> TestPlacementBeforeOpen(), false)
             runner.Add("NativeWindows", "OwnerChangesKeepFramelessDialogSize", () -> TestOwnedFramelessSize(), false)
             runner.Add("NativeWindows", "OwnedWindowOpensAtRequestedSize", () -> TestOwnedWindowSize(), false)
             runner.Add("NativeWindows", "EdgeDragRendersBeforeWindowMoves", () -> TestEdgeDragRendersFirst(), false)
@@ -1288,6 +1289,25 @@ internal shared class BehaviorCoreSuite {
                 window.Close()
             }
         }
+    }
+
+    private func TestPlacementBeforeOpen() {
+        let saved = WindowPlacement{ Fields: WindowPlacementFields.NormalSize, NormalBounds: ElementRect(0, 0, 320, 240) }
+        let size = (prepare Action[Window]) -> {
+            let window = HiddenWindow(true)
+            prepare(window)
+            let _ = window.Open()
+            try {
+                let bounds = Check.NotNullStruct(window.CapturePlacement()).NormalBounds
+                return (bounds.Width, bounds.Height)
+            } finally { window.Close() }
+        }
+        Check.Equal((320.0, 240.0), size(w -> Check.True(w.RestorePlacement(saved))), "The saved size")
+        let plain = size(w -> { })
+        Check.Equal(plain, size(w -> {
+            Check.True(w.RestorePlacement(saved))
+            w.Size = LayoutSize(400, 300)
+        }), "A later size wins")
     }
 
     private func TestOwnedFramelessSize() {

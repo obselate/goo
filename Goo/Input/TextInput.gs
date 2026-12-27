@@ -136,7 +136,7 @@ internal class TextInput {
   }
 
   private func blinkingCaret() Node? {
-    if let w = owner && w.isOpen && !w.IsFocused { return nil }
+    if let w = owner && w.isOpen && !w.isFocused { return nil }
     guard let f = focusedActive() && inputSubIsTextKind(f) && f.Opacity > 0.0F else { return nil }
     return (f.Kind == NodeKind.Editor ? f.EditorCaretColor : f.EntryCaretColor).A > 0.0F ? f : nil
   }
@@ -209,14 +209,9 @@ internal class TextInput {
     }
   }
 
-  private func snapBounds(text string, s int32, e int32, out lo int32, out hi int32) bool {
-    lo = 0
-    hi = 0
-    if s < 0 || e < 0 { return false }
-    let (first, last) = (Math.Min(Math.Min(s, e), text.Length), Math.Min(Math.Max(s, e), text.Length))
-    lo = textBound(text, first, false)
-    hi = textBound(text, last, first != last)
-    return true
+  private func snapBounds(text string, s int32, e int32) (int32, int32) {
+    let (first, last) = (Math.Clamp(Math.Min(s, e), 0, text.Length), Math.Clamp(Math.Max(s, e), 0, text.Length))
+    return (textBound(text, first, false), textBound(text, last, first != last))
   }
 
   private func refreshGen(n Node, gen int64) { if gen == focus.Generation { updateImeArea(n) } }
@@ -306,7 +301,7 @@ internal class TextInput {
     let (aAff, cAff) = (sel?.Anchor.Affinity ?? TextAffinity.Upstream,
       sel?.Active.Affinity ?? TextAffinity.Downstream)
     if let t = focusedActive() && t.Selectable {
-      if !snapBounds(t.Content, start, end, out var lo, out var hi) { return false }
+      let (lo, hi) = snapBounds(t.Content, start, end)
       SelectableRange.CollapseToFocused(t)
       t.AnchorAffinity = aAff
       t.CaretAffinity = cAff
@@ -314,8 +309,8 @@ internal class TextInput {
       SelectableRange.TrackSingle(root, t)
       return ok
     }
-    guard let snap = EditorSnapshot(), let n = focus.FocusedNode()
-      && snapBounds(snap.Text, start, end, out var lo, out var hi) else { return false }
+    guard let snap = EditorSnapshot(), let n = focus.FocusedNode() else { return false }
+    let (lo, hi) = snapBounds(snap.Text, start, end)
     let (anchor, active) = (start <= end ? lo : hi, start <= end ? hi : lo)
     if snap.CompositionStart >= 0 {
       setEffectiveCompSel(n, anchor, active, aAff, cAff)

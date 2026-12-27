@@ -273,6 +273,7 @@ public partial class Window {
   private var nativeMinWidth int32
   private var nativeMinHeight int32
   private var requestedSize LayoutSize?
+  private var restoring WindowPlacement?
   private var titlebarDoubleClicked CellHandlers[Func[Point, bool]]
   private var uiScale float64 = 1.0
   private var uiScaleSet bool
@@ -406,12 +407,13 @@ public partial class Window {
   }
   /// Gets whether the host reports a visible viewport and no accepted Hide is pending.
   public prop IsVisible bool {
-    get -> track(&tracked.Visible, isOpen && !hostState.HidePending && host?.IsVisible == true)
+    get -> track(&tracked.Visible, Showing)
   }
+  internal prop Showing bool { get -> isOpen && !hostState.HidePending && host?.IsVisible == true }
   internal prop NativeInputSuppressed bool { get -> hostState.HidePending }
   /// Gets observed window occlusion.
   public prop Occlusion WindowOcclusion {
-    get -> Follow(IsOpen ? observedOcclusion : WindowOcclusion.Unknown)
+    get -> Follow(isOpen ? observedOcclusion : WindowOcclusion.Unknown)
   }
   /// Reports observed occlusion changes on the UI thread.
   public event OcclusionChanged Action[WindowOcclusion] {
@@ -526,7 +528,7 @@ public partial class Window {
   }
 
   private func observeVisibility() {
-    let visible = IsVisible
+    let visible = Showing
     if hostState.ObservedVisible == visible { return }
     hostState.ObservedVisible = visible
     tracked.Visible?.Sync(visible)
@@ -587,7 +589,7 @@ public partial class Window {
   }
 
   internal prop IsInputBlocked bool {
-    get -> family?.BlockingChild?.IsOpen == true || family?.Dialog != nil || nativeModal != nil
+    get -> family?.BlockingChild?.isOpen == true || family?.Dialog != nil || nativeModal != nil
   }
 
   private func validateOwnership() {
@@ -600,7 +602,7 @@ public partial class Window {
         throw NotSupportedException("Embedded viewports cannot own native Goo windows")
       }
       WinSubCheck(!p.IsInputBlocked, "Use the active modal window as the owner of a nested window")
-      WinSubCheck(!Modal || p.IsVisible, "A modal window requires a visible owner")
+      WinSubCheck(!Modal || p.Showing, "A modal window requires a visible owner")
     }
     if let st = family { st.Closing = false }
   }
@@ -733,7 +735,7 @@ public partial class Window {
   internal func MeasureContentSize(maximum LayoutSize, widthAxis bool = true, heightAxis bool = true,
     percentageSize LayoutSize? = nil) LayoutSize {
     UpdateTree()
-    guard let tree = node else { return Size }
+    guard let tree = node else { return CurrentSize }
     var (depW, depH) = (tree.Width.Unit == LengthUnit.Percent, tree.Height.Unit == LengthUnit.Percent)
     if let decls = LengthDeclarations.Get(tree) {
       for e in decls.Values {
@@ -743,7 +745,7 @@ public partial class Window {
     }
     let (mW, mH) = (widthAxis && (percentageSize != nil || !depW),
       heightAxis && (percentageSize != nil || !depH))
-    if !mW && !mH { return Size }
+    if !mW && !mH { return CurrentSize }
     let basis = percentageSize ?? LayoutSize(float64(LayoutWidth), float64(LayoutHeight))
     let eng = layout.Engine
     var req = eng.RootRequest(float32(basis.Width), float32(basis.Height), layout.Density, tree.Direction)
@@ -756,9 +758,9 @@ public partial class Window {
       : FlexConstraint.Exact(float32(basis.Height) - mh)
     let m = eng.MeasureSubtree(tree, req)
     let cw = mW ? Math.Max(minSize.Width,
-      Math.Min(FlexLayoutEngine.PixelRound(m.Width, layout.Density) + mw, maximum.Width)) : Size.Width
+      Math.Min(FlexLayoutEngine.PixelRound(m.Width, layout.Density) + mw, maximum.Width)) : CurrentSize.Width
     let ch = mH ? Math.Max(minSize.Height,
-      Math.Min(FlexLayoutEngine.PixelRound(m.Height, layout.Density) + mh, maximum.Height)) : Size.Height
+      Math.Min(FlexLayoutEngine.PixelRound(m.Height, layout.Density) + mh, maximum.Height)) : CurrentSize.Height
     if percentageSize != nil {
       layout.PopupMeasuredWidth = tree.Width.Unit == LengthUnit.Percent ? float32(cw - mw) : nil
       layout.PopupMeasuredHeight = tree.Height.Unit == LengthUnit.Percent ? float32(ch - mh) : nil
@@ -775,16 +777,29 @@ public partial class Window {
 
   private func hasField(f WindowPlacementFields, m WindowPlacementFields) bool -> (f & m) != PfNone
 
+  // A value that is set later wins over a placement that waits for Open.
+  private func dropRestored(fields WindowPlacementFields) {
+    guard let saved = host == nil ? restoring : nil else { return }
+    restoring = WindowPlacement{
+      Fields: saved.Fields & ~fields, NormalBounds: saved.NormalBounds, State: saved.State,
+      DisplayName: saved.DisplayName, DisplayBounds: saved.DisplayBounds, DisplayScale: saved.DisplayScale }
+  }
+
   /// Matches display hints and clamps normal geometry to current usable bounds and size constraints.
-  /// Open the window hidden first. RestorePlacement does not read or write application settings.
+  /// Before Open, the placement waits until the window opens. RestorePlacement does not read or write application settings.
   /// Saved Minimized becomes Normal. Native capture already retains the last non-minimized state.
   /// Wayland does not apply position. Fullscreen, focus and final geometry remain OS decisions.
   /// @param saved App-owned saved geometry, state and display hints.
-  /// @returns True when at least one placement field was accepted by the host.
+  /// @returns True when at least one placement field was accepted by the host, or waits for Open.
   /// @exception InvalidOperationException when called off the window's bound owner thread.
   public func RestorePlacement(saved WindowPlacement) bool {
     requireUiThread("Window.RestorePlacement")
-    if !saved.IsValid() || !isOpen { return false }
+    if !saved.IsValid() { return false }
+    if host == nil && isDesktopOs && !callbackClosing {
+      restoring = saved
+      return true
+    }
+    if !isOpen { return false }
     let displays = GetDisplays()
     if displays.Count == 0 { return false }
     let disp = matchPlacementDisplay(displays, saved)
@@ -876,6 +891,7 @@ public partial class Window {
       return res.IsSuccess ? res.AppliedFields : PfNone
     }
     if !isDesktopOs { return PfNone }
+    dropRestored(value.Fields)
     var applied = PfNone
     if hasField(value.Fields, PfSize) {
       requestedSize = nil
@@ -1006,7 +1022,7 @@ public partial class Window {
     }
   }
 
-  private prop EffectiveUiScale float64 { get -> uiScaleSet ? uiScale : (Owner?.EffectiveUiScale ?? 1.0) }
+  internal prop EffectiveUiScale float64 { get -> uiScaleSet ? uiScale : (Owner?.EffectiveUiScale ?? 1.0) }
   internal prop EffectiveContentScale float64 {
     // SdlHost applies the display scale when it creates a window, but not when it creates a popup.
     get -> host != nil || popup == nil ? contentScale : (Owner?.EffectiveContentScale ?? contentScale)

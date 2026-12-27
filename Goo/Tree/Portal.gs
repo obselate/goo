@@ -28,7 +28,7 @@ internal func validPortalPlacement(value PortalPlacement) bool ->
 /// Presents a logical child subtree in the window overlay while retaining declaration-site ownership.
 public class Portal : Element, IEnumerable[Blob] {
   private var anchor ElementHandle?
-  private var placement PortalPlacement
+  private var placement PortalPlacement?
   private var anchorRect ElementRect?
   private var collisionBounds ElementRect?
   private var hideWhenClipped bool
@@ -71,13 +71,16 @@ public class Portal : Element, IEnumerable[Blob] {
 
   /// Gets or sets the mounted anchor handle.
   public prop Anchor ElementHandle? { get -> anchor set -> setMut(&anchor, value) }
-  /// Gets or sets the preferred side and alignment. Defaults to BottomStart.
-  public prop Placement PortalPlacement { get -> placement set -> setMut(&placement, value) }
-  /// Gets or sets a rectangle within Anchor's local border-box coordinates.
+  /// Gets or sets the preferred side and alignment. Defaults to BottomStart. Needs an Anchor.
+  public prop Placement PortalPlacement { get -> placement ?? PortalPlacement.BottomStart set -> setMut(&placement, value) }
+  internal prop NeedsAnchor bool {
+    get -> placement != nil || anchorRect != nil || collisionBounds != nil || hideWhenClipped
+  }
+  /// Gets or sets a rectangle within Anchor's local border-box coordinates. Needs an Anchor.
   public prop AnchorRect ElementRect? { get -> anchorRect set -> setMut(&anchorRect, value) }
-  /// Gets or sets collision bounds in window logical coordinates.
+  /// Gets or sets collision bounds in window logical coordinates. Needs an Anchor.
   public prop CollisionBounds ElementRect? { get -> collisionBounds set -> setMut(&collisionBounds, value) }
-  /// Gets or sets whether presentation hides when AnchorRect is fully clipped by the anchor's ancestors.
+  /// Gets or sets whether presentation hides when AnchorRect is fully clipped by the anchor's ancestors. Needs an Anchor.
   public prop HideWhenAnchorClipped bool { get -> hideWhenClipped set -> setMut(&hideWhenClipped, value) }
   /// Gets or sets the focus scope options.
   public prop FocusScope FocusScopeOptions? { get -> focusScope set -> setMut(&focusScope, value) }

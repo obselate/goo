@@ -481,7 +481,7 @@ let cases : (string * (unit -> string)) list = [
         let picture = new DynamicImageSource(Fill(red, 3, 2), true)
         let before = Join(picture.Width, picture.Height, picture.HasImage, picture.IsDisposed)
         picture.Dispose()
-        Join(before, picture.IsDisposed, Error(fun () -> picture.Publish(1, 1, Array.zeroCreate<byte> 4)))
+        Join(before, picture.IsDisposed, picture.Publish(1, 1, Array.zeroCreate<byte> 4))
     "editor-by-setter", fun () ->
         let document = TextDocument "abc"
         let editor = new TextEditorController(document)
@@ -564,7 +564,7 @@ let cases : (string * (unit -> string)) list = [
         let theme = Theme(BasedOn = Theme().With(given, 7))
         let key = LayoutKey<string>()
         let child = key.Set(Container(), "x")
-        Join(plain.Default, given.Default, named.Name, named.Default, theme.Get given, theme.Get(plain, 9), theme.Has plain, not (isNull theme.BasedOn), isNull key.Default, key.Get child, key.Has child)
+        Join(Error(fun () -> plain.Default), given.Default, named.Name, named.Default, theme.Get given, theme.Get(plain, 9), theme.Has plain, not (isNull theme.BasedOn), Error(fun () -> key.Default), key.Get child, key.Has child)
     "errors-carry-their-cause", fun () ->
         let cause = Exception "a"
         Join((SvgParseException("b", cause).InnerException = cause), SvgParseException("b").Message, (GraphicsUnavailableException("c", cause).InnerException = cause), GraphicsUnavailableException("c").Message)

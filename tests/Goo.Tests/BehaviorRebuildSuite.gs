@@ -512,14 +512,14 @@ internal shared class BehaviorRebuildSuite {
         using let stage = RebuildStage()
         let anim = stage.Probe.Watched(_ -> { changes++ })
         anim.Completed += (_ MotionCompletionReason) -> { completed++ }
-        anim.Set(0.0)
+        anim.Snap(0.0)
         anim.To(0.0)
         Check.False(anim.IsRunning, "The target is reached already")
         stage.Settle()
         Check.Equal((0, 0), (changes, completed))
         let start = GC.GetAllocatedBytesForCurrentThread()
         for _ in 0 ... 100 {
-            anim.Set(0.0)
+            anim.Snap(0.0)
             anim.To(0.0)
         }
         Check.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - start, "Bytes for calls that change nothing")
@@ -531,7 +531,7 @@ internal shared class BehaviorRebuildSuite {
         anim.To(1.0)
         stage.Host.RenderFrame()
         Check.True(anim.Value > reached, "The run goes on")
-        anim.Set(1.0)
+        anim.Snap(1.0)
         Check.False(anim.IsRunning, "Set stops a run")
         Check.Approx(1.0, anim.Value)
     }

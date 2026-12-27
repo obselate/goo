@@ -88,7 +88,7 @@ Styles and themes:
 - The most specific value wins, in any order of lines. A part wins over its shorthand on the same element (`PaddingStart` over `Padding`). A higher layer wins over a lower one: element, `Style`, `BasedOn`, `Theme`.
 - Remove an inherited value with `Style.None`, `Length.None`, `Gradient.None`, `ImageSource.None`, `Shader.None`, `Paint.None` or `Stroke.None`. Null means not set. Replace an inherited style with a style based on `Style.None`.
 - Set `Window.Theme` for the app and `Theme.Scope` for a region. Popups and owned windows use the theme of their owner. A window color that you set stays when the theme changes. Read values with `Theme.Read()`. Use `Theme.Classes` for named styles and `ThemeKey[T]` for your own typed values.
-- `Theme.With` returns a new theme. If you ignore the result, the value stays unset and `Get` returns the type's default, such as `0`.
+- `Theme.With` returns a new theme. If you ignore the result, the value stays unset, and `Get` throws when the key has no default value.
 
 An app theme with typed values and all three variants. Pass `AppTheme.Create()` to `Window.Theme`, and read `AppTheme.Colors().Text` in `Build`:
 
@@ -97,7 +97,7 @@ data struct Palette(Background Color, Text Color, Accent Color)
 
 class AppTheme {
     shared {
-        private let PaletteKey ThemeKey[Palette] = ThemeKey[Palette]("app.palette")
+        private let PaletteKey ThemeKey[Palette] = ThemeKey[Palette]{ Name: "app.palette" }
 
         func Create() Theme {
             let theme = Of("#ffffff", "#1a1d23", "#1f5fd6")
@@ -135,7 +135,7 @@ The frame budget is `1000 / refresh rate` ms: 16.7 ms at 60 Hz, 6.9 ms at 144 Hz
 
 - `latest: "name"` cancels the previous work with that name. Prefer it to `Latest(name)`. Call `Latest(name)` or `Lifetime` only when you need a token for work that `Run` does not start.
 - Goo cancels the token at unmount and window close, and drops Cell timers and posts. `finally` and `using` still run. Do not touch UI state after cancellation. Implement `IDisposable` only for resources the Cell owns.
-- `Cell.Post` returns `false` when the Cell is not mounted. Check it, and the result of `Application.Post`, when work must not be lost. A `true` result does not guarantee that the action runs if teardown starts later.
+- In the constructor of a Cell, `Post`, `Run`, `RunBackground`, `After` and `Every` wait for the mount. `Cell.Post` returns `false` after the unmount. Check it, and the result of `Application.Post`, when work must not be lost. A `true` result does not guarantee that the action runs if teardown starts later.
 - For sockets, progress and logs, store the latest value and apply it at a measured interval. Start at 10 Hz when that is adequate. Dispose the timer when the source is idle.
 
 A search that cancels the previous one:
@@ -281,7 +281,7 @@ Animate paint and transforms without a rebuild. Declare a field `private let ani
 | App shortcuts, for example Ctrl+S | `OnKeyDown` (`Func[KeyEvent, bool]?`) on the root element, with `event.Is(Key.S, KeyModifiers.Primary)`, returning `true` |
 | A modal dialog | `Portal` with `FocusScope: FocusScopeOptions(modal: true)`, a `Scrim` and `OnDismiss`. Remove the `Portal` to close it. |
 | Focus an element from code | `Handle: box` on the element, where `box` is an `ElementHandle` field, then `box.Focus()` |
-| An anchored popup | `Portal` with a `PortalPlacement` |
+| An anchored popup | `Portal` with an `Anchor` and a `Placement` |
 | Arrow keys, a remote, or a gamepad | `window.Input.DirectionalFocus`, or `Element.FocusNavigation` on a subtree |
 
 - Editing, clipboard, undo, and Tab traversal are built in, including in dialogs. Movement and deletion repeat. Clipboard and history do not.
@@ -319,7 +319,7 @@ See the [input guide](https://github.com/obselate/goo/blob/main/docs/guides/inpu
 - Off-screen rows unmount. Keep row state (expanded, selected, edits) in the owner, keyed by ID.
 - Keep row builders small. Do not sort or format in them.
 - Cap logs and history. Update virtual state incrementally instead of rebuilding every row.
-- `Virtual.Source` and `TextEditor.Controller` must be set. `Virtual{}` and `TextEditor{}` compile but throw `InvalidOperationException` at mount.
+- `Virtual.Source` must be set. `Virtual{}` compiles but throws `InvalidOperationException` at mount.
 
 In a custom source:
 

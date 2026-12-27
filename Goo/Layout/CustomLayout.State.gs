@@ -120,8 +120,7 @@ internal class CustomLayoutState {
   }
 
   internal func ChildTrait[T any](index int32, key LayoutKey[T]) T {
-    TryGetChildTrait(index, key, out var value)
-    return value
+    return TryGetChildTrait(index, key, out var value) ? value : key.Default
   }
 
   private func fail(msg string) InvalidOperationException ->

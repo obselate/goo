@@ -159,10 +159,10 @@ Module Styles
             Return Join(light, dark, followed, at(), host.Window.Theme Is host.Window.EffectiveTheme)
         End Function),
         ("theme-keys", Function()
-            Dim size = New ThemeKey(Of Integer)("size", 4), empty = New ThemeKey(Of Integer)("empty")
+            Dim size = New ThemeKey(Of Integer)("size", 4), empty = New ThemeKey(Of Integer)()
             Dim theme = New Theme()
             Dim changed = theme.With(size, 9)
-            Return Join(theme.Get(size), changed.Get(size), theme.Has(size), changed.Has(size), theme.Get(size, 7), theme.Get(empty), size.Name, size.Default)
+            Return Join(theme.Get(size), changed.Get(size), theme.Has(size), changed.Has(size), theme.Get(size, 7), ErrorOf(Sub() theme.Get(empty)), size.Name, size.Default)
         End Function),
         ("theme-colors-and-metrics", Function()
             Dim theme = New Theme().SetColor("ink", Red).SetMetric("gap", 3)
@@ -172,7 +172,7 @@ Module Styles
         ("theme-read", Function()
             Dim gap = New ThemeKey(Of Integer)("gap", 1)
             Dim host = Show(Function() Theme.Scope(New Theme().With(gap, 5), Function() New Text($"{Theme.Read().Get(gap)}")))
-            Return Join(Shown(host), Theme.Read() Is Nothing)
+            Return Join(Shown(host), ErrorOf(Sub() Theme.Read()))
         End Function),
         ("theme-based-on-another", Function()
             Dim a = New ElementHandle()

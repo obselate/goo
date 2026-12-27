@@ -294,7 +294,7 @@ public class Grid : LayoutAlgorithm, IEquatable[Grid] {
   private const Epsilon float64 = 0.001
 
   shared {
-    private let placementKey LayoutKey[GridPlacement] = LayoutKey[GridPlacement]()
+    private let placementKey LayoutKey[GridPlacement] = LayoutKey[GridPlacement](GridPlacement{})
 
     /// Identifies the per-child GridPlacement trait.
     public prop Placement LayoutKey[GridPlacement] { get -> placementKey }

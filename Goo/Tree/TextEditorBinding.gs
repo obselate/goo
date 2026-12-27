@@ -7,6 +7,7 @@ internal sealed class TextEditorBinding : IDisposable {
   private let node Node
   private let document TextDocument
   private let controller TextEditorController
+  internal let OwnsController bool
   private let retainedInvalidated Action[ReconcileEffects]?
   private var composition TextComposition?
   private var scrollTargetX float64
@@ -18,11 +19,13 @@ internal sealed class TextEditorBinding : IDisposable {
   internal let RenderState TextEditorRenderState
   internal prop Controller TextEditorController { get -> controller }
 
-  internal init(node Node, controller TextEditorController, layers []TextPresentationLayer,
+  internal init(node Node, given TextEditorController?, editor TextEditor, layers []TextPresentationLayer,
     readOnly bool, retainedInvalidated Action[ReconcileEffects]?, owner Window? = nil, richTextLayer TextPresentationLayer? = nil) {
+    let controller = given ?? editor.OwnController()
     controller.Attach(node)
     this.node = node
     this.controller = controller
+    OwnsController = given == nil
     document = controller.Document
     this.retainedInvalidated = retainedInvalidated
     RenderState = TextEditorRenderState(node, document, controller, layers, readOnly)
@@ -78,6 +81,7 @@ internal sealed class TextEditorBinding : IDisposable {
     TextEditorLayerBindings.Unregister(this)
     RenderState.Dispose()
     controller.Detach(node)
+    if OwnsController { controller.Dispose() }
   }
 
   private func onDocumentCommitted(change TextDocumentChange) {

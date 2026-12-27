@@ -123,7 +123,7 @@ function Changing($changedValues, $read = { $box.BorderBox.Width }) {
         $page = [Page]::new({ [Text]::new((N $anim.Value)) })
         $anim = $page.Move(1.0)
         $window = Show $page
-        $anim.Set(5)
+        $anim.Snap(5)
         $window.RenderFrame()
         Shown $window
     }
@@ -140,7 +140,7 @@ function Changing($changedValues, $read = { $box.BorderBox.Width }) {
         $page = [Page]::new({ , [Container]@{ Width = 50; Height = 50; BackgroundColor = [Color]::White; Animated = [AnimatedStyle]@{ BackgroundColor = $anim } } })
         $anim = $page.Move([Color]::White)
         $window = Show $page
-        $anim.Set($red)
+        $anim.Snap($red)
         $window.RenderFrame()
         Pixel $window.Capture() 10 10
         $page.Builds
@@ -151,12 +151,12 @@ function Changing($changedValues, $read = { $box.BorderBox.Width }) {
         $move, $scale, $turn = $page.Move([Point]::new()), $page.Move(1.0), $page.Move(0.0)
         $window = Show $page
         $place = { $window.RenderFrame(); Box $box }
-        $move.Set([Point]::new(100, 50))
+        $move.Snap([Point]::new(100, 50))
         & $place
-        $scale.Set(2)
+        $scale.Snap(2)
         & $place
-        $scale.Set(1)
-        $turn.Set(90)
+        $scale.Snap(1)
+        $turn.Snap(90)
         & $place
     }
     'anim-of-other-paint' = {
@@ -168,13 +168,13 @@ function Changing($changedValues, $read = { $box.BorderBox.Width }) {
         })
         $border, $fill, $radius, $opacity = $page.Move([Color]::Black), $page.Move([Color]::Black), $page.Move([Length]::Px(0)), $page.Move(1.0)
         $window = Show $page
-        $border.Set($red)
-        $fill.Set($green)
-        $radius.Set(50)
-        $opacity.Set(0)
+        $border.Snap($red)
+        $fill.Snap($green)
+        $radius.Snap(50)
+        $opacity.Snap(0)
         $window.RenderFrame()
         $hidden = $window.Capture()
-        $opacity.Set(1)
+        $opacity.Snap(1)
         $window.RenderFrame()
         $picture = $window.Capture()
         Pixel $picture 5 50

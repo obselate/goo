@@ -29,6 +29,13 @@ public class AnimatedStyle {
     slots[i] = v?.Handle
   }
 
+  private func putWidth(i int32, v Anim[Length]?) {
+    if v?.RawValue.Unit == LengthUnit.Percent {
+      throw ArgumentOutOfRangeException("value", "This value has no percent: animate pixels or another unit.")
+    }
+    put(i, v)
+  }
+
   /// Creates an empty animated style binding set.
   public init() { }
 
@@ -69,13 +76,13 @@ public class AnimatedStyle {
   /// Gets or sets animated box outline color.
   public prop OutlineColor Anim[Color]? { get -> at[Color](19) set -> put(19, value) }
   /// Gets or sets animated non-negative box outline width in pixels.
-  public prop OutlineWidth Anim[Length]? { get -> at[Length](24) set -> put(24, value) }
+  public prop OutlineWidth Anim[Length]? { get -> at[Length](24) set -> putWidth(24, value) }
   /// Gets or sets animated signed box outline offset in pixels.
-  public prop OutlineOffset Anim[Length]? { get -> at[Length](26) set -> put(26, value) }
+  public prop OutlineOffset Anim[Length]? { get -> at[Length](26) set -> putWidth(26, value) }
   /// Gets or sets animated inherited glyph stroke color.
   public prop TextStrokeColor Anim[Color]? { get -> at[Color](20) set -> put(20, value) }
   /// Gets or sets animated inherited non-negative glyph stroke width in pixels.
-  public prop TextStrokeWidth Anim[Length]? { get -> at[Length](25) set -> put(25, value) }
+  public prop TextStrokeWidth Anim[Length]? { get -> at[Length](25) set -> putWidth(25, value) }
   /// Gets or sets animated Shape solid fill color.
   public prop Fill Anim[Color]? { get -> at[Color](21) set -> put(21, value) }
   /// Gets or sets animated Shape solid stroke color.

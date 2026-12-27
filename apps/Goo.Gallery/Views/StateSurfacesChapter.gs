@@ -210,13 +210,13 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
 
     private func pauseAct(act int32) {
         if act == 0 && restoring {
-            restoreProgress.Set(restoreProgress.Value)
+            restoreProgress.Snap(restoreProgress.Value)
         } else if act == 0 && drawerDropping {
-            drawerProgress.Set(drawerProgress.Value)
+            drawerProgress.Snap(drawerProgress.Value)
         } else if act == 1 && inkStarted && inkProgress.Value < 1.0 {
-            inkProgress.Set(inkProgress.Value)
+            inkProgress.Snap(inkProgress.Value)
         } else if act == 2 && cipherStarted && cipherProgress.Value < 1.0 {
-            cipherProgress.Set(cipherProgress.Value)
+            cipherProgress.Snap(cipherProgress.Value)
         }
     }
 
@@ -249,8 +249,8 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
             l.Magnet = fridgePos(l)
             l.MagnetRotation = fridgeRot(l)
         }
-        restoreProgress.Set(restoreProgress.Value)
-        drawerProgress.Set(drawerProgress.Value)
+        restoreProgress.Snap(restoreProgress.Value)
+        drawerProgress.Snap(drawerProgress.Value)
         restoring = false
         drawerDropping = false
     }
@@ -634,7 +634,7 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
                     pauseAct(activeAct)
                     dragId = -1
                     activeAct = act
-                    actProgress.Set(0.0)
+                    actProgress.Snap(0.0)
                     actProgress.To(1.0, GalleryActTransitionSpec)
                     resumeAct(activeAct)
                     Rebuild()
@@ -659,7 +659,7 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
                             l.RestoreRotation = l.MagnetRotation
                         }
                         restoring = true
-                        restoreProgress.Set(0.0)
+                        restoreProgress.Snap(0.0)
                         if active {
                             restoreProgress.To(1.0, GalleryRestoreSpec)
                         }
@@ -701,7 +701,7 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
                             l.DrawerRotation = -20.0 + float64((drawerRound * 29 + rank * 31) % 41)
                         }
                         drawerDropping = true
-                        drawerProgress.Set(0.0)
+                        drawerProgress.Snap(0.0)
                         if active {
                             drawerProgress.To(1.0, GalleryRestoreSpec)
                         }
@@ -721,7 +721,7 @@ class StateSurfacesChapterCell : Cell[StateSurfacesChapter] {
                         } else {
                             cipherStarted = true
                         }
-                        prog.Set(0.0)
+                        prog.Snap(0.0)
                         if active && activeAct == act {
                             prog.To(1.0, GalleryPerformanceSpec)
                         }

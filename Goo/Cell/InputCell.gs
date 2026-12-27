@@ -24,7 +24,7 @@ public abstract class Cell[T any] : Cell {
   internal override func BuildOutput() Blob {
     if !hasProps {
       throw InvalidOperationException(
-        "${GetType().Name} derives from Cell[${typeof(T).Name}] and must be mounted via Cell.Mount.")
+        "${GetType().Name} has props: mount it with Cell.Mount and pass them as the first argument.")
     }
     return Build()
   }

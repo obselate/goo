@@ -135,7 +135,7 @@ Module Performance
             Dim host = Show(page)
             Dim angle = 0
             Return Sub()
-                turn.Set(angle Mod 360)
+                turn.Snap(angle Mod 360)
                 angle += 1
                 host.RenderFrame()
             End Sub

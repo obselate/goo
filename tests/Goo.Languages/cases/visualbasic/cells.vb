@@ -536,7 +536,7 @@ Module Cells
             Show(Function() box)
             Return Join(ErrorOf(Sub() box.Width = 5), ErrorOf(Sub() box.Children.Add(New Text("a"))))
         End Function),
-        ("null-from-the-build", Function() Join(ErrorOf(Sub() Show(Function() Nothing)) = "NullReferenceException", ErrorOf(Sub() Show(Function() New Column(New Text("a"), Nothing))) = "NullReferenceException"))
+        ("null-from-the-build", Function() Join(ErrorOf(Sub() Show(Function() Nothing)), ErrorOf(Sub() Show(Function() New Column(New Text("a"), Nothing)))))
     }
 End Module
 

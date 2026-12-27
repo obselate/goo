@@ -373,7 +373,7 @@ public partial class Window {
     if bottomInsetLogical <= 0.0F { return 0.0F }
     guard let focused = input.FocusedNode() && !focused.Retired else { return 0.0F }
     if focused.Kind != NodeKind.Entry && focused.Kind != NodeKind.Editor { return 0.0F }
-    let winH = float32(Size.Height)
+    let winH = float32(CurrentSize.Height)
     if winH <= 0.0F { return 0.0F }
     let maxVisibleY = MathF.Max(0.0F, winH - bottomInsetLogical - 12.0F)
     let bounds = TransformGeometry.BoundsToWindow(focused)
@@ -431,7 +431,7 @@ public partial class Window {
   internal prop NativePopupPlacement PortalPlacement { get -> popupPlacement }
   internal prop PopupOwnerOpen bool { get -> isOpen && !NativeOwnerClosing }
   internal prop PopupFocusedNode Node? { get -> input.FocusedNode() }
-  internal func CanOpenPopup() bool -> PopupOwnerOpen && IsVisible && !IsInputBlocked && !HasChildPopup
+  internal func CanOpenPopup() bool -> PopupOwnerOpen && Showing && !IsInputBlocked && !HasChildPopup
     && (EmbeddedPopupFactory != nil || (embeddedHost == nil && host is SdlHost))
 
   internal prop HasChildPopup bool {
@@ -503,9 +503,9 @@ public partial class Window {
   }
 
   internal func RestorePopupInput(previous Node?) {
-    if !PopupOwnerOpen || !IsVisible || IsInputBlocked { return }
+    if !PopupOwnerOpen || !Showing || IsInputBlocked { return }
     if embeddedHost != nil {
-      if !IsFocused {
+      if !isFocused {
         pendingPopupFocus = previous != nil ? WeakReference(previous) : nil
         return
       }
@@ -527,7 +527,7 @@ public partial class Window {
   private func DismissChildMenus(reason PopupDismissReason) -> dismissPopups(reason, true)
 
   private func popupChainFocused() bool {
-    if IsFocused || sdl?.HasPopupKeyboardFocus == true { return true }
+    if isFocused || sdl?.HasPopupKeyboardFocus == true { return true }
     guard let children = family?.Children else { return false }
     for c in children { if c.popup != nil && c.isOpen && c.popupChainFocused() { return true } }
     return false
@@ -535,7 +535,7 @@ public partial class Window {
 
   private func checkPopupDismissal() {
     if !PopupOwnerOpen { DismissChildPopups(PopupDismissReason.OwnerClosed) }
-    else if !IsVisible { DismissChildPopups(PopupDismissReason.OwnerHidden) }
+    else if !Showing { DismissChildPopups(PopupDismissReason.OwnerHidden) }
     else if IsInputBlocked { DismissChildPopups(PopupDismissReason.OutsideInteraction) }
     else if embeddedHost == nil && popup == nil && !SdlRuntime.InLiveWatch && !popupChainFocused() {
       DismissChildMenus(PopupDismissReason.FocusLost)
@@ -589,7 +589,7 @@ public partial class Window {
     nativeModalFocus = nil
     host?.PollEvents()
     input.Reset(node, resolver)
-    if IsFocused { input.FocusGained() }
+    if isFocused { input.FocusGained() }
     if nativeModalClosePending || hostClosing || drainCloseRequest() {
       nativeModalClosePending = false
       Close()
@@ -597,7 +597,7 @@ public partial class Window {
     }
     RefreshPlatformInput()
     accessibility?.MarkDirty()
-    if isOpen && IsVisible && IsFocused && !IsInputBlocked {
+    if isOpen && Showing && isFocused && !IsInputBlocked {
       if let focused = prev?.Target as Node? && !focused.Retired { FocusElement(focused) }
       requestRender()
     }
@@ -629,6 +629,7 @@ public partial class Window {
   }
 
   internal func TrackWindowValue[T any](ref dep WindowDependency[T]?, value T) T {
+    requireUiThread("Reading a Window property")
     if let reader = StateDependency.Reader() { (dep ??= WindowDependency[T]()).Read(reader, value) }
     return value
   }
@@ -732,7 +733,7 @@ public partial class Window {
     WinSubRange(Double.IsFinite(x) && Math.Abs(x) <= float64(Single.MaxValue), "x")
     WinSubRange(Double.IsFinite(y) && Math.Abs(y) <= float64(Single.MaxValue), "y")
     if hostState.HidePending || IsInputBlocked || x < 0.0 || y < 0.0
-      || x >= Size.Width || y >= Size.Height { return nil }
+      || x >= CurrentSize.Width || y >= CurrentSize.Height { return nil }
     guard let root = node, let mgr = accessibility else { return nil }
     mgr.EnsureBuilt(root)
     guard let hit = hitTopmost(root, float32(x), float32(y), mgr) else { return nil }
@@ -865,7 +866,7 @@ public partial class Window {
 
   internal func GetNativeDropState() NativeDropState {
     if let state = family?.NativeDrop { return state }
-    let state = NativeDropState(() -> node, canReceiveNativeDrop, requestRender, () -> float32(UiScale))
+    let state = NativeDropState(() -> node, canReceiveNativeDrop, requestRender, () -> float32(EffectiveUiScale))
     (family ??= WindowFamily()).NativeDrop = state
     if let native = sdl { state.Bind(native) }
     return state

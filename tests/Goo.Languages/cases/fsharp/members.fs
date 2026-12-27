@@ -53,7 +53,7 @@ let channel (first: 'T) (last: 'T) (style: Anim<'T> -> AnimatedStyle) (build: An
         let rec page: Page = Page(fun () -> paper (build (style anim)))
         and anim: Anim<'T> = page.Move first
         let host = ShowCell(page, 200, 200)
-        anim.Set value
+        anim.Snap value
         host.RenderFrame()
         host.Capture().Pixels
     if at first = at last then "same" else "changes"
@@ -388,12 +388,12 @@ let cases : (string * (unit -> string)) list = [
                 shader.GetParameter(2).Z, shader.SetParameter(3, Vector4 4f), shader.GetParameter(3).W)
         let kept = Join(shader.SetData(0, data), (shader.GetData 0 = data), data.ByteLength, data.IsDisposed)
         let version = data.ContentVersion
-        data.Publish(Array.zeroCreate<byte> 32)
+        data.Publish(Array.zeroCreate<byte> 32) |> ignore
         Join(set, kept, data.ByteLength, data.ContentVersion > version, shader.SamplesBackdrop, shader.Playing, Error(fun () -> shader.SetParameter(-1, 1.0)), Error(fun () -> shader.GetParameter 99), Shader.None.ReplacesBackdrop)
     "shader-data-gives-its-bytes-back", fun () ->
         let released = List<string>()
         let data = ShaderData.Transfer(Array.zeroCreate 16, fun () -> released.Add "first")
-        data.PublishTransferred(Array.zeroCreate 16, fun () -> released.Add "second")
+        data.PublishTransferred(Array.zeroCreate 16, fun () -> released.Add "second") |> ignore
         let after = String.Join(" ", released)
         data.Dispose()
         Join(after, "|", String.Join(" ", released), data.IsDisposed)
@@ -401,9 +401,9 @@ let cases : (string * (unit -> string)) list = [
     "picture-that-moves-its-pixels", fun () ->
         let released = ref 0
         use source = new DynamicImageSource()
-        source.PublishTransfer(2, 2, Array.zeroCreate 16, fun () -> released.Value <- released.Value + 1)
+        source.PublishTransfer(2, 2, Array.zeroCreate 16, fun () -> released.Value <- released.Value + 1) |> ignore
         let size = Join(source.HasImage, source.Width, source.Height)
-        source.Publish(Fill(red, 8, 8), true)
+        source.Publish(Fill(red, 8, 8), true) |> ignore
         Join(size, released.Value, source.Width)
     "files-to-transfer", fun () ->
         let path = Path.Combine(Path.GetTempPath(), "a file.txt")

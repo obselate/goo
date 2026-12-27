@@ -435,11 +435,16 @@ internal sealed class CoreSubTreeVirtualListState : VirtualState {
   private var pGap float64
   private var dirty bool = true
   private let keys List[string] = List[string]()
+  private var hasRowKeys bool
+  private let foundRows Dictionary[string, int32] = Dictionary[string, int32]()
+  private var searchedRows int32
 
   internal init(source CoreSubTreeVirtualListSource) { active = source }
   internal func Update(source CoreSubTreeVirtualListSource) {
     active = source
     keys.Clear()
+    foundRows.Clear()
+    searchedRows = 0
     dirty = true
   }
 
@@ -490,6 +495,7 @@ internal sealed class CoreSubTreeVirtualListState : VirtualState {
   public override func Realize(viewport VirtualViewport, output VirtualOutput) {
     computeRange(viewport, out pFirst, out pLast, out pCross, out pGap)
     keys.Clear()
+    hasRowKeys = false
     let vert = active.Axis == LayoutAxis.Vertical
     let off = active.Offsets
     let totalMain = active.Count == 0 ? 0.0 : position(active.Count, pGap) - pGap
@@ -501,6 +507,7 @@ internal sealed class CoreSubTreeVirtualListState : VirtualState {
       let pos = position(i, pGap)
       let ext = if let arr = off { arr[i + 1] - arr[i] } else { active.FixedExtent }
       let blob = active.RenderItem(i)
+      if blob?.Key != nil { hasRowKeys = true }
       let key = blob?.Key ?? i.ToString()
       keys.Add(key)
       output.Add(vert
@@ -509,13 +516,17 @@ internal sealed class CoreSubTreeVirtualListState : VirtualState {
     }
   }
 
-  // The key of a row that is not mounted is only known after its render.
   private func indexOf(key string) int32 {
     let mounted = keys.IndexOf(key)
     if mounted >= 0 { return pFirst + mounted }
-    if Int32.TryParse(key, out var idx) && idx >= 0 && idx < active.Count && active.RenderItem(idx)?.Key == nil { return idx }
-    for i in 0 ... active.Count { if active.RenderItem(i)?.Key == key { return i } }
-    return -1
+    if Int32.TryParse(key, out var idx) && idx >= 0 && idx < active.Count
+      && (!hasRowKeys || active.RenderItem(idx)?.Key == nil) { return idx }
+    // The key of a row that is not mounted is only known after its render, so each row renders once for this search.
+    while !foundRows.ContainsKey(key) && searchedRows < active.Count {
+      if let found = active.RenderItem(searchedRows)?.Key { foundRows.TryAdd(found, searchedRows) }
+      searchedRows++
+    }
+    return foundRows.TryGetValue(key, out var row) ? row : -1
   }
 
   public override func OffsetOf(viewport VirtualViewport, key string) Point? {

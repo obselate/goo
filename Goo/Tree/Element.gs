@@ -99,6 +99,7 @@ public abstract class Element : Blob {
   internal func GetChildren() IList[Blob] -> children ??= OwnedChildren(this)
   internal func SetChildren(value IList[Blob]) {
     CheckMutable()
+    ArgumentNullException.ThrowIfNull(value, "Children")
     children = OwnedChildren(this, value)
   }
   internal func SetChildrenSpan(source ReadOnlySpan[Blob]) {

@@ -182,10 +182,10 @@ shared class Styles {
         }),
         ("theme-keys", () -> {
             let size = ThemeKey[int32]("size", 4)
-            let empty = ThemeKey[int32]("empty")
+            let empty = ThemeKey[int32]()
             let theme = Theme{}
             let changed = theme.With(size, 9)
-            return Join(theme.Get(size), changed.Get(size), theme.Has(size), changed.Has(size), theme.Get(size, 7), theme.Get(empty), size.Name, size.Default)
+            return Join(theme.Get(size), changed.Get(size), theme.Has(size), changed.Has(size), theme.Get(size, 7), Error(() -> { let _ = theme.Get(empty) }), size.Name, size.Default)
         }),
         ("theme-colors-and-metrics", () -> {
             let theme = Theme{}.SetColor("ink", Red).SetMetric("gap", 3)
@@ -195,7 +195,7 @@ shared class Styles {
         ("theme-read", () -> {
             let gap = ThemeKey[int32]("gap", 1)
             let host = Show(() -> Theme.Scope(Theme{}.With(gap, 5), () -> Text("${Theme.Read()!!.Get(gap)}")))
-            return Join(Shown(host), Theme.Read() == nil)
+            return Join(Shown(host), Error(() -> { let _ = Theme.Read() }))
         }),
         ("theme-based-on-another", () -> {
             let a = ElementHandle{}

@@ -459,7 +459,7 @@ shared class Ways {
             let picture = DynamicImageSource(Fill(Red, 3, 2), true)
             let before = Join(picture.Width, picture.Height, picture.HasImage, picture.IsDisposed)
             picture.Dispose()
-            return Join(before, picture.IsDisposed, Error(() -> picture.Publish(1, 1, [4]uint8)))
+            return Join(before, picture.IsDisposed, picture.Publish(1, 1, [4]uint8))
         }),
         ("editor-by-setter", () -> {
             let document = TextDocument("abc")
@@ -537,7 +537,7 @@ shared class Ways {
             let theme = Theme{ BasedOn: Theme{}.With(given, 7) }
             let key = LayoutKey[string]{}
             let child = key.Set(Container{}, "x")
-            return Join(plain.Default, given.Default, named.Name, named.Default, theme.Get(given), theme.Get(plain, 9), theme.Has(plain), theme.BasedOn != nil, key.Default == nil, key.Get(child), key.Has(child))
+            return Join(Error(() -> { let _ = plain.Default }), given.Default, named.Name, named.Default, theme.Get(given), theme.Get(plain, 9), theme.Has(plain), theme.BasedOn != nil, Error(() -> { let _ = key.Default }), key.Get(child), key.Has(child))
         }),
         ("errors-carry-their-cause", () -> {
             let cause = Exception("a")

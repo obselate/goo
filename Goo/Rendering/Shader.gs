@@ -272,19 +272,22 @@ public class ShaderData : IDisposable {
 
   /// Copies and publishes a complete replacement byte sequence.
   /// @param bytes The non-empty replacement byte sequence.
-  public func Publish(bytes []uint8) { replace(bytes, true, nil) }
+  /// @returns False when this source is disposed.
+  public func Publish(bytes []uint8) bool -> replace(bytes, true, nil)
 
   /// Copies unmanaged values into a complete replacement publication using their native memory layout.
   /// The caller must match the shader's element layout and alignment.
   /// @typeparam T The unmanaged element type copied into the publication.
   /// @param values The non-empty replacement values.
-  public func Publish[T unmanaged](values ReadOnlySpan[T]) ->
+  /// @returns False when this source is disposed.
+  public func Publish[T unmanaged](values ReadOnlySpan[T]) bool ->
     replace(copyBytes(MemoryMarshal.AsBytes[T](values)), false, nil)
 
   /// Publishes a complete replacement by taking ownership of its array.
   /// @param bytes The non-empty replacement byte sequence transferred to Goo.
   /// @param released Called once Goo no longer reads the transferred array.
-  public func PublishTransferred(bytes []uint8, released Action) ->
+  /// @returns False when this source is disposed. Goo then releases the array at once.
+  public func PublishTransferred(bytes []uint8, released Action) bool ->
     replace(bytes, false, released ?? throw ArgumentNullException("released"))
 
   /// Releases the current owner reference. Captured publications remain valid until released.
@@ -312,19 +315,22 @@ public class ShaderData : IDisposable {
 
   internal func SetChanged(cb Action, add bool) -> RenderSubModAction(gate, ref changed, cb, add)
 
-  private func replace(bytes []uint8, copy bool, released Action?) {
+  private func replace(bytes []uint8, copy bool, released Action?) bool {
     validate(bytes)
-    var (prev, cbs) = (cast[ShaderEffectDataGeneration?](nil), cast[Action?](nil))
+    let next = ShaderEffectDataGeneration(bytes, copy, released)
+    var (prev, cbs) = (cast[ShaderEffectDataGeneration?](next), cast[Action?](nil))
     lock gate {
-      ObjectDisposedException.ThrowIf(disposed, "ShaderData")
-      if version == Int64.MaxValue { throw OverflowException("Shader data version overflow") }
-      prev = current
-      current = ShaderEffectDataGeneration(bytes, copy, released)
-      version++
-      cbs = changed
+      if !disposed {
+        if version == Int64.MaxValue { throw OverflowException("Shader data version overflow") }
+        prev = current
+        current = next
+        version++
+        cbs = changed
+      }
     }
     prev?.Release()
     cbs?.Invoke()
+    return prev != next
   }
 }
 

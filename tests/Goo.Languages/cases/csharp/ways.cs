@@ -302,7 +302,7 @@ static class Ways
             var picture = new DynamicImageSource(Fill(Red, 3, 2), true);
             var before = Join(picture.Width, picture.Height, picture.HasImage, picture.IsDisposed);
             picture.Dispose();
-            return Join(before, picture.IsDisposed, Error(() => picture.Publish(1, 1, new byte[4])));
+            return Join(before, picture.IsDisposed, picture.Publish(1, 1, new byte[4]));
         }),
         ("editor-by-setter", () =>
         {
@@ -382,7 +382,7 @@ static class Ways
             var theme = new Theme { BasedOn = new Theme().With(given, 7) };
             var key = new LayoutKey<string>();
             var child = key.Set(new Container(), "x");
-            return Join(plain.Default, given.Default, named.Name, named.Default, theme.Get(given), theme.Get(plain, 9), theme.Has(plain), theme.BasedOn is not null, key.Default is null, key.Get(child), key.Has(child));
+            return Join(Error(() => _ = plain.Default), given.Default, named.Name, named.Default, theme.Get(given), theme.Get(plain, 9), theme.Has(plain), theme.BasedOn is not null, Error(() => _ = key.Default), key.Get(child), key.Has(child));
         }),
         ("errors-carry-their-cause", () => { var cause = new Exception("a"); return Join(new SvgParseException("b", cause).InnerException == cause, new SvgParseException("b").Message, new GraphicsUnavailableException("c", cause).InnerException == cause, new GraphicsUnavailableException("c").Message); }),
     ];

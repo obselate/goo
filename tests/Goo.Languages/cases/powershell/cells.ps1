@@ -94,7 +94,7 @@ class Person : INotifyPropertyChanged {
     'state-post' = {
         $state = [State[int]]::new(0)
         $window = Show { [Text]::new($state.Value) }
-        $state.Post({ $state.Value = 7 })
+        $null = $state.Post({ $state.Value = 7 })
         $window.RenderFrame()
         Shown $window
     }
@@ -516,7 +516,7 @@ class Person : INotifyPropertyChanged {
         Error { $box.Children.Add([Text]::new('a')) }
     }
     'null-from-the-build' = {
-        (Error { Show { $null } }) -eq 'NullReferenceException'
-        (Error { Show { , [Column]::new([Text]::new('a'), $null) } }) -eq 'NullReferenceException'
+        Error { Show { $null } }
+        Error { Show { , [Column]::new([Text]::new('a'), $null) } }
     }
 }

@@ -119,12 +119,14 @@ public class PlatformInput {
   }
 
   private func exec(checkInput bool, action () -> bool) bool {
-    if checkInput { requireInput() } else { requireThread() }
+    requireThread()
+    if checkInput && owner.IsInputBlocked { return false }
     try { return action() } finally { finish() }
   }
 
   private func run(checkInput bool, action () -> void, flush bool = true, invalidate bool = true) {
-    if checkInput { requireInput(flush) } else { requireThread(flush) }
+    requireThread(flush)
+    if checkInput && owner.IsInputBlocked { return }
     action()
     drain(invalidate)
   }
@@ -134,7 +136,7 @@ public class PlatformInput {
     return if let n = handle.AttachedNodeFor(owner) { action(n) } else { false }
   })
 
-  private func sc(v float64) float32 -> float32(v / owner.UiScale)
+  private func sc(v float64) float32 -> float32(v / owner.EffectiveUiScale)
 
   /// Moves a platform pointer in native logical window coordinates.
   public func PointerMove(pointerId int64, device PointerDevice, x float64, y float64,
@@ -152,8 +154,9 @@ public class PlatformInput {
     run(true, () -> input.QueuePointerRelease(pointerId, device, sc(x), sc(y), button, modifiers, pressure))
 
   internal func PointerMotionFrame(samples ReadOnlySpan[QueuedPointerEvent]) {
-    requireInput(true)
-    input.QueuePointerFrame(samples, float32(owner.UiScale))
+    requireThread()
+    if owner.IsInputBlocked { return }
+    input.QueuePointerFrame(samples, float32(owner.EffectiveUiScale))
     drain(true)
   }
 
@@ -190,8 +193,8 @@ public class PlatformInput {
     run(false, () -> input.Queue.Add(QueuedPointerEvent{ Kind: PointerEventKind.HoverInvalidation }), false)
 
   internal func QueueTextInput(value string) {
-    requireInput()
-    if value.Length == 0 { return }
+    requireThread()
+    if owner.IsInputBlocked || value.Length == 0 { return }
     input.QueueText(value)
     drain()
   }
@@ -217,7 +220,8 @@ public class PlatformInput {
 
   internal func DispatchKeyPress(key Key, mods KeyModifiers, platformCode int32 = 0,
     repeat bool = false, autoRepeat bool = true) bool {
-    requireInput()
+    requireThread()
+    if owner.IsInputBlocked { return false }
     input.QueueKeyPress(key, mods, platformCode, repeat, !autoRepeat)
     return drainResult(false)
   }
@@ -288,16 +292,11 @@ public class PlatformInput {
 
   internal func PointerPinch(kind PointerEventKind, x float32, y float32, scale float32) ->
     run(true, () -> input.Queue.Add(QueuedPointerEvent{
-      Kind: kind, X: x / float32(owner.UiScale), Y: y / float32(owner.UiScale), PinchScale: scale }))
+      Kind: kind, X: x / float32(owner.EffectiveUiScale), Y: y / float32(owner.EffectiveUiScale), PinchScale: scale }))
 
   internal func requireThread(flush bool = true) {
     owner.RequireElementHandleThread("Window.PlatformInput")
     if flush { owner.FlushDeferredVirtualization() }
-  }
-
-  internal func requireInput(flush bool = true) {
-    requireThread(flush)
-    if owner.IsInputBlocked { throw InvalidOperationException("Window input is blocked by its modal child") }
   }
 
   private func drain(invalidate bool = true) { let _ = drainResult(invalidate) }

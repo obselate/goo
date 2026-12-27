@@ -263,7 +263,6 @@ let cases : (string * (unit -> string)) list = [
             Portal(
                 Button(Handle = first, Width = 20, Height = 20),
                 Button(Handle = second, Width = 20, Height = 20),
-                Placement = PortalPlacement.Bottom,
                 FocusScope = FocusScopeOptions true,
                 OnDismiss = (fun reason -> log.Add $"{reason}"))
         let host = Show(fun () -> Container(Button((fun () -> log.Add "below"), Handle = below, Width = 50, Height = 50), (if isOpen.Value then menu () else Container())))

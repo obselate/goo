@@ -19,7 +19,7 @@ The most specific value wins, in any order of lines:
 
 An edit of a style shows in every element and style that uses it, until `Build` returns. After that, the edit throws.
 
-`Theme` inherits `Style` and supplies a window-wide or subtree-scoped style cascade (`Window.Theme`, `Window.ThemeMode`, `Window.ThemeTransition`, `Theme.Dark`, `Theme.HighContrast`, `Theme.Read()`, `Theme.Scope(theme, build)`). Configure per-element default styles (`Theme.Button`, `Theme.Container`, `Theme.Text`, `Theme.TextEntry`, `Theme.TextEditor`, `Theme.Shape`, `Theme.Svg`, `Theme.Image`, `Theme.Portal`, `Theme.Virtual`, `Theme.GpuSurface`), named classes (`Theme.SetClass("primary", style)` + `Element.Class`), typed custom tokens (`ThemeKey[T]` with `With`, `Get`, `Has`; `With` returns a new theme and leaves the original unchanged) and untyped tokens (`SetColor`/`GetColor`/`SetMetric`/`GetMetric`), plus element-level `Element.DefaultStyle`.
+`Theme` inherits `Style` and supplies a window-wide or subtree-scoped style cascade (`Window.Theme`, `Window.ThemeMode`, `Window.ThemeTransition`, `Theme.Dark`, `Theme.HighContrast`, `Theme.Read()`, `Theme.Scope(theme, build)`). Configure per-element default styles (`Theme.Button`, `Theme.Container`, `Theme.Text`, `Theme.TextEntry`, `Theme.TextEditor`, `Theme.Shape`, `Theme.Svg`, `Theme.Image`, `Theme.Portal`, `Theme.Virtual`, `Theme.GpuSurface`), named classes (`Theme.SetClass("primary", style)` + `Element.Class`), typed custom tokens (`ThemeKey[T]` with `With`, `Get`, `Has`; `With` returns a new theme and leaves the original unchanged, and `Get` throws for a value that is not set when the key has no default value) and untyped tokens (`SetColor`/`GetColor`/`SetMetric`/`GetMetric`), plus element-level `Element.DefaultStyle`.
 
 Use `None` to remove an inherited value. `nil` means not set. Base a style on `Style.None` to replace the inherited style.
 
@@ -79,7 +79,7 @@ Container{
 }
 ```
 
-`TransitionDuration`, `TransitionDelay`, and `TransitionEasing` apply to declared values. Omitted `TransitionProperties` selects `All`. `LayoutTransition` owns computed position and size instead.
+`TransitionDuration`, `TransitionDelay`, and `TransitionEasing` apply to declared values. Omitted `TransitionProperties` selects `All`. In `HoverStyle` and the other state styles they apply to the change into that state, as in CSS. `LayoutTransition` owns computed position and size instead.
 
 | Values | Selectors and interpolation |
 | --- | --- |

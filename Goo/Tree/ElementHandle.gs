@@ -3,6 +3,17 @@ package Goo
 import System
 import System.Collections.Generic
 
+/// Holds the scroll calls of an unmounted handle.
+internal class WaitingScroll {
+  internal var X float64?
+  internal var Y float64?
+  internal var Dx float64
+  internal var Dy float64
+  internal var Jump bool
+  internal var Item (() -> bool)?
+  internal var IntoView bool
+}
+
 /// Represents a consumer-owned handle for one mounted element.
 /// A tree update can move the handle to another element, but cannot attach it to two live elements.
 /// A Cell that reads a property in Build rebuilds when that property changes.
@@ -14,6 +25,7 @@ public class ElementHandle {
   private var selectionPending bool
   private var focusPending bool
   private var scrollFrames int32
+  private var waitingScroll WaitingScroll?
   internal var AccessibilityAttachments List[AccessibilityAttachmentCell]?
   internal var metricState ElementMetricSubscription?
   internal var AttachedAt int64
@@ -118,15 +130,14 @@ public class ElementHandle {
   }
 
   /// Focuses this text control and selects UTF-16 offsets [start, end).
-  /// The selection grows to whole characters and ends with the text.
+  /// The selection grows to whole characters. It starts and ends with the text.
   /// An unmounted handle retains one request until its next mount and layout.
   /// @param start The selection anchor offset.
   /// @param end The active selection offset.
-  /// @returns True when stored or applied, false for an ineligible control or invalid range.
+  /// @returns True when stored or applied, false for an ineligible control.
   public func SelectText(start int32, end int32) bool {
     focusPending = false
     selectionPending = false
-    if start < 0 || end < 0 { return false }
     if let n = mountedNode(), let o = window { return o.SelectElementText(n, start, end) }
     selectionStart = start
     selectionEnd = end
@@ -138,7 +149,7 @@ public class ElementHandle {
   /// @returns True when at least one session was canceled.
   public func CancelGestures() bool -> run((o, n) -> o.CancelElementGestures(n))
 
-  /// Opens a nested focus scope on this mounted, visible, enabled, focusable element.
+  /// Opens a nested focus scope on this mounted, visible, enabled element.
   /// @param options Modal blocking, initial focus, and restoration policy.
   /// @returns A scope to dispose when the overlay closes; removal also closes it automatically.
   public func FocusScope(options FocusScopeOptions? = nil) FocusScope {
@@ -160,39 +171,81 @@ public class ElementHandle {
   public func Activate() bool -> run((o, n) -> o.ActivateElement(n))
 
   private func scrollAbs(x float64?, y float64?, jump bool) bool {
-    if let v = x && (!Single.IsFinite(float32(v)) || v < 0.0) { throw ArgumentOutOfRangeException("x") }
-    if let v = y && (!Single.IsFinite(float32(v)) || v < 0.0) { throw ArgumentOutOfRangeException("y") }
+    if let v = x && !Single.IsFinite(float32(v)) { throw ArgumentOutOfRangeException("x") }
+    if let v = y && !Single.IsFinite(float32(v)) { throw ArgumentOutOfRangeException("y") }
+    if mountedNode() == nil { return waitScroll(x, y, jump) }
     return run((o, n) -> jump
       ? o.JumpElementTo(n, x ?? float64(n.ScrollX), y ?? float64(n.ScrollY))
       : o.ScrollElementTo(n, x ?? float64(n.ScrollX), y ?? float64(n.ScrollY)))
   }
 
-  /// Sets this element's logical scroll target. A nil axis keeps its current offset.
-  /// @param x The non-negative horizontal target, or nil to keep the offset.
-  /// @param y The non-negative vertical target, or nil to keep the offset.
-  /// @returns False when the handle is unmounted or the element is not scrollable.
+  private func waitScroll(x float64?, y float64?, jump bool) bool {
+    let calls = waitingScroll ??= WaitingScroll()
+    calls.Item = nil
+    calls.Jump = jump
+    if x != nil {
+      calls.X = x
+      calls.Dx = 0.0
+    }
+    if y != nil {
+      calls.Y = y
+      calls.Dy = 0.0
+    }
+    return true
+  }
+
+  private func waitItem(item () -> bool) bool {
+    waitingScroll = WaitingScroll{ Item: item, IntoView: waitingScroll?.IntoView == true }
+    return true
+  }
+
+  private func runWaitingScroll() {
+    guard let calls = waitingScroll else { return }
+    waitingScroll = nil
+    if calls.X != nil || calls.Y != nil { let _ = scrollAbs(calls.X, calls.Y, calls.Jump) }
+    calls.Item?.Invoke()
+    if calls.Dx != 0.0 || calls.Dy != 0.0 { let _ = ScrollBy(calls.Dx, calls.Dy) }
+    if calls.IntoView { let _ = ScrollIntoView() }
+  }
+
+  /// Sets this element's logical scroll target, clamped to the scroll range. A nil axis keeps its current offset.
+  /// An unmounted handle keeps its scroll calls until its next mount and layout.
+  /// @param x The finite horizontal target, or nil to keep the offset.
+  /// @param y The finite vertical target, or nil to keep the offset.
+  /// @returns True when stored or applied, false when the element is not scrollable.
   public func ScrollTo(x float64? = nil, y float64? = nil) bool -> scrollAbs(x, y, false)
 
   /// Offsets this element's logical scroll target by finite deltas.
+  /// An unmounted handle keeps its scroll calls until its next mount and layout.
   /// @param dx The finite horizontal delta in logical units.
   /// @param dy The finite vertical delta in logical units.
-  /// @returns False when the handle is unmounted or the element is not scrollable.
+  /// @returns True when stored or applied, false when the element is not scrollable.
   public func ScrollBy(dx float64 = 0.0, dy float64 = 0.0) bool {
     if !Double.IsFinite(dx) { throw ArgumentOutOfRangeException("dx") }
     if !Double.IsFinite(dy) { throw ArgumentOutOfRangeException("dy") }
+    if mountedNode() == nil {
+      let calls = waitingScroll ??= WaitingScroll()
+      calls.Dx += dx
+      calls.Dy += dy
+      return true
+    }
     return run((o, n) -> o.ScrollElementBy(n, dx, dy))
   }
 
-  /// Immediately sets this element's logical scroll offset. A nil axis keeps its offset.
-  /// @param x The non-negative horizontal offset, or nil to keep the offset.
-  /// @param y The non-negative vertical offset, or nil to keep the offset.
-  /// @returns False when the handle is unmounted or the element is not scrollable.
+  /// Immediately sets this element's logical scroll offset, clamped to the scroll range. A nil axis keeps its offset.
+  /// An unmounted handle keeps its scroll calls until its next mount and layout.
+  /// @param x The finite horizontal offset, or nil to keep the offset.
+  /// @param y The finite vertical offset, or nil to keep the offset.
+  /// @returns True when stored or applied, false when the element is not scrollable.
   public func JumpTo(x float64? = nil, y float64? = nil) bool -> scrollAbs(x, y, true)
 
   /// Animates this element to the range end on both scrollable axes.
-  /// @returns False when the handle is unmounted or the element is not scrollable.
+  /// An unmounted handle keeps its scroll calls until its next mount and layout.
+  /// @returns True when stored or applied, false when the element is not scrollable.
   public func ScrollToEnd() bool {
-    guard let n = mountedNode(true), let o = window else { return false }
+    guard let n = mountedNode(true), let o = window else {
+      return waitScroll(float64(Single.MaxValue), float64(Single.MaxValue), false)
+    }
     let m = scrollRange(n)
     return o.ScrollElementTo(n, m.X, m.Y)
   }
@@ -219,14 +272,16 @@ public class ElementHandle {
 
   /// Scrolls to an item and optionally corrects alignment while rows are measured.
   /// Unknown keys are held for at most three frames. A later scroll, user scroll or unmount cancels them.
+  /// An unmounted handle keeps its scroll calls until its next mount and layout.
   /// @param key The stable item key.
   /// @param alignment The item's alignment in the viewport.
   /// @param settle Whether to correct the offset after measurement.
-  /// @returns True when applied or stored, false for an unmounted or nonvirtual element.
+  /// @returns True when applied or stored, false for a nonvirtual element.
   public func ScrollToItem(key string, alignment ScrollAlignment = ScrollAlignment.Start,
     settle bool = true) bool {
     checkVirtualArgs(key, alignment)
-    return scrollVirtual(key, alignment, nil, settle, true)
+    return mountedNode() == nil
+      ? waitItem(() -> ScrollToItem(key, alignment, settle)) : scrollVirtual(key, alignment, nil, settle, true)
   }
 
   /// Returns a clamped item target for ScrollTo or a consumer animation.
@@ -258,18 +313,25 @@ public class ElementHandle {
   /// Restores a saved virtual item position and corrects it while visible rows are measured.
   /// @param anchor The saved item key and signed viewport position.
   /// @param settle Whether to correct the offset after measurement.
-  /// @returns False when the handle, collection, or key is unavailable.
+  /// An unmounted handle keeps its scroll calls until its next mount and layout.
+  /// @returns True when applied or stored, false when the collection or key is unavailable.
   public func RestoreAnchor(anchor VirtualScrollAnchor, settle bool = true) bool {
     if !anchor.HasKey { throw ArgumentException("The anchor has no item key", "anchor") }
     if !Double.IsFinite(anchor.Offset.X) || !Double.IsFinite(anchor.Offset.Y) {
       throw ArgumentOutOfRangeException("anchor")
     }
-    return scrollVirtual(anchor.Key, ScrollAlignment.Start, anchor.Offset, settle, false)
+    return mountedNode() == nil
+      ? waitItem(() -> RestoreAnchor(anchor, settle))
+      : scrollVirtual(anchor.Key, ScrollAlignment.Start, anchor.Offset, settle, false)
   }
 
   /// Scrolls each scrollable ancestor enough to reveal this element.
-  /// @returns False when the handle is unmounted.
-  public func ScrollIntoView() bool -> run((o, n) -> o.ScrollElementIntoView(n))
+  /// An unmounted handle keeps its scroll calls until its next mount and layout.
+  public func ScrollIntoView() bool {
+    if mountedNode() != nil { return run((o, n) -> o.ScrollElementIntoView(n)) }
+    (waitingScroll ??= WaitingScroll()).IntoView = true
+    return true
+  }
 
   /// Sets the native IME caret/input rectangle in window logical coordinates.
   /// @returns False when the element is ineligible or native text input is unavailable.
@@ -326,7 +388,7 @@ public class ElementHandle {
     if node != n { AttachedAt = owner?.MetricFlushes ?? 0 }
     node = n
     window = owner
-    if focusPending || selectionPending { owner?.QueueElementRequest(this) }
+    if focusPending || selectionPending || waitingScroll != nil { owner?.QueueElementRequest(this) }
     invalidateAttachments()
   }
 
@@ -334,6 +396,7 @@ public class ElementHandle {
     if node != n { return }
     focusPending = false
     selectionPending = false
+    waitingScroll = nil
     Virtualization.State(n)?.CancelScroll()
     node = nil
     window = nil
@@ -353,6 +416,7 @@ public class ElementHandle {
       selectionPending = false
       owner.SelectElementText(n, selectionStart, selectionEnd)
     }
+    runWaitingScroll()
     guard let s = Virtualization.State(n) && s.IsWaitingForKey else { return false }
     scrollFrames++
     if scrollFrames >= 3 {

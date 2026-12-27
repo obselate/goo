@@ -167,8 +167,8 @@ class MotionChapterCell : Cell[MotionChapter] {
         }
         Motion.TimeScale = 1.0
         if !active {
-            puckPos.Set(puckPos.Value)
-            puckScale.Set(puckScale.Value)
+            puckPos.Snap(puckPos.Value)
+            puckScale.Snap(puckScale.Value)
         }
     }
 
@@ -279,7 +279,7 @@ class MotionChapterCell : Cell[MotionChapter] {
         }
         lastMovePt = e.Position
         lastMoveTick = now
-        puckPos.Set(clampArena(e.Position))
+        puckPos.Snap(clampArena(e.Position))
         Rebuild()
     }
 

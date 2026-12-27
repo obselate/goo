@@ -20,9 +20,9 @@ public class TextEditor : Element {
 
   internal override func coreBlob() { }
 
-  /// Gets or sets the required per-view editing controller. Set it before mounting.
-  public prop Controller TextEditorController {
-    get -> controller ?? throw InvalidOperationException("TextEditor.Controller is required")
+  /// Gets or sets the per-view editing controller. Without one, the editor keeps its own text while it is mounted.
+  public prop Controller TextEditorController? {
+    get -> controller
     set {
       CheckMutable()
       if value != nil {
@@ -53,6 +53,20 @@ public class TextEditor : Element {
       if let cur = controller, let layer = value { validateEditorLayers(cur.Document, []TextPresentationLayer{layer}) }
       richLayer = value
     }
+  }
+
+  internal func CanKeep(binding TextEditorBinding?) bool {
+    guard let kept = binding else { return false }
+    if controller != nil { return kept.Controller == controller }
+    let used = LayerValues
+    return kept.OwnsController && (used.Length == 0 || used[0].Document == kept.Controller.Document)
+  }
+
+  internal func OwnController() TextEditorController {
+    let used = LayerValues
+    let own = used.Length == 0 ? TextEditorController() : TextEditorController(used[0].Document)
+    validateEditorLayers(own.Document, used)
+    return own
   }
 
   internal prop LayerValues []TextPresentationLayer {
@@ -119,7 +133,7 @@ public class TextEditor : Element {
   /// Gets or sets vertical scrollbar presentation.
   public prop ScrollbarY Scrollbar? { get -> elScrollY set -> elScrollY = value }
 
-  /// Creates an editor. Controller must be set before mounting.
+  /// Creates an editor.
   public init() : base(BlobKind.TextEditor) { Focusable = true }
 
   /// Creates an editor bound to controller.

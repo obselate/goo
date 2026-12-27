@@ -167,9 +167,9 @@ public class RadialGradient : Gradient, IEquatable[RadialGradient] {
 
   /// Gets the ordered color stops.
   public override prop Stops IReadOnlyList[GradientStop] { get -> stopView }
-  /// Gets the normalized horizontal center from 0 through 1.
+  /// Gets the normalized horizontal center. 0 is the left edge and 1 the right edge. It can be outside.
   public prop CenterX float64 { get -> centerX }
-  /// Gets the normalized vertical center from 0 through 1.
+  /// Gets the normalized vertical center. 0 is the top edge and 1 the bottom edge. It can be outside.
   public prop CenterY float64 { get -> centerY }
   /// Gets the normalized radius above 0 and at most 1.
   public prop Radius float64 { get -> radius }
@@ -245,7 +245,7 @@ public func (left RadialGradient?) operator == (right RadialGradient?) bool -> s
 public func (left RadialGradient?) operator != (right RadialGradient?) bool -> !sameGradient(left, right)
 
 private func checkedCenter(v float64, name string) float64 ->
-  !Double.IsFinite(v) || v < 0.0 || v > 1.0 ? throw ArgumentOutOfRangeException(name) : v
+  !Double.IsFinite(v) ? throw ArgumentOutOfRangeException(name) : v
 
 internal func cloneGradientStops(stops []GradientStop) []GradientStop {
   let copy = [stops.Length]GradientStop

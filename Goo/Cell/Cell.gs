@@ -81,6 +81,8 @@ public open class Cell {
   private var lifetimeSource CancellationTokenSource?
   private var latestSources Dictionary[string, CancellationTokenSource]?
   private var ownedTimers List[WindowTimer]?
+  /// Work that the constructor started. It runs when the Cell mounts.
+  private var mountWork List[Action]?
   private var callbackGeneration int64
   private var callbackContext WindowCallbackContext?
   private var skipContext WindowCallbackContext?
@@ -104,7 +106,7 @@ public open class Cell {
   /// The Cell whose Build declared this mount.
   internal var PropsOwner Cell?
   internal prop ContextWindow Window? { get { lock gate { return contextWindow } } }
-  internal func RebuildFromState() { if !building { Rebuild() } }
+  internal func RebuildFromState() { if !building { RequestRebuild() } }
 
   private func hasFlag(bit uint8) bool {
     if typeFlags == uint8(0) { typeFlags = CellHooks.Resolve(GetType()) }
@@ -115,30 +117,26 @@ public open class Cell {
   protected prop Host Window {
     get {
       let w = (disposed ? nil : contextWindow)
-        ?? throw InvalidOperationException("${GetType().Name}.Host requires a mounted Cell.")
+        ?? throw InvalidOperationException(
+          "${GetType().Name} has no window: read Host in Mounted, Build or an event, not in the constructor or after the unmount.")
       w.requireUiThread("Cell.Host")
       return w
     }
   }
 
-  private func checkBound(op string) bool {
-    contextWindow?.requireUiThread("Cell.${op}")
-    if disposed { return false }
-    if contextWindow == nil { throw InvalidOperationException("${GetType().Name}.${op} requires binding.") }
-    return true
-  }
-
-  /// Gets a token on the UI thread, valid from window binding and cancelled after Unmounting returns.
+  /// Gets a token on the UI thread that is cancelled after Unmounting returns.
   protected prop Lifetime CancellationToken {
-    get -> checkBound("Lifetime")
-      ? (lifetimeSource ??= CancellationTokenSource()).Token : CancellationToken(true)
+    get {
+      contextWindow?.requireUiThread("Cell.Lifetime")
+      return disposed ? CancellationToken(true) : (lifetimeSource ??= CancellationTokenSource()).Token
+    }
   }
 
   /// Cancels the previous request with this name and links a new token to Lifetime. Call on the UI thread.
   protected func Latest(name string) CancellationToken {
     contextWindow?.requireUiThread("Cell.Latest")
     let key = name ?? throw ArgumentNullException("name")
-    if !checkBound("Latest") { return CancellationToken(true) }
+    if disposed { return CancellationToken(true) }
     let sources = latestSources ??= Dictionary[string, CancellationTokenSource](StringComparer.Ordinal)
     if sources.TryGetValue(key, out var prev) {
       prev.Cancel()
@@ -149,10 +147,28 @@ public open class Cell {
     return src.Token
   }
 
-  /// Posts an action from any thread, then rebuilds. Unmounting discards pending actions.
+  /// Keeps work until the Cell mounts. Returns false when the Cell has a window or is gone.
+  private func startOnMount(work Action) bool {
+    lock gate {
+      if disposed || contextWindow != nil { return false }
+      (mountWork ??= List[Action]()).Add(work)
+      return true
+    }
+  }
+
+  private func runMountWork() {
+    guard let work = mountWork else { return }
+    mountWork = nil
+    for start in work { start() }
+  }
+
+  /// Posts an action from any thread, then rebuilds. In the constructor it waits for the mount.
+  /// Unmounting discards pending actions.
+  /// @returns False after the unmount.
   protected func Post(action Action) bool {
     let fn = action ?? throw ArgumentNullException("action")
-    if IsBuilding { throw InvalidOperationException("Cell.Post is not allowed during Build.") }
+    if startOnMount(() -> RunOwnedAction(fn)) { return true }
+    RejectInBuild("Cell.Post")
     var (w, gen) = (cast[Window?](nil), 0L)
     lock gate {
       if disposed || contextWindow == nil { return false }
@@ -163,15 +179,17 @@ public open class Cell {
   }
 
   private func prepAsync(op string, latest string?) (Window?, CancellationToken, int64) {
-    if IsBuilding { throw InvalidOperationException("${op} is not allowed during Build.") }
+    RejectInBuild(op)
     if disposed || contextWindow == nil { return (nil, CancellationToken.None, 0L) }
     return (contextWindow, if let n = latest { Latest(n) } else { Lifetime }, CallbackGenerationSnapshot)
   }
 
   /// Starts an asynchronous task bound to this Cell's Lifetime (or named Latest token) on the UI thread.
   /// Rebuilds at first await and on completion, ignores cancellation, and routes faults to OnError.
+  /// In the constructor it waits for the mount.
   protected func Run(work Func[CancellationToken, Task], latest string? = nil) {
     let fn = work ?? throw ArgumentNullException("work")
+    if startOnMount(() -> Run(fn, latest)) { return }
     let (win, token, gen) = prepAsync("Cell.Run", latest)
     if let w = win { CallbackDispatch.RunTask(this, w, gen, token, false, false, () -> fn(token)) }
   }
@@ -179,8 +197,10 @@ public open class Cell {
   /// Runs CPU or blocking work on the thread pool bound to this Cell's Lifetime (or named Latest token).
   /// Rebuilds after the work completes.
   /// Faults are marshaled to the UI thread and routed to OnError.
+  /// In the constructor it waits for the mount.
   protected func RunBackground(work Action[CancellationToken], latest string? = nil) {
     let fn = work ?? throw ArgumentNullException("work")
+    if startOnMount(() -> RunBackground(fn, latest)) { return }
     let (win, token, gen) = prepAsync("Cell.RunBackground", latest)
     guard let w = win else { return }
     let finish = (action Action) -> {
@@ -197,18 +217,26 @@ public open class Cell {
   }
 
   private func tmr(op string, span TimeSpan, action Action, repeat bool) WindowTimer {
-    if IsBuilding { throw InvalidOperationException("${op} is not allowed during Build.") }
-    return disposed || contextWindow == nil
-      ? WindowTimer.Inactive() : Host.AddCellTimer(this, span.TotalMilliseconds, action, repeat)
+    let timer = WindowTimer(action, span.TotalMilliseconds, repeat)
+    if contextWindow != nil { RejectInBuild(op) }
+    if !startOnMountTimer(timer) { startTimer(timer) }
+    return timer
   }
 
-  /// Runs an action once on the UI thread after a delay.
+  private func startOnMountTimer(timer WindowTimer) bool ->
+    contextWindow == nil && startOnMount(() -> startTimer(timer))
+
+  private func startTimer(timer WindowTimer) {
+    if disposed { timer.Cancel() } else { Host.StartTimer(timer, this) }
+  }
+
+  /// Runs an action once on the UI thread after a delay. In the constructor the delay starts at the mount.
   /// @param delay The nonnegative delay before invoking action.
   /// @param action The callback to run once.
   /// @returns A cancellable window timer.
   protected func After(delay TimeSpan, action Action) WindowTimer -> tmr("Cell.After", delay, action, false)
 
-  /// Runs an action repeatedly on the UI thread at an interval.
+  /// Runs an action repeatedly on the UI thread at an interval. In the constructor the first interval starts at the mount.
   /// @param interval The positive interval between invocations.
   /// @param action The callback to run repeatedly.
   /// @returns A cancellable window timer.
@@ -226,12 +254,13 @@ public open class Cell {
   /// Clears a caught error on this boundary Cell and schedules a fresh Build.
   protected func Retry() {
     contextWindow?.requireUiThread("Cell.Retry")
+    RejectInBuild("Cell.Retry")
     RequestHotReloadRebuild()
   }
 
   internal func RequestHotReloadRebuild() {
     clearError()
-    Rebuild()
+    RequestRebuild()
   }
 
   /// Suppresses the automatic rebuild after the callback of this Cell that runs now.
@@ -371,7 +400,7 @@ public open class Cell {
     EndCallback(previous.Context)
     if callbackDepth != 0 || !callbackRebuild { return }
     callbackRebuild = false
-    Rebuild()
+    RequestRebuild()
   }
 
   internal func RunOwnedAction(action Action) { if !disposed { CallbackDispatch.Run(this, action) } }
@@ -379,6 +408,7 @@ public open class Cell {
   internal func CompleteMount() {
     if disposed || mountHookRun || mountedNode == nil { return }
     mountHookRun = true
+    runMountWork()
     if !hasFlag(uint8(1)) { return }
     CallbackDispatch.Run(this, Mounted)
   }
@@ -437,7 +467,7 @@ public open class Cell {
   /// Creates a component.
   protected init() { }
   /// Builds the component tree.
-  protected open func Build() Blob -> Container{}
+  protected open func Build() Blob;
 
   private func setDirty(submit bool, skipIfDirty bool) {
     var hook Action[Cell]?
@@ -453,9 +483,14 @@ public open class Cell {
 
   /// Requests a rebuild of this component.
   protected func Rebuild() {
+    if contextWindow != nil { RejectInBuild("Cell.Rebuild") }
+    RequestRebuild()
+  }
+
+  internal func RequestRebuild() {
     if disposed || unmounting || contextWindow?.callbackClosing == true { return }
     contextWindow?.requireUiThread("Cell.Rebuild")
-    if building { throw InvalidOperationException("${GetType().Name}.Rebuild was called during Build.") }
+    if building { RejectInBuild("Cell.Rebuild") }
     setDirty(true, true)
   }
 
@@ -463,7 +498,6 @@ public open class Cell {
   internal func MarkDirtyFromInput() -> setDirty(false, false)
   internal func RestoreDirtyAndSubmit() -> setDirty(true, false)
   internal func IsDirty() bool { lock gate { return dirty } }
-  internal func RequestRebuild() -> Rebuild()
 
   internal func ClearDirty() {
     lock gate {
@@ -507,7 +541,7 @@ public open class Cell {
       mountedOwner = owner
       mountGeneration++
     }
-    if !mountHookQueued && hasFlag(uint8(1)) {
+    if !mountHookQueued && (mountWork != nil || hasFlag(uint8(1))) {
       mountHookQueued = true
       contextWindow?.QueueCellMount(this)
     }
@@ -562,7 +596,8 @@ public open class Cell {
         } else { output = BuildOutput() }
       }
       commitStateReads()
-      return output!!
+      return output ?? throw InvalidOperationException(
+        "${GetType().Name}.Build returned null: return an empty Container to show nothing.")
     } finally {
       building = false
       StateReader = prev
@@ -613,6 +648,8 @@ public open class Cell {
       queuedBy = nil
     }
     firstError ??= CancelOwnedWork()
+    // The Cell left before its mount ended, so each start only cancels itself.
+    runMountWork()
     contextReader?.Dispose()
     contextReader = nil
     incomingContext = nil
@@ -632,7 +669,7 @@ public open class Cell {
   /// The onChange callback runs on every tick and does not rebuild.
   protected func Animate[TValue](initial TValue, onChange Action[TValue]? = nil,
     converter MotionConverter[TValue]? = nil) Anim[TValue] {
-    if building { throw InvalidOperationException("${GetType().Name}.Animate cannot be called during Build.") }
+    if contextWindow != nil { RejectInBuild("Cell.Animate") }
     let a = Anim[TValue](initial, converter ?? MotionConverters.For[TValue](initial), this, onChange)
     (anims ??= List[MotionParticle]()).Add(a.Handle)
     if !disposed { if let pump = motionPump { a.Handle.Bind(pump) } }
@@ -654,6 +691,14 @@ public open class Cell {
     @ThreadStatic internal var refusedError Exception?
     internal prop IsBuilding bool {
       get -> StateReader != nil || StateReadScope.Current != nil || ContextEnvironment.StateReader != nil
+    }
+
+    /// Build only reads. What it starts or changes would happen again at every rebuild.
+    internal func RejectInBuild(operation string) {
+      if IsBuilding {
+        throw InvalidOperationException(
+          "$operation is not allowed during Build: call it in an event, in Mounted or in PropsChanged.")
+      }
     }
 
     /// Subscribes the active Build or retained scope to an INotifyPropertyChanged object (and INotifyCollectionChanged when also implemented) and returns it.
