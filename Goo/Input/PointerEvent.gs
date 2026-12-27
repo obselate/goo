@@ -108,22 +108,24 @@ internal class InputDispatchControl {
     }
   }
 
-  private func frameFor(gen int64) InputSubDispatchFrame? {
+  private func frameFor(gen int64, operation string) InputSubDispatchFrame {
     if Active && cur.Generation == gen { return cur }
     if let stack = frames { for f in stack { if f.Generation == gen { return f } } }
-    return nil
+    throw InvalidOperationException("$operation came after the event ended: call it before the first await of the handler.")
   }
 
-  internal func Stop(gen int64) { if let f = frameFor(gen) { f.Stopped = true } }
-  internal func Prevent(gen int64) { if let f = frameFor(gen) { f.Prevented = true } }
+  internal func Stop(gen int64, operation string) { frameFor(gen, operation).Stopped = true }
+  internal func Prevent(gen int64, operation string) { frameFor(gen, operation).Prevented = true }
   internal func SetCurrentTarget(gen int64, target Node?) {
     if Active && cur.Generation == gen { cur.Current = NodeMount(target) }
   }
   internal func Capture(gen int64) {
-    if let f = frameFor(gen), let t = f.Current.Current { f.CapTarget = NodeMount(t) }
+    let f = frameFor(gen, "PointerEvent.Capture")
+    if let t = f.Current.Current { f.CapTarget = NodeMount(t) }
   }
   internal func ReleaseCapture(gen int64) {
-    if let f = frameFor(gen), let t = f.Current.Current && f.CapOwner.Current == t {
+    let f = frameFor(gen, "PointerEvent.ReleaseCapture")
+    if let t = f.Current.Current && f.CapOwner.Current == t {
       f.RelTarget = NodeMount(t)
     }
   }
@@ -162,9 +164,9 @@ public struct PointerEvent {
   internal prop Identity PointerContact? { get; init; }
 
   /// Stops further callback propagation for this event.
-  public func StopPropagation() { Control?.Stop(Generation) }
+  public func StopPropagation() { Control?.Stop(Generation, "PointerEvent.StopPropagation") }
   /// Prevents the default behavior for this event.
-  public func PreventDefault() { Control?.Prevent(Generation) }
+  public func PreventDefault() { Control?.Prevent(Generation, "PointerEvent.PreventDefault") }
   /// Requests pointer capture for the current callback target.
   public func Capture() { Control?.Capture(Generation) }
   /// Releases pointer capture held by the current callback target.
@@ -206,9 +208,9 @@ public struct PointerDragEvent {
   public prop PointerId int64 { get -> Identity?.Id ?? 0L }
 
   /// Stops further routing of this input sample.
-  public func StopPropagation() { Control?.Stop(Generation) }
+  public func StopPropagation() { Control?.Stop(Generation, "PointerDragEvent.StopPropagation") }
   /// Prevents the default behavior for this input sample.
-  public func PreventDefault() { Control?.Prevent(Generation) }
+  public func PreventDefault() { Control?.Prevent(Generation, "PointerDragEvent.PreventDefault") }
 }
 
 /// Describes a pointer wheel callback.
@@ -225,9 +227,9 @@ public struct WheelEvent {
   internal prop Generation int64 { get; init; }
 
   /// Stops further callback propagation for this event.
-  public func StopPropagation() { Control?.Stop(Generation) }
+  public func StopPropagation() { Control?.Stop(Generation, "WheelEvent.StopPropagation") }
   /// Prevents the default behavior for this event.
-  public func PreventDefault() { Control?.Prevent(Generation) }
+  public func PreventDefault() { Control?.Prevent(Generation, "WheelEvent.PreventDefault") }
 }
 
 @DllImport("user32.dll", EntryPoint: "SystemParametersInfoW")

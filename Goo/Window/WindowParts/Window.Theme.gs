@@ -224,7 +224,7 @@ public partial class Window {
 
   internal func refreshThemeForPreferences() {
     themeVariantEpoch++
-    Theme.ThemeVariantEpochKey.Set(this, themeVariantEpoch)
+    Theme.ThemeVariantEpochKey.SetWindow(this, themeVariantEpoch)
     let source = SourceTheme
     if source != nil || node != nil { applyThemeResolved(source, themeTransition, themeTransitionOverlay, true) }
   }
@@ -353,7 +353,7 @@ public partial class Window {
     }
     effectiveTheme = nextEff
     tracked.Theme?.Sync(nextEff)
-    Theme.ThemeContextKey.Set(this, nextEff)
+    Theme.ThemeContextKey.SetWindow(this, nextEff)
     RegisterThemeFonts(nextDeclared)
     if !Object.ReferenceEquals(nextEff, nextDeclared) { RegisterThemeFonts(nextEff) }
     if !ownContentUnderTitlebar { applyContentUnderTitlebar(nextEff?.ContentUnderTitlebar ?? false) }

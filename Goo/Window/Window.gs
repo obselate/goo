@@ -229,7 +229,7 @@ public partial class Window {
   internal var NavigationStateChanged Action?
   private var navigationStack WindowNavigationStack?
   private var clipboard WindowClipboard?
-  private var isFocused bool
+  internal var isFocused bool
   private var node Node?
   private let portalRoot Node = Node{ Kind: NodeKind.Container, HitTestSelf: false }
   private var dirty bool = true
@@ -280,7 +280,7 @@ public partial class Window {
   private var presHook Action[int64]?
   private var capture WinSubCapture
   private var captureCancelled int32
-  private var title string = ""
+  internal var title string = ""
   private var background Color = Color.White
   private var foreground Color = Color.Black
   private var foregroundPending bool
@@ -356,6 +356,7 @@ public partial class Window {
 
   /// Follows a setting that only the app changes. A Cell that reads one setting rebuilds when any of them changes.
   internal func Follow[T any](value T) T {
+    requireUiThread("Reading a Window property")
     if let reader = StateDependency.Reader() { settings.Read(reader) }
     return value
   }
@@ -414,6 +415,7 @@ public partial class Window {
 
   private func setPos(op string, ref field int32, v int32) {
     requireUiThread(op)
+    dropRestored(PfPos)
     positionSet = true
     if field == v { return }
     field = v
@@ -551,6 +553,7 @@ public partial class Window {
       requireUiThread("Window.Size")
       WinSubRange(Double.IsFinite(v.Width) && Double.IsFinite(v.Height)
         && v.Width >= 0.0 && v.Height >= 0.0, "value")
+      dropRestored(PfSize)
       if CurrentSize == v { return }
       if host == nil { requestedSize = v }
       else {
@@ -563,7 +566,7 @@ public partial class Window {
     }
   }
 
-  private prop CurrentSize LayoutSize {
+  internal prop CurrentSize LayoutSize {
     get -> requestedSize ?? LayoutSize(float64(host?.LogicalWidth ?? width) / NativeScale,
       float64(host?.LogicalHeight ?? height) / NativeScale)
   }
@@ -590,6 +593,7 @@ public partial class Window {
   public prop State WindowState {
     get -> TrackWindowValue(&tracked.State, state)
     set(v) {
+      dropRestored(PfState)
       if !setUi("Window.State", ref state, v) { return }
       host?.SetState(v)
       tracked.State?.Sync(v)
@@ -692,7 +696,7 @@ public partial class Window {
   internal func SetDiagnosticsInputActive(active bool) -> input.DiagnosticsInputActive = active
   internal func ResetInputForDiagnostics() {
     input.Reset(node, resolver)
-    if !IsFocused { input.FocusLost(node, resolver) }
+    if !isFocused { input.FocusLost(node, resolver) }
   }
 
   private func resetCapture(full bool = false) {
@@ -793,7 +797,7 @@ public partial class Window {
   private prop isPublicOrThemeCapture bool { get -> capture.Owner == CapPub || capture.Owner == CapTheme }
   private func hasPendingPublicCapture() bool ->
     isPublicOrThemeCapture && capture.Status == CapNotReady
-      && (!capture.Pending || (!queuePending && (IsVisible || firstShowPending())))
+      && (!capture.Pending || (!queuePending && (Showing || firstShowPending())))
 
   private func advanceCapture() bool {
     guard let target = windowTarget else { return false }

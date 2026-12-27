@@ -24,7 +24,7 @@ private sealed class StatelessViewCell(view View) : Cell {
     let prev = ContextEnvironment.Enter(env)
     try {
       return view.BuildOutput()
-        ?? throw InvalidOperationException("${view.GetType().Name}.Build returned nil.")
+        ?? throw InvalidOperationException("${view.GetType().Name}.Build returned null: return an empty Container to show nothing.")
     } finally { ContextEnvironment.Current = prev }
   }
 }

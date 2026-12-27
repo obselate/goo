@@ -92,27 +92,29 @@ internal struct CallbackScope : IDisposable {
 
 /// A cancellable callback scheduled on a Window's UI thread.
 public class WindowTimer : IDisposable {
-  private let owner Window?
-  private let callback Action
+  private var owner Window?
+  private var callback Action
   private let periodTicks float64
   internal var DueTicks float64
   private var active bool
   private var cellOwner Cell?
 
-  internal init(window Window?, action Action, delayMs float64, intervalMs float64, scheduled bool = true) {
-    owner = window
-    callback = action
-    let msTicks = float64(Stopwatch.Frequency) / 1000.0
-    periodTicks = intervalMs * msTicks
-    DueTicks = float64(Stopwatch.GetTimestamp()) + delayMs * msTicks
-    active = scheduled
+  internal init(action Action, milliseconds float64, repeating bool) {
+    callback = action ?? throw ArgumentNullException("action")
+    WinSubRange(Double.IsFinite(milliseconds) && milliseconds >= 0.0 && !(repeating && milliseconds == 0.0),
+      repeating ? "interval" : "delay")
+    DueTicks = milliseconds * float64(Stopwatch.Frequency) / 1000.0
+    periodTicks = repeating ? DueTicks : 0.0
+    active = true
   }
 
-  shared { internal func Inactive() WindowTimer -> WindowTimer(nil, () -> {}, 0.0, 0.0, false) }
-
-  internal func SetCellOwner(cell Cell) {
-    cellOwner = cell
-    cell.OwnTimer(this)
+  internal func Start(window Window, cell Cell?) {
+    owner = window
+    DueTicks += float64(Stopwatch.GetTimestamp())
+    if let c = cell {
+      cellOwner = c
+      c.OwnTimer(this)
+    } else { callback = CallbackDispatch.Bind(callback) }
   }
 
   /// Reports whether the callback remains scheduled.
@@ -479,39 +481,40 @@ public partial class Window {
   /// @param delay finite, nonnegative delay
   /// @param action callback to run once
   /// @returns a timer to cancel on the UI thread, or an inactive timer when the window rejects work
-  /// @exception InvalidOperationException when called off the UI thread or before opening the window
-  /// @exception ArgumentNullException when action is nil and the window accepts work
-  /// @exception ArgumentOutOfRangeException when delay is negative and the window accepts work
+  /// @exception InvalidOperationException when called off the UI thread, during Build or before opening the window
+  /// @exception ArgumentNullException when action is nil
+  /// @exception ArgumentOutOfRangeException when delay is negative
   public func After(delay TimeSpan, action Action) WindowTimer ->
-    scheduleTimer(action, delay.TotalMilliseconds, false, true)
+    scheduleTimer("Window.After", action, delay.TotalMilliseconds, false)
   /// Runs an action repeatedly on the UI thread. Call on the UI thread while the window is open.
   /// Skips missed ticks. Rebuilds the Cell that started it after each run. Closing the window cancels pending timers.
   /// @param interval finite, positive interval
   /// @param action callback to run at each interval
   /// @returns a timer to cancel on the UI thread, or an inactive timer when the window rejects work
-  /// @exception InvalidOperationException when called off the UI thread or before opening the window
-  /// @exception ArgumentNullException when action is nil and the window accepts work
-  /// @exception ArgumentOutOfRangeException when interval is nonpositive and the window accepts work
+  /// @exception InvalidOperationException when called off the UI thread, during Build or before opening the window
+  /// @exception ArgumentNullException when action is nil
+  /// @exception ArgumentOutOfRangeException when interval is nonpositive
   public func Every(interval TimeSpan, action Action) WindowTimer ->
-    scheduleTimer(action, interval.TotalMilliseconds, true, true)
+    scheduleTimer("Window.Every", action, interval.TotalMilliseconds, true)
 
-  internal func AddCellTimer(cell Cell, milliseconds float64, action Action, repeating bool) WindowTimer {
-    let timer = scheduleTimer(action, milliseconds, repeating)
-    if timer.IsActive { timer.SetCellOwner(cell) }
+  private func scheduleTimer(operation string, action Action, ms float64, repeating bool) WindowTimer {
+    let timer = WindowTimer(action, ms, repeating)
+    Cell.RejectInBuild(operation)
+    StartTimer(timer, nil)
     return timer
   }
 
-  private func scheduleTimer(action Action, ms float64, repeating bool, owned bool = false) WindowTimer {
-    if !acceptingPosts { return WindowTimer.Inactive() }
+  internal func StartTimer(timer WindowTimer, cell Cell?) {
+    if !timer.IsActive { return }
+    if !acceptingPosts {
+      timer.Cancel()
+      return
+    }
     requireUiThread("Window timer")
     WinSubCheck(isOpen, "Window timers require an open window")
-    ArgumentNullException.ThrowIfNull(action, "action")
-    WinSubRange(Double.IsFinite(ms) && ms >= 0.0 && !(repeating && ms == 0.0),
-      repeating ? "interval" : "delay")
-    let timer = WindowTimer(this, owned ? CallbackDispatch.Bind(action) : action, ms, repeating ? ms : 0.0)
+    timer.Start(this, cell)
     timers.Add(timer)
     host?.Wake()
-    return timer
   }
 
   internal func RemoveTimer(timer WindowTimer) {

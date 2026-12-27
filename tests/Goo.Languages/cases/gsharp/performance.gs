@@ -149,7 +149,7 @@ shared class Performance {
             let host = Show(page)
             var angle = 0
             return () -> {
-                turn.Set(angle++ % 360)
+                turn.Snap(angle++ % 360)
                 host.RenderFrame()
             }
         }),

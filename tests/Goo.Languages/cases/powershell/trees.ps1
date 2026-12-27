@@ -288,7 +288,7 @@ function Steps {
         $below, $first, $second = Handles 3
         $open = [State[bool]]::new($true)
         $window = Show {
-            $menu = $open.Value ? (Nest ([Portal]@{ Placement = 'Bottom'; FocusScope = [FocusScopeOptions]::new($true); OnDismiss = { param($reason) $log.Add($reason) } }) ([Button]@{ Handle = $first; Width = 20; Height = 20 }) ([Button]@{ Handle = $second; Width = 20; Height = 20 })) : [Container]::new()
+            $menu = $open.Value ? (Nest ([Portal]@{ FocusScope = [FocusScopeOptions]::new($true); OnDismiss = { param($reason) $log.Add($reason) } }) ([Button]@{ Handle = $first; Width = 20; Height = 20 }) ([Button]@{ Handle = $second; Width = 20; Height = 20 })) : [Container]::new()
             , [Container]::new([Button]@{ Handle = $below; Width = 50; Height = 50; OnClick = { $log.Add('below') } }, $menu)
         }
         Frames $window 2

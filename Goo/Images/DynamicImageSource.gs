@@ -33,48 +33,52 @@ public class DynamicImageSource : ImageSource {
   /// Publishes a replacement immutable ImageSource frame.
   /// @param source The replacement image.
   /// @param takeOwnership False by default so callers retain ownership. Pass true to dispose source immediately after retaining its frame.
-  public func Publish(source ImageSource, takeOwnership bool = false) {
+  /// @returns False when this source is disposed.
+  public func Publish(source ImageSource, takeOwnership bool = false) bool {
     ArgumentNullException.ThrowIfNull(source)
-    swapFrame(source is NoImage ? nil : source.retainImage() ?? throw ObjectDisposedException("ImageSource"), true)
+    let published = swapFrame(source is NoImage ? nil : source.retainImage() ?? throw ObjectDisposedException("ImageSource"))
     if takeOwnership && !Object.ReferenceEquals(source, this) { source.Dispose() }
+    return published
   }
 
   /// Publishes a replacement frame copied from row-major premultiplied RGBA pixels.
   /// @param width The positive pixel width.
   /// @param height The positive pixel height.
   /// @param pixels The exact row-major premultiplied RGBA pixel span.
-  public func Publish(width int32, height int32, pixels ReadOnlySpan[uint8]) ->
-    swapFrame(ImageSource.CreateFromSpan(width, height, pixels), true)
+  /// @returns False when this source is disposed.
+  public func Publish(width int32, height int32, pixels ReadOnlySpan[uint8]) bool ->
+    swapFrame(ImageSource.CreateFromSpan(width, height, pixels))
 
   /// Publishes a replacement frame by taking ownership of a premultiplied RGBA pixel array.
   /// @param width The positive pixel width.
   /// @param height The positive pixel height.
   /// @param pixels The exact row-major premultiplied RGBA buffer transferred to Goo.
   /// @param released Called exactly once after Goo can no longer read the transferred array.
-  public func PublishTransfer(width int32, height int32, pixels []uint8, released Action) {
+  /// @returns False when this source is disposed. Goo then releases the array at once.
+  public func PublishTransfer(width int32, height int32, pixels []uint8, released Action) bool {
     ImageSource.ValidatePixels(width, height, pixels, released)
-    swapFrame(DecodedImage.FromTransferredRgba(width, height, pixels, released), true)
+    return swapFrame(DecodedImage.FromTransferredRgba(width, height, pixels, released))
   }
 
-  private func swapFrame(next DecodedImage?, failIfDisposed bool) {
+  private func swapFrame(next DecodedImage?) bool {
     var prev DecodedImage?
     lock gate {
       if disposed {
         next?.Release()
-        if failIfDisposed { throw ObjectDisposedException("DynamicImageSource") }
-        return
+        return false
       }
-      if next == nil && image == nil { return }
+      if next == nil && image == nil { return true }
       prev = image
       image = next
       version = version == Int64.MaxValue ? 1L : version + 1L
     }
     prev?.Release()
     RaiseContentChanged()
+    return true
   }
 
   /// Clears the published frame and notifies mounted bindings.
-  public func Clear() -> swapFrame(nil, false)
+  public func Clear() { let _ = swapFrame(nil) }
 
   internal override func Acquire() ImageSourceLease {
     lock gate { return ImageSourceLease(disposed ? nil : image) }

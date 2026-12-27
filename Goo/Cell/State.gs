@@ -126,7 +126,7 @@ internal sealed class ExternalNotifyBridge(dep StateDependency, onNotify Action?
       }) { Interlocked.Exchange(&pending, 0) }
       return
     }
-    if Cell.IsBuilding { return }
+    Cell.RejectInBuild("A change of an observed object")
     onNotify?.Invoke()
     Dep.Changed()
   }
@@ -179,7 +179,7 @@ public class State[T any] {
       throw InvalidOperationException(
         "State writes require the UI thread of its first reader. Use State.Post from background threads.")
     }
-    if Cell.IsBuilding { throw InvalidOperationException("State writes are not allowed during Build.") }
+    Cell.RejectInBuild("A State write")
   }
 
   /// Gets or sets the current value. Reading inside Build subscribes the active Cell or scope.
@@ -229,11 +229,11 @@ public class State[T any] {
 
   /// Marshals a state mutation onto the UI thread of the window observing this state.
   /// Rebuilds the Cell whose callback posted it.
-  public func Post(mutation Action) {
+  /// @returns False when the application has ended, so the mutation does not run.
+  public func Post(mutation Action) bool {
     let fn = CallbackDispatch.Bind(mutation ?? throw ArgumentNullException("mutation"))
+    Cell.RejectInBuild("State.Post")
     var ran = 0
-    let runOnce = () -> { if Interlocked.Exchange(&ran, 1) == 0 { fn() } }
-    if dep.PostToReaders(runOnce) || Window.Current?.Post(runOnce) == true { return }
-    runOnce()
+    return dep.PostToReaders(() -> { if Interlocked.Exchange(&ran, 1) == 0 { fn() } })
   }
 }

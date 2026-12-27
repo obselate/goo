@@ -525,7 +525,7 @@ shared class Cells {
             Show(() -> box)
             return Join(Error(() -> box.Width = 5), Error(() -> box.Children.Add(Text("a"))))
         }),
-        ("null-from-the-build", () -> Join(Error(() -> Show(() -> default(Blob))) == "NullReferenceException", Error(() -> Show(() -> Column(Text("a"), default(Blob)))) == "NullReferenceException"))
+        ("null-from-the-build", () -> Join(Error(() -> Show(() -> default(Blob))), Error(() -> Show(() -> Column(Text("a"), default(Blob))))))
     }
 }
 

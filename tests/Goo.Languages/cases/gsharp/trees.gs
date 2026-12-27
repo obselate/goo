@@ -218,7 +218,7 @@ shared class Trees {
             let second = ElementHandle{}
             let isOpen = State[bool](true)
             let host = Show(() -> Container(Button{ Handle: below, Width: 50, Height: 50, OnClick: () -> log.Add("below") },
-                isOpen.Value ? Blob(Portal{ Placement: PortalPlacement.Bottom, FocusScope: FocusScopeOptions(true), OnDismiss: reason -> log.Add("$reason"), Button{ Handle: first, Width: 20, Height: 20 }, Button{ Handle: second, Width: 20, Height: 20 } }) : Container{}))
+                isOpen.Value ? Blob(Portal{ FocusScope: FocusScopeOptions(true), OnDismiss: reason -> log.Add("$reason"), Button{ Handle: first, Width: 20, Height: 20 }, Button{ Handle: second, Width: 20, Height: 20 } }) : Container{}))
             Frames(host, 2)
             var start = Join(first.IsFocused, below.Focus())
             Press(host, Key.Tab)

@@ -124,7 +124,7 @@ let cases : (string * (unit -> unit -> unit)) list = [
         let host = ShowCell page
         let angle = ref 0
         fun () ->
-            turn.Set(float (angle.Value % 360))
+            turn.Snap(float (angle.Value % 360))
             angle.Value <- angle.Value + 1
             host.RenderFrame()
     "change-the-theme", fun () ->

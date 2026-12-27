@@ -107,7 +107,7 @@ internal class DevToolsSession : IDisposable {
     internal prop Endpoint DiagnosticEndpoint { get -> endpoint }
     internal prop IsInspecting bool { get -> inspecting }
     internal prop IsAttached bool { get -> !disposed && owner.DiagnosticsSession == this }
-    internal prop WindowTitle string { get -> owner.Title }
+    internal prop WindowTitle string { get -> owner.title }
     internal prop OverrideStore DiagnosticOverrideStore { get -> overrideStore }
     internal prop AllowsInput bool { get -> Volatile.Read(&inputAllowed) }
     internal func EnableInput() { Volatile.Write(&inputAllowed, true) }
@@ -481,7 +481,7 @@ internal class DevToolsSession : IDisposable {
 
     internal func InputPayload(payload JsonElement) string {
         owner.RequireElementHandleThread("DevToolsSession.InputPayload")
-        if disposed || !owner.IsOpen { throw ObjectDisposedException("Goo window") }
+        if disposed || !owner.isOpen { throw ObjectDisposedException("Goo window") }
         if !inputAllowed {
             throw UnauthorizedAccessException("DevTools input is disabled.")
         }
@@ -563,8 +563,8 @@ internal class DevToolsSession : IDisposable {
 
     private func applyPointerEvent(ev string, payload JsonElement, mods KeyModifiers, input PlatformInput) {
         let pt = inputPoint(payload)
-        let x = pt.X * owner.UiScale
-        let y = pt.Y * owner.UiScale
+        let x = pt.X * owner.EffectiveUiScale
+        let y = pt.Y * owner.EffectiveUiScale
         let btnName = inputText(payload, "button", false)
         var btn = PointerButton.Primary
         if btnName != "" && (!Enum.TryParse[PointerButton](btnName, true, out btn) || btn == PointerButton.None

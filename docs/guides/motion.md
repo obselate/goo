@@ -50,7 +50,7 @@ Use core `Goo` (`Application.Run(AnimatedPanel(), "Motion")`).
 | Transforms | `Translate` takes `Anim[Point]` in pixels. `Scale` takes a uniform factor (`ScaleX` and `ScaleY` take axis factors). `Rotate` takes degrees. Other `Transform` components stay declared. |
 | Precedence | An `AnimatedStyle` binding wins over the declared style value and `TransitionDuration`. Ticks do not run `Build` or layout. Inherited text colors reach descendants without their own declaration. |
 | Rebinding | Keeping the same `Anim` preserves its binding. Removing a binding or disposing the `Anim` restores the latest declaration under normal transition rules. Pause and completion keep the value bound. Check `anim.IsRunning`. `anim.Seek(duration)` needs an active `Motion.Tween` and throws without one. |
-| Lifetime | `Anim` and target belong to the same window. Removing the target releases the binding, not the `Anim`. `Set` and `Snap` request a frame while bound. |
+| Lifetime | `Anim` and target belong to the same window. Removing the target releases the binding, not the `Anim`. `Snap(value)` stops the run and rebuilds each `Cell` that reads `Value`. In `Build`, the running build reads the new value. |
 | Reduced motion | Uses normal `Anim` settlement. Custom simulations use the same bindings. |
 | Infinite simulations | Override `Simulation.IsInfinite`. Fully clipped, offscreen, hidden or minimized targets skip ticks and resume at the current phase. |
 | Unbound animations | An infinite `Anim` without `AnimatedStyle` bindings, `Build` reads, or an `onChange` callback requests no frames. |

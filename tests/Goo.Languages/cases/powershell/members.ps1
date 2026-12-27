@@ -62,7 +62,7 @@ function Channels($channelContent, $channelValues) {
             })
             $anim = $channelPage.Move($from)
             $channelWindow = Show $channelPage 200 200
-            $anim.Set($value)
+            $anim.Snap($value)
             $channelWindow.RenderFrame()
             , $channelWindow.Capture().Pixels
         }
@@ -378,7 +378,7 @@ function Channels($channelContent, $channelValues) {
         $shader.SetParameter(2, [Vector2]::new(1, 2), 3), $shader.GetParameter(2).Z, $shader.SetParameter(3, [Vector4]::new(4)), $shader.GetParameter(3).W
         $shader.SetData(0, $data), ($shader.GetData(0) -eq $data), $data.ByteLength, $data.IsDisposed
         $version = $data.ContentVersion
-        $data.Publish([byte[]]::new(32))
+        $null = $data.Publish([byte[]]::new(32))
         $data.ByteLength, ($data.ContentVersion -gt $version), $shader.SamplesBackdrop, $shader.Playing
         Error { $shader.SetParameter(-1, 1) }
         Error { $shader.GetParameter(99) }
@@ -388,7 +388,7 @@ function Channels($channelContent, $channelValues) {
     'shader-data-gives-its-bytes-back' = {
         $released = [List[string]]::new()
         $data = [ShaderData]::Transfer([byte[]]::new(16), { $released.Add('first') })
-        $data.PublishTransferred([byte[]]::new(16), { $released.Add('second') })
+        $null = $data.PublishTransferred([byte[]]::new(16), { $released.Add('second') })
         "$released"
         '|'
         $data.Dispose()
@@ -399,9 +399,9 @@ function Channels($channelContent, $channelValues) {
     'picture-that-moves-its-pixels' = {
         $s = @{ Released = 0 }
         $source = [DynamicImageSource]::new()
-        $source.PublishTransfer(2, 2, [byte[]]::new(16), { $s.Released++ })
+        $null = $source.PublishTransfer(2, 2, [byte[]]::new(16), { $s.Released++ })
         $source.HasImage, $source.Width, $source.Height
-        $source.Publish((Fill $red 8 8), $true)
+        $null = $source.Publish((Fill $red 8 8), $true)
         $s.Released, $source.Width
         $source.Dispose()
     }

@@ -347,10 +347,10 @@ let cases : (string * (unit -> string)) list = [
         let source = new DynamicImageSource()
         let host = Show(fun () -> Image(source, Width = 50, Height = 50))
         let empty = source.HasImage
-        source.Publish(1, 1, [| 255uy; 0uy; 0uy; 255uy |])
+        source.Publish(1, 1, [| 255uy; 0uy; 0uy; 255uy |]) |> ignore
         host.RenderFrame()
         let red = Pixel(host.Capture(), 25, 25)
-        source.Publish(1, 1, [| 0uy; 255uy; 0uy; 255uy |])
+        source.Publish(1, 1, [| 0uy; 255uy; 0uy; 255uy |]) |> ignore
         host.RenderFrame()
         let green = Pixel(host.Capture(), 25, 25)
         source.Clear()

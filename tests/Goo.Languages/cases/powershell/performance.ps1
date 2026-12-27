@@ -146,7 +146,7 @@ function Wrap($wordCount) {
         $turn = $page.Move(0.0)
         $window = Show $page
         $angle = 0
-        { $turn.Set($angle++ % 360); $window.RenderFrame() }
+        { $turn.Snap($angle++ % 360); $window.RenderFrame() }
     }
     'change-the-theme' = {
         $light, $dark = [Theme]@{ Button = [Style]@{ BackgroundColor = $red } }, [Theme]@{ Button = [Style]@{ BackgroundColor = $blue } }

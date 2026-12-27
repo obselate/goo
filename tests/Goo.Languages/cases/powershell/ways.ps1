@@ -396,7 +396,7 @@ function Outlined($outlinedValues) { [Shape](Changed @{ Path = [VectorPath]::Rec
         $picture = [DynamicImageSource]::new((Fill $red 3 2), $true)
         $picture.Width, $picture.Height, $picture.HasImage, $picture.IsDisposed
         $picture.Dispose()
-        $picture.IsDisposed, (Error { $picture.Publish(1, 1, [byte[]]::new(4)) })
+        $picture.IsDisposed, $picture.Publish(1, 1, [byte[]]::new(4))
     }
     'editor-by-setter' = {
         $document = [TextDocument]::new('abc')
@@ -480,7 +480,7 @@ function Outlined($outlinedValues) { [Shape](Changed @{ Path = [VectorPath]::Rec
         $theme = [Theme]@{ BasedOn = [Theme]::new().With($given, 7) }
         $key = [LayoutKey[string]]::new()
         $child = $key.Set([Container]::new(), 'x')
-        $plain.Default, $given.Default, $named.Name, $named.Default, $theme.Get($given), $theme.Get($plain, 9), $theme.Has($plain), ($null -ne $theme.BasedOn), ($null -eq $key.Default), $key.Get($child), $key.Has($child)
+        (Error { $plain.get_Default() }), $given.Default, $named.Name, $named.Default, $theme.Get($given), $theme.Get($plain, 9), $theme.Has($plain), ($null -ne $theme.BasedOn), (Error { $key.get_Default() }), $key.Get($child), $key.Has($child)
     }
     'errors-carry-their-cause' = {
         $cause = [Exception]::new('a')

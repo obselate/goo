@@ -514,37 +514,47 @@ public class Painter {
     }
   }
 
+  // As in the canvas of a browser: the first point starts the path, and a closed path goes on from its start.
+  private func addSegment(ok bool, name string, x float64, y float64, cmd VectorPathCommand) {
+    check(ok, name)
+    if contour.Count == 0 { contour.Add(vpM(x, y)) }
+    else if contour[contour.Count - 1].Kind == VectorPathCommandKind.Close {
+      contour.Add(contour[contour.FindLastIndex(c -> c.Kind == VectorPathCommandKind.MoveTo)])
+    }
+    contour.Add(cmd)
+  }
+
   /// Begins a new freeform subpath at (x, y).
   public func MoveTo(x float64, y float64) -> addContour(finite2(x, y), "x", vpM(x, y))
 
   /// Begins a new freeform subpath at point.
   public func MoveTo(point Point) -> MoveTo(point.X, point.Y)
 
-  /// Appends a line segment to (x, y) on the current freeform subpath.
-  public func LineTo(x float64, y float64) -> addContour(finite2(x, y), "x", vpL(x, y))
+  /// Appends a line segment to (x, y) on the current freeform subpath. Without a subpath, the point starts one.
+  public func LineTo(x float64, y float64) -> addSegment(finite2(x, y), "x", x, y, vpL(x, y))
 
   /// Appends a line segment to point on the current freeform subpath.
   public func LineTo(point Point) -> LineTo(point.X, point.Y)
 
   /// Appends a quadratic Bezier segment to the current freeform subpath.
   public func QuadraticTo(controlX float64, controlY float64, x float64, y float64) ->
-    addContour(finite4(controlX, controlY, x, y), "x", vpQ(controlX, controlY, x, y))
+    addSegment(finite4(controlX, controlY, x, y), "x", controlX, controlY, vpQ(controlX, controlY, x, y))
 
   /// Appends a cubic Bezier segment to the current freeform subpath.
   public func CubicTo(
     controlX1 float64, controlY1 float64, controlX2 float64, controlY2 float64, x float64, y float64
-  ) -> addContour(finite4(controlX1, controlY1, controlX2, controlY2) && finite2(x, y), "x",
+  ) -> addSegment(finite4(controlX1, controlY1, controlX2, controlY2) && finite2(x, y), "x", controlX1, controlY1,
     vpC(controlX1, controlY1, controlX2, controlY2, x, y))
 
   /// Appends an elliptical arc segment to the current freeform subpath.
   public func ArcTo(
     radiusX float64, radiusY float64, rotationDegrees float64,
     largeArc bool, sweepClockwise bool, x float64, y float64
-  ) -> addContour(finite4(radiusX, radiusY, rotationDegrees, x) && Double.IsFinite(y), "radiusX",
+  ) -> addSegment(finite4(radiusX, radiusY, rotationDegrees, x) && Double.IsFinite(y), "radiusX", x, y,
     vpA(x, y, radiusX, radiusY, largeArc, sweepClockwise, rotationDegrees))
 
-  /// Closes the current freeform subpath.
-  public func ClosePath() -> contour.Add(vpZ())
+  /// Closes the current freeform subpath. The next segment starts where it started.
+  public func ClosePath() { if contour.Count > 0 { contour.Add(vpZ()) } }
 
   internal func Close() -> ClosePath()
   internal func Flush() -> flushContour()

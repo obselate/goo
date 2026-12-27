@@ -97,7 +97,7 @@ let cases : (string * (unit -> string)) list = [
     "state-post", fun () ->
         let state = State<int> 0
         let host = Show(fun () -> Text $"{state.Value}")
-        state.Post(fun () -> state.Value <- 7)
+        state.Post(fun () -> state.Value <- 7) |> ignore
         host.RenderFrame()
         Shown host
     "click-rebuilds", fun () ->
@@ -481,5 +481,5 @@ let cases : (string * (unit -> string)) list = [
         Show(fun () -> box) |> ignore
         Join(Error(fun () -> box.Width <- 5), Error(fun () -> box.Children.Add(Text "a")))
     "null-from-the-build", fun () ->
-        Join(Error(fun () -> Show(fun () -> null)) = "NullReferenceException", Error(fun () -> Show(fun () -> Column(Text "a", null))) = "NullReferenceException")
+        Join(Error(fun () -> Show(fun () -> null)), Error(fun () -> Show(fun () -> Column(Text "a", null))))
 ]

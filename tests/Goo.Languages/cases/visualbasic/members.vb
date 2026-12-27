@@ -42,7 +42,7 @@ Module Members
             Dim page = New Page(Function() New Container(build(style(anim))) With {.Width = 200, .Height = 200, .BackgroundColor = Color.White, .AlignItems = AlignItems.Start})
             anim = page.Move(first)
             Dim host = Show(page, 200, 200)
-            anim.Set(value)
+            anim.Snap(value)
             host.RenderFrame()
             Return host.Capture().Pixels
         End Function

@@ -795,7 +795,7 @@ internal sealed class AccessibilityAttachmentCell : Cell, IDisposable {
     private var registry AccessibilityAttachmentRegistry?
     private var handle ElementHandle?
 
-    internal func RenderAttachment() Blob {
+    protected override func Build() Blob {
         Declaration.Relationships?.Freeze(typeof(CoreSubA11yAttach))
         return Declaration.Content
     }

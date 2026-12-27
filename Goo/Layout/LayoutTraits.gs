@@ -9,16 +9,24 @@ import System.Threading
 public class LayoutKey[T any] {
   internal let Id int32 = LayoutTraits.NextKeyId()
   internal let DefaultValue T
+  private let hasDefault bool
 
-  /// Creates a layout trait key whose default value is the default of T.
+  /// Creates a layout trait key without a default value.
   public init() { DefaultValue = default(T) }
 
   /// Creates a layout trait key with an explicit fallback value used when a child omits the trait.
   /// @param defaultValue The value returned when a child does not declare this trait.
-  public init(defaultValue T) { DefaultValue = defaultValue }
+  public init(defaultValue T) {
+    DefaultValue = defaultValue
+    hasDefault = true
+  }
 
   /// Gets the fallback value returned when a child does not declare this trait.
-  public prop Default T { get -> DefaultValue }
+  /// @exception InvalidOperationException when the key has no default value.
+  public prop Default T {
+    get -> hasDefault ? DefaultValue : throw InvalidOperationException(
+      "LayoutKey[${typeof(T).Name}] has no value: set it on the child or give the key a default value.")
+  }
 
   private func checkChild(child Blob) {
     if Object.ReferenceEquals(child, nil) { throw ArgumentNullException("child") }
@@ -35,10 +43,10 @@ public class LayoutKey[T any] {
   /// Reads this trait from child, or returns Default when absent.
   /// @param child The child blob to inspect.
   /// @returns The attached value or Default when absent.
+  /// @exception InvalidOperationException when absent and the key has no default value.
   public func Get(child Blob) T {
     checkChild(child)
-    LayoutTraits.TryGetBlob[T](child, this, out var value)
-    return value
+    return LayoutTraits.TryGetBlob[T](child, this, out var value) ? value : Default
   }
 
   /// Reports whether this trait is explicitly declared on child.

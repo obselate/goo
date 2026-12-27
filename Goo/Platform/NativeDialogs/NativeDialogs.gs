@@ -126,7 +126,7 @@ internal shared class NativeDialogs {
     cancellationToken CancellationToken = default(CancellationToken)) Task[MessageBoxResult] {
     ArgumentNullException.ThrowIfNull(owner)
     owner.RequireNativeServiceThread()
-    if !owner.IsOpen { throw InvalidOperationException("A message box requires an open owner") }
+    if !owner.isOpen { throw InvalidOperationException("A message box requires an open owner") }
     let snap = Copy(options)
     if cancellationToken.IsCancellationRequested { return Task.FromResult(Res(MessageBoxStatus.Cancelled)) }
     if PlatOs.Lin || (!PlatOs.Win && !PlatOs.Mac && !PlatOs.Droid) {
@@ -263,6 +263,6 @@ internal unsafe sealed class MessageBoxRequest(
       nativeDialog = nil
       lease.Dispose()
     } catch (err Exception) { outcome = NativeDialogs.Res(MessageBoxStatus.Failed, err: err.Message) }
-    tcs.TrySetResult(closing || !owner.IsOpen ? NativeDialogs.Res(MessageBoxStatus.OwnerClosed) : outcome)
+    tcs.TrySetResult(closing || !owner.isOpen ? NativeDialogs.Res(MessageBoxStatus.OwnerClosed) : outcome)
   }
 }

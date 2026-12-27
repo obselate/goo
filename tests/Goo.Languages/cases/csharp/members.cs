@@ -41,7 +41,7 @@ static class Members
             var page = new Page(() => new Container(build(style(anim))) { Width = 200, Height = 200, BackgroundColor = Color.White, AlignItems = AlignItems.Start });
             anim = page.Move(from);
             var host = Show(page, 200, 200);
-            anim.Set(value);
+            anim.Snap(value);
             host.RenderFrame();
             return host.Capture().Pixels;
         }

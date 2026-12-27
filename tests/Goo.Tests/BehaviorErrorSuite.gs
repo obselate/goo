@@ -21,6 +21,7 @@ internal sealed class CatchProbe(takes bool, content Func[Blob], fallback Func[B
 }
 
 internal sealed class UnmountingProbe : Cell {
+    protected override func Build() Blob -> Container{ }
     protected override func Unmounting() { throw InvalidOperationException("x") }
 }
 

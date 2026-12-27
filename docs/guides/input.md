@@ -59,6 +59,8 @@ the wheel, drops and touch scroll over it. A disabled `Portal` or focus scope bl
 `StopPropagation()` in `OnPointerDown` stops only `OnPointerDown` of the parents. They can still get
 `OnPointerDrag` and the click. `PreventDefault()` in `OnPointerDown` turns the drag off.
 
+Call `StopPropagation`, `PreventDefault`, `Capture` and `ReleaseCapture` before the first `await` of a handler. After it, the event has ended and they throw.
+
 ## Route keyboard and focus callbacks
 
 Every focused element with `OnClick` activates on Enter, KeypadEnter, Space, `Key.Select` (remote OK), and `Key.GamepadA` (with Escape cancel while held), except `TextEntry` and `TextEditor`. `TextEntry` (`Value == nil` uncontrolled with `DefaultValue`, `Value != nil` controlled) and `TextEditor` provide built-in editing keys and Tab behavior (`TextEditor.AcceptsTab` defaults to `true`; set it to `false` when Tab should move focus in forms).
@@ -218,9 +220,9 @@ An active descendant alone does not enable projection.
 
 Use `Portal{FocusScope: FocusScopeOptions(modal: true), ...}` for modal overlays, or set `FocusScope` directly on `Container`, `Row`, or `Column`. For an imperative scope, call
 `ElementHandle.FocusScope(FocusScopeOptions)` in `Mounted` and call `Close(restoreFocus)` or `Dispose()`
-in `Unmounting`. The visible, enabled root must be focusable. On the next stable
+in `Unmounting`. The root must be visible and enabled. On the next stable
 input/tree update, Goo uses the eligible `InitialFocus` handle, an `AutoFocus`
-descendant, the first descendant tab stop, or the root when no child accepts
+descendant, the first descendant tab stop, or a focusable root when no child accepts
 focus. Tab and explicit `window.Input.MoveFocus(forward)` calls wrap within the top scope and skip the scope
 root unless it is the fallback or sets `Focusable: true`. Editable multiline editors keep Tab for indentation.
 

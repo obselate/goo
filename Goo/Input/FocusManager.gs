@@ -3,7 +3,7 @@ package Goo
 import System
 import System.Collections.Generic
 
-/// Configures one mounted focus scope. The root must be focusable for empty-scope fallback.
+/// Configures one mounted focus scope.
 public struct FocusScopeOptions : IEquatable[FocusScopeOptions] {
   private var modal bool
   private var suppressRestoreFocus bool
@@ -23,7 +23,8 @@ public struct FocusScopeOptions : IEquatable[FocusScopeOptions] {
   public prop Modal bool { get -> modal init -> modal = value }
   /// Restores prior eligible focus on close unless focus has explicitly moved outside. Defaults to true.
   public prop RestoreFocus bool { get -> !suppressRestoreFocus init -> suppressRestoreFocus = !value }
-  /// Requests initial focus within the scope. Otherwise AutoFocus, the first tab stop, or the root is used.
+  /// Gets the element in the scope that gets the first focus.
+  /// When it is not set or cannot take focus, AutoFocus, the first tab stop, or the root is used.
   public prop InitialFocus ElementHandle? { get -> initialFocus init -> initialFocus = value }
 
   /// Reports whether these options equal another.
@@ -130,20 +131,14 @@ internal class FocusScopeStack(owner Window) {
 
   internal func Add(root Node, scopeRoot Node, previous Node?, options FocusScopeOptions) FocusScope {
     ObjectDisposedException.ThrowIf(disposed, "FocusScopeStack")
-    if !scopeRoot.Focusable || !available(root, scopeRoot) {
-      throw InvalidOperationException("A focus scope requires a visible, enabled, focusable mounted root")
+    if !available(root, scopeRoot) {
+      throw InvalidOperationException("A focus scope requires a visible, enabled and mounted element")
     }
     for e in entries {
       if e.Root == scopeRoot { throw InvalidOperationException("This element already owns a focus scope") }
     }
-    var initial Node?
-    if let handle = options.InitialFocus {
-      if let cand = handle.AttachedNodeFor(owner) && FocusScopes.Contains(scopeRoot, cand)
-        && cand.Focusable && available(root, cand) { initial = cand }
-      else {
-        throw ArgumentException("InitialFocus must be an eligible mounted element within the scope", "options")
-      }
-    }
+    let chosen = options.InitialFocus?.AttachedNodeFor(owner)
+    let initial = FocusScopes.Contains(scopeRoot, chosen) ? chosen : nil
     if nextOrder == Int32.MaxValue { throw InvalidOperationException("Focus scope order exhausted") }
     let reg = FocusScope(this, ++nextOrder)
     entries.Add(FocusScopeEntry(reg, scopeRoot, previous, initial, options))
@@ -209,7 +204,7 @@ internal class FocusScopeStack(owner Window) {
 
   internal func Refresh(root Node?, resolver Resolver, focus FocusManager) {
     for i in entries.Count ... 0 {
-      if let r = root, let sr = entries[i - 1].Root && sr.Focusable && available(r, sr, true) { continue }
+      if let r = root, let sr = entries[i - 1].Root && available(r, sr, true) { continue }
       removeAt(i - 1)
       owner.FocusScopeChanged()
     }
@@ -230,9 +225,8 @@ internal class FocusScopeStack(owner Window) {
     if !keep {
       let initial = !active.Entered ? active.Initial : nil
       active.Entered = true
-      let next = initial != nil && available(activeRoot, initial) && initial.Focusable
-        ? initial : focus.FirstScopeFocus(activeRoot)
-      focus.SetFocus(resolver, next)
+      let next = eligible(root, initial) ? initial : focus.FirstScopeFocus(activeRoot)
+      focus.SetFocus(resolver, next?.Focusable == true ? next : nil)
     }
   }
 

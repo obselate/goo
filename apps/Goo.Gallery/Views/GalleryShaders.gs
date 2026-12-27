@@ -62,7 +62,7 @@ class ShaderLabCell : Cell[ShaderLab] {
             startClock()
         } else if !active {
             baseTime = clock.Value
-            clock.Set(baseTime)
+            clock.Snap(baseTime)
         }
         return true
     }
@@ -187,7 +187,7 @@ class ShaderLabCell : Cell[ShaderLab] {
                                 }
                             } else {
                                 baseTime = clock.Value
-                                clock.Set(baseTime)
+                                clock.Snap(baseTime)
                             }
                             Rebuild()
                         }

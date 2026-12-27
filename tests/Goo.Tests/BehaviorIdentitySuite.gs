@@ -6,6 +6,11 @@ import System.Collections.Generic
 import System.IO
 import System.Linq
 
+internal sealed class LoginPage : Cell { protected override func Build() Blob -> TextEntry{ AutoFocus: true } }
+internal sealed class ProfilePage : Cell { protected override func Build() Blob -> TextEntry{ AutoFocus: true } }
+internal sealed class LoginView : View { protected override func Build() Blob -> TextEntry{ AutoFocus: true } }
+internal sealed class ProfileView : View { protected override func Build() Blob -> TextEntry{ AutoFocus: true } }
+
 /// Checks who owns an object after it is assigned, and which objects stay the same after a rebuild.
 internal shared class BehaviorIdentitySuite {
     private let red Color = Color.Rgb(200, 0, 0)
@@ -18,7 +23,9 @@ internal shared class BehaviorIdentitySuite {
         runner.Add("Identity", "TextLayersLockTheirStyles", () -> TestLayerStyles(), false)
         runner.Add("Identity", "ChildrenAreReadOnce", () -> TestChildren(), false)
         runner.Add("Identity", "MountedCellsStayForTheirClassAndKey", () -> TestDeclaredCells(), false)
+        runner.Add("Identity", "ANewCellGetsNewElements", () -> TestNewElements(), false)
         runner.Add("Identity", "ListRowsAreFoundByTheirKey", () -> TestRowKeys(), false)
+        runner.Add("Identity", "RowLookupsRenderEachRowOnce", () -> TestRowLookups(), false)
         runner.Add("Identity", "EmptyKeysAreKeys", () -> TestEmptyKeys(), false)
         runner.Add("Identity", "GesturesSurviveARebuild", () -> TestGestures(), false)
         runner.Add("Identity", "ShaderNamesAreNotFiles", () -> TestShaderNames(), false)
@@ -178,6 +185,34 @@ internal shared class BehaviorIdentitySuite {
             error.Message)
     }
 
+    private func field() Blob -> TextEntry{ AutoFocus: true }
+
+    private func TestNewElements() {
+        let login = () -> Cell.Mount[LoginPage]()
+        for (name, before, after) in [](string, Func[Blob], Func[Blob]){
+            ("Another Cell", login, () -> Cell.Mount[ProfilePage]()),
+            ("Another View", () -> LoginView(), () -> ProfileView()),
+            ("A Cell for an element", field, login),
+            ("A Cell that returns another Cell", () -> Cell.Mount[LambdaCell](() -> LambdaCell(login)),
+                () -> Cell.Mount[ProfilePage]()),
+        } {
+            for direct in []bool{ false, true } {
+                let next = State[bool](false)
+                using let host = TestHost()
+                let _ = host.Mount(LambdaCell(() -> {
+                    let page = next.Value ? after() : before()
+                    return direct ? page : Column(page)
+                }))
+                host.Pump()
+                host.Input.CommitText("secret")
+                Check.Equal("secret", host.Input.Editor?.Text, name)
+                next.Value = true
+                host.Pump(2)
+                Check.Equal("", host.Input.Editor?.Text, "$name, direct: $direct")
+            }
+        }
+    }
+
     private func list(handle ElementHandle, row Func[int32, Blob]) Blob {
         let result = Virtual.List(100, 20, row)
         result.Handle = handle
@@ -210,6 +245,30 @@ internal shared class BehaviorIdentitySuite {
             Check.Equal(key, handle.VisibleAnchor.Value.Key)
         }
         Check.True(handle.ScrollOffsetOf("3") == nil, "An index is not a key when the row has a key")
+    }
+
+    private func TestRowLookups() {
+        for keyed in []bool{ false, true } {
+            let (handle, prefix) = (ElementHandle(), keyed ? "row" : "")
+            var rendered = 0
+            using let host = TestHost()
+            let _ = host.Mount(LambdaCell(() -> list(handle, i -> {
+                rendered++
+                return Container{ Key: keyed ? "row$i" : nil }
+            })), 200, 100)
+            let count = (look Action) -> {
+                rendered = 0
+                look()
+                return rendered
+            }
+            Check.Equal(keyed ? 81 : 0, count(() -> { let _ = handle.ScrollOffsetOf("${prefix}80") }), "A known key")
+            Check.True(count(() -> {
+                Check.True(handle.ScrollOffsetOf("nothing") == nil)
+                Check.True(handle.ScrollToItem("nothing"))
+                host.Pump(4)
+                Check.True(handle.ScrollOffsetOf("nothing") == nil)
+            }) <= 100, "An unknown key")
+        }
     }
 
     private func TestEmptyKeys() {

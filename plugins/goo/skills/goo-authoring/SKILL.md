@@ -148,7 +148,7 @@ Mount a Cell with `Cell.Mount[MyCell](key)`, or `Cell.Mount[MyCell](() -> MyCell
 
 ## Rules that catch most mistakes
 
-- Do not change state, start timers, or start work in `Build`. Do it in handlers, `Mounted()`, or `init()`.
+- Do not change state, start timers, or start work in `Build`. It throws. Do it in handlers, `Mounted()`, `PropsChanged()`, or `init()`.
 - A Blob is frozen after you return it. Return a new tree, never a changed old one.
 - Give siblings that can move a stable `Key`. Do not use the list index.
 - Do not mix length units with `+` or `-`. There is no `Length.Calc`. Use flex, padding, or `Grid` tracks.
@@ -172,7 +172,7 @@ Mount a Cell with `Cell.Mount[MyCell](key)`, or `Cell.Mount[MyCell](() -> MyCell
 | A `RunBackground` lambda that has a bare `return` and ends with `Post(...)` | End with `let _ = Post(...)`. `Post` returns a `bool`. The error wrongly says that `RunBackground` does not exist. |
 | `OnDismiss: () -> close()` | `OnDismiss: _ -> close()`. It gets a `PopupDismissReason`. |
 | `Color.Hex("#f5f6f8")` | `Color.Parse("#f5f6f8")` or `Color.Hex(0xF5F6F8)` |
-| `Theme.Read().Get(key)` | `Theme.Read()!!.Get(key)`. `Theme.Read()` is `nil` when no theme is set. |
+| `Theme.Read().Get(key)` | `Theme.Read()!!.Get(key)`. `Theme.Read()` is `nil` when no theme is set, and throws outside `Build`. |
 | `Host.ThemeMode = ThemeMode.Dark` | `this.Host.ThemeMode = ThemeMode.Dark`. Reading `Host` needs no `this`. |
 
 ## C# forms

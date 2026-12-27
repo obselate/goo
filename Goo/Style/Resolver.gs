@@ -236,7 +236,7 @@ internal partial class Resolver {
     try {
       ApplyTextScale(n)
       let casc = collectCascade(n)
-      if casc { resolveCascadeMotionAndHitTest(n) }
+      if casc || n.InlineInteraction?.HasStateMotion == true { resolveMotionAndHitTest(n) }
       let dir = effectiveDirection(n, casc)
       let remap = (n.Direction == Direction.RightToLeft) != (dir == Direction.RightToLeft)
       if n.Direction != dir { writeField(n, StyleEntry{ Field: StyleField.Direction, A: float32(int32(dir)) }, initF) }

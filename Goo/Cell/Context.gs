@@ -100,6 +100,11 @@ public class Context[T any] {
   /// @param window The owner-thread window.
   /// @param value The new window value.
   public func Set(window Window, value T) {
+    Cell.RejectInBuild("Context.Set")
+    SetWindow(window, value)
+  }
+
+  internal func SetWindow(window Window, value T) {
     if let f = winSlot(window) { if f.Set(value) { f.Notify() } }
     else { window.AddContextValue(this, ContextValue[T](this, value, true)) }
   }
@@ -108,6 +113,7 @@ public class Context[T any] {
   /// @param window The owner-thread window.
   /// @returns True when a window-level value existed and was cleared.
   public func Clear(window Window) bool {
+    Cell.RejectInBuild("Context.Clear")
     guard let f = winSlot(window) && f.HasValue else { return false }
     f.HasValue = false
     f.Value = default(T)

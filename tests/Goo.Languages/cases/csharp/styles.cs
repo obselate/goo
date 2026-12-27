@@ -171,10 +171,10 @@ static class Styles
         }),
         ("theme-keys", () =>
         {
-            ThemeKey<int> size = new("size", 4), empty = new("empty");
+            ThemeKey<int> size = new("size", 4), empty = new();
             var theme = new Theme();
             var changed = theme.With(size, 9);
-            return Join(theme.Get(size), changed.Get(size), theme.Has(size), changed.Has(size), theme.Get(size, 7), theme.Get(empty), size.Name, size.Default);
+            return Join(theme.Get(size), changed.Get(size), theme.Has(size), changed.Has(size), theme.Get(size, 7), Error(() => theme.Get(empty)), size.Name, size.Default);
         }),
         ("theme-colors-and-metrics", () =>
         {
@@ -186,7 +186,7 @@ static class Styles
         {
             var gap = new ThemeKey<int>("gap", 1);
             var host = Show(() => Theme.Scope(new Theme().With(gap, 5), () => new Text($"{Theme.Read()!.Get(gap)}")));
-            return Join(Shown(host), Theme.Read() is null);
+            return Join(Shown(host), Error(() => Theme.Read()));
         }),
         ("theme-based-on-another", () =>
         {

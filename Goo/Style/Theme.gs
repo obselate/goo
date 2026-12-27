@@ -10,26 +10,35 @@ import System.Threading
 /// @typeparam T The token value type.
 public class ThemeKey[T any] {
   internal let Id int32 = Theme.nextKeyId()
-  private let name string = ""
+  private var name string = ""
   private let defaultValue T = default(T)
+  private let hasDefault bool
 
-  /// Creates a theme key whose default value is the default of T.
+  /// Creates a theme key without a default value.
   public init() { }
   /// Creates a theme key with an explicit fallback value used when absent from a Theme.
   /// @param defaultValue The fallback value returned when this key is not set on a Theme.
-  public init(defaultValue T) { this.defaultValue = defaultValue }
-  /// Creates a named theme key with an optional fallback value.
+  public init(defaultValue T) {
+    this.defaultValue = defaultValue
+    hasDefault = true
+  }
+  /// Creates a named theme key with a fallback value.
   /// @param name Optional diagnostic name for this key.
   /// @param defaultValue The fallback value returned when this key is not set on a Theme.
-  public init(name string, defaultValue T = default(T)) {
+  public init(name string, defaultValue T) {
     this.name = name ?? ""
     this.defaultValue = defaultValue
+    hasDefault = true
   }
 
-  /// Gets the optional diagnostic name of this key.
-  public prop Name string { get -> name }
+  /// Gets or initializes the optional diagnostic name of this key.
+  public prop Name string { get -> name init -> name = value ?? "" }
   /// Gets the fallback value returned when this key is absent from a Theme.
-  public prop Default T { get -> defaultValue }
+  /// @exception InvalidOperationException when the key has no default value.
+  public prop Default T {
+    get -> hasDefault ? defaultValue : throw InvalidOperationException(
+      "ThemeKey[${typeof(T).Name}] '$name' has no value: set it on the theme or give the key a default value.")
+  }
 }
 
 /// Selects how a Window resolves light and dark variants of a Theme.
@@ -117,11 +126,16 @@ public open class Theme : Style {
     internal let ThemeContextKey Context[Theme?] = Context[Theme?](nil)
     internal let ThemeVariantEpochKey Context[int32] = Context[int32](0)
 
-    /// Reads the nearest active resolved theme during a Cell build or virtual callback, or nil when unthemed or outside a build.
+    /// Reads the nearest active resolved theme during a Cell build or virtual callback, or nil when unthemed.
     /// Records the active Cell or Virtual owner as a dependent so it rebuilds when the active theme or mode changes.
-    /// @returns The active resolved Theme, or nil when unthemed or called outside an owned build.
-    public func Read() Theme? ->
-      ContextEnvironment.HasActiveBuildScope() ? ThemeContextKey.Read() : nil
+    /// @returns The active resolved Theme, or nil when unthemed.
+    /// @exception InvalidOperationException when no Cell build or virtual callback is active.
+    public func Read() Theme? {
+      if !ContextEnvironment.HasActiveBuildScope() {
+        throw InvalidOperationException("Theme.Read needs a running Build: read Window.EffectiveTheme elsewhere.")
+      }
+      return ThemeContextKey.Read()
+    }
 
     /// Applies a theme to the element returned by build. Nil keeps the surrounding theme.
     public func Scope(theme Theme?, build () -> Blob,
@@ -323,9 +337,10 @@ public open class Theme : Style {
   /// @typeparam T The token value type.
   /// @param key The typed theme key.
   /// @returns The stored value or key.Default when absent.
+  /// @exception InvalidOperationException when absent and the key has no default value.
   public func Get[T any](key ThemeKey[T]) T {
     ArgumentNullException.ThrowIfNull(key, "key")
-    return Get(key, key.Default)
+    return tryGetToken(key.Id, out var raw) ? cast[T](raw) : key.Default
   }
   /// Reads a typed token value stored on this theme, or returns fallback when absent.
   /// @typeparam T The token value type.

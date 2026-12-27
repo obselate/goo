@@ -190,6 +190,7 @@ public partial class Window {
   }
 
   private func acquireOwnerThread() {
+    if !scheduler.IsRunning { Application.BeginDispatcherSession() }
     ownerThreadId = WindowOwnerThread.Acquire()
     ownerThreadRegistered = true
     uiThreadBound = true
@@ -299,6 +300,7 @@ public partial class Window {
       }
       (accessibility?.Adapter as NativeAccessibilityAdapter?)?.Bind(native)
       measureInitialContent()
+      if let saved = restoring { let _ = RestorePlacement(saved) }
       SyncNativeDropTargets()
       WinSubCheck(!initiallyVisible || Show(), "Native window show failed")
       schedulerLastTicks = nowTicks()
@@ -387,7 +389,7 @@ public partial class Window {
       state = v
       tracked.State?.Sync(v)
       observeVisibility()
-      if nativeFocused && IsVisible && !IsFocused { handleFocusChanged(true) }
+      if nativeFocused && Showing && !isFocused { handleFocusChanged(true) }
       requestRender()
       notifications.StateChanged.Raise(State, (h, v) -> h(v))
     }
@@ -411,7 +413,7 @@ public partial class Window {
   internal func handleFocusChanged(hasFocus bool) {
     let focused = hasFocus && focusable && !hostState.HidePending
       && (host is EmbeddedWindowBridge || host?.IsVisible == true)
-    let changed = IsFocused != focused
+    let changed = isFocused != focused
     IsFocused = focused
     if focused {
       input.FocusGained()
@@ -570,7 +572,7 @@ public partial class Window {
         effSimDt = hostState.SimBank > 0.0 ? hostState.SimBank : (hasScrollDemand() ? nominalFrameSeconds() : 0.0)
         hostState.SimBank = 0.0
       }
-      let allowFrame = effFrameAllowed && (IsVisible || firstShowPending())
+      let allowFrame = effFrameAllowed && (Showing || firstShowPending())
         && (!swRetryPending() || native.IsFrameDue(nowTicks()))
       let treePt = profiler.Start()
       if !themeOverlayCapturePending() {
@@ -689,7 +691,7 @@ public partial class Window {
     || closeState != 0 || hostClosing || hostState.HidePending || scheduler.HasPendingStartup()
 
   internal func schedulerStartupPending() bool -> windowTarget is SoftwareWindowTarget ? firstShowPending()
-    : (vkTarget?.StartupPending == true && (IsVisible || firstShowPending() || queuePending))
+    : (vkTarget?.StartupPending == true && (Showing || firstShowPending() || queuePending))
   private func swRetryPending() bool -> swTarget?.PresentationRetryPending == true
   private func firstShowPending() bool -> sdl?.FirstShowPending == true
   private func frameSlotPending() bool -> vkTarget?.FrameSlotPending() == true
@@ -710,14 +712,14 @@ public partial class Window {
     if GraphicsFailure != nil && !SchedulerClosingOrRequested() { return true }
     if windowTarget?.PollQueueCompletion() == true { hostState.PendingQueueCompleted = true }
     let hadMetrics = pendingMetrics
-    if forceFrame && IsVisible && hadMetrics && hasPendingQueueWork() { DrainLiveResizeQueue(24, true) }
+    if forceFrame && Showing && hadMetrics && hasPendingQueueWork() { DrainLiveResizeQueue(24, true) }
     let service = hasImmediateService() || hasPendingQueueWork()
-    let frameDue = SchedulerFrameDue(now) || (forceFrame && IsVisible
+    let frameDue = SchedulerFrameDue(now) || (forceFrame && Showing
       && (pendingMetrics || renderDirty || windowTarget?.NeedsRender == true) && !queuePending)
     if service || SchedulerTimedServiceDue(now) || frameDue { SchedulerPump(now, frameDue) }
     if VulkanDeviceRecoveryCoordinator.PendingFailure != nil
       || (isOpen && GraphicsFailure != nil && !SchedulerClosingOrRequested()) { return true }
-    if forceFrame && hadMetrics && frameDue && IsVisible && hasPendingQueueWork() {
+    if forceFrame && hadMetrics && frameDue && Showing && hasPendingQueueWork() {
       DrainLiveResizeQueue(32, false)
     }
     return false
@@ -730,7 +732,7 @@ public partial class Window {
 
   internal func SchedulerFrameDue(now float64) bool {
     guard let native = host else { return false }
-    if (!IsVisible && !firstShowPending()) || !hasDemand() || queuePending
+    if (!Showing && !firstShowPending()) || !hasDemand() || queuePending
       || (swRetryPending() && !native.IsFrameDue(now)) { return false }
     return firstShowPending() || (native.SchedulerPacingAvailable
       && (FramePacing == WindowFramePacing.Uncapped || native.IsFrameDue(now)) && !frameSlotPending())
@@ -748,7 +750,7 @@ public partial class Window {
     if windowTarget?.RetirementWorkPending == true { return 1 }
     let idle = idleWaitMs(now)
     if SchedulerTimedServiceDue(now) { return 0 }
-    if queuePending || !(IsVisible && hasDemand()) { return idle }
+    if queuePending || !(Showing && hasDemand()) { return idle }
     guard let native = host && native.SchedulerPacingAvailable else { return idle }
     if FramePacing == WindowFramePacing.Uncapped && !swRetryPending() { return frameSlotPending() ? idle : 0 }
     let pacing = native.FrameWaitMilliseconds(now, idle)
@@ -771,7 +773,7 @@ public partial class Window {
   }
 
   private func nextScrollDeadlineSeconds() float64 {
-    if !IsVisible { return Double.PositiveInfinity }
+    if !Showing { return Double.PositiveInfinity }
     guard let n = node else { return Double.PositiveInfinity }
     var d = Double.PositiveInfinity
     let scrollers = layout.ScrollNodes(n)

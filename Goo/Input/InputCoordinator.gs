@@ -438,7 +438,8 @@ public class WindowInput {
   }
 
   private func exec(action () -> bool) bool {
-    owner.PlatformInputHost.requireInput()
+    owner.PlatformInputHost.requireThread()
+    if owner.IsInputBlocked { return false }
     try { return action() } finally { owner.PlatformInputHost.finish() }
   }
 

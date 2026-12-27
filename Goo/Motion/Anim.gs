@@ -69,7 +69,7 @@ public class Anim[T] {
   private var completed CellHandlers[Action[MotionCompletionReason]]
 
   /// Reports completion once after the owning motion pump settles, on its UI thread.
-  /// Retarget, Set, Snap, and disposal cancel pending delivery. A handler may retarget
+  /// Retarget, Snap, and disposal cancel pending delivery. A handler may retarget
   /// this animation; the new run advances on a later pump. Handler failures propagate
   /// after the remaining completion batch is delivered, unless the window closes.
   public event Completed Action[MotionCompletionReason] {
@@ -99,11 +99,18 @@ public class Anim[T] {
   /// Subscribes the active Cell build scope when read during Build.
   public prop Value T {
     get {
+      requireThread("Anim.Value")
       if ContextEnvironment.HasActiveBuildScope() {
         if let r = StateDependency.Reader() { dep.Read(r) }
       }
       return RawValue
     }
+  }
+
+  private func requireThread(operation string) -> pump?.Owner?.requireUiThread(operation)
+  private func onUi[TValue](operation string, value TValue) TValue {
+    requireThread(operation)
+    return value
   }
 
   internal prop RawValue T {
@@ -115,12 +122,13 @@ public class Anim[T] {
   }
 
   /// Gets the target value for the current or last animation.
-  public prop Target T { get -> dst }
+  public prop Target T { get -> onUi("Anim.Target", dst) }
 
   /// Gets the current velocity in converter-coordinate units per second.
   /// A resting or paused animation reports zero velocity in every dimension.
   public prop Velocity MotionVelocity {
     get {
+      requireThread("Anim.Velocity")
       if !running || paused || disposed || pump == nil { return MotionVelocity.Uniform(0.0) }
       let dt = secondsToTimeSpan(elapsedAt(nowVal()))
       for i in 0 ... sims.Length { velDims[i] = simAt(i).Velocity(dt) }
@@ -129,9 +137,9 @@ public class Anim[T] {
   }
 
   /// Gets whether an animation is active, including while paused.
-  public prop IsRunning bool { get -> running }
+  public prop IsRunning bool { get -> onUi("Anim.IsRunning", running) }
   /// Gets whether this animation is paused. A paused animation remains running.
-  public prop IsPaused bool { get -> paused }
+  public prop IsPaused bool { get -> onUi("Anim.IsPaused", paused) }
   /// Gets whether the owning Cell has disposed this animation.
   public prop IsDisposed bool { get -> disposed }
 
@@ -146,7 +154,10 @@ public class Anim[T] {
   /// Does nothing when target is the current Target, unless the animation is paused.
   /// Pass a specification or a velocity to start again.
   /// @param target value to animate toward
-  public func To(target T) { if paused || !isEqual(target, dst) { start(target) } }
+  public func To(target T) {
+    requireThread("Anim.To")
+    if paused || !isEqual(target, dst) { start(target) }
+  }
 
   private func start(target T) -> retarget(target, MotionVelocity{}, false, true, nil, nil)
 
@@ -171,6 +182,7 @@ public class Anim[T] {
   /// @param from value to start from
   /// @param to value to animate toward
   public func Play(from T, to T) {
+    requireThread("Anim.Play")
     Snap(from)
     start(to)
   }
@@ -183,6 +195,7 @@ public class Anim[T] {
   /// @param specs remaining specifications, empty for shared behavior
   public func Play(from T, to T, spec (float64, float64, float64) -> Simulation,
     specs ... ((float64, float64, float64) -> Simulation)) {
+    requireThread("Anim.Play")
     Snap(from)
     To(to, spec, specs)
   }
@@ -210,6 +223,7 @@ public class Anim[T] {
 
   /// Holds the current value until Resume, retargeting, or forced completion.
   public func Pause() {
+    requireThread("Anim.Pause")
     if !running || paused { return }
     mutate(() -> {
       let now = nowVal()
@@ -221,6 +235,7 @@ public class Anim[T] {
 
   /// Continues a paused animation from its held elapsed time.
   public func Resume() {
+    requireThread("Anim.Resume")
     if !paused { return }
     mutate(() -> {
       t0 = nowVal()
@@ -234,6 +249,7 @@ public class Anim[T] {
   /// next pump, even when paused. Non-tween or inactive animations throw InvalidOperationException.
   /// @param elapsed nonnegative elapsed time, independent of TimeScale
   public func Seek(elapsed TimeSpan) {
+    requireThread("Anim.Seek")
     mutate(() -> {
       let s = CoreSubMotionNonNeg(elapsed.TotalSeconds, "elapsed")
       if !running { throw InvalidOperationException("Seek requires an active Motion.Tween animation") }
@@ -250,39 +266,28 @@ public class Anim[T] {
     })
   }
 
-  /// Snaps to value, stops all scalar simulations, and notifies the owner.
-  /// Does nothing when the animation rests at an equal value.
+  /// Snaps to value, stops all scalar simulations, and rebuilds every Cell that reads Value.
+  /// Does nothing when the animation rests at an equal value. A build in progress reads the new value.
   /// @param value value to set
-  public func Set(value T) {
-    if disposed { return }
-    if Cell.IsBuilding {
-      throw InvalidOperationException("Anim.Set cannot be called during Build: use Snap during Build.")
-    }
-    if running || !isEqual(value, cur) { applySnap(value, true) }
+  public func Snap(value T) {
+    requireThread("Anim.Snap")
+    if !disposed && (running || !isEqual(value, cur)) { applySnap(value) }
   }
 
-  /// Snaps to value and stops all scalar simulations without invalidating the
-  /// owner. Safe during Build; the build in progress reads the new value.
-  /// @param value value to set
-  public func Snap(value T) -> applySnap(value, false)
-
-  private func applySnap(value T, notify bool) {
+  private func applySnap(value T) {
     mutate(() -> {
-      conv.Read(value, Span[float64](velDims))
-      if notify { dep.Changed() }
-      Array.Copy(velDims, work, work.Length)
-      Array.Copy(velDims, notified, work.Length)
+      conv.Read(value, Span[float64](work))
       cur = value
       dst = value
       stopSims(true)
-      wakePaint()
-      if notify { report(value) }
+      notifyOwner(value)
     })
   }
 
   private func retarget(target T, vel MotionVelocity, explicitVel bool, useDef bool,
     spec ((float64, float64, float64) -> Simulation)?,
     specs ([]((float64, float64, float64) -> Simulation))?) {
+    requireThread("Anim.To")
     mutate(() -> {
       let n = sims.Length
       let defSpec = useDef

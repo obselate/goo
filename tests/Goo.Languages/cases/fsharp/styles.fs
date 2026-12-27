@@ -158,10 +158,10 @@ let cases : (string * (unit -> string)) list = [
         host.UpdatePreferences(PlatformPreferences(HighContrast = true))
         Join(light, dark, system, at (), host.Window.Theme = host.Window.EffectiveTheme)
     "theme-keys", fun () ->
-        let size, empty = ThemeKey<int>("size", 4), ThemeKey<int> "empty"
+        let size, empty = ThemeKey<int>("size", 4), ThemeKey<int>()
         let theme = Theme()
         let changed = theme.With(size, 9)
-        Join(theme.Get size, changed.Get size, theme.Has size, changed.Has size, theme.Get(size, 7), theme.Get empty, size.Name, size.Default)
+        Join(theme.Get size, changed.Get size, theme.Has size, changed.Has size, theme.Get(size, 7), Error(fun () -> theme.Get empty), size.Name, size.Default)
     "theme-colors-and-metrics", fun () ->
         let theme = Theme().SetColor("ink", red).SetMetric("gap", 3)
         let child = Theme(BasedOn = theme)
@@ -169,7 +169,7 @@ let cases : (string * (unit -> string)) list = [
     "theme-read", fun () ->
         let gap = ThemeKey<int>("gap", 1)
         let host = Show(fun () -> Theme.Scope(Theme().With(gap, 5), fun () -> Text $"{Theme.Read().Get gap}"))
-        Join(Shown host, isNull (Theme.Read()))
+        Join(Shown host, Error(fun () -> Theme.Read()))
     "theme-based-on-another", fun () ->
         let a = ElementHandle()
         let theme = Theme(Button = Style(Width = 40, Height = 10), Color = red).SetClass("tall", Style(Height = 30))

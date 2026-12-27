@@ -232,7 +232,7 @@ Module Trees
             Dim log = New List(Of String)
             Dim below, first, second As New ElementHandle()
             Dim open = New State(Of Boolean)(True)
-            Dim menu = Function() New Portal(New Button With {.Handle = first, .Width = 20, .Height = 20}, New Button With {.Handle = second, .Width = 20, .Height = 20}) With {.Placement = PortalPlacement.Bottom, .FocusScope = New FocusScopeOptions(True), .OnDismiss = Sub(reason) log.Add($"{reason}")}
+            Dim menu = Function() New Portal(New Button With {.Handle = first, .Width = 20, .Height = 20}, New Button With {.Handle = second, .Width = 20, .Height = 20}) With {.FocusScope = New FocusScopeOptions(True), .OnDismiss = Sub(reason) log.Add($"{reason}")}
             Dim host = Show(Function() New Container(New Button With {.Handle = below, .Width = 50, .Height = 50, .OnClick = Sub() log.Add("below")}, If(open.Value, menu(), CType(New Container(), Blob))))
             Frames(host, 2)
             Dim start = Join(first.IsFocused, below.Focus())
