@@ -96,7 +96,7 @@ public class Portal : Element, IEnumerable[Blob] {
   /// Initializes a portal with ordered children.
   /// @param children The ordered child blobs.
   public init(children ...Blob) : base(BlobKind.Portal) {
-    if !Object.ReferenceEquals(children, nil) { SetChildrenSpan(children.AsSpan()) }
+    SetChildrenSpan(ReadOnlySpan[Blob](children))
   }
 
   /// Adds a child to the end of the ordered child collection.

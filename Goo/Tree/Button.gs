@@ -56,7 +56,7 @@ public class Button : Element, IEnumerable[Blob] {
   /// @param children The ordered child blobs.
   public init(children ...Blob) : base(BlobKind.Button) {
     Focusable = true
-    if !Object.ReferenceEquals(children, nil) { SetChildrenSpan(children.AsSpan()) }
+    SetChildrenSpan(ReadOnlySpan[Blob](children))
   }
 
   /// Initializes a focusable button with a click handler.
@@ -86,7 +86,7 @@ public class Button : Element, IEnumerable[Blob] {
   public init(onClick Action?, children ...Blob) : base(BlobKind.Button) {
     Focusable = true
     OnClick = onClick
-    if !Object.ReferenceEquals(children, nil) { SetChildrenSpan(children.AsSpan()) }
+    SetChildrenSpan(ReadOnlySpan[Blob](children))
   }
 
   /// Initializes a focusable button with a tracked asynchronous click handler and ordered children.
@@ -104,7 +104,7 @@ public class Button : Element, IEnumerable[Blob] {
   public init(onClickAsync Func[Task]?, children ...Blob) : base(BlobKind.Button) {
     Focusable = true
     OnClickAsync = onClickAsync
-    if !Object.ReferenceEquals(children, nil) { SetChildrenSpan(children.AsSpan()) }
+    SetChildrenSpan(ReadOnlySpan[Blob](children))
   }
 
   /// Adds a child to the end of the ordered child collection.

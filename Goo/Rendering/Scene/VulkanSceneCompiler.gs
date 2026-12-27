@@ -211,6 +211,8 @@ internal partial class VulkanSceneCompiler {
     blendModeSupported = value
   }
 
+  internal func ResetCache() -> forceCacheReset = true
+
   internal func OwnerId(node Node) uint64 ->
     paintCache.Entries[paintCache.ResolveSlot(node, BackdropBlurMaskBit)].OwnerId
 

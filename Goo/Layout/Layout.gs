@@ -652,14 +652,23 @@ internal partial class Layout {
     let sized = n.SolverMode == LayoutSolverMode.Sized
     let (ix, iy) = sized ? (0.0F, 0.0F)
       : (BoxGeometry.Inset(n, PhysicalEdge.Left), BoxGeometry.Inset(n, PhysicalEdge.Top))
+    let (w, h) = (BoxGeometry.ContentWidth(n), BoxGeometry.ContentHeight(n))
+    let (rawW, rawH) = sized ? (w, h) : (w + n.LogicalLayout.Raw.W - n.LogicalLayout.Snapped.W,
+      h + n.LogicalLayout.Raw.H - n.LogicalLayout.Snapped.H)
     for i in 0 ... n.Children.Count {
       let c = n.Children[i]
       if c.IsPortal || !c.LogicalLayout.Valid { continue }
-      cw = MathF.Max(cw, c.LogicalLayout.Snapped.X + c.LogicalLayout.Snapped.W - ix)
-      ch = MathF.Max(ch, c.LogicalLayout.Snapped.Y + c.LogicalLayout.Snapped.H - iy)
+      let (box, raw, margin) = (c.LogicalLayout.Snapped, c.LogicalLayout.Raw, c.LogicalLayout.Margin)
+      cw = MathF.Max(cw, box.X + box.W - ix)
+      ch = MathF.Max(ch, box.Y + box.H - iy)
+      if c.Position == PositionType.Absolute { continue }
+      if margin.Right > 0.0F { cw = MathF.Max(cw, w + snapLength(raw.X + raw.W + margin.Right - ix - rawW)) }
+      if margin.Bottom > 0.0F { ch = MathF.Max(ch, h + snapLength(raw.Y + raw.H + margin.Bottom - iy - rawH)) }
     }
     ScrollState.SetExtent(n, cw, ch)
   }
+
+  private func snapLength(v float32) float32 -> float32(FlexLayoutEngine.PixelRound(v, Density))
 }
 
 internal func clampOffset(v float32, max float32) float32 -> v < 0.0F ? 0.0F : (v > max ? max : v)

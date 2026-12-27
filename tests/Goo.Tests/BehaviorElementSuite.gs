@@ -20,6 +20,8 @@ internal shared class BehaviorElementSuite {
         runner.Add("Elements", "StrokeRejectsAGradient", () -> TestGradientStroke(), false)
         runner.Add("Elements", "DrawShapeIsHitWhereItPaints", () -> TestShapeHits(), false)
         runner.Add("Elements", "VirtualListHasAGapAndOneAxis", () -> TestVirtualGap(), false)
+        runner.Add("Elements", "ScrollRangeIncludesTheEndMargin", () -> TestScrollMargin(), false)
+        runner.Add("Elements", "ChildrenCanBeAnArrayOfTexts", () -> TestTextArray())
         runner.Add("Elements", "AbsoluteChildLeavesEveryLayout", () -> TestAbsolute(), false)
         runner.Add("Elements", "StretchedChildKeepsItsSize", () -> TestStretch(), false)
         runner.Add("Elements", "ExplicitShrinkBeatsTheAutomaticMinimum", () -> TestShrink(), false)
@@ -265,6 +267,37 @@ internal shared class BehaviorElementSuite {
             l -> { l.FlexDirection = FlexDirection.Row }, l -> { l.FlexWrap = FlexWrap.Wrap },
             l -> { l.Style = Style{ FlexDirection: FlexDirection.Row } },
         } { Check.Throws[InvalidOperationException](() -> { row(LayoutAxis.Vertical, 0, set) }) }
+    }
+
+    private func TestScrollMargin() {
+        for padding in []float64{ 0, 20 } {
+            let handle = ElementHandle()
+            using let host = HeadlessWindowHost(LambdaCell(() -> Container(
+                Container{ Width: 300, Height: 300, FlexShrink: 0, Margin: 10 }){
+                .Handle: handle, .Width: 100, .Height: 100, .Padding: padding, .Overflow: Overflow.Scroll }), 100, 100)
+            host.RenderFrame()
+            Check.Equal(Point{ X: 220 + 2 * padding, Y: 220 + 2 * padding }, handle.ScrollRange, "Padding $padding")
+        }
+
+        let handle = ElementHandle()
+        let child = Container{ Width: 87.25, Height: 78.25, FlexShrink: 0, Margin: Edges(10, 3.25, 2.5, 14) }
+        using let host = HeadlessWindowHost(LambdaCell(() ->
+            Container(Container(child){ .Handle: handle, .Overflow: Overflow.Scroll }){
+                .Padding: 8.25, .AlignItems: AlignItems.Start }), 400, 400, 1.25)
+        host.RenderFrame()
+        Check.Equal(Point{}, handle.ScrollRange, "A child that fits")
+    }
+
+    private func TestTextArray() {
+        let texts = cast[[]Blob]([]Text{ Text("a"), Text("b") })
+        let onClick Action? = nil
+        let onClickAsync Func[Task]? = nil
+        for children in []IList[Blob]{
+            Column(texts).Children, Row(texts).Children, Container(texts).Children, Portal(texts).Children,
+            Button(texts).Children, Button(onClick, texts).Children, Button(onClickAsync, texts).Children
+        } {
+            Check.Equal(2, children.Count)
+        }
     }
 
     private let layouts [](string, LayoutAlgorithm?) = [](string, LayoutAlgorithm?){

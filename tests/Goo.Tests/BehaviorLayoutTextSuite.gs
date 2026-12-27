@@ -155,6 +155,7 @@ internal shared class BehaviorLayoutTextSuite {
         runner.Add("Layout", "SizedContentBoxBreakpointsStateContextAndComposition", () -> TestSized(), false)
         runner.Add("Text", "HarfBuzzShapingVendSansBidiWrapAndTrimming", () -> TestTextShapingAndBidi(), false)
         runner.Add("Text", "TextDocumentUndoRedoTransactionsAndLines", () -> TestTextDocument())
+        runner.Add("Text", "UndoRestoresStyleRanges", () -> TestUndoStyleRange())
         runner.Add("Text", "TextEditorControllerSelectionCaretAndCommands", () -> TestTextEditorController())
         runner.Add("Text", "TextEditorCaretAndClicksFollowEdits", () -> TestTextEditorEdits(), false)
         runner.Add("Text", "RichTextCodecRoundTrip", () -> TestRichTextCodec())
@@ -512,6 +513,30 @@ internal shared class BehaviorLayoutTextSuite {
 
         let snap = doc.Snapshot()
         Check.Equal(doc.GetText(), snap.GetText())
+    }
+
+    private func TestUndoStyleRange() {
+        let doc = TextDocument("one two three four")
+        using let layer = TextPresentationLayer(doc)
+        let three = TextRange(8, 5)
+        layer.SetStyle("three", three, Style{ FontWeight: 700 })
+        for (start, length, text) in [](int32, int32, string){ (10, 6, "XY"), (5, 5, "XY"), (13, 5, ""), (4, 4, "") } {
+            let name = "Replace $length characters at $start"
+            doc.Apply(TextChange(TextRange(start, length), text))
+            let edited = layer.GetStyles()[0].Range
+            doc.Undo()
+            Check.Equal(three, layer.GetStyles()[0].Range, "$name, undo")
+            doc.Redo()
+            Check.Equal(edited, layer.GetStyles()[0].Range, "$name, redo")
+            doc.Undo()
+            Check.Equal(three, layer.GetStyles()[0].Range, "$name, second undo")
+        }
+
+        doc.Apply(TextChange(TextRange(12, 2), ""))
+        doc.Apply(TextChange(TextRange(10, 3), ""))
+        doc.Undo()
+        doc.Undo()
+        Check.Equal(three, layer.GetStyles()[0].Range, "Two edits, two undos")
     }
 
     private func TestTextEditorController() {
