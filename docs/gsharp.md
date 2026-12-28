@@ -1,5 +1,7 @@
 # G#
 
+Create a project file, such as `GooStarter.gsproj`:
+
 ```xml
 <Project Sdk="Gsharp.NET.Sdk/0.6.85">
   <PropertyGroup>
@@ -14,6 +16,8 @@ Add the current Goo release:
 ```bash
 dotnet add package Goo
 ```
+
+Put the app in `Program.gs`:
 
 ```gsharp
 package HelloGoo

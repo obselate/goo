@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <Import Project="../../Goo.Wasm/Goo.Wasm.props" />
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PublishTrimmed>false</PublishTrimmed>
+    <UseSystemResourceKeys>false</UseSystemResourceKeys>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Goo.Wasm/Goo.Wasm.gsproj" />
+    <ProjectReference Include="../../Goo.Wasm/Interop/Goo.Wasm.Interop.csproj" />
+    <PackageReference Include="FSharp.Core" Version="11.0.101" />
+    <PackageReference Include="Microsoft.CodeAnalysis.VisualBasic" Version="5.0.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
+  </ItemGroup>
+  <Target Name="PublishCompilerReferences" AfterTargets="Publish">
+    <ItemGroup>
+      <CompilerReference Include="@(ReferencePath)" Condition="'%(Filename)' == 'System.Runtime' or '%(Filename)' == 'System.Collections' or '%(Filename)' == 'System.Linq' or '%(Filename)' == 'Goo' or '%(Filename)' == 'System.ObjectModel' or '%(Filename)' == 'Microsoft.VisualBasic.Core'" />
+    </ItemGroup>
+    <Copy SourceFiles="@(CompilerReference)" DestinationFolder="$(PublishDir)wwwroot/refs" />
+  </Target>
+  <Import Project="../../Goo.Wasm/Goo.Wasm.targets" />
+</Project>

@@ -1,5 +1,7 @@
 # Visual Basic
 
+Create a project file, such as `GooStarter.vbproj`:
+
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -18,6 +20,8 @@ Add the current Goo release:
 ```bash
 dotnet add package Goo
 ```
+
+Put the app in `Program.vb`:
 
 ```vb
 Imports Goo

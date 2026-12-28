@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <Import Project="../Goo.Wasm/Goo.Wasm.props" />
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Goo.Website</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+    <DefaultItemExcludes>$(DefaultItemExcludes);playground/**;editor/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Goo.Wasm/Goo.Wasm.gsproj" />
+    <ProjectReference Include="../Goo.Wasm/Interop/Goo.Wasm.Interop.csproj" />
+    <EmbeddedResource Include="mascot.png" LogicalName="mascot.png" />
+    <EmbeddedResource Include="wwwroot/goo_light_type.svg;wwwroot/goo_light_icon.svg" LogicalName="%(Filename).svg" />
+    <EmbeddedResource Include="../apps/Goo.Gallery/Assets/SpaceGrotesk-Variable.ttf" LogicalName="SpaceGrotesk.ttf" />
+    <Content Include="../apps/Goo.Gallery/Assets/SpaceGrotesk-Variable.ttf" Link="wwwroot/SpaceGrotesk.ttf" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../apps/Goo.Gallery/Assets/SpaceGrotesk-OFL.txt" Link="wwwroot/SpaceGrotesk-OFL.txt" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Import Project="../Goo.Wasm/Goo.Wasm.targets" />
+</Project>

@@ -1,5 +1,7 @@
 # F#
 
+Create a project file, such as `GooStarter.fsproj`:
+
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -17,6 +19,8 @@ Add the current Goo release:
 ```bash
 dotnet add package Goo
 ```
+
+Put the app in `Program.fs`:
 
 ```fsharp
 open System
